@@ -1,6 +1,7 @@
 import { ALL_TEXT_FIELDS, creatorAssistantContext, editCreatorDraft, setCreatorField } from './model.js';
 import { creatorGuidance } from './guidance.js';
 import { creatorTargetsSignature } from './formats.js';
+import { uiText } from '../ui-text.js';
 
 export function creatorFieldValue(draft, target) {
     if (ALL_TEXT_FIELDS.includes(target)) return draft.card.data[target] ?? '';
@@ -11,7 +12,7 @@ export function creatorFieldValue(draft, target) {
 }
 
 export function buildCreatorFieldRequest(draft, target, { referenceBooks = [] } = {}) {
-    if (draft.locks.includes(target.split(':')[0])) throw new Error('Unlock this field before generating.');
+    if (draft.locks.includes(target.split(':')[0])) throw new Error(uiText('Unlock this field before generating.'));
     const value = creatorFieldValue(draft, target);
     const focus = [value, draft.dossier ?? ''].join('\n');
     return [
@@ -21,10 +22,10 @@ export function buildCreatorFieldRequest(draft, target, { referenceBooks = [] } 
 }
 
 export function acceptCreatorField(draft, source, target, value) {
-    if (target.includes(':') && JSON.stringify(draft.card.data[target.split(':')[0]]) !== JSON.stringify(source.card.data[target.split(':')[0]])) throw new Error('This list changed. Generate again before applying.');
-    if (draft.id !== source.id || draft.dossier !== source.dossier || draft.style !== source.style || creatorTargetsSignature(draft) !== creatorTargetsSignature(source) || creatorFieldValue(draft, target) !== creatorFieldValue(source, target)) throw new Error('The field, Dossier or format changed. Generate again before applying.');
-    if (draft.locks.includes(target.split(':')[0])) throw new Error('This field is locked for AI.');
-    if (typeof value !== 'string' || value.length > (target === 'name' || target === 'nickname' ? 200 : 100000)) throw new Error('The generated field is too long or invalid.');
+    if (target.includes(':') && JSON.stringify(draft.card.data[target.split(':')[0]]) !== JSON.stringify(source.card.data[target.split(':')[0]])) throw new Error(uiText('This list changed. Generate again before applying.'));
+    if (draft.id !== source.id || draft.dossier !== source.dossier || draft.style !== source.style || creatorTargetsSignature(draft) !== creatorTargetsSignature(source) || creatorFieldValue(draft, target) !== creatorFieldValue(source, target)) throw new Error(uiText('The field, Dossier or format changed. Generate again before applying.'));
+    if (draft.locks.includes(target.split(':')[0])) throw new Error(uiText('This field is locked for AI.'));
+    if (typeof value !== 'string' || value.length > (target === 'name' || target === 'nickname' ? 200 : 100000)) throw new Error(uiText('The generated field is too long or invalid.'));
     if (ALL_TEXT_FIELDS.includes(target)) return setCreatorField(draft, target, value);
     return editCreatorDraft(draft, next => {
         if (target === 'depth_prompt') {

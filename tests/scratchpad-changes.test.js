@@ -314,6 +314,35 @@ describe('Scratchpad reviewed saves', () => {
         await expect(numeric.commit('2')).rejects.toThrow('0 to 1');
         expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     });
+    test('refusals that name a lorebook, an entry or a character are built in the interface language and keep the name as typed', async () => {
+        const { world_names } = await import('../public/scripts/world-info.js');
+        translations.set('There is no lorebook called \'${0}\'.', 'Es gibt kein Lorebook namens \'${0}\'.');
+        translations.set('The lorebook \'${0}\' could not be read.', 'Das Lorebook \'${0}\' konnte nicht gelesen werden.');
+        translations.set('Entry ${0} is no longer in \'${1}\'.', 'Eintrag ${0} ist nicht mehr in \'${1}\'.');
+        translations.set('Scratchpad can only change characters in this chat, and \'${0}\' is not one of them.', 'Scratchpad kann nur Charaktere in diesem Chat ändern, und \'${0}\' gehört nicht dazu.');
+        const refusal = async change => {
+            try {
+                const plan = await prepareChange(change, source);
+                await plan.commit(plan.after);
+            } catch (error) {
+                return error.message;
+            }
+            return null;
+        };
+        // History is a dictionary word in German, so the page localiser would rename it in text built without t.
+        expect(await refusal({ type: 'lorebook', action: 'edit', book: 'History', uid: 0, content: 'New lore.' })).toBe('Es gibt kein Lorebook namens \'History\'.');
+        expect(await refusal({ type: 'character', character: 'Nova', field: 'world', value: 'History' })).toBe('Es gibt kein Lorebook namens \'History\'.');
+        expect(await refusal({ type: 'character', character: 'History', field: 'description', value: 'Text.' }))
+            .toBe('Scratchpad kann nur Charaktere in diesem Chat ändern, und \'History\' gehört nicht dazu.');
+        world_names.push('History');
+        try {
+            expect(await refusal({ type: 'lorebook', action: 'edit', book: 'History', uid: 4, content: 'New lore.' })).toBe('Eintrag 4 ist nicht mehr in \'History\'.');
+            loadWorldInfo.mockResolvedValueOnce({});
+            expect(await refusal({ type: 'lorebook', action: 'edit', book: 'History', uid: 0, content: 'New lore.' })).toBe('Das Lorebook \'History\' konnte nicht gelesen werden.');
+        } finally {
+            world_names.splice(world_names.indexOf('History'), 1);
+        }
+    });
     test('refuses a keyword over the limit typed into the review editor before saving', async () => {
         const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'New lore.' }, source);
         const overLong = plan.after.replace(/^Keys:.*$/m, `Keys: ${'x'.repeat(501)}`);

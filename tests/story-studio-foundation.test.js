@@ -432,7 +432,7 @@ describe('Story Studio shell contract', () => {
     });
 
     it('avoids crypto.randomUUID and CSS line comments in the extension', () => {
-        for (const file of ['index.js', 'src/api.js', 'src/archive.js', 'src/beats.js', 'src/binder.js', 'src/core.js', 'src/diff.js', 'src/manuscript.js', 'src/papers.js', 'src/passage-editor.js', 'src/selection.js', 'src/studio.js', 'src/timelines.js', 'src/ui.js', 'src/variations.js']) {
+        for (const file of ['index.js', 'src/main.js', 'src/shell.js', 'src/api.js', 'src/archive.js', 'src/beats.js', 'src/binder.js', 'src/core.js', 'src/diff.js', 'src/manuscript.js', 'src/papers.js', 'src/passage-editor.js', 'src/selection.js', 'src/studio.js', 'src/timelines.js', 'src/ui.js', 'src/variations.js']) {
             expect(source(file)).not.toContain('crypto.randomUUID');
         }
         expect(source('style.css')).not.toMatch(/^\s*\/\//m);

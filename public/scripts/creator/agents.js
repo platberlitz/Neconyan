@@ -1,10 +1,9 @@
-import { translate, rendered } from './captions.js';
+import { translate, rendered, creatorFieldLabel } from './captions.js';
 import { formatLocaleSlots } from '../localization-format.js';
 import { element, button, expandButton } from './fields.js';
 import { creatorAgentTargets, startCreatorAgentProcessing } from './agent-processing.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
-
-const labels = { name: 'Display name', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', depth_prompt: 'Character’s Note', creator_notes: 'Public creator notes', system_prompt: 'Main prompt', post_history_instructions: 'Post-history instructions', creator: 'Creator', character_version: 'Card version' };
+import { uiText } from '../ui-text.js';
 
 export async function renderCreatorAgents(workspace, main) {
     const { getAgents, getAgentRegexScripts, getAgentConnectionFallbacks, AGENT_CATEGORIES = {}, getAgentListKind = () => 'custom' } = await import('../extensions/in-chat-agents/agent-store.js');
@@ -65,11 +64,13 @@ export async function renderCreatorAgents(workspace, main) {
         const filterBar = element('div', 'creator-agent-categories');
         filterBar.setAttribute('role', 'toolbar');
         filterBar.setAttribute('aria-label', 'Filter agents by category');
-        const makeCatBtn = (key, text) => {
+        // A category chip is put together as label plus count, so no caption matches it whole: translate the label here and keep the chip from the page localiser.
+        const makeCatBtn = (key, text, own = false) => {
             const btn = button(text, () => {
                 activeCategory = key;
                 applyAgentFilter();
             });
+            if (own) btn.setAttribute('data-i18n-ignore', '');
             btn.classList.add('creator-cat-chip');
             btn.setAttribute('aria-pressed', String(activeCategory === key));
             categoryButtons.set(key, btn);
@@ -79,7 +80,11 @@ export async function renderCreatorAgents(workspace, main) {
         makeCatBtn('selected', `Selected (${selectedAgents.length})`);
         for (const cat of presentCategories) {
             const count = sortedAgents.filter(agent => getAgentListKind(agent) === cat).length;
-            makeCatBtn(cat, `${AGENT_CATEGORIES[cat]?.label ?? cat} (${count})`);
+            // Plain "Writing" means "now writing" in several languages, so this category has a caption of its own.
+            const label = cat === 'content'
+                ? translate('Writing', 'scoped.creator.agents_writing', { fallbackKey: 'Writing' })
+                : translate(AGENT_CATEGORIES[cat]?.label ?? cat);
+            makeCatBtn(cat, `${label} (${count})`, true);
         }
         agentBox.append(filterBar);
     }
@@ -110,7 +115,8 @@ export async function renderCreatorAgents(workspace, main) {
 
     const refreshOrder = () => {
         const count = selectedAgents.length;
-        agentSummary.textContent = count ? `${count} selected` : `${sortedAgents.length} available`;
+        agentSummary.textContent = count ? `${count} selected` : formatLocaleSlots(translate('${0} available', 'scoped.creator.agents_available'), sortedAgents.length);
+        agentSummary.toggleAttribute('data-i18n-ignore', !count);
         clearAgentsBtn.disabled = count === 0;
         const selectedChip = categoryButtons.get('selected');
         if (selectedChip) selectedChip.textContent = `Selected (${count})`;
@@ -175,7 +181,7 @@ export async function renderCreatorAgents(workspace, main) {
         const isLocked = draft.locks.includes(target.field);
         const isEmpty = !target.text.trim();
         const isDisabled = isLocked || isEmpty;
-        const targetLabel = target.index === undefined ? (labels[target.field] ?? target.field) : `Alternate greeting ${target.index + 1}`;
+        const targetLabel = target.index === undefined ? (creatorFieldLabel(target.field) ?? target.field) : `Alternate greeting ${target.index + 1}`;
         return { ...target, isLocked, isEmpty, isDisabled, targetLabel };
     });
     const readyTargets = allTargets.filter(target => !target.isDisabled);
@@ -187,7 +193,7 @@ export async function renderCreatorAgents(workspace, main) {
     const fieldToolbar = element('div', 'creator-selector-toolbar');
     const fieldSummary = element('span', 'creator-selector-summary');
     const fieldActions = element('div', 'creator-selector-actions creator-selector-actions--pair');
-    const selectReadyBtn = button('All ready', () => {
+    const selectReadyBtn = button('Select all ready', () => {
         for (const item of fieldInputs) {
             if (!item.target.isDisabled) {
                 selectedFields.add(item.target.key);
@@ -214,8 +220,9 @@ export async function renderCreatorAgents(workspace, main) {
     const refreshFieldSummary = () => {
         const readySelected = readyTargets.filter(target => selectedFields.has(target.key)).length;
         fieldSummary.textContent = readyTargets.length
-            ? `${readySelected} of ${readyTargets.length} ready selected`
+            ? formatLocaleSlots(translate('${0} of ${1} ready selected', 'scoped.creator.fields_ready_selected'), readySelected, readyTargets.length)
             : 'No filled fields ready';
+        fieldSummary.toggleAttribute('data-i18n-ignore', readyTargets.length > 0);
         selectReadyBtn.disabled = !readyTargets.length || readySelected === readyTargets.length;
         clearFieldsBtn.disabled = selectedFields.size === 0;
     };
@@ -272,7 +279,7 @@ export async function renderCreatorAgents(workspace, main) {
     main.append(button('Run selected agents', () => workspace.run(async () => {
         const records = selectedAgents.map(id => {
             const agent = getAgents().find(item => item.id === id);
-            if (!agent) throw new Error('A selected agent is no longer available. Choose your agents again.');
+            if (!agent) throw new Error(uiText('A selected agent is no longer available. Choose your agents again.'));
             return { id: agent.id, name: agent.name, prompt: agent.prompt, connectionProfile: agent.connectionProfile, connectionFallbacks: getAgentConnectionFallbacks(agent, agent.connectionProfile), maxTokens: agent.postProcess?.promptTransformMaxTokens ?? agent.preProcess?.maxTokens ?? agent.companion?.maxTokens, regexScripts: getAgentRegexScripts(agent) };
         });
         const referenceBooks = await (await import('./reference-lore.js')).prepareCreatorReferenceLore(workspace, workspace.session.draft);

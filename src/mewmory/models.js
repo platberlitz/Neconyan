@@ -596,7 +596,7 @@ export function parseDecisionOutput(data, input, threshold = 0.5) {
 }
 
 /** `connectionRole` swaps in a fallback connection while the saved role still guards against mid-run setting changes. */
-async function requestModel(directories, config, name, payload, dataTypes, signal, connectionRole = null, { decision = false, validateDecision } = {}) {
+async function requestModel(directories, config, name, payload, dataTypes, signal, connectionRole = null, { decision = false, validateDecision, beforeDispatch } = {}) {
     if (signal?.aborted) fail('Mewmory request cancelled.', 499);
     const checkCurrent = () => {
         const current = readConfig(directories);
@@ -617,6 +617,7 @@ async function requestModel(directories, config, name, payload, dataTypes, signa
         : !role.nativePolicy ? manualKey(directories, config, name, endpoint) : '';
     const send = (url, options) => {
         checkCurrent();
+        beforeDispatch?.();
         return fetch(url, { ...options, redirect: 'error', size: 4 * 1024 * 1024 });
     };
     const controller = new AbortController();
@@ -804,7 +805,7 @@ function spent(directories, result) {
     return result;
 }
 
-export async function callJsonRole(directories, config, name, contract, input, { dataTypes = SOURCE_TYPES, signal } = {}) {
+export async function callJsonRole(directories, config, name, contract, input, { dataTypes = SOURCE_TYPES, signal, beforeDispatch, useFallbacks = true } = {}) {
     const saved = config.roles[name];
     // A broken own connection still lets the fallbacks answer; a switched-off role or a data permission does not.
     const brokenConnection = Boolean(ROLE_NAMES.includes(name) && saved?.enabled && saved.error);
@@ -835,7 +836,7 @@ export async function callJsonRole(directories, config, name, contract, input, {
                 : defaultDecisionThreshold(activeRole.model);
             let value;
             const result = await requestModel(directories, config, name, decisionPayload, dataTypes, signal, connectionRole, {
-                decision: true,
+                decision: true, beforeDispatch,
                 validateDecision: data => {
                     try {
                         value = parseDecisionOutput(data, input, threshold);
@@ -853,7 +854,7 @@ export async function callJsonRole(directories, config, name, contract, input, {
         checkBudget(inputTokens, activeRole.maxOutputTokens);
         const result = await requestModel(directories, config, name, {
             messages: sent, stream: false, max_tokens: activeRole.maxOutputTokens, temperature: 0.2,
-        }, dataTypes, signal, connectionRole);
+        }, dataTypes, signal, connectionRole, { beforeDispatch });
         let content = result.data.choices?.[0]?.message?.content;
         if (result.data.choices?.[0]?.finish_reason === 'length') fail('The ' + ROLE_LABELS[name] + ' model ran out of reply space, so its answer was cut short and nothing was saved. Raise ' + ROLE_LABELS[name] + ' > Output limit, tokens in Mewmory settings if your model supports it, or lower Messages per update.', 502);
         if (typeof content !== 'string') fail('The model for ' + ROLE_LABELS[name] + ' sent back an empty reply. Check its model connection in Mewmory settings, then try again.', 502);
@@ -880,6 +881,7 @@ export async function callJsonRole(directories, config, name, contract, input, {
             primaryError = error;
         }
     }
+    if (!useFallbacks) throw primaryError;
     const { roles: fallbacks, skipped } = fallbackRoles(directories, config, name, dataTypes);
     // When every connection tried is busy, the earliest of their pauses tells the worker when trying again is worthwhile.
     let retryAt = primaryError.retryAt || 0;

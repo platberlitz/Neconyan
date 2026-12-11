@@ -18,7 +18,7 @@ for (const phone of [false, true]) {
         await creator.getByLabel('Stream live output', { exact: true }).check();
         await creator.getByRole('button', { name: 'Writing partner', exact: true }).click();
         await creator.getByLabel('What would you like to work on?', { exact: true }).fill('Write a shipwright and an active greeting.');
-        await creator.getByLabel('personality', { exact: true }).check();
+        await creator.getByLabel('Personality', { exact: true }).check();
         app.provider.mode.streamReply = { first: '{"fields":{"description":"A patient', rest: ' shipwright."},"coverage":[],"questions":[]}' };
         await creator.getByRole('button', { name: 'Ask for a proposal', exact: true }).click();
         await expect(creator.getByLabel('Model reply', { exact: true })).toHaveValue(/A patient/, { timeout: 30000 });

@@ -89,12 +89,41 @@ describe('prompt help markup', () => {
     test('one button and one tooltip, named after the setting, starting closed', () => {
         const html = help.buildPromptHelpHtml({ label: 'History count', text: 'Choose all <completed> notes.' });
         expect(html).toContain('<button type="button" class="ica--prompt-help-btn" aria-label="History count: more information"');
-        expect(html).toMatch(/aria-describedby="(ica--prompt-help-\d+)" aria-controls="\1" aria-expanded="false" data-prompt-help><\/button>/);
-        expect(html).toContain('<span class="ica--prompt-help-tip" id="ica--prompt-help-');
+        expect(html).toMatch(/aria-describedby="(ica--prompt-help-History-count)" aria-controls="\1" aria-expanded="false" data-prompt-help><\/button>/);
+        expect(html).toContain('<span class="ica--prompt-help-tip" id="ica--prompt-help-History-count"');
         // The text sits in a body of its own, so the body can scroll without cutting off the box's arrow.
         expect(html).toContain('role="tooltip" popover="manual" hidden data-i18n-ignore><span class="ica--prompt-help-tip-body">Choose all &lt;completed&gt; notes.</span></span>');
         expect(help.buildPromptHelpHtml({ label: 'A', text: 'a', id: 'tip-a' })).toContain('id="tip-a" role="tooltip"');
         expect(help.buildPromptHelpHtml({ label: 'A', text: ['one', '', 'two'] })).toContain('class="ica--prompt-help-tip-body">one two</span>');
+    });
+
+    test('a tooltip id names its surface, its agent and its line, and changes for none of them twice', () => {
+        const panel = help.promptHelpId('panel', 'a', 'exclude');
+        expect(panel).toBe('ica--prompt-help-panel-a-exclude');
+        expect(help.promptHelpId('panel', 'a', 'exclude')).toBe(panel);
+        // The card, the panel and the dashboard can show one agent at the same time without sharing an id.
+        expect(help.promptHelpId('card', 'a', 'exclude')).not.toBe(panel);
+        expect(help.promptHelpId('dashboard', 'a', 'exclude')).not.toBe(panel);
+        expect(help.promptHelpId('panel', 'b', 'exclude')).not.toBe(panel);
+        expect(help.promptHelpId('panel', 'a', 'paused')).not.toBe(panel);
+        // Spaces and selector punctuation become dashes, so the id stays plain in markup.
+        expect(help.promptHelpId('quick settings', 'agent one/two', 'history count')).toBe('ica--prompt-help-quick-settings-agent-one-two-history-count');
+        expect(help.promptHelpId('panel', undefined, '')).toBe('ica--prompt-help-panel--');
+    });
+
+    test('the same help drawn again has the same id, with or without an explicit one', () => {
+        const first = help.buildPromptHelpHtml({ label: 'History count', text: 'Choose all <completed> notes.' });
+        const again = help.buildPromptHelpHtml({ label: 'History count', text: 'Choose all <completed> notes.' });
+        expect(again).toBe(first);
+        expect(first).toContain('id="ica--prompt-help-History-count"');
+        // A companion panel compares its markup with what it was drawn from, so the ids must repeat.
+        const agent = { id: 'a', name: 'Alpha', execution: 'companion', companion: { includeInChatHistory: true, feedback: { enabled: true } } };
+        const card = quick.buildCompanionQuickControlsHtml(agent, { scope: 'card' });
+        expect(quick.buildCompanionQuickControlsHtml(agent, { scope: 'card' })).toBe(card);
+        const panel = quick.buildCompanionQuickControlsHtml(agent, { scope: 'panel' });
+        expect(panel).toContain('id="ica--prompt-help-panel-a-exclude"');
+        expect(panel).not.toContain('ica--prompt-help-card-a-');
+        expect(card).toContain('id="ica--prompt-help-card-a-exclude"');
     });
 
     test('every help button in a string is usable by assistive technology', () => {
@@ -107,13 +136,13 @@ describe('prompt help markup', () => {
         expect(html).toContain('data-prompt-help></button>');
         for (const button of buttons) {
             expect(button).toMatch(/aria-label="[^"]+: more information"/);
-            expect(button).toMatch(/aria-describedby="ica--prompt-help-\d+"/);
+            expect(button).toMatch(/aria-describedby="ica--prompt-help-card-a-[A-Za-z]+"/);
             // The button says which tooltip it opens, and that is the tooltip that describes it.
-            expect(button).toMatch(/aria-describedby="(ica--prompt-help-\d+)" aria-controls="\1"/);
+            expect(button).toMatch(/aria-describedby="(ica--prompt-help-card-a-[A-Za-z]+)" aria-controls="\1"/);
             expect(button).toContain('type="button"');
         }
         // Every tooltip has its own id, so a control never points at another line's explanation.
-        const ids = [...html.matchAll(/id="(ica--prompt-help-\d+)"/g)].map(match => match[1]);
+        const ids = [...html.matchAll(/id="(ica--prompt-help-[^"]+)"/g)].map(match => match[1]);
         expect(new Set(ids).size).toBe(ids.length);
         for (const button of buttons) {
             expect(ids).toContain(button.match(/aria-controls="([^"]+)"/)[1]);
@@ -154,7 +183,7 @@ describe('prompt help markup', () => {
         }
         // The paused note takes a line of its own, under the switch it explains.
         const source = fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/companion/companion-quick-controls.js', import.meta.url), 'utf8');
-        expect(source).toContain('<span class="ica--prompt-line"><small>Kept out of the chat prompt</small>${promptHelp(agent, \'paused\', \'Kept out of the chat prompt\')}</span>');
+        expect(source).toContain('<span class="ica--prompt-line"><small>Kept out of the chat prompt</small>${promptHelp(\'paused\', \'Kept out of the chat prompt\')}</span>');
     });
 
     test('the phone rules keep each button a disc at the end of its line', () => {

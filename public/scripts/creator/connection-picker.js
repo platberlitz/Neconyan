@@ -4,6 +4,7 @@ import { ConnectionManagerRequestService } from '../extensions/shared.js';
 import { element, button, textField } from './fields.js';
 import { getGeneratingModel } from '../../script.js';
 import { isKimiK3Model } from '../openai-model-capabilities.js';
+import { uiText } from '../ui-text.js';
 
 export function renderCreatorConnection(workspace, main) {
     const value = workspace.session.draft.writing?.connection ?? {};
@@ -12,7 +13,7 @@ export function renderCreatorConnection(workspace, main) {
     try { profiles = ConnectionManagerRequestService.getSupportedProfiles(); } catch { unavailable = true; }
     const group = element('fieldset', 'creator-fieldset');
     group.dataset.creatorConnection = '';
-    group.append(element('legend', '', 'Model connection'), element('p', 'creator-muted', 'Used for all Catelier writing requests. Failed requests try fallback profiles in order. The output limit is sent as entered, without automatic adjustment to the model. Lower it if your provider rejects it or your local model has a smaller context.'));
+    group.append(element('legend', '', 'Model connection'), element('p', 'creator-muted', uiText('Used for all Catelier writing requests. Failed requests try fallback profiles in order. The output limit is sent as entered, without automatic adjustment to the model. Lower it if your provider rejects it or your local model has a smaller context.')));
     if (unavailable) group.append(element('p', 'creator-muted', 'Connection Manager is unavailable. Choose Current connection to keep writing. Saved profile choices are retained until you change them.'));
     const edit = (change, redraw = true) => workspace.editGlobal(next => {
         next.writing ??= {};
@@ -63,7 +64,7 @@ export function renderCreatorConnection(workspace, main) {
     }));
     const models = [value.profile ? profiles.find(profile => profile.id === value.profile)?.model : getGeneratingModel(), ...(value.fallbacks ?? []).map(id => profiles.find(profile => profile.id === id)?.model)];
     if (models.some(isKimiK3Model)) group.append(textField('Partial prefill', value.partialPrefill ?? '', partialPrefill => edit(next => { next.partialPrefill = partialPrefill; }, false), {
-        rows: 3, hint: 'Used instead of Prefill for Kimi K3 and K3.1 Pro, including fallback connections. Sends partial: true. Leave blank to use Prefill. A <think> block starts the model’s reasoning.',
+        rows: 3, hint: uiText('Used instead of Prefill for Kimi K3 and K3.1 Pro, including fallback connections. Sends partial: true. Leave blank to use Prefill. A <think> block starts the model’s reasoning.'),
     }));
     const streaming = element('label', 'creator-choice-pill');
     const toggle = element('input'); toggle.type = 'checkbox'; toggle.checked = value.stream === true;

@@ -312,7 +312,7 @@ function temperatureControl(row) {
 function refreshRoleAvailability() {
     if (!popover || !isFloatOpen(popover)) return;
     const retry = api.storyRetryAvailability?.();
-    const rewrite = api.storyRewriteAvailability?.();
+    const rewrite = api.storyRewriteControls?.();
     for (const note of popover.querySelectorAll('[data-route-availability]')) {
         const role = note.dataset.routeAvailability;
         const state = role === 'selection' ? rewrite : role === (retry?.role ?? 'continuation') ? retry : null;

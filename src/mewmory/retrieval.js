@@ -187,16 +187,25 @@ export function sceneForModel(scene) {
     return trimmed;
 }
 
-export function forcedMatches(state, documents, query, asOf) {
+function classifyForcedMatches(state, documents, query, asOf) {
     const queryTerms = new Set(terms(query));
-    const records = eligibleRecords(state, { asOf }).filter(record => record.pinned
-        || (record.kind === 'commitment' && record.status === 'active'
-            && record.triggerTerms.some(trigger => {
-                const words = terms(trigger);
-                return words.length > 0 && words.every(term => queryTerms.has(term));
-            })));
-    const ids = new Set(records.map(record => record.id));
-    return documents.filter(document => ids.has(document.recordId));
+    const forcedRecordIds = new Set();
+    const cueRecordIds = new Set();
+    for (const record of eligibleRecords(state, { asOf })) {
+        const cueMatched = record.kind === 'commitment' && record.status === 'active'
+            && Array.isArray(record.triggerTerms) && record.triggerTerms.some(trigger => {
+            const words = terms(trigger);
+            return words.length > 0 && words.every(term => queryTerms.has(term));
+        });
+        if (cueMatched) cueRecordIds.add(record.id);
+        if (record.pinned || cueMatched) forcedRecordIds.add(record.id);
+    }
+    const matches = documents.filter(document => forcedRecordIds.has(document.recordId));
+    return { documents: matches, cuePromiseIds: matches.filter(document => cueRecordIds.has(document.recordId)).map(document => document.id) };
+}
+
+export function forcedMatches(state, documents, query, asOf) {
+    return classifyForcedMatches(state, documents, query, asOf).documents;
 }
 
 async function selectMemories(state, directories, config, documents, scene, allDocuments, asOf, signal, call, sourceDocuments = () => allDocuments) {
@@ -332,7 +341,7 @@ export async function recall(directories, locator, {
             indexError = error.message;
         }
     }
-    let forced = forcedMatches(view, allowedDocuments, query, asOf);
+    let { documents: forced, cuePromiseIds } = classifyForcedMatches(view, allowedDocuments, query, asOf);
     let candidates = [...new Map([...forced, ...hybridCandidates(allowedDocuments, query, vector,
         state.index.vectors, config.candidateLimit, retrieval)].map(document => [document.id, document])).values()];
     // An author's inspection query can change the picks without changing the scene fingerprint.
@@ -374,7 +383,7 @@ export async function recall(directories, locator, {
     let { expanded: currentDocuments, value: assembly } = assemble(allowedDocuments, selectedIds, forced);
     let fallbackAssembly = assembly;
     if (proof.length && local) {
-        const fallbackForced = forcedMatches(view, allDocuments, query, asOf);
+        const { documents: fallbackForced, cuePromiseIds: fallbackCuePromiseIds } = classifyForcedMatches(view, allDocuments, query, asOf);
         const fallbackCandidates = hybridCandidates(allDocuments, query, vector, state.index.vectors, config.candidateLimit, retrieval);
         const fallbackIds = new Set([...fallbackForced.map(document => document.id),
             ...[...new Set([...(cached?.selections || []).map(item => item.recordId), ...fallbackCandidates.map(item => item.id)])].slice(0, retrieval.resultLimit)]);
@@ -384,6 +393,7 @@ export async function recall(directories, locator, {
             suppressedIds = new Set();
             allowedDocuments = allDocuments;
             forced = fallbackForced;
+            cuePromiseIds = fallbackCuePromiseIds;
             candidates = fallbackCandidates;
             rankedIds = [...fallbackIds];
             selectedIds = fallbackIds;
@@ -406,7 +416,7 @@ export async function recall(directories, locator, {
             documents: allDocuments.length, indexed: Object.keys(state.index.vectors).length, selected: assembly.selected,
             expanded: currentDocuments.filter(document => !selectedIds.has(document.id)).map(document => document.id),
             limited: rankedIds.slice(retrieval.resultLimit), proposedPassagesSkipped: suppressedIds.size },
-        forcedIds: forced.map(document => document.id), omitted: assembly.omitted, usage,
+        forcedIds: forced.map(document => document.id), cuePromiseIds, omitted: assembly.omitted, usage,
         sourceCount, validationFingerprint, background, coverageSignature, sceneOnly: !manualQuery,
         ...(viewerKey ? { viewerKey } : {}),
     };

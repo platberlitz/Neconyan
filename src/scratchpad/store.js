@@ -383,6 +383,12 @@ function normaliseMessage(input, { allowInternalKeys = false, allowSwipes = true
             if (typeof input.compareGroup === 'string' && ID_PATTERN.test(input.compareGroup)) message.compareGroup = input.compareGroup;
             if (input.connection !== undefined && isPlainObject(input.connection)) message.connection = normaliseConnection(input.connection);
             if (typeof input.connectionLabel === 'string' && input.connectionLabel.trim()) message.connectionLabel = boundedString(input.connectionLabel, 200, { trim: true });
+            const scope = input.memorySourceScope;
+            if (typeof scope?.branchId === 'string' && scope.branchId.length <= 160 && Array.isArray(scope.refs)) {
+                const refs = scope.refs.slice(0, 60).filter(ref => typeof ref?.id === 'string' && ref.id.length <= 160
+                    && Number.isSafeInteger(ref.revision) && ref.revision > 0).map(({ id, revision }) => ({ id, revision }));
+                message.memorySourceScope = { branchId: scope.branchId, refs };
+            }
             const sharedPreset = normalisePresetTargets(input.sharedPreset);
             if (sharedPreset.length) message.sharedPreset = sharedPreset;
             const images = normaliseStoredImages(input.images);
@@ -802,7 +808,7 @@ export function createSession(bucket, input = {}, { inheritSettings = true } = {
         const contextSource = Object.fromEntries(Object.entries(normaliseSource(bucket.source)).filter(([key]) => key !== 'scope'));
         const imported = item => {
             const message = normaliseMessage({ ...item, id: undefined, state: 'done', jobId: undefined, proposals: undefined, notebookProposals: undefined,
-                sharedAvatar: undefined, sharedPersona: undefined, sharedPreset: undefined, images: undefined, targets: undefined, contextSource });
+                sharedAvatar: undefined, sharedPersona: undefined, sharedPreset: undefined, memorySourceScope: undefined, images: undefined, targets: undefined, contextSource });
             // A file can carry source links, but they are marked: this server never ran that search.
             const webSearch = message?.role === 'assistant' ? normaliseStoredWebSearch(item?.webSearch) : undefined;
             if (webSearch) message.webSearch = { ...webSearch, imported: true };

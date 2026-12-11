@@ -685,26 +685,60 @@ function text(value, max = 32768) {
     return typeof value === 'string' ? value.slice(0, max) : '';
 }
 
-function greetingsOf(meta) {
-    const values = [];
-    const add = (value) => {
-        const item = text(value).trim();
-        if (item !== '' && !values.includes(item)) {
-            values.push(item);
+/**
+ * Two copies of one greeting can differ in line endings or in the whitespace
+ * at the end of a line. That is not a second greeting.
+ */
+function greetingKey(value) {
+    return value.replace(/\r\n?/g, '\n').split('\n').map((line) => line.trimEnd()).join('\n').trim();
+}
+
+/**
+ * @param {unknown[]} values
+ * @param {string[]} [excluded]
+ * @returns {string[]}
+ */
+function uniqueGreetings(values, excluded = []) {
+    const seen = new Set(excluded.map(greetingKey));
+    const greetings = [];
+    for (const value of values) {
+        const greeting = text(value).trim();
+        const key = greetingKey(greeting);
+        if (key === '' || seen.has(key)) {
+            continue;
         }
+        seen.add(key);
+        greetings.push(greeting);
+    }
+    return greetings;
+}
+
+/**
+ * JanitorAI lists a character's greetings in slots. On a card that hides its
+ * definition the first slot comes back empty while the later intros keep
+ * their own slots, so the list must not be compacted: that would move the
+ * second intro into the first message. The legacy `first_message` carries the
+ * same greeting as the first slot, so it only ever fills an empty first slot
+ * and is never added as another alternate.
+ *
+ * @param {any} meta character metadata from /hampter/characters/:id
+ * @returns {{ first: string, alternates: string[], missingFirstSlot: boolean }}
+ */
+export function extractGreetings(meta) {
+    const slots = Array.isArray(meta?.first_messages) ? meta.first_messages : [];
+    const extra = Array.isArray(meta?.alternate_greetings) ? meta.alternate_greetings : [];
+    const legacy = text(meta?.first_message).trim();
+    const first = slots.length > 0 ? text(slots[0]).trim() || legacy : legacy;
+    const alternates = uniqueGreetings([...slots.slice(1), ...extra], [first]);
+    return {
+        first,
+        alternates,
+        missingFirstSlot: first === '' && (slots.length > 0 || alternates.length > 0),
     };
-    if (Array.isArray(meta?.first_messages)) {
-        meta.first_messages.forEach(add);
-    }
-    add(meta?.first_message);
-    if (Array.isArray(meta?.alternate_greetings)) {
-        meta.alternate_greetings.forEach(add);
-    }
-    return values;
 }
 
 export function buildPublicCard(meta) {
-    const greetings = greetingsOf(meta);
+    const greetings = extractGreetings(meta);
     const personality = text(meta?.personality).trim();
     const scenario = text(meta?.scenario).trim();
     if (!meta?.showdefinition || (personality === '' && scenario === '')) {
@@ -723,12 +757,12 @@ export function buildPublicCard(meta) {
             description: personality,
             personality: '',
             scenario,
-            first_mes: greetings[0] ?? '',
+            first_mes: greetings.first,
             mes_example: text(meta?.example_dialogs),
             creator_notes: text(meta?.description),
             system_prompt: text(meta?.system_prompt),
             post_history_instructions: text(meta?.post_history_instructions),
-            alternate_greetings: greetings.slice(1),
+            alternate_greetings: greetings.alternates,
             tags: Array.isArray(meta?.custom_tags)
                 ? meta.custom_tags.filter((tag) => typeof tag === 'string').slice(0, 32)
                 : [],
@@ -834,11 +868,11 @@ function taggedText(payload, tag) {
 
 function assistantText(payload) {
     const message = (Array.isArray(payload?.messages) ? payload.messages : [])
-        .find((candidate) => candidate?.role === 'assistant' && typeof candidate.content === 'string');
-    return message?.content?.trim() ?? '';
+        .find((candidate) => candidate?.role === 'assistant' && messageContent(candidate).trim() !== '');
+    return message ? messageContent(message).trim() : '';
 }
 
-export function buildPrivateCard(payload, meta, { personaNames = [] } = {}) {
+export function buildPrivateCard(payload, meta, { personaNames = [], chatGreeting = '' } = {}) {
     const captured = cardTextFromCapture(payload);
     if (!captured?.text) {
         throw new JannyBrowserError('janny_private_capture_failed', 502);
@@ -848,8 +882,17 @@ export function buildPrivateCard(payload, meta, { personaNames = [] } = {}) {
     const rpName = chatName || name;
     const names = [...personaNames, ...personaNamesFromCapture(payload)];
     const fromCapture = (value) => restoreUserMacro(withoutUserPersona(value), names, rpName);
-    const greetings = greetingsOf(meta);
-    const firstMessage = greetings[0] ?? fromCapture(assistantText(payload));
+    const metaGreetings = extractGreetings(meta);
+    const firstMessage = metaGreetings.first
+        || fromCapture(typeof chatGreeting === 'string' ? chatGreeting : '')
+        || fromCapture(assistantText(payload));
+    // A card that hides its definition leaves its first greeting slot empty.
+    // The capture chat or prompt usually still shows the greeting. Without it
+    // the card would quietly open on the second intro, so refuse it instead.
+    if (metaGreetings.missingFirstSlot && firstMessage === '') {
+        throw new JannyBrowserError('janny_private_capture_failed', 502,
+            'JanitorAI left the first greeting empty and the capture did not show it');
+    }
     return {
         spec: 'chara_card_v2',
         spec_version: '2.0',
@@ -864,7 +907,7 @@ export function buildPrivateCard(payload, meta, { personaNames = [] } = {}) {
             creator_notes: text(meta?.description),
             system_prompt: '',
             post_history_instructions: '',
-            alternate_greetings: greetings.slice(1),
+            alternate_greetings: uniqueGreetings(metaGreetings.alternates, [firstMessage]),
             tags: Array.isArray(meta?.custom_tags)
                 ? meta.custom_tags.filter((tag) => typeof tag === 'string').slice(0, 32)
                 : [],
@@ -946,22 +989,82 @@ async function createChat(page, id, snapshot) {
     return data?.id === null || data?.id === undefined ? null : String(data.id);
 }
 
+function chatMessageId(candidate) {
+    const value = candidate?.id;
+    if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) {
+        return null;
+    }
+    const id = Number(value);
+    return Number.isFinite(id) ? id : null;
+}
+
+function chatMessageTime(candidate) {
+    const value = candidate?.created_at ?? candidate?.createdAt;
+    if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) {
+        return null;
+    }
+    const time = new Date(value).getTime();
+    return Number.isFinite(time) ? time : null;
+}
+
 /**
- * The persona JanitorAI applied to the capture chat is the name it put in
- * place of {{user}}. The lookup only refines the import, so it fails quietly
- * unless the visible login changed.
+ * The entry whose number is smallest. Entries without a number never win,
+ * and a tie goes to the entry listed last.
  */
-async function chatPersonaNames(page, chatId, snapshot) {
+function earliestOf(candidates, read) {
+    let chosen = null;
+    let best = null;
+    for (const candidate of candidates) {
+        const value = read(candidate);
+        if (value === null || (best !== null && value > best)) {
+            continue;
+        }
+        chosen = candidate;
+        best = value;
+    }
+    return chosen;
+}
+
+/**
+ * A new JanitorAI chat opens with the character's first greeting already in
+ * it. On a card which hides its definition the character payload leaves the
+ * first greeting out, so this message is where it can still be read. The
+ * chat payload lists messages newest first.
+ *
+ * @param {any} chat response of /hampter/chats/:id
+ * @returns {string} the greeting, or an empty string when the chat has none
+ */
+export function chatFirstMessage(chat) {
+    const bots = (Array.isArray(chat?.chatMessages) ? chat.chatMessages : [])
+        .filter((candidate) => candidate?.is_bot === true && typeof candidate?.message === 'string' && candidate.message.trim() !== '');
+    const main = bots.filter((candidate) => candidate?.is_main === true);
+    const greetings = main.length > 0 ? main : bots;
+    const greeting = earliestOf(greetings, chatMessageId)
+        ?? earliestOf(greetings, chatMessageTime)
+        ?? greetings[greetings.length - 1];
+    return greeting?.message.trim() ?? '';
+}
+
+/**
+ * The capture chat is read once for the two things it knows better than the
+ * character payload: the persona JanitorAI applied, which is the name it put
+ * in place of {{user}}, and the greeting it opened with. Both only refine the
+ * import, so the lookup fails quietly unless the visible login changed.
+ */
+async function chatCaptureDetails(page, chatId, snapshot) {
     try {
         const chat = await withTimeout(captureRequest(page, snapshot, `${snapshot.origin}/hampter/chats/${encodeURIComponent(chatId)}`));
-        return (Array.isArray(chat?.personas) ? chat.personas : [])
-            .map((persona) => persona?.name)
-            .filter((name) => typeof name === 'string');
+        return {
+            personaNames: (Array.isArray(chat?.personas) ? chat.personas : [])
+                .map((persona) => persona?.name)
+                .filter((name) => typeof name === 'string'),
+            firstMessage: chatFirstMessage(chat),
+        };
     } catch (error) {
         if (error?.code === 'janny_restore_failed') {
             throw error;
         }
-        return [];
+        return { personaNames: [], firstMessage: '' };
     }
 }
 
@@ -992,8 +1095,8 @@ async function capturePrivateCard(page, origin, id, meta, recovery) {
             sendMessage(page, '.'),
         ]);
         const payload = await withTimeout(capturedResponseBody(response));
-        const personaNames = await chatPersonaNames(page, chatId, snapshot);
-        return buildPrivateCard(payload, meta, { personaNames });
+        const { personaNames, firstMessage } = await chatCaptureDetails(page, chatId, snapshot);
+        return buildPrivateCard(payload, meta, { personaNames, chatGreeting: firstMessage });
     } catch (error) {
         if (error instanceof JannyBrowserError) {
             throw error;

@@ -2,6 +2,8 @@
  * DOM layer: the story bar, block stamping, the
  * tap-to-edit bridge into the host's own message editor, the wand entry and
  * the settings drawer. The manuscript look itself is style.css under body.sbstory.
+ * The mode button, the wand entry and the drawer shell come from shell.js, which
+ * index.js keeps on the page before these writing tools have loaded.
  */
 import * as api from './api.js';
 import { storyOwnsKey } from './dom.js';
@@ -14,11 +16,12 @@ import { applyStudio, runAction, typographyChanged, unmountStudio } from './stud
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
 import { attachPassageEditor, detachPassageEditor } from './passage-editor.js';
 import { mountVariations, recordManualEditSnapshot, unmountVariations } from './variations.js';
+import { el, ensureEntryChrome, getEntryDrawer, refreshEntryChrome, releaseEntryChrome } from './shell.js';
+
+export { el };
 
 const BAR_ID = 'sbstory-bar';
 export const PREWRITE_TRAY_ID = 'sbstory-prewrite-tray';
-const MENU_ITEM_ID = 'sbstory-menu-item';
-const DRAWER_ID = 'sbstory-settings';
 const HINT_KEY = 'NeconyanStoryMode_editHintShown';
 
 let bar = null;
@@ -27,16 +30,13 @@ let directionInput = null;
 let wordCount = null;
 let barStatus = null;
 let thinkingPopup = null;
-let menuItem = null;
-let nativeModeButton = null;
 let drawer = null;
+let drawerContent = null;
 let drawerHandlers = { onChatToggle: null, onChange: null };
-let menuToggle = null;
 let lastEditor = null;
 let prewriteTray = null;
 let cancelEditorReveal = null;
 let listenerController = null;
-let drawerIconObserver = null;
 let drawerRerenderPending = false;
 let drawerCharacter = undefined;
 let editHintShown = false;
@@ -51,23 +51,6 @@ function sameChat(context) {
 /** Keep host shortcuts outside our popups, without cancelling native keys or Popup's own Enter handler. */
 function containPopupKeys(event) {
     event.stopPropagation();
-}
-
-export function el(tag, { className = '', text = '', attrs = {} } = {}) {
-    const node = document.createElement(tag);
-    if (className) {
-        node.className = className;
-    }
-    if (text) {
-        node.textContent = text;
-    }
-    for (const [key, value] of Object.entries(attrs)) {
-        if (value === null || value === undefined || value === false) {
-            continue;
-        }
-        node.setAttribute(key, value === true ? '' : String(value));
-    }
-    return node;
 }
 
 function iconButton({ id, icon, label, title, className = 'menu_button menu_button_icon sbstory-btn', onClick }) {
@@ -862,7 +845,7 @@ function composerIdle() {
 }
 
 function rewriteContextHint() {
-    return api.storyRewriteAvailability().reason || 'The selected connection’s context limit determines how much saved history fits.';
+    return api.storyRewriteControls().reason || 'The selected connection’s context limit determines how much saved history fits.';
 }
 
 /** Keyboard layer: Alt+Enter continue, Alt+R/Z/Y, host swipe keys held off, Escape keeps an edit. */
@@ -941,125 +924,34 @@ export function bindEscapeSave() {
 
 // ---------------------------------------------------------------- wand entry
 
+/** Hands the mode button and the wand entry, already on the page, this module's handlers. */
 export function ensureMenuItem({ onToggle }) {
-    const host = document.getElementById('extensionsMenu');
-    if (!host) {
-        return;
-    }
-    menuToggle = onToggle;
-    const modes = document.getElementById('sb_character_mode_toggle');
-    if (document.body.classList.contains('neconyan') && modes && !nativeModeButton) {
-        nativeModeButton = el('button', {
-            className: 'sb-character-shell-mode-button',
-            attrs: { id: 'sbstory-mode-button', type: 'button', 'aria-pressed': 'false' },
-        });
-        nativeModeButton.append(
-            el('i', { className: 'fa-solid fa-book-open', attrs: { 'aria-hidden': 'true' } }),
-            el('span', { text: 'Story Mode' }),
-        );
-        nativeModeButton.addEventListener('click', async () => {
-            nativeModeButton.disabled = true;
-            try {
-                const chatVisible = Boolean(document.getElementById('chat')?.getClientRects().length);
-                const changed = await menuToggle?.(chatVisible ? undefined : true);
-                if (changed) document.getElementById('sb_character_shell_close')?.click();
-            } finally {
-                refreshMenuItem(api.isEnabled());
-            }
-        });
-        modes.insertAdjacentElement('afterend', nativeModeButton);
-        window.addEventListener('neconyan:hopper-state-changed', refreshNativeMode);
-        window.addEventListener('sb:conversation-workspace-state-changed', refreshNativeMode);
-    }
-    if (!menuItem) {
-        // Wand entries must be divs: the host styles `#extensionsMenu > div`.
-        menuItem = el('div', { className: 'list-group-item flex-container flexGap5 interactable', attrs: { id: MENU_ITEM_ID, role: 'button', tabindex: '0' } });
-        menuItem.append(
-            el('div', { className: 'fa-solid fa-feather-pointed extensionsMenuExtensionButton', attrs: { 'aria-hidden': 'true' } }),
-            el('span', { className: 'sbstory-menu-label', text: 'Story Mode' }),
-            el('span', { className: 'sbstory-menu-state' }),
-        );
-        const activate = (event) => {
-            event.preventDefault();
-            void menuToggle?.();
-        };
-        menuItem.addEventListener('click', activate);
-        menuItem.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-                event.stopPropagation();
-                activate(event);
-            }
-        });
-    }
-    if (menuItem.parentElement !== host) {
-        host.append(menuItem);
-    }
-    refreshMenuItem(api.isEnabled());
-    // a11y.js restamps every `.options-content .list-group-item` as a listitem a tick later.
-    setTimeout(() => menuItem?.setAttribute('role', 'button'), 0);
-}
-
-function refreshNativeMode() {
-    refreshMenuItem(api.isEnabled());
+    ensureEntryChrome({ onToggle, refresh: () => refreshMenuItem(api.isEnabled()) });
 }
 
 export function refreshMenuItem(enabled) {
-    if (nativeModeButton) {
-        nativeModeButton.disabled = !api.hasChat() || api.isBusy();
-        const visible = enabled && Boolean(document.getElementById('chat')?.getClientRects().length);
-        nativeModeButton.setAttribute('aria-pressed', String(Boolean(visible)));
-        nativeModeButton.title = !api.hasChat() ? 'Open a chat to use Story Mode'
-            : visible ? 'Turn Story Mode off for this chat' : 'Write this chat as a continuous story';
-    }
-    if (!menuItem) {
-        return;
-    }
-    const state = menuItem.querySelector('.sbstory-menu-state');
-    if (state) {
-        state.textContent = enabled ? 'On' : 'Off';
-        state.toggleAttribute('data-on', Boolean(enabled));
-    }
-    menuItem.title = enabled ? 'Turn Story Mode off for this chat' : 'Turn Story Mode on for this chat';
-    menuItem.setAttribute('aria-pressed', String(Boolean(enabled)));
-    menuItem.setAttribute('role', 'button');
+    refreshEntryChrome({ enabled, hasChat: api.hasChat(), busy: api.isBusy() });
 }
 
 // ---------------------------------------------------------------- settings drawer
 
 export function ensureDrawer(handlers) {
     drawerHandlers = { ...drawerHandlers, ...handlers };
-    const host = document.getElementById('extensions_settings2') ?? document.getElementById('extensions_settings');
-    if (!host) {
+    // The drawer shell is on the page from startup and stays where the host last put it,
+    // which may be the included-tool page.
+    drawer = getEntryDrawer();
+    if (!drawer) {
         return;
     }
-    if (!drawer) {
-        drawer = el('div', { className: 'inline-drawer sbstory-drawer', attrs: { id: DRAWER_ID, 'data-extension-name': 'Neconyan-Story-Mode' } });
-        // Same markup as every bundled drawer so host and theme CSS style it; the host toggles it on click.
-        const toggle = el('div', { className: 'inline-drawer-toggle inline-drawer-header', attrs: { role: 'button', tabindex: '0', 'aria-expanded': 'false', 'aria-controls': `${DRAWER_ID}-content` } });
-        // tabindex -1: keyboard.js would otherwise make the icon a second, silent tab stop inside the header button.
-        const icon = el('div', { className: 'fa-solid fa-circle-chevron-down inline-drawer-icon down', attrs: { 'aria-hidden': 'true', tabindex: '-1' } });
-        toggle.append(el('b', { text: 'Story Mode' }), icon);
-        toggle.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                event.stopPropagation();
-                toggle.click();
-            }
-        });
-        // The host flips the icon's classes on click and when it restores a remembered open state; mirror that into ARIA.
-        drawerIconObserver = new MutationObserver(() => toggle.setAttribute('aria-expanded', String(icon.classList.contains('up'))));
-        drawerIconObserver.observe(icon, { attributes: true, attributeFilter: ['class'] });
-        const content = el('div', { className: 'inline-drawer-content', attrs: { id: `${DRAWER_ID}-content` } });
+    const content = drawer.querySelector('.inline-drawer-content');
+    if (content && content !== drawerContent) {
+        drawerContent = content;
         content.addEventListener('focusout', () => {
             // Change/blur handlers start their save before this deferred rebuild checks for it.
             queueMicrotask(() => {
                 if (drawerRerenderPending) renderDrawer();
             });
         });
-        drawer.append(toggle, content);
-    }
-    if (drawer.parentElement !== host) {
-        host.append(drawer);
     }
     renderDrawer();
 }
@@ -1476,24 +1368,17 @@ export function unmountAll() {
     cleanupStamps();
     unmountVariations();
     detachPassageEditor();
-    drawerIconObserver?.disconnect();
-    drawerIconObserver = null;
+    releaseEntryChrome();
     prewriteTray?.remove();
     prewriteTray = null;
     bar?.remove();
-    menuItem?.remove();
-    nativeModeButton?.remove();
-    window.removeEventListener('neconyan:hopper-state-changed', refreshNativeMode);
-    window.removeEventListener('sb:conversation-workspace-state-changed', refreshNativeMode);
-    drawer?.remove();
     bar = null;
     directionWrap = null;
     directionInput = null;
     wordCount = null;
     barStatus = null;
-    menuItem = null;
-    nativeModeButton = null;
     drawer = null;
+    drawerContent = null;
     drawerRerenderPending = false;
     drawerCharacter = undefined;
     lastEditor = null;

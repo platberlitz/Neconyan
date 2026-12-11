@@ -1,6 +1,7 @@
 import { CHARACTER_CAST_EXTENSION_KEY, isUnknownCastVersion, normalizeCharacterCast } from '../character-cast.js';
 import { serializeWorldInfoEntry } from '../world-info-character-book.js';
 import { creatorCardV3, normalizeCreatorNickname } from './model.js';
+import { uiText } from '../ui-text.js';
 
 // Native World Info positions are part of the card interchange format.
 const POSITIONS = { before: 0, after: 1, ANTop: 2, ANBottom: 3, atDepth: 4, EMTop: 5, EMBottom: 6, outlet: 7 };
@@ -27,7 +28,7 @@ export function creatorPublicationCard(draft, { ccv3 = false } = {}) {
         if (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(imported[field])) card.data[field] = list.filter(item => typeof item !== 'string' || item.trim());
     }
     const embedded = draft.books.filter(book => book.mode === 'embedded' && !book.detached);
-    if (embedded.length > 1) throw new Error('A character card can contain one portable lorebook. Combine or detach the others.');
+    if (embedded.length > 1) throw new Error(uiText('A character card can contain one portable lorebook. Combine or detach the others.'));
     if (embedded.length) card.data.character_book = creatorEmbeddedBook(embedded[0]);
     else if (draft.books.some(book => book.mode === 'embedded' && book.detached)) delete card.data.character_book;
     normalizeCreatorNickname(card);

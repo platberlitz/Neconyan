@@ -1,5 +1,5 @@
 import express from 'express';
-import { mewmoryContextLocked, mewmoryRecordLocked, saveMewmoryCorrection } from '../scratchpad/mewmory.js';
+import { commitMemoryCreation, mewmoryContextLocked, mewmoryRecordLocked, reviewMemoryCreation, saveMewmoryCorrection } from '../scratchpad/mewmory.js';
 import { getJob } from '../jobs/store.js';
 import { requireAdminMiddleware } from '../users.js';
 import { collectAccountEvidence, collectAdminEvidence } from '../scratchpad/evidence.js';
@@ -415,6 +415,21 @@ router.post('/mewmory/context', (request, response) => {
 
 function memorySessionSettings(lease, source, sessionId) {
     return findSession(readBucketLocked(lease, source), requireId(sessionId, 'session')).settings;
+}
+
+for (const action of ['review', 'save', 'undo']) {
+    router.post('/mewmory/create/' + action, (request, response) => {
+        try {
+            const body = request.body ?? {};
+            const source = normaliseSource(body.source);
+            const result = withScratchpad(scratchpadAccountBase(request), lease => {
+                const session = findSession(readBucketLocked(lease, source), requireId(body.sessionId, 'session'));
+                return action === 'review' ? reviewMemoryCreation(lease, source, session, body)
+                    : { record: commitMemoryCreation(lease, source, session, body, { undo: action === 'undo' }) };
+            });
+            response.json(result);
+        } catch (error) { sendError(response, error); }
+    });
 }
 
 router.post('/mewmory/record', (request, response) => {

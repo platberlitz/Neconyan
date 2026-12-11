@@ -1,6 +1,8 @@
+/* global globalThis */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCreatorDraft, acceptCreatorProposal } from '../public/scripts/creator/model.js';
+import { createCreatorDraft, acceptCreatorProposal, PROPOSAL_FIELDS } from '../public/scripts/creator/model.js';
+import { agentStepCaption, creatorFieldLabel, writingProgress } from '../public/scripts/creator/captions.js';
 import { startCreatorAgentProcessing, creatorAgentMessages, finishCreatorAgentStep } from '../public/scripts/creator/agent-processing.js';
 import { mergeCreatorStep } from '../public/scripts/creator/conversion.js';
 
@@ -42,4 +44,27 @@ test('accepting an agent pass keeps its text available to the remaining agents',
     draft.proposals = [proposal];
     draft = acceptCreatorProposal(draft, proposal);
     assert.deepEqual(draft.card.data.alternate_greetings, ['Second pass', 'Untouched']);
+});
+
+test('agent steps keep their stored label and are shown with the agent name and the field in the app words', t => {
+    const names = { 'Character name ({{char}})': 'Charaktername', 'First greeting': 'Erste Begrüßung', 'Main prompt': 'Haupt-Prompt', 'Alternate greeting ${0}': 'Alternative Begrüßung ${0}', Delete: 'Löschen' };
+    const previous = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => ({ translate: (text, key = text, { fallbackKey } = {}) => names[key] ?? names[fallbackKey] ?? text }) };
+    t.after(() => { if (previous === undefined) delete globalThis.SillyTavern; else globalThis.SillyTavern = previous; });
+    const draft = createCreatorDraft({ id: 'agent-captions', card: { data: { name: 'Mira', nickname: 'Mi', first_mes: 'Hello.', system_prompt: 'Be Mira.', alternate_greetings: ['Hi.'] } } });
+    // The name of this agent is also a caption of the app: it must stay as its owner wrote it.
+    const proposal = startCreatorAgentProcessing(draft, [{ id: 'delete', name: 'Delete', prompt: 'Tidy up.' }], ['nickname', 'first_mes', 'system_prompt', 'alternate_greetings:0']);
+    // Whole steps are compared by their stored label, so it stays the English text with the raw field code.
+    assert.deepEqual(proposal.plan.steps.map(step => step.label), ['Delete: nickname', 'Delete: first mes', 'Delete: system prompt', 'Delete: alternate greeting 1']);
+    const shown = proposal.plan.steps.map((_, next) => writingProgress({ ...proposal.plan, next }, true));
+    assert.deepEqual(shown.map(line => line.replace(/^Writing \d of 4: /, '').replace(/\. Finished steps are saved for review\.$/, '')),
+        ['Delete: Charaktername', 'Delete: Erste Begrüßung', 'Delete: Haupt-Prompt', 'Delete: Alternative Begrüßung 1']);
+    const notes = proposal.plan.steps.map((_, next) => JSON.parse(finishCreatorAgentStep({ ...proposal, plan: { ...proposal.plan, next } }, 'Done.')).coverage[0]);
+    assert.deepEqual(notes, ['Delete: Charaktername: reviewed by the selected agent.', 'Delete: Erste Begrüßung: reviewed by the selected agent.', 'Delete: Haupt-Prompt: reviewed by the selected agent.', 'Delete: Alternative Begrüßung 1: reviewed by the selected agent.']);
+    assert.deepEqual(proposal.plan.steps.map(step => step.label), ['Delete: nickname', 'Delete: first mes', 'Delete: system prompt', 'Delete: alternate greeting 1']);
+    // Every field an agent can reach has a name; a step without an agent name or with an unknown field shows its stored label.
+    for (const field of PROPOSAL_FIELDS.filter(item => item !== 'alternate_greetings')) assert.ok(creatorFieldLabel(field), field);
+    assert.equal(agentStepCaption({ fields: ['first_mes'], label: 'Stored label', agent: {} }), 'Stored label');
+    assert.equal(agentStepCaption({ fields: ['unknown_field'], label: 'Delete: unknown field', agent: { name: 'Delete' } }), 'Delete: unknown field');
+    assert.equal(agentStepCaption({ fields: ['description'], label: 'Description' }), 'Description');
 });

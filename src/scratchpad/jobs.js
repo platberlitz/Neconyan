@@ -42,7 +42,7 @@ import {
 import { buildScratchpadMessages, buildScratchpadSystemPrompt } from './prompt.js';
 import { instructionsForAssistant, readInstructionsLocked } from './instructions.js';
 import { readAssistantsLocked, refreshSessionAssistants, resolveAssistant } from './assistants.js';
-import { characterToolReply, scratchpadCharacterTools, scratchpadToolsFor } from './character-tools.js';
+import { characterToolReply, fetchScratchpadModels, scratchpadCharacterTools, scratchpadToolsFor } from './character-tools.js';
 import { clearScratchpadPreview, publishScratchpadPreview } from './preview.js';
 import { scratchpadMacroEnvironment } from './macros.js';
 import { notebookContextLocked, withNotebookPreparation, captureReplyNotebookProposalsLocked, notifyScratchpadNotebookResult } from './notebooks.js';
@@ -340,7 +340,7 @@ export async function acceptScratchpadReply(request, body = {}) {
         const sharedPersona = plan.rehearsal ? null : capturePersonaTargetLocked(lease, bucket.source, input.capabilities.persona, session.settings.include.persona);
         const sharedPreset = session.settings.include.preset ? normalisePresetTargets(input.capabilities.preset) : [];
         const notebook = notebookContextLocked(lease, session.settings);
-        const mewmory = mewmoryContextLocked(lease, input.source, session.settings);
+        const mewmory = mewmoryContextLocked(lease, input.source, session.settings, input.context);
         const instructions = readInstructionsLocked(lease);
         const library = readAssistantsLocked(lease);
         const snapshots = refreshSessionAssistants(session, library);
@@ -374,7 +374,7 @@ export async function acceptScratchpadReply(request, body = {}) {
         const system = buildScratchpadSystemPrompt({ ...speaker, assistantNames: planned.assistantNames,
             storyStudio: planned.storyStudio ? { enabled: true, shared: Boolean(input.manuscript?.trim()), writersRoom: planned.participants.length > 1 || planned.randomReply, userName: input.names.user } : null, userName: input.names.user, participants: planned.participants, randomReply: planned.randomReply,
             characterName: input.names.character, sourceKind: input.source.kind, generalLoreCount: planned.sharedLorebookCount, webSearch: Boolean(planned.webSearch), webPages: Boolean(planned.webPages), imageEditing: imageAvailability.edit === true,
-            capabilities: { ...input.capabilities, appSource: Boolean(planned.sourceLookup), persona: planned.sharedPersona, preset: planned.sharedPreset, agents: input.capabilities.agents === true && planned.sharedAgents, authorsNote: input.capabilities.authorsNote === true && planned.sharedAuthorsNote, companionNotes: input.capabilities.companionNotes === true && planned.sharedCompanionNotes, regex: input.capabilities.regex === true && planned.sharedRegex, cssSnippets: input.capabilities.cssSnippets === true && planned.sharedCssSnippets, dialogueColors: input.capabilities.dialogueColors === true && planned.sharedDialogueColors, lore: input.capabilities.lore === true && planned.sharedLorebook, image: Boolean(images), avatar: Boolean(images && planned.targets.length), notebook: Boolean(planned.notebook.text), mewmory: planned.mewmory.correctable === true, shareable: undefined, shareDepth: undefined, ...planned.share }, help: input.help });
+            capabilities: { ...input.capabilities, appSource: Boolean(planned.sourceLookup), persona: planned.sharedPersona, preset: planned.sharedPreset, agents: input.capabilities.agents === true && planned.sharedAgents, authorsNote: input.capabilities.authorsNote === true && planned.sharedAuthorsNote, companionNotes: input.capabilities.companionNotes === true && planned.sharedCompanionNotes, regex: input.capabilities.regex === true && planned.sharedRegex, cssSnippets: input.capabilities.cssSnippets === true && planned.sharedCssSnippets, dialogueColors: input.capabilities.dialogueColors === true && planned.sharedDialogueColors, lore: input.capabilities.lore === true && planned.sharedLorebook, image: Boolean(images), avatar: Boolean(images && planned.targets.length), notebook: Boolean(planned.notebook.text), mewmory: planned.mewmory.correctable === true, mewmoryCreate: planned.mewmory.creatable === true && !planned.rehearsal, shareable: undefined, shareDepth: undefined, ...planned.share }, help: input.help });
         if (override?.system) system.text += '\n\n' + override.system;
         if (planned.rehearsal) system.text = [REHEARSAL_INSTRUCTIONS, speaker.userInstructions].filter(Boolean).join('\n\n');
         const buildMessages = history => buildScratchpadMessages({ system: system.text, context: input.context, notebookContext: planned.notebook.text, history, text: planned.prompt, attachments: planned.attachments, assistant: speaker.assistant, assistantNames: planned.assistantNames,
@@ -456,7 +456,7 @@ export async function acceptScratchpadReply(request, body = {}) {
             if (notebookContextLocked(lease, session.settings).fingerprint !== planned.notebook.fingerprint) {
                 throw fail('SCRATCHPAD_NOTES_CHANGED', 'The shared notes or their permissions changed while sending. Check the preview and try again.', 409);
             }
-            if (mewmoryContextLocked(lease, input.source, session.settings).fingerprint !== planned.mewmory.fingerprint) {
+            if (mewmoryContextLocked(lease, input.source, session.settings, input.context).fingerprint !== planned.mewmory.fingerprint) {
                 throw fail('SCRATCHPAD_MEWMORY_CHANGED', 'The shared memories or their sources changed while sending. Check the preview and try again.', 409);
             }
             const created = new Date().toISOString();
@@ -466,6 +466,7 @@ export async function acceptScratchpadReply(request, body = {}) {
             const mode = { ...(planned.rehearsal ? { rehearsal: true, ...(planned.rehearsalLabel ? { rehearsalLabel: planned.rehearsalLabel } : {}) } : {}), ...(planned.storyStudio ? { storyStudio: true } : {}) };
             if (!input.regenerate && !input.replyTo) session.messages.push({ id: planned.userMessageId, role: 'user', text: input.text, ...mode, ...(input.attachments.length ? { attachments: input.attachments } : {}), ...(userTokens === undefined ? {} : { token_count: userTokens }), created, contextSource });
             const pending = replies.map(reply => ({ id: reply.replyId, role: 'assistant', text: '', created, contextSource, ...shared,
+                ...(planned.mewmory.sourceScope ? { memorySourceScope: planned.mewmory.sourceScope } : {}),
                 targets: planned.targets, sharedPersona: planned.sharedPersona, sharedPreset: planned.sharedPreset, imageNames: input.names, imagePersonaId: planned.imagePersonaId,
                 ...mode, state: 'pending', jobId: job.id, assistant: reply.assistant, assistantName: reply.characterName, gender: reply.gender,
                 ...(reply.compareGroup ? { compareGroup: reply.compareGroup, connection: reply.connection, connectionLabel: reply.connectionLabel } : {}) }));
@@ -952,7 +953,10 @@ export function finalizeScratchpadSubmission(context) {
 }
 
 export function registerScratchpadJobs({ generate = runChatProfile, searchFetch, pageFetch, pageLookup, sourceOptions } = {}) {
-    registerHandler(SCRATCHPAD_JOB_TYPE, context => runScratchpadReply(context, { generate, searchFetch, pageFetch, pageLookup, sourceOptions }));
+    registerHandler(SCRATCHPAD_JOB_TYPE, context => runScratchpadReply(context, {
+        generate: options => generate({ ...options, fetchReasoningModels: fetchScratchpadModels }),
+        searchFetch, pageFetch, pageLookup, sourceOptions,
+    }));
 }
 
 registerScratchpadJobs();

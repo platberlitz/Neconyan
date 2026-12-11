@@ -171,7 +171,7 @@ function imageInstructions({ image, avatar, persona }, imageEditing) {
     ].join('\n');
 }
 
-function changeInstructions({ lore, character, chat, members, notebook, persona, preset, agents, authorsNote, regex, cssSnippets, dialogueColors, mewmory, problems, conversation = false }) {
+function changeInstructions({ lore, character, chat, members, notebook, persona, preset, agents, authorsNote, regex, cssSnippets, dialogueColors, mewmory, mewmoryCreate, problems, conversation = false }) {
     const kinds = [];
     const note = scenarioNoteFormat(persona);
     if (problems) kinds.push([
@@ -182,7 +182,12 @@ function changeInstructions({ lore, character, chat, members, notebook, persona,
     if (mewmory) kinds.push([
         'Mewmory corrections (only records listed under mewmory_context, and only kinds entity, state, event, relationship, knowledge or commitment):',
         '{"type":"mewmory","action":"replace","record":"<exact record id>","field":"text","value":"<complete corrected text>","reason":"<which message or fact shows it is wrong>"}',
-        'Supported fields: text, and status (active, background, resolved, uncertain or invalidated). Copy the record ID exactly. A text value replaces the whole memory text. Suggest a correction only when the shared story or the user shows a saved memory is wrong or out of date, and say why. Never correct Pawspective interviews or overviews, never invent records, and never claim a memory changed: the user reviews and saves each correction. You cannot create, delete, pin or exclude memories; tell the user to do that in Mewmory.',
+        'Supported fields: text, and status (active, background, resolved, uncertain or invalidated). Copy the record ID exactly. A text value replaces the whole memory text. Suggest a correction only when the shared story or the user shows a saved memory is wrong or out of date, and say why. The user reviews and saves each correction. Use Mewmory itself for Pawspective, deletion, pinning and exclusion.',
+    ].join('\n'));
+    if (mewmoryCreate) kinds.push([
+        'When asked to add a missing NPC reference or story event, offer a new memory for the user to review and save. Use the shared story or details the user supplied.',
+        '{"type":"mewmory","action":"create","kind":"entity","name":"<NPC name>","text":"<supported details>","sourceQuote":"<optional exact passage from a shared chat message>","reason":"<why add this reference>"}',
+        'NPCs can also have aliases (an array), appearance and speech. For an event use kind "event" and describe what happened in text. Leave the source selection to the user when the passage is unavailable. Saving requires the user to confirm the entry and its source.',
     ].join('\n'));
     if (authorsNote) kinds.push([
         'This chat\'s Author\'s Note (the text under Author\'s Note in the context; when that heading is absent, the note is empty):',
@@ -338,9 +343,9 @@ export function buildScratchpadSystemPrompt({ assistant, gender, persona: savedP
             capabilities.lastPrompt ? LAST_PROMPT_INSTRUCTIONS : '',
             capabilities.companionNotes ? COMPANION_NOTES_INSTRUCTIONS : '',
             shareRequestInstructions(capabilities), studio,
-            capabilities.notebook || capabilities.persona || capabilities.preset?.length || capabilities.agents || capabilities.authorsNote || capabilities.regex || capabilities.cssSnippets || capabilities.dialogueColors || capabilities.mewmory || capabilities.problems || generalLore ? changeInstructions({ lore: customLore, notebook: capabilities.notebook, persona: capabilities.persona, preset: capabilities.preset, agents: capabilities.agents, authorsNote: capabilities.authorsNote, regex: capabilities.regex, cssSnippets: capabilities.cssSnippets, dialogueColors: capabilities.dialogueColors, mewmory: capabilities.mewmory, problems: capabilities.problems }) : ''].filter(Boolean).join('\n\n')
+            capabilities.notebook || capabilities.persona || capabilities.preset?.length || capabilities.agents || capabilities.authorsNote || capabilities.regex || capabilities.cssSnippets || capabilities.dialogueColors || capabilities.mewmory || capabilities.mewmoryCreate || capabilities.problems || generalLore ? changeInstructions({ lore: customLore, notebook: capabilities.notebook, persona: capabilities.persona, preset: capabilities.preset, agents: capabilities.agents, authorsNote: capabilities.authorsNote, regex: capabilities.regex, cssSnippets: capabilities.cssSnippets, dialogueColors: capabilities.dialogueColors, mewmory: capabilities.mewmory, mewmoryCreate: capabilities.mewmoryCreate, problems: capabilities.problems }) : ''].filter(Boolean).join('\n\n')
         : sections.filter(Boolean).join('\n\n');
-    const reference = help ? `Neconyan reference for app questions (use it only when ${names.user} asks how something in Neconyan works):\n${help}` : '';
+    const reference = help ? `Neconyan reference for app questions. When ${names.user} asks for directions, give the complete path from the reference, including the final control that opens or verifies the saved result. Use the exact control labels. Give general instructions directly even with private sharing off. Mention a specific message number only if the shared context establishes that exact number.\n${help}` : '';
     const preferences = userInstructions.trim() ? `The user's global Scratchpad instructions for you:\n${userInstructions}` : '';
     const voice = typeof customPrompt === 'string' && customPrompt.trim() ? ''
         : `For this reply, be ${persona.name} throughout: ${substituteNames(persona.personality, names)}\nGive the requested help in that voice, including explanations around any change blocks. Keep factual claims accurate and distinguish playful teasing from real advice.`;

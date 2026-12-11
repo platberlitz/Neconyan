@@ -22,61 +22,78 @@ function createConverter(overrides = {}) {
     });
 }
 
+// A busy machine can slow one run of a healthy pattern; a backtracking pattern is slow on every run.
+// So the fastest of a few runs decides, in CPU time, which leaves out waiting for a turn on the processor.
+// Each input is long enough to push a backtracking pattern far past the limit: shortening one can hide the fault.
+const CPU_LIMIT_MS = 50;
+const MAX_RUNS = 3;
+
+function fastestCpuMs(parse) {
+    let fastest = Infinity;
+    for (let run = 0; run < MAX_RUNS; run++) {
+        const before = process.threadCpuUsage();
+        parse();
+        const { user, system } = process.threadCpuUsage(before);
+        fastest = Math.min(fastest, (user + system) / 1000);
+        // Stop once it is within the limit, or so far over it that a busy machine cannot be the reason.
+        if (fastest < CPU_LIMIT_MS || fastest > 1000) break;
+    }
+    return fastest;
+}
+
 describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', () => {
-    test('completes adversarial link, image, tag attribute, and reference definition inputs within 50ms each', () => {
-        const converter = createConverter();
-        converter.makeHtml('warmup');
+    const converter = createConverter();
+    converter.makeHtml('warmup');
 
-        const distinctUnusedDefs = Array.from({ length: 1500 }, (_, i) => `[id${i}]: https://example.com/${i}`).join('\n');
+    const distinctUnusedDefs = count => Array.from({ length: count }, (_, i) => `[id${i}]: https://example.com/${i}`).join('\n');
 
-        const cases = [
-            ['auditor parens payload', '[a](' + '()'.repeat(1000) + ' '],
-            ['GHSA-rmmh-p597-ppvv unclosed brackets', '['.repeat(10000)],
-            ['GHSA-rmmh-p597-ppvv nested unclosed brackets', '[[a]'.repeat(4000)],
-            ['inline link single closing parenthesis between open parens', '[a](' + '('.repeat(4000) + ')' + '('.repeat(4000) + ' '],
-            ['inline image single closing parenthesis between open parens', '![a](' + '('.repeat(4000) + ')' + '('.repeat(4000) + ' '],
-            ['repeated single-quoted unclosed link titles', '[a](u \'a'.repeat(2000)],
-            ['angle-bracket link with repeated paren-quote pairs', '[a](<' + '(\''.repeat(4000) + '>)'],
-            ['repeated incomplete base64 image prefixes', '![a](data:a/'.repeat(2000)],
-            ['repeated unclosed reference link definition lines', '\n[a'.repeat(2000)],
-            ['incomplete base64 reference link definition reaching callback', '[id]\n[id]: data:' + 'a/'.repeat(4000)],
-            ['stripLinkDefinitions adjacent horizontal whitespace', '[a]:' + ' '.repeat(600) + 'u' + ' '.repeat(600) + 'x\n'],
-            ['stripLinkDefinitions ambiguous title quotes', '[a]: u' + ' '.repeat(600) + '"' + '"'.repeat(600) + 'x\n'],
-            ['stripLinkDefinitions base64 ambiguous title quotes', '[a]: data:a/b;base64,AA' + ' '.repeat(600) + '"' + '"'.repeat(600) + 'x\n'],
-            ['stripLinkDefinitions trailing double closing angle brackets', '[a]: ' + '"'.repeat(2000) + '>>\n'],
-            ['stripLinkDefinitions repeated identical reference definitions', '[a]: u\n'.repeat(1500)],
-            ['stripLinkDefinitions repeated distinct unused reference definitions', distinctUnusedDefs],
-            ['escapeSpecialCharsWithinTagAttributes repeated unclosed tags', '<a '.repeat(2000)],
-            ['repeated unclosed angle-bracket link URLs', '[a](<u'.repeat(3000)],
-        ];
+    test.each([
+        ['auditor parens payload', '[a](' + '()'.repeat(10000) + ' '],
+        ['GHSA-rmmh-p597-ppvv unclosed brackets', '['.repeat(20000)],
+        ['GHSA-rmmh-p597-ppvv nested unclosed brackets', '[[a]'.repeat(8000)],
+        ['inline link single closing parenthesis between open parens', '[a](' + '('.repeat(8000) + ')' + '('.repeat(8000) + ' '],
+        ['inline image single closing parenthesis between open parens', '![a](' + '('.repeat(8000) + ')' + '('.repeat(8000) + ' '],
+        ['repeated single-quoted unclosed link titles', '[a](u \'a'.repeat(5000)],
+        ['angle-bracket link with repeated paren-quote pairs', '[a](<' + '(\''.repeat(16000) + '>)'],
+        ['repeated incomplete base64 image prefixes', '![a](data:a/'.repeat(4000)],
+        ['repeated unclosed reference link definition lines', '\n[a'.repeat(8000)],
+        ['incomplete base64 reference link definition reaching callback', '[id]\n[id]: data:' + 'a/'.repeat(16000)],
+        ['stripLinkDefinitions adjacent horizontal whitespace', '[a]:' + ' '.repeat(600) + 'u' + ' '.repeat(600) + 'x\n'],
+        ['stripLinkDefinitions ambiguous title quotes', '[a]: u' + ' '.repeat(2000) + '"' + '"'.repeat(20000) + 'x\n'],
+        ['stripLinkDefinitions base64 ambiguous title quotes', '[a]: data:a/b;base64,AA' + ' '.repeat(2000) + '"' + '"'.repeat(20000) + 'x\n'],
+        ['stripLinkDefinitions trailing double closing angle brackets', '[a]: ' + '"'.repeat(10000) + '>>\n'],
+        ['stripLinkDefinitions repeated identical reference definitions', '[a]: u\n'.repeat(4500)],
+        ['stripLinkDefinitions repeated distinct unused reference definitions', distinctUnusedDefs(3000)],
+        ['repeated unclosed tags', '<a '.repeat(2000)],
+        ['repeated unclosed angle-bracket link URLs', '[a](<u'.repeat(6000)],
+    ])('converts hostile input within 50ms of CPU time: %s', (_label, input) => {
+        let html;
+        const cpuMs = fastestCpuMs(() => { html = converter.makeHtml(input); });
+        expect(typeof html).toBe('string');
+        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
+    });
 
-        for (const [label, input] of cases) {
-            const start = performance.now();
-            const html = converter.makeHtml(input);
-            const elapsedMs = performance.now() - start;
-            expect({ label, type: typeof html }).toEqual({ label, type: 'string' });
-            expect(elapsedMs).toBeLessThan(50);
-        }
-
-        const globals = {
-            gUrls: {},
-            gTitles: {},
-            gDimensions: {},
-            gHtmlSpans: [],
-            converter: { _dispatch: (_name, value) => value },
-        };
+    test.each([
+        ['escapeSpecialCharsWithinTagAttributes', 'open tag and spaces', '<a' + ' '.repeat(60000)],
+        ['stripLinkDefinitions', 'adjacent horizontal whitespace', '[a]:' + ' '.repeat(2000) + 'u' + ' '.repeat(2000) + 'x\n'],
+        ['stripLinkDefinitions', 'ambiguous title quotes', '[a]: u' + ' '.repeat(6000) + '"' + '"'.repeat(6000) + 'x\n'],
+        ['stripLinkDefinitions', 'base64 ambiguous title quotes', '[a]: data:a/b;base64,AA' + ' '.repeat(4000) + '"' + '"'.repeat(4000) + 'x\n'],
+        ['stripLinkDefinitions', 'repeated distinct unused reference definitions', distinctUnusedDefs(6000)],
+    ])('runs %s alone on hostile input within 50ms of CPU time: %s', (subParserName, _label, input) => {
         const options = showdown.getDefaultOptions();
-        for (const [subParserName, input] of [
-            ['escapeSpecialCharsWithinTagAttributes', '<a' + ' '.repeat(5000)],
-            ['stripLinkDefinitions', '[a]:' + ' '.repeat(2000) + 'u' + ' '.repeat(2000) + 'x\n'],
-            ['stripLinkDefinitions', '[a]: u' + ' '.repeat(2000) + '"' + '"'.repeat(2000) + 'x\n'],
-            ['stripLinkDefinitions', '[a]: data:a/b;base64,AA' + ' '.repeat(2000) + '"' + '"'.repeat(2000) + 'x\n'],
-        ]) {
-            const start = performance.now();
-            const out = showdown.subParser(subParserName)(input, options, globals);
-            expect(typeof out).toBe('string');
-            expect(performance.now() - start).toBeLessThan(50);
-        }
+        let out;
+        const cpuMs = fastestCpuMs(() => {
+            const globals = {
+                gUrls: {},
+                gTitles: {},
+                gDimensions: {},
+                gHtmlSpans: [],
+                converter: { _dispatch: (_name, value) => value },
+            };
+            out = showdown.subParser(subParserName)(input, options, globals);
+        });
+        expect(typeof out).toBe('string');
+        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
     });
 
     test('preserves valid Markdown links, titles, escapes, nested parentheses, images, tag attributes, and reference links', () => {

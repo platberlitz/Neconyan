@@ -3,9 +3,12 @@ import { element, button, textField } from './fields.js';
 import { creatorGuidance } from './guidance.js';
 import { requestCreatorReply } from './assistant.js';
 import { parseCreatorJson } from './code-fence.js';
+import { rendered } from './captions.js';
+import { formatInterfaceCount } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 export function previewCreatorRegex(pattern, replacement, sample) {
-    if ([pattern, replacement, sample].some(value => typeof value !== 'string' || value.length > 100000)) throw new Error('Keep each preview field within 100,000 characters.');
+    if ([pattern, replacement, sample].some(value => typeof value !== 'string' || value.length > 100000)) throw new Error(uiText('Keep each preview field within 100,000 characters.'));
     return new Promise((resolve, reject) => {
         const worker = new Worker(new URL('./regex-worker.js', import.meta.url), { type: 'module' });
         const finish = (error, result) => { clearTimeout(timer); worker.terminate(); error ? reject(new Error(error)) : resolve(result); };
@@ -25,7 +28,7 @@ export function renderPrettyHtml(workspace, main) {
     const cancel = button('Cancel design', () => controller?.abort()); cancel.hidden = true;
     const designBar = element('div', 'creator-actions');
     designBar.append(button('Design a display', () => workspace.run(async () => {
-        if (!instruction.trim()) throw new Error('Describe the display first.');
+        if (!instruction.trim()) throw new Error(uiText('Describe the display first.'));
         const source = structuredClone(workspace.session.draft);
         const kitBefore = JSON.stringify(source.displayKit ?? null);
         // Display edits made while the model writes belong to the author, so a late design never replaces them.
@@ -37,8 +40,8 @@ export function renderPrettyHtml(workspace, main) {
                 { role: 'user', content: instruction },
             ], { signal: controller.signal, isCurrent });
             const kit = parseCreatorJson(output);
-            if (['name', 'pattern', 'replacement', 'sample', 'instructions'].some(key => typeof kit[key] !== 'string' || kit[key].length > 100000)) throw new Error('The model returned an incomplete display. Nothing was applied.');
-            if (!isCurrent()) throw new Error('The display changed while Catelier was designing it. Your edits are kept and nothing was applied.');
+            if (['name', 'pattern', 'replacement', 'sample', 'instructions'].some(key => typeof kit[key] !== 'string' || kit[key].length > 100000)) throw new Error(uiText('The model returned an incomplete display. Nothing was applied.'));
+            if (!isCurrent()) throw new Error(uiText('The display changed while Catelier was designing it. Your edits are kept and nothing was applied.'));
             workspace.edit(next => { next.displayKit = kit; }, true);
         } finally { cancel.hidden = true; }
     }), true), cancel);
@@ -56,7 +59,7 @@ export function renderPrettyHtml(workspace, main) {
     const actionRow = element('div', 'creator-actions creator-actions--pair');
     actionRow.append(button('Preview display', () => workspace.run(async () => {
         const result = await previewCreatorRegex(kit.pattern, kit.replacement, kit.sample);
-        preview.replaceChildren(element('p', '', `${result.matches} matches. Static preview: macros, trim strings and live chat settings are not evaluated.`));
+        preview.replaceChildren(rendered(element('p', '', formatInterfaceCount('catelier_regex_matches', result.matches, globalThis.SillyTavern?.getContext?.()))));
         const frame = element('iframe', 'creator-preview-frame');
         frame.title = 'Sanitised character display preview'; frame.setAttribute('sandbox', '');
         const html = sanitizeMessageHtml(result.output, {}, workspace.session.draft.card);
@@ -64,23 +67,23 @@ export function renderPrettyHtml(workspace, main) {
         preview.append(frame, element('pre', '', result.output));
     })), button('Add display to draft', () => workspace.run(async () => {
         const result = await previewCreatorRegex(kit.pattern, kit.replacement, kit.sample);
-        if (!result.matches) throw new Error('The pattern must match your sample before adding this display.');
-        if (workspace.session.draft.locks.includes('post_history_instructions')) throw new Error('Unlock post-history instructions before adding the matching output format.');
+        if (!result.matches) throw new Error(uiText('The pattern must match your sample before adding this display.'));
+        if (workspace.session.draft.locks.includes('post_history_instructions')) throw new Error(uiText('Unlock post-history instructions before adding the matching output format.'));
         if (!workspace.edit(next => {
             next.card.data.extensions ??= {};
             next.card.data.extensions.regex_scripts ??= [];
             next.card.data.extensions.regex_scripts.push({ id: crypto.randomUUID(), scriptName: kit.name, findRegex: kit.pattern, replaceString: kit.replacement, trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null });
             next.card.data.post_history_instructions += `\n\n${kit.instructions}`;
         }, true)) return;
-        workspace.status('Display and output instructions added to the draft. Review & save publishes them; chat regex permissions still apply.');
+        workspace.status('Display and output instructions added to the draft. Review & save adds them to your library; chat regex permissions still apply.');
     }), true));
     main.append(actionRow, preview);
     for (const script of draft.card.data.extensions?.regex_scripts ?? []) {
         const row = element('section', 'creator-fact');
-        row.append(element('h4', '', script.scriptName || 'Unnamed display'));
+        row.append(script.scriptName ? rendered(element('h4', '', script.scriptName)) : element('h4', '', 'Unnamed display'));
         workspace.jsonField(row, 'Existing display settings', script, value => {
-            if (!value || typeof value.findRegex !== 'string' || typeof value.replaceString !== 'string') throw new Error('Keep a find pattern and replacement string.');
-            if (value.id !== script.id) throw new Error('Keep the existing display ID so later edits reach the same rule.');
+            if (!value || typeof value.findRegex !== 'string' || typeof value.replaceString !== 'string') throw new Error(uiText('Keep a find pattern and replacement string.'));
+            if (value.id !== script.id) throw new Error(uiText('Keep the existing display ID so later edits reach the same rule.'));
             workspace.edit(next => {
                 const index = next.card.data.extensions.regex_scripts.findIndex(item => item.id === script.id);
                 if (index >= 0) next.card.data.extensions.regex_scripts[index] = value;

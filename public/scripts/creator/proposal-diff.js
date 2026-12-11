@@ -9,6 +9,8 @@ export function creatorProposalDiff(before, after) {
     const legend = element('p', 'creator-muted');
     legend.append(element('span', 'ica-transform-diff-part--ins', 'Added'), ' · ', element('span', 'ica-transform-diff-part--del', 'Removed'));
     const output = element('div', 'ica-transform-diff');
+    // The compared text is the user's own; the live localiser would otherwise translate single words of it.
+    output.setAttribute('data-i18n-ignore', '');
     const update = value => {
         // Both inputs are escaped before the shared renderer adds its spans.
         output.innerHTML = buildTextDiffMarkup(before, value);

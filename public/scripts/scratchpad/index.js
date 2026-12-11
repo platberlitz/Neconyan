@@ -2351,9 +2351,12 @@ function stageLabel(preview) {
     return t`Writing...`;
 }
 
-function announceReply(text) {
+function announceReply(text, { asWritten = false } = {}) {
     const status = app.el.replyStatus;
-    if (status && status.textContent !== text) status.textContent = text;
+    if (!status) return;
+    // A caption that starts with a name arrives already translated. Keep the page localiser off it so the name stays as typed.
+    status.toggleAttribute('data-i18n-ignore', asWritten);
+    if (status.textContent !== text) status.textContent = text;
 }
 
 function announceReplyChange(before, session) {
@@ -2367,7 +2370,7 @@ function announceReplyChange(before, session) {
         announceReply(finished.map(message => {
             const name = message.assistantName || assistantInfo(message.assistant ?? session.assistant).name;
             return message.state === 'failed' ? t`${name} could not finish the reply.` : t`${name} replied.`;
-        }).join(' '));
+        }).join(' '), { asWritten: true });
     } else if (!pending.size && pendingReply(session)) announceReply(stageLabel(null));
 }
 
@@ -2740,7 +2743,8 @@ function renderSavedChange(card, session, message, part) {
         action = iconButton(t`History`, () => void openChangeHistory(), { className: 'scratchpad-link', title: historyHeading() });
     }
     card.append(h('div', { class: 'scratchpad-change-actions' },
-        h('span', { class: 'scratchpad-change-state', text: t`Saved` }), action));
+        h('span', { class: 'scratchpad-change-state', text: t`Saved` }), action,
+        entry?.undo?.kind === 'mewmory-create' ? iconButton(t`View in Archive`, () => void openScratchpadMemory(entry.undo.record, entry.undo.chatKey), { className: 'scratchpad-link' }) : null));
     if (conflict) {
         card.append(h('div', { class: 'scratchpad-change-conflict', role: 'status' },
             h('p', { text: conflict }),
@@ -3084,8 +3088,131 @@ async function commitReviewPlan(source, session, part, plan, text) {
     return plan.commit(text);
 }
 
+async function openScratchpadMemory(id, chatKey) {
+    if (!sameSourceContext(app.source, { kind: 'roleplay', key: chatKey })) {
+        toastr.info(t`Open the original story chat to review this memory.`);
+        return;
+    }
+    const { openMewmoryRecord } = await import('../mewmory/index.js');
+    if (!sameSourceContext(app.source, { kind: 'roleplay', key: chatKey })) return;
+    hideScratchpad();
+    openMewmoryRecord(id);
+}
+
+/** Review only server-owned proposal fields and locally chosen eligible sources. */
+async function reviewMewmoryCreation(source, session, message, part, key) {
+    const identity = { source: wireSource(source), sessionId: session.id, messageId: message.id, index: part.index };
+    let review;
+    try {
+        await app.queue;
+        requireScope(source, session.id);
+        review = await api.reviewMewmoryCreation(identity);
+        requireScope(source, session.id);
+        if (!review.proposal) throw new Error(t`This proposal could not be loaded. Review it again.`);
+    } catch (error) { reportError(error, t`That change cannot be reviewed right now.`); return; }
+    const selected = new Map();
+    const listedSources = new Set();
+    const sourceList = h('div', { class: 'scratchpad-review-sources' });
+    const errorText = h('p', { class: 'scratchpad-error', role: 'alert', hidden: true });
+    const change = review.proposal;
+    const details = [change.name ? `Name: ${change.name}` : '', change.aliases?.length ? `Aliases: ${change.aliases.join(', ')}` : '',
+        change.appearance ? `Appearance: ${change.appearance}` : '', change.speech ? `Speech: ${change.speech}` : '', `Memory text: ${change.text}`].filter(Boolean).join('\n');
+    const distinct = h('input', { type: 'checkbox', id: 'scratchpad-memory-distinct' });
+    const duplicates = h('div');
+    const matchingLabel = h('p', { text: t`Possible matching memories:` });
+    const distinctChoice = h('label', {}, distinct, ' ', t`Create a distinct memory despite these possible matches`);
+    function showDuplicates() {
+        matchingLabel.hidden = !review.duplicates?.length;
+        distinctChoice.hidden = matchingLabel.hidden || change.kind !== 'entity';
+        duplicates.replaceChildren(...(review.duplicates || []).map(item => iconButton(item.label,
+            () => void openScratchpadMemory(item.id, source.key), { className: 'scratchpad-link' })));
+        distinct.checked = false;
+    }
+    showDuplicates();
+    let nextOffset = review.nextOffset;
+    const addSources = (result, selectSuggested = false) => {
+        for (const item of result.sources || []) {
+            const key = `${item.id}@${item.revision}`;
+            if (listedSources.has(key)) continue;
+            listedSources.add(key);
+            if (selectSuggested && result.suggested?.id === item.id && result.suggested.revision === item.revision) selected.set(key, { id: item.id, revision: item.revision });
+            const input = h('input', { type: 'checkbox', checked: selected.has(key), onchange: event => {
+                if (event.target.checked) selected.set(key, { id: item.id, revision: item.revision });
+                else selected.delete(key);
+            } });
+            sourceList.append(h('label', {}, input, ' ', h('span', { 'data-i18n-ignore': '', text: `${item.message} · ${item.speaker}: ${item.text}` })));
+        }
+    };
+    addSources(review, true);
+    const more = iconButton(t`Show older messages`, async () => {
+        more.disabled = true;
+        try {
+            requireScope(source, session.id);
+            const page = await api.reviewMewmoryCreation({ ...identity, offset: nextOffset });
+            requireScope(source, session.id);
+            addSources(page); nextOffset = page.nextOffset; more.hidden = nextOffset === null || nextOffset === undefined;
+        } catch (error) {
+            errorText.textContent = error.message; errorText.hidden = false;
+        } finally {
+            more.disabled = false;
+        }
+    });
+    more.hidden = nextOffset === null || nextOffset === undefined;
+    const content = h('div', { class: 'neconyan-assistant-review scratchpad-review' },
+        h('p', { text: t`Review this memory and choose the messages that support it.` }),
+        h('p', {}, h('strong', { text: t`Chat: ` }), h('span', { 'data-i18n-ignore': '', text: review.chat })),
+        h('p', { text: change.kind === 'entity' ? t`NPC reference` : t`Story event` }), h('pre', { 'data-i18n-ignore': '', text: details }),
+        matchingLabel, duplicates, distinctChoice,
+        h('p', { text: t`Based on these messages` }), sourceList, more, errorText);
+    let saved;
+    const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', {
+        wide: true, large: true, okButton: t`Save change`, cancelButton: t`Not now`,
+        onClosing: async popup => {
+            if (popup.result !== POPUP_RESULT.AFFIRMATIVE) return true;
+            errorText.hidden = true;
+            try {
+                if (!selected.size) throw new Error(t`Choose at least one eligible source.`);
+                if (review.duplicates?.length && change.kind === 'entity' && !distinct.checked) throw new Error(t`Review the possible matches and confirm this is distinct.`);
+                await app.queue;
+                requireScope(source, session.id);
+                saved = await api.saveMewmoryCreation({ ...identity, token: review.token, refs: [...selected.values()],
+                    distinct: distinct.checked, duplicates: review.duplicateToken });
+                return true;
+            } catch (error) {
+                let reason = error.message;
+                if (error.status === 409) {
+                    try {
+                        requireScope(source, session.id);
+                        const fresh = await api.reviewMewmoryCreation({ ...identity, refreshSources: [...selected.values()].map(ref => ref.id) });
+                        requireScope(source, session.id);
+                        const available = new Set(fresh.sources.map(item => `${item.id}@${item.revision}`));
+                        for (const id of selected.keys()) if (!available.has(id)) selected.delete(id);
+                        review = fresh; nextOffset = fresh.nextOffset;
+                        listedSources.clear(); sourceList.replaceChildren(); addSources(fresh); showDuplicates();
+                        more.hidden = nextOffset == null;
+                    } catch (refreshError) {
+                        reason = refreshError.message;
+                    }
+                }
+                errorText.textContent = reason || t`That change could not be saved.`;
+                errorText.hidden = false; errorText.scrollIntoView?.({ block: 'nearest' });
+                return false;
+            }
+        },
+    });
+    if (result !== POPUP_RESULT.AFFIRMATIVE || !saved?.record) return;
+    const receipt = { type: 'mewmory', action: 'create', description: describeChange(change),
+        target: { kind: 'mewmory', label: review.chat, record: saved.record.id }, field: change.kind, before: '', after: details,
+        undo: { kind: 'mewmory-create', chatKey: source.key, sessionId: session.id, messageId: message.id, index: part.index,
+            token: review.token, version: saved.record.version, record: saved.record.id }, undoable: true, undoUnavailableReason: '' };
+    committedChanges.set(key, receipt);
+    toastr.success(t`Change saved.`);
+    if (await recordSaved(session, message, part, receipt, source)) committedChanges.delete(key);
+}
+
 async function reviewAndSaveChange(session, message, part, key, picture) {
     const source = app.source;
+    if (part.change.type === 'mewmory' && part.change.action === 'create') return reviewMewmoryCreation(source, session, message, part, key);
     let plan;
     try {
         plan = await prepareReviewPlan(source, session, message, part, picture);
@@ -4192,7 +4319,7 @@ function chipToggle(label, checked, onChange, hintId = '') {
             type: 'checkbox', checked, 'data-context-control': label, 'aria-describedby': hintId || undefined,
             onchange: event => onChange(event.currentTarget.checked),
         }),
-        h('span', { text: label }));
+        h('span', { 'data-i18n-ignore': '', text: label }));
 }
 
 function presetChoice({ general, conversation } = {}) {
@@ -4408,7 +4535,7 @@ function renderContext({ force = true } = {}) {
             roleplay ? chipToggle(t`Mewmory`, include.mewmory === true, value => setInclude('mewmory', value), 'scratchpad-chip-hint-mewmory') : null,
             general ? null : chipToggle(t`Lorebook entries`, include.lore, value => setInclude('lore', value), 'scratchpad-chip-hint-lore'),
             chipToggle(preset.label, include.preset, value => setInclude('preset', value), 'scratchpad-chip-hint-preset'))),
-        h('ul', { class: 'scratchpad-chip-hints' }, storyHints.map(({ id, label, hint }) => h('li', { id }, h('strong', { text: label }), ' ', h('span', { text: hint })))),
+        h('ul', { class: 'scratchpad-chip-hints' }, storyHints.map(({ id, label, hint }) => h('li', { id }, h('strong', { 'data-i18n-ignore': '', text: label }), ' ', h('span', { text: hint })))),
         showLore ? contextDrawer('lore', t`Lorebook entries`, {
             badge: live => {
                 if (live.include?.allLore === true) return t`Every entry`;

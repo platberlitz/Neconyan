@@ -31,7 +31,7 @@ const { readRoleplayChat } = await import('../src/generation/roleplay-source.js'
 const { commitRoleplayLifecycleLocked } = await import('../src/roleplay-lifecycle.js');
 const { roleplayNativeHost } = await import('../src/endpoints/chats.js');
 const { splitReply } = await import('../public/scripts/scratchpad/proposals.js');
-const { characterToolReply, scratchpadCharacterTools, scratchpadToolsFor } = await import('../src/scratchpad/character-tools.js');
+const { characterToolReply, fetchScratchpadModels, scratchpadCharacterTools, scratchpadToolsFor } = await import('../src/scratchpad/character-tools.js');
 const { runChatProfile } = await import('../src/generation/service.js');
 const { replySwipes, appendReplySwipe, exportReply, MAX_REPLY_SWIPES } = await import('../public/scripts/scratchpad/swipes.js');
 const { scratchpadPrefill, joinScratchpadPrefill } = await import('../public/scripts/scratchpad/prefill.js');
@@ -2118,6 +2118,64 @@ test('character tool support uses the catalogue for each saved connection', asyn
     assert.deepEqual(await offered('second', '', 'second-catalogue'), []);
     assert.deepEqual(await offered('first', 'https://fixture.invalid', 'updated-endpoint-catalogue'), []);
     assert.deepEqual(lookups, [['first', ''], ['second', ''], ['first', 'https://fixture.invalid']]);
+});
+
+test('ordinary Scratchpad replies and tool-free rehearsals receive the same catalogue reader', async t => {
+    const a = account(t, { oai: { function_calling: true } });
+    const session = startSession(a);
+    const calls = [];
+    registerScratchpadJobs({ generate: async options => { calls.push(options); return { text: 'A reply.' }; } });
+    for (const rehearsal of [false, true]) {
+        const body = sendBody(session, { rehearsal });
+        const accepted = await acceptScratchpadReply(a.request(body), body);
+        await runJob(getJob(a.directories, accepted.job.id));
+        assert.equal(getJob(a.directories, accepted.job.id).state, 'completed');
+    }
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].functionTools.length);
+    assert.deepEqual(calls[1].functionTools, []);
+    for (const call of calls) assert.equal(call.fetchReasoningModels, fetchScratchpadModels);
+});
+
+test('Scratchpad retries an empty tool catalogue and reuses its full records for reasoning', async t => {
+    const a = account(t);
+    const body = sendBody(startSession(a));
+    const accepted = await acceptScratchpadReply(a.request(body), body);
+    const context = { owner: a.f.scope.owner, directories: a.directories, job: accepted.job };
+    const model = 'fixture/retry';
+    const material = { source: 'nanogpt', active: { function_calling: true }, profile: { id: 'nano', model } };
+    const tools = scratchpadCharacterTools();
+    const declared = [{ id: model, reasoning_efforts: ['high', 'max'] }];
+    let count = 0;
+    const fetchModels = async () => ++count === 1 ? [] : declared;
+    const offered = () => scratchpadToolsFor(context, { profileId: 'nano' }, tools, { resolveProfile: () => material, fetchModels });
+    assert.deepEqual(await offered(), []);
+    assert.equal(count, 1);
+    assert.deepEqual(await offered(), tools);
+    assert.equal(count, 2);
+    assert.deepEqual(await fetchScratchpadModels({ context, material }, fetchModels), declared);
+    assert.equal(count, 2);
+});
+
+test('the same Scratchpad connection identity in different account roots gets separate reasoning declarations', async t => {
+    const accounts = [account(t), account(t)];
+    assert.equal(accounts[0].f.scope.owner, accounts[1].f.scope.owner);
+    assert.notEqual(accounts[0].directories.root, accounts[1].directories.root);
+    const model = 'fixture/account-specific';
+    const material = { source: 'nanogpt', profile: { id: 'nano', model, 'secret-id': 'selected', 'api-url': 'https://fixture.invalid' } };
+    const counts = [0, 0];
+    const efforts = [['none', 'high'], ['high']];
+    for (let pass = 0; pass < 2; pass++) {
+        for (const [index, a] of accounts.entries()) {
+            const context = { owner: a.f.scope.owner, directories: a.directories };
+            const records = await fetchScratchpadModels({ context, material }, async () => {
+                counts[index]++;
+                return [{ id: model, reasoning_efforts: efforts[index] }];
+            });
+            assert.deepEqual(records, [{ id: model, reasoning_efforts: efforts[index] }]);
+        }
+    }
+    assert.deepEqual(counts, [1, 1]);
 });
 
 test('character tools normalise provider formats and reject unsupported or malformed calls', () => {

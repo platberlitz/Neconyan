@@ -905,13 +905,14 @@ describe('the Workshop wired into Story Mode', () => {
         expect(mergeBeatText('x'.repeat(590), 'y'.repeat(40))).toHaveLength(600);
     });
 
-    test('index.js installs the Workshop with the Story Mode modules and stops it with Story Mode', () => {
-        const index = read('index.js');
-        expect(index).toContain('import { createWorkshopDeps } from \'./src/workshop-host.js\';');
-        expect(index).toMatch(/import\('\.\/src\/workshop\.js'\)/);
-        expect(index).toMatch(/installWorkshop\(createWorkshopDeps\(\{ api, ui, selection, manuscript, studio(?:, buildRoleSystem: [^}]+)? \}\)\)/);
-        expect(index).toMatch(/codex\.mount\(\);\s*mountWorkshop\(\);/);
-        expect(index.match(/unmountWorkshop\(\);/g)).toHaveLength(2);
+    test('the writing tools install the Workshop with the Story Mode modules and stop it with Story Mode', () => {
+        // index.js loads these tools on first use; the wiring lives in src/main.js.
+        const tools = read('src/main.js');
+        expect(tools).toContain('import { createWorkshopDeps } from \'./workshop-host.js\';');
+        expect(tools).toMatch(/import\('\.\/workshop\.js'\)/);
+        expect(tools).toMatch(/installWorkshop\(createWorkshopDeps\(\{ api, ui, selection, manuscript, studio(?:, buildRoleSystem: [^}]+)? \}\)\)/);
+        expect(tools).toMatch(/codex\.mount\(\);\s*mountWorkshop\(\);/);
+        expect(tools.match(/unmountWorkshop\(\);/g)).toHaveLength(2);
         expect(read('src/workshop-host.js')).toContain('selection.getActiveSelection()');
         const apiSource = read('src/api.js');
         expect(apiSource).toMatch(/export async function applyManuscriptRevisions\(revisions\)/);

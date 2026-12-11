@@ -1,5 +1,7 @@
 import { WEB_SEARCH_KEYS, WEB_SEARCH_PROVIDERS } from '../scratchpad/web-search-providers.js';
 import { element, button } from './fields.js';
+import { rendered, translate } from './captions.js';
+import { uiText } from '../ui-text.js';
 
 /*
  * Web search for Catelier. The provider, its addresses and its keys are the account-wide Scratchpad
@@ -7,14 +9,15 @@ import { element, button } from './fields.js';
  * service: the card, the Dossier, lorebooks and notes stay on this server, and keys never leave it.
  */
 
-export const CREATOR_WEB_HELP = 'Web search reads the public web before an AI request, so replies can use current facts. Only the search queries reach the search service; the card, Dossier, lorebooks and notes never leave this server, and the keys stay in the key manager. The provider is shared with Scratchpad, so you set it up once.';
+export const CREATOR_WEB_HELP = uiText('Web search reads the public web before an AI request, so replies can use current facts. Only the search queries reach the search service. It never sees the card, Dossier, lorebooks or notes, and the keys stay in the key manager. The provider is shared with Scratchpad, so you set it up once.');
 
 /** The pressed state and the label follow the same three states as Scratchpad's Web button. */
 export function setCreatorWebToggle(node, { enabled = false, configured = false } = {}) {
     if (!node) return;
     node.setAttribute('aria-pressed', String(Boolean(enabled)));
-    node.title = enabled ? 'Web search is on for this draft'
-        : configured ? 'Search the web for AI requests in this draft' : 'Set up web search';
+    // The page localiser sees added nodes, not changed attributes, so a repaint needs the caption translated here.
+    node.title = enabled ? translate('Web search is on for this draft')
+        : configured ? translate('Search the web for AI requests in this draft') : translate('Set up web search');
     node.setAttribute('aria-label', node.title);
 }
 
@@ -36,7 +39,7 @@ export function renderCreatorWebSources(metadata) {
     const queries = [...new Set([...(Array.isArray(metadata?.queries) ? metadata.queries : []), metadata?.query ?? ''].filter(item => typeof item === 'string' && item))];
     details.open = Boolean(error) || !sources.length;
     details.append(element('summary', '', error || !sources.length ? 'Web search' : `Sources (${sources.length})`));
-    if (queries.length) details.append(element('p', 'creator-muted creator-web-query', `${queries.length === 1 ? 'Search query' : 'Search queries'}: ${queries.join('; ')}`));
+    if (queries.length) details.append(rendered(element('p', 'creator-muted creator-web-query', `${queries.length === 1 ? translate('Search query') : translate('Search queries')}: ${queries.join('; ')}`)));
     if (error) details.append(element('p', 'creator-web-error', `Web search failed: ${error}`));
     if (sources.length) {
         const list = element('ol', 'creator-web-source-list');
@@ -100,7 +103,7 @@ export async function runCreatorWebSearch(workspace, { text, brief = [], send })
 }
 
 function keyButton(key, label) {
-    const node = button(label, () => {}, false, 'creator-chip-btn manage-api-keys');
+    const node = button(translate(label), () => {}, false, 'creator-chip-btn manage-api-keys');
     node.dataset.key = key;
     node.setAttribute('data-i18n-ignore', '');
     const icon = element('i', 'fa-solid fa-key');
@@ -177,7 +180,7 @@ export function renderCreatorWebSettings(workspace, { state, onSaved = () => {} 
         if (provider.value === 'searxng') perProvider.append(field('SearXNG address', urlInput, 'Keep the base path. JSON output must be enabled in SearXNG.'));
         if (provider.value === 'custom') {
             perProvider.append(
-                field('Custom search address', customInput, 'Put {query} where the search words go and {count} where the number of results goes.'),
+                field('Custom search address', customInput, uiText('Put {query} where the search words go and {count} where the number of results goes.')),
                 field('Key header', headerInput, 'Authorization sends the key as Bearer. Any other header sends the key as it is.'),
             );
         }

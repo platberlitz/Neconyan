@@ -5,9 +5,10 @@ import { read as readCharacterCard } from '../character-card-parser.js';
 import { getWorldInfoFilenameCandidates, readWorldInfoFile } from '../endpoints/worldinfo.js';
 import { agentCollectionDirectory } from '../in-chat-agent-storage.js';
 import { recoverFileWriteSync } from '../util.js';
-import { fail, hash, POLICY_VERSION, purgeSources, retireCoverage, sourceAt } from './core.js';
+import { fail, hash, POLICY_VERSION, prunePendingReviews, purgeSources, retireCoverage, sourceAt } from './core.js';
 import { readConfig, legacyRoleVersion, resolvedRoleIdentity, roleVersion } from './models.js';
 import { processingVersion } from './processing.js';
+import { reviewPolicy } from './pending-review.js';
 import {
     captureBranchMemory, chatPath, fileIdentity, hasLegacyTrackerResults, readChatShared, readJsonShared, readStateShared,
     recoveryPath, statePath, synchronize,
@@ -209,6 +210,7 @@ export function readContextSourcesSync(directories, locator, state, source = rea
                 text: file.text, meta: { url: file.url, ...(messageIndex >= 0 ? { messageIndex } : {}) } });
         }
     }
+    if (locator.group) sources.groupMemoryMembers = [...avatars].sort();
     return sources;
 }
 
@@ -228,7 +230,7 @@ function foldedPolicy(config) {
     const legacyPolicy = hash([POLICY_VERSION, ...['extractor', 'pawspective'].map(name => hash([config.localOnly, config.roles[name]]))]);
     const legacyCurrentPolicy = hash([POLICY_VERSION, ...['extractor', 'pawspective'].map(name => legacyRoleVersion(config, name))]);
     return { policy, roleKeys, identities, legacyPolicy, legacyCurrentPolicy,
-        key: hash([policy, roleKeys, identities, legacyPolicy, legacyCurrentPolicy, config.retrieval.includeFiles]) };
+        key: hash([policy, roleKeys, identities, legacyPolicy, legacyCurrentPolicy, config.retrieval.includeFiles, reviewPolicy(config)]) };
 }
 
 /**
@@ -351,6 +353,7 @@ export function loadCurrentStateSync(directories, locator, { fresh = false } = {
         for (const key of Object.keys(policies)) if (!used.has(key)) delete policies[key];
         if (identitiesChanged.length) current.roleIdentities = books;
         current.rolePolicies = policies;
+        if (current.reviewBatches?.length) prunePendingReviews(current, reviewPolicy(config));
         return purgeMissingContextSources(directories, current, inputs);
     }, result => { settled = result; });
     if (settled && chat && settled.identity && settled.guard && stampsAreTrustworthy(inputs)) {

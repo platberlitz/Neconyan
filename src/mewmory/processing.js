@@ -1,13 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import {
-    currentRecords, eligibleRecords, fail, findQuote, hash, id, list, object, POLICY_VERSION,
-    putRecord, recordEligible, recordRevision, refKey, sourceAt, sourceEligible, sourceFingerprint, sourceRead,
+    currentRecords, eligibilityLookups, eligibleRecords, fail, findQuote, hash, id, list, object, POLICY_VERSION,
+    recordRevisionIn,
+    putRecord, recordEligible, recordRevision, refKey, sourceAt, sourceEligible, sourceFingerprint, sourceRead, sourceReadScope,
     strings, uniqueRefs, validateRecord, validateRefs,
 } from './core.js';
-import { extractionContract, PAWSPECTIVE_CONTRACT } from './contracts.js';
+import { extractionContract, EXTRACTION_REPAIR_CONTRACT, PAWSPECTIVE_CONTRACT } from './contracts.js';
+import { acceptedNpcClaim, eventSpeechAttribution, groundNpcProposal, pendingNpcClaim } from './extraction-claims.js';
+import { commitmentOpening, commitmentResolution, eventSuggestsClosure, pendingCommitment, selectCommitments } from './extraction-commitments.js';
 import { callJsonRole, readConfig, resolvedRoleIdentity, ROLE_LABELS, roleVersion } from './models.js';
-import { loadCurrentState } from './sources.js';
-import { mutateState, readStateShared, statePath } from './store.js';
+import { loadCurrentState, loadCurrentStateSync } from './sources.js';
+import { mutateState, statePath } from './store.js';
 import { beginServerWork } from '../android-wake.js';
+import { createReviewBatch, getLegacyReview, lookupReview, removeReviewItems, reviewMemorySources, reviewPolicy, reviewVersions } from './pending-review.js';
+import { overDailyLimit } from './spend.js';
 import { batchState, memberHeard, memoryAudience, memoryFloor, memoryHorizon, sameAudience, sourceAudience } from './viewers.js';
 
 /** Lets a test look at the working state as a model request goes out, and at the state a batch hands back. */
@@ -23,16 +29,23 @@ export const processingVersion = (config, identities = null) => hash([POLICY_VER
     roleVersion(config, 'extractor'), roleVersion(config, 'pawspective'),
     ...(identities ? [identities.extractor ?? null, identities.pawspective ?? null] : [])]);
 
+// A fresh preservation review uses the selected focus and instructions. Keep them
+// apart from the published reading marks. An old checkpoint can preserve a message
+// without attesting to the settings of a deliberate reread.
+const checkpointContentPolicy = config => hash([config.extractionFocus || 'balanced', config.extractionInstructions || '']);
+const currentRead = (state, marks, key, version, checkpointContent) => marks[key] === version
+    && (!checkpointContent || state.checkpointContent?.[key] === checkpointContent);
+
 // What a batch read: the chat up to its newest message plus the cards and lorebook entries it was
 // given. Editing an entry or file it never saw no longer throws away a finished, paid-for result.
 function readFingerprint(state, sourceCount, contextIds) {
     const context = state.contextSources.filter(ref => contextIds.has(ref.id));
     return hash([state.storyId, state.branchId, state.enabled, state.lastDisableId || '', state.excludedSources,
-        [...state.timeline.slice(0, sourceCount), ...context].map(ref => [ref, sourceAt(state, ref)?.hash])]);
+        sourceReadScope(state, [...state.timeline.slice(0, sourceCount), ...context])]);
 }
 
 // The commit replaces these wholesale, so any change to them still has to discard the batch.
-const memoryFingerprint = state => hash([state.enabled, state.sceneNpcIds, state.castHistory, state.records, state.audit, state.overrides]);
+const memoryFingerprint = state => hash([state.enabled, state.activeNpcIds, state.sceneNpcIds, state.castHistory, state.records, state.audit, state.overrides]);
 
 /** True when a batch was discarded only because its chat text changed (an agent or the user rewrote a message), so it can run again straight away. */
 export const isStaleSourceError = error => error?.staleSource === true;
@@ -45,8 +58,9 @@ export const isStaleSourceError = error => error?.staleSource === true;
 export function pendingSources(state, config, { checkpoint = false, through = Infinity, unreadOnly = false } = {}) {
     const policy = processingVersion(config);
     const coverage = checkpoint ? state.checkpoints : state.coverage;
+    const content = checkpoint ? checkpointContentPolicy(config) : null;
     return state.timeline.filter(ref => sourceEligible(state, ref, through)
-        && (unreadOnly ? !sourceRead(coverage, ref) : coverage[refKey(ref)] !== policy));
+        && (unreadOnly ? !sourceRead(coverage, ref) : !currentRead(state, coverage, refKey(ref), policy, content)));
 }
 
 /**
@@ -57,6 +71,7 @@ export function pendingSources(state, config, { checkpoint = false, through = In
 export function pendingCounts(state, config, { followCheckpoints = false } = {}) {
     const policy = processingVersion(config);
     const marks = followCheckpoints ? state.checkpoints : state.coverage;
+    const content = followCheckpoints ? checkpointContentPolicy(config) : null;
     let unread = 0;
     let checkpointUnread = 0;
     let pending = 0;
@@ -64,7 +79,7 @@ export function pendingCounts(state, config, { followCheckpoints = false } = {})
         if (!sourceEligible(state, ref)) continue;
         if (!sourceRead(state.coverage, ref)) unread++;
         if (!sourceRead(state.checkpoints, ref)) checkpointUnread++;
-        if (marks[refKey(ref)] !== policy) pending++;
+        if (!currentRead(state, marks, refKey(ref), policy, content)) pending++;
     }
     return { unread, checkpointUnread, rereadPending: pending - (followCheckpoints ? checkpointUnread : unread) };
 }
@@ -176,13 +191,17 @@ export function extractionInput(state, refs, asOf, checkpoint) {
     });
     const states = currentRecords(records.filter(record => record.kind === 'state' && inScene.has(record.entityId)), record => record.entityId)
         .map(existingRecord);
-    const relevant = records.filter(record => !['entity', 'state'].includes(record.kind))
+    const commitments = selectCommitments(records, scene);
+    const checked = new Set(commitments.map(record => record.id));
+    const relevant = records.filter(record => !['entity', 'state'].includes(record.kind) && !checked.has(record.id))
         .map(record => ({ record, score: matchScore(record.text) }))
-        .sort((a, b) => b.score - a.score || b.record.asOf - a.record.asOf).slice(0, EXTRACTION_RELATED_LIMIT)
+        .sort((a, b) => b.score - a.score || b.record.asOf - a.record.asOf).slice(0, EXTRACTION_RELATED_LIMIT - commitments.length)
         .map(item => existingRecord(item.record));
     return {
         policy: POLICY_VERSION, mode: checkpoint ? 'preservation_checkpoint' : 'live_update', asOf,
-        sources: [...scene, ...cards, ...lore], existing: [...reference, ...states, ...relevant],
+        sources: [...scene, ...cards, ...lore], existing: [...reference, ...states, ...commitments.map(existingRecord), ...relevant],
+        commitmentChecks: commitments.map(({ id, version, commitmentProof }) => ({ id, version,
+            ...(commitmentProof ? { action: commitmentProof.actionQuote, target: commitmentProof.targetQuote } : {}) })),
         authorOverrides: view.records.filter(record => record.authorOverride && record.asOf <= asOf)
             .map(record => objectiveKinds.includes(record.kind) && recordEligible(view, record, { asOf }) ? existingRecord(record)
                 : { id: record.id, kind: record.kind, excluded: record.excluded, status: record.status }),
@@ -218,7 +237,22 @@ function batchRefs(value, batch) {
 function tidyProposal(state, proposed, batch, usableRecords) {
     const tidy = { ...proposed, id: cleanId(proposed.id), subjectIds: cleanIds(proposed.subjectIds) };
     for (const key of ['entityId', 'ownerId']) if (key in tidy) tidy[key] = cleanId(tidy[key]);
+    if (tidy.kind === 'entity' && typeof tidy.name !== 'string' && Array.isArray(tidy.claims)) {
+        tidy.name = tidy.claims.find(claim => claim?.field === 'name' && typeof claim.value === 'string')?.value;
+    }
+    if (tidy.kind === 'entity' && tidy.entityId === undefined && typeof tidy.id === 'string') {
+        const key = tidy.id.startsWith('entity:') ? tidy.id.slice('entity:'.length) : tidy.id;
+        if (key.startsWith('npc:') && key.length > 4) tidy.entityId = key;
+        else if (tidy.id.startsWith('entity:') && /^[a-z0-9][a-z0-9_.-]*$/iu.test(key)) tidy.entityId = 'npc:' + key.toLocaleLowerCase();
+        else if (typeof tidy.name === 'string') {
+            const name = tidy.name.trim().normalize('NFKC').toLocaleLowerCase();
+            if (name) tidy.entityId = cleanId('npc:' + name);
+        }
+        tidy.inferredEntityId = true;
+    }
+    if (tidy.kind === 'entity' && typeof tidy.entityId === 'string' && tidy.entityId.startsWith('npc:') && tidy.isCharacter === undefined) tidy.isCharacter = true;
     tidy.refs = batchRefs(proposed.refs, batch);
+    tidy.claimRefs = Array.isArray(proposed.refs) ? proposed.refs : proposed.refs ? [proposed.refs] : [];
     tidy.evidenceRefs = batchRefs(proposed.evidenceRefs || [], batch);
     const proposedDependencies = Array.isArray(proposed.dependencies) ? proposed.dependencies : [];
     tidy.dependencies = proposedDependencies
@@ -239,6 +273,117 @@ function tidyProposal(state, proposed, batch, usableRecords) {
     return tidy;
 }
 
+function claimSources(state, input) {
+    return new Map(input.sources.filter(source => sourceEligible(state, source, input.asOf)).map(source => [source.id, {
+        ...sourceAt(state, source), ...source, text: source.text ?? sourceAt(state, source).text,
+    }]));
+}
+
+function subjectNames(proposal, previous, shown, sources, proposedRecords = []) {
+    const named = [...shown.filter(record => record.kind === 'entity').map(record => [record.entityId, [record.name, ...(record.aliases || [])]]),
+        ...[...sources.values()].filter(source => source.entityId).map(source => [source.entityId, [source.speaker]])];
+    const relevant = named.filter(([entityId]) => entityId === proposal.entityId).flatMap(([, names]) => names).filter(Boolean);
+    const trusted = [previous?.name, ...(previous?.aliases || []), ...relevant].filter(Boolean);
+    const names = [...new Set(trusted.length ? trusted : [proposal.name, proposal.entityId?.split(':').at(-1)].filter(Boolean))];
+    const others = [...named, ...proposedRecords.filter(record => record.kind === 'entity').map(record => [record.entityId, [record.name]])];
+    const otherNames = [...new Set(others.filter(([entityId]) => entityId !== proposal.entityId).flatMap(([, names]) => names)
+        .filter(name => name && !names.some(own => own.toLocaleLowerCase() === name.toLocaleLowerCase())))];
+    return { names, otherNames };
+}
+
+export function targetedRepairInput(input, groups) {
+    const entityIds = new Set(groups.flatMap(({ proposal }) => [proposal.entityId, proposal.ownerId, ...(proposal.subjectIds || [])]).filter(Boolean));
+    const names = [...groups.map(({ proposal }) => proposal.name), ...[...entityIds].map(entityId => entityId.split(':').at(-1))]
+        .filter(name => typeof name === 'string' && name.length > 1).map(mentionPattern);
+    const sources = input.sources.filter(source => source.type === 'chat' || entityIds.has(source.entityId)
+        || names.some(pattern => pattern.test(String(source.text || '').toLocaleLowerCase())))
+        .map(({ attachments, ...source }) => source);
+    return {
+        policy: input.policy, mode: 'targeted_repair', asOf: input.asOf, sources,
+        pendingClaims: groups.filter(group => group.kind === 'npc_claim').map(group => group.proposal),
+        commitmentChecks: groups.filter(group => group.kind === 'commitment_decision').map(group => group.proposal),
+    };
+}
+
+export function applyTargetedRepair(state, output, input, groups) {
+    if (!Array.isArray(output?.records)) return groups;
+    const npcGroups = groups.filter(group => group.kind === 'npc_claim');
+    const attempted = new Map();
+    const targets = new Map();
+    for (const group of npcGroups) {
+        const { claim, ...proposal } = group.proposal;
+        const record = output.records.find(record => record?.id === group.recordId && record.kind === proposal.kind);
+        if (!Array.isArray(record?.claims)) continue;
+        const cited = record.claims.find(item => item?.field === claim.field && item.value === claim.value
+            && (item.replaces || '') === (claim.replaces || '') && typeof item.quote === 'string' && item.quote.length);
+        if (!cited) continue;
+        const target = targets.get(group.recordId) || { ...proposal, claims: [] };
+        target.claims.push({ ...claim, quote: cited.quote, ref: cited.ref });
+        targets.set(group.recordId, target);
+        attempted.set(group.key, group);
+    }
+    const commitmentChecks = groups.filter(group => group.kind === 'commitment_decision').map(group => group.proposal);
+    applyExtraction(state, {
+        records: [...targets.values()], commitmentDecisions: output.commitmentDecisions,
+        activeNpcIds: [...targets.values()].filter(record => record.active).map(record => record.entityId),
+    }, { ...input, commitmentChecks, mode: 'targeted_repair', repairSources: targetedRepairInput(input, groups).sources });
+    return groups.filter(group => {
+        const record = state.records.find(record => record.id === group.recordId);
+        if (group.kind === 'commitment_decision') return record?.status !== 'resolved' || record.version !== group.proposal.version + 1;
+        return !attempted.has(group.key) || !acceptedNpcClaim(record?.entityId === group.proposal.entityId
+            && record.kind === group.proposal.kind ? record : null, group.proposal.claim);
+    });
+}
+
+function extractionProvenance(state, input, chatSources, audience, memories) {
+    if (!state.locator?.group) return input.provenance;
+    // Group memories remember who heard the lines they came from, so only those members recall them.
+    const sequences = chatSources.map(source => source.sequence);
+    const horizon = memoryHorizon(state, [input.asOf, ...sequences], memories);
+    const floor = memoryFloor(state, sequences, memories);
+    return { ...input.provenance, audience: audience ? structuredClone(audience) : null,
+        ...(horizon !== null ? { horizon } : {}), ...(floor !== null ? { floor } : {}) };
+}
+
+function applyCommitmentDecisions(state, output, input, context) {
+    const { view, sources, chatSources, audience, shown, events, unresolved } = context;
+    const decisions = Array.isArray(output.commitmentDecisions) ? output.commitmentDecisions.slice(0, 30) : [];
+    for (const check of input.commitmentChecks || []) {
+        const previous = state.records.find(record => record.id === check.id);
+        if (!previous || previous.kind !== 'commitment' || previous.version !== check.version || previous.authorOverride
+            || !['active', 'uncertain'].includes(previous.status)
+            || !view.records.some(record => record.id === previous.id && record.version === previous.version && recordEligible(view, record, { asOf: input.asOf }))) continue;
+        const matches = decisions.filter(decision => decision?.id === check.id);
+        const decision = matches.length === 1 && matches[0].version === check.version ? matches[0] : null;
+        if (decision?.outcome === 'open' && input.mode !== 'targeted_repair'
+            && !events.some(event => eventSuggestsClosure(event, previous, sources, shown))) continue;
+        const resolution = commitmentResolution(decision, previous, sources, shown);
+        if (!resolution) {
+            const reason = decision?.outcome === 'open'
+                ? 'A related event may complete this promise. Its outcome still needs review.' : decision
+                    ? 'The cited source did not establish the outcome of this promise.' : 'The update left out a valid decision for this open promise.';
+            unresolved.push(pendingCommitment(previous, reason));
+            continue;
+        }
+        const { id, revision, sequence } = resolution.source;
+        const refs = uniqueRefs([...previous.refs, { id, revision }]);
+        let record;
+        try {
+            record = validateRecord(state, { ...previous, status: 'resolved', text: previous.text + '\n' + resolution.text, refs },
+                { asOf: input.asOf, origin: 'objective_extractor' });
+        } catch (error) {
+            if (![400, 409].includes(error.status)) throw error;
+            unresolved.push(pendingCommitment(previous, error.message));
+            continue;
+        }
+        record.asOf = sequence;
+        record.pinned = previous.pinned;
+        record.provenance = extractionProvenance(state, input, chatSources, audience, [...shown, previous, ...record.dependencies]);
+        record.inputRefs = uniqueRefs([...(previous.inputRefs || []), ...chatSources.map(({ id, revision }) => ({ id, revision }))]);
+        putRecord(state, record, { automatic: true });
+    }
+}
+
 function modelOutput(name, action) {
     try {
         return action();
@@ -250,64 +395,92 @@ function modelOutput(name, action) {
 }
 
 /** A wrong detail from the model is left out and noted in skipped; only a reply Mewmory cannot read at all fails the batch. */
-export function applyExtraction(state, output, input, skipped = [], interviewSkipped = skipped) {
+export function applyExtraction(state, output, input, skipped = [], interviewSkipped = skipped, unresolved = []) {
     object(output, 'Extraction');
     const refs = new Set(input.sources.map(refKey));
     const batch = new Map(input.sources.map(source => [source.id, { id: source.id, revision: source.revision }]));
+    const sources = claimSources(state, input.repairSources ? { ...input, sources: input.repairSources } : input);
     const chatSources = input.sources.filter(source => source.type === 'chat');
     const audience = chatSources.length ? sourceAudience(state, chatSources[0]) : null;
     const view = batchState(state, audience, chatSources[0]?.sequence) || state;
     // Everything the model saw for this batch, so a member caught up on all of it may read what it wrote.
     const shown = [...input.existing || [], ...input.authorOverrides || []];
-    const lines = [input.asOf, ...chatSources.map(source => source.sequence)];
     // Nothing is saved until every proposal is tidied, so one list of usable memories serves them all.
     let usable;
     const usableRecords = () => usable ??= eligibleRecords(view, { asOf: input.asOf }).filter(record => objectiveKinds.includes(record.kind));
-    const records = list(output.records ?? [], 'Extracted records', Infinity).slice(0, 80)
+    const records = list(output.records, 'Extracted records', Infinity).slice(0, 80)
         .filter(proposed => proposed && typeof proposed === 'object').map(proposed => tidyProposal(state, proposed, batch, usableRecords));
     const order = { entity: 0, state: 1, event: 2, relationship: 3, knowledge: 4, commitment: 5 };
     const seen = new Set();
+    const events = [];
+    const activeRequested = new Set(cleanIds(output.activeNpcIds).flatMap(id => typeof id === 'string' && id.startsWith('entity:') ? [id, id.slice('entity:'.length)] : [id]));
     for (const proposed of records.slice().sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9))) try {
         if (!objectiveKinds.includes(proposed.kind) || seen.has(proposed.id)) fail('The reply listed a memory of an unknown type, or the same memory twice.');
         seen.add(proposed.id);
         let candidate = { ...proposed, ...settleSignificance(state, proposed, refs) };
-        if (candidate.kind === 'entity') {
+        const allowedRefs = new Set(refs);
+        let inherited;
+        if (candidate.kind === 'entity' || candidate.kind === 'state') {
+            const actual = state.records.find(record => record.id === candidate.id);
+            if (actual?.authorOverride || (actual && actual.asOf > input.asOf)) continue;
+            if (actual && actual.entityId !== candidate.entityId) fail('The reply assigned an existing memory to a different character.');
+            if (candidate.kind === 'entity' && candidate.inferredEntityId && state.records.some(record => record.kind === 'entity'
+                && record.id !== candidate.id && (record.entityId === candidate.entityId
+                    || (typeof candidate.name === 'string' && record.name?.toLocaleLowerCase() === candidate.name.toLocaleLowerCase())))) fail('The proposed NPC identity already belongs to another memory.');
             const previous = view.records.find(record => record.id === candidate.id && recordEligible(view, record, { asOf: input.asOf }));
-            if (previous) {
-                candidate = {
-                    ...candidate,
-                    appearance: candidate.appearance || previous.appearance,
-                    speech: candidate.speech || previous.speech,
-                    refs: uniqueRefs([...(candidate.refs || []), ...previous.refs]),
-                };
-                for (const ref of previous.refs) refs.add(refKey(ref));
-            }
+            if (state.locator?.group && actual && previous?.version !== actual.version) continue;
+            inherited = previous;
+            const active = activeRequested.has(proposed.entityId);
+            const grounded = groundNpcProposal(candidate, previous, sources, {
+                ...subjectNames(proposed, previous, shown, sources, records),
+            });
+            for (const claim of grounded.unresolved) unresolved.push(pendingNpcClaim(proposed, claim, active));
+            if (!grounded.candidate) continue;
+            candidate = grounded.candidate;
+            for (const ref of [...(previous?.refs || []), ...(previous?.evidenceRefs || [])]) allowedRefs.add(refKey(ref));
         }
         if (candidate.kind === 'knowledge' && !memberHeard(state, audience, cleanId(candidate.ownerId))) {
             fail('A character cannot know a line they did not hear, so that memory was left out.');
         }
-        const record = validateRecord(state, candidate, { asOf: input.asOf, origin: 'objective_extractor', allowedRefs: refs });
+        if (candidate.kind === 'event' && !eventSpeechAttribution(candidate, sources, [...shown, ...records])) {
+            fail('The cited passage did not establish who spoke the line quoted in this event.');
+        }
+        if (candidate.kind === 'commitment') {
+            // Ordinary extraction cannot replace an existing commitment or bypass the selected version's outcome check.
+            if (state.records.some(record => record.id === candidate.id)) continue;
+            const opening = commitmentOpening(candidate, sources, shown);
+            if (!opening) continue;
+            candidate.text = opening.text ?? candidate.text;
+            candidate.refs = [{ id: opening.source.id, revision: opening.source.revision }];
+            candidate.commitmentProof = opening.proof;
+            candidate.evidenceRefs = candidate.evidenceRefs.filter(ref => refKey(ref) === refKey(opening.source));
+            if (!candidate.evidenceRefs.length) candidate.significance = 'low';
+        }
+        const record = validateRecord(state, candidate, { asOf: input.asOf, origin: 'objective_extractor', allowedRefs });
         record.asOf = Math.max(-1, ...record.refs.map(ref => sourceAt(state, ref).sequence),
             ...record.dependencies.map(dependency => recordRevision(state, dependency.id, dependency.version).asOf));
-        // Group memories remember who heard the lines they came from, so only those members recall them.
-        if (state.locator?.group) {
-            const horizon = memoryHorizon(state, lines, [...shown, ...record.dependencies]);
-            const floor = memoryFloor(state, chatSources.map(source => source.sequence), [...shown, ...record.dependencies]);
-            record.provenance = { ...input.provenance, audience: audience ? structuredClone(audience) : null,
-                ...(horizon !== null ? { horizon } : {}), ...(floor !== null ? { floor } : {}) };
-        } else record.provenance = input.provenance;
-        record.inputRefs = chatSources.map(({ id, revision }) => ({ id, revision }));
-        putRecord(state, record, { automatic: true });
+        record.provenance = extractionProvenance(state, input, chatSources, audience, [...shown, ...record.dependencies, ...(inherited ? [inherited] : [])]);
+        record.inputRefs = uniqueRefs([...(inherited?.inputRefs || []), ...chatSources.map(({ id, revision }) => ({ id, revision }))]);
+        const saved = putRecord(state, record, { automatic: true });
+        if (record.kind === 'event' && saved?.id === record.id && saved.text === record.text) events.push(saved);
     } catch (error) {
         if (![400, 409].includes(error.status)) throw error;
         skipped.push(error.message);
     }
-    const active = [...new Set(cleanIds(output.activeNpcIds))].filter(entityId => state.records.some(record => record.kind === 'entity'
+    applyCommitmentDecisions(state, output, input, { view, sources, chatSources, audience, shown, events, unresolved });
+    const active = [...activeRequested].filter(entityId => state.records.some(record => record.kind === 'entity'
         && record.entityId === entityId && record.isCharacter && recordEligible(state, record, { asOf: input.asOf })));
-    state.castHistory = [...(state.castHistory || []).filter(entry => entry.asOf !== input.asOf), {
-        asOf: input.asOf, ids: active, refs: input.sources.map(({ id, revision }) => ({ id, revision })),
-    }].sort((a, b) => a.asOf - b.asOf);
-    state.sceneNpcIds = state.castHistory.at(-1).ids;
+    const previousCast = state.castHistory?.at(-1);
+    const castRefs = input.sources.map(({ id, revision }) => ({ id, revision }));
+    const mayRepairCast = input.repairCastCurrent !== false && previousCast?.asOf === input.asOf
+        && hash(previousCast.refs) === hash(castRefs) && active.length;
+    if (input.mode !== 'targeted_repair' || mayRepairCast) {
+        const ids = input.mode === 'targeted_repair' ? [...new Set([...previousCast.ids, ...active])] : active;
+        state.castHistory = [...(state.castHistory || []).filter(entry => entry.asOf !== input.asOf), {
+            asOf: input.asOf, ids, refs: castRefs,
+        }].sort((a, b) => a.asOf - b.asOf);
+        state.sceneNpcIds = state.castHistory.at(-1).ids;
+    }
     return (Array.isArray(output.interviews) ? output.interviews : []).slice(0, 4).flatMap(request => {
         try {
             object(request, 'Interview request');
@@ -446,18 +619,13 @@ async function runBatch(directories, locator, options, call) {
     let state = await loadCurrentState(directories, locator);
     if (!state.enabled) return state;
     const lastDisableId = state.lastDisableId;
-    const assertEnabled = () => {
-        const current = readStateShared(directories, locator);
-        if (!current.enabled || current.lastDisableId !== lastDisableId
-            || ['pending', 'failed'].includes(current.visibilityRestore?.status)) fail('Mewmory was switched off while memories were updating.', 409);
-        options.signal?.throwIfAborted();
-    };
     const refs = sameAudience(state, pendingSources(state, config, options).slice(0, config.batchMessages));
     if (!refs.length) return state;
     const asOf = Math.max(...refs.map(ref => sourceAt(state, ref).sequence));
     const snapshot = sourceFingerprint(state);
     const policy = processingVersion(config);
-    const jobId = hash([policy, snapshot, refs, Boolean(options.checkpoint)]);
+    const checkpointContent = options.checkpoint ? checkpointContentPolicy(config) : null;
+    const jobId = hash([policy, snapshot, refs, Boolean(options.checkpoint), ...(checkpointContent ? [checkpointContent] : [])]);
     state = mutateState(directories, locator, current => {
         seedCharacters(current);
         current.jobs = current.jobs.filter(job => job.id !== jobId).slice(-39);
@@ -475,7 +643,28 @@ async function runBatch(directories, locator, options, call) {
     const auditLength = state.audit.length;
     const usage = [];
     const skipped = [];
+    const unresolved = [];
+    const admittedReviewPolicy = reviewPolicy(config);
     const pawspectiveEnabled = config.roles.pawspective.enabled;
+    const assertAdmission = (current, currentConfig) => {
+        options.signal?.throwIfAborted();
+        if (!current.enabled || current.lastDisableId !== lastDisableId
+            || ['pending', 'failed'].includes(current.visibilityRestore?.status)) fail('Mewmory was switched off while memories were updating.', 409);
+        // Profile identities can change without changing processingVersion.
+        const identityChanged = Object.entries(identities).some(([name, identity]) => {
+            const live = resolvedRoleIdentity(currentConfig, name);
+            return identity && live && identity !== live;
+        });
+        const samePolicy = processingVersion(currentConfig) === policy && reviewPolicy(currentConfig) === admittedReviewPolicy;
+        const sameMemory = memoryFingerprint(current) === snapshotMemory;
+        if (!samePolicy || !sameMemory || identityChanged || readFingerprint(current, sourceCount, contextIds) !== snapshotRead) {
+            const error = new Error('The chat, Mewmory settings, or a memory you edited changed while this was running, so this result was discarded. It will be tried again.');
+            error.status = 409;
+            error.staleSource = !identityChanged && samePolicy && sameMemory;
+            throw error;
+        }
+    };
+    const beforeDispatch = () => assertAdmission(loadCurrentStateSync(directories, locator), readConfig(directories));
     try {
         const input = extractionInput(state, refs, asOf, options.checkpoint);
         contextIds = new Set(input.sources.filter(source => source.type !== 'chat').map(source => source.id));
@@ -483,16 +672,17 @@ async function runBatch(directories, locator, options, call) {
         input.provenance = { policy: POLICY_VERSION, jobId, role: 'extractor', model: config.roles.extractor.model, modelRevision: config.roles.extractor.modelRevision };
         const dataTypes = [...new Set([...input.sources.map(source => source.type), ...(input.existing.length || input.authorOverrides.length ? ['memory'] : [])])];
         dropUnsentText(state, new Set(input.sources.map(source => source.id)));
-        assertEnabled();
+        beforeDispatch();
         testHooks.beforeModelRequest?.(state);
-        const extraction = await call(directories, config, 'extractor', extractionContract(config), input, { dataTypes, signal: options.signal });
+        const extraction = await call(directories, config, 'extractor', extractionContract(config), input,
+            { dataTypes, signal: options.signal, beforeDispatch });
         usage.push(extraction.usage);
         const requestAsOf = request => Math.max(-1, ...request.refs.map(ref => sourceAt(state, ref).sequence));
         // A suggestion from a switched-off interview role is ignored, not reported as a skipped
         // interview: the author did not ask this work to run, so nothing failed. Record errors
         // from the extractor itself still reach the job's skipped count.
         const requests = modelOutput('extractor', () => applyExtraction(state, extraction.value, input, skipped,
-            pawspectiveEnabled ? skipped : [])).sort((a, b) => requestAsOf(a) - requestAsOf(b));
+            pawspectiveEnabled ? skipped : [], unresolved)).sort((a, b) => requestAsOf(a) - requestAsOf(b));
         // Pawspective is optional: an extractor may suggest interviews, but a disabled
         // role must not turn that suggestion into a failed batch and lose the facts.
         if (pawspectiveEnabled) for (const request of requests) {
@@ -509,8 +699,9 @@ async function runBatch(directories, locator, options, call) {
             if (state.records.some(record => record.kind === 'interview' && record.evidenceKey === evidenceKey && recordEligible(state, record, { asOf: interviewAsOf }))) continue;
             interview.provenance = { policy: POLICY_VERSION, jobId, role: 'pawspective',
                 model: config.roles.pawspective.model, modelRevision: config.roles.pawspective.modelRevision };
-            assertEnabled();
-            const generated = await call(directories, config, 'pawspective', PAWSPECTIVE_CONTRACT, interview, { dataTypes: ['memory'], signal: options.signal });
+            beforeDispatch();
+            const generated = await call(directories, config, 'pawspective', PAWSPECTIVE_CONTRACT, interview,
+                { dataTypes: ['memory'], signal: options.signal, beforeDispatch });
             usage.push(generated.usage);
             const records = state.records;
             const interviewAudit = state.audit.length;
@@ -524,31 +715,18 @@ async function runBatch(directories, locator, options, call) {
                 skipped.push(error.message);
             }
         }
-        await loadCurrentState(directories, locator);
+        loadCurrentStateSync(directories, locator);
         if (options.signal?.aborted) fail('Mewmory request cancelled.', 499);
         return mutateState(directories, locator, current => {
-            if (!current.enabled || current.lastDisableId !== lastDisableId
-                || ['pending', 'failed'].includes(current.visibilityRestore?.status)) fail('Mewmory was switched off while memories were updating.', 409);
             const currentConfig = readConfig(directories);
-            const currentIdentities = Object.fromEntries(['extractor', 'pawspective']
-                .map(name => [name, resolvedRoleIdentity(currentConfig, name)]));
-            // A profile can resolve to another model without changing processingVersion because
-            // its model and URL are tracked per archive instead. Discard a batch built with the old one.
-            const identityChanged = Object.entries(identities).some(([name, identity]) => identity
-                && currentIdentities[name] && identity !== currentIdentities[name]);
-            if (readFingerprint(current, sourceCount, contextIds) !== snapshotRead
-                || memoryFingerprint(current) !== snapshotMemory
-                || processingVersion(currentConfig) !== policy || identityChanged) {
-                const error = new Error('The chat, Mewmory settings, or a memory you edited changed while this was running, so this result was discarded. It will be tried again.');
-                error.status = 409;
-                error.staleSource = !identityChanged && memoryFingerprint(current) === snapshotMemory && processingVersion(currentConfig) === policy;
-                throw error;
-            }
+            assertAdmission(current, currentConfig);
             // Keep appended sources, concurrent recall, indexing and usage; this batch owns only its memory changes.
             current.records = state.records;
             current.audit = state.audit;
-            current.sceneNpcIds = state.sceneNpcIds;
-            current.castHistory = state.castHistory;
+            if (current.timeline.length === state.timeline.length) {
+                if (current.timeline.length === sourceCount) current.sceneNpcIds = state.sceneNpcIds;
+                current.castHistory = state.castHistory;
+            }
             current.index.pending ||= state.audit.length > auditLength;
             // Remember the connection that actually wrote this batch, so a later profile change
             // clears these marks even though it leaves processingVersion alone. Identities are kept
@@ -579,11 +757,21 @@ async function runBatch(directories, locator, options, call) {
                 })),
             };
             for (const ref of refs) {
-                current.coverage[refKey(ref)] = policy;
-                if (options.checkpoint) current.checkpoints[refKey(ref)] = policy;
+                const key = refKey(ref);
+                current.coverage[key] = policy;
+                if (checkpointContent) {
+                    current.checkpoints[key] = policy;
+                    (current.checkpointContent ??= {})[key] = checkpointContent;
+                }
             }
             Object.assign(current.jobs.find(job => job.id === jobId), { status: 'complete', finishedAt: Date.now(), usage,
-                skipped: skipped.length, skippedReasons: [...new Set(skipped)].slice(0, 3) });
+                reviewLedger: true, skipped: skipped.length, skippedReasons: [...new Set(skipped)].slice(0, 3) });
+            if (unresolved.length && refs.every(ref => sourceAt(current, ref).sequence >= (current.groupStart || 0))) {
+                createReviewBatch(current, unresolved, {
+                    jobId, refs, input, memoryRefs: reviewMemorySources(state, input), policy: admittedReviewPolicy,
+                    automatic: currentConfig.autoUpdate && !overDailyLimit(directories, currentConfig),
+                });
+            }
             addUsage(current, usage);
         });
     } catch (error) {
@@ -610,10 +798,150 @@ export async function processBatch(directories, locator, options = {}, call = ca
     const endWork = beginServerWork();
     try {
         const result = await job;
+        if (result.reviewBatches?.length) {
+            const { restorePendingReviewVisibility } = await import('./visibility.js');
+            try {
+                restorePendingReviewVisibility(directories, locator, result);
+            } catch (error) {
+                // The completed memory batch stays committed. Visibility is retried by the worker.
+                console.warn('[Mewmory] Could not show sources held for review:', error.message);
+            }
+        }
         testHooks.afterBatch?.(result);
         return result;
     } finally {
         running.delete(key);
         endWork();
+    }
+}
+
+function reviewInput(state, batch) {
+    const lookups = eligibilityLookups(state);
+    const source = ref => {
+        const value = extractionSource(ref, state.sources[ref.id].type, sourceAt(state, ref));
+        return ref.length === undefined ? value : { ...value, text: clipText(value.text, ref.length), shortened: true };
+    };
+    const records = shown => shown.flatMap(({ id, version }) => {
+        const record = Number.isInteger(version) && recordRevisionIn(state, lookups, id, version);
+        return record ? [record] : [];
+    });
+    return {
+        policy: POLICY_VERSION, mode: 'live_update', asOf: batch.asOf, provenance: batch.provenance,
+        sources: batch.sourceRefs.map(source),
+        existing: records(batch.shown), authorOverrides: records(batch.overrides),
+        commitmentChecks: batch.commitmentChecks || [],
+        repairCastCurrent: refKey(state.timeline.at(-1)) === refKey(batch.refs.at(-1)),
+    };
+}
+
+function admitLegacyReview(state, config, id, reviewedRefs) {
+    const legacy = getLegacyReview(state, config, id, reviewedRefs);
+    if (!legacy) return null;
+    const refs = legacy.sourceRefs;
+    const asOf = sourceAt(state, refs.at(-1)).sequence;
+    const input = extractionInput(state, refs, asOf, false);
+    input.provenance = { policy: POLICY_VERSION, jobId: id, role: 'extractor',
+        model: config.roles.extractor.model, modelRevision: config.roles.extractor.modelRevision };
+    createReviewBatch(state, [{ id, key: id, kind: 'legacy', reason: 'Earlier update needs a source review.' }], {
+        jobId: id, refs, input, memoryRefs: reviewMemorySources(state, input), policy: reviewPolicy(config), automatic: false,
+    });
+    return lookupReview(state, id);
+}
+
+/** Durable admission happens before any remote work and spends the automatic opportunity. */
+export function admitReviewAttempt(directories, locator, state, config, { id, automatic, reviewedRefs }) {
+    const attemptId = randomUUID();
+    let itemIds;
+    const saved = mutateState(directories, locator, current => {
+        const batch = automatic ? current.reviewBatches?.find(batch => batch.id === id && batch.automatic)
+            : lookupReview(current, id) || admitLegacyReview(current, config, id, reviewedRefs);
+        if (!batch) {
+            if (!automatic) fail('That memory no longer needs review. Reload Mewmory.', 409);
+            return;
+        }
+        const items = automatic ? batch.items : batch.items.filter(item => item.id === id);
+        itemIds = items.map(item => item.id);
+        for (const item of items) item.attempts = (item.attempts || 0) + 1;
+        batch.automatic = false;
+        batch.attempt = { id: attemptId, itemIds, startedAt: Date.now() };
+    }, state.revision, { existingOnly: true });
+    return itemIds ? { state: saved, attemptId, itemIds } : null;
+}
+
+/** Repair applies only to the work still open under this attempt at commit time. */
+export async function runReviewAttempt(directories, locator, { attemptId, signal, automatic, stillFollowing }, call = callJsonRole) {
+    let state;
+    let usage;
+    const getBatch = current => current?.reviewBatches?.find(batch => batch.attempt?.id === attemptId);
+    try {
+        signal.throwIfAborted();
+        state = loadCurrentStateSync(directories, locator);
+        const batch = getBatch(state);
+        if (!batch) return;
+        const config = readConfig(directories);
+        if (!config.roles.extractor.enabled || (automatic && (!config.autoUpdate || !stillFollowing())) || overDailyLimit(directories, config)) return;
+        const items = batch.items.filter(item => batch.attempt.itemIds.includes(item.id));
+        const legacy = items[0]?.kind === 'legacy';
+        const input = reviewInput(state, batch);
+        const payload = legacy ? input : targetedRepairInput(input, items);
+        const dataTypes = [...new Set([...payload.sources.map(source => source.type),
+            ...(!legacy || input.existing.length || input.authorOverrides.length ? ['memory'] : [])])];
+        let dispatched = false;
+        const beforeDispatch = () => {
+            signal.throwIfAborted();
+            const live = getBatch(loadCurrentStateSync(directories, locator));
+            const liveConfig = readConfig(directories);
+            if (dispatched || !live || live.policy !== reviewPolicy(liveConfig)
+                || items.some(item => !live.items.some(open => open.id === item.id))
+                || (automatic && (!liveConfig.autoUpdate || !stillFollowing())) || overDailyLimit(directories, liveConfig)) {
+                fail('Those memories changed or this repair is no longer available. Review them again before retrying.', 409);
+            }
+            dispatched = true;
+        };
+        const model = await call(directories, config, 'extractor', legacy ? extractionContract(config) : EXTRACTION_REPAIR_CONTRACT,
+            payload, { dataTypes, signal, beforeDispatch, useFallbacks: false });
+        usage = model.usage;
+        signal.throwIfAborted();
+        loadCurrentStateSync(directories, locator);
+        mutateState(directories, locator, current => {
+            const live = getBatch(current);
+            if (!live || current.branchId !== state.branchId || live.policy !== reviewPolicy(readConfig(directories))) return;
+            const open = live.items.filter(item => live.attempt.itemIds.includes(item.id));
+            const currentInput = { ...input, repairCastCurrent: input.repairCastCurrent
+                && refKey(current.timeline.at(-1)) === refKey(live.refs.at(-1)) };
+            const before = current.audit.length;
+            if (legacy) {
+                const unresolved = [];
+                const sceneNpcIds = current.sceneNpcIds;
+                const castHistory = current.castHistory;
+                modelOutput('extractor', () => applyExtraction(current, model.value, currentInput, [], [], unresolved));
+                current.sceneNpcIds = sceneNpcIds;
+                current.castHistory = castHistory;
+                const job = current.jobs.find(job => 'legacy:' + job.id === live.id);
+                if (job) job.reviewed = true;
+                const recordIds = [...new Set(current.audit.slice(before).map(entry => entry.recordId))];
+                removeReviewItems(current, live, open, 'saved', recordIds);
+                createReviewBatch(current, unresolved, { jobId: attemptId, refs: live.refs, input: currentInput,
+                    memoryRefs: reviewMemorySources(state, input), policy: live.policy, automatic: false });
+            } else {
+                const remaining = new Set(applyTargetedRepair(current, model.value, currentInput, open).map(item => item.id));
+                for (const item of open.filter(item => !remaining.has(item.id))) {
+                    removeReviewItems(current, live, [item], 'saved', [item.recordId]);
+                }
+                live.versions = reviewVersions(current, live.versions.map(record => record.id));
+            }
+            delete live.attempt;
+            if (usage) addUsage(current, [usage]);
+            usage = null;
+        }, undefined, { existingOnly: true });
+    } catch (error) {
+        if (!signal.aborted && !error.status) console.warn('[Mewmory] Memory review could not finish:', error.message);
+    } finally {
+        if (state) mutateState(directories, locator, current => {
+            if (current.branchId !== state.branchId) return;
+            const batch = getBatch(current);
+            if (batch) delete batch.attempt;
+            if (usage) addUsage(current, [usage]);
+        }, undefined, { existingOnly: true });
     }
 }

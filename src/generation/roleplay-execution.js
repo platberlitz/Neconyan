@@ -210,6 +210,9 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             || result?.response?.output?.some?.(part => part.type === 'function_call')
             || result?.response?.candidates?.some?.(candidate => candidate.content?.parts?.some(part => part.functionCall)))) {
             const staged = stageBoundModelToolCalls(context);
+            // Text the model streamed beside its tool call is never kept or shown again. Clear it so the
+            // preview does not hold it or its token counts through the tool run, or offer it as a kept partial.
+            publishRoleplayPreview(context, { text: '', reasoning: '', reasoning_finished: true, token_count: 0, reasoning_tokens: 0, stage: 'preparing' });
             return saveCandidate('tool-turn', { callsHash: staged.hash });
         }
         if (!blocked && (result?.response?.choices?.[0]?.message?.tool_calls?.length
@@ -1420,7 +1423,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             if (size > budget) throw roleplayError('ROLEPLAY_INVALID', 'The formatted Roleplay request exceeds its bound context budget.', 409);
         } : undefined,
         beforeDispatch,
-        modelOverride: request.modelOverride || '', overridePayload, stream: request.stream === true && !functionTools.length })).finally(preview.stop);
+        modelOverride: request.modelOverride || '', overridePayload, stream: request.stream === true })).finally(preview.stop);
     // Injected transports can omit the provider callback; real transports stage
     // the state before dispatch and recover it from their saved request.
     if (readArtifact(directories, job.id, 'roleplay-macro-commit') === undefined) prepareRoleplayMacroCommit(context, macroEnvironment.captureState());

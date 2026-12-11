@@ -1,5 +1,6 @@
 import { element, button, textField } from './fields.js';
 import { creatorProposal } from './model.js';
+import { uiText } from '../ui-text.js';
 
 export const GAME_MODULES = Object.freeze({
     relationships: { title: 'Trust and relationships', initial: { trust: 0 }, rules: 'Change trust only after a concrete action changes the relationship. Give each supporting character independent motives. Never treat trust as consent.' },
@@ -43,7 +44,7 @@ export function applyGameEvent(state, event) {
 
 export function gameRulesPackage(draft) {
     const modules = draft.game?.modules ?? [];
-    if (!modules.length) throw new Error('Choose at least one game module.');
+    if (!modules.length) throw new Error(uiText('Choose at least one game module.'));
     const state = createGameState(modules);
     return [
         'Character game rules',
@@ -58,7 +59,7 @@ export function gameRulesPackage(draft) {
 export function renderGameTools(workspace, main) {
     const draft = workspace.session.draft;
     const modules = draft.game?.modules ?? [];
-    main.append(element('h3', '', 'Give the story rules to play by'), element('p', 'creator-muted', 'Build a narrative game kit for the character card. The simulator below checks explicit example actions; your chat model follows the published rules, rather than an automatic game-state service.'));
+    main.append(element('h3', '', 'Give the story rules to play by'), element('p', 'creator-muted', 'Build a narrative game kit for the character card. The simulator below checks explicit example actions; your chat model follows the rules saved in the card, rather than an automatic game-state service.'));
     const choiceGrid = element('div', 'creator-choice-grid creator-choice-grid--fields');
     for (const [key, module] of Object.entries(GAME_MODULES)) {
         const label = element('label', 'creator-choice-pill');

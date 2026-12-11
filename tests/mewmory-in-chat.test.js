@@ -52,12 +52,33 @@ describe('Mewmory chat controls', () => {
     });
 
     test('promises brought back by their cues are counted on the chip', () => {
-        const summary = recallSummary({ retrieval: { selected: ['event:gift', 'commitment:return', 'commitment:visit'] }, forcedIds: ['commitment:return', 'commitment:visit', 'commitment:return', 'source:chat:a:0', 'commitment:gone'] }, 5);
-        expect(summary).toEqual({ at: 5, records: ['event:gift', 'commitment:return', 'commitment:visit'], passages: 0, promises: 2 });
-        const chips = messageChips({ extra: { mewmoryRecall: summary } });
-        expect(chips.promises).toBe(2);
-        expect(usedLabel(chips)).toBe('Used 3 memories · 2 promises');
+        const receipt = { retrieval: { selected: ['gift', 'letter', 'source:chat:a:0', 'letter'] }, forcedIds: ['gift', 'letter'],
+            cuePromiseIds: ['letter', 'letter', 'source:chat:a:0', 'gone'] };
+        const summary = recallSummary(receipt, 5);
+        expect(summary).toEqual({ at: 5, records: ['gift', 'letter'], passages: 1, promises: 1, promiseCountVersion: 2 });
+        const labelFor = inspection => usedLabel(messageChips({ extra: { mewmoryRecall: recallSummary(inspection) } }));
+        expect(labelFor(receipt)).toBe('Used 2 memories · 1 promise');
+        expect(labelFor({ ...receipt, cuePromiseIds: ['gift', 'letter'] })).toBe('Used 2 memories · 2 promises');
+        expect(labelFor({ retrieval: { selected: ['gift'] }, forcedIds: ['gift'], cuePromiseIds: [] })).toBe('Used 1 memory');
+        expect(labelFor({ ...receipt, cuePromiseIds: undefined })).toBe('Used 2 memories');
+        expect(labelFor({ ...receipt, cuePromiseIds: 'letter' })).toBe('Used 2 memories');
+        const capped = [...Array.from({ length: MEWMORY_RECALL_LIMIT }, (_, i) => 'pin-' + i), 'letter'];
+        expect(recallSummary({ ...receipt, retrieval: { selected: capped } }).promises).toBeUndefined();
         expect(usedLabel({ used: 1, passages: 0, promises: 1 })).toBe('Used 1 memory · 1 promise');
-        expect(messageChips({ extra: { mewmoryRecall: { records: ['a'], passages: 0, promises: 9 } } }).promises).toBe(1);
+    });
+
+    test('an old swipe keeps its memories and omits its unverifiable promise count', () => {
+        const old = { at: 1, records: ['event:gift'], passages: 1, promises: 1 };
+        const message = { extra: { mewmoryRecall: old }, swipe_id: 1, swipe_info: [{ extra: { mewmoryRecall: old } }, {}] };
+        const inspection = { retrieval: { selected: ['letter'] }, cuePromiseIds: ['letter'] };
+        stampMessage(message, { summary: recallSummary(inspection, 2) });
+        expect(usedLabel(messageChips(message))).toBe('Used 1 memory · 1 promise');
+        expect(messageChips(message.swipe_info[1])).toEqual(messageChips(message));
+        expect(messageChips(message.swipe_info[0])).toEqual({ used: 1, passages: 1, promises: 0, offRecord: false });
+        expect(old).toEqual({ at: 1, records: ['event:gift'], passages: 1, promises: 1 });
+        for (const [promises, expected] of [[9, 1], [-4, 0], [0.5, 0]]) {
+            const receipt = { ...old, promiseCountVersion: 2, promises };
+            expect(messageChips({ extra: { mewmoryRecall: receipt } }).promises).toBe(expected);
+        }
     });
 });

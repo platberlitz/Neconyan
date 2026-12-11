@@ -1,5 +1,8 @@
 import { element, button, textField } from './fields.js';
 import { editCreatorDraft } from './model.js';
+import { loreEntryCaption, rendered, translate } from './captions.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 /** Deliberately advisory; this does not emulate timed effects, recursion or vector retrieval. */
 export function inspectCreatorKeys(book, text) {
@@ -7,15 +10,15 @@ export function inspectCreatorKeys(book, text) {
         const keys = (entry.key ?? []).filter(key => typeof key === 'string' && !key.startsWith('/'));
         const haystack = entry.caseSensitive ? text : text.toLowerCase();
         const matched = keys.filter(key => key && haystack.includes(entry.caseSensitive ? key : key.toLowerCase()));
-        return { uid: entry.uid, title: entry.comment || `Entry ${entry.uid}`, matched,
-            reason: entry.disable ? 'Disabled' : entry.constant ? 'Always included before other runtime rules' : matched.length ? 'Text contains a primary key' : 'No literal primary key found' };
+        return { uid: entry.uid, title: loreEntryCaption({ comment: entry.comment }, entry.uid), matched,
+            reason: entry.disable ? translate('Disabled') : entry.constant ? translate('Always included before other runtime rules') : matched.length ? translate('Text contains a primary key') : translate('No literal primary key found') };
     });
 }
 
 export function acceptCreatorBulkLore(draft, proposal) {
     if (draft.id !== proposal.draftId) throw new Error('This review belongs to another draft.');
     const book = draft.books.find(item => item.id === proposal.bookId && !item.detached);
-    if (!book || JSON.stringify(book.data) !== proposal.before) throw new Error('This book changed. Preview the operation again.');
+    if (!book || JSON.stringify(book.data) !== proposal.before) throw new Error(uiText('This book changed. Preview the operation again.'));
     return editCreatorDraft(draft, next => {
         const entries = next.books.find(item => item.id === book.id).data.entries;
         for (const change of proposal.changes) {
@@ -34,7 +37,7 @@ export function renderCreatorLoreTools(workspace, panel, book) {
     tools.append(button('Check literal keys', () => {
         const current = workspace.session.draft.books.find(item => item.id === book.id);
         results.replaceChildren(element('p', 'creator-muted', 'Advisory substring check only. Word boundaries, secondary keys, regular-expression keys, budgets, recursion, probability, vectors and timed effects are not simulated.'));
-        for (const row of inspectCreatorKeys(current, sample)) results.append(element('p', '', `${row.title}: ${row.reason}${row.matched.length ? ` (${row.matched.join(', ')})` : ''}`));
+        for (const row of inspectCreatorKeys(current, sample)) results.append(rendered(element('p', '', `${row.title}: ${row.reason}${row.matched.length ? ` (${row.matched.join(', ')})` : ''}`)));
     }, false, 'creator-chip-btn'), results);
     tools.append(element('h4', '', 'Bulk changes'));
     const selected = new Set();
@@ -43,7 +46,7 @@ export function renderCreatorLoreTools(workspace, panel, book) {
         const label = element('label', 'creator-choice-pill');
         const check = element('input'); check.type = 'checkbox';
         check.addEventListener('change', () => check.checked ? selected.add(uid) : selected.delete(uid));
-        label.append(check, document.createTextNode(entry.comment || `Entry ${uid}`)); choiceGrid.append(label);
+        label.append(check, rendered(element('span', '', loreEntryCaption({ comment: entry.comment }, uid)))); choiceGrid.append(label);
     }
     tools.append(choiceGrid);
     const bulkFields = element('div', 'creator-form-grid');
@@ -51,16 +54,16 @@ export function renderCreatorLoreTools(workspace, panel, book) {
     tools.append(bulkFields);
     const review = element('div');
     const preview = kind => workspace.run(async () => {
-        if (!selected.size) throw new Error('Choose the entries to change.');
-        if (selected.size > 100) throw new Error('Review up to 100 entries at a time.');
+        if (!selected.size) throw new Error(uiText('Choose the entries to change.'));
+        if (selected.size > 100) throw new Error(uiText('Review up to 100 entries at a time.'));
         const draft = structuredClone(workspace.session.draft);
         const current = draft.books.find(item => item.id === book.id && !item.detached);
-        if (!current) throw new Error('The book was detached.');
+        if (!current) throw new Error(uiText('The book was detached.'));
         const changes = [];
         const capturedPattern = pattern, capturedReplacement = replacement;
         for (const uid of selected) {
             const entry = current.data.entries[uid];
-            if (!entry) throw new Error('The entry list changed. Reopen the bulk editor.');
+            if (!entry) throw new Error(uiText('The entry list changed. Reopen the bulk editor.'));
             if (kind === 'replace') {
                 const { previewCreatorRegex } = await import('./regex.js');
                 const result = await previewCreatorRegex(capturedPattern, capturedReplacement, entry.content || '');
@@ -68,8 +71,8 @@ export function renderCreatorLoreTools(workspace, panel, book) {
             } else changes.push({ uid, field: 'disable', before: entry.disable, after: kind === 'disable' });
         }
         const proposal = { draftId: draft.id, bookId: book.id, before: JSON.stringify(current.data), changes };
-        review.replaceChildren(element('h4', '', `${changes.length} entry changes to review`));
-        for (const change of changes) review.append(element('pre', '', `Entry ${change.uid}\nBefore: ${change.before ?? ''}\nAfter: ${change.after}`));
+        review.replaceChildren(element('h4', '', formatInterfaceCount('catelier_entry_changes', changes.length, globalThis.SillyTavern?.getContext?.())));
+        for (const change of changes) review.append(element('pre', '', formatLocaleSlots(translate('Entry ${0}\nBefore: ${1}\nAfter: ${2}'), change.uid, change.before ?? '', change.after)));
         if (changes.length) review.append(button('Apply reviewed changes to draft', () => {
             workspace.change(value => acceptCreatorBulkLore(value, proposal), true);
         }, true));

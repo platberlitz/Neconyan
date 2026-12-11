@@ -13,12 +13,13 @@ import {
     parseAiGeneratedPurrksResponse,
 } from '../purrks/model.js';
 import { translate, rendered } from './captions.js';
-import { formatLocaleSlots } from '../localization-format.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { purrkDepthCaption, purrkDisplayLabel } from '../purrks/captions.js';
 import { requestCreatorReply } from './assistant.js';
 import { button, commitTextInput, element, expandButton } from './fields.js';
 import { withCreatorTextEdit, creatorAssistantLorebooks, creatorLorebookNote } from './model.js';
 import { CREATOR_AGENT_LORE_BUDGET } from './agent-processing.js';
+import { uiText } from '../ui-text.js';
 
 const MODE_LABELS = Object.freeze({
     always: 'Always active',
@@ -113,7 +114,7 @@ export function renderCreatorPurrks(workspace, main) {
     icon.setAttribute('aria-hidden', 'true');
     title.append(icon, document.createTextNode(' Purrks'));
     const countBadge = element('span', 'neconyan-purrks-count-badge', String(purrks.items.length));
-    countBadge.setAttribute('aria-label', `${purrks.items.length} Purrks`);
+    countBadge.setAttribute('aria-label', formatInterfaceCount('catelier_purrks', purrks.items.length, globalThis.SillyTavern?.getContext?.()));
     titleGroup.append(title, countBadge);
 
     const toolbar = element('div', 'neconyan-purrks-toolbar');
@@ -172,7 +173,7 @@ export function renderCreatorPurrks(workspace, main) {
         const lorebooks = creatorAssistantLorebooks(draft, { referenceBooks, loreBudget: CREATOR_AGENT_LORE_BUDGET, focus: 'character traits, mannerisms, habits and scenes' });
         const messages = buildAiPurrksGenerationMessages(draft.card, { lorebooks, lorebookNote: creatorLorebookNote(lorebooks) });
         const rawReply = await requestCreatorReply(workspace, draft, messages, { referenceBooks, focus: 'Design Purrks for this character card.' });
-        if (workspace.session.draft.id !== draft.id) throw new Error('The open draft changed. No Purrks were applied.');
+        if (workspace.session.draft.id !== draft.id) throw new Error(uiText('The open draft changed. No Purrks were applied.'));
         const generated = parseAiGeneratedPurrksResponse(rawReply);
         if (!generated.length) throw new Error('The reply had no usable Purrks. Nothing was applied.');
         let added = 0;
@@ -325,7 +326,7 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
     card.append(row);
 
     if (!isExpanded) {
-        if (item.prompt) card.append(element('div', 'neconyan-purrk-preview', item.prompt));
+        if (item.prompt) card.append(rendered(element('div', 'neconyan-purrk-preview', item.prompt)));
         return card;
     }
 

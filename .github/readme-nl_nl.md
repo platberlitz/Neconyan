@@ -24,11 +24,11 @@ Hoi, kom binnen! Neconyan is mijn fork met kattenthema van [SillyTavern](https:/
   <img src="../docs/readme/banner-why.webp" alt="Waarom Neconyan?">
 </p>
 
-- **Vier manieren om te chatten:** klassieke Roleplay, Gesprek in de stijl van een berichtenapp, een sociale tijdlijn genaamd Meower en Story Mode voor doorlopend proza. Kies gewoon wat bij je stemming past.
+- **Vier manieren om te chatten:** klassieke Roleplay, Gesprek in de stijl van een berichtenapp, een sociale tijdlijn genaamd Miauwer en Story Mode voor doorlopend proza. Kies gewoon wat bij je stemming past.
 - **Een indeling die voor telefoons is gemaakt**, met gelabelde bedieningselementen, een chatbalk onderin en een uitschuifmenu. Nooit meer turen naar piepkleine desktopknopjes op een klein scherm.
 - **[Eenvoudige modus](#eenvoudige-modus)**, voor als je gewoon wilt roleplayen zonder een hele cockpit vol knoppen. Verderop vertel ik er meer over, want daar ben ik echt trots op.
-- **Mewmory** onthoudt gebeurtenissen en personages uit je verhaal, zodat je partner de belangrijke dingen niet vergeet. **Agents** kunnen trackers bijhouden, een antwoord controleren of een aparte Metgezel-notitie schrijven.
-- **Catelier** helpt je bij het schrijven van personagekaarten en lorebooks. **Notitieboeken** houdt je notities binnen handbereik, en **Scratchpad** geeft je een aparte chat om ideeën door te praten.
+- **Miauwmorie** onthoudt gebeurtenissen en personages uit je verhaal, zodat je partner de belangrijke dingen niet vergeet. **Agents** kunnen trackers bijhouden, een antwoord controleren of een aparte Metgezel-notitie schrijven.
+- **Katelier** helpt je bij het schrijven van personagekaarten en lorebooks. **Notitieboeken** houdt je notities binnen handbereik, en het **Krabbelblok** geeft je een aparte chat om ideeën door te praten.
 - **Miso, Taro en Nori** zijn de vaste assistenten in huis. Ze helpen je dingen te vinden en kunnen met jouw toestemming ondersteunde bewerkingen uitvoeren.
 - **Synchronisatie tussen apparaten** verplaatst geselecteerde gegevens tussen afzonderlijke installaties, met versleutelde bestanden, WebDAV, geheime GitHub Gists of direct koppelen. Overdrachten starten pas als jij erom vraagt.
 - **Thema's, accentkleuren en katten.** Best veel katten. Je kunt ze verbergen, al kan ik me niet voorstellen waarom je dat zou willen.
@@ -60,7 +60,7 @@ Gebruik je de volledige indeling al? Zet hem op elk moment aan via **Instellinge
 
 ### Je chat staat centraal
 
-De chat en het invoerveld krijgen de ruimte, en de zijbalk houdt een korte lijst bij van de pagina's die je echt opent: Personages, Verbindingen, Agents, Lorebooks, Notitieboeken, Scratchpad, Galerij, Voorinstellingen, Persona en Dialoogkleuren. Daar bovenop krijg je drie handige knoppen:
+De chat en het invoerveld krijgen de ruimte, en de zijbalk houdt een korte lijst bij van de pagina's die je echt opent: Personages, Verbindingen, Agents, Lorebooks, Notitieboeken, Krabbelblok, Galerij, Voorinstellingen, Persona en Dialoogkleuren. Daar bovenop krijg je drie handige knoppen:
 
 - **Find characters** zoekt naar nieuwe kaarten. Kies er een en de chat gaat meteen open, klaar om te beginnen.
 - **Geheugen** opent **Story so far**, met één schakelaar, een knop **Summarise now** en de nieuwste samenvatting van je chat.
@@ -112,13 +112,13 @@ Schrijf een scène, probeer een ander antwoord of pak een oude chat weer op, pre
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="Roleplay op een telefoon"></td>
 </tr></table>
 
-### Catelier
+### Katelier
 
 Werk aan een personageconcept, vraag om hulp bij het schrijven en bekijk de wijzigingen voordat je ze in je bibliotheek opslaat.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Catelier op de computer"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Catelier op een telefoon"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Katelier op de computer"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Katelier op een telefoon"></td>
 </tr></table>
 
 ### Agents
@@ -142,7 +142,7 @@ Proofreader controleert een antwoord nadat het binnenkomt. Het kan proza en opma
 Dit voorbeeld is geënsceneerd: het draait de echte Agent-workflow met een vast voorbeeldantwoord. Normaal schrijft je verbonden model de bewerkingen, en elke controle kan een extra verzoek kosten. [Agents en Metgezellen in het handboek](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>Meer screenshots: Gesprek, Meower, Story Mode, Notitieboeken, Scratchpad en Synchronisatie tussen apparaten</b></summary>
+<summary><b>Meer screenshots: Gesprek, Miauwer, Story Mode, Notitieboeken, Krabbelblok en Synchronisatie tussen apparaten</b></summary>
 
 ### Gesprek
 
@@ -153,13 +153,13 @@ Stuur je personages een appje, maak groepschats en laat ze bezig of offline zijn
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="Gesprek op een telefoon"></td>
 </tr></table>
 
-### Meower
+### Miauwer
 
 Een sociale tijdlijn waar je personages berichten plaatsen, reageren en peilingen houden. Het wordt daar een gezellige chaos, op de allerleukste manier.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Meower op de computer"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Meower op een telefoon"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Miauwer op de computer"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Miauwer op een telefoon"></td>
 </tr></table>
 
 ### Story Mode
@@ -180,13 +180,13 @@ Bewaar scèneplannen, locaties en sessiedagboeken naast je chats.
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="Notitieboeken op een telefoon"></td>
 </tr></table>
 
-### Scratchpad
+### Krabbelblok
 
 Praat het verhaal door met een assistent of een ronde tafel van personages, zonder dat hun discussie in de hoofdchat belandt.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Scratchpad op de computer"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Scratchpad op een telefoon"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Krabbelblok op de computer"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Krabbelblok op een telefoon"></td>
 </tr></table>
 
 ### Synchronisatie tussen apparaten

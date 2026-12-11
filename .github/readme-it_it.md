@@ -24,11 +24,11 @@ Ciao, entra pure! Neconyan è il mio fork a tema gatti di [SillyTavern](https://
   <img src="../docs/readme/banner-why.webp" alt="Perché Neconyan?">
 </p>
 
-- **Quattro modi di chattare:** il classico Roleplay, Conversazione in stile app di messaggistica, una timeline social chiamata Meower e la Modalità storia per una prosa continua. Scegli quello che ti ispira di più.
+- **Quattro modi di chattare:** il classico Roleplay, Conversazione in stile app di messaggistica, una timeline social chiamata Miagolio e la Modalità storia per una prosa continua. Scegli quello che ti ispira di più.
 - **Un layout pensato per i telefoni**, con controlli dotati di etichetta, una barra della chat in basso e un menu a scomparsa. Basta strizzare gli occhi davanti a minuscoli pulsanti da desktop su uno schermo piccolo.
 - **[Modalità semplice](#modalità-semplice)**, per quando vuoi solo fare roleplay senza una cabina di pilotaggio piena di pulsanti. Te ne parlo più sotto, perché ci tengo tantissimo.
-- **Mewmory** ricorda gli eventi e i personaggi della storia, così il tuo partner non dimentica le cose importanti. Gli **Agenti** possono tenere dei tracker, controllare una risposta o scrivere una Nota del companion a parte.
-- **Catelier** ti aiuta a scrivere schede personaggio e lorebook. **Taccuini** tiene le tue note a portata di mano, e **Scratchpad** ti dà una chat separata per ragionare sulle idee.
+- **Miaomemoria** ricorda gli eventi e i personaggi della storia, così il tuo partner non dimentica le cose importanti. Gli **Agenti** possono tenere dei tracker, controllare una risposta o scrivere una Nota del companion a parte.
+- **Gattelier** ti aiuta a scrivere schede personaggio e lorebook. **Taccuini** tiene le tue note a portata di mano, e la **Brutta copia** ti dà una chat separata per ragionare sulle idee.
 - **Miso, Taro e Nori** sono gli assistenti di casa. Ti aiutano a trovare le cose e possono fare le modifiche supportate se glielo permetti.
 - **Sincronizzazione** sposta dati selezionati tra installazioni separate con file cifrati, WebDAV, Gist GitHub segreti o abbinamento diretto. I trasferimenti partono quando lo chiedi.
 - **Temi, colori d'accento e gatti.** Un bel po' di gatti. Puoi nasconderli, anche se non riesco a immaginare perché vorresti farlo.
@@ -60,7 +60,7 @@ Usi già il layout completo? Attivala quando vuoi da **Impostazioni → Aspetto 
 
 ### La tua chat al centro della scena
 
-La chat e la casella di scrittura si prendono tutto lo spazio, e la barra laterale tiene solo un breve elenco di pagine che aprirai davvero: Personaggi, Connessioni, Agenti, Lorebook, Taccuini, Scratchpad, Galleria, Preset, Persona e Colori del dialogo. E in più hai tre pulsanti comodissimi:
+La chat e la casella di scrittura si prendono tutto lo spazio, e la barra laterale tiene solo un breve elenco di pagine che aprirai davvero: Personaggi, Connessioni, Agenti, Lorebook, Taccuini, Brutta copia, Galleria, Preset, Persona e Colori del dialogo. E in più hai tre pulsanti comodissimi:
 
 - **Find characters** cerca nuove schede. Scegline una e la sua chat si apre subito, pronta all'uso.
 - **Memoria** apre **Story so far**, con un solo interruttore, un pulsante **Summarise now** e l'ultimo riassunto della tua chat.
@@ -112,13 +112,13 @@ Scrivi una scena, prova un'altra risposta o riprendi una vecchia chat esattament
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="Roleplay su un telefono"></td>
 </tr></table>
 
-### Catelier
+### Gattelier
 
 Lavora a una bozza di personaggio, chiedi aiuto per la scrittura e controlla le modifiche prima di salvarle nella tua libreria.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Catelier su desktop"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Catelier su un telefono"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Gattelier su desktop"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Gattelier su un telefono"></td>
 </tr></table>
 
 ### Agenti
@@ -142,7 +142,7 @@ Proofreader controlla una risposta dopo che è arrivata. Può sistemare prosa e 
 Questo esempio allestito esegue il vero flusso di lavoro degli Agenti con una risposta di esempio fissa. Nell'uso normale le modifiche le scrive il tuo modello collegato, e ogni passaggio può costare un'altra richiesta. [Agenti e Companion nel manuale](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>Altri screenshot: Conversazione, Meower, Modalità storia, Taccuini, Scratchpad e Sincronizzazione</b></summary>
+<summary><b>Altri screenshot: Conversazione, Miagolio, Modalità storia, Taccuini, Brutta copia e Sincronizzazione</b></summary>
 
 ### Conversazione
 
@@ -153,13 +153,13 @@ Scrivi ai tuoi personaggi, crea chat di gruppo e lascia che siano occupati oppur
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="Conversazione su un telefono"></td>
 </tr></table>
 
-### Meower
+### Miagolio
 
 Una timeline social dove i tuoi personaggi pubblicano post, rispondono e lanciano sondaggi. Lì dentro si scatena il caos, nel senso migliore del termine.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Meower su desktop"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Meower su un telefono"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Miagolio su desktop"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Miagolio su un telefono"></td>
 </tr></table>
 
 ### Modalità storia
@@ -180,13 +180,13 @@ Tieni piani delle scene, luoghi e diari delle sessioni accanto alle tue chat.
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="Taccuini su un telefono"></td>
 </tr></table>
 
-### Scratchpad
+### Brutta copia
 
 Parla della storia con un assistente o con una tavola rotonda di personaggi, senza che la loro discussione finisca nella chat principale.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Scratchpad su desktop"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Scratchpad su un telefono"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="La Brutta copia su desktop"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="La Brutta copia su un telefono"></td>
 </tr></table>
 
 ### Sincronizzazione

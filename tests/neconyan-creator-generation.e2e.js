@@ -13,8 +13,8 @@ for (const phone of [false, true]) {
         await creator.getByRole('button', { name: 'Writing partner', exact: true }).click();
         await creator.getByLabel('What would you like to work on?', { exact: true }).fill('Write interviewer examples for a shipwright.');
         const choices = creator.getByRole('group', { name: 'Fields to propose', exact: true });
-        await choices.getByRole('checkbox', { name: 'description', exact: true }).uncheck();
-        await choices.getByRole('checkbox', { name: 'mes example', exact: true }).check();
+        await choices.getByRole('checkbox', { name: 'Description', exact: true }).uncheck();
+        await choices.getByRole('checkbox', { name: 'Interviewer examples', exact: true }).check();
         const mes_example = 'Interviewer: What should {{user}} know?\n\nMira: "I repair ships."';
         const coverage = 'Added an interviewer exchange about her work and the {{user}} dynamic.';
         app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: JSON.stringify({ fields: { mes_example }, questions: [], coverage }) } }] };

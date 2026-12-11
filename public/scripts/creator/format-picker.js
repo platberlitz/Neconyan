@@ -1,5 +1,8 @@
 import { actionFeedback, element, button, textField } from './fields.js';
 import { CREATOR_FORMATS, CREATOR_TENSES, CREATOR_POVS, CREATOR_CANON_MODES, CREATOR_NSFW_GUIDANCE, CREATOR_TARGET_DEFAULTS, creatorTargetValue } from './formats.js';
+import { translate } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 export function renderCreatorTargets(workspace, host, { open = false } = {}) {
     const targets = workspace.session.draft.writing?.targets ?? {};
@@ -142,7 +145,7 @@ export function renderCreatorFormat(workspace, main) {
         tip.id = 'creator-recommended-help';
         tip.setAttribute('role', 'tooltip');
         tip.hidden = true;
-        tip.append(element('strong', '', 'purachina’s recommended'), element('span', '', 'Description is an interview, with the character answering in their own voice. A short, square-bracketed profile goes in Character’s Note. Personality and Scenario stay brief, and greetings use third-person, present-tense narration with the character’s real name.'));
+        tip.append(element('strong', '', 'purachina’s recommended'), element('span', '', uiText('Description is an interview, with the character answering in their own voice. A short, square-bracketed profile goes in Character’s Note. Personality and Scenario stay brief, and greetings use third-person, present-tense narration with the character’s real name.')));
         const close = () => {
             tip.hidden = true;
             toggle.setAttribute('aria-expanded', 'false');
@@ -185,14 +188,15 @@ export function renderCreatorFormat(workspace, main) {
         try {
             const source = structuredClone(workspace.session.draft);
             const fields = ['description', 'personality', 'scenario', 'mes_example'].filter(field => source.card.data[field]?.trim() && !source.locks.includes(field));
-            if (!fields.length) throw new Error('Add descriptive text or example dialogue first, or convert your Dossier into fields. Locked fields are left alone.');
+            if (!fields.length) throw new Error(uiText('Add descriptive text or example dialogue first, or convert your Dossier into fields. Locked fields are left alone.'));
             const { buildCreatorWritingRequest } = await import('./assistant.js');
             const { startCreatorWriting } = await import('./conversion.js');
             const instruction = 'Convert the selected existing fields to the selected writing format. Preserve every established fact, literal macro, secret boundary and meaningful voice detail. Do not add new facts. In coverage, identify what was kept, reworded or omitted; questions must identify anything that cannot be converted faithfully.';
             const request = buildCreatorWritingRequest(source, instruction, fields);
             convert.disabled = true; cancel.hidden = false; controller = new AbortController();
             say('Converting existing text. Your fields stay unchanged until you accept the proposal.');
-            const proposal = startCreatorWriting(source, request, `${CREATOR_FORMATS[source.style]?.label || 'Natural description'} conversion`);
+            const format = translate(CREATOR_FORMATS[source.style]?.label || 'Natural description');
+            const proposal = startCreatorWriting(source, request, formatLocaleSlots(translate('${0} conversion', 'scoped.creator.format_conversion'), format));
             if (!workspace.edit(next => { next.proposals.push(proposal); })) {
                 say('');
                 workspace.status(workspace.message, workspace.messageError, false, feedback);

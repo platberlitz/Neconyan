@@ -87,6 +87,26 @@ describe('companion quick controls', () => {
         expect(quick.describeCompanionLinks(companion('a', 'Alpha'), [])).toBe('No other companions yet');
     });
 
+    test('drawing the controls again gives the same markup and the same help ids', () => {
+        agents = [companion('a', 'Alpha', { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 4 }), companion('b', 'Beta')];
+        // The companion panel patches itself by comparing markup. A fresh help id on every draw made every
+        // section look changed, so each one was replaced and the grip being dragged was thrown away.
+        const draw = (agent, scope) => quick.buildCompanionQuickControlsHtml(agent, { scope });
+        for (const scope of ['card', 'panel', 'dashboard']) {
+            const first = draw(agents[0], scope);
+            expect(draw(agents[0], scope)).toBe(first);
+            expect(first).toContain(`id="ica--prompt-help-${scope}-a-exclude"`);
+            expect(draw(companion('a', 'Alpha', { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 4 }), scope)).toBe(first);
+        }
+        // One agent on two surfaces, or two agents on one surface, never share a tooltip id.
+        expect(draw(agents[0], 'panel')).not.toBe(draw(agents[0], 'card'));
+        expect(draw(agents[1], 'panel')).not.toBe(draw(agents[0], 'panel'));
+        expect(draw(agents[1], 'panel')).toContain('id="ica--prompt-help-panel-b-exclude"');
+        const ids = [...draw(agents[0], 'panel').matchAll(/id="(ica--prompt-help-[^"]+)"/g)].map(match => match[1]);
+        expect(ids.length).toBeGreaterThan(0);
+        expect(new Set(ids).size).toBe(ids.length);
+    });
+
     test('builds controls only for companions and lists the other companions to connect', () => {
         agents = [companion('a', 'Alpha', { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 4, dependencies: ['b'] }), companion('b', 'Beta <b>'), { id: 'x', name: 'Plain', execution: 'inline' }];
         expect(quick.buildCompanionQuickControlsHtml(agents[2])).toBe('');

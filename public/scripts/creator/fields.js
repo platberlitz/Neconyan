@@ -1,3 +1,4 @@
+import { rendered, translate } from './captions.js';
 import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { withCreatorTextEdit } from './model.js';
 
@@ -36,10 +37,9 @@ export function actionFeedback(className = '') {
     return { box, say };
 }
 
-/** `writing: false` keeps the editor plain, for fields such as searches that take no macros. */
-export function expandField(input, label, { writing = true } = {}) {
+/** `writing: false` keeps the editor plain, for fields such as searches that take no macros. `userLabel: true` shows the label as written. */
+export function expandField(input, label, { writing = true, userLabel = false } = {}) {
     const i18n = globalThis.SillyTavern?.getContext?.();
-    const translate = i18n?.translate ?? (text => text);
     const selection = [input.selectionStart, input.selectionEnd];
     const scroll = input.scrollTop;
     const dialog = element('dialog', 'creator-fullscreen');
@@ -50,6 +50,14 @@ export function expandField(input, label, { writing = true } = {}) {
     editor.readOnly = input.readOnly;
     if (input.dataset.macros !== undefined) editor.dataset.macros = input.dataset.macros;
     editor.setAttribute('aria-label', label);
+    if (userLabel) {
+        // The dialog takes its name from the heading, so its own buttons are still translated.
+        title.id = `creator-fullscreen-title-${crypto.randomUUID()}`;
+        dialog.removeAttribute('aria-label');
+        dialog.setAttribute('aria-labelledby', title.id);
+        rendered(title);
+        rendered(editor);
+    }
     const count = element('output', 'creator-muted');
     count.setAttribute('data-i18n-ignore', '');
     const update = () => { count.textContent = formatInterfaceCount('creator_characters', editor.value.length, i18n); };
@@ -74,7 +82,7 @@ export function expandField(input, label, { writing = true } = {}) {
             editor.dispatchEvent(new Event('input'));
             editor.focus();
         }, false, 'creator-chip-btn');
-        insert.title = macro.includes('poss') ? 'Requires MacroEnhanced and experimental macros. Configure pronouns in Macros & pronouns.' : 'Insert a literal macro.';
+        insert.title = macro.includes('poss') ? 'Requires Macro Enhanced and experimental macros. Configure pronouns in Macros & pronouns.' : 'Insert a literal macro.';
         insert.disabled = input.readOnly;
         toolbar.append(insert);
     }
@@ -129,8 +137,9 @@ export function expandButton(input, label, options) {
     const icon = element('i', 'fa-solid fa-expand');
     icon.setAttribute('aria-hidden', 'true');
     expand.append(icon);
-    expand.title = `Expand ${label}`;
-    expand.setAttribute('aria-label', `Expand ${label}`);
+    expand.title = options?.userLabel ? formatLocaleSlots(translate('Expand ${0}'), label) : `Expand ${label}`;
+    expand.setAttribute('aria-label', expand.title);
+    if (options?.userLabel) rendered(expand);
     if (input.tagName === 'TEXTAREA') input.addEventListener('dblclick', () => expandField(input, label, options));
     return expand;
 }
@@ -151,22 +160,24 @@ export function commitTextInput(input, change) {
     });
 }
 
-/** Every text input except Display name gets the same fullscreen affordance. */
-export function textField(label, value, change, { name = false, rows = 4, hint = '', placeholder = '', className = '', macros = false } = {}) {
+/** Every text input except Display name gets the same fullscreen affordance. `userLabel` marks a label that is a name or already translated. */
+export function textField(label, value, change, { name = false, rows = 4, hint = '', placeholder = '', className = '', macros = false, userLabel = false } = {}) {
     const wrapper = element('div', ['creator-field', name || rows === 1 ? 'creator-field-compact' : '', className].filter(Boolean).join(' '));
     const heading = element('div', 'creator-field-heading');
     const input = element(name ? 'input' : 'textarea', 'text_pole');
     input.id = `creator-field-${crypto.randomUUID()}`;
     input.value = value ?? '';
     input.dataset.creatorText = name ? 'name' : 'expandable';
+    input.dataset.sourceLabel = label;
     if (placeholder) input.placeholder = placeholder;
     if (macros) input.dataset.macros = '';
     if (name) input.type = 'text';
     else input.rows = rows;
     const title = element('label', '', label);
     title.htmlFor = input.id;
+    if (userLabel) rendered(title);
     heading.append(title);
-    if (!name) heading.append(expandButton(input, label));
+    if (!name) heading.append(expandButton(input, label, { userLabel }));
     commitTextInput(input, change);
     wrapper.append(heading, input);
     if (hint) wrapper.append(element('p', 'creator-muted creator-field-hint', hint));

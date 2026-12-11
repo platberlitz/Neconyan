@@ -150,7 +150,7 @@ test('group requirements include every selected speaker and fail closed on a ref
         characters: [{ avatar: 'Nova.png' }, { avatar: 'Mira.png' }], unshallowCharacter: async () => {},
         getCurrentChatId: () => 'Group chat', selected_group: 'group-id', chat_metadata: {}, power_user: {},
         selected_world_info: [], world_info: {}, roleplayAccountStamp: () => ({ owner: 'test-owner' }),
-        getRequestHeaders: () => ({}), fetch,
+        getRequestHeaders: () => ({}), fetch, uiText: text => text,
     });
     await expect(decide([0, 1])).rejects.toThrow('Could not check the selected Notebook context');
     expect(JSON.parse(fetch.mock.calls[0][1].body).scopes).toEqual([

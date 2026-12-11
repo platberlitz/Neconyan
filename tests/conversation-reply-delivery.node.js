@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deliverConversationReply } from '../public/scripts/neconyan-conversation/reply-delivery.js';
+import { deliverConversationReply, splitChatroomMessages } from '../public/scripts/neconyan-conversation/reply-delivery.js';
 
 test('shared delivery preserves quoted commands, speaker references and the successful-append boundary', async () => {
     const speakers = [{ avatar: 'a.png', name: 'Aster' }, { avatar: 'b.png', name: 'Birch' }];
@@ -24,8 +24,75 @@ test('shared delivery preserves quoted commands, speaker references and the succ
     events.length = 0;
     await deliverConversationReply('Aster: Later [schedule_update: status="dnd"]', settings, { ...host, append: async () => false });
     assert.equal(events.length, 0);
-    await deliverConversationReply('Later [schedule_update: status="dnd"]\nAgain', settings, { ...host, groupId: '', splitEveryLine: true });
+    await deliverConversationReply('Later [schedule_update: status="dnd"]\nAgain', settings, { ...host, groupId: '' });
     assert.deepEqual(events[1][1].scheduleUpdates, ['status="dnd"']);
+});
+
+test('the host and a partner both send one message per line in a direct chat', async () => {
+    const speaker = { avatar: 'a.png', name: 'Aster' };
+    const messages = [];
+    const host = { fallbackSpeaker: speaker, append: async text => { messages.push(text); return true; } };
+    const result = await deliverConversationReply('Hey.\nHow are you?\n\nI was waiting for you.', {}, host);
+    assert.deepEqual(result.text, ['Hey.', 'How are you?', 'I was waiting for you.']);
+    assert.deepEqual(messages, result.text);
+});
+
+test('a group reply keeps a speaker name with its following lines', async () => {
+    const speakers = [{ avatar: 'a.png', name: 'Aster' }, { avatar: 'b.png', name: 'Birch' }];
+    const posted = [];
+    const host = {
+        fallbackSpeaker: speakers[0], groupId: 'group', getSpeakers: () => speakers,
+        append: async (text, speaker) => { posted.push([speaker.avatar, text]); return true; },
+    };
+    const result = await deliverConversationReply('Aster: Hello\none moment\nBirch: Hi!', {}, host);
+    assert.equal(result.posted, true);
+    assert.deepEqual(posted, [['a.png', 'Hello'], ['a.png', 'one moment'], ['b.png', 'Hi!']]);
+});
+
+test('a closed code fence stays one message and an unclosed fence does not join the reply', async () => {
+    const speaker = { avatar: 'a.png', name: 'Aster' };
+    const messages = [];
+    const host = { fallbackSpeaker: speaker, append: async text => { messages.push(text); return true; } };
+    const code = '```js\nconst a = 1;\nconst b = 2;\n```';
+    await deliverConversationReply(`Try this:\n${code}\nIt prints 3.`, {}, host);
+    assert.deepEqual(messages, ['Try this:', code, 'It prints 3.']);
+    messages.length = 0;
+    await deliverConversationReply('```\nStill separate\nand this too', {}, host);
+    assert.deepEqual(messages, ['```', 'Still separate', 'and this too']);
+    messages.length = 0;
+    await deliverConversationReply('~~~\nclosed by tildes only\n```\nnext', {}, host);
+    assert.deepEqual(messages, ['~~~', 'closed by tildes only', '```', 'next']);
+});
+
+test('a shorter fence inside a longer code block does not close it and a code span is not an opening fence', async () => {
+    const speaker = { avatar: 'a.png', name: 'Aster' };
+    const messages = [];
+    const host = { fallbackSpeaker: speaker, append: async text => { messages.push(text); return true; } };
+    const block = '````md\n```js\nconst inner = 1;\n```\nstill inside\n````';
+    await deliverConversationReply(`Docs:\n${block}\nAfter.`, {}, host);
+    assert.deepEqual(messages, ['Docs:', block, 'After.']);
+    messages.length = 0;
+    await deliverConversationReply('```span``` is text\nBetween\n```\nLast', {}, host);
+    assert.deepEqual(messages, ['```span``` is text', 'Between', '```', 'Last']);
+});
+
+test('a command on its own line commits after the first text bubble and makes no empty message', async () => {
+    const speaker = { avatar: 'a.png', name: 'Aster' };
+    const events = [];
+    const host = {
+        fallbackSpeaker: speaker,
+        append: async text => { events.push(['append', text]); return true; },
+        commitCommands: async commands => { events.push(['commands', commands.scheduleUpdates]); },
+    };
+    const command = '[schedule_update: status="dnd"]';
+    const result = await deliverConversationReply(`${command}\nWorking now\nBack at six.`, { schedule_command_enabled: true }, host);
+    assert.deepEqual(events, [['append', 'Working now'], ['commands', ['status="dnd"']], ['append', 'Back at six.']]);
+    assert.deepEqual(result.text, ['Working now', 'Back at six.']);
+});
+
+test('the composer keeps Shift+Enter line breaks inside one message', () => {
+    assert.deepEqual(splitChatroomMessages('line one\nline two'), ['line one\nline two']);
+    assert.deepEqual(splitChatroomMessages('first\n\nsecond'), ['first', 'second']);
 });
 
 test('a schedule command in its own paragraph does not create an empty bubble', async () => {

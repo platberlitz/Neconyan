@@ -1,8 +1,10 @@
-import { loreEntryCaption, rendered } from './captions.js';
+import { loreEntryCaption, rendered, translate } from './captions.js';
 import { element, button, textField } from './fields.js';
 import { renderCreatorLoreTools } from './lore-tools.js';
 import { renderLoreWriter } from './lore-writer.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 export function nextEntryId(entries) {
     let id = 0;
@@ -19,7 +21,7 @@ export function linkCreatorBook(draft, book, { primary = !draft.card.data.extens
         return;
     }
     const previous = draft.card.data.extensions.world;
-    if (previous && previous !== book.name && draft.books.some(item => item.name === previous && !item.detached && item.mode !== 'embedded')) throw new Error('Detach the current primary book before replacing its link.');
+    if (previous && previous !== book.name && draft.books.some(item => item.name === previous && !item.detached && item.mode !== 'embedded')) throw new Error(uiText('Detach the current primary book before replacing its link.'));
     draft.card.data.extensions.world = book.name;
 }
 
@@ -29,7 +31,7 @@ export async function renderLore(workspace, main) {
     const { createSelectPicker } = await import('../select-picker.js');
     const { listCreatorLibraryBooks, renderCreatorReferenceLore } = await import('./reference-lore.js');
     main.append(element('h3', '', 'A world of their own'), element('p', 'creator-muted', 'Edit isolated draft copies here. Shared lorebooks affect every character that uses them when you save.'));
-    for (const missing of draft.missingBooks ?? []) main.append(element('p', 'creator-muted', `Linked book unavailable: ${missing}. Its existing link is retained until you replace it.`));
+    for (const missing of draft.missingBooks ?? []) main.append(rendered(element('p', 'creator-muted', formatLocaleSlots(translate('Linked book unavailable: ${0}. Its existing link is retained until you replace it.'), missing))));
     // Read-only library lorebooks the AI consults for context, separate from the card's own books below.
     renderCreatorReferenceLore(workspace, main);
     let name = '';
@@ -39,9 +41,9 @@ export async function renderLore(workspace, main) {
     const { box: feedback } = actionFeedback();
     const attach = bookName => workspace.run(async () => {
         const source = await workspace.session.request('book', { name: bookName });
-        if (workspace.session.draft.id !== draft.id) throw new Error('The draft changed. Attach the book again.');
+        if (workspace.session.draft.id !== draft.id) throw new Error(uiText('The draft changed. Attach the book again.'));
         workspace.edit(next => {
-            if (next.books.some(book => book.name === source.name && !book.detached)) throw new Error('This lorebook is already attached.');
+            if (next.books.some(book => book.name === source.name && !book.detached)) throw new Error(uiText('This lorebook is already attached.'));
             const book = { id: crypto.randomUUID(), ...source, original: structuredClone(source.data), mode: 'linked' };
             next.books.push(book); linkCreatorBook(next, book);
         }, true);
@@ -59,7 +61,7 @@ export async function renderLore(workspace, main) {
         select.replaceChildren(...names.filter(item => !attached.has(item.toLocaleLowerCase())).map(item => new Option(item, item)));
     };
     const picker = createSelectPicker(select, {
-        labels: () => ({ title: 'Attach existing', subtitle: `${select.options.length} library lorebook${select.options.length === 1 ? '' : 's'}`, search: 'Search lorebooks…', placeholder: 'Attach existing' }),
+        labels: () => ({ title: translate('Attach existing'), subtitle: formatInterfaceCount('catelier_library_books', select.options.length, globalThis.SillyTavern?.getContext?.()), search: translate('Search lorebooks…'), placeholder: translate('Attach existing') }),
         buttonId: 'creator-attach-picker-button',
         panelId: 'creator-attach-picker-panel',
         sortByLabel: true,
@@ -72,7 +74,7 @@ export async function renderLore(workspace, main) {
     });
     picker.button.classList.add('creator-chip-btn');
     actions.append(picker.button, button('New lorebook', () => workspace.edit(next => {
-        if (!name.trim()) throw new Error('Give the lorebook a name.');
+        if (!name.trim()) throw new Error(uiText('Give the lorebook a name.'));
         const book = { id: crypto.randomUUID(), name: name.trim(), data: { entries: {} }, original: null, revision: null, mode: 'copy' };
         next.books.push(book); linkCreatorBook(next, book);
     }, true), true));
@@ -82,7 +84,7 @@ export async function renderLore(workspace, main) {
         const panel = element('section', 'creator-book');
         const bookHeader = element('div', 'creator-section-header');
         bookHeader.append(
-            element('h3', '', book.name),
+            rendered(element('h3', '', book.name)),
             element('span', 'creator-badge', book.mode === 'linked' ? 'Shared library book' : book.mode === 'embedded' ? 'Portable inside card' : 'Independent copy'),
         );
         panel.append(bookHeader, element('p', 'creator-muted', book.mode === 'linked' ? 'Shared book: saving updates this book for all its users.' : book.mode === 'embedded' ? 'Portable: saved inside this card.' : 'Independent book: a new file is created on save.'));
@@ -93,7 +95,7 @@ export async function renderLore(workspace, main) {
         ownershipRow.append(textField('Independent copy name', copyName, value => { copyName = value; }, { rows: 1 }));
         const ownershipActions = element('div', 'creator-actions creator-actions--equal-wide');
         ownershipActions.append(button('Make independent', () => workspace.edit(next => {
-            if (!copyName.trim() || copyName === book.name) throw new Error('Give the independent copy a different name.');
+            if (!copyName.trim() || copyName === book.name) throw new Error(uiText('Give the independent copy a different name.'));
             const current = next.books.find(item => item.id === book.id);
             next.additionalBooks = (next.additionalBooks ?? []).filter(name => name !== current.name);
             if (next.card.data.extensions?.world === current.name) delete next.card.data.extensions.world;
@@ -102,7 +104,7 @@ export async function renderLore(workspace, main) {
             linkCreatorBook(next, current);
         }, true), false, 'creator-chip-btn'));
         if (book.mode !== 'embedded') ownershipActions.append(button('Store inside this card', () => workspace.edit(next => {
-            if (next.books.some(item => item.mode === 'embedded' && !item.detached)) throw new Error('This card already has a portable book. Detach it first.');
+            if (next.books.some(item => item.mode === 'embedded' && !item.detached)) throw new Error(uiText('This card already has a portable book. Detach it first.'));
             const current = next.books.find(item => item.id === book.id);
             current.mode = 'embedded';
             next.additionalBooks = (next.additionalBooks ?? []).filter(name => name !== current.name);
@@ -162,8 +164,8 @@ export async function renderLore(workspace, main) {
                 if (!advanced.open) return;
                 advancedBefore = structuredClone(workspace.session.draft.books.find(item => item.id === book.id).data.entries[uid]);
                 advancedText = JSON.stringify(advancedBefore, null, 2);
-                editor.replaceChildren(textField('Native entry settings', advancedText, value => { advancedText = value; }, { rows: 6, className: 'creator-mono-field' }));
-                editor.append(button('Apply entry settings', () => workspace.run(async () => {
+                editor.replaceChildren(textField(uiText('Native entry settings'), advancedText, value => { advancedText = value; }, { rows: 6, className: 'creator-mono-field' }));
+                editor.append(button(uiText('Apply entry settings'), () => workspace.run(async () => {
                     const { mergeCreatorEntrySettings } = await import('./lore-entry.js');
                     const edited = JSON.parse(advancedText);
                     workspace.edit(next => {

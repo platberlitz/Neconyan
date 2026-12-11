@@ -1,7 +1,7 @@
 import {
     changeMewmory, getMewmoryLocator, getMewmoryScope, hideOverflowMessages, initMewmory, isMewmoryOffRecord, jumpToChatMessage,
     MEWMORY_CONFIG_CHANGED_KEY, mewmory, notifyMewmory, processMewmory, putMessageBackOnRecord, refreshMewmory, requestMewmory,
-    retryMewmoryVisibilityRestore, setMewmoryOffRecord, stopMewmoryBackfill,
+    retryMewmoryVisibilityRestore, reviewCountLabel, setMewmoryOffRecord, stopMewmoryBackfill,
 } from './index.js';
 import { chat, getRequestHeaders } from '../../script.js';
 import { localizeMessage, t, translate } from '../i18n.js';
@@ -66,7 +66,7 @@ const ui = { root: null, tab: 'now', owner: '', subject: '', significance: '', s
     sort: 'story', flag: '', importance: '', state: '', from: '', to: '', moreFilters: false, selected: new Set(), history: null, duplicates: null,
     estimate: null, loreName: '', loreNote: '', transferNote: '',
     layout: 'list', message: null, person: '', question: '', answer: null, askError: '', conflicts: null, conflictError: '', shareNote: '',
-    settingsQuery: '', settingsOpen: null };
+    settingsQuery: '', settingsOpen: null, dismissReview: '', reviewSources: '', editorError: '', savedNpcId: '', archiveRecord: null };
 const keyEndpoints = new WeakMap();
 let pendingKeyEdits = new WeakSet();
 
@@ -261,6 +261,7 @@ async function switchTab(tab) {
 }
 
 function openEditor(record = null, kind = 'event') {
+    ui.editorError = '';
     ui.editor = record ? structuredClone(record) : {
         id: 'author:' + uuidv4(), kind, text: '', refs: [], dependencies: [], subjectIds: [],
         status: 'active', significance: 'low', evidenceRefs: [], ownerId: '',
@@ -447,9 +448,10 @@ function renderRecord(record, root, { editable = true, selectable = false, onTic
     }
     if (editable) {
         const actions = node('div', 'mewmory-actions');
+        const promise = record.kind === 'commitment';
         const corrections = [
             ['', 'Correct this memory…'], ['suspicion', 'Only a suspicion'], ['unsupported', 'Not supported by the story'],
-            ['resolved', 'Resolved'], ['background', 'Keep in the background'], ['active', 'Active again'],
+            ['resolved', promise ? 'Mark as kept' : 'Resolved'], ['background', promise ? 'Set aside' : 'Keep in the background'], ['active', 'Active again'],
             ['pin', record.pinned ? 'Unpin' : 'Pin for this scene'], ['exclude', record.excluded ? 'Use in replies again' : 'Stop using in replies'],
         ];
         if (['knowledge', 'interview', 'overview'].includes(record.kind)) corrections.splice(2, 0, ['never_learned', 'This character never learned this']);
@@ -721,6 +723,12 @@ function renderNow(root) {
     else for (const record of playerRecords) renderRecord(record, player);
     root.append(player);
     const cast = section('Active NPCs', button('Add NPC reference', () => openEditor(null, 'entity')));
+    if (ui.savedNpcId) {
+        const notice = node('div', 'mewmory-notice');
+        notice.setAttribute('role', 'status');
+        notice.append(node('span', '', 'NPC reference saved. '), button('View in Archive', () => openSavedArchive(ui.savedNpcId)));
+        cast.append(notice);
+    }
     cast.append(node('p', 'mewmory-caption', 'Character references and current states sent with replies.'));
     cast.append(check('Choose active characters automatically', view.activeNpcIds === null,
         automatic => act(() => changeMewmory('scene', { activeNpcIds: automatic ? null : view.activeReferences.ids }))));
@@ -1161,6 +1169,10 @@ function renderStory(root) {
     else if (data.promises.total > data.promises.promises.length) {
         promises.append(node('p', 'mewmory-caption', 'Showing ' + data.promises.promises.length + ' of ' + data.promises.total + '.'));
     }
+    if (data.promises.total) promises.append(button('Review all open promises', () => {
+        clearArchiveFilters(); ui.query = ''; ui.matches = null; ui.searchReport = null;
+        ui.kind = 'commitment'; ui.state = 'open'; void switchTab('archive');
+    }));
     root.append(promises);
     renderMap(root, data.map);
     renderConflicts(root);
@@ -1255,8 +1267,14 @@ function renderMessage(root) {
     block.append(localizedNode('p', 'mewmory-caption', messageLabel(target.index + 1, speaker)));
     if (message?.mes) block.append(node('p', 'mewmory-prose mewmory-message-text', excerpt(message.mes, 280)));
     const actions = node('div', 'mewmory-actions');
-    if (message) actions.append(button('Go to message', () => void jumpToChatMessage(target.index)));
     const offRecord = message?.extra?.mewmoryExclude === true;
+    if (message) actions.append(button('Go to message', () => void jumpToChatMessage(target.index)));
+    if (target.data?.ref && !target.data.excluded && !offRecord) actions.append(button('Add NPC reference', () => {
+        openEditor(null, 'entity');
+        ui.editor.refs = [target.data.ref];
+        render();
+        document.getElementById('mewmory-editor')?.scrollIntoView({ block: 'nearest' });
+    }));
     if (offRecord) {
         actions.append(button('Put back on the record', () => act(async () => {
             await putMessageBackOnRecord(target.index);
@@ -1270,6 +1288,12 @@ function renderMessage(root) {
         })));
     }
     block.append(actions);
+    if (ui.savedNpcId) {
+        const notice = node('div', 'mewmory-notice');
+        notice.setAttribute('role', 'status');
+        notice.append(node('span', '', 'NPC reference saved. '), button('View in Archive', () => openSavedArchive(ui.savedNpcId)));
+        block.append(notice);
+    }
     if (offRecord) block.append(node('p', 'mewmory-caption', 'Off the record: Mewmory does not read this message or make memories from it.'));
     else if (target.data?.excluded) block.append(node('p', 'mewmory-caption', 'Forgotten: this message stays in the chat, but Mewmory no longer uses it or any memory based on it.'));
     if (target.error) block.append(node('p', 'mewmory-caption', target.error));
@@ -1320,6 +1344,14 @@ function renderTimeline(records, visible, tick) {
 function renderArchive(root) {
     const view = mewmory.view;
     renderMessage(root);
+    if (ui.archiveRecord) {
+        const saved = section('Saved memory');
+        saved.id = 'mewmory-saved-record';
+        saved.tabIndex = -1;
+        renderRecord(ui.archiveRecord, saved);
+        saved.append(button('Close saved memory', () => { ui.archiveRecord = null; render(); }));
+        root.append(saved);
+    }
     const search = async () => {
         ui.offset = 0;
         const result = ui.query.trim() ? await requestMewmory('search', { query: ui.query, mode: ui.searchMode, dataType: ui.searchType }) : null;
@@ -1398,7 +1430,7 @@ function renderArchive(root) {
             ['pinned', 'Pinned'], ['edited', 'Edited by you'], ['excluded', 'Left out of replies by you'], ['unused', 'Not used in replies']] }),
         field('Importance', ui.importance, value => { ui.importance = value; reload(); }, { key: 'archive-importance',
             options: [['', 'Any importance'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']] }),
-        field('Status', ui.state, value => { ui.state = value; reload(); }, { key: 'archive-status', options: [['', 'Any status'], ['active', 'Active'],
+        field('Status', ui.state, value => { ui.state = value; reload(); }, { key: 'archive-status', options: [['', 'Any status'], ['open', 'Open'], ['active', 'Active'],
             ['background', 'Background'], ['resolved', 'Resolved'], ['uncertain', translate('Uncertain', 'scoped.mewmory.badge_uncertain', { fallbackKey: 'Uncertain' }), true],
             ['invalidated', translate('Retired', 'scoped.mewmory.filter_retired', { fallbackKey: 'Retired' }), true]] }),
         range('From message', 'from', 'archive-from'), range('To message', 'to', 'archive-to'));
@@ -1556,6 +1588,23 @@ function evidenceLabel(count) {
     return formatLocaleSlots(translate('Based on these messages (${0} ticked)', 'scoped.mewmory.evidence_count'), count);
 }
 
+async function openSavedArchive(id) {
+    const scope = getMewmoryScope();
+    await switchTab('archive');
+    try {
+        const result = await requestMewmory('record/history', { id }, { scope });
+        if (scope !== getMewmoryScope()) return;
+        ui.archiveRecord = result.current;
+        render();
+    } catch (error) {
+        if (scope === getMewmoryScope()) { mewmory.error = error.message; render(); }
+        return;
+    }
+    const saved = document.getElementById('mewmory-saved-record');
+    saved?.focus({ preventScroll: true });
+    saved?.scrollIntoView({ block: 'nearest' });
+}
+
 function renderEditor(root) {
     const record = ui.editor;
     if (!record) return;
@@ -1615,10 +1664,19 @@ function renderEditor(root) {
             hint: 'Medium or high needs a ticked chat message below that shows why it matters.' }));
     editor.append(stateFields);
     const evidence = node('details');
-    evidence.open = !known;
+    evidence.open = !known || Boolean(ui.editorError);
     evidence.append(localizedNode('summary', '', evidenceLabel(record.refs.length)));
+    evidence.append(node('p', 'mewmory-caption', 'Every memory needs an eligible source. Medium and high importance also need a supporting chat message.'));
+    if (ui.editorError) {
+        const error = node('p', 'mewmory-notice', ui.editorError);
+        error.setAttribute('role', 'alert');
+        evidence.append(error);
+    }
     const choices = node('div', 'mewmory-evidence');
-    const allSources = [...new Map([...mewmory.view.sources, ...record.refs].map(source => [source.id + '@' + source.revision, source])).values()];
+    const messageSource = ui.message?.data?.ref;
+    const earlier = messageSource ? [{ ...messageSource, type: 'chat', sequence: ui.message.index, speaker: ui.message.data.speaker,
+        text: chat[ui.message.index]?.mes || '', eligible: true }] : [];
+    const allSources = [...new Map([...record.refs, ...earlier, ...mewmory.view.sources].map(source => [source.id + '@' + source.revision, source])).values()];
     for (const source of allSources) {
         const selected = record.refs.some(ref => ref.id === source.id && ref.revision === source.revision);
         const sourceName = source.type === 'chat' ? messageLabel(source.sequence + 1) : source.speaker || translate('Earlier source');
@@ -1634,8 +1692,31 @@ function renderEditor(root) {
         if (record.kind === 'entity' && !record.text.trim()) record.text = record.name;
         if (record.significance !== 'low') record.evidenceRefs = record.refs.filter(ref => ref.id.startsWith('chat:'));
         if (!record.subjectIds.length && record.entityId) record.subjectIds = [record.entityId];
-        await changeMewmory('record/save', { record });
-        ui.editor = null;
+        try {
+            const result = await changeMewmory('record/save', { record });
+            if (record.kind === 'entity' && !known) ui.savedNpcId = result.savedRecordId;
+            ui.editor = null;
+            ui.editorError = '';
+        } catch (error) {
+            ui.editorError = error.message;
+            try {
+                await refreshMewmory(filters(), { force: true });
+                if (error.status === 409 && ui.editor === record) {
+                    const previous = ui.message?.data?.ref;
+                    if (previous) await fetchMessage(ui.message);
+                    const current = new Map(mewmory.view.sources.map(source => [source.id, source]));
+                    if (previous) current.set(previous.id, ui.message?.data?.ref);
+                    record.refs = record.refs.filter(ref => !current.has(ref.id)
+                        || (current.get(ref.id)?.revision === ref.revision && current.get(ref.id).eligible !== false));
+                }
+            } catch { /* Keep the draft and original error. */ }
+        }
+    }, { refresh: false }).then(() => {
+        if (ui.editorError) {
+            const summary = document.querySelector('#mewmory-editor details summary');
+            summary?.focus({ preventScroll: true });
+            summary?.scrollIntoView({ block: 'nearest' });
+        }
     });
     editor.addEventListener('submit', event => { event.preventDefault(); void save(); });
     const actions = node('div', 'mewmory-actions');
@@ -2605,6 +2686,40 @@ function renderHealth(root) {
         if (['failed', 'interrupted', 'completed', 'cancelled'].includes(job.state)) health.append(button('Dismiss ' + job.label.toLocaleLowerCase(), () => act(() => dismissJob(job.id))));
     }
     if (view.health.jobs.length) health.append(node('h4', '', 'Recent updates'));
+    for (const item of view.health.pendingReviews || []) {
+        const row = node('div', 'mewmory-record');
+        row.append(node('p', '', 'Memory needs review: ' + (item.reason || 'Some details need another look.')
+            + (item.status === 'running' ? ' Retrying…' : '')));
+        const controls = node('div', 'mewmory-actions');
+        controls.append(button('Retry', () => act(() => changeMewmory('review/retry', { id: item.id })), { disabled: item.status === 'running' }),
+            button('Review sources', () => { ui.reviewSources = ui.reviewSources === item.id ? '' : item.id; render(); }),
+            button('Dismiss', () => { ui.dismissReview = item.id; render(); }));
+        row.append(controls);
+        if (ui.reviewSources === item.id) row.append(sourceButtons(item.sourceRefs || []));
+        if (ui.dismissReview === item.id) {
+            const warning = node('p', 'mewmory-notice', 'Dismiss stops retries. Usual history settings can then hide these messages from the transcript or leave them out of replies.');
+            warning.setAttribute('role', 'status');
+            row.append(warning, button('Dismiss and stop retries', () => act(async () => {
+                await changeMewmory('review/dismiss', { id: item.id });
+                ui.dismissReview = '';
+            })), button('Keep for review', () => { ui.dismissReview = ''; render(); }));
+        }
+        health.append(row);
+    }
+    for (const item of view.health.legacyReviews || []) {
+        const row = node('div', 'mewmory-record');
+        row.append(node('p', '', 'Earlier update worth reviewing: ' + item.skipped + ' skipped entries, messages '
+            + item.fromMessage + ' to ' + item.toMessage + '. These are the current versions; the original proposal and cited revisions are unavailable.'),
+        sourceButtons(item.sourceRefs || []), button('Review this range', () => act(() => changeMewmory('review/retry', { id: item.id, sourceRefs: item.sourceRefs }))));
+        health.append(row);
+    }
+    for (const outcome of view.health.reviewOutcomes || []) {
+        const row = node('div', 'mewmory-record');
+        row.append(node('p', 'mewmory-caption', 'Review: ' + ({ saved: 'saved', dismissed: 'dismissed', source_changed: 'source changed' }[outcome.status] || outcome.status)
+            + (outcome.count ? ' · ' + outcome.count : '')));
+        for (const id of outcome.recordIds || []) row.append(button('View saved memory in Archive', () => openSavedArchive(id)));
+        health.append(row);
+    }
     for (const job of view.health.jobs.slice(-5).reverse()) {
         health.append(node('p', 'mewmory-caption', (job.checkpoint ? 'Review for missed details' : 'Memory update') + ', messages '
             + (job.from + 1) + ' to ' + (job.through + 1) + ': '
@@ -2977,6 +3092,11 @@ function render() {
     if (ui.scope !== scope) {
         ui.scope = scope;
         ui.editor = null;
+        ui.editorError = '';
+        ui.savedNpcId = '';
+        ui.archiveRecord = null;
+        ui.dismissReview = '';
+        ui.reviewSources = '';
         ui.source = null;
         ui.restore = null;
         ui.owner = '';
@@ -3017,6 +3137,11 @@ function render() {
         ui.message = { ...focus, data: null, error: '' };
         void loadMessage({ scroll: true });
     }
+    if (mewmory.focusRecord) {
+        const target = mewmory.focusRecord;
+        mewmory.focusRecord = null;
+        if (target.scope === scope) queueMicrotask(() => void openSavedArchive(target.id));
+    }
     // A section opened by a click that redraws at once (the tour opens a section, then picks a role) has not reported its toggle yet.
     if (!searchTerms(ui.settingsQuery).length) {
         for (const fold of root.querySelectorAll('#mewmory-pane-settings > details[data-mewmory-fold]')) rememberSettingsFold(fold.dataset.mewmoryFold, fold.open);
@@ -3037,21 +3162,23 @@ function render() {
     where.querySelector('.mewmory-scope').setAttribute('data-i18n-ignore', '');
     const extractorOn = mewmory.config?.roles.extractor.enabled;
     const waiting = Boolean(mewmory.view?.health?.pending);
+    const pendingReview = Number(mewmory.view?.health?.pendingReview) || 0;
     const restoration = mewmory.view?.visibilityRestore;
     const restoreMessage = restoration?.status === 'pending' ? 'Turning off Mewmory and showing its hidden messages…'
         : restoration?.status === 'failed' ? 'Mewmory is off, but some messages could not be shown. Retry restoration.'
             : restoration?.status === 'complete' && !mewmory.view?.enabled ? restoration.restored
                 ? 'Mewmory is off. Restored ' + restoration.restored + ' hidden messages.' : 'Mewmory is off. No messages needed restoring.' : '';
+    const reading = !extractorOn ? t`Facts and events is switched off. Original passages remain searchable.`
+        : waiting ? t`Messages are waiting for a memory update.` : pendingReview ? t`Messages read.` : t`Up to date`;
+    const readyStatus = pendingReview ? [reading, reviewCountLabel(pendingReview)].join(' ') : reading;
     const status = node('p', 'mewmory-status', mewmory.error || restoreMessage || (mewmory.loading ? 'Loading this chat’s memory…' : mewmory.busy || mewmory.preparing ? 'Updating memories…'
-        : mewmory.view?.enabled ? extractorOn
-            ? waiting ? 'Messages are waiting for a memory update.' : 'Up to date'
-            : 'Facts and events is switched off. Original passages remain searchable.' : 'Off'));
+        : mewmory.view?.enabled ? readyStatus : 'Off'));
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     status.dataset.error = String(Boolean(mewmory.error));
     status.dataset.state = mewmory.error || restoration?.status === 'failed' ? 'error'
         : mewmory.loading || mewmory.busy || mewmory.preparing || restoration?.status === 'pending' ? 'busy'
-            : mewmory.view?.enabled ? extractorOn && !waiting ? 'ready' : 'warning' : 'off';
+            : mewmory.view?.enabled ? extractorOn && !waiting && !pendingReview ? 'ready' : 'warning' : 'off';
     heading.append(where, status, button('Refresh', () => {
         retryFailedViews();
         return act(() => refreshMewmory(filters(), { force: true }), { refresh: false });
@@ -3115,7 +3242,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261210-bk-storyteller';
+        style.href = 'css/mewmory.css?v=20261211-bk-phase3';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

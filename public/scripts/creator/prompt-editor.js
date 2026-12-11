@@ -30,5 +30,5 @@ export function renderCreatorPrompts(workspace, main) {
             next.writing ??= {}; next.writing.userInstructions = value;
         }), { rows: 6, hint: 'Your directions for Catelier’s writing, generation and interviews. Shared across your drafts, sent with those requests, and not exported as a character prompt.' }));
     }
-    main.append(element('p', 'creator-muted', 'Grounded prose applies in Full guidance mode. Empty prompts stay empty. Required response formats and draft permissions still apply.'));
+    main.append(element('p', 'creator-muted', 'Grounded prose applies when Director + grounded prose is selected. Empty prompts stay empty. Required response formats and draft permissions still apply.'));
 }

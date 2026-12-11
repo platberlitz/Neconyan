@@ -22,7 +22,7 @@ import {
 } from './agent-store.js';
 import { getCompanionReferenceIds } from './companion/companion-shared.js';
 import { getCompanionHistoryPromptLabel, prepareCompanionHistoryCount } from './companion/companion-quick-controls.js';
-import { bindPromptHelp, buildPromptHelpHtml, getPromptHelpText, labelPromptHelpButtons, setPromptHelpText } from './companion/prompt-help.js';
+import { bindPromptHelp, buildPromptHelpHtml, getPromptHelpText, labelPromptHelpButtons, promptHelpId, setPromptHelpText } from './companion/prompt-help.js';
 import { populateConnectionProfileSelect } from './profile-utils.js';
 
 const KEEP = '__ica_keep__';
@@ -162,7 +162,11 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     const withPromptHelp = (row, label, key, text, { stacked = false, agent = first } = {}) => {
         const line = $(`<div class="ica--prompt-line${stacked ? ' ica--prompt-line--stack' : ''}"></div>`);
         row.after(line);
-        line.append(row, buildPromptHelpHtml({ label: translate(label), text: text ?? getPromptHelpText(key, agent) }));
+        line.append(row, buildPromptHelpHtml({
+            label: translate(label),
+            text: text ?? getPromptHelpText(key, agent),
+            id: promptHelpId('quick-settings', agent?.id, key),
+        }));
         return line;
     };
     let exclusion;

@@ -23,6 +23,7 @@ export function renderCreatorLiveReply(workspace, main) {
     const status = element('p', 'creator-muted', reply.status);
     status.dataset.creatorLiveStatus = '';
     status.setAttribute('role', 'status');
+    status.toggleAttribute('data-i18n-ignore', Boolean(reply.statusRendered));
     panel.append(status);
     if (reply.webSearch) panel.append(sourcesPanel(reply.webSearch));
     for (const [key, label] of [['reasoning', 'Model reasoning'], ['text', 'Model reply']]) {
@@ -37,9 +38,10 @@ export function renderCreatorLiveReply(workspace, main) {
     main.prepend(panel);
 }
 
+/** `statusRendered` marks a status that is already translated and may hold a name. It lasts until the next status. */
 export function updateCreatorLiveReply(workspace, change) {
     if (change.draftId) workspace.liveReply = { ...change };
-    else if (workspace.liveReply) Object.assign(workspace.liveReply, change);
+    else if (workspace.liveReply) Object.assign(workspace.liveReply, change.status === undefined ? {} : { statusRendered: false }, change);
     const reply = workspace.liveReply;
     if (!reply || reply.draftId !== workspace.session.draft?.id) return;
     const main = workspace.host?.querySelector('.creator-content');
@@ -48,6 +50,7 @@ export function updateCreatorLiveReply(workspace, change) {
     keepCreatorPlace(main, LIVE_REPLY, () => {
         if (!main.querySelector(LIVE_REPLY)) renderCreatorLiveReply(workspace, main);
         const status = main.querySelector('[data-creator-live-status]');
+        status.toggleAttribute('data-i18n-ignore', Boolean(reply.statusRendered));
         status.textContent = reply.status;
         if (change.webSearch !== undefined) {
             main.querySelector(LIVE_SOURCES)?.remove();

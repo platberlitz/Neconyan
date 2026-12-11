@@ -65,6 +65,19 @@
 - **Quick Image Gen** no longer adds your **Negative Prompt** to **NanoGPT** requests, where models such as WAI Illustrious drew those words into the picture; the field is greyed out with a note while NanoGPT is selected and comes back for other providers.
 - **Quick Image Gen** now lists the CivitAI ecosystems it supports (SD 1.5 and SDXL, including Pony and Illustrious) under **Model URN**, warns as soon as you paste a checkpoint from another ecosystem, and its error names the rejected ecosystem instead of a vague 'unsupported' message.
 - Turn on **Let the AI generate images** in Quick Image Gen's **Automation** tab and Roleplay and Conversation replies can send a picture by themselves when the story calls for one, drawn with your current Quick Image Gen settings.
+- **Mewmory** shows NPC details that still need a source, opens manually saved references in the **Archive** and follows promises through to their outcome. **Scratchpad** can guide you through the controls and suggest an NPC or story event for you to review and save.
+- Mewmory’s “Used” badge counts a promise when its cue brings it into a reply. Pinned events still count as memories.
+- **Scratchpad** now checks which reasoning levels the selected model supports on both the current connection and saved profiles, so it can skip an unsupported **None** setting and send it on models that allow it.
+- In **Story Mode**, you can now press a rewrite or **Refine** while the story is saving: it waits for the save, then goes through, and **Stop** cancels it. Before, the buttons switched off and could stay off after the save had finished.
+- **Scratchpad** now shows more of its messages in your language: the notices when an undo needs another preset or the lorebook is gone, two shared-character errors, **Current preset** in Context, and the announcement that a reply could not finish. Names you chose, such as a preset, character or lorebook called History, now stay exactly as you typed them in these messages and in the errors about a missing lorebook, entry or character.
+- Importing a JanitorAI card through **Import from URL** or **BotSearcher** now keeps its first greeting when the card hides its definition, so the chat opens on the first intro instead of the second, and the first intro is no longer repeated at the end of the alternate greetings.
+- The **Agents** > **Library** tab now scrolls as one page instead of a list inside a page, its category filters look like the **My agents** list, and **Add another** no longer looks greyed out.
+- Server Roleplay replies that use **Let the AI generate images** or an Assistant or Pathfinder tool now show their words live while they are written, instead of appearing all at once when the reply is finished.
+- In translated **Catelier**, characters, lorebooks and other names now stay exactly as you typed them. In every language, the cursor stays in **Revision notes** while the next step arrives, and **Writing partner** and **Guided facts** use the same names as the rest of Catelier.
+- Conversation replies now send each line of a character's reply as its own message in **Conversation**, in direct messages and group messages, **Regenerate message** and **Rewrite reply with AI** included, while a code block stays in one message and a line break you type with Shift+Enter stays inside your own message.
+- **Catelier** is now translated in all 17 languages, including its descriptions, error messages and the **Cast** editor. A dozen English texts are clearer too: Catelier no longer says "publish" when it means saving a character to your own library.
+- Neconyan starts lighter because **Story Mode** now loads its writing tools the first time you open it or its settings page instead of on every start, and loads them at start again on a device that has used it; the first **Story Mode** chat you open on a new device shows the plain chat for a moment before the manuscript appears, and its settings show up in the settings search once they have loaded. Dragging a Companion to a new place in the **Companions** panel no longer lets go of the grip when the panel refreshes mid-drag.
+- **Catelier** now has a translated name in all 17 languages, like Mewmory and Purrks. Look for **Miautelier** in German, **Gataller** in Spanish and **ニャトリエ** in Japanese.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -140,6 +153,21 @@
 - PR #1186 (2026-12-09) `fix(dialogue-colors): repair escaped quotes when recolouring a chat`
 - PR #1187 (2026-12-09) `feat(quick-image-gen): let the AI generate images with a function tool`
 - PR #1188 (2026-12-09) `fix(quick-image-gen): cap Nanobanana reference images at 14`
+- PR #1189 (2026-12-10) `fix(mewmory): keep cited NPC details and close fulfilled promises`
+- PR #1191 (2026-12-10) `test(story): fix the Story Mode checks failing in the nightly`
+- PR #1192 (2026-12-10) `fix(scratchpad): check reasoning effort against the selected model`
+- PR #1193 (2026-12-10) `fix(mewmory): count cued promises on reply badges`
+- PR #1194 (2026-12-10) `fix(story-mode): let a rewrite wait for the story to save`
+- PR #1195 (2026-12-10) `fix(scratchpad): translate six captions and keep names as typed`
+- PR #1196 (2026-12-10) `fix(botsearcher): keep the first greeting of hidden JanitorAI cards`
+- PR #1197 (2026-12-10) `fix(agents): make the Library tab scroll and look like My agents`
+- PR #1198 (2026-12-10) `test(markdown): time hostile inputs by processor use`
+- PR #1199 (2026-12-10) `fix(roleplay): stream server replies that offer tools`
+- PR #1200 (2026-12-11) `fix(nightly): clear the remaining browser check failures`
+- PR #1201 (2026-12-10) `fix(catelier): keep names as typed in translated interfaces`
+- PR #1202 (2026-12-10) `feat(conversation): send reply line breaks as separate messages`
+- PR #1203 (2026-12-11) `fix(catelier): translate Catelier in 17 languages`
+- PR #1204 (2026-12-11) `fix(catelier): give Catelier a translated name in 17 languages`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

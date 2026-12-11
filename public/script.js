@@ -20527,7 +20527,7 @@ function getClassicCastEditor() {
         thumbnail: avatar => getThumbnailUrl('avatar', avatar),
         writeField: (chid, key, value) => writeExtensionField(chid, key, value),
         unsetValue: UNSET_VALUE,
-        translate: text => translate(text),
+        translate: (text, key) => translate(text, key),
     });
     return classicCastEditor;
 }

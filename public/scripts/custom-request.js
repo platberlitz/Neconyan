@@ -17,6 +17,7 @@ import { buildChatPresetPayload, createChatRequestData } from './chat-preset-req
 import { isGenerationLengthFinish } from './generation-request-controls.js';
 import { recordRequestFailure, requestText, watchTextBackend } from './text-backend-failures.js';
 import { parseJsonResponse } from './json-response.js';
+import { uiText } from './ui-text.js';
 
 // #region Type Definitions
 /**
@@ -210,7 +211,7 @@ export class TextCompletionService {
             while (true) {
                 const { done, value } = await reader.read();
                 if (done) {
-                    if (!completed) throw new Error('The provider disconnected before completing the reply.');
+                    if (!completed) throw new Error(uiText('The provider disconnected before completing the reply.'));
                     return;
                 }
                 if (value.data === '[DONE]') return;
@@ -472,7 +473,7 @@ export class ChatCompletionService {
             while (true) {
                 const { done, value } = await reader.read();
                 if (done) {
-                    if (!completed) throw new Error('The provider disconnected before completing the reply.');
+                    if (!completed) throw new Error(uiText('The provider disconnected before completing the reply.'));
                     return;
                 }
                 const rawData = value.data;

@@ -201,11 +201,14 @@ for (const phone of [false, true]) {
         const synthesis = app.provider.calls.at(-1);
         expect(synthesis.messages[0].content).toContain('Combine parallel edits');
         expect(pending.every(call => call.completedAt <= synthesis.startedAt)).toBe(true);
-        const input = JSON.parse(synthesis.messages[1].content);
-        expect(input.candidates.map(item => item.text)).toEqual([
-            'The lantern gutters beside the open door.', 'The lantern flickers beside the open oak door.',
-        ]);
-        expect(input.after).toEqual(['1. Enter\n2. Wait outside']);
+        // The combining model receives plain tagged blocks, not JSON, so quotes reach it unescaped.
+        const synthesisInput = synthesis.messages[1].content;
+        const tagged = tag => [...synthesisInput.matchAll(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`, 'g'))].map(match => match[1]);
+        expect(tagged('original')).toEqual([original]);
+        expect(tagged('candidate_1')).toEqual(['Agent: EDIT_LIGHT\n\nThe lantern gutters beside the open door.']);
+        expect(tagged('candidate_2')).toEqual(['Agent: EDIT_DOOR\n\nThe lantern flickers beside the open oak door.']);
+        expect(tagged('after')).toEqual(['1. Enter\n2. Wait outside']);
+        expect(synthesisInput).not.toContain('\\"');
         const records = readRoleplayChat(native.scope, locator).records;
         expect(records.at(-1).mes).toBe(`${combined}\n\n1. Enter\n2. Wait outside`);
         expect(records.at(-1).extra.inChatAgentTransformHistory).toHaveLength(1);

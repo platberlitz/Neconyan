@@ -809,6 +809,33 @@ for (const phone of [false, true]) {
     }
 }
 
+for (const phone of [false, true]) {
+    test(`${phone ? 'phone' : 'desktop'} reply line breaks become separate character messages while a user line break stays in one message`, async ({ app }) => {
+        const account = await app.account({ phone, settings: { reply_delay_multiplier: 0 } });
+        app.provider.mode.reply = { choices: [{ message: { content: 'First line.\n```js\nconst kept = 1;\nconst whole = 2;\n```\nThird line.' } }] };
+        const page = await account.open();
+        const accepted = await send(page, 'User line one.\nUser line two.');
+        expect(accepted.userMessageIds).toHaveLength(1);
+        await account.settled(accepted.job.id);
+        const branch = await account.branch();
+        const replies = branch.messages.slice(-4);
+        expect(replies.map(message => [message.role, message.mes])).toEqual([
+            ['user', 'User line one.\nUser line two.'],
+            ['character', 'First line.'],
+            ['character', '```js\nconst kept = 1;\nconst whole = 2;\n```'],
+            ['character', 'Third line.'],
+        ]);
+        expect(replies.filter(message => message.role === 'character').every(message => message.name === replies[1].name)).toBe(true);
+        const reopened = await account.open();
+        for (const message of replies.slice(1)) {
+            await expect(reopened.locator(`.sb-conversation-message[data-message-id="${message.id}"]`)).toHaveCount(1);
+        }
+        await expect(reopened.locator('.sb-conversation-message')).toHaveCount(branch.messages.length);
+        expect((await account.branch()).messages).toEqual(branch.messages);
+        await reopened.close();
+    });
+}
+
 for (const method of ['snapshot', 'folder', 'zip', 'reset then snapshot']) test(`restoring settings through ${method} invalidates a reply captured from newer history`, async ({ app }) => {
     const account = await app.account();
     const page = await account.open();

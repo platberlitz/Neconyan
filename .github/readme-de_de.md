@@ -24,11 +24,11 @@ Hallo und herzlich willkommen! Neconyan ist mein Fork von [SillyTavern](https://
   <img src="../docs/readme/banner-why.webp" alt="Warum Neconyan?">
 </p>
 
-- **Vier Arten zu chatten:** klassisches Rollenspiel, Konversation im Messenger-Stil, ein Social-Media-Feed namens Meower und der Story-Modus für durchgehenden Fließtext. Such dir aus, was gerade zu deiner Stimmung passt.
+- **Vier Arten zu chatten:** klassisches Rollenspiel, Konversation im Messenger-Stil, ein Social-Media-Feed namens Miauer und der Story-Modus für durchgehenden Fließtext. Such dir aus, was gerade zu deiner Stimmung passt.
 - **Ein Layout, das fürs Handy gemacht ist**, mit beschrifteten Bedienelementen, einer Chatleiste unten und einem Schiebemenü. Schluss mit dem Augenzusammenkneifen vor winzigen Desktop-Knöpfen auf dem kleinen Bildschirm.
 - **[Einfacher Modus](#einfacher-modus)**, für alle, die einfach nur Rollenspiel machen wollen, ohne ein ganzes Cockpit voller Knöpfe. Mehr dazu weiter unten, denn auf den bin ich richtig stolz.
-- **Mewmory** merkt sich Ereignisse und Charaktere der Geschichte, damit dein Gegenüber die wichtigen Dinge nicht vergisst. **Agenten** können Tracker führen, eine Antwort prüfen oder eine separate Begleiternotiz schreiben.
-- **Catelier** hilft dir beim Schreiben von Charakterkarten und Lorebooks. **Notizbücher** halten deine Notizen griffbereit, und **Scratchpad** gibt dir einen separaten Chat, um Ideen durchzusprechen.
+- Das **Miaugedächtnis** merkt sich Ereignisse und Charaktere der Geschichte, damit dein Gegenüber die wichtigen Dinge nicht vergisst. **Agenten** können Tracker führen, eine Antwort prüfen oder eine separate Begleiternotiz schreiben.
+- Das **Miautelier** hilft dir beim Schreiben von Charakterkarten und Lorebooks. **Notizbücher** halten deine Notizen griffbereit, und der **Miaustausch** gibt dir einen separaten Chat, um Ideen durchzusprechen.
 - **Miso, Taro und Nori** sind die hauseigenen Assistenten. Sie helfen dir, Dinge zu finden, und können mit deiner Erlaubnis unterstützte Änderungen vornehmen.
 - **Geräte-Sync** überträgt ausgewählte Daten zwischen getrennten Installationen, per verschlüsselten Dateien, WebDAV, geheimen GitHub Gists oder direkter Kopplung. Übertragungen laufen nur, wenn du sie anstößt.
 - **Themes, Akzentfarben und Katzen.** Ziemlich viele Katzen. Du kannst sie ausblenden, auch wenn ich mir nicht vorstellen kann, warum du das wollen würdest.
@@ -60,7 +60,7 @@ Du nutzt schon das volle Layout? Schalte ihn jederzeit unter **Einstellungen →
 
 ### Dein Chat im Mittelpunkt
 
-Der Chat und das Eingabefeld bekommen den Platz, und die Seitenleiste zeigt nur eine kurze Liste der Seiten, die du wirklich öffnest: Charaktere, Verbindungen, Agenten, Lorebooks, Notizbücher, Scratchpad, Galerie, Voreinstellungen, Persona und Dialogfarben. Obendrauf gibt's drei praktische Knöpfe:
+Der Chat und das Eingabefeld bekommen den Platz, und die Seitenleiste zeigt nur eine kurze Liste der Seiten, die du wirklich öffnest: Charaktere, Verbindungen, Agenten, Lorebooks, Notizbücher, Miaustausch, Galerie, Voreinstellungen, Persona und Dialogfarben. Obendrauf gibt's drei praktische Knöpfe:
 
 - **Find characters** sucht nach neuen Karten. Such dir eine aus, und ihr Chat öffnet sich sofort, startklar.
 - **Gedächtnis** öffnet **Story so far**, mit einem einzigen Schalter, einem Knopf **Summarise now** und der neuesten Zusammenfassung deines Chats.
@@ -112,13 +112,13 @@ Schreib eine Szene, probier eine andere Antwort aus oder setz einen alten Chat g
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="Rollenspiel auf dem Handy"></td>
 </tr></table>
 
-### Catelier
+### Miautelier
 
 Arbeite an einem Charakterentwurf, lass dir beim Schreiben helfen und prüfe die Änderungen, bevor du sie in deiner Bibliothek speicherst.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Catelier am Desktop"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Catelier auf dem Handy"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Miautelier am Desktop"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Miautelier auf dem Handy"></td>
 </tr></table>
 
 ### Agenten
@@ -142,7 +142,7 @@ Proofreader prüft eine Antwort, nachdem sie angekommen ist. Er kann Prosa und F
 Dieses gestellte Beispiel führt den echten Agenten-Workflow mit einer festen Beispielantwort aus. Dein verbundenes Modell schreibt die Änderungen im normalen Betrieb, und jeder Durchgang kann eine weitere Anfrage kosten. [Agenten und Begleiter im Handbuch](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>Weitere Screenshots: Konversation, Meower, Story-Modus, Notizbücher, Scratchpad und Geräte-Sync</b></summary>
+<summary><b>Weitere Screenshots: Konversation, Miauer, Story-Modus, Notizbücher, Miaustausch und Geräte-Sync</b></summary>
 
 ### Konversation
 
@@ -153,13 +153,13 @@ Schreib deinen Charakteren Nachrichten, erstelle Gruppenchats und lass sie besch
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="Konversation auf dem Handy"></td>
 </tr></table>
 
-### Meower
+### Miauer
 
 Ein Social-Media-Feed, in dem deine Charaktere posten, antworten und Umfragen starten. Da geht es ganz schön chaotisch zu, und zwar auf die allerbeste Art.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Meower am Desktop"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Meower auf dem Handy"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Miauer am Desktop"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Miauer auf dem Handy"></td>
 </tr></table>
 
 ### Story-Modus
@@ -180,13 +180,13 @@ Bewahre Szenenpläne, Orte und Sitzungstagebücher direkt neben deinen Chats auf
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="Notizbücher auf dem Handy"></td>
 </tr></table>
 
-### Scratchpad
+### Miaustausch
 
 Sprich die Geschichte mit einem Assistenten oder an einem runden Tisch mit mehreren Charakteren durch, ohne dass deren Diskussion im Hauptchat landet.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Scratchpad am Desktop"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Scratchpad auf dem Handy"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Miaustausch am Desktop"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Miaustausch auf dem Handy"></td>
 </tr></table>
 
 ### Geräte-Sync

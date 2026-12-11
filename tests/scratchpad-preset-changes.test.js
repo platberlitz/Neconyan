@@ -9,6 +9,14 @@ const savePreset = jest.fn(async (_name, next, options) => {
     saved = structuredClone(next);
     live = structuredClone(next);
 });
+// The real i18n.js needs a browser. This t reads a test dictionary, so a German frame can be checked without one.
+const german = new Map();
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    t: (strings, ...values) => {
+        const key = strings.reduce((text, part, index) => text + part + (index < values.length ? `\${${index}}` : ''), '');
+        return (german.get(key) ?? key).replace(/\$\{(\d+)\}/g, (_, index) => values[index]);
+    },
+}));
 jest.unstable_mockModule('../public/scripts/preset-manager.js', () => ({ getPresetManager: () => ({
     getPresetSettings: () => live, getCompletionPresetByName: () => saved, savePreset,
 }) }));
@@ -29,6 +37,7 @@ beforeEach(() => {
             { character_id: 100, order: [{ identifier: 'main', enabled: true }] }] };
     saved = { ...structuredClone(live), extensionData: { keep: true } };
     savePreset.mockClear();
+    german.clear();
 });
 
 test('reviews without mutation, then saves edited raw text with a conditional write and preserves unrelated settings', async () => {
@@ -141,4 +150,28 @@ test('Conversation edits the account prompt order, never the open character\'s o
     expect(saved.prompt_order[1].order).toEqual([{ identifier: 'main', enabled: false }]);
     const roleplay = await preparePresetChange(normaliseChange(proposal), shared).commit('Roleplay.');
     expect(roleplay.undo).not.toHaveProperty('globalOnly');
+});
+
+test('a refused undo is built in the interface language and keeps a preset named like a dictionary word as typed', async () => {
+    german.set('Select the preset ${0} first, then undo again.', 'Wähle zuerst das Preset ${0} aus und mache die Änderung dann erneut rückgängig.');
+    const history = [{ api: 'openai', name: 'History' }];
+    selected = structuredClone(history);
+    const { undo } = await preparePresetChange(normaliseChange({ ...proposal, preset: 'History' }), history).commit('Reviewed.');
+    const refused = 'Wähle zuerst das Preset History aus und mache die Änderung dann erneut rückgängig.';
+    selected = [];
+    await expect(undoPresetChange(undo)).rejects.toThrow(refused);
+    // The second refusal: the preset is selected, but another prompt order is active.
+    selected = structuredClone(history);
+    orderId = 8;
+    await expect(undoPresetChange(undo)).rejects.toThrow(refused);
+    expect(live.prompts[0].content).toBe('Reviewed.');
+});
+
+test('a plain-English undo error is left for the page localiser, even when the dictionary holds it', async () => {
+    const conflict = 'This preset was edited after Scratchpad saved it, so automatic undo was stopped to avoid overwriting your later changes. Open Change history to see the previous text.';
+    german.set(conflict, 'Dieses Preset wurde bearbeitet.');
+    const { undo } = await preparePresetChange(normaliseChange(proposal), shared).commit('Reviewed.');
+    live.prompts[0].content = 'Edited by hand.';
+    saved = structuredClone(live);
+    await expect(undoPresetChange(undo)).rejects.toMatchObject({ conflict: true, message: conflict });
 });

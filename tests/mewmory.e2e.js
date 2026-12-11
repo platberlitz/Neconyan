@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { trackNavigationErrors } from './chat-scroll-regression-helpers.js';
+import { M151_CROSSING } from './mewmory-provider.js';
 
 test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
 test.describe.configure({ mode: 'default' });
@@ -12,6 +13,281 @@ test.skip(process.env.NECONYAN_MEWMORY_TEST_DISPOSABLE !== '1', 'Use a disposabl
 
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/mewmory-gift.json', import.meta.url), 'utf8'));
 const provider = process.env.MEWMORY_FIXTURE_URL || 'http://127.0.0.1:4491/v1';
+
+for (const phone of [true, false]) {
+    test.describe(`Used chip counts cue-matched promises (${phone ? 'phone' : 'desktop'})`, () => {
+        test.use({ viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 }, hasTouch: phone });
+        test('persists real reply receipts and opens their pinned event', async ({ page }) => {
+            await page.goto('/', { waitUntil: 'domcontentloaded' });
+            await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
+            expect(await page.evaluate(() => window.navigator.maxTouchPoints > 0)).toBe(phone);
+            await page.addLocatorHandler(page.locator('#qig-setup-wizard'), async wizard => {
+                await wizard.getByRole('button', { name: 'Skip', exact: true }).click();
+            });
+            const skipTour = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
+            if (await skipTour.isVisible()) await skipTour.click();
+            await page.addStyleTag({ content: '#nn-update-toast,#toast-container { visibility: hidden; }' });
+            const headers = await page.evaluate(() => window.SillyTavern.getContext().getRequestHeaders());
+            const post = async (url, data = {}) => {
+                const response = await page.request.post(url, { headers, data });
+                const body = await response.json();
+                expect(response.ok(), JSON.stringify(body)).toBe(true);
+                return body;
+            };
+            const original = (await post('/api/mewmory/config/get')).config;
+            const config = structuredClone(original);
+            Object.assign(config, { autoUpdate: false, autoHide: false, excludeHistory: false, writerTokenizer: 'cl100k_base',
+                retrieval: { ...config.retrieval, mode: 'keyword', includePassages: false } });
+            for (const role of Object.values(config.roles)) role.enabled = false;
+            const source = 'At the station, Mara packed the brass compass in her bag.';
+            const promise = 'Mara promised to return the keepsake to Ada at sunrise.';
+            const pinnedId = 'memory:untyped-event';
+            const promiseId = 'memory:untyped-pledge';
+            const suffix = randomUUID().slice(0, 8);
+            let avatar;
+            try {
+                await post('/api/mewmory/config/save', { config });
+                const created = await page.request.post('/api/characters/create', { headers, data: {
+                    ch_name: 'Mara chip ' + suffix, description: 'Mara is the station keeper.', first_mes: source,
+                } });
+                expect(created.ok()).toBe(true);
+                avatar = await created.text();
+                const cases = [];
+                for (const mixed of [false, true]) {
+                    const chat = `Recall chip ${mixed ? 'mixed' : 'pin'} ${suffix}`;
+                    const locator = { avatar, chat, group: false };
+                    const vacant = await page.request.post('/api/chats/get', { headers, data: { avatar_url: avatar, file_name: chat, allow_create: true } });
+                    expect(vacant.ok()).toBe(true);
+                    const vacancy = JSON.parse(vacant.headers()['x-neconyan-roleplay']);
+                    const line = (mes, send_date) => ({ name: 'Mara', is_user: false, is_system: false, mes, send_date });
+                    await post('/api/chats/save', { avatar_url: avatar, file_name: chat,
+                        chat: [{ chat_metadata: {} }, line(source, '2026-01-01T12:00:00.000Z'),
+                            ...(mixed ? [line(promise, '2026-01-01T12:01:00.000Z')] : [])],
+                        roleplay: { account: vacancy.account, vacancy: vacancy.vacancy, operationKey: randomUUID() } });
+                    let view = await post('/api/mewmory/inspect', { locator });
+                    view = await post('/api/mewmory/enabled', { locator, revision: view.revision, enabled: true });
+                    const eventSource = view.sources.find(item => item.type === 'chat' && item.eligible && item.sequence === 0 && item.text === source);
+                    expect(eventSource).toBeTruthy();
+                    const eventRef = { id: eventSource.id, revision: eventSource.revision };
+                    const promiseSource = mixed ? view.sources.find(item => item.type === 'chat' && item.eligible && item.sequence === 1 && item.text === promise) : null;
+                    if (mixed && !promiseSource) throw new Error('The saved promise source was not found.');
+                    const promiseRef = promiseSource ? { id: promiseSource.id, revision: promiseSource.revision } : null;
+                    view = await post('/api/mewmory/record/save', { locator, revision: view.revision,
+                        record: { id: pinnedId, kind: 'event', text: source, pinned: true, evidenceStatus: 'established', refs: [eventRef] } });
+                    if (mixed) await post('/api/mewmory/record/save', { locator, revision: view.revision,
+                        record: { id: promiseId, kind: 'commitment', status: 'active', text: promise, triggerTerms: ['keepsake'], refs: [promiseRef] } });
+                    cases.push({ mixed, locator, eventRef, promiseRef });
+                }
+                const openChat = async locator => page.evaluate(async ({ avatar, chat }) => {
+                    const context = window.SillyTavern.getContext();
+                    await context.getCharacters();
+                    const index = context.characters.findIndex(character => character.avatar === avatar);
+                    if (index < 0) throw new Error('Fixture character was not found.');
+                    await context.selectCharacterById(index, { switchMenu: false });
+                    await (await import('/script.js')).openCharacterChat(chat);
+                    window.NeconyanShell.closeWorkspace();
+                }, locator);
+                await openChat(cases[0].locator);
+                await page.evaluate(() => window.NeconyanShell.openTab('left', 'api'));
+                await page.locator('#main_api').selectOption('openai');
+                await page.locator('#chat_completion_source').selectOption('custom');
+                await page.locator('#custom_api_url_text').fill(provider);
+                await page.locator('#custom_model_id').fill('mewmory-writer');
+                await page.evaluate(async () => Object.assign((await import('/scripts/openai.js')).oai_settings,
+                    { openai_max_context: 65536, openai_max_tokens: 200, stream_openai: true }));
+                await page.locator('#api_button_openai').click();
+                await expect.poll(() => page.evaluate(async () => (await import('/script.js')).online_status)).not.toBe('no_connection');
+                for (const { mixed, locator, eventRef, promiseRef } of cases) {
+                    await openChat(locator);
+                    const beforeReply = await post('/api/mewmory/inspect', { locator });
+                    const expectedSources = [{ ...eventRef, sequence: 0, text: source }, ...(promiseRef ? [{ ...promiseRef, sequence: 1, text: promise }] : [])];
+                    for (const expected of expectedSources) {
+                        const current = beforeReply.sources.find(item => item.id === expected.id);
+                        expect(current).toMatchObject({ ...expected, type: 'chat', eligible: true });
+                    }
+                    await page.locator('#send_textarea').fill('Do you still have the keepsake in your bag?');
+                    await page.locator('#send_but').click();
+                    await expect(page.locator('#chat .mes .mes_text').last()).toContainText('Of course I kept it', { timeout: 45000 });
+                    await expect.poll(() => page.evaluate(async () => (await import('/script.js')).is_send_press)).toBe(false);
+                    const inspection = (await post('/api/mewmory/inspect', { locator })).recalls.at(-1);
+                    const expectedIds = mixed ? [pinnedId, promiseId] : [pinnedId];
+                    expect(inspection.retrieval.selected).toEqual(expect.arrayContaining(expectedIds));
+                    expect(inspection.forcedIds).toEqual(expect.arrayContaining(expectedIds));
+                    expect(inspection.cuePromiseIds).toEqual(mixed ? [promiseId] : []);
+                    const saved = await post('/api/chats/get', { avatar_url: avatar, file_name: locator.chat });
+                    const receipt = saved.at(-1).extra?.mewmoryRecall;
+                    expect(receipt.records).toEqual(expect.arrayContaining(expectedIds));
+                    expect(receipt.records).toHaveLength(expectedIds.length);
+                    expect(receipt.promises ?? 0).toBe(mixed ? 1 : 0);
+                    const expectedLabel = mixed ? 'Used 2 memories · 1 promise' : 'Used 1 memory';
+                    await page.reload({ waitUntil: 'domcontentloaded' });
+                    await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
+                    await openChat(locator);
+                    const chip = page.locator('#chat .mes').last().locator('[data-mewmory-chip="used"]');
+                    await expect(chip).toHaveText(expectedLabel);
+                    const restored = await page.evaluate(async () => (await import('/script.js')).chat.at(-1).extra?.mewmoryRecall);
+                    expect(restored).toEqual(receipt);
+                    await chip.click();
+                    const message = page.locator('#mewmory-message');
+                    await expect(message.getByRole('heading', { name: 'Memories given to this reply' })).toBeVisible();
+                    await expect(message.locator('.mewmory-record').filter({ hasText: source })).toHaveCount(1);
+                    await expect(message.locator('.mewmory-record').filter({ hasText: promise })).toHaveCount(mixed ? 1 : 0);
+                }
+            } finally {
+                const latest = (await post('/api/mewmory/config/get')).config;
+                await post('/api/mewmory/config/save', { config: { ...original, revision: latest.revision } });
+            }
+        });
+    });
+}
+
+for (const historyCatchUp of ['reply', 'wait']) {
+    test(`M151 ${historyCatchUp} sends the original passage while review repair is held`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.goto('/', { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
+        await page.addLocatorHandler(page.locator('#qig-setup-wizard'), async wizard => {
+            await wizard.getByRole('button', { name: 'Skip', exact: true }).click();
+        });
+        const skipTour = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
+        if (await skipTour.isVisible()) await skipTour.click();
+        const headers = await page.evaluate(() => window.SillyTavern.getContext().getRequestHeaders());
+        const post = async (url, data = {}) => {
+            const response = await page.request.post(url, { headers, data });
+            const body = await response.json();
+            expect(response.ok(), JSON.stringify(body)).toBe(true);
+            return body;
+        };
+        const fixtureUrl = provider.replace(/\/v1$/, '');
+        const fixturePost = async (operation, data = {}) => {
+            const response = await page.request.post(fixtureUrl + '/fixture/' + operation, { data });
+            expect(response.ok()).toBe(true);
+        };
+        const fixtureCalls = async () => (await page.request.get(fixtureUrl + '/fixture/calls')).json();
+        const start = (await fixtureCalls()).length;
+        const calls = async phase => (await fixtureCalls()).slice(start).filter(call => call.mewmoryPhase === phase);
+        const original = (await post('/api/mewmory/config/get')).config;
+        const config = structuredClone(original);
+        Object.assign(config, { autoUpdate: false, excludeHistory: false, autoHide: true, historyMode: 'messages',
+            writerTokenizer: 'cl100k_base', historyCatchUp, recentMessages: 1, historyBatchMessages: 1, batchMessages: 12 });
+        for (const role of Object.values(config.roles)) Object.assign(role, {
+            enabled: false, profileId: '', endpoint: '', model: '', modelOverride: '', tokenizer: 'cl100k_base',
+        });
+        Object.assign(config.roles.extractor, { enabled: true, endpoint: provider, model: 'extractor',
+            allowedData: ['chat', 'character', 'lore', 'memory', 'file'] });
+        const suffix = randomUUID().slice(0, 8);
+        const character = 'Crossing ' + suffix;
+        const created = await page.request.post('/api/characters/create', { headers, data: {
+            ch_name: character, description: 'The Crossing has an old lamp beside the gauge.',
+            first_mes: M151_CROSSING.identity,
+        } });
+        expect(created.ok()).toBe(true);
+        const avatar = await created.text();
+        const chatName = 'M151 Crossing ' + suffix;
+        const locator = { avatar, chat: chatName, group: false };
+        const inspect = () => post('/api/mewmory/inspect', { locator });
+        const vacant = await page.request.post('/api/chats/get', { headers,
+            data: { avatar_url: avatar, file_name: chatName, allow_create: true } });
+        expect(vacant.ok(), await vacant.text()).toBe(true);
+        const vacancy = JSON.parse(vacant.headers()['x-neconyan-roleplay']);
+        const messages = [M151_CROSSING.identity, M151_CROSSING.appearance, M151_CROSSING.event, 'What waits beyond the river?'];
+        await post('/api/chats/save', { avatar_url: avatar, file_name: chatName,
+            chat: [{ chat_metadata: {} }, ...messages.map((mes, index) => ({
+                name: index < 3 ? character : 'Player', is_user: index === 3, is_system: false, mes,
+                send_date: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+            }))],
+            roleplay: { account: vacancy.account, vacancy: vacancy.vacancy, operationKey: randomUUID() },
+        });
+        await page.evaluate(async ({ avatar, chatName }) => {
+            const context = window.SillyTavern.getContext();
+            await context.getCharacters();
+            await context.selectCharacterById(context.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+            await (await import('/script.js')).openCharacterChat(chatName);
+        }, { avatar, chatName });
+        await page.evaluate(() => window.NeconyanShell.openTab('left', 'api'));
+        await page.locator('#main_api').selectOption('openai');
+        await page.locator('#chat_completion_source').selectOption('custom');
+        await page.locator('#custom_api_url_text').fill(provider);
+        await page.locator('#custom_model_id').fill('mewmory-writer');
+        await page.evaluate(async () => Object.assign((await import('/scripts/openai.js')).oai_settings,
+            { openai_max_context: 65536, openai_max_tokens: 512, stream_openai: true }));
+        await page.locator('#api_button_openai').click();
+        await expect.poll(() => page.evaluate(async () => (await import('/script.js')).online_status)).not.toBe('no_connection');
+        await page.evaluate(() => window.NeconyanShell.closeWorkspace());
+        await fixturePost('hold', { model: 'extractor', phase: 'targeted_repair' });
+        try {
+            await post('/api/mewmory/config/save', { config: { ...config, autoUpdate: true } });
+            const before = await inspect();
+            await post('/api/mewmory/enabled', { locator, revision: before.revision, enabled: true });
+            await post('/api/mewmory/process', { locator, all: true, background: true });
+            await expect.poll(async () => (await calls('targeted_repair')).length, { timeout: 60000 }).toBe(1);
+            const [repair] = await calls('targeted_repair');
+            expect(repair.completedAt).toBeNull();
+            const extractionInput = call => JSON.parse(call.messages.at(-1).content);
+            const repairInput = extractionInput(repair);
+            expect(repairInput.pendingClaims).toMatchObject([{
+                id: 'entity:nayuta', entityId: 'npc:nayuta',
+                claim: { field: 'appearance', value: M151_CROSSING.appearance },
+            }]);
+            expect(repairInput.commitmentChecks).toEqual([]);
+            const ordinary = await inspect();
+            expect(ordinary.health.pending).toBe(0);
+            expect(ordinary.health.pendingReview).toBe(1);
+            expect(ordinary.records.find(record => record.id === 'entity:nayuta')).toMatchObject({
+                text: M151_CROSSING.identity, appearance: '',
+            });
+            const [pendingItem] = ordinary.health.pendingReviews;
+            const appearanceSource = repairInput.sources.find(source => source.text === M151_CROSSING.appearance);
+            expect(pendingItem.sourceRefs).toContainEqual({ id: appearanceSource.id, revision: appearanceSource.revision });
+            expect(ordinary.records.some(record => record.id === 'event:crossing-lamp')).toBe(false);
+
+            const checkpoint = await post('/api/mewmory/process', { locator, all: true, checkpoint: true });
+            expect(checkpoint.health.checkpointPending).toBe(0);
+            expect(checkpoint.health.pendingReviews).toMatchObject([{ id: pendingItem.id, attempts: 1 }]);
+            const lamp = checkpoint.records.find(record => record.id === 'event:crossing-lamp');
+            expect(lamp?.text).toBe(M151_CROSSING.event);
+            expect(lamp?.refs).toHaveLength(1);
+            const checkpointCalls = await calls('preservation_checkpoint');
+            expect(checkpointCalls).toHaveLength(1);
+            const chatRefs = input => input.sources.filter(source => source.type === 'chat').map(({ id, revision }) => ({ id, revision }));
+            expect(chatRefs(extractionInput(checkpointCalls[0]))).toEqual(chatRefs(repairInput));
+            expect(await calls('targeted_repair')).toHaveLength(1);
+
+            const live = (await post('/api/mewmory/config/get')).config;
+            await post('/api/mewmory/config/save', { config: { ...live, autoUpdate: false, excludeHistory: true } });
+            await page.locator('#send_textarea').fill('Look for the path beyond the gauge.');
+            await page.locator('#send_but').click();
+            await expect(page.locator('#chat .mes .mes_text').last()).toContainText('Of course I kept it', { timeout: 30000 });
+            await expect.poll(() => page.evaluate(async () => (await import('/script.js')).is_send_press)).toBe(false);
+            const writer = (await fixtureCalls()).slice(start).findLast(call => call.model === 'mewmory-writer');
+            expect(JSON.stringify(writer.messages)).toContain(M151_CROSSING.appearance);
+            const saved = await post('/api/chats/get', { avatar_url: avatar, file_name: chatName });
+            const held = saved.find(row => row.mes === M151_CROSSING.appearance);
+            expect(held?.is_system).toBe(false);
+            expect(held?.extra?.mewmoryKeepHidden).toBeUndefined();
+            expect(await calls('targeted_repair')).toHaveLength(1);
+            expect((await calls('targeted_repair'))[0].completedAt).toBeNull();
+
+            if (historyCatchUp === 'wait') {
+                await post('/api/mewmory/review/dismiss', { locator, id: pendingItem.id });
+            }
+            await fixturePost('release');
+            await expect.poll(async () => (await calls('targeted_repair'))[0].completedAt).not.toBeNull();
+            await expect.poll(async () => (await inspect()).health.pendingReview).toBe(0);
+            const final = await inspect();
+            expect(final.health.reviewOutcomes[0]).toMatchObject({
+                id: pendingItem.id, status: historyCatchUp === 'wait' ? 'dismissed' : 'saved',
+            });
+            const nayuta = final.records.find(record => record.id === 'entity:nayuta');
+            expect(nayuta).toMatchObject({ text: M151_CROSSING.identity, appearance: historyCatchUp === 'wait' ? '' : M151_CROSSING.appearance });
+            if (historyCatchUp === 'reply') expect(nayuta.refs).toContainEqual({ id: appearanceSource.id, revision: appearanceSource.revision });
+        } finally {
+            await fixturePost('release');
+            const latest = (await post('/api/mewmory/config/get')).config;
+            await post('/api/mewmory/config/save', { config: { ...original, revision: latest.revision } });
+        }
+    });
+}
 
 // Settings sections fold shut, and only Memory updates starts open.
 async function openSection(workspace, key) {

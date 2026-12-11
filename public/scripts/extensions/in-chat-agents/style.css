@@ -2689,8 +2689,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
     display: flex;
     flex-direction: column;
     gap: 20px;
-    max-height: 70vh;
-    overflow-y: auto;
 }
 
 .ica--template-section {
@@ -2714,14 +2712,7 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
 }
 
 .ica--template-filter-bar {
-    position: -webkit-sticky;
-    position: sticky;
-    top: 0;
     z-index: 2;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 4px 10px;
     /* The workspace panel behind the bar already paints the theme fill, and no
        card ever scrolls under the bar, so a second fill would only stack the
        panel's translucency or restart a gradient across the bar. */
@@ -2731,44 +2722,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
 .ica--template-search {
     flex: 1 1 220px;
     min-width: 0;
-}
-
-.ica--template-pill-row {
-    display: flex;
-    flex: 0 1 auto;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    min-width: 0;
-}
-
-.ica--template-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
-    border-radius: 999px;
-    border: 1px solid color-mix(in srgb, var(--SmartThemeQuoteColor, #8b8) 28%, transparent);
-    color: inherit;
-    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #8b8) 8%, transparent);
-    font: inherit;
-    font-size: calc(var(--mainFontSize) * 0.78);
-    cursor: pointer;
-    opacity: 0.76;
-    transition: background 0.15s, border-color 0.15s, opacity 0.15s;
-}
-
-.ica--template-pill:hover,
-.ica--template-pill:focus-visible,
-.ica--template-pill.is-active {
-    opacity: 1;
-    border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #8b8) 58%, transparent);
-    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #8b8) 18%, transparent);
-}
-
-.ica--template-pill-count {
-    font-variant-numeric: tabular-nums;
-    opacity: 0.72;
 }
 
 .ica--template-results,
@@ -2878,15 +2831,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
     border-color: var(--SmartThemeQuoteColor, #8b8);
 }
 
-.ica--template-card--added {
-    filter: saturate(0.72);
-    opacity: 0.74;
-}
-
-.ica--template-card--added:hover {
-    opacity: 0.9;
-}
-
 .ica--template-card-header {
     display: flex;
     justify-content: space-between;
@@ -2980,24 +2924,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .ica--template-filter-bar {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .ica--template-search {
-        flex: 0 0 auto;
-    }
-
-    .ica--template-pill-row {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        padding-bottom: 2px;
-    }
-
-    .ica--template-pill {
-        flex: 0 0 auto;
-    }
 }
 
 /* ── Tool Agent (Pawthfinder) ────────────────────────── */
@@ -3300,7 +3226,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
 
 .ica--template-browser {
     gap: 22px;
-    max-height: min(76vh, 900px);
     padding: 2px;
 }
 
@@ -3317,19 +3242,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
     line-height: 1.45;
 }
 
-.ica--template-filter-bar {
-    top: -1px;
-    gap: 8px;
-    padding: 9px 4px 11px;
-    border-bottom: 1px solid var(--ica-border, color-mix(in srgb, var(--SmartThemeBorderColor, #555b66) 62%, transparent));
-}
-
-.ica--template-pill {
-    min-height: 34px;
-    border-radius: var(--sb-radius-sm, 10px);
-    background: transparent;
-}
-
 .ica--group-card,
 .ica--template-card {
     gap: 8px;
@@ -3343,15 +3255,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
 .ica--template-card:hover {
     border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #c9c6a8) 56%, transparent);
     background: color-mix(in srgb, var(--SmartThemeQuoteColor, #c9c6a8) 5%, var(--ica-surface, #20242c));
-}
-
-.ica--template-card--added {
-    filter: none;
-    opacity: 0.62;
-}
-
-.ica--template-card--added:hover {
-    opacity: 0.88;
 }
 
 .ica--template-card-description,
@@ -3562,7 +3465,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
     .ica--choice-line.ica--plot-choice,
     .ica--tpanel,
     .ica--tpanel:not(.is-open),
-    .ica--template-pill,
     .ica--group-card-create,
     .ica--template-card {
         transition: none !important;
@@ -3692,7 +3594,7 @@ body.neconyan .ica--standalone-title { display: none; }
 }
 
 .ica--workspace-tab.is-active,
-.ica--agent-tab.is-active {
+#ica--settings .ica--agent-tab.is-active {
     border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #c9c6a8) 50%, transparent);
     background: color-mix(in srgb, var(--SmartThemeQuoteColor, #c9c6a8) 14%, transparent);
     opacity: 1;
@@ -5282,7 +5184,6 @@ body.neconyan .ica--standalone-title { display: none; }
     .ica--template-browser .ica--group-grid { grid-template-columns: minmax(0, 1fr); }
     .ica--template-browser .ica--template-card { grid-template-columns: minmax(0, 1fr); }
     .ica--template-add { grid-column: 1; grid-row: auto; justify-self: start; min-height: 44px; }
-    .ica--template-browser .ica--template-pill { min-height: 44px; }
 }
 
 @media (max-width: 768px), (pointer: coarse) {
@@ -5444,12 +5345,11 @@ body.reduced-motion .ica--card-toggle::after {
     border: 0;
     min-width: 0;
 }
-/* Set by script while the list scrolls under the sticky workspace tabs; see syncLibraryFilterBarInset. */
+/* Sticks below the sticky workspace tabs; index.js keeps --ica--workspace-nav-height in step with their height. */
 .ica--template-browser .ica--template-filter-bar {
-    top: var(--ica--library-filter-inset, 0px);
+    top: calc(var(--ica--workspace-nav-height, 52px) + 8px);
 }
-#ica--settings .ica--agent-tabs,
-.ica--template-browser .ica--template-pill-row {
+#ica--settings .ica--agent-tabs {
     display: flex;
     flex-direction: column;
     flex-wrap: nowrap;
@@ -5462,7 +5362,6 @@ body.reduced-motion .ica--card-toggle::after {
     border: 0;
 }
 #ica--settings .ica--agent-tab,
-.ica--template-browser .ica--template-pill,
 #ica--editor .ica--editor-tab {
     width: 100%;
     min-width: 0;
@@ -5475,7 +5374,6 @@ body.reduced-motion .ica--card-toggle::after {
     text-align: left;
 }
 #ica--settings :is(.ica--workspace-tab, .ica--agent-tab):focus-visible,
-.ica--template-browser .ica--template-pill:focus-visible,
 #ica--editor .ica--editor-tab:focus-visible {
     outline: 2px solid var(--ica-focus);
     outline-offset: 2px;
@@ -5560,7 +5458,6 @@ body.reduced-motion .ica--card-toggle::after {
     padding: 6px 12px;
 }
 .ica--template-browser .ica--template-search { width: 100%; min-width: 0; flex: none; }
-.ica--template-browser .ica--template-pill-count { margin-left: auto; }
 .ica--editor-save-error { padding: 12px; margin-block: 10px; border: 1px solid var(--ica-focus); border-radius: 10px; color: var(--SmartThemeBodyColor); }
 /* Dedicated agents cancel: sits in the composer rail and only appears while agents run. */
 #ica--cancel-agents {
@@ -5604,14 +5501,12 @@ body.reduced-motion .ica--card-toggle::after {
     #ica--editor .ica--editor-tabs {
         position: static;
     }
-    #ica--editor .ica--editor-tabs,
-    .ica--template-browser .ica--template-pill-row {
+    #ica--editor .ica--editor-tabs {
         flex-direction: row;
         flex-wrap: wrap;
         align-items: stretch;
     }
-    #ica--editor .ica--editor-tab,
-    .ica--template-browser .ica--template-pill {
+    #ica--editor .ica--editor-tab {
         width: auto;
         flex: 1 1 11rem;
     }
@@ -5649,28 +5544,6 @@ body.reduced-motion .ica--card-toggle::after {
     .ica--library-layout,
     .ica--editor-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .ica--template-browser .ica--template-filter-bar { position: static; }
-    .ica--template-browser .ica--template-pill-row {
-        display: flex;
-        flex-direction: row;
-        flex-wrap: nowrap;
-        align-items: center;
-        gap: 6px;
-        width: 100%;
-        padding: 2px 0 4px;
-        overflow-x: auto;
-        overflow-y: hidden;
-        scrollbar-width: none;
-        touch-action: pan-x;
-        overscroll-behavior-x: contain;
-    }
-    .ica--template-browser .ica--template-pill-row::-webkit-scrollbar { display: none; }
-    .ica--template-browser .ica--template-pill {
-        flex: 0 0 auto;
-        width: auto;
-        min-height: 44px;
-        padding: 0 12px;
-        white-space: nowrap;
-    }
     #ica--settings .ica--workspace-nav-bar { padding: 4px; gap: 6px; }
     #ica--settings .ica--workspace-tabs {
         display: flex;

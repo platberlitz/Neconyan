@@ -24,11 +24,11 @@ Merhaba, hoş geldiniz! Neconyan, yapay zeka karakterleriyle bilgisayarda ya da 
   <img src="../docs/readme/banner-why.webp" alt="Neden Neconyan?">
 </p>
 
-- **Dört sohbet biçimi:** klasik Rol Yapma, mesajlaşma uygulaması tarzında Konuşma, Meower adlı bir sosyal zaman çizelgesi ve kesintisiz düzyazı için Hikâye Modu. Ruh hâlinize hangisi uyuyorsa onu seçin.
+- **Dört sohbet biçimi:** klasik Rol Yapma, mesajlaşma uygulaması tarzında Konuşma, Miyavla adlı bir sosyal zaman çizelgesi ve kesintisiz düzyazı için Hikâye Modu. Ruh hâlinize hangisi uyuyorsa onu seçin.
 - **Telefonlar için tasarlanmış bir düzen**; etiketli kontroller, altta bir sohbet çubuğu ve kayarak açılan bir menü içerir. Küçük ekranda minik masaüstü düğmelerine gözlerinizi kısarak bakmanız gerekmez.
 - **[Basit Mod](#basit-mod)**, bir pilot kabini dolusu düğme olmadan yalnızca rol yapmak istediğiniz zamanlar için. Ondan aşağıda daha ayrıntılı söz edeceğim, çünkü onunla çok gurur duyuyorum.
-- **Mewmory** hikâyedeki olayları ve karakterleri hatırlar; böylece partneriniz önemli ayrıntıları unutmaz. **Ajanlar** izleyicileri güncel tutabilir, bir yanıtı kontrol edebilir ya da ayrı bir Yoldaş notu yazabilir.
-- **Catelier** karakter kartları ve lorebook yazmanıza yardım eder. **Not Defterleri** notlarınızı elinizin altında tutar, **Karalama Defteri** ise fikirlerinizi enine boyuna konuşmanız için ayrı bir sohbet sunar.
+- **Mırbellek** hikâyedeki olayları ve karakterleri hatırlar; böylece partneriniz önemli ayrıntıları unutmaz. **Ajanlar** izleyicileri güncel tutabilir, bir yanıtı kontrol edebilir ya da ayrı bir Yoldaş notu yazabilir.
+- **Patölye** karakter kartları ve lorebook yazmanıza yardım eder. **Not Defterleri** notlarınızı elinizin altında tutar, **Karalama Defteri** ise fikirlerinizi enine boyuna konuşmanız için ayrı bir sohbet sunar.
 - **Miso, Taro ve Nori** evin yerleşik asistanlarıdır. Aradığınızı bulmanıza yardım ederler ve izin verirseniz desteklenen düzenlemeleri yapabilirler.
 - **Cihaz eşitleme**, seçili verileri ayrı kurulumlar arasında şifreli dosyalar, WebDAV, gizli GitHub Gist'leri ya da doğrudan eşleştirme ile taşır. Aktarımlar siz istediğinizde yapılır.
 - **Temalar, vurgu renkleri ve kediler.** Hatırı sayılır miktarda kedi. Onları gizleyebilirsiniz, ama bunu neden isteyesiniz, aklım almıyor.
@@ -135,13 +135,13 @@ Bir sahne yazın, başka bir yanıt deneyin ya da eski bir sohbeti bıraktığı
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="Telefonda Rol Yapma"></td>
 </tr></table>
 
-### Catelier
+### Patölye
 
 Bir karakter taslağı üzerinde çalışın, yazma konusunda yardım isteyin ve kitaplığınıza kaydetmeden önce değişiklikleri inceleyin.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Masaüstünde Catelier"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Telefonda Catelier"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Masaüstünde Patölye"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Telefonda Patölye"></td>
 </tr></table>
 
 ### Ajanlar
@@ -165,7 +165,7 @@ Düzeltmen, bir yanıt geldikten sonra onu kontrol eder. Ana modelden sahneyi ye
 Bu kurgulanmış örnek, sabit bir örnek yanıtla gerçek Ajan iş akışını çalıştırır. Normal kullanımda düzenlemeleri bağlı modeliniz yazar ve her tur bir istek daha gerektirebilir. [El kitabında Ajanlar ve Yoldaşlar](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>Daha fazla ekran görüntüsü: Konuşma, Meower, Hikâye Modu, Not Defterleri, Karalama Defteri ve Cihaz eşitleme</b></summary>
+<summary><b>Daha fazla ekran görüntüsü: Konuşma, Miyavla, Hikâye Modu, Not Defterleri, Karalama Defteri ve Cihaz eşitleme</b></summary>
 
 ### Konuşma
 
@@ -176,13 +176,13 @@ Karakterlerinize mesaj atın, grup sohbetleri kurun ve tıpkı gerçek arkadaşl
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="Telefonda Konuşma"></td>
 </tr></table>
 
-### Meower
+### Miyavla
 
 Karakterlerinizin gönderi paylaştığı, yanıt verdiği ve anket açtığı sosyal bir zaman çizelgesi. İçerisi bazen tam bir kaosa dönüşüyor, ama en güzelinden.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Masaüstünde Meower"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Telefonda Meower"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Masaüstünde Miyavla"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Telefonda Miyavla"></td>
 </tr></table>
 
 ### Hikâye Modu

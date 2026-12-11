@@ -10,11 +10,20 @@ export function recallSummary(inspection, now = Date.now()) {
     if (!Array.isArray(selected)) return null;
     const ids = selected.filter(id => typeof id === 'string' && id);
     const records = [...new Set(ids.filter(id => !id.startsWith('source:')))].slice(0, MEWMORY_RECALL_LIMIT);
-    const forced = Array.isArray(inspection.forcedIds) ? inspection.forcedIds : [];
-    const promises = new Set(forced.filter(id => typeof id === 'string' && id && !id.startsWith('source:') && records.includes(id))).size;
+    const cued = new Set(Array.isArray(inspection.cuePromiseIds) ? inspection.cuePromiseIds : []);
+    const promises = records.filter(id => cued.has(id)).length;
     const summary = { at: now, records, passages: ids.filter(id => id.startsWith('source:')).length };
-    if (promises) summary.promises = promises;
+    if (promises) {
+        summary.promises = promises;
+        summary.promiseCountVersion = 2;
+    }
     return summary;
+}
+
+/** Older replies counted every pinned memory as a promise and cannot establish a cue match. */
+export function recallPromiseCount(recall) {
+    if (recall?.promiseCountVersion !== 2 || !Number.isSafeInteger(recall.promises) || !Array.isArray(recall.records)) return 0;
+    return Math.max(0, Math.min(recall.promises, recall.records.length));
 }
 
 /** Writes the recall summary and the off-the-record flag onto a message and its current swipe. */
@@ -55,7 +64,7 @@ export function messageChips(message) {
     const recall = message.extra?.mewmoryRecall;
     const used = Array.isArray(recall?.records) ? recall.records.length : 0;
     const passages = Number.isSafeInteger(recall?.passages) ? recall.passages : 0;
-    const promises = Number.isSafeInteger(recall?.promises) ? Math.min(recall.promises, used) : 0;
+    const promises = recallPromiseCount(recall);
     const offRecord = message.extra?.mewmoryExclude === true;
     if (!used && !passages && !offRecord) return null;
     return { used, passages, promises, offRecord };

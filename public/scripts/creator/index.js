@@ -17,7 +17,7 @@ import { keepCreatorPlace, rememberCreatorFocus, rememberCreatorViewport } from 
 import { CreatorPendingWrites, creatorAutosaveDelay } from './autosave.js';
 import { attachCreatorGenerator } from './field-generator.js';
 import { renderCreatorFormat } from './format-picker.js';
-import { creatorTargetsSignature } from './formats.js';
+import { CREATOR_FORMATS, creatorTargetsSignature } from './formats.js';
 import { renderCreatorLiveReply } from './live-reply.js';
 import { creatorProposalDiff } from './proposal-diff.js';
 import { renderCreatorPurrks } from './purrks.js';
@@ -26,11 +26,34 @@ import { creatorUsesServer, continueCreatorServerWriting, renderCreatorServerReq
 import { foldSearchText } from '../util/fuzzy-search.js';
 import { getCharacterNickname } from '../character-names.js';
 import { isSafeCreatorImageDataUrl } from './media-url.js';
-import { translate } from '../i18n.js';
+import { localizeMessage, translate } from '../i18n.js';
 import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 const sections = [['dossier', 'Dossier'], ['notebooks', 'Notebook sources'], ['identity', 'Identity'], ['facts', 'Guided facts'], ['greetings', 'Greetings & examples'], ['interview', 'Interview'], ['prompts', 'Prompts'], ['lore', 'Lorebooks'], ['macros', 'Macros & pronouns'], ['regex', 'Pretty HTML'], ['game', 'Gamify'], ['portrait', 'Portrait'], ['helper', 'Writing partner'], ['agents', 'Post-process with agents'], ['instructions', 'Writing instructions'], ['metadata', 'Details'], ['preview', 'Preview & export']];
 const labels = { name: 'Display name', nickname: 'Character name ({{char}})', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', creator_notes: 'Public creator notes', system_prompt: 'Main prompt', post_history_instructions: 'Post-history instructions', creator: 'Creator', character_version: 'Card version' };
+const factSections = {
+    identity: () => translate('identity', 'scoped.creator.fact_identity'),
+    appearance: () => translate('appearance', 'scoped.creator.fact_appearance'),
+    traits: () => translate('traits', 'scoped.creator.fact_traits'),
+    goals: () => translate('goals', 'scoped.creator.fact_goals'),
+    limits: () => translate('limits', 'scoped.creator.fact_limits'),
+    relationships: () => translate('relationships', 'scoped.creator.fact_relationships'),
+    history: () => translate('history', 'scoped.creator.fact_history'),
+    voice: () => translate('voice', 'scoped.creator.fact_voice'),
+    scenario: () => translate('scenario', 'scoped.creator.fact_scenario', { fallbackKey: 'scenario' }),
+};
+const factStatuses = {
+    decided: () => translate('decided', 'scoped.creator.fact_status_decided'),
+    tentative: () => translate('tentative', 'scoped.creator.fact_status_tentative'),
+    open: () => translate('open', 'scoped.creator.fact_status_open'),
+};
+const bookChanges = {
+    linked: () => translate('linked: ${0}', 'scoped.creator.book_linked'),
+    embedded: () => translate('embedded: ${0}', 'scoped.creator.book_embedded'),
+    copy: () => translate('copy: ${0}', 'scoped.creator.book_copy'),
+    detach: () => translate('Detach: ${0}', 'scoped.creator.book_detach'),
+};
 const MACRO_TEXT_FIELDS = new Set(['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt', 'post_history_instructions']);
 let app;
 let pageCloseBound = false;
@@ -60,7 +83,7 @@ export async function mountCreator(host, { avatar = null, draftId = null } = {})
         if (app.busy && app.requestController) return app.busyNotice();
         await app.activeAction;
         await app.run(async () => {
-            if (app.session.pending || app.session.publishing) throw new Error('Finish the previous save before opening another character.');
+            if (app.session.pending || app.session.publishing) throw new Error(uiText('Finish the previous save before opening another character.'));
             app.writes.cancelSave();
             if (app.session.draft) await app.session.save();
             if (draftId) await app.session.open(draftId);
@@ -157,7 +180,7 @@ class CreatorWorkspace {
         if (this.session.draft) {
             try { await this.session.save(); } catch (error) {
                 saveFailed = true;
-                this.status(`${error.message} Your local draft remains available under Recover.`, true);
+                this.status(formatLocaleSlots(translate('${0} Your local draft remains available under Recover.'), localizeMessage(error.message)), true);
             }
         }
         this.shell();
@@ -178,13 +201,13 @@ class CreatorWorkspace {
         upload.addEventListener('change', () => this.run(async () => {
             const file = upload.files[0];
             if (!file) return;
-            if (file.size > 24 * 1024 * 1024) throw new Error('Choose a backup smaller than 24 MiB.');
+            if (file.size > 24 * 1024 * 1024) throw new Error(uiText('Choose a backup smaller than 24 MiB.'));
             const draft = restoreCreatorBackup(JSON.parse(await file.text()));
             await this.session.queue;
             if (this.session.draft) await this.session.save();
             this.session.restore({ draft, revision: null, pending: null });
             await this.session.save(); this.render();
-            this.status('Backup restored as a new draft. External books will be new copies; rename them in Lorebooks if those names already exist.');
+            this.status(uiText('Backup restored as a new draft. External books will be new copies; rename them in Lorebooks if those names already exist.'));
         }));
         restore.append(upload);
         welcomeActions.append(restore);
@@ -203,7 +226,7 @@ class CreatorWorkspace {
                 void this.run(() => this.home());
             }, false, 'creator-chip-btn'), button(creatorDamagedRecoveryDownloadLabel(false, bothDamaged), () => this.run(() => {
                 const text = this.session.recoveryText();
-                if (!text) throw new Error('The damaged local recovery copy is no longer on this device.');
+                if (!text) throw new Error(uiText('The damaged local recovery copy is no longer on this device.'));
                 downloadCreatorFile(text, creatorRecoveryFileName(text));
             }), false, 'creator-chip-btn'));
         }
@@ -239,7 +262,7 @@ class CreatorWorkspace {
         }, false, 'creator-chip-btn'));
         if (previousRecovery?.damaged) welcomeActions.append(button(creatorDamagedRecoveryDownloadLabel(true, bothDamaged), () => this.run(() => {
             const text = this.session.recoveryText(true);
-            if (!text) throw new Error('The damaged previous local recovery copy is no longer on this device.');
+            if (!text) throw new Error(uiText('The damaged previous local recovery copy is no longer on this device.'));
             downloadCreatorFile(text, creatorRecoveryFileName(text, new Date(), true));
         }), false, 'creator-chip-btn'));
         welcome.append(welcomeCopy, welcomeActions);
@@ -285,7 +308,7 @@ class CreatorWorkspace {
                 confirmActions.append(
                     button('Confirm discard', () => this.run(async () => {
                         if (recovery?.pending && recovery.draft?.id === draft.id) {
-                            throw new Error('This draft has an unfinished library save. Recover it before discarding.');
+                            throw new Error(uiText('This draft has an unfinished library save. Recover it before discarding.'));
                         }
                         await this.session.request('delete', { id: draft.id, expectedRevision: draft.revision });
                         if (this.session.draft?.id === draft.id) {
@@ -297,7 +320,7 @@ class CreatorWorkspace {
                             try { localStorage.removeItem(this.session.recoveryKey); } catch { /* ignore */ }
                         }
                         await this.home();
-                        this.status('Draft discarded. Published library items were not changed.');
+                        this.status('Draft discarded. Nothing in your library was changed.');
                     }), false, 'creator-chip-btn creator-danger-btn'),
                     button('Keep draft', () => {
                         confirmBar.hidden = true;
@@ -305,7 +328,7 @@ class CreatorWorkspace {
                     }, false, 'creator-chip-btn'),
                 );
                 confirmBar.append(
-                    element('span', 'creator-confirm-text', draft.avatar ? 'Discard this draft? Published character stays in your library.' : 'Discard this private draft permanently?'),
+                    element('span', 'creator-confirm-text', draft.avatar ? 'Discard this draft? The saved character stays in your library.' : 'Discard this private draft permanently?'),
                     confirmActions,
                 );
                 row.append(mainRow, confirmBar);
@@ -331,7 +354,7 @@ class CreatorWorkspace {
             }
         }, { rows: 1, placeholder: 'Type a name to filter...' });
         for (const card of characters) {
-            const open = button(card.name || card.avatar, () => this.run(async () => { await this.session.create(card.avatar); this.render(); }), false, 'creator-library-item');
+            const open = rendered(button(card.name || card.avatar, () => this.run(async () => { await this.session.create(card.avatar); this.render(); }), false, 'creator-library-item'));
             const nickname = getCharacterNickname(card);
             open.dataset.creatorSearch = [card.name || card.avatar, nickname].filter(Boolean).join(' ');
             list.append(open);
@@ -351,7 +374,11 @@ class CreatorWorkspace {
             this.session.applyGlobalSettings();
             this.writes.recover(Boolean(creatorTextEditKey()));
             const heading = this.host.querySelector('.creator-draft-header h2');
-            if (heading) heading.textContent = this.session.draft.card.data.name || 'Untitled character';
+            if (heading) {
+                const { name } = this.session.draft.card.data;
+                heading.toggleAttribute('data-i18n-ignore', Boolean(name));
+                heading.textContent = name || 'Untitled character';
+            }
             const undo = this.host.querySelector('[data-creator-undo]');
             const redo = this.host.querySelector('[data-creator-redo]');
             if (undo) undo.disabled = !this.session.draft.history.length;
@@ -394,7 +421,7 @@ class CreatorWorkspace {
             rows: field === 'creator' || field === 'character_version' ? 1 : 4,
             macros: MACRO_TEXT_FIELDS.has(field),
             placeholder: field === 'nickname' ? 'Optional - defaults to display name' : '',
-            hint: field === 'creator' ? 'Shared across Catelier drafts on your account. Saved library cards change only after Review & save.' : field === 'mes_example' ? 'Use Interviewer: for questions and {{char}}: for the character’s replies.' : '',
+            hint: field === 'creator' ? 'Shared across Catelier drafts on your account. Saved library cards change only after Review & save.' : field === 'mes_example' ? uiText('Use Interviewer: for questions and {{char}}: for the character’s replies.') : '',
         });
         if (field === 'creator') return node;
         if (!isNameField) {
@@ -421,7 +448,7 @@ class CreatorWorkspace {
         this.shell();
         const header = element('header', 'creator-draft-header');
         const heading = element('div', 'creator-draft-title');
-        heading.append(element('p', 'creator-eyebrow', draft.source.avatar ? 'Editing a library character' : 'New character draft'), element('h2', '', draft.card.data.name || 'Untitled character'));
+        heading.append(element('p', 'creator-eyebrow', draft.source.avatar ? 'Editing a library character' : 'New character draft'), draft.card.data.name ? rendered(element('h2', '', draft.card.data.name)) : element('h2', '', 'Untitled character'));
         const actions = element('div', 'creator-actions creator-header-actions');
         const undo = button('Undo', () => this.change(value => undoCreatorDraft(value), true), false, 'creator-chip-btn');
         const redo = button('Redo', () => this.change(value => undoCreatorDraft(value, true), true), false, 'creator-chip-btn');
@@ -498,7 +525,7 @@ class CreatorWorkspace {
             const depth = draft.card.data.extensions?.depth_prompt ?? { prompt: '', depth: 4, role: 'system' };
             main.append(attachCreatorGenerator(this, textField('Depth prompt / Character’s Note', depth.prompt, value => this.edit(next => { next.card.data.extensions ??= {}; next.card.data.extensions.depth_prompt = { ...depth, ...next.card.data.extensions.depth_prompt, prompt: value }; }), { macros: true }), 'depth_prompt'));
             this.jsonField(main, 'Depth and role', { depth: depth.depth, role: depth.role }, value => {
-                if (!Number.isInteger(value.depth) || value.depth < 0 || !['system', 'user', 'assistant'].includes(value.role)) throw new Error('Use a non-negative depth and system, user or assistant role.');
+                if (!Number.isInteger(value.depth) || value.depth < 0 || !['system', 'user', 'assistant'].includes(value.role)) throw new Error(uiText('Use a non-negative depth and system, user or assistant role.'));
                 this.edit(next => { next.card.data.extensions ??= {}; next.card.data.extensions.depth_prompt = { ...depth, ...next.card.data.extensions.depth_prompt, ...value }; });
             });
             renderCreatorPurrks(this, main);
@@ -565,14 +592,15 @@ class CreatorWorkspace {
         });
         selectAllBtn.classList.add('creator-mini-btn');
         selectAllBtn.setAttribute('aria-label', 'Select all fields to create');
-        const clearAllBtn = button('None', () => {
+        const clearAllBtn = button(translate('None', 'scoped.creator.fields_none', { fallbackKey: 'None' }), () => {
             for (const field of unlockedFields) selection.delete(field);
             for (const item of choiceInputs) if (!item.input.disabled) item.input.checked = false;
             syncCreateSummary();
             this.editGlobal(next => { next.writing ??= {}; next.writing.dossierFields = [...selection]; });
         });
         clearAllBtn.classList.add('creator-mini-btn');
-        clearAllBtn.setAttribute('aria-label', 'Clear fields to create');
+        clearAllBtn.setAttribute('aria-label', translate('Clear fields to create'));
+        clearAllBtn.setAttribute('data-i18n-ignore', '');
         actions.append(selectAllBtn, clearAllBtn);
         toolbar.append(summary, actions);
         const choiceGrid = element('div', 'creator-choice-grid creator-choice-grid--fields');
@@ -587,8 +615,8 @@ class CreatorWorkspace {
             const checkbox = element('input');
             checkbox.type = 'checkbox'; checkbox.checked = selection.has(field);
             checkbox.disabled = this.session.draft.locks.includes(field);
-            const fullLabel = `${labels[field]}${checkbox.disabled ? ' (locked)' : ''}`;
-            checkbox.setAttribute('aria-label', fullLabel);
+            checkbox.setAttribute('aria-label', checkbox.disabled ? formatLocaleSlots(translate('${0} (locked)', 'scoped.creator.field_locked'), translate(labels[field])) : labels[field]);
+            if (checkbox.disabled) rendered(checkbox);
             checkbox.addEventListener('change', () => {
                 if (checkbox.checked) selection.add(field); else selection.delete(field);
                 syncCreateSummary();
@@ -631,7 +659,7 @@ class CreatorWorkspace {
                 } catch (error) {
                     say('');
                     if (error?.message) throw error;
-                    throw new Error(typeof error === 'string' ? error : 'Conversion failed. Check your model connection and try again.');
+                    throw new Error(typeof error === 'string' ? error : uiText('Conversion failed. Check your model connection and try again.'));
                 } finally { cancel.hidden = true; convert.disabled = false; convert.textContent = 'Convert dossier to card'; }
             }, { near: feedback });
         }, true);
@@ -639,7 +667,7 @@ class CreatorWorkspace {
         const actionRow = element('div', 'creator-actions');
         actionRow.append(convert, cancel);
         for (const proposal of this.session.draft.proposals.filter(item => item.dossierBefore !== undefined)) {
-            actionRow.append(button(`Review ${proposal.label}`, () => this.proposal(proposal)));
+            actionRow.append(rendered(button(formatLocaleSlots(translate('Review ${0}'), translate(proposal.label)), () => this.proposal(proposal))));
         }
         main.append(choices);
         renderCreatorQuestionsOption(this, main);
@@ -660,7 +688,7 @@ class CreatorWorkspace {
         sectionHeader.append(element('h3', '', title), add);
         main.append(sectionHeader);
         list.forEach((text, index) => {
-            const row = textField(`${title} ${index + 1}`, text, value => this.edit(next => { next.card.data[field][index] = value; }), { rows: field === 'tags' ? 1 : 3, className: field === 'alternate_greetings' ? 'creator-greeting-field' : '', macros: field !== 'tags' });
+            const row = textField(`${translate(title)} ${index + 1}`, text, value => this.edit(next => { next.card.data[field][index] = value; }), { rows: field === 'tags' ? 1 : 3, className: field === 'alternate_greetings' ? 'creator-greeting-field' : '', macros: field !== 'tags', userLabel: true });
             const removeBtn = button('Remove', () => this.edit(next => { next.card.data[field].splice(index, 1); }, true), false, 'creator-chip-btn creator-danger-outline');
             row.querySelector('.creator-field-heading').append(removeBtn);
             main.append(attachCreatorGenerator(this, row, `${field}:${index}`));
@@ -677,16 +705,16 @@ class CreatorWorkspace {
         const draft = this.session.draft;
         main.append(element('h3', '', 'Decide who they are'), element('p', 'creator-muted', 'Decided, model-visible facts can become a reviewed writing proposal. Tentative and private facts stay in your draft.'));
         const add = element('div', 'creator-actions creator-chip-strip');
-        for (const section of FACT_SECTIONS) add.append(button(`+ ${section}`, () => this.edit(next => { next.facts.push({ id: crypto.randomUUID(), section, text: '', status: 'decided', visibility: 'model' }); }, true), false, 'creator-chip-btn'));
+        for (const section of FACT_SECTIONS) add.append(rendered(button(`+ ${factSections[section]()}`, () => this.edit(next => { next.facts.push({ id: crypto.randomUUID(), section, text: '', status: 'decided', visibility: 'model' }); }, true), false, 'creator-chip-btn')));
         main.append(add);
         for (const fact of draft.facts) {
             const card = element('section', 'creator-fact');
-            const fieldNode = textField(fact.section, fact.text, value => this.edit(next => { next.facts.find(item => item.id === fact.id).text = value; }), { rows: 2 });
+            const fieldNode = textField(factSections[fact.section](), fact.text, value => this.edit(next => { next.facts.find(item => item.id === fact.id).text = value; }), { rows: 2, userLabel: true });
             card.append(fieldNode);
             const actions = element('div', 'creator-actions creator-fact-controls');
             const statusGroup = element('div', 'creator-actions creator-segmented-strip');
             for (const status of ['decided', 'tentative', 'open']) {
-                const toggle = button(status, () => this.edit(next => { next.facts.find(item => item.id === fact.id).status = status; }, true), false, 'creator-chip-btn');
+                const toggle = rendered(button(factStatuses[status](), () => this.edit(next => { next.facts.find(item => item.id === fact.id).status = status; }, true), false, 'creator-chip-btn'));
                 toggle.setAttribute('aria-pressed', String(fact.status === status));
                 statusGroup.append(toggle);
             }
@@ -701,9 +729,9 @@ class CreatorWorkspace {
         main.append(element('h3', '', 'Writing format'));
         if (draft.rawAhead) main.append(element('p', 'creator-muted', 'Raw text has changed. Review the differences before replacing it with guided facts.'));
         const formats = element('div', 'creator-actions creator-actions--grid');
-        for (const style of STYLES.filter(style => style !== 'custom')) formats.append(button(style, () => {
-            const rendered = renderCreatorFacts(this.session.draft, style);
-            this.proposal(creatorProposal(this.session.draft, rendered.fields, `${style}: ${rendered.kept.length} facts kept, ${rendered.excluded.length} excluded`));
+        for (const style of STYLES.filter(style => style !== 'custom')) formats.append(button(CREATOR_FORMATS[style].label, () => {
+            const written = renderCreatorFacts(this.session.draft, style);
+            this.proposal(creatorProposal(this.session.draft, written.fields, formatLocaleSlots(translate('${0}: ${1} facts kept, ${2} excluded', 'scoped.creator.facts_kept'), translate(CREATOR_FORMATS[style].label), written.kept.length, written.excluded.length)));
         }));
         main.append(formats);
     }
@@ -771,8 +799,8 @@ class CreatorWorkspace {
                 ? 'Questions ready. Answer what you like, then choose Generate.'
                 : 'Writing finished. Review the proposed fields before accepting them.');
         } catch (error) {
-            if (this.session.draft?.proposals.find(item => item.id === id)?.plan.phase === 'questions') throw new Error(`${error.message} Use Retry questions to try again.`, { cause: error });
-            throw new Error(`${error.message} Finished steps remain available. Use Continue writing to retry the unfinished step.`, { cause: error });
+            if (this.session.draft?.proposals.find(item => item.id === id)?.plan.phase === 'questions') throw new Error(formatLocaleSlots(translate('${0} Use Retry questions to try again.'), localizeMessage(error.message)), { cause: error });
+            throw new Error(formatLocaleSlots(translate('${0} Finished steps remain available. Use Continue writing to retry the unfinished step.'), localizeMessage(error.message)), { cause: error });
         } finally {
             this.writingProposal = null;
             const proposal = this.session.draft?.id === source.id && this.session.draft.proposals.find(item => item.id === id);
@@ -825,7 +853,7 @@ class CreatorWorkspace {
         proposal = structuredClone(proposal);
         const persist = update => this.edit(next => {
             const current = next.proposals.find(item => item.id === proposal.id);
-            if (!current) throw new Error('This proposal is no longer available.');
+            if (!current) throw new Error(uiText('This proposal is no longer available.'));
             update(current);
         });
         if (!this.session.draft.proposals.some(item => item.id === proposal.id) && !this.edit(next => next.proposals.push(structuredClone(proposal)))) return;
@@ -847,18 +875,18 @@ class CreatorWorkspace {
         for (const [key, title] of [['coverage', 'How your information was used']]) {
             if (!proposal[key]?.length) continue;
             review.append(element('h4', '', title));
-            for (const note of proposal[key]) review.append(element('p', '', note));
+            for (const note of proposal[key]) review.append(rendered(element('p', '', note)));
         }
         if (proposal.questions?.length) {
             review.append(element('h4', '', 'Questions to resolve'));
             for (const question of proposal.questions) {
-                review.append(textField(question, (proposal.answers && Object.hasOwn(proposal.answers, question) ? proposal.answers[question] : ''), value => persist(current => { current.answers ??= {}; Object.defineProperty(current.answers, question, { value, enumerable: true, writable: true, configurable: true }); }), { rows: 2, placeholder: 'Your answer' }));
+                review.append(textField(question, (proposal.answers && Object.hasOwn(proposal.answers, question) ? proposal.answers[question] : ''), value => persist(current => { current.answers ??= {}; Object.defineProperty(current.answers, question, { value, enumerable: true, writable: true, configurable: true }); }), { rows: 2, placeholder: 'Your answer', userLabel: true }));
             }
         }
         if (proposal.resolved?.length) {
             const history = element('details');
             history.append(element('summary', '', `Answered questions (${proposal.resolved.length})`));
-            for (const answer of proposal.resolved) history.append(element('p', '', `${answer.question}\n${answer.answer}`));
+            for (const answer of proposal.resolved) history.append(rendered(element('p', '', `${answer.question}\n${answer.answer}`)));
             review.append(history);
         }
         if (answering && !writing) review.append(button('Generate', () => this.run(async () => {
@@ -876,7 +904,7 @@ class CreatorWorkspace {
             const before = Array.isArray(change.before) ? change.before.join('\n\n') : change.before;
             const showDiff = proposal.agentProcessing || proposal.plan?.steps.some(step => step.agent);
             group.append(element('h4', '', change.field === 'depth_prompt' ? 'Character’s Note' : change.field === 'alternate_greetings' ? 'Alternate greetings' : labels[change.field] || change.field));
-            if (!showDiff) group.append(element('pre', 'creator-before', before || '(empty)'));
+            if (!showDiff) group.append(element('pre', 'creator-before', before || translate('(empty)')));
             if (change.field === 'alternate_greetings') {
                 if (!change.after.length) {
                     const message = change.before.length
@@ -887,9 +915,9 @@ class CreatorWorkspace {
                 change.after.forEach((text, index) => {
                     if (change.acceptedGreetings?.includes(index)) return;
                     const diff = showDiff ? creatorProposalDiff((change.greetingBase ?? change.before)?.[index] ?? '', text) : null;
-                    const greeting = textField(`Proposed alternate greeting ${index + 1}`, text, value => {
+                    const greeting = textField(formatLocaleSlots(translate('Proposed alternate greeting ${0}'), index + 1), text, value => {
                         if (persist(current => { current.changes.find(item => item.field === change.field).after[index] = value; })) diff?.update(value);
-                    });
+                    }, { userLabel: true });
                     if (diff) greeting.prepend(diff.element);
                     greeting.append(button(`Accept greeting ${index + 1}`, () => {
                         this.change(draft => acceptCreatorGreeting(draft, draft.proposals.find(item => item.id === proposal.id), index));
@@ -938,15 +966,17 @@ class CreatorWorkspace {
             const restore = rememberCreatorViewport(this.host);
             const focused = previous.contains(document.activeElement) ? document.activeElement : null;
             const field = focused?.closest('[data-field]')?.dataset.field;
-            const label = focused?.labels?.[0]?.textContent;
+            // The label on screen may be translated already while a new one is not, so fields are matched by their source label.
+            const label = focused?.dataset.sourceLabel;
             const selection = focused && [focused.selectionStart, focused.selectionEnd];
             previous.replaceWith(review);
+            // Folds reopen first: a field inside a closed one cannot take the focus.
+            restore();
             if (label) {
-                const replacement = [...review.querySelectorAll('input, textarea')].find(input => input.labels?.[0]?.textContent === label && input.closest('[data-field]')?.dataset.field === field);
+                const replacement = [...review.querySelectorAll('input, textarea')].find(input => input.dataset.sourceLabel === label && input.closest('[data-field]')?.dataset.field === field);
                 replacement?.focus({ preventScroll: true });
                 if (replacement && selection[0] !== null) replacement.setSelectionRange(...selection);
             }
-            restore();
         } else { content.prepend(review); review.scrollIntoView({ block: 'start' }); }
     }
 
@@ -963,20 +993,20 @@ class CreatorWorkspace {
             const value = pubData[key];
             if (JSON.stringify(before) === JSON.stringify(value)) continue;
             const item = element('details', 'creator-review-item');
-            item.append(element('summary', '', labels[key] || key), element('pre', '', `Before\n${typeof before === 'string' ? before : JSON.stringify(before ?? null, null, 2)}\n\nAfter\n${typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2)}`));
+            item.append(element('summary', '', labels[key] || key), element('pre', '', formatLocaleSlots(translate('Before\n${0}\n\nAfter\n${1}'), typeof before === 'string' ? before : JSON.stringify(before ?? null, null, 2), typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2))));
             content.append(item);
         }
         for (const book of draft.books) {
             const item = element('details', 'creator-review-item');
-            item.append(element('summary', '', `${book.detached ? 'Detach' : book.mode}: ${book.name}`),
-                element('pre', '', `Before\n${JSON.stringify(book.original ?? null, null, 2)}\n\nAfter\n${book.detached ? '(detached, library file retained)' : JSON.stringify(book.data, null, 2)}`));
+            item.append(rendered(element('summary', '', formatLocaleSlots(bookChanges[book.detached ? 'detach' : book.mode](), book.name))),
+                element('pre', '', formatLocaleSlots(translate('Before\n${0}\n\nAfter\n${1}'), JSON.stringify(book.original ?? null, null, 2), book.detached ? translate('(detached, library file retained)') : JSON.stringify(book.data, null, 2))));
             content.append(item);
         }
         if (draft.selectedMedia) {
             const portrait = draft.media.find(item => item.id === draft.selectedMedia);
-            if (portrait && isSafeCreatorImageDataUrl(portrait.dataUrl)) { const image = element('img', 'creator-portrait creator-review-portrait'); image.src = portrait.dataUrl; image.alt = 'Portrait selected for this save'; content.append(image); }
+            if (portrait && isSafeCreatorImageDataUrl(portrait.dataUrl)) { const image = element('img', 'creator-portrait creator-review-portrait'); image.src = portrait.dataUrl; image.alt = translate('Portrait selected for this save'); content.append(image); }
         }
-        if (JSON.stringify(draft.additionalBooks) !== JSON.stringify(draft.source.extraBooks)) content.append(element('pre', '', `Additional lorebook links\nBefore: ${JSON.stringify(draft.source.extraBooks ?? [])}\nAfter: ${JSON.stringify(draft.additionalBooks ?? [])}`));
+        if (JSON.stringify(draft.additionalBooks) !== JSON.stringify(draft.source.extraBooks)) content.append(element('pre', '', formatLocaleSlots(translate('Additional lorebook links\nBefore: ${0}\nAfter: ${1}'), JSON.stringify(draft.source.extraBooks ?? []), JSON.stringify(draft.additionalBooks ?? []))));
         const publish = copy => this.run(async () => {
             this.writes.cancelSave();
             const result = await this.session.publish(copy);
@@ -1007,9 +1037,9 @@ class CreatorWorkspace {
             const current = await this.session.request('book', { name: book.name });
             resources.push({ label: book.name, bookId: book.id, base: book.original, local: book.data, remote: current.data, revision: current.revision, choices: {} });
         }
-        if (this.session.draft.id !== draft.id) throw new Error('Reopen comparison for the current draft.');
+        if (this.session.draft.id !== draft.id) throw new Error(uiText('Reopen comparison for the current draft.'));
         const content = this.host.querySelector('.creator-content');
-        content.replaceChildren(element('h3', '', 'Compare with your library'), element('p', '', 'Independent changes are combined. Choose which version to keep wherever both copies changed. Choosing a different creator name also updates it for your other Catelier drafts. Nothing is published by this comparison.'));
+        content.replaceChildren(element('h3', '', 'Compare with your library'), element('p', '', 'Independent changes are combined. Choose which version to keep wherever both copies changed. Choosing a different creator name also updates it for your other Catelier drafts. This comparison saves nothing to your library.'));
         const draftChoices = [];
         const selectAll = button('Keep all draft changes', () => {
             for (const radio of draftChoices) {
@@ -1019,12 +1049,14 @@ class CreatorWorkspace {
         });
         content.append(selectAll);
         for (const resource of resources) {
-            content.append(element('h4', '', resource.label));
+            const title = () => resource.bookId ? rendered(element('h4', '', resource.label)) : element('h4', '', resource.label);
+            content.append(title());
             const compared = compareCreatorChanges(resource.base, resource.local, resource.remote);
             if (!compared.conflicts.length) content.append(element('p', 'creator-muted', 'No conflicting changes.'));
             for (const conflict of compared.conflicts) {
                 const group = element('section', 'creator-review-item');
-                group.append(element('h4', '', conflict.path.join(' / ') || resource.label));
+                const path = conflict.path.join(' / ');
+                group.append(path ? rendered(element('h4', '', path)) : title());
                 const radioName = crypto.randomUUID();
                 for (const [key, label] of [['draft', 'Keep draft'], ['library', 'Keep library']]) {
                     const optionWrap = element('div', 'creator-conflict-option');
@@ -1036,7 +1068,7 @@ class CreatorWorkspace {
                     });
                     if (key === 'draft') draftChoices.push(radio);
                     pill.append(radio, document.createTextNode(label));
-                    optionWrap.append(pill, element('pre', '', JSON.stringify(conflict[key], null, 2) ?? '(removed)'));
+                    optionWrap.append(pill, element('pre', '', JSON.stringify(conflict[key], null, 2) ?? translate('(removed)')));
                     group.append(optionWrap);
                 }
                 content.append(group);
@@ -1044,9 +1076,9 @@ class CreatorWorkspace {
         }
         selectAll.hidden = !draftChoices.length;
         content.append(button('Apply comparison to draft', () => this.run(async () => {
-            if (JSON.stringify(this.session.draft) !== JSON.stringify(draft)) throw new Error('The draft changed during comparison. Compare again before applying.');
+            if (JSON.stringify(this.session.draft) !== JSON.stringify(draft)) throw new Error(uiText('The draft changed during comparison. Compare again before applying.'));
             const merged = resources.map(resource => compareCreatorChanges(resource.base, resource.local, resource.remote, resource.choices));
-            if (merged.some(item => item.conflicts.length)) throw new Error('Choose a version for every conflicting field.');
+            if (merged.some(item => item.conflicts.length)) throw new Error(uiText('Choose a version for every conflicting field.'));
             const { convertCharacterBook } = await import('../world-info.js');
             this.edit(next => {
                 adoptCreatorComparedCard(next, merged[0].value, convertCharacterBook);

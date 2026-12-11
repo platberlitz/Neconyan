@@ -24,11 +24,11 @@ Hæ, gakktu í bæinn! Neconyan er afleggjarinn minn af [SillyTavern](https://gi
   <img src="../docs/readme/banner-why.webp" alt="Af hverju Neconyan?">
 </p>
 
-- **Fjórar leiðir til að spjalla:** klassískur Hlutverkaleikur, Samtal í anda skilaboðaforrita, samfélagsmiðlastraumur sem heitir Meower og Söguháttur fyrir samfellda frásögn. Veldu það sem hentar stemningunni.
+- **Fjórar leiðir til að spjalla:** klassískur Hlutverkaleikur, Samtal í anda skilaboðaforrita, samfélagsmiðlastraumur sem heitir Mjálmari og Söguháttur fyrir samfellda frásögn. Veldu það sem hentar stemningunni.
 - **Viðmót sem er gert fyrir síma**, með merktum stjórntækjum, spjallstiku neðst og valmynd sem rennur inn. Ekkert meira rýnt í pínulitla tölvutakka á litlum skjá.
 - **[Einfaldur háttur](#einfaldur-háttur)**, fyrir þegar þú vilt bara fara í hlutverkaleik án heils flugstjórnarklefa af tökkum. Meira um hann hér fyrir neðan, því hann er stolt mitt og yndi.
-- **Mewmory** man atburði og persónur í sögunni, svo félaginn þinn gleymi ekki því sem skiptir máli. **Umboðsmenn** geta haldið utan um vaktara, athugað svar eða skrifað sérstakt Fylgiskjal.
-- **Catelier** hjálpar þér að skrifa persónuspjöld og fræðibækur. **Minnisbækur** hafa glósurnar þínar innan seilingar og **Scratchpad** gefur þér sérstakt spjall til að ræða hugmyndir.
+- **Mjáminni** man atburði og persónur í sögunni, svo félaginn þinn gleymi ekki því sem skiptir máli. **Umboðsmenn** geta haldið utan um vaktara, athugað svar eða skrifað sérstakt Fylgiskjal.
+- **Kattasmiðjan** hjálpar þér að skrifa persónuspjöld og fræðibækur. **Minnisbækur** hafa glósurnar þínar innan seilingar og **Rissblokkin** gefur þér sérstakt spjall til að ræða hugmyndir.
 - **Miso, Taro og Nori** eru aðstoðarmennirnir á heimilinu. Þau hjálpa þér að finna hluti og geta gert breytingar sem appið styður, ef þú leyfir það.
 - **Samstilling tækja** flytur valin gögn á milli aðskildra uppsetninga með dulkóðuðum skrám, WebDAV, leynilegum GitHub Gists eða beinni pörun. Flutningar fara fram þegar þú biður um þá.
 - **Þemu, áherslulitir og kettir.** Ansi margir kettir. Þú getur falið þá, þótt ég geti ekki ímyndað mér hvers vegna þú vildir það.
@@ -60,7 +60,7 @@ Ertu nú þegar að nota fulla viðmótið? Kveiktu á honum hvenær sem er í *
 
 ### Spjallið þitt í forgrunni
 
-Spjallið og innsláttarreiturinn fá plássið, og hliðarstikan heldur stuttum lista yfir síður sem þú opnar í alvöru: Persónur, Tengingar, Umboðsmenn, Fræðibækur, Minnisbækur, Scratchpad, Gallerí, Forstillingar, Persónugervi og Samræðulitir. Ofan á það færðu þrjá handhæga takka:
+Spjallið og innsláttarreiturinn fá plássið, og hliðarstikan heldur stuttum lista yfir síður sem þú opnar í alvöru: Persónur, Tengingar, Umboðsmenn, Fræðibækur, Minnisbækur, Rissblokk, Gallerí, Forstillingar, Persónugervi og Samræðulitir. Ofan á það færðu þrjá handhæga takka:
 
 - **Find characters** leitar að nýjum spjöldum. Veldu eitt og spjallið við það opnast strax, tilbúið til notkunar.
 - **Minni** opnar **Story so far**, með einum rofa, takkanum **Summarise now** og nýjustu samantektinni af spjallinu þínu.
@@ -112,13 +112,13 @@ Skrifaðu senu, prófaðu annað svar eða haltu áfram með gamalt spjall nákv
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="Hlutverkaleikur í síma"></td>
 </tr></table>
 
-### Catelier
+### Kattasmiðjan
 
 Vinndu að persónudrögum, biddu um hjálp við skrifin og farðu yfir breytingarnar áður en þú vistar í safnið þitt.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Catelier í tölvu"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Catelier í síma"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Kattasmiðjan í tölvu"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Kattasmiðjan í síma"></td>
 </tr></table>
 
 ### Umboðsmenn
@@ -142,7 +142,7 @@ Proofreader fer yfir svar eftir að það berst og getur lagað texta og snið �
 Þetta sviðsetta dæmi keyrir raunverulegt vinnuflæði umboðsmanna með föstu sýnisvari. Tengda líkanið þitt skrifar breytingarnar við venjulega notkun og hver yfirferð getur kostað aðra beiðni. [Umboðsmenn og fylgdarliðar í handbókinni](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>Fleiri skjámyndir: Samtal, Meower, Söguháttur, Minnisbækur, Scratchpad og Samstilling tækja</b></summary>
+<summary><b>Fleiri skjámyndir: Samtal, Mjálmari, Söguháttur, Minnisbækur, Rissblokk og Samstilling tækja</b></summary>
 
 ### Samtal
 
@@ -153,13 +153,13 @@ Sendu persónunum þínum skilaboð, búðu til hópspjöll og láttu þær vera
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="Samtal í síma"></td>
 </tr></table>
 
-### Meower
+### Mjálmari
 
 Samfélagsmiðlastraumur þar sem persónurnar þínar birta færslur, svara og halda skoðanakannanir. Þar getur orðið ansi mikil ringulreið, á allra besta hátt.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Meower í tölvu"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Meower í síma"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Mjálmari í tölvu"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Mjálmari í síma"></td>
 </tr></table>
 
 ### Söguháttur
@@ -180,13 +180,13 @@ Geymdu senuáætlanir, staði og dagbækur yfir spilalotur rétt hjá spjöllunu
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="Minnisbækur í síma"></td>
 </tr></table>
 
-### Scratchpad
+### Rissblokk
 
 Ræddu söguna við aðstoðarmann eða hringborð persóna, án þess að umræðurnar bætist við aðalspjallið.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Scratchpad í tölvu"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Scratchpad í síma"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Rissblokk í tölvu"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Rissblokk í síma"></td>
 </tr></table>
 
 ### Samstilling tækja
