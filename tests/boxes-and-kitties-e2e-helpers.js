@@ -164,11 +164,15 @@ export async function playToEnd(page, { phone = false, maxSteps = 80, onActBreak
             continue;
         }
         const before = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+        const beforeMeta = await page.locator(`${ROOT} .bk-topbar-meta`).textContent().catch(() => '');
         await chooseBest(page, phone);
         seen.turns++;
         await expect.poll(async () => {
             const now = await tableState(page);
-            return now.view !== 'table' || await page.locator(`${ROOT} .bk-story .bk-entry`).count() > before;
+            if (now.view !== 'table') return true;
+            if (await page.locator(`${ROOT} .bk-story .bk-entry`).count() > before) return true;
+            const nowMeta = await page.locator(`${ROOT} .bk-topbar-meta`).textContent().catch(() => '');
+            return Boolean(beforeMeta && nowMeta && nowMeta !== beforeMeta);
         }, { timeout: 30000 }).toBe(true);
     }
     throw new Error('The campaign did not end within the step limit');

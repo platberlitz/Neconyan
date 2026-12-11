@@ -1,6 +1,6 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
-import { endingClassLabel, formatDate, lengthLabel, tierLabel } from '../shared/labels.js';
+import { endingClassLabel, formatDate, lengthLabel, tierLabel } from '../shared/hall-labels.js';
 
 function campaignCard(row, { kittyless, onOpen }) {
     const turn = Number.isInteger(row.turn) ? `Turn ${row.turn}` : '';
@@ -81,7 +81,7 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
             : h('p', { class: 'bk-quiet bk-empty', text: 'No campaigns in progress.' }),
         sectionTitle('Hall of Records'),
         items.length
-            ? h('div', { class: 'bk-rail', role: 'list' }, items.map(item => spine(item, { onOpen: actions.openChronicle })))
+            ? h('div', { class: 'bk-rail', role: 'group', 'aria-label': 'Hall of Records' }, items.map(item => spine(item, { onOpen: actions.openChronicle })))
             : h('p', { class: 'bk-quiet bk-empty', text: 'Finished stories will rest here.' }),
     ]);
 }

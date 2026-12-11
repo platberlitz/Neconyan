@@ -1,29 +1,12 @@
-const TIER_LABELS = Object.freeze({
-    housecat: 'Housecat',
-    'alley-cat': 'Alley Cat',
-    feral: 'Feral',
-    ironcat: 'Ironcat',
-});
+import { endingClassLabel, formatDate, lengthLabel, tierLabel, titleCase } from './hall-labels.js';
 
-const KITTYLESS_TIER_LABELS = Object.freeze({
-    housecat: 'Story',
-    'alley-cat': 'Standard',
-    feral: 'Hard',
-    ironcat: 'Ironman',
-});
+export { endingClassLabel, formatDate, lengthLabel, tierLabel };
 
 const TIER_NOTES = Object.freeze({
     housecat: 'Gentle odds, two Second Winds.',
     'alley-cat': 'Fair odds, one Second Wind.',
     feral: 'Hard odds, no Second Winds, limited rerolls.',
     ironcat: 'Brutal odds, no Second Winds, no rerolls.',
-});
-
-const LENGTH_LABELS = Object.freeze({
-    short: 'Short',
-    standard: 'Standard',
-    long: 'Long',
-    epic: 'Epic',
 });
 
 const SKILL_LABELS = Object.freeze({
@@ -104,16 +87,6 @@ const OUTCOME_KEYS = Object.freeze({
     'CRITICAL FAILURE': 'critical-failure',
 });
 
-const ENDING_CLASS_LABELS = Object.freeze({
-    triumph: 'Triumph',
-    victory: 'Victory',
-    pyrrhic: 'Pyrrhic victory',
-    defeat: 'Defeat',
-    broken: 'Broken',
-    death: 'Death',
-    forfeit: 'Forfeit',
-});
-
 const ADVANCE_LABELS = Object.freeze({
     'train-most': 'Sharpen what worked',
     'train-two': 'Learn something new',
@@ -132,21 +105,8 @@ const STATUS_LABELS = Object.freeze({
     hidden: 'Hidden',
 });
 
-function titleCase(value) {
-    return String(value || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
-}
-
-export function tierLabel(tier, { kittyless = false } = {}) {
-    const table = kittyless ? KITTYLESS_TIER_LABELS : TIER_LABELS;
-    return table[tier] ?? titleCase(tier);
-}
-
 export function tierNote(tier) {
     return TIER_NOTES[tier] ?? '';
-}
-
-export function lengthLabel(length) {
-    return LENGTH_LABELS[length] ?? titleCase(length);
 }
 
 export function skillLabel(skill) {
@@ -182,10 +142,6 @@ export function outcomeWord(outcome) {
 
 export function outcomeKey(outcome) {
     return OUTCOME_KEYS[outcome] ?? 'failure';
-}
-
-export function endingClassLabel(cls) {
-    return ENDING_CLASS_LABELS[cls] ?? titleCase(cls);
 }
 
 export function advanceLabel(id) {
@@ -358,10 +314,4 @@ export function chosenChoice(turn) {
         if (found) return found;
     }
     return null;
-}
-
-export function formatDate(iso) {
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return '';
-    return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 }

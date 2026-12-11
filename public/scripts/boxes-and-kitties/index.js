@@ -223,10 +223,38 @@ function createSession() {
     const root = h('div', {
         id: 'bk-root',
         class: 'bk-root',
-        role: 'application',
+        role: 'region',
         'aria-label': 'Boxes & Kitties',
         dataset: { bkView: 'hall', bkPerf: initialPerf.resolved, bkPerfChoice: initialPerf.choice, bkLayout: 'storybook-folio' },
     });
+    const onRootKey = event => {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (!target) return;
+        const role = target.getAttribute('role');
+        if (role === 'tab' || role === 'radio' || role === 'menuitem') {
+            const containerRole = role === 'tab' ? 'tablist' : (role === 'radio' ? 'radiogroup' : 'menu');
+            const container = target.closest(`[role="${containerRole}"]`);
+            if (!container) return;
+            const prevKeys = role === 'menuitem' ? ['ArrowUp'] : (role === 'tab' ? ['ArrowLeft'] : ['ArrowLeft', 'ArrowUp']);
+            const nextKeys = role === 'menuitem' ? ['ArrowDown'] : (role === 'tab' ? ['ArrowRight'] : ['ArrowRight', 'ArrowDown']);
+            const isPrev = prevKeys.includes(event.key);
+            const isNext = nextKeys.includes(event.key);
+            const isHome = event.key === 'Home';
+            const isEnd = event.key === 'End';
+            if (!isPrev && !isNext && !isHome && !isEnd) return;
+            const items = [...container.querySelectorAll(`[role="${role}"]:not([disabled]):not([hidden])`)]
+                .filter(node => node.offsetParent !== null || node.getClientRects().length > 0);
+            const index = items.indexOf(target);
+            if (index < 0 || items.length < 2) return;
+            event.preventDefault();
+            const nextIndex = isHome ? 0 : (isEnd ? items.length - 1 : (index + (isNext ? 1 : -1) + items.length) % items.length);
+            const nextItem = items[nextIndex];
+            nextItem.focus();
+            if (role !== 'menuitem') nextItem.click();
+        }
+    };
+    root.addEventListener('keydown', onRootKey);
     const state = {
         controller,
         signal,
@@ -319,9 +347,17 @@ function show(state, name, element, current = {}) {
         delete state.root.dataset.bkGenre;
         setUiVars('');
     }
+    const hadFocus = document.activeElement instanceof Node && state.root.contains(document.activeElement);
     clear(state.root);
     state.root.append(element);
     state.root.scrollTop = 0;
+    if (hadFocus && name !== 'table') {
+        const headingNode = element.querySelector('h1, h2');
+        if (headingNode instanceof HTMLElement) {
+            if (!headingNode.hasAttribute('tabindex')) headingNode.tabIndex = -1;
+            headingNode.focus({ preventScroll: true });
+        }
+    }
 }
 
 async function load(state, task) {

@@ -103,7 +103,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     const slotList = h('div', { class: 'bk-as-slots', role: 'group', 'aria-label': 'Artwork slots' });
     const previewHost = h('div', { class: 'bk-as-previews' });
     const sourceTabs = h('div', { class: 'bk-as-tabs bk-as-source-tabs', role: 'tablist', 'aria-label': 'Artwork source' });
-    const sourceBody = h('div', { class: 'bk-as-panel' });
+    const sourceBody = h('div', { class: 'bk-as-panel', role: 'tabpanel', 'aria-label': 'Artwork source options' });
     const libraryHost = h('div', { class: 'bk-as-library' });
 
     // Stable preview image nodes so setImageSource swaps without blinking.
@@ -409,6 +409,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     }
 
     function renderCategoryTabs() {
+        const keepFocus = document.activeElement instanceof Node && catTabs.contains(document.activeElement);
         clear(catTabs);
         const tabs = [
             { id: 'background', label: 'Backgrounds', iconName: 'fa-panorama' },
@@ -429,6 +430,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 renderAll();
             },
         }, [icon(tab.iconName), h('span', { text: tab.label })])));
+        if (keepFocus) catTabs.querySelector(`[data-bk-tab="${category}"]`)?.focus({ preventScroll: true });
     }
 
     function renderSlotButtons() {
@@ -457,6 +459,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     }
 
     function renderSourceTabs() {
+        const keepFocus = document.activeElement instanceof Node && sourceTabs.contains(document.activeElement);
         clear(sourceTabs);
         const items = [
             { id: 'pack', label: SOURCE_LABELS.pack, iconName: 'fa-images' },
@@ -476,6 +479,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 syncPreviewImages();
             },
         }, [icon(tab.iconName), h('span', { text: tab.label })])));
+        if (keepFocus) sourceTabs.querySelector(`[data-bk-source="${sourceTab}"]`)?.focus({ preventScroll: true });
     }
 
     function renderPackTab() {
@@ -490,8 +494,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             }),
             h('div', { class: 'bk-as-actions' }, [
                 canMutate() && assigned?.url ? button('Use pack default', {
-                    variant: 'primary',
+                    variant: 'menu',
                     iconName: 'fa-rotate-left',
+                    className: 'bk-as-primary',
                     disabled: busy,
                     onclick: () => void handleAssignSlot(null),
                 }) : null,
@@ -597,6 +602,8 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             type: 'file',
             accept: 'image/png,image/jpeg,image/webp',
             class: 'bk-as-file-input',
+            tabindex: '-1',
+            'aria-hidden': 'true',
             disabled: !canMutate() || busy,
             'aria-label': 'Choose a custom picture file',
             onchange: async event => {
@@ -692,9 +699,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 ]),
                 canMutate() ? h('div', { class: 'bk-as-card-actions' }, [
                     button(isAssigned ? 'Assigned' : 'Assign to slot', {
-                        variant: isAssigned ? 'secondary' : 'primary',
+                        variant: isAssigned ? 'quiet' : 'menu',
                         iconName: isAssigned ? 'fa-check' : 'fa-thumbtack',
-                        className: 'bk-as-assign-btn',
+                        className: isAssigned ? 'bk-as-assign-btn' : 'bk-as-primary bk-as-assign-btn',
                         disabled: busy || isAssigned,
                         onclick: () => void handleAssignSlot(item.id),
                     }),

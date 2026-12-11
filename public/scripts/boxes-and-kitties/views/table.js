@@ -303,6 +303,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const open = typeof force === 'boolean' ? force : menu.hidden;
         menu.hidden = !open;
         menuButton.setAttribute('aria-expanded', String(open));
+        if (open) menu.querySelector('[role="menuitem"]:not([disabled]):not([hidden])')?.focus();
     }
 
     async function intent(run) {
@@ -835,7 +836,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             menuButton.focus();
             return;
         }
-        if (event.target instanceof HTMLInputElement) return;
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || event.target?.isContentEditable) return;
         const plaques = [...choicesBox.querySelectorAll('.bk-plaques .bk-plaque:not([disabled])')];
         if (!plaques.length) return;
         if (/^[1-5]$/.test(event.key) && window.matchMedia('(min-width: 769px)').matches) {

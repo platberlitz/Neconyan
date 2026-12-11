@@ -194,7 +194,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         const notes = Array.isArray(card.clampNotes) ? card.clampNotes : [];
         return h('li', { class: 'bk-power', dataset: { bkKind: card.kind || 'attack', bkPower: card.id } }, [
             h('div', { class: 'bk-power-top' }, [
-                h('h3', { class: 'bk-power-name', text: card.name, 'data-i18n-ignore': card.source === 'stock' ? null : 'true' }),
+                h('div', { class: 'bk-power-name', role: 'heading', 'aria-level': '3', text: card.name, 'data-i18n-ignore': card.source === 'stock' ? null : 'true' }),
                 powerSeals(card, Array.isArray(view?.fits) && view.fits.includes(card.id)),
             ]),
             h('p', { class: 'bk-power-meta', text: cardMeta(card) }),

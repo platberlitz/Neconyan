@@ -92,7 +92,7 @@ function battlePages(chronicle) {
                     text: [`${member.name}, ${roleLabel(member.role)}`, member.cause, Number.isInteger(member.turn) ? `turn ${member.turn}` : ''].filter(Boolean).join(' · '),
                 })))
                 : h('p', { class: 'bk-quiet', text: 'Nobody fell.' }),
-            parted.length ? h('h3', { class: 'bk-section-title', text: 'Parted Ways' }) : null,
+            parted.length ? sectionTitle('Parted Ways') : null,
             parted.length
                 ? h('ul', { class: 'bk-journal-list' }, parted.map(member => h('li', {
                     text: [`${member.name}, ${roleLabel(member.role)}`, member.reason, Number.isInteger(member.turn) ? `turn ${member.turn}` : ''].filter(Boolean).join(' · '),
