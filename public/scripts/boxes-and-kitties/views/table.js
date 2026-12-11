@@ -282,7 +282,8 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             node.dataset.bkState = chosen ? 'chosen' : 'locked';
             node.disabled = true;
         }
-        const body = { seq: view.state.seq, choiceId: choice.id };
+        const sentSeq = view.state.seq;
+        const body = { seq: sentSeq, choiceId: choice.id };
         if (said.spoken) body.say = said.spoken;
         const changed = stanceChanges();
         if (changed) body.stances = changed;
@@ -292,6 +293,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             return;
         }
         speech.sent();
+        if (said.spoken && view.state.seq > sentSeq) renderChoices();
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
             if (result.battle?.report) announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
             return;
@@ -656,10 +658,16 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         if (card) noticeHost.append(card);
     }
 
+    let renderedStateKey = '';
     function update(next) {
         if (destroyed || !next?.state) return;
         if (next.state.seq < view.state.seq) return;
+        const stateKey = `${next.state.seq}:${next.state.phase || ''}:${next.state.status || ''}`;
+        const sameState = stateKey === renderedStateKey;
         view = next;
+        renderedStateKey = stateKey;
+        renderNotice();
+        if (sameState) return;
         element.dataset.bkPhase = view.state.phase || '';
         renderBattle();
         renderTop();
@@ -668,7 +676,6 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         const newest = latestTurn(view);
         if (newest && Number.isInteger(newest.roll)) announceRuling(newest.n, newest, chosenChoice(newest));
         renderStory();
-        renderNotice();
         renderChoices();
         renderSide();
         if (view.state.status === 'archived' || view.state.phase === 'sealed') handleSealed();
