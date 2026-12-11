@@ -82,7 +82,7 @@ export function expandField(input, label, { writing = true, userLabel = false } 
             editor.dispatchEvent(new Event('input'));
             editor.focus();
         }, false, 'creator-chip-btn');
-        insert.title = macro.includes('poss') ? 'Requires MacroEnhanced and experimental macros. Configure pronouns in Macros & pronouns.' : 'Insert a literal macro.';
+        insert.title = macro.includes('poss') ? 'Requires Macro Enhanced and experimental macros. Configure pronouns in Macros & pronouns.' : 'Insert a literal macro.';
         insert.disabled = input.readOnly;
         toolbar.append(insert);
     }

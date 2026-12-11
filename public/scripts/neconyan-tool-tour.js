@@ -1399,7 +1399,7 @@ const TOOL_PAGES = Object.freeze({
                 follow: '[data-creator-section="instructions"]',
                 optional: true,
                 title: 'Writing instructions',
-                body: '**Writing instructions** picks the connection Catelier writes with, the fallback profiles it tries when that fails, and the output limit.\nBelow that are the prompts that guide conversion, interviews and lorebook writing for this draft.',
+                body: '**Writing instructions** picks the connection Catelier writes with, the fallback profiles it tries when that fails, and the output limit.\nBelow that are the prompts that guide conversion, interviews and lorebook writing in all your drafts.',
                 hint: 'If a reply fails, look here first. It is usually the connection. It is never me.',
             },
             {

@@ -314,7 +314,7 @@ export class CreatorSession {
             throw new Error(uiText('This draft contains edits made after the library save started. Use Recover for comparison to keep those edits.'));
         }
         if (!this.pending) {
-            if (!await saveSettings(0, { returnResult: true })) throw new Error(uiText('Save your current settings before publishing this character.'));
+            if (!await saveSettings(0, { returnResult: true })) throw new Error(uiText('Save your current settings before saving this character to your library.'));
             await this.save();
             this.pending = { id: this.draft.id, expectedRevision: this.revision, operationId: crypto.randomUUID(), copy };
             this.remember();

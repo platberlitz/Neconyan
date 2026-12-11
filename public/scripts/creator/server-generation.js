@@ -9,7 +9,7 @@ import { parseCreatorJson } from './code-fence.js';
 import { mergeCreatorServerProposal } from './server-merge.js';
 import { anyAbortSignal } from './abort-signals.js';
 import { renderCreatorWebSources } from './web-search.js';
-import { rendered, translate } from './captions.js';
+import { agentStepCaption, rendered, translate } from './captions.js';
 import { formatLocaleSlots } from '../localization-format.js';
 import { uiText } from '../ui-text.js';
 
@@ -40,8 +40,15 @@ const JOB_STAGES = {
 };
 const jobState = state => JOB_STATES[state]?.() ?? state;
 
-/** An agent's step carries the agent's name, so a stage the app did not write is shown as it is. */
-function jobStage(stage) {
+/**
+ * An agent's step carries the agent's name, so a stage the app did not write is shown as it is. The server sends the
+ * stored label of an agent step; the step of that label in the proposals' plans gives the caption the page shows.
+ */
+function jobStage(stage, proposals = []) {
+    for (const proposal of proposals) {
+        const step = proposal?.plan?.steps?.find(item => item.agent && item.label === stage);
+        if (step) return agentStepCaption(step);
+    }
     const greeting = /^Alternate greeting (\d+)$/.exec(stage);
     return greeting ? formatLocaleSlots(translate('Alternate greeting ${0}'), greeting[1]) : JOB_STAGES[stage]?.() ?? stage;
 }
@@ -142,7 +149,7 @@ export async function requestCreatorServer(workspace, draft, request, { signal, 
             current();
             const state = await workspace.session.request('generation', { id: draft.id, jobId: job.id });
             current();
-            if (state.preview) updateCreatorLiveReply(workspace, { ...state.preview, status: state.job.stage ? jobStage(state.job.stage) : translate('Writing on the server…'), statusRendered: true });
+            if (state.preview) updateCreatorLiveReply(workspace, { ...state.preview, status: state.job.stage ? jobStage(state.job.stage, workspace.session.draft.proposals.filter(item => item.id === request.proposalId)) : translate('Writing on the server…'), statusRendered: true });
             if (finished(state.job)) {
                 if (state.result?.proposal) {
                     if (!workspace.edit(next => importCreatorServerProposal(next, state.result), false, { record: false })) throw new Error(workspace.message);
@@ -231,7 +238,7 @@ export function renderCreatorServerRequests(workspace, actions) {
                     row.querySelector('[data-creator-server-result]')?.remove();
                     const result = element('div'); result.dataset.creatorServerResult = '';
                     const failure = state.job.error?.message;
-                    if (!failure) result.append(rendered(element('p', 'creator-muted', state.job.stage ? jobStage(state.job.stage) : jobState(state.job.state))));
+                    if (!failure) result.append(rendered(element('p', 'creator-muted', state.job.stage ? jobStage(state.job.stage, workspace.session.draft.proposals.filter(item => `Catelier: ${item.label}` === job.label)) : jobState(state.job.state))));
                     const text = state.result?.text ?? (state.result?.proposal ? JSON.stringify(state.result.proposal, null, 2) : state.preview?.text);
                     if (text) {
                         const field = textField('Saved server output', text, () => {}, { rows: 8 });

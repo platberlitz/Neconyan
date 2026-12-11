@@ -1,0 +1,1 @@
+**Catelier** is now translated in all 17 languages, including its descriptions, error messages and the **Cast** editor. A dozen English texts are clearer too: Catelier no longer says "publish" when it means saving a character to your own library.

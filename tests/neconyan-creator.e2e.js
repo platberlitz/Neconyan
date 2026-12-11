@@ -127,7 +127,7 @@ for (const phone of [false, true]) {
         await expect(creator.getByRole('button', { name: 'Creator Mira', exact: true }).first()).toBeVisible();
         await creator.getByRole('button', { name: 'Discard Creator Mira', exact: true }).click();
         await creator.getByRole('button', { name: 'Confirm discard', exact: true }).click();
-        await expect(status.locator(':scope > span')).toHaveText('Draft discarded. Published library items were not changed.');
+        await expect(status.locator(':scope > span')).toHaveText('Draft discarded. Nothing in your library was changed.');
         await expect(status.getByRole('button', { name: 'Dismiss', exact: true })).toBeVisible();
         await expect(creator.locator('.creator-draft-list').getByRole('button', { name: 'Creator Mira', exact: true })).toHaveCount(0);
         await expect(creator.locator('.creator-library-grid').getByRole('button', { name: 'Creator Mira', exact: true })).toBeVisible();
