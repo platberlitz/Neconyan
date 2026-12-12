@@ -88,6 +88,7 @@
 - **Expressions**, **Quick Image Gen**, character folders, tags and lorebooks now appear translated in all 17 languages, including the errors you are most likely to meet.
 - In **Termeownal UI**, the main slash command is now /nnterm; saved Quick Replies and earlier habits keep working.
 - Arabic pop-ups and short notifications containing English or Latin names now keep right-to-left sentence order and punctuation placement instead of reordering around the name.
+- Messages containing a very long run of spaces, tabs or repeated hashes on one line no longer freeze the page while rendering.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -194,6 +195,7 @@
 - PR #1221 (2026-12-12) `fix(i18n): keep right-to-left bidi order in Arabic pop-ups and toasts`
 - PR #1222 (2026-12-12) `fix(terminal-ui): renamed terminal slash command to /nnterm with silent alias`
 - PR #1223 (2026-12-12) `fix(mewmory): let the open page bring back messages held for review`
+- PR #1224 (2026-12-12) `fix(markdown): stop long runs of spaces, tabs or hashes freezing Showdown headings`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
