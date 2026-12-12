@@ -81,6 +81,7 @@ import {
     substituteParams,
     loadRoleplayChat,
     saveRoleplayChatRequest,
+    carryServerWrites,
     setExternalAbortController,
     baseChatReplace,
     createLazyFields,
@@ -2081,6 +2082,9 @@ async function saveGroupChatImmediately({ groupId, shouldSaveGroup, force = fals
             id: chatId, chat: [chatHeader, ...chatMessages], force: force,
             deferBackup: Boolean(deferBackup), deferSequenceId, allowShrink: Boolean(allowShrink),
             ...(mewmoryHidePolicy ? { mewmoryHidePolicy } : {}),
+        }, {
+            catchUp: writes => selected_group === groupId
+                && String(groups.find(x => x.id == groupId)?.chat_id) === String(chatId) && carryServerWrites(writes),
         });
     } catch (error) {
         // A dropped connection or an unconfirmed save throws here; the debounced caller only logs, so tell the person too.

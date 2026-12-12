@@ -1,3 +1,5 @@
+import { describeServerWrite } from '../../public/scripts/chat-server-writes.js';
+import { serverWritesBetween } from '../roleplay-server-writes.js';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -1571,7 +1573,7 @@ function roleplayRequest(request, group, saving = false) {
     const block = body?.roleplay;
     const invalid = () => roleplayError('ROLEPLAY_REQUIRED', 'Reload the chat before saving; its account and source versions are required.', 400);
     if (saving || block !== undefined) {
-        if (!isPlainObject(block) || Object.keys(block).some(key => !['account', 'operationKey', 'source', 'vacancy'].includes(key))
+        if (!isPlainObject(block) || Object.keys(block).some(key => !['account', 'operationKey', 'source', 'vacancy', 'catchUp'].includes(key))
             || !isPlainObject(block.account) || Object.keys(block.account).some(key => !['accountId', 'dataEpoch'].includes(key))
             || typeof block.account.accountId !== 'string' || !ROLEPLAY_UUID.test(block.account.accountId)
             || !Number.isSafeInteger(block.account.dataEpoch) || block.account.dataEpoch < 1) throw invalid();
@@ -1740,6 +1742,7 @@ async function saveProtectedChat(request, group, patched = false) {
                 backup: { deferBackup: request.body.deferBackup === true,
                     ...(request.body.deferSequenceId !== undefined ? { deferSequenceId: request.body.deferSequenceId } : {}) },
             }, host);
+            logRoleplayCatchUp(request, currentAccount.accountId, result);
             return { ok: true, integrity: result.integrity,
                 roleplay: { account: currentAccount, operationKey: block.operationKey, changed: result.changed, source: wireChatSource(result) } };
         } catch (error) {
@@ -1748,6 +1751,8 @@ async function saveProtectedChat(request, group, patched = false) {
                 && error.code !== 'ROLEPLAY_INTENT_CONFLICT' && error.code !== PATCH_BASE_ERROR) error.roleplayWritePending = true;
             if (Object.hasOwn(error, 'current')) error.roleplay = { account: currentAccount,
                 ...(error.current?.instanceId ? { source: error.current } : error.current ?? { source: null }) };
+            // Only Neconyan's own writes separate the page from the file: say what they were, so it can carry them.
+            if (error.current?.instanceId && block.source) error.serverWrites = serverWritesBetween(currentAccount.accountId, block.source, error.current);
             throw error;
         }
     });
@@ -1767,7 +1772,7 @@ function roleplayErrorReply(error) {
     if (code === 'ROLEPLAY_ACCOUNT_CHANGED') return [409, { error: 'account_changed', code }];
     if (code === 'ROLEPLAY_SOURCE_MISSING') return [404, { error: 'missing', code }];
     if (code === 'ROLEPLAY_SOURCE_DAMAGED') return [422, { error: 'corrupt', code }];
-    if (code === 'ROLEPLAY_SOURCE_CHANGED' && error.roleplay) return [400, { error: 'integrity', code, roleplay: error.roleplay }];
+    if (code === 'ROLEPLAY_SOURCE_CHANGED' && error.roleplay) return [400, { error: 'integrity', code, roleplay: error.roleplay, ...(error.serverWrites ? { serverWrites: error.serverWrites } : {}) }];
     if (code === 'ROLEPLAY_INVALID' || code === 'ROLEPLAY_REQUIRED') return [400, { error: code.toLowerCase(), code }];
     if (error instanceof DestructiveChatSaveError) return [409, { error: 'destructive', reason: error.reason }];
     if (error instanceof InvalidChatDataError) return [400, { error: error.message }];
@@ -1798,10 +1803,60 @@ export function roleplayErrorLogEntry(request, error, status, reply) {
         operationKey: loggedText(block.operationKey),
         expected: source ? { instanceId: loggedText(source.instanceId), revision: source.revision } : Number.isSafeInteger(block.vacancy) ? { vacancy: block.vacancy } : undefined,
         writeUncertain: Boolean(error?.roleplayWritePending || error?.chatCommitted || error?.chatWriteUncertain) || undefined,
+        // How many of Neconyan's own writes the refusal offered the page to carry.
+        offered: Array.isArray(reply.serverWrites) ? reply.serverWrites.length : undefined,
         // Coded refusals carry fixed explanations; anything else is already logged in full above.
         detail: error?.code ? loggedText(error.message) : undefined,
     };
     return Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined));
+}
+
+/** The marker of a save sent again after catching up, or null. It is for the log only, so one that is not well formed is ignored. */
+function catchUpMarker(block) {
+    const marker = isPlainObject(block) ? block.catchUp : null;
+    const from = isPlainObject(marker) ? marker.from : null;
+    if (!Number.isSafeInteger(marker?.round) || marker.round < 1 || !isPlainObject(from) || !isPlainObject(block.source)
+        || typeof from.instanceId !== 'string' || from.instanceId !== block.source.instanceId || !Number.isSafeInteger(from.revision)
+        || typeof from.rawHash !== 'string' || !/^[a-f0-9]{64}$/.test(from.rawHash)) return null;
+    return { round: marker.round, from: { instanceId: from.instanceId, revision: from.revision, rawHash: from.rawHash } };
+}
+
+/**
+ * The one log line of a save that caught up with Neconyan's own writes, or null for any other save. An overwrite is
+ * never one, even after a catch-up: it replaced what the server wrote. Versions, counts and setting names only: never a
+ * message or a setting's value.
+ */
+function roleplayCatchUpLogLine(request, accountId, saved) {
+    const body = isPlainObject(request?.body) ? request.body : {};
+    const block = body.roleplay;
+    const marker = body.force === true ? null : catchUpMarker(block);
+    if (!marker) return null;
+    // Taken from the server's own record, which no write has changed since the refusal that offered it.
+    const writes = serverWritesBetween(accountId, marker.from, block.source);
+    const settings = [...new Set(writes?.flatMap(write => (write.settings ?? []).map(entry => String(entry?.[0]))) ?? [])];
+    const fields = {
+        at: new Date().toISOString(),
+        user: loggedText(request?.user?.profile?.handle),
+        chat: loggedText(Number.isSafeInteger(body.id) ? String(body.id) : body.id ?? body.file_name),
+        character: loggedText(body.avatar_url),
+        instance: marker.from.instanceId, key: loggedText(block.operationKey), round: marker.round,
+        from: marker.from.revision, to: block.source.revision, saved: saved?.revision,
+        writes: writes?.length ?? 'unknown',
+        hiddenState: writes?.reduce((total, write) => total + (write.rows?.length ?? 0), 0),
+        added: writes?.reduce((total, write) => total + (write.append?.length ?? 0), 0),
+        settings: settings.join(',') || undefined,
+    };
+    return `Chat save caught up with Neconyan's own writes: ${Object.entries(fields).filter(([, value]) => value !== undefined)
+        .map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(' ')}`;
+}
+
+function logRoleplayCatchUp(request, accountId, result) {
+    try {
+        const line = roleplayCatchUpLogLine(request, accountId, wireChatSource(result));
+        if (line) console.info(line);
+    } catch {
+        // The save is already written; its log line never decides it.
+    }
 }
 
 function sendRoleplayError(response, error) {
@@ -1975,7 +2030,7 @@ function parsePreparedChatSource(beforeBytes) {
 // Reads the source and compares it with `records`. Returns the finished no-op, or the adjusted input for
 // a changed write. This frame ends before the new chat is serialised, so the parsed source is collectable by then.
 // The messages of `records` are shared with the output and never changed here; only the header is copied.
-function planChatWrite(records, beforeBytes, { displayEquivalentIsNoOp }) {
+function planChatWrite(records, beforeBytes, { displayEquivalentIsNoOp, describe = false }) {
     assertPreparedChatRecords(records);
     const before = parsePreparedChatSource(beforeBytes);
     if (displayEquivalentIsNoOp && before && isSameChatSaveContent(records, before.records, { ignoreRoleplayMarker: true })) {
@@ -1997,7 +2052,8 @@ function planChatWrite(records, beforeBytes, { displayEquivalentIsNoOp }) {
             integrity: before.records[0].chat_metadata.integrity ?? '' } };
     }
     // A source that parsed has exactly one record per non-blank line, which is what the destructive rule counts.
-    return { inputRecords, existingLines: before ? before.records.length : null };
+    return { inputRecords, existingLines: before ? before.records.length : null,
+        serverWrite: describe && before ? describeServerWrite(before.records, inputRecords) : null };
 }
 
 function assertWriteMarker(marker) {
@@ -2020,8 +2076,9 @@ function finishChatWrite({ inputRecords, existingLines }, { marker, force, allow
 
 /** Prepare once; the private lifecycle coordinator durably stages these exact bytes before publication. */
 export function prepareNativeChatWrite(records, { beforeBytes = null, marker, force = false, allowShrink = false } = {}) {
-    const plan = planChatWrite(records, beforeBytes, { displayEquivalentIsNoOp: false });
-    return plan.prepared ?? finishChatWrite(plan, { marker, force, allowShrink });
+    // A forced write replaces the chat with another copy of it, so no open page may carry it.
+    const plan = planChatWrite(records, beforeBytes, { displayEquivalentIsNoOp: false, describe: !force });
+    return plan.prepared ?? { ...finishChatWrite(plan, { marker, force, allowShrink }), serverWrite: plan.serverWrite };
 }
 
 /** Preserve the browser's existing display-equivalent no-op and reject policy errors before admission. */
@@ -2111,6 +2168,11 @@ export function prepareBrowserChatPatch(patch, { beforeBytes = null, beforeRawHa
 }
 
 // Startup reconciliation uses this host too, so lifecycle replays keep recovery sidecars and deferred backups consistent.
+/**
+ * The host of every chat write Neconyan's server makes itself. Such a write may change a chat behind an open page only
+ * in the three ways a page can carry: whether a message is hidden, messages added at the end, and the reply settings.
+ * Read the rule in public/scripts/chat-server-writes.js before adding a write that changes anything else.
+ */
 export const roleplayNativeHost = { prepare: prepareNativeChatWrite, publish: publishNativeChatWrite,
     backups: isBackupEnabled, clearDeferred: clearDeferredPreWriteBackupSequence };
 export const roleplayBrowserHost = { prepare: prepareBrowserChatWrite, preparePatch: prepareBrowserChatPatch, publish: publishNativeChatWrite };

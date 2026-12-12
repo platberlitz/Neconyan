@@ -8,7 +8,7 @@
  */
 
 import { getContext } from '../../../extensions.js';
-import { Generate, eventSource, event_types, cancelDebouncedChatSave, saveChatConditional, stopGeneration } from '../../../../script.js';
+import { Generate, eventSource, event_types, cancelDebouncedChatSave, holdServerWrites, saveChatConditional, stopGeneration } from '../../../../script.js';
 import { updateReasoningUI, ReasoningType } from '../../../../scripts/reasoning.js';
 import { getSettings, EXTENSION_NAME, DEFAULT_ASSISTANT_PROMPT } from './config.js';
 import { syncReasoningFromSwipeInfo, error, isValidMessageId } from './utils.js';
@@ -45,9 +45,6 @@ async function submitDeepSwipeWorkflow(name, { instruction, messageId }) {
     return true;
 }
 
-// Module-level variable to store complete chat backup before generation
-// This ensures we have a clean state to restore from if corruption occurs
-let chatBackupBeforeGeneration = null;
 let chatBackupTimestamp = null;
 
 /**
@@ -199,11 +196,6 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
     // Set to true at generation start so cleanup runs for ANY stop (overlay button or SillyTavern stop)
     let isOurGeneration = true;
 
-    // CRITICAL FIX: Save complete chat backup before any modifications
-    // This ensures we have a clean state to restore from if stop occurs
-    chatBackupBeforeGeneration = JSON.parse(JSON.stringify(chat));
-    chatBackupTimestamp = Date.now();
-
     // UI PREVENTION: Hide "Show more messages" button during generation
     // Inject CSS to hide the button completely - this works regardless of event handling
     let showMoreBlocked = true;
@@ -319,6 +311,10 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
     // SillyTavern modifies chat asynchronously, so we must capture everything immediately
     // CRITICAL: Deep clone everything to prevent SillyTavern from corrupting our captured data
     const chatSnapshot = JSON.parse(JSON.stringify(chat));
+    // The clean state a stop puts back. Neconyan: copied only once the server has declined the work, so the save
+    // before a server reply may still pick up what the server changed.
+    let chatBackupBeforeGeneration = chatSnapshot;
+    chatBackupTimestamp = Date.now();
     const capturedTargetMessage = JSON.parse(JSON.stringify(chat[messageId]));
     // Deep clone the messages after target - slice() only does shallow copy!
     const capturedMessagesAfter = chatSnapshot.slice(messageId + 1).map(msg => JSON.parse(JSON.stringify(msg)));
@@ -465,13 +461,18 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
             return;
         }
         // Trigger cleanup immediately when generation stops
-        performAbortCleanup();
+        // Neconyan: it saves the chat it put back, and can still be at it when the swipe itself has ended.
+        // A stop reported after the swipe has ended finds no copy, so it holds nothing.
+        const releaseStoppedChat = chatBackupBeforeGeneration ? holdServerWrites() : null;
+        performAbortCleanup().finally(() => releaseStoppedChat?.());
     };
     eventSource.once(event_types.GENERATION_STOPPED, abortHandler);
 
     // Our truncation makes Generate()'s own save look destructive to the server.
     // Silence that one warning for the duration; restored in the finally below.
     const restoreToastr = suppressTruncationSaveToast();
+    // Neconyan: no save may pick up server changes while the copies above can be put back over them.
+    const releaseServerWrites = holdServerWrites();
 
     try {
         // Always keep swipe visible during generation (Deep Swipe default behavior)
@@ -1057,6 +1058,9 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
         throw err;
     } finally {
         restoreToastr();
+        // Neconyan: the chat is whole again, and a stop that is only reported now must not put the old copy over it.
+        chatBackupBeforeGeneration = null;
+        releaseServerWrites();
     }
 }
 

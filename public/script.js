@@ -72,6 +72,7 @@ import { beginRoleplaySave, bindRoleplayAccount, confirmRoleplayOverwrite, finis
 import { chatSaveNoticeKey, clearSaveFailureNotice, groupChatSaveNoticeKey, lastSaveFailure, showUndoneChangeNotice } from './scripts/save-failure-notices.js';
 import { deletionSaveFailureMessage, markReportedSaveFailure, reportChatSaveFailure, saveFailureKind, settingsSaveFailureMessage } from './scripts/save-failure-wording.js';
 import { fingerprintMessages, rememberChatPatchBase, snapshotChatMessages, digestMessageFingerprints } from './scripts/chat-patch-save.js';
+import { applySettings, mergeServerWrites, setVisibility } from './scripts/chat-server-writes.js';
 import { getCharacterDefinitionFormValues, getSuspiciousEmptyCharacterDefinitionSave } from './scripts/character-save-guard.js';
 // Neconyan: keep model-produced chat filenames behind a strict, independently tested parser.
 import { CHAT_LABEL_TITLE_LIMIT, beginChatNameCommit, createChatAutoNamer, extractGeneratedChatLabel, getPendingChatNameCommit, getPlainChatLabelMessage, isChatLabelRequestFailure, normalizeGeneratedChatLabel, truncateChatLabelText } from './scripts/chat-label.js';
@@ -277,7 +278,7 @@ import {
 } from './scripts/tooling-ui-hydration/index.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
-import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, initExtensions, loadExtensionSettings, runGenerationInterceptors, UNSET_VALUE, writeExtensionField } from './scripts/extensions.js';
+import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, hasPendingMetadataSave, initExtensions, loadExtensionSettings, runGenerationInterceptors, UNSET_VALUE, writeExtensionField } from './scripts/extensions.js';
 import { createClassicCastEditor } from './scripts/character-cast-classic.js';
 import { initialiseCrashActivity } from './scripts/crash-diagnostics-context.js';
 import { CONVERSATION_STORE_KEY } from './scripts/neconyan-conversation/constants.js';
@@ -447,6 +448,7 @@ import {
     settleVisibleMessageAnchor,
     shouldApplyChatBottomScrollAction,
 } from './scripts/chat-render-lifecycle/index.js';
+import { changeRowsForReader } from './scripts/chat-render-lifecycle/anchor.js';
 import {
     resolveGenerationUiLockState,
     resolveGenerationOutputBufferState,
@@ -1481,12 +1483,12 @@ export async function loadRoleplayChat(locator, { allowCreate = false, signal } 
 }
 
 /** The shared transport keeps retries byte-identical while refreshing only CSRF and compression. */
-export function saveRoleplayChatRequest(token, payload) {
+export function saveRoleplayChatRequest(token, payload, options = {}) {
     return sendRoleplaySave(token, payload,
         (body, stamp, kind, signal) => fetchWithCsrfRetry(`/api/chats/${token.locator.group ? 'group/' : ''}${kind === 'patch' ? 'patch' : 'save'}`, () => compressRequest({
             method: 'POST', cache: 'no-cache', headers: roleplayRequestHeaders(stamp), body, signal,
         }), { refreshCsrfToken, signal }),
-        (locator, stamp, signal) => requestRoleplayChat(locator, stamp, true, signal));
+        (locator, stamp, signal) => requestRoleplayChat(locator, stamp, true, signal), options);
 }
 
 /**
@@ -5753,7 +5755,7 @@ async function adoptSavedChatTail(signal) {
     const characterId = this_chid;
     const chatId = getCurrentChatId();
     if ((!selected_group && characterId === undefined) || !chatId || is_delete_mode) return false;
-    if (isChatSaving || hasPendingChatSave() || this_edit_mes_id !== undefined) return false;
+    if (isChatSaving || hasPendingChatSave() || hasPendingMetadataSave() || this_edit_mes_id !== undefined) return false;
     if (chatElement[0]?.querySelector('#curEditTextarea, .reasoning_edit_textarea')) return false;
     const avatar = characters[characterId]?.avatar;
     if (!selected_group && !avatar) return false;
@@ -5770,7 +5772,7 @@ async function adoptSavedChatTail(signal) {
     if (displayProofs) await displayProofs;
     signal?.throwIfAborted();
     if (!isCurrent() || generation !== chatGeneration) return true;
-    if (isChatSaving || hasPendingChatSave() || this_edit_mes_id !== undefined) return false;
+    if (isChatSaving || hasPendingChatSave() || hasPendingMetadataSave() || this_edit_mes_id !== undefined) return false;
 
     await saveItemizedPrompts(chatId);
     await loadItemizedPrompts(chatId);
@@ -5785,7 +5787,7 @@ async function adoptSavedChatTail(signal) {
     }
     const canRender = () => isCurrent() && this_edit_mes_id === undefined
         && !chatElement[0]?.querySelector('#curEditTextarea, .reasoning_edit_textarea');
-    if (!canRender() || isChatSaving || hasPendingChatSave()) return false;
+    if (!canRender() || isChatSaving || hasPendingChatSave() || hasPendingMetadataSave()) return false;
 
     const [header, ...saved] = records;
     let first = 0;
@@ -5797,7 +5799,7 @@ async function adoptSavedChatTail(signal) {
     // outside the visible window and leaves it undrawn after adopting the data.
     if (hasReplacement && first < saved.length) first = Math.min(first, replacementIndex);
     const pendingRedraw = savedChatRedraw?.isCurrent() ? savedChatRedraw : null;
-    if (pendingRedraw) first = 0;
+    if (pendingRedraw) first = Math.min(first, pendingRedraw.first ?? 0);
 
     let readingAnchor = takeChatReloadReadingAnchor();
     const wasNearBottom = isChatScrolledNearBottom();
@@ -5841,7 +5843,7 @@ async function adoptSavedChatTail(signal) {
     if (!rememberRoleplayRead(locator, evidence)) return false;
     rememberChatPatchBase(evidence.source, fingerprintMessages(records, 1));
 
-    savedChatRedraw = { wasShowingTail, isCurrent };
+    const redrawing = savedChatRedraw = { wasShowingTail, isCurrent };
     const metadata = header?.chat_metadata ?? {};
     if (JSON.stringify(metadata) !== JSON.stringify(chat_metadata)) {
         cancelDebouncedMetadataSave();
@@ -5909,7 +5911,8 @@ async function adoptSavedChatTail(signal) {
         remeasured = true;
     };
     const finishHandover = () => {
-        savedChatRedraw = null;
+        // A save that caught up while these rows were drawn still has later rows to show.
+        if (savedChatRedraw === redrawing) savedChatRedraw = null;
         const preview = handoverPreview;
         handoverPreview = null;
         // An unchanged read has not replaced the detached original. Its owner
@@ -5960,6 +5963,99 @@ async function adoptSavedChatTail(signal) {
     if (!isCurrent()) return true;
     eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid], ...SAME_CHAT_REFRESH } });
     return true;
+}
+
+/**
+ * Whether a reply this page writes itself is under way here. Until it ends it may put back its own copy of the last
+ * message and everything after it. A reply the server writes never does that, so it does not count.
+ */
+function isBrowserReplyRunning() {
+    const run = activeGenerationRun;
+    if (swipeState !== SWIPE_STATE.NONE || document.body?.dataset.swiping === 'true') return true;
+    if (run?.serverReply) return false;
+    if (run && !run.isGroupDispatch) return true;
+    return isGenerating() && !activeRoleplayJob;
+}
+
+const chatCopyHolds = new Set();
+
+/**
+ * Stops saves from catching up while a feature holds a copy of the open chat that it may put back: the copy knows
+ * nothing of what a catch-up brings in, so putting it back would undo that and save it. Take the hold in the same
+ * step as the copy. Any feature that keeps a copy of the chat's messages or settings across an `await` and may put it
+ * back needs this; extensions get it as `getContext().holdServerWrites`. The rule is in scripts/chat-server-writes.js.
+ * @returns {() => void} Call it once the copy can no longer be put back. Calling it again does nothing.
+ */
+export function holdServerWrites() {
+    const hold = Symbol('chat copy');
+    chatCopyHolds.add(hold);
+    caughtUpRead?.abort();
+    return () => { chatCopyHolds.delete(hold); };
+}
+
+/**
+ * Brings the open chat's messages level with writes Neconyan's own server made to its saved copy, so the save that met
+ * them carries both. Messages keep their identity: an open editor and an Undo hold on to them.
+ * @param {object[]} writes What the server changed, from its refusal of a save
+ * @returns {boolean} False, with nothing changed, when the page cannot carry all of it
+ */
+export function carryServerWrites(writes) {
+    if (chatCopyHolds.size) return false;
+    const merged = mergeServerWrites({ metadata: chat_metadata, messages: chat }, writes);
+    if (!merged) return false;
+    const { settings, flags, appended } = merged;
+    if (isBrowserReplyRunning() && (settings.size || appended.length || flags.has(chat.length - 1))) return false;
+    applySettings(chat_metadata, settings);
+    for (const [index, state] of flags) setVisibility(chat[index], state);
+    if (appended.length) {
+        const pending = savedChatRedraw?.isCurrent() ? savedChatRedraw : null;
+        const [chatId, groupId, avatar] = [getCurrentChatId(), selected_group, characters[this_chid]?.avatar];
+        savedChatRedraw = {
+            wasShowingTail: pending?.wasShowingTail ?? getRenderedChatMessageWindow().lastMessageId === chat.length - 1,
+            first: pending ? pending.first ?? 0 : chat.length,
+            isCurrent: () => chatId === getCurrentChatId() && groupId === selected_group && (Boolean(groupId) || avatar === characters[this_chid]?.avatar),
+        };
+        appended.forEach(ensureMessageMediaIsArray);
+        chat.push(...appended);
+        void drawCaughtUpMessages();
+    }
+    const rows = chatElement.children('.mes').get().filter(row => flags.has(Number(row.getAttribute('mesid'))));
+    changeRowsForReader(chatElement[0], rows, () => {
+        for (const row of rows) row.setAttribute('is_system', String(flags.get(Number(row.getAttribute('mesid')))[0]));
+        refreshSwipeButtons();
+    });
+    return true;
+}
+
+let drawingCaughtUpMessages = false;
+let caughtUpRead = null;
+
+/**
+ * Shows messages a save caught up with. They are already in the chat and its file, so only showing them waits, and a
+ * reply this page asked for is usually shown by its own readback first. A saved copy that cannot be read a few times
+ * in a row is not asked for again: the messages are drawn from the open chat instead.
+ */
+async function drawCaughtUpMessages() {
+    if (drawingCaughtUpMessages) return;
+    drawingCaughtUpMessages = true;
+    const busy = () => chatCopyHolds.size || isGenerating() || activeRoleplayJob || isChatSaving || hasPendingChatSave() || hasPendingMetadataSave() || is_delete_mode || this_edit_mes_id !== undefined
+        || chatElement[0].querySelector('#curEditTextarea, .reasoning_edit_textarea');
+    try {
+        for (let reads = 0; savedChatRedraw?.isCurrent();) {
+            await delay(500 * 2 ** reads);
+            if (busy() || !savedChatRedraw?.isCurrent()) continue;
+            if (reads++ < 5) {
+                caughtUpRead = new AbortController();
+                await refreshCurrentChatFromSaved({ signal: caughtUpRead.signal }).catch(() => {});
+            } else {
+                savedChatRedraw = null;
+                reads = 0;
+                await printMessages();
+            }
+        }
+    } finally {
+        drawingCaughtUpMessages = false;
+    }
 }
 
 /**
@@ -10364,7 +10460,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         && getCurrentUserHandle() === refusalAccount && activeGenerationRun === run;
     const restoreBlockedAttempt = async (allowStopped = false) => {
         const canRestore = allowStopped ? ownsChat : isCurrent;
-        if (!canRestore()) return;
+        if (!canRestore() || run?.serverReply) return;
         if (priorReply) chat.splice(priorReplyIndex, chat.length - priorReplyIndex, priorReply);
         else if (activeStream?.message && chat.at(-1) === activeStream.message) chat.pop();
         if (run) run.pendingRegenerate = null;
@@ -10576,6 +10672,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         // accepted server workflow, and the host's own cleanup in the finally block
         // ends the generation it announced.
         if (nativeRoleplay) {
+            if (run) run.serverReply = true;
             validateStoryRoute?.();
             const native = await nativeRoleplay.workflows.runNativeRoleplayGeneration(type, { page: nativeRoleplay.page, committed: nativeReplacement,
                 maxOutputTokens, jsonSchema, force_chid, force_name2, quiet_prompt, depth, cacheScope, suppressUserMessage,
@@ -15047,6 +15144,9 @@ async function saveChatImmediately(...args) {
             deferSequenceId,
             allowShrink: Boolean(allowShrink),
             ...(mewmoryHidePolicy ? { mewmoryHidePolicy } : {}),
+        }, {
+            catchUp: writes => !selected_group && characters[this_chid]?.avatar === resolvedAvatarUrl
+                && normalizeCharacterChatName(characters[this_chid]?.chat) === fileName && carryServerWrites(writes),
         });
 
         if (result.ok) {
