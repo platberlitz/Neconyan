@@ -925,4 +925,5 @@ export const refreshedKnowledgeCases = [
     ['Where do Relationship Tracker portraits come from on a duo card?', 'characters.cast', 'come from its solo card, never from the cast card'],
     ['Why did a character reply in Conversation arrive as several separate messages?', 'conversation.composer', 'one for each line of its text'],
     ['Does a code block in a Conversation reply get split across messages?', 'conversation.composer', 'stays whole in one message'],
+    ['How do I test a lorebook in World Info Lab without attaching it to a character?', 'tools.world-info-lab', 'Lorebooks to scan'],
 ];

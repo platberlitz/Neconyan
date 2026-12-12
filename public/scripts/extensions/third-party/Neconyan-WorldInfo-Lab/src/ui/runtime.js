@@ -17,7 +17,7 @@ function settingsHost() {
         ?? document.getElementById('extensions_settings');
 }
 
-export function mountRuntimeUi({ signal = null } = {}) {
+export function mountRuntimeUi({ signal = null, onBeforeScan = () => {} } = {}) {
     if (mounted) {
         mounted.refresh('remount');
         return mounted;
@@ -128,6 +128,7 @@ export function mountRuntimeUi({ signal = null } = {}) {
     workbench = createWorkbench({
         lifetimeSignal: signal,
         onStateChange: updateDrawer,
+        onBeforeScan,
     });
 
     function syncDrawerAccessibility() {
@@ -135,7 +136,11 @@ export function mountRuntimeUi({ signal = null } = {}) {
         drawerToggle?.setAttribute('aria-expanded', String(expanded));
         drawerContent?.setAttribute('aria-hidden', String(!expanded));
         if (expanded && workbenchMount && !disposed && (!page || page.hidden)) {
+            const needsSync = !workbenchMount.firstElementChild;
             workbench.mount(workbenchMount, { layout: 'drawer' });
+            if (needsSync) {
+                workbench.syncForOpen({ fromLorebooks: false });
+            }
         }
     }
 
@@ -336,6 +341,7 @@ export function mountRuntimeUi({ signal = null } = {}) {
         pageOpener = opener instanceof HTMLElement ? opener : null;
         page.hidden = false;
         workbench.mount(pageMount, { layout: 'page' });
+        workbench.syncForOpen({ fromLorebooks: opener === lorebooksButton });
         activatePageModal();
         updatePageStatus();
         requestAnimationFrame(() => {

@@ -1183,3 +1183,198 @@ test('native scene maps explicit image descriptions after hidden rows without se
         return { text: 'Scene continues' };
     } });
 });
+
+test('World Info Lab direct lorebook attachment scans without active bindings and leaves settings and books untouched', async () => {
+    const f = fixture();
+    const settingsPath = path.join(f.base.directories.root, 'settings.json');
+    const settingsBefore = fs.readFileSync(settingsPath, 'utf8');
+    const bookBefore = fs.readFileSync(f.bookPath, 'utf8');
+    const accepted = await acceptLabJob(f.request, {
+        key: 'wi-direct-only',
+        kind: 'world-info.scan',
+        mode: 'text',
+        text: 'Earth',
+        books: ['Garden'],
+    });
+    await runLabJob(f.context(accepted));
+    const result = readLabRecord(f.base, 'wi-direct-only').result;
+    assert.deepEqual(result.replay.sourcePlan.all, ['Garden']);
+    assert.deepEqual(result.activated.map(entry => ({ world: entry.world, uid: entry.uid })), [{ world: 'Garden', uid: 3 }]);
+    assert.equal(fs.readFileSync(settingsPath, 'utf8'), settingsBefore);
+    assert.equal(fs.readFileSync(f.bookPath, 'utf8'), bookBefore);
+});
+
+test('World Info Lab attached books override active bindings by default and combine cleanly when includeActiveBooks is true', async () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.base.directories.worlds, 'Second.json'), JSON.stringify({
+        entries: { 7: { uid: 7, key: ['mars'], comment: 'Mars', content: 'Mars is red.' } },
+    }));
+    fs.writeFileSync(path.join(f.base.directories.worlds, 'ChatBook.json'), JSON.stringify({
+        entries: { 9: { uid: 9, key: ['venus'], comment: 'Venus', content: 'Venus is bright.' } },
+    }));
+    const chatRecords = fs.readFileSync(f.chatPath, 'utf8').split('\n').map(JSON.parse);
+    chatRecords[0].chat_metadata = { world_info: 'ChatBook' };
+    fs.writeFileSync(f.chatPath, chatRecords.map(row => JSON.stringify(row)).join('\n'));
+    const settingsPath = path.join(f.base.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    settings.world_info = { globalSelect: ['Garden'] };
+    settings.world_info_settings = { world_info: { globalSelect: ['Garden'] } };
+    fs.writeFileSync(settingsPath, JSON.stringify(settings));
+
+    const overrideOmitted = await acceptLabJob(f.request, {
+        key: 'wi-override-omitted',
+        kind: 'world-info.scan',
+        mode: 'text',
+        text: 'Earth and Mars',
+        books: ['Second'],
+    });
+    await runLabJob(f.context(overrideOmitted));
+    const omittedResult = readLabRecord(f.base, 'wi-override-omitted').result;
+    assert.deepEqual(omittedResult.replay.sourcePlan.all, ['Second']);
+    assert.deepEqual(omittedResult.activated.map(entry => entry.world), ['Second']);
+
+    const overrideFalse = await acceptLabJob(f.request, {
+        key: 'wi-override-false',
+        kind: 'world-info.scan',
+        mode: 'text',
+        text: 'Earth and Mars',
+        books: ['Second'],
+        includeActiveBooks: false,
+    });
+    await runLabJob(f.context(overrideFalse));
+    assert.deepEqual(readLabRecord(f.base, 'wi-override-false').result.replay.sourcePlan.all, ['Second']);
+
+    const combined = await acceptLabJob(f.request, {
+        key: 'wi-combined',
+        kind: 'world-info.scan',
+        mode: 'text',
+        text: 'Earth, Mars, and Venus',
+        locator: { group: false, avatar: 'nova.png', chat: 'scene' },
+        books: ['Second', 'Garden', 'Second'],
+        includeActiveBooks: true,
+    });
+    await runLabJob(f.context(combined));
+    const combinedResult = readLabRecord(f.base, 'wi-combined').result;
+    assert.deepEqual(combinedResult.replay.sourcePlan, {
+        chat: ['ChatBook'],
+        persona: [],
+        character: [],
+        global: ['Garden', 'Second'],
+        all: ['ChatBook', 'Garden', 'Second'],
+    });
+    assert.deepEqual(new Set(combinedResult.activated.map(entry => entry.world)), new Set(['ChatBook', 'Garden', 'Second']));
+});
+
+test('World Info Lab text scan with attached books skips group capture unless includeActiveBooks is true', async () => {
+    const f = fixture();
+    const directories = f.base.directories;
+    fs.copyFileSync(f.chatPath, path.join(directories.groupChats, 'group-scene.jsonl'));
+    fs.writeFileSync(path.join(directories.groups, 'group-one.json'), JSON.stringify({ id: 'group-one', members: ['nova.png'], chats: ['group-scene'] }));
+    const locator = { group: true, chat: 'group-scene' };
+
+    const accepted = await acceptLabJob(f.request, {
+        key: 'wi-group-override',
+        kind: 'world-info.scan',
+        mode: 'text',
+        text: 'Earth',
+        books: ['Garden'],
+        locator,
+    });
+    await runLabJob(f.context(accepted));
+    assert.deepEqual(readLabRecord(f.base, 'wi-group-override').result.activated.map(entry => entry.world), ['Garden']);
+
+    const skippedMissingGroup = await acceptLabJob(f.request, {
+        key: 'wi-group-missing-skipped',
+        kind: 'world-info.scan',
+        mode: 'text',
+        text: 'Earth',
+        books: ['Garden'],
+        locator: { group: true, chat: 'nonexistent-group-chat' },
+    });
+    await runLabJob(f.context(skippedMissingGroup));
+    assert.deepEqual(readLabRecord(f.base, 'wi-group-missing-skipped').result.activated.map(entry => entry.world), ['Garden']);
+
+    await assert.rejects(
+        acceptLabJob(f.request, {
+            key: 'wi-group-additive',
+            kind: 'world-info.scan',
+            mode: 'text',
+            text: 'Earth',
+            books: ['Garden'],
+            includeActiveBooks: true,
+            locator,
+        }),
+        error => error.status === 400 && /character chat/i.test(error.message),
+    );
+});
+
+test('World Info Lab validates attached books and includeActiveBooks and preserves exact lorebook names', async () => {
+    const f = fixture();
+    const badInputs = [
+        { books: 'Garden' },
+        { books: [''] },
+        { books: ['   '] },
+        { books: [123] },
+        { books: Array.from({ length: 101 }, (_, index) => `Book ${index}`) },
+        { books: ['Garden'], includeActiveBooks: 'true' },
+        { books: ['Garden'], includeActiveBooks: 1 },
+    ];
+    for (const [index, extra] of badInputs.entries()) {
+        await assert.rejects(
+            acceptLabJob(f.request, { key: `wi-bad-${index}`, kind: 'world-info.scan', mode: 'text', text: 'Earth', ...extra }),
+            error => error.status === 400,
+        );
+    }
+    await assert.rejects(
+        acceptLabJob(f.request, { key: 'wi-missing', kind: 'world-info.scan', mode: 'text', text: 'Earth', books: ['MissingBook'] }),
+        /no longer exists/i,
+    );
+    await assert.rejects(
+        acceptLabJob(f.request, { key: 'wi-padded', kind: 'world-info.scan', mode: 'text', text: 'Earth', books: [' Garden '] }),
+        /no longer exists|valid saved lorebook/i,
+    );
+});
+
+test('World Info Lab saved test replay passes from a Lab-attached scan with no active global bindings', async () => {
+    const f = fixture();
+    const scan = await acceptLabJob(f.request, {
+        key: 'wi-test-scan',
+        kind: 'world-info.scan',
+        mode: 'text',
+        text: 'Earth',
+        books: ['Garden'],
+    });
+    await runLabJob(f.context(scan));
+    const scanRecord = readLabRecord(f.base, 'wi-test-scan');
+
+    const preview = await acceptLabJob(f.request, {
+        key: 'wi-test-case',
+        kind: 'world-info.case',
+        operation: 'save',
+        book: 'Garden',
+        name: 'Direct scan expectation',
+        scanKey: scanRecord.key,
+        scanHash: scanRecord.resultHash,
+        confirmReplayStorage: true,
+    });
+    await runLabJob(f.context(preview));
+    const caseRecord = readLabRecord(f.base, 'wi-test-case');
+
+    const apply = await acceptLabJob(f.request, {
+        key: 'wi-test-apply',
+        kind: 'apply',
+        proposalKey: caseRecord.key,
+        resultHash: caseRecord.resultHash,
+    });
+    await runLabJob(f.context(apply));
+
+    const replay = await acceptLabJob(f.request, {
+        key: 'wi-test-replay',
+        kind: 'world-info.tests',
+        cases: [{ id: caseRecord.result.item.id, book: 'Garden' }],
+    });
+    await runLabJob(f.context(replay));
+    const replayRecord = readLabRecord(f.base, 'wi-test-replay');
+    assert.equal(replayRecord.result.passed, true);
+    assert.equal(replayRecord.result.tests[0].passed, true);
+});

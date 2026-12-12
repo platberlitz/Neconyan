@@ -6,7 +6,8 @@ import {
 import { getContext, hostMessage, hostT, loadHost, notify } from '../host.js';
 import { appendHistory } from '../history.js';
 import { getSettings, updateSettings } from '../settings.js';
-import { runWorldInfoLab, restoredSnapshot, mountSavedWorldInfoResults } from '../native.js';
+import { getActiveBookPlan } from '../sources.js';
+import { runWorldInfoLab, restoredSnapshot, mountSavedWorldInfoResults, savedChatLocator } from '../native.js';
 import {
     element,
     errorMessage,
@@ -122,7 +123,7 @@ function contextLine(snapshot = null) {
     )).length;
     const parts = [plural(messages, 'chat message')];
     if (snapshot) {
-        parts.push(plural(snapshot.plan?.all?.length ?? 0, 'active lorebook'));
+        parts.push(plural(snapshot.plan?.all?.length ?? 0, 'scanned lorebook'));
         parts.push(plural(snapshot.entries?.length ?? 0, 'entry', 'entries'));
     }
     return parts.join('; ');
@@ -259,6 +260,17 @@ function renderScanResult(container, result, stale) {
         metric('Random seed', result.seed ?? 0),
     );
     section.append(metrics);
+
+    const scannedNames = result.replay?.sourcePlan?.all ?? [];
+    if (scannedNames.length) {
+        const scanned = element('p', { className: 'sbwil-scanned-books' });
+        scanned.append(
+            element('strong', { className: 'sbwil-scanned-books-label', text: 'Lorebooks scanned:' }),
+            ' ',
+            element('span', { text: scannedNames.join(', '), attributes: { 'data-i18n-ignore': '' } }),
+        );
+        section.append(scanned);
+    }
 
     const budgetBlock = element('div', { className: 'sbwil-budget' });
     const budgetLabel = element('div', { className: 'sbwil-budget-label' });
@@ -561,6 +573,7 @@ function renderTrace(container, result, stale) {
 export function createWorkbench({
     lifetimeSignal = null,
     onStateChange = () => {},
+    onBeforeScan = () => {},
 } = {}) {
     let session = null;
     let destroyed = false;
@@ -609,6 +622,12 @@ export function createWorkbench({
         let disposed = false;
         let runController = null;
         let runSequence = 0;
+        let knownBooks = [];
+        let knownBooksLoaded = false;
+        let initialListRequested = false;
+        let listRefreshInFlight = false;
+        let preferOpenEditorBook = false;
+        let pickerValueFromOpenBook = false;
 
         const root = element('div', {
             id: 'sbwil-workbench',
@@ -727,6 +746,38 @@ export function createWorkbench({
             modeGroup.append(label);
         });
 
+        const booksSection = element('fieldset', { className: 'sbwil-books-section' });
+        booksSection.append(element('legend', { text: 'Lorebooks to scan' }));
+        const bookPicker = element('select', {
+            id: 'sbwil-book-picker',
+            className: 'text_pole sbwil-select',
+            attributes: { 'aria-label': 'Lorebook to attach' },
+        });
+        const booksActions = element('div', { className: 'sbwil-books-actions' });
+        const attachButton = element('button', {
+            className: 'menu_button sbwil-button',
+            text: 'Attach',
+            attributes: { type: 'button' },
+        });
+        const clearAttachedButton = element('button', {
+            className: 'menu_button sbwil-button',
+            text: 'Clear attached',
+            attributes: { type: 'button' },
+        });
+        booksActions.append(attachButton, clearAttachedButton);
+        const attachedList = element('div', {
+            className: 'sbwil-attached-list',
+            attributes: { role: 'list' },
+        });
+        const includeActiveLabel = element('label', { className: 'sbwil-approval sbwil-include-active' });
+        const includeActiveInput = element('input', { attributes: { type: 'checkbox' } });
+        includeActiveLabel.append(
+            includeActiveInput,
+            element('span', { text: "Also include Neconyan's active lorebooks" }),
+        );
+        const booksHint = element('p', { className: 'sbwil-field-hint sbwil-books-hint' });
+        booksSection.append(bookPicker, booksActions, attachedList, includeActiveLabel, booksHint);
+
         const textInput = element('textarea', {
             id: 'sbwil-pasted-text',
             className: 'text_pole sbwil-textarea',
@@ -801,6 +852,7 @@ export function createWorkbench({
         const runStatus = statusRegion('Ready. Run the scan to see which entries would activate.');
         form.append(
             modeGroup,
+            booksSection,
             textField,
             parameterGrid,
             sourceLine,
@@ -835,6 +887,137 @@ export function createWorkbench({
         const batchTab = createBatchTab({ panel: panels.get('batch') });
         const healthTab = createHealthTab({ panel: panels.get('health') });
         const futureTabs = { tests: testsTab, batch: batchTab, health: healthTab };
+
+        function readKnownBooks() {
+            const names = getContext()?.getWorldInfoNames?.();
+            if (!Array.isArray(names)) {
+                return false;
+            }
+            knownBooks = [...new Set(names.filter(item => typeof item === 'string' && item.trim().length > 0))];
+            knownBooksLoaded = true;
+            return true;
+        }
+
+        function renderBooksControls() {
+            const { attachedBooks, includeActiveBooks } = getSettings();
+            const unattached = knownBooks.filter(name => !attachedBooks.includes(name));
+            const desiredOptions = !knownBooks.length
+                ? [{ value: '', text: 'No saved lorebooks found', disabled: true, ignoreI18n: false, placeholderKey: 'empty' }]
+                : !unattached.length
+                    ? [{ value: '', text: 'All saved lorebooks attached', disabled: true, ignoreI18n: false, placeholderKey: 'all-attached' }]
+                    : unattached.map(name => ({ value: name, text: name, disabled: false, ignoreI18n: true, placeholderKey: '' }));
+
+            let desiredValue = unattached[0] ?? '';
+            if (preferOpenEditorBook && availability?.ok) {
+                const openBook = availability.worldInfo?.getSelectedEditorWorldName?.() ?? '';
+                if (openBook && unattached.includes(openBook)) {
+                    desiredValue = openBook;
+                    pickerValueFromOpenBook = true;
+                    preferOpenEditorBook = false;
+                } else if (knownBooksLoaded) {
+                    pickerValueFromOpenBook = false;
+                    preferOpenEditorBook = false;
+                }
+            } else if (unattached.includes(bookPicker.value)) {
+                desiredValue = bookPicker.value;
+            }
+
+            const currentOptions = [...bookPicker.options];
+            const optionsChanged = currentOptions.length !== desiredOptions.length || desiredOptions.some((desc, index) => {
+                const option = currentOptions[index];
+                if (!option || option.value !== desc.value || option.disabled !== desc.disabled || option.hasAttribute('data-i18n-ignore') !== desc.ignoreI18n) {
+                    return true;
+                }
+                return desc.ignoreI18n
+                    ? option.textContent !== desc.text
+                    : (option.dataset.placeholderKey ?? '') !== desc.placeholderKey;
+            });
+            if (optionsChanged) {
+                bookPicker.replaceChildren(...desiredOptions.map((desc) => {
+                    const option = element('option', {
+                        text: desc.text,
+                        attributes: {
+                            value: desc.value,
+                            ...(desc.disabled ? { disabled: '' } : {}),
+                            ...(desc.ignoreI18n ? { 'data-i18n-ignore': '' } : { 'data-placeholder-key': desc.placeholderKey }),
+                        },
+                    });
+                    if (desc.disabled) {
+                        option.defaultSelected = true;
+                        option.selected = true;
+                    }
+                    return option;
+                }));
+            }
+            if (!unattached.length && bookPicker.options.length === 1) {
+                bookPicker.options[0].selected = true;
+                bookPicker.selectedIndex = 0;
+            } else if (bookPicker.value !== desiredValue) {
+                bookPicker.value = desiredValue;
+            }
+
+            attachButton.disabled = !unattached.length || !bookPicker.value;
+            clearAttachedButton.hidden = attachedBooks.length === 0;
+            attachedList.hidden = attachedBooks.length === 0;
+            attachedList.replaceChildren(...attachedBooks.map((name) => {
+                const chip = element('span', {
+                    className: 'sbwil-attached-chip',
+                    attributes: { role: 'listitem' },
+                });
+                chip.append(element('span', {
+                    className: 'sbwil-attached-name',
+                    text: name,
+                    attributes: { 'data-i18n-ignore': '' },
+                }));
+                if (knownBooksLoaded && !knownBooks.includes(name)) {
+                    chip.append(element('span', {
+                        className: 'sbwil-attached-missing',
+                        text: '(missing)',
+                    }));
+                }
+                const removeButton = element('button', {
+                    className: 'sbwil-attached-remove',
+                    text: '×',
+                    attributes: {
+                        type: 'button',
+                        'aria-label': hostT`Remove ${name}`,
+                    },
+                });
+                removeButton.addEventListener('click', () => {
+                    const current = getSettings();
+                    const nextAttached = current.attachedBooks.filter(item => item !== name);
+                    updateSettings({
+                        attachedBooks: nextAttached,
+                        includeActiveBooks: nextAttached.length > 0 ? current.includeActiveBooks : false,
+                    });
+                    renderBooksControls();
+                    updateHeader();
+                    invalidateLocalInput();
+                });
+                chip.append(removeButton);
+                return chip;
+            }));
+
+            includeActiveLabel.hidden = attachedBooks.length === 0;
+            includeActiveInput.checked = attachedBooks.length > 0 && includeActiveBooks;
+
+            const activeBooks = getActiveBookPlan(getContext(), availability?.ok ? availability : null).all;
+            if (attachedBooks.length > 0) {
+                booksHint.textContent = includeActiveBooks
+                    ? "Scanning the attached lorebooks together with Neconyan's active lorebooks. Neconyan's settings stay unchanged."
+                    : "Scanning only the attached lorebooks. Neconyan's active lorebook settings stay unchanged.";
+            } else if (activeBooks.length > 0) {
+                booksHint.replaceChildren(
+                    element('span', { text: "Using Neconyan's active lorebooks:" }),
+                    ' ',
+                    element('span', { text: activeBooks.join(', '), attributes: { 'data-i18n-ignore': '' } }),
+                    ' ',
+                    element('span', { text: 'Attach lorebooks above to test specific books instead.' }),
+                );
+            } else {
+                booksHint.textContent = 'No active lorebooks in Neconyan. Attach at least one saved lorebook above to scan.';
+            }
+        }
 
         function currentMode() {
             return modeInputs.find(input => input.checked)?.value ?? 'chat';
@@ -872,9 +1055,32 @@ export function createWorkbench({
                 hostStatus.removeAttribute('title');
             }
             sourceStatus.textContent = contextLine(latestSnapshot);
-            sourceLine.textContent = currentMode() === 'chat'
-                ? `Input: current chat; ${contextLine(latestSnapshot)}${latestSnapshot ? '' : '; lorebooks load when the scan starts'}`
-                : 'Input: pasted text';
+            const { attachedBooks, includeActiveBooks } = getSettings();
+            const isChat = currentMode() === 'chat';
+            const sourceNodes = [
+                element('span', { text: isChat ? 'Input: current chat' : 'Input: pasted text' }),
+            ];
+            if (isChat && !savedChatLocator(getContext())) {
+                sourceNodes.push('; ', element('span', { text: 'no chat open' }));
+            }
+            if (isChat) {
+                sourceNodes.push('; ', element('span', { text: contextLine(latestSnapshot) }));
+            }
+            if (attachedBooks.length) {
+                const count = attachedBooks.length;
+                if (includeActiveBooks) {
+                    sourceNodes.push('; ', element('span', {
+                        text: count === 1 ? '1 attached lorebook + active lorebooks' : `${count} attached lorebooks + active lorebooks`,
+                    }));
+                } else {
+                    sourceNodes.push('; ', element('span', {
+                        text: count === 1 ? '1 attached lorebook' : `${count} attached lorebooks`,
+                    }));
+                }
+            } else if (isChat && !latestSnapshot) {
+                sourceNodes.push('; ', element('span', { text: 'lorebooks load when the scan starts' }));
+            }
+            sourceLine.replaceChildren(...sourceNodes);
             runButton.disabled = availability?.ok === false;
             checkCompatibilityButton.hidden = availability?.ok !== false;
             if (availability?.ok === false) {
@@ -942,11 +1148,20 @@ export function createWorkbench({
             const trigger = triggerSelect.value;
             const seed = Number(seedInput.value) >>> 0;
             const text = textInput.value;
-            updateSettings({ inputMode: mode, trigger, seed });
-            runStatus.textContent = 'Loading active lorebooks...';
+            const { attachedBooks, includeActiveBooks } = updateSettings({ inputMode: mode, trigger, seed });
+            onBeforeScan();
+            runStatus.textContent = attachedBooks.length && !includeActiveBooks
+                ? 'Loading lorebooks...'
+                : 'Loading active lorebooks...';
 
             try {
-                const result = await runWorldInfoLab('scan', { mode, text, trigger, seed }, {
+                const result = await runWorldInfoLab('scan', {
+                    mode,
+                    text,
+                    trigger,
+                    seed,
+                    ...(attachedBooks.length ? { books: [...attachedBooks], includeActiveBooks } : {}),
+                }, {
                     signal: controller.signal,
                     onProgress: progress => { if (!disposed) runStatus.textContent = progress?.stage || 'Checking saved lorebooks...'; },
                 });
@@ -1062,6 +1277,43 @@ export function createWorkbench({
                 invalidateLocalInput();
             }, { signal });
         });
+        bookPicker.addEventListener('change', () => {
+            preferOpenEditorBook = false;
+            pickerValueFromOpenBook = false;
+        }, { signal });
+        attachButton.addEventListener('click', () => {
+            const name = bookPicker.value;
+            if (!name) {
+                return;
+            }
+            const current = getSettings();
+            if (current.attachedBooks.includes(name)) {
+                return;
+            }
+            preferOpenEditorBook = false;
+            pickerValueFromOpenBook = false;
+            updateSettings({ attachedBooks: [...current.attachedBooks, name] });
+            renderBooksControls();
+            updateHeader();
+            invalidateLocalInput();
+        }, { signal });
+        clearAttachedButton.addEventListener('click', () => {
+            preferOpenEditorBook = false;
+            pickerValueFromOpenBook = false;
+            updateSettings({ attachedBooks: [], includeActiveBooks: false });
+            renderBooksControls();
+            updateHeader();
+            invalidateLocalInput();
+        }, { signal });
+        includeActiveInput.addEventListener('change', () => {
+            const current = getSettings();
+            updateSettings({
+                includeActiveBooks: current.attachedBooks.length > 0 ? includeActiveInput.checked : false,
+            });
+            renderBooksControls();
+            updateHeader();
+            invalidateLocalInput();
+        }, { signal });
         triggerSelect.addEventListener('change', () => {
             updateSettings({ trigger: triggerSelect.value });
             invalidateLocalInput();
@@ -1093,11 +1345,38 @@ export function createWorkbench({
                 return;
             }
             availability = result;
+            readKnownBooks();
+            renderBooksControls();
             renderResult();
             emitState();
         }, { signal });
 
+        function refreshKnownBooksFromHost() {
+            if (listRefreshInFlight || typeof getContext()?.updateWorldInfoList !== 'function') {
+                return;
+            }
+            listRefreshInFlight = true;
+            void Promise.resolve(getContext().updateWorldInfoList())
+                .then(() => {
+                    if (!disposed) {
+                        readKnownBooks();
+                        renderBooksControls();
+                        updateHeader();
+                    }
+                })
+                .catch(() => {})
+                .finally(() => {
+                    listRefreshInFlight = false;
+                });
+        }
+
+        readKnownBooks();
+        if (!knownBooks.length && !initialListRequested && typeof getContext()?.updateWorldInfoList === 'function') {
+            initialListRequested = true;
+            refreshKnownBooksFromHost();
+        }
         syncMode(false);
+        renderBooksControls();
         setTab(settings.lastTab, { persist: false });
         renderResult();
 
@@ -1107,11 +1386,43 @@ export function createWorkbench({
                 return activeTab;
             },
             renderResult,
+            onAvailabilityChange() {
+                readKnownBooks();
+                if (!knownBooks.length && !initialListRequested && typeof getContext()?.updateWorldInfoList === 'function') {
+                    initialListRequested = true;
+                    refreshKnownBooksFromHost();
+                }
+                renderBooksControls();
+            },
+            syncForOpen({ fromLorebooks = false } = {}) {
+                const inBookView = Boolean(
+                    fromLorebooks && document.querySelector('#neconyan-lorebook-library[data-view="book"]'),
+                );
+                preferOpenEditorBook = inBookView;
+                if (!inBookView && pickerValueFromOpenBook) {
+                    pickerValueFromOpenBook = false;
+                    bookPicker.value = '';
+                }
+                readKnownBooks();
+                renderBooksControls();
+                updateHeader();
+                refreshKnownBooksFromHost();
+            },
             refresh(reason) {
+                if (reason === 'lorebook-list-updated') {
+                    readKnownBooks();
+                    renderBooksControls();
+                    updateHeader();
+                    return;
+                }
                 if (reason === 'history-limit-changed') {
                     void testsTab.refreshHistory();
                     renderResult();
                     return;
+                }
+                if (['worldinfo-updated', 'worldinfo-settings-updated', 'chat-changed', 'settings-updated', 'remount', 'init'].includes(reason)) {
+                    readKnownBooks();
+                    renderBooksControls();
                 }
                 const message = staleMessage(reason);
                 if (message) {
@@ -1198,6 +1509,9 @@ export function createWorkbench({
         mount,
         focus,
         close,
+        syncForOpen(options) {
+            session?.syncForOpen(options);
+        },
         refresh(reason) {
             const message = staleMessage(reason);
             if (message && latestResult) {
@@ -1211,6 +1525,7 @@ export function createWorkbench({
         },
         setAvailability(value) {
             availability = value;
+            session?.onAvailabilityChange();
             session?.renderResult();
             emitState();
         },

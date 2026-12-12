@@ -16,9 +16,17 @@ export async function runWorldInfoLab(kind, input, { signal, onProgress } = {}) 
         onProgress, prepareInput: async value => {
             if (!['scan', 'health'].includes(kind)) return value;
             const context = getContext();
-            const locator = value.locator ?? savedChatLocator(context);
+            const { locator: inputLocator, ...rest } = value;
+            const rawLocator = inputLocator ?? savedChatLocator(context);
+            const omitGroupLocator = kind === 'scan'
+                && value.mode === 'text'
+                && Boolean(rawLocator?.group)
+                && Array.isArray(value.books)
+                && value.books.length > 0
+                && !value.includeActiveBooks;
+            const locator = omitGroupLocator ? null : rawLocator;
             if (locator) await context.saveChat?.();
-            return { ...value, ...(locator ? { locator } : {}) };
+            return { ...rest, ...(locator ? { locator } : {}) };
         } });
     return { ...record.result, labRecord: { key: record.key, resultHash: record.resultHash } };
 }
