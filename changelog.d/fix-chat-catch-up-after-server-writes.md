@@ -1,1 +1,0 @@
-Saving a chat no longer stops with "Chat integrity check failed" just because **Mewmory** showed hidden messages again or a new server reply was saved a moment earlier. Your change and Neconyan's are both kept.
