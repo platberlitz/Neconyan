@@ -2,8 +2,20 @@ import { keepLoadedImages } from '../../loaded-images.js';
 import { button, h } from '../ui.js';
 import { createPager } from '../components/pager.js';
 import { renderBubble } from '../components/bubble.js';
-import { renderTropeGuardCard } from '../components/trope-guard-card.js';
 import { tray } from '../components/tray.js';
+
+let tropeCardModule = null;
+function renderTropeCardSlot(report, { showCard = true } = {}) {
+    if (!report || showCard === false) return null;
+    if (tropeCardModule) return tropeCardModule.renderTropeGuardCard(report, { showCard });
+    const slot = h('div', { class: 'bk-tg-slot' });
+    import('../components/trope-guard-card.js').then((mod) => {
+        tropeCardModule = mod;
+        const card = mod.renderTropeGuardCard(report, { showCard });
+        if (card) slot.replaceChildren(card);
+    }).catch(() => {});
+    return slot;
+}
 import {
     beatsForLines,
     beatsForOpening,
@@ -124,7 +136,7 @@ export function createStoryPages({
             const rBeats = battleView?.reportBeats?.(view, { short: shortReport }) || [];
             const nBeats = beatsForLines(battle.lines, battle.narration, view);
             const combined = [...rBeats, ...nBeats];
-            const battleTropeCard = renderTropeGuardCard(battle.tropeGuard, { showCard: showTropeCard });
+            const battleTropeCard = renderTropeCardSlot(battle.tropeGuard, { showCard: showTropeCard });
             allBeats.push(...combined);
             for (let i = 0; i < combined.length; i += 1) {
                 const beat = combined[i];
@@ -196,7 +208,7 @@ export function createStoryPages({
                 const beats = beatsForTurn(newest, view);
                 allBeats.push(...beats);
                 const citations = pageCitations(newest.webSources);
-                const tropeCard = renderTropeGuardCard(newest.tropeGuard, { showCard: showTropeCard });
+                const tropeCard = renderTropeCardSlot(newest.tropeGuard, { showCard: showTropeCard });
                 if (!beats.length) {
                     pages.push({
                         kind: 'beat',
@@ -235,7 +247,7 @@ export function createStoryPages({
                 const openingBeats = beatsForOpening(view);
                 allBeats.push(...openingBeats);
                 const citations = pageCitations(state.opening?.webSources);
-                const tropeCard = renderTropeGuardCard(state.opening?.tropeGuard, { showCard: showTropeCard });
+                const tropeCard = renderTropeCardSlot(state.opening?.tropeGuard, { showCard: showTropeCard });
                 for (let i = 0; i < openingBeats.length; i += 1) {
                     const beat = openingBeats[i];
                     const isLast = i === openingBeats.length - 1;

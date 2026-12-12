@@ -124,14 +124,16 @@ export function createTropeGuardControls({
         })
         : null;
 
+    tropesArea.value = current.tropes.join('\n');
+
     function syncVisuals() {
-        const text = tropesArea.value;
+        const text = String(tropesArea.value ?? '');
         const tags = parseTropeGuardTags(text);
         countNote.textContent = `${tags.length} watched · ${text.length}/${TROPE_GUARD_LIST_MAX_CHARS}`;
         for (const [preset, btn] of presetButtons) {
             const active = hasTropeGuardTag(text, preset);
             btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-            btn.classList.toggle('is-active', active);
+            btn.classList?.toggle?.('is-active', active);
         }
         const disabled = readOnly || !enabledBox.checked;
         enabledBox.disabled = readOnly;

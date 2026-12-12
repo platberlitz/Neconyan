@@ -7,8 +7,9 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261212-bk-vn-pages';
-const STUDIO_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-studio.css?v=20261212-bk-vn-pages';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261212-bk-pura-panels';
+const PANELS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-panels.css?v=20261212-bk-pura-panels';
+const STUDIO_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-studio.css?v=20261212-bk-pura-panels';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -46,8 +47,11 @@ function placeBeforeCustomStyle(node) {
 
 function ensureStyles() {
     const loading = loadStylesheetAsync(STYLESHEET_HREF, { id: 'bk-stylesheet', priority: 'high' });
+    const panelsLoading = loadStylesheetAsync(PANELS_STYLESHEET_HREF, { id: 'bk-panels-stylesheet', priority: 'high' });
     const link = document.getElementById('bk-stylesheet');
     if (link) placeBeforeCustomStyle(link);
+    const panelsLink = document.getElementById('bk-panels-stylesheet');
+    if (panelsLink) placeBeforeCustomStyle(panelsLink);
     const studioLink = document.getElementById('bk-studio-stylesheet');
     if (studioLink) placeBeforeCustomStyle(studioLink);
     let vars = document.getElementById('bk-ui-vars');
@@ -56,7 +60,7 @@ function ensureStyles() {
         vars.id = 'bk-ui-vars';
     }
     placeBeforeCustomStyle(vars);
-    return loading;
+    return Promise.all([loading, panelsLoading]);
 }
 
 function ensureStudioStyles() {

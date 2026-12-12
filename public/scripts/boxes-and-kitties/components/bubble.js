@@ -45,6 +45,7 @@ export function renderBubble(beat, { kittyless = false, compact = false } = {}) 
             alt: '',
             loading: 'eager',
             decoding: 'async',
+            ...(beat?.isCatArt ? { dataset: { bkKind: 'sprite' } } : {}),
         });
         setImageSource(img, beat.portraitUrl);
         media = h('div', { class: 'bk-bubble-media', 'aria-hidden': 'true' }, [img]);

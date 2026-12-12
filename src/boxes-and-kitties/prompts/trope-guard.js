@@ -12,6 +12,12 @@ import { sanitiseText } from './sanitise.js';
 
 export { TROPE_GUARD_LIST_MAX_CHARS, TROPE_GUARD_PRESETS, TROPE_GUARD_TAG_MAX_CHARS };
 
+export const TROPE_GUARD_LIMITS = Object.freeze({
+    maxTropes: 60,
+    maxTagChars: TROPE_GUARD_TAG_MAX_CHARS,
+    maxListChars: TROPE_GUARD_LIST_MAX_CHARS,
+});
+
 export const TROPE_GUARD_MODES = Object.freeze(['prevent-and-check', 'prevent']);
 
 export const TROPE_GUARD_DEFAULTS = Object.freeze({

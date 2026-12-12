@@ -11,7 +11,7 @@ import {
 
 const PRESETS = ['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal'];
 const TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input)', 'textarea', '[contenteditable]:not([contenteditable=false])'];
-const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input)', 'textarea:not(#bk-custom-prompt-input)', '[contenteditable]:not([contenteditable=false])'];
+const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input)', 'textarea:not(#bk-custom-prompt-input):not(.bk-prose-textarea):not(.bk-tg-list-input)', '[contenteditable]:not([contenteditable=false])'];
 const textFields = (scope, parts = TEXT_FIELD_PARTS) => parts.map(part => `${scope} ${part}`).join(', ');
 
 async function openStudioFromTable(page, phone) {

@@ -64,4 +64,19 @@ export default [
         anchors: ['Storybook Folio', 'Cinematic Stage', 'Atmospheric Full-Bleed', 'Chronicle Book', 'Tactical Minimal', 'Reading flow', 'Book pages', 'Classic scroll', 'Rules & narrator notes', 'Immutable hard rules', 'Custom narrator notes (optional)', 'Device performance'],
         content: 'Table Studio styles the Boxes & Kitties table across tabbed panels with five presets: Storybook Folio, Cinematic Stage, Atmospheric Full-Bleed, Chronicle Book and Tactical Minimal, plus per-device looks. Reading flow switches between Book pages (the default one-beat-per-page view) and Classic scroll. Under Rules & narrator notes, Immutable hard rules shows the locked server rules, while Custom narrator notes (optional) accepts up to 1,200 characters of lower-priority tone and pacing guidance before Begin or during play without altering frozen rules. Device performance offers Auto, Lite, Balanced and Rich tiers: Auto follows Low-memory mode and Reduced Motion, and Lite trims transitions and releases off-screen stage art in the background.',
     },
+    {
+        id: 'bk.prose-trope-panels',
+        title: 'Boxes & Kitties: Pura prose, banned names, Proofreader, Dialogue Humaniser, Trope Guard and panels',
+        keys: ['Pura Director', 'Grounded Prose Rules', 'banned names', 'Proofreader pass', 'Dialogue Humaniser pass', 'Trope Guard', 'Trope Guard (optional)', 'Auto-rewrite when Slipped', 'Verdict card', 'Boxes & Kitties map', 'Boxes & Kitties cast', 'Boxes & Kitties sheet'],
+        sources: [
+            bk + 'views/setup.js',
+            bk + 'components/prose-controls.js',
+            bk + 'components/trope-guard-controls.js',
+            bk + 'components/trope-guard-card.js',
+            bk + 'components/trackers.js',
+            bk + 'components/sheet.js',
+        ],
+        anchors: ['Pura Director', 'Grounded Prose Rules', 'Proofreader pass', 'Dialogue Humaniser pass', 'Ban 55 default overused LLM names (Pura list + Mara)', 'Ban 35 extended overused LLM names (on by default)', 'Trope Guard (optional)', 'Auto-rewrite when Slipped (opt-in, max 1 pass; rulings stay locked)'],
+        content: 'Under Rules & narrator notes (in setup and Table Studio), Boxes & Kitties layers Pura Director prose craft, Grounded Prose Rules and 90 default banned names (55 Pura + Mara and 35 extended cliché names, plus custom banned names, phrases and allow-list exceptions) strictly below Immutable hard rules. Post-narration Proofreader pass and Dialogue Humaniser pass default to off on Swift and Proofreader on Careful, with one-click toggles; every rewrite is mechanically re-checked so rolls and rulings never shift. Optional Trope Guard injects watched tropes before writing, shows a collapsible Verdict card below beats, and offers opt-in one-pass auto-rewrite. Map, Sheet, Cast and Journal panels render parchment cartography, vitals cards, portrait medallions and clue logs.',
+    },
 ];

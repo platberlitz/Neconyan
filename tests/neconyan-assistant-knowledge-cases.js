@@ -937,4 +937,6 @@ export const refreshedKnowledgeCases = [
     ['How do I switch Boxes & Kitties between Book pages and Classic scroll or pick Cinematic Stage?', 'bk.studio-prompts-perf', 'Reading flow switches between Book pages'],
     ['Can the Game Master write dialogue for my persona in Boxes & Kitties?', 'bk.play-combat', 'Game Master writes for your persona'],
     ['What can I do if the Boxes & Kitties Game Master is taking a long time to finish a turn?', 'bk.play-combat', 'Use the house template'],
+    ['How do Proofreader pass, Dialogue Humaniser pass and banned names work in Boxes & Kitties?', 'bk.prose-trope-panels', 'default to off on Swift and Proofreader on Careful'],
+    ['How does optional Trope Guard work in Boxes & Kitties?', 'bk.prose-trope-panels', 'collapsible Verdict card below beats'],
 ];

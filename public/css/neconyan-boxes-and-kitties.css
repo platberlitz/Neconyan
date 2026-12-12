@@ -993,10 +993,10 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-bubble[data-bk-role='player'] { border-inline-start-color: var(--neco-ginger); background: color-mix(in oklch, var(--bk-page) 90%, var(--neco-ginger)); }
 #bk-root .bk-bubble[data-bk-tag='aside'] { border-inline-start-style: dashed; background: var(--bk-tray); }
 #bk-root .bk-bubble.bk-bubble--compact, #bk-root .bk-bubble[data-bk-compact='true'] { padding: 0.75rem 0.875rem; gap: 0.625rem; }
-#bk-root .bk-bubble-media, #bk-root .bk-bubble-avatar { width: 3.5rem; height: 3.5rem; border-radius: var(--bk-radius-plaque); overflow: hidden; border: 1px solid var(--bk-rule); background: var(--bk-tray); display: grid; place-items: center; flex-shrink: 0; }
+#bk-root .bk-bubble-media, #bk-root .bk-bubble-avatar { position: relative; width: 3.5rem; height: 3.5rem; border-radius: var(--bk-radius-plaque); overflow: hidden; border: 1px solid var(--bk-rule); background: var(--bk-tray); display: grid; place-items: center; flex-shrink: 0; }
 #bk-root .bk-bubble.bk-bubble--compact .bk-bubble-media, #bk-root .bk-bubble[data-bk-compact='true'] .bk-bubble-avatar { width: 2.5rem; height: 2.5rem; }
-#bk-root .bk-bubble-portrait { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; display: block; }
-#bk-root .bk-bubble-portrait[data-bk-kind='sprite'] { object-fit: contain; object-position: 50% 100%; }
+#bk-root .bk-bubble-portrait { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; display: block; }
+#bk-root .bk-bubble-portrait[data-bk-kind='sprite'] { object-fit: cover; object-position: 50% 15%; transform: scale(2.25); transform-origin: 50% 6%; }
 #bk-root .bk-bubble-monogram { font-weight: 700; font-size: 1.125rem; color: var(--bk-ink-quiet); line-height: 1; }
 #bk-root .bk-bubble-body { display: grid; gap: 0.375rem; min-width: 0; }
 #bk-root .bk-bubble-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; min-width: 0; }
