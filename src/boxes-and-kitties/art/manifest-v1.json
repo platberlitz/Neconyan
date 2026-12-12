@@ -1,9 +1,9 @@
 {
   "schema": "bk.art-manifest/1",
-  "artVersion": "1.0.2",
+  "artVersion": "1.0.3",
   "repository": "platberlitz/neconyan-bk-art",
-  "releaseTag": "v1.0.2",
-  "baseUrl": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2",
+  "releaseTag": "v1.0.3",
+  "baseUrl": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3",
   "catalogue": {
     "schema": "bk.art-catalogue/1",
     "version": 1,
@@ -132,32 +132,32 @@
         "file": "gm-beau-grim.webp",
         "w": 384,
         "h": 576,
-        "bytes": 25438,
-        "sha256": "71a93f70e59b781d74f08951b2954970b08686eed20710457baf7dae0d8f552c"
+        "bytes": 24758,
+        "sha256": "cc6859eb42d22f0ab61e06939c9e57d591f6109622dee14e2e356b0229d28a4b"
       },
       {
         "id": "gm-beau-neutral",
         "file": "gm-beau-neutral.webp",
         "w": 384,
         "h": 576,
-        "bytes": 24706,
-        "sha256": "b0810de520574928bce474b8087bde7a074848da7fa71159b1ab6f9d13d26ed0"
+        "bytes": 25242,
+        "sha256": "aed7786715d70e94abc736b5ea4caf92e6062f6064cff0e7401b8d0818a2036a"
       },
       {
         "id": "gm-beau-pleased",
         "file": "gm-beau-pleased.webp",
         "w": 384,
         "h": 576,
-        "bytes": 23678,
-        "sha256": "caa4af2fd7011748851307ce50091fd48f552ebd4c737e61a75dd40f1b492896"
+        "bytes": 24698,
+        "sha256": "ba68979d0fdbac53a80b59f9595b53365f576fcbd2ff20ba86575cafe15f6309"
       },
       {
         "id": "gm-beau-worried",
         "file": "gm-beau-worried.webp",
         "w": 384,
         "h": 576,
-        "bytes": 21650,
-        "sha256": "25b52abc7ac91d53348fba17d807c56d5a3befe6b4daf6952352aa2a94f0a341"
+        "bytes": 21286,
+        "sha256": "5fe32e1dff664cc3fa7a7efe6f98e3f86385103a158ee3d6f76d06cd54cff010"
       },
       {
         "id": "gm-bella-grim",
@@ -205,11 +205,11 @@
     {
       "id": "gm",
       "title": "GM expressions",
-      "archive": "bk-art-gm-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-gm-v1.0.2.zip",
+      "archive": "bk-art-gm-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-gm-v1.0.3.zip",
       "format": "zip",
-      "bytes": 1113640,
-      "sha256": "46a22c37848002ffd631c955e3823316ade61315b041c43e5f4fda28a4a05cb5",
+      "bytes": 1090654,
+      "sha256": "5169fedda05a3235dcb8432685699edf127540c07b937094fd5c32104bb07caf",
       "assetCount": 28,
       "fileCount": 28,
       "files": [
@@ -219,8 +219,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 43220,
-          "sha256": "34cf9b30a02936ab6664e78b616fdedd61ba17c75d97a9b6439884015ad8dd6e"
+          "bytes": 44708,
+          "sha256": "66e687041137fbf467236b8c2a1092088b5a81f62f6488bc4a22f386e248915c"
         },
         {
           "file": "gm-beau-combat-struck.webp",
@@ -228,8 +228,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 48422,
-          "sha256": "0a4f31589847ee8cd009ea3f09146a9ac6c0dd126b940ba8e0fe7d47ce9d9031"
+          "bytes": 47016,
+          "sha256": "0d075cf40e877005d587efd0c13957ea03d44975dafb7c69969dacb7221ff062"
         },
         {
           "file": "gm-beau-flustered.webp",
@@ -237,8 +237,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 37760,
-          "sha256": "d66162d5d20192a5e2b380543cfda8c38a9ccf3d004518085a480fc0c03d9521"
+          "bytes": 37646,
+          "sha256": "128dae63268503f78c7f6ed7484e50436c1f6031b31da787b32509c51f536197"
         },
         {
           "file": "gm-beau-grim.webp",
@@ -246,8 +246,8 @@
           "variant": "core-full-size",
           "w": 512,
           "h": 768,
-          "bytes": 41866,
-          "sha256": "87eb033059a512861d3c0e830b11c00bdc505fbed1f880df3af71345490fbd15"
+          "bytes": 40456,
+          "sha256": "5880871a4d62c126a4c7eb70f81272311c58aa245f615c30fb1a39c096da0bec"
         },
         {
           "file": "gm-beau-laughing.webp",
@@ -255,8 +255,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 39804,
-          "sha256": "88771a44ce5cb3f4677d01653de54ea6acce7236644fbd031e6e33be4166098d"
+          "bytes": 40734,
+          "sha256": "eb2613b7faa520a0d59080d3d2ef619fe398705dbcd29093259cf926a3bf8db7"
         },
         {
           "file": "gm-beau-mourning.webp",
@@ -264,8 +264,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 39902,
-          "sha256": "ffe00e589ceeccc261105475f58077ce118c67f98f88e25d5b2cb15a375754ff"
+          "bytes": 38302,
+          "sha256": "1da8e46a93a9ce6101dfdf570b3c4167b37ee86cd9a1502f2e1cf596f3c00c1e"
         },
         {
           "file": "gm-beau-neutral.webp",
@@ -273,8 +273,8 @@
           "variant": "core-full-size",
           "w": 512,
           "h": 768,
-          "bytes": 40724,
-          "sha256": "177186a9dd52134463068d3d1f7fbbf552bb8173d48eca321ddbbeb7a2c8f096"
+          "bytes": 40896,
+          "sha256": "65d7f77e50d7466654bfbf814d0f71c1c23f3c7e6b8bdbccb700b62a4c8cc789"
         },
         {
           "file": "gm-beau-pleased.webp",
@@ -282,8 +282,8 @@
           "variant": "core-full-size",
           "w": 512,
           "h": 768,
-          "bytes": 39834,
-          "sha256": "9a50308b9fa66af433b8d501f7f9d4f56e0dade7ac3252a919af273177e35460"
+          "bytes": 40624,
+          "sha256": "566080d30f3fa73b7199ea1d6f0a838542739b360d23479e6bdc3815b0886b08"
         },
         {
           "file": "gm-beau-proud.webp",
@@ -291,8 +291,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 40200,
-          "sha256": "e58ebc7f2957267c9ee1f357a19a56a26c43cd673670f9de1a4082ebf1a1f3ec"
+          "bytes": 38882,
+          "sha256": "24014514b4302f8a15028cc2082773d69124035f19fdf50ad0d8755a21974288"
         },
         {
           "file": "gm-beau-shocked.webp",
@@ -300,8 +300,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 46392,
-          "sha256": "56a6369a382b6c54f04a61373ca4bed37bd5116ffa64435b97e3bd7786f5433d"
+          "bytes": 40370,
+          "sha256": "fdd9d825cb5d9456e890f94ef2a526902dea38e0af353ae4131b9d491963a558"
         },
         {
           "file": "gm-beau-smug.webp",
@@ -309,8 +309,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 40126,
-          "sha256": "0f1a9782f7c8262db4395cdd5134789975764cc989fb11bb43629f8ea6b5cad2"
+          "bytes": 34356,
+          "sha256": "b958079f0b3a4922d26a031df30e3c290b23be56fb79189d30818b85e096ec13"
         },
         {
           "file": "gm-beau-thinking.webp",
@@ -318,8 +318,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 39026,
-          "sha256": "0de7a1a524293ab93726a197a78ed8e5fcd1dc56daa2f1bc06e8a32b346eb80e"
+          "bytes": 34562,
+          "sha256": "a616de7ee44d2bb10bcef666893e3668601bcfbab7f7cdf0d341165cd06a673c"
         },
         {
           "file": "gm-beau-wince.webp",
@@ -327,8 +327,8 @@
           "variant": "full",
           "w": 512,
           "h": 768,
-          "bytes": 41914,
-          "sha256": "b291e6cc005457cec7ccc5510e81f61b5af654d08c7e823eafd16fefa227cf0c"
+          "bytes": 38482,
+          "sha256": "ee88b967caa83f89deed7ad773b9e8b75f2403b27f08cb6899f37708e58a4b75"
         },
         {
           "file": "gm-beau-worried.webp",
@@ -336,8 +336,8 @@
           "variant": "core-full-size",
           "w": 512,
           "h": 768,
-          "bytes": 36276,
-          "sha256": "28b4f0ec61704a8ffe1a29fc074f3048cd7672cb9f5eb6f835c243325004db7c"
+          "bytes": 35446,
+          "sha256": "2c1168efd08f3027445cace6a7f17b35b497586acb2f914471917dc86b889a45"
         },
         {
           "file": "gm-bella-combat-ready.webp",
@@ -470,8 +470,8 @@
     {
       "id": "genre-high-fantasy",
       "title": "High fantasy",
-      "archive": "bk-art-genre-high-fantasy-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-high-fantasy-v1.0.2.zip",
+      "archive": "bk-art-genre-high-fantasy-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-high-fantasy-v1.0.3.zip",
       "format": "zip",
       "bytes": 1412260,
       "sha256": "04a944b082b52ca07fa73dc2767f35650b61e7d1432885070dce65b6157a923d",
@@ -600,8 +600,8 @@
     {
       "id": "genre-dark-fantasy",
       "title": "Dark fantasy",
-      "archive": "bk-art-genre-dark-fantasy-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-dark-fantasy-v1.0.2.zip",
+      "archive": "bk-art-genre-dark-fantasy-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-dark-fantasy-v1.0.3.zip",
       "format": "zip",
       "bytes": 951786,
       "sha256": "7616033d5699d1b4f175cf4a60db2a2208dcbece7c338ceea1a676d4ab0d9957",
@@ -730,8 +730,8 @@
     {
       "id": "genre-cosmic-horror",
       "title": "Cosmic horror",
-      "archive": "bk-art-genre-cosmic-horror-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-cosmic-horror-v1.0.2.zip",
+      "archive": "bk-art-genre-cosmic-horror-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-cosmic-horror-v1.0.3.zip",
       "format": "zip",
       "bytes": 870238,
       "sha256": "6c8e005c375e49c1f30bd39a54c61f65b6758ed5160cf6948932b2ddada08a68",
@@ -860,8 +860,8 @@
     {
       "id": "genre-gothic-horror",
       "title": "Gothic horror",
-      "archive": "bk-art-genre-gothic-horror-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-gothic-horror-v1.0.2.zip",
+      "archive": "bk-art-genre-gothic-horror-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-gothic-horror-v1.0.3.zip",
       "format": "zip",
       "bytes": 1127800,
       "sha256": "53b9baf6d1cb3a386277769eb365fd56263b17dd7a998c31592f27f26f019227",
@@ -990,8 +990,8 @@
     {
       "id": "genre-cyberpunk",
       "title": "Cyberpunk",
-      "archive": "bk-art-genre-cyberpunk-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-cyberpunk-v1.0.2.zip",
+      "archive": "bk-art-genre-cyberpunk-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-cyberpunk-v1.0.3.zip",
       "format": "zip",
       "bytes": 1216788,
       "sha256": "39468bb0ff40fa9128e0915515215256c4e0157dfef4f03f70d7d2114ae65fcd",
@@ -1120,8 +1120,8 @@
     {
       "id": "genre-space-opera",
       "title": "Space opera",
-      "archive": "bk-art-genre-space-opera-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-space-opera-v1.0.2.zip",
+      "archive": "bk-art-genre-space-opera-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-space-opera-v1.0.3.zip",
       "format": "zip",
       "bytes": 1146496,
       "sha256": "900d77f77c080863f3cf89295bea5e8d33b12d9aac02fd4b7988a309a96ac7e5",
@@ -1250,8 +1250,8 @@
     {
       "id": "genre-post-apocalypse",
       "title": "Post-apocalypse",
-      "archive": "bk-art-genre-post-apocalypse-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-post-apocalypse-v1.0.2.zip",
+      "archive": "bk-art-genre-post-apocalypse-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-post-apocalypse-v1.0.3.zip",
       "format": "zip",
       "bytes": 1163318,
       "sha256": "3f7bdd90e672bae82d47ffbb44e5be0667769e19337a9221021eebe67f2d67af",
@@ -1380,8 +1380,8 @@
     {
       "id": "genre-noir-detective",
       "title": "Noir detective",
-      "archive": "bk-art-genre-noir-detective-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-noir-detective-v1.0.2.zip",
+      "archive": "bk-art-genre-noir-detective-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-noir-detective-v1.0.3.zip",
       "format": "zip",
       "bytes": 958462,
       "sha256": "a888cd4be0f2ee3c7a4db2e6bb0e0615fcf724a692a1672ddbe2c9f88063652d",
@@ -1510,8 +1510,8 @@
     {
       "id": "genre-weird-west",
       "title": "Weird West",
-      "archive": "bk-art-genre-weird-west-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-weird-west-v1.0.2.zip",
+      "archive": "bk-art-genre-weird-west-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-weird-west-v1.0.3.zip",
       "format": "zip",
       "bytes": 1133472,
       "sha256": "fff1e2ad7b5295861a0fe92b678fb227d4b21f619e0b4d08c9900cf853254599",
@@ -1640,8 +1640,8 @@
     {
       "id": "genre-pirate-seas",
       "title": "Pirate seas",
-      "archive": "bk-art-genre-pirate-seas-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-pirate-seas-v1.0.2.zip",
+      "archive": "bk-art-genre-pirate-seas-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-pirate-seas-v1.0.3.zip",
       "format": "zip",
       "bytes": 1279862,
       "sha256": "b8c78538d13680826b3f8779cb2dec392e756270022795d3861745f7326951c0",
@@ -1770,8 +1770,8 @@
     {
       "id": "genre-steampunk",
       "title": "Steampunk",
-      "archive": "bk-art-genre-steampunk-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-steampunk-v1.0.2.zip",
+      "archive": "bk-art-genre-steampunk-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-steampunk-v1.0.3.zip",
       "format": "zip",
       "bytes": 1370826,
       "sha256": "694d28cc7d8e9b8cfc315e5de563c754fb8fd6566798c36378c6c9760f727e0c",
@@ -1900,8 +1900,8 @@
     {
       "id": "genre-urban-fantasy",
       "title": "Urban fantasy",
-      "archive": "bk-art-genre-urban-fantasy-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-urban-fantasy-v1.0.2.zip",
+      "archive": "bk-art-genre-urban-fantasy-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-urban-fantasy-v1.0.3.zip",
       "format": "zip",
       "bytes": 1055724,
       "sha256": "82e2dd92e8901fdbc2af99689f499913498e409cff7d2324e3de3992adad1703",
@@ -2030,8 +2030,8 @@
     {
       "id": "genre-wuxia",
       "title": "Wuxia",
-      "archive": "bk-art-genre-wuxia-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-wuxia-v1.0.2.zip",
+      "archive": "bk-art-genre-wuxia-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-wuxia-v1.0.3.zip",
       "format": "zip",
       "bytes": 1376194,
       "sha256": "dc8bcbb88823b0adc47b5fbc7c1b9986cdfc8eae991399dd3a0db2f50bcc0fa0",
@@ -2160,8 +2160,8 @@
     {
       "id": "genre-survival-wilderness",
       "title": "Survival wilderness",
-      "archive": "bk-art-genre-survival-wilderness-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-survival-wilderness-v1.0.2.zip",
+      "archive": "bk-art-genre-survival-wilderness-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-survival-wilderness-v1.0.3.zip",
       "format": "zip",
       "bytes": 1274860,
       "sha256": "07d57e3d5700f914c14de305eea505f54c0c81361a63e02b155961eb57dbcf7b",
@@ -2290,8 +2290,8 @@
     {
       "id": "genre-heist-caper",
       "title": "Heist caper",
-      "archive": "bk-art-genre-heist-caper-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-heist-caper-v1.0.2.zip",
+      "archive": "bk-art-genre-heist-caper-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-heist-caper-v1.0.3.zip",
       "format": "zip",
       "bytes": 979296,
       "sha256": "c9e939e1acde012b35bce64d1eb546f8b4d167416405c270a373e92444d699ca",
@@ -2420,8 +2420,8 @@
     {
       "id": "genre-cosy-mystery",
       "title": "Cosy mystery",
-      "archive": "bk-art-genre-cosy-mystery-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-genre-cosy-mystery-v1.0.2.zip",
+      "archive": "bk-art-genre-cosy-mystery-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-genre-cosy-mystery-v1.0.3.zip",
       "format": "zip",
       "bytes": 1357974,
       "sha256": "8db9554dfc476a667451614c70770a33085f3e81cc9002d2e03a48da2bef9e49",
@@ -2550,8 +2550,8 @@
     {
       "id": "covers",
       "title": "Covers and key art",
-      "archive": "bk-art-covers-v1.0.2.zip",
-      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.2/bk-art-covers-v1.0.2.zip",
+      "archive": "bk-art-covers-v1.0.3.zip",
+      "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/v1.0.3/bk-art-covers-v1.0.3.zip",
       "format": "zip",
       "bytes": 3816686,
       "sha256": "1fcf6fe51f3348b2cddbe5925e1616117567c60f72638a85b28ac9b0b9692d6b",
@@ -2978,8 +2978,8 @@
       "core": {
         "w": 384,
         "h": 576,
-        "bytes": 24706,
-        "sha256": "b0810de520574928bce474b8087bde7a074848da7fa71159b1ab6f9d13d26ed0"
+        "bytes": 25242,
+        "sha256": "aed7786715d70e94abc736b5ea4caf92e6062f6064cff0e7401b8d0818a2036a"
       },
       "renditions": [],
       "w": 512,
@@ -2996,8 +2996,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 40724,
-      "sha256": "177186a9dd52134463068d3d1f7fbbf552bb8173d48eca321ddbbeb7a2c8f096",
+      "bytes": 40896,
+      "sha256": "65d7f77e50d7466654bfbf814d0f71c1c23f3c7e6b8bdbccb700b62a4c8cc789",
       "alt": "Beau, neutral: calm and attentive, a hopeful half smile, his gloved right hand raised in an open conversational gesture and his left hand resting on his hip.",
       "tags": [
         "gm-sprite",
@@ -3010,13 +3010,8 @@
         "id": "gm-beau-neutral",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "fad0166ce26d6db7b46e6515c96e685b565116b8121aad4fd7a1f8d137f8e79b",
+        "promptHash": "c25c8101454942883d7b8386f55c0988a52f751f79f0cbdafd17e430e5626898",
         "references": [
-          {
-            "id": "gm-beau-neutral",
-            "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
-          },
           {
             "id": "beau-reference",
             "role": "identity",
@@ -3048,8 +3043,8 @@
       "core": {
         "w": 384,
         "h": 576,
-        "bytes": 23678,
-        "sha256": "caa4af2fd7011748851307ce50091fd48f552ebd4c737e61a75dd40f1b492896"
+        "bytes": 24698,
+        "sha256": "ba68979d0fdbac53a80b59f9595b53365f576fcbd2ff20ba86575cafe15f6309"
       },
       "renditions": [],
       "w": 512,
@@ -3066,8 +3061,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 39834,
-      "sha256": "9a50308b9fa66af433b8d501f7f9d4f56e0dade7ac3252a919af273177e35460",
+      "bytes": 40624,
+      "sha256": "566080d30f3fa73b7199ea1d6f0a838542739b360d23479e6bdc3815b0886b08",
       "alt": "Beau, pleased: a big warm grin, eyes bright, a thumbs up with his gloved right hand.",
       "tags": [
         "gm-sprite",
@@ -3080,30 +3075,20 @@
         "id": "gm-beau-pleased",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "19ab3c5a90b66f9930d625e2720ad66907f3f797a9a7d0be632291dd5f1937f3",
+        "promptHash": "0aacff40cdef82e354df131e40b2987e239199c7e58d6580ad72e4a61e5b4576",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3129,8 +3114,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 40126,
-      "sha256": "0f1a9782f7c8262db4395cdd5134789975764cc989fb11bb43629f8ea6b5cad2",
+      "bytes": 34356,
+      "sha256": "b958079f0b3a4922d26a031df30e3c290b23be56fb79189d30818b85e096ec13",
       "alt": "Beau, smug: a lopsided grin, one brow raised high, chin tipped up, arms folded.",
       "tags": [
         "gm-sprite",
@@ -3142,30 +3127,20 @@
         "id": "gm-beau-smug",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "72156b353ba7a72689bacd9eb5ee4e2cfae6815000e8b7b96bdd36e5cf65f57f",
+        "promptHash": "ff790bc066010991aa3417bc0cc659eeb547f7d70e52701a19b9364ca3e3bf53",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3191,8 +3166,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 37760,
-      "sha256": "d66162d5d20192a5e2b380543cfda8c38a9ccf3d004518085a480fc0c03d9521",
+      "bytes": 37646,
+      "sha256": "128dae63268503f78c7f6ed7484e50436c1f6031b31da787b32509c51f536197",
       "alt": "Beau, flustered: flushed cheeks, a sweat drop, an awkward wobbly grin, one hand rubbing the back of his neck.",
       "tags": [
         "gm-sprite",
@@ -3204,30 +3179,20 @@
         "id": "gm-beau-flustered",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "eb9c676be37ee94d0a4d68a9f14efd808d5e41e306725d0db5b001f7ad204c92",
+        "promptHash": "3142f12fa816da6cd2f9ce164defd08d4e6c477435116f8f1a26974efb6df889",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3242,8 +3207,8 @@
       "core": {
         "w": 384,
         "h": 576,
-        "bytes": 21650,
-        "sha256": "25b52abc7ac91d53348fba17d807c56d5a3befe6b4daf6952352aa2a94f0a341"
+        "bytes": 21286,
+        "sha256": "5fe32e1dff664cc3fa7a7efe6f98e3f86385103a158ee3d6f76d06cd54cff010"
       },
       "renditions": [],
       "w": 512,
@@ -3260,8 +3225,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 36276,
-      "sha256": "28b4f0ec61704a8ffe1a29fc074f3048cd7672cb9f5eb6f835c243325004db7c",
+      "bytes": 35446,
+      "sha256": "2c1168efd08f3027445cace6a7f17b35b497586acb2f914471917dc86b889a45",
       "alt": "Beau, worried: brows drawn up, mouth tight, hands clutched together at his chest.",
       "tags": [
         "gm-sprite",
@@ -3274,30 +3239,20 @@
         "id": "gm-beau-worried",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "c419251608ed30c9db8a8a94306ad7188154ccc19e6c64035eecd4e6c877f5e5",
+        "promptHash": "0d2a3a00ac7f3f63dbef39ea794e41783543411d0e6e2e72e7e3ec6ccfdec545",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3323,8 +3278,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 46392,
-      "sha256": "56a6369a382b6c54f04a61373ca4bed37bd5116ffa64435b97e3bd7786f5433d",
+      "bytes": 40370,
+      "sha256": "fdd9d825cb5d9456e890f94ef2a526902dea38e0af353ae4131b9d491963a558",
       "alt": "Beau, shocked: eyes wide, mouth open, hair forelock flying, hands thrown up.",
       "tags": [
         "gm-sprite",
@@ -3336,30 +3291,20 @@
         "id": "gm-beau-shocked",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "29474c5c935d99d618df9a44efc83abc7486b8c9695a387c56118ec7980495d4",
+        "promptHash": "41e8dc4ffdec24fde99cdb89b601e0d4464d5d5ffbce80cf5171629c86cf7eb3",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3385,8 +3330,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 41914,
-      "sha256": "b291e6cc005457cec7ccc5510e81f61b5af654d08c7e823eafd16fefa227cf0c",
+      "bytes": 38482,
+      "sha256": "ee88b967caa83f89deed7ad773b9e8b75f2403b27f08cb6899f37708e58a4b75",
       "alt": "Beau, wince: one eye squeezed shut, teeth clenched, shoulders hunched.",
       "tags": [
         "gm-sprite",
@@ -3398,30 +3343,20 @@
         "id": "gm-beau-wince",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "7c1f1c9283c6a39f8330651167a3328ac61176585beafb965bdc1a9aa762f83a",
+        "promptHash": "96a483f1987a3f3cfda060746fe9d270a6040ce350dc5466da4b0600a7b8ad2b",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3436,8 +3371,8 @@
       "core": {
         "w": 384,
         "h": 576,
-        "bytes": 25438,
-        "sha256": "71a93f70e59b781d74f08951b2954970b08686eed20710457baf7dae0d8f552c"
+        "bytes": 24758,
+        "sha256": "cc6859eb42d22f0ab61e06939c9e57d591f6109622dee14e2e356b0229d28a4b"
       },
       "renditions": [],
       "w": 512,
@@ -3454,8 +3389,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 41866,
-      "sha256": "87eb033059a512861d3c0e830b11c00bdc505fbed1f880df3af71345490fbd15",
+      "bytes": 40456,
+      "sha256": "5880871a4d62c126a4c7eb70f81272311c58aa245f615c30fb1a39c096da0bec",
       "alt": "Beau, grim: a level hard stare, mouth a flat line, jaw set, hands at his sides.",
       "tags": [
         "gm-sprite",
@@ -3468,30 +3403,20 @@
         "id": "gm-beau-grim",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "74d075d5dbb0f3b71d50f2670283f5abe4dd960311caae6a9ea6be64ee6a7ff6",
+        "promptHash": "512a17de570910f3c2f01e6af86f3d80b0fdc15bb3ce547e5e50f601a4ad524c",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3517,8 +3442,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 39804,
-      "sha256": "88771a44ce5cb3f4677d01653de54ea6acce7236644fbd031e6e33be4166098d",
+      "bytes": 40734,
+      "sha256": "eb2613b7faa520a0d59080d3d2ef619fe398705dbcd29093259cf926a3bf8db7",
       "alt": "Beau, laughing: head tipped back, eyes crinkled shut, a wide open laugh, one hand on his stomach.",
       "tags": [
         "gm-sprite",
@@ -3530,30 +3455,20 @@
         "id": "gm-beau-laughing",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "30984d7d08853d413bd691bf82a36966b240c460fcd7a7da3a5f5cfc6950a076",
+        "promptHash": "30cf85933f190b0b6ea69c07f5c2bf4f5b48ffc8eaf50408936b6e55bb87a0ce",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3579,8 +3494,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 39026,
-      "sha256": "0de7a1a524293ab93726a197a78ed8e5fcd1dc56daa2f1bc06e8a32b346eb80e",
+      "bytes": 34562,
+      "sha256": "a616de7ee44d2bb10bcef666893e3668601bcfbab7f7cdf0d341165cd06a673c",
       "alt": "Beau, thinking: eyes up and to the side, his gloved right hand at his chin, lips pursed.",
       "tags": [
         "gm-sprite",
@@ -3592,30 +3507,20 @@
         "id": "gm-beau-thinking",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "5c79908893ab1b76d3be7a9f47ce321c979be22913c063f30629bc8d690321a8",
+        "promptHash": "30349074f3ea841e8376c1d0426d14399e31278866d634f082f9918f7c101d6f",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3641,8 +3546,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 40200,
-      "sha256": "e58ebc7f2957267c9ee1f357a19a56a26c43cd673670f9de1a4082ebf1a1f3ec",
+      "bytes": 38882,
+      "sha256": "24014514b4302f8a15028cc2082773d69124035f19fdf50ad0d8755a21974288",
       "alt": "Beau, proud: chest puffed out, chin raised, one hand on his chest, a beaming smile.",
       "tags": [
         "gm-sprite",
@@ -3654,30 +3559,20 @@
         "id": "gm-beau-proud",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "e7ad4d7896e79d0e96c9c4062cd280a306c9762adbf8ad4c53f19223aa4ac474",
+        "promptHash": "f2737f615aa927bc5ed4242c6ac6c9c9e12e31e2f161472a7a5ec71b7a65c7d8",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -3703,8 +3598,8 @@
         "w": 0.6,
         "h": 0.92
       },
-      "bytes": 39902,
-      "sha256": "ffe00e589ceeccc261105475f58077ce118c67f98f88e25d5b2cb15a375754ff",
+      "bytes": 38302,
+      "sha256": "1da8e46a93a9ce6101dfdf570b3c4167b37ee86cd9a1502f2e1cf596f3c00c1e",
       "alt": "Beau, mourning: eyes lowered and glistening, mouth soft and sad, one hand over his heart.",
       "tags": [
         "gm-sprite",
@@ -3716,30 +3611,20 @@
         "id": "gm-beau-mourning",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "779971793e521a82b00baf22225d2eab845c64d0bd0f72e14db79243ee3d6dd0",
+        "promptHash": "454ba122380318b38ad8cbd56022a4ea87a149fedb649327a71d847133873bd7",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       }
     },
@@ -15267,8 +15152,8 @@
         "w": 0.76,
         "h": 0.92
       },
-      "bytes": 43220,
-      "sha256": "34cf9b30a02936ab6664e78b616fdedd61ba17c75d97a9b6439884015ad8dd6e",
+      "bytes": 44708,
+      "sha256": "66e687041137fbf467236b8c2a1092088b5a81f62f6488bc4a22f386e248915c",
       "alt": "Beau, battle ready: feet planted, a polished silver tray raised like a shield in his gloved right hand, a determined grin with a nervous sweat drop.",
       "tags": [
         "gm-combat-pose",
@@ -15281,30 +15166,20 @@
         "id": "gm-beau-combat-ready",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "3779038753fc82ce6efe3128028800934776cba1a10e2c795ef7a36760fa6b57",
+        "promptHash": "8af5ecdb6df96abb5253ea2048fc9a0ff110b7e295d56e2c102b4819dee55f60",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       },
       "supplement": "battle"
@@ -15331,8 +15206,8 @@
         "w": 0.76,
         "h": 0.92
       },
-      "bytes": 48422,
-      "sha256": "0a4f31589847ee8cd009ea3f09146a9ac6c0dd126b940ba8e0fe7d47ce9d9031",
+      "bytes": 47016,
+      "sha256": "0d075cf40e877005d587efd0c13957ea03d44975dafb7c69969dacb7221ff062",
       "alt": "Beau, struck: recoiling backwards mid-stumble, tray knocked askew, eyes squeezed shut, hair forelock flying, no blood, no wounds.",
       "tags": [
         "gm-combat-pose",
@@ -15345,30 +15220,20 @@
         "id": "gm-beau-combat-struck",
         "model": "gemini-nano-banana-3",
         "stage": "edit",
-        "promptHash": "eee4643539ae6366fefce3399298ea91ae77d4408fabb66b8213b1341912f85f",
+        "promptHash": "3dff90e9331e16be15f4acd3d9630b0452cbcf54ad9f6f8d781a5997f8f3e3ff",
         "references": [
           {
             "id": "gm-beau-neutral",
             "role": "anchor",
-            "sha256": "cadbb5ba4677ac0932a80cd94dc9f3f5d9a01593e5c07f209c0bfa1c2d8b8087"
+            "sha256": "511abf2673d0b581f28bdd6d780739dc40846f19503cec44068067d60cea0f5d"
           },
           {
             "id": "beau-reference",
             "role": "identity",
             "sha256": "711337ce3d91c3d0d300c00a26acb769319b1943858ab89312d636517b7c2807"
-          },
-          {
-            "id": "beau-face",
-            "role": "identity-face",
-            "sha256": "5e6e86bf72e5c4bb5cb10635f3c1dd6129747d61aa0e7c5335744558bf050d46"
-          },
-          {
-            "id": "beau-outfit",
-            "role": "identity-outfit",
-            "sha256": "fb7f4275c28d1cc2132eaf601b49b3a0969e4acf1705f461a1a05a498af4113a"
           }
         ],
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "status": "approved"
       },
       "supplement": "battle"
