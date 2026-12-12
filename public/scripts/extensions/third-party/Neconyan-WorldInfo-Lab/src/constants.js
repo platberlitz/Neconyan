@@ -68,6 +68,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     trigger: 'normal',
     seed: 1,
     selectedBook: '',
+    attachedBooks: Object.freeze([]),
+    includeActiveBooks: false,
     historyLimit: 100,
 });
 

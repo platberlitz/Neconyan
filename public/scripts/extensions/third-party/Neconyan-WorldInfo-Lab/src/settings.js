@@ -8,6 +8,9 @@ function integer(value, fallback, min, max) {
 
 export function normalizeSettings(value) {
     const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    const attachedBooks = Array.isArray(source.attachedBooks)
+        ? [...new Set(source.attachedBooks.filter(item => typeof item === 'string' && item.trim().length > 0))].slice(0, 100)
+        : [];
     return {
         schemaVersion: DEFAULT_SETTINGS.schemaVersion,
         lastTab: ['scan', 'trace', 'tests', 'batch', 'health'].includes(source.lastTab)
@@ -17,6 +20,8 @@ export function normalizeSettings(value) {
         trigger: GENERATION_TRIGGERS.includes(source.trigger) ? source.trigger : DEFAULT_SETTINGS.trigger,
         seed: integer(source.seed, DEFAULT_SETTINGS.seed, 0, 0xffffffff),
         selectedBook: typeof source.selectedBook === 'string' ? source.selectedBook : '',
+        attachedBooks,
+        includeActiveBooks: attachedBooks.length > 0 ? Boolean(source.includeActiveBooks) : false,
         historyLimit: integer(source.historyLimit, DEFAULT_SETTINGS.historyLimit, 10, 500),
     };
 }
