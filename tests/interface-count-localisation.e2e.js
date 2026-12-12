@@ -202,7 +202,7 @@ test('tag summaries, selections, chip labels and the bulk badge survive repeated
         document.body.append(window.h('span', { id: 'other', text: 'Not selected' }));
         window.relocalize();
     });
-    await expect(page.locator('.neconyan-tag-summary-item')).toHaveText(['tags_few [2]', 'folders_one [1]', '0 notes']);
+    await expect(page.locator('.neconyan-tag-summary-item')).toHaveText(['tags_few [2]', 'folders_one [1]', 'scratchpad_notes_many [0]']);
     await expect(page.locator('#neconyan_tag_merge_count, #neconyan_tag_bulk_delete_count')).toHaveText(['tags_selected_few [2]', 'tags_selected_few [2]']);
     await expect(page.locator('#neconyan_tag_char_selection_count')).toHaveText('characters_selected_one [1]');
     await expect(page.locator('.neconyan-tag-entity-meta')).toHaveText('tags_one [1]');

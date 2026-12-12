@@ -619,7 +619,7 @@ function getTagBlock(tag, entities, hidden = 0, isUseless = false) {
     template.attr({ 'tagid': tag.id, 'id': `BogusFolder${tag.id}` });
     template.find('.avatar').css({ 'background-color': safeTagColor(tag.color), 'color': safeTagColor(tag.color2) }).attr({ title: t`[Folder] ${tag.name}`, 'data-i18n-ignore': '' });
     template.find('.ch_name').text(tag.name).attr('title', `[Folder] ${tag.name}`);
-    template.find('.bogus_folder_hidden_counter').text(hidden > 0 ? `${hidden} hidden` : '');
+    template.find('.bogus_folder_hidden_counter').text(hidden > 0 ? formatInterfaceSlots(translate('${0} hidden', 'scoped.tags.hidden_count'), i18n, hidden) : '');
     template.find('.bogus_folder_counter').text(`${count} ` + (count != 1 ? t`characters` : t`character`));
     template.find('.bogus_folder_icon').addClass(tagFolder.fa_icon);
     if (isUseless) template.addClass('useless');
@@ -1071,7 +1071,7 @@ async function importTags(character, { importSetting = null } = {}) {
 
     const tagsToImport = tagNamesToImport.map(tag => getTag(tag, { createNew: true }));
     const added = addTagsToEntity(tagsToImport, character.avatar);
-    const tagNames = tagsToImport.map(x => escapeHtml(x.name)).join(', ');
+    const tagNames = `<span data-i18n-ignore>${tagsToImport.map(x => escapeHtml(x.name)).join(', ')}</span>`;
 
     if (added) {
         toastr.success(t`Imported tags:` + `<br />${tagNames}`, t`Importing Tags`, { escapeHtml: false });
@@ -1219,7 +1219,7 @@ function getTag(tagName, { createNew = false } = {}) {
 function createNewTag(tagName) {
     const existing = getTag(tagName);
     if (existing) {
-        toastr.warning(`Cannot create new tag. A tag with the name already exists:<br />${escapeHtml(existing.name)}`, 'Creating Tag', { escapeHtml: false });
+        toastr.warning(`Cannot create new tag. A tag with the name already exists:<br /><span data-i18n-ignore>${escapeHtml(existing.name)}</span>`, 'Creating Tag', { escapeHtml: false });
         return existing;
     }
 
@@ -1368,7 +1368,7 @@ function printTagList(element, { tags = undefined, addTag = undefined, forEntity
 
         // Print the placeholder object with its styling and action to show the remaining tags
         /** @type {Tag} */
-        const placeholderTag = { id: id, name: '...', title: `${tagsSkipped} tags not displayed.\n\nClick to expand remaining tags.`, color: 'transparent', action: showHiddenTags, class: 'placeholder-expander' };
+        const placeholderTag = { id: id, name: '...', title: t`${tagsSkipped} tags not displayed.\n\nClick to expand remaining tags.`, color: 'transparent', action: showHiddenTags, class: 'placeholder-expander' };
         // It should never be marked as a removable tag, because it's just an expander action
         /** @type {TagOptions} */
         const placeholderTagOptions = { ...tagOptions, removable: false };
@@ -2300,7 +2300,7 @@ async function importTagManagerNotes(data) {
 function showTagRestoreWarnings(title, warnings) {
     toastr.warning('Some entries were skipped. Click this message for details.', title, {
         timeOut: toastr.options.timeOut * 2, // Display double the time
-        onclick: () => Popup.show.text(title, `<samp class="justifyLeft">${DOMPurify.sanitize(warnings.join('\n'))}</samp>`, { allowVerticalScrolling: true }),
+        onclick: () => Popup.show.text(title, `<samp class="justifyLeft" data-i18n-ignore>${DOMPurify.sanitize(warnings.map(warning => i18n.localizeMessage(warning)).join('\n'))}</samp>`, { allowVerticalScrolling: true }),
     });
     console.warn(`${title.toUpperCase()}\n====================\n${warnings.join('\n')}`);
 }
@@ -2418,7 +2418,7 @@ async function onTagsPruneClick() {
     refreshTagManagerConsumers();
     reprintTagManager();
 
-    toastr.success(t`Unused tags${prunedNotes ? ' and notes' : ''} pruned successfully.`);
+    toastr.success(prunedNotes ? t`Unused tags and notes pruned successfully.` : t`Unused tags pruned successfully.`);
 }
 
 function onTagCreateClick() {
@@ -2431,7 +2431,7 @@ function onTagCreateClick() {
     const existing = getTag(tagName);
 
     if (existing) {
-        toastr.warning(`A tag named '${existing.name}' already exists.`, 'Create Tag');
+        toastr.warning(t`A tag named '${existing.name}' already exists.`, 'Create Tag')?.find?.('.toast-message').attr('data-i18n-ignore', '');
         nameInput.val('').trigger('input');
         flashHighlight(root.find(`.tag_view_item[id="${existing.id}"]`));
         return;
@@ -2609,7 +2609,7 @@ function appendViewTagToList(list, tag, count, record = null) {
     });
 
     const note = getTagNote(tag);
-    const notePreview = template.find('.neconyan-tag-note-preview');
+    const notePreview = template.find('.neconyan-tag-note-preview').attr('data-i18n-ignore', '');
     const noteDrawer = template.find('.neconyan-tag-note-drawer');
     const noteToggle = template.find('.neconyan-tag-note-toggle');
     const noteInput = template.find('.neconyan-tag-note-input');
@@ -3003,7 +3003,7 @@ function renderTagAssignedDrawer(tag, drawer) {
         const avatar = $('<span class="neconyan-tag-assigned-avatar"></span>');
         $('<img alt="" loading="lazy" decoding="async">').attr('src', getTagManagerEntityAvatarUrl(entity)).appendTo(avatar);
         const identity = $('<span class="neconyan-tag-assigned-identity"></span>');
-        $('<span class="neconyan-tag-assigned-name"></span>').text(entity.name).appendTo(identity);
+        $('<span class="neconyan-tag-assigned-name" data-i18n-ignore></span>').text(entity.name).appendTo(identity);
         $('<span class="neconyan-tag-assigned-type"></span>').text(entity.type === 'group' ? t`Group` : t`Character`).appendTo(identity);
         const actions = $('<span class="neconyan-tag-assigned-actions"></span>');
         const openButton = $('<button type="button" class="menu_button"></button>').text(t`Open`);
@@ -3052,7 +3052,7 @@ function updateTagManagerSummary() {
     const items = [
         formatInterfaceCount('tags', tags.length, i18n),
         formatInterfaceCount('folders', folderCount, i18n),
-        noteCount === 1 ? t`1 note` : t`${noteCount} notes`,
+        formatInterfaceCount('scratchpad_notes', noteCount, i18n),
     ];
 
     items.forEach((item, index) => {
@@ -3187,7 +3187,7 @@ function renderTagManagerAssignChips() {
         if (isBogusFolder(tag)) {
             chip.append($('<i class="fa-solid fa-folder" aria-hidden="true"></i>'));
         }
-        chip.append($('<span></span>').text(tag.name));
+        chip.append($('<span data-i18n-ignore></span>').text(tag.name));
         chip.on('click', () => {
             const tagId = String(tag.id);
             if (tagManagerState.selectedAssignTagIds.has(tagId)) {
@@ -3247,7 +3247,7 @@ function onCreateAssignTagClick() {
 
     let tag = getTag(name);
     if (tag) {
-        toastr.info(`'${tag.name}' already exists, so it was picked instead.`, 'Create Tag');
+        toastr.info(t`'${tag.name}' already exists, so it was picked instead.`, 'Create Tag')?.find?.('.toast-message').attr('data-i18n-ignore', '');
     } else {
         tag = createNewTag(name);
         saveSettingsDebounced();
@@ -3441,7 +3441,7 @@ function appendTagManagerEntityRow(container, record) {
         meta.append($('<span></span>').text(record.folderTags.map(tag => tag.name).join(', ')));
     }
     identity.append(nameLine, meta);
-    const notePreview = $('<span class="neconyan-tag-entity-note-preview"></span>')
+    const notePreview = $('<span class="neconyan-tag-entity-note-preview" data-i18n-ignore></span>')
         .text(record.note)
         .prop('hidden', !record.note);
     identity.append(notePreview);
@@ -3491,7 +3491,9 @@ function appendTagManagerEntityRow(container, record) {
             populated = true;
             const fragment = document.createDocumentFragment();
             for (const tag of unassignedTags) {
-                fragment.append(new Option(tag.name, String(tag.id)));
+                const option = new Option(tag.name, String(tag.id));
+                option.setAttribute('data-i18n-ignore', '');
+                fragment.append(option);
             }
             addSelect[0].append(fragment);
             addSelect[0].selectedIndex = 0;
@@ -3521,19 +3523,19 @@ function appendTagManagerEntityRow(container, record) {
         .text('Notes')
         .attr('data-i18n', 'Notes')
         .attr('aria-expanded', String(tagManagerState.openEntityNoteKeys.has(record.key)))
-        .attr('title', record.note ? 'Edit organiser note' : 'Add organiser note')
+        .attr('title', record.note ? t`Edit organiser note` : t`Add organiser note`)
         .toggleClass('has-note', Boolean(record.note));
     actions.append(noteToggle);
     const noteDrawer = $('<div class="neconyan-tag-entity-note" hidden></div>');
-    const noteInput = $('<textarea class="text_pole" rows="3" placeholder="What you keep forgetting about this one."></textarea>')
-        .attr('aria-label', `Organiser note for '${record.name}'`);
+    const noteInput = $('<textarea class="text_pole" rows="3" data-i18n-ignore></textarea>')
+        .attr({ 'aria-label': t`Organiser note for '${record.name}'`, placeholder: t`What you keep forgetting about this one.` });
     noteInput.val(getEntityOrganizerNote(power_user, record.key));
     const saveNote = () => {
         const note = noteInput.val()?.toString() ?? '';
         if (setEntityOrganizerNote(power_user, record.key, note)) {
             saveSettingsDebounced();
             noteToggle.toggleClass('has-note', Boolean(note.trim()));
-            noteToggle.attr('title', note.trim() ? 'Edit organiser note' : 'Add organiser note');
+            noteToggle.attr('title', note.trim() ? t`Edit organiser note` : t`Add organiser note`);
             updateTagManagerSummary();
         }
     };

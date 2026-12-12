@@ -10,6 +10,7 @@ import { t } from './i18n.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { initModelRotation, mountModelRotationPanel } from './neconyan-model-rotation.js';
 import { foldSearchText } from './util/fuzzy-search.js';
+import { shownError } from './shown-error.js';
 
 const nativeState = {
     characterRoot: null,
@@ -471,7 +472,7 @@ async function mutateLorebookFolders(mutator, render) {
         render();
         return true;
     } catch (error) {
-        globalThis.toastr?.error?.(error?.message || 'Lorebook folders could not be saved.', 'Lorebooks');
+        globalThis.toastr?.error?.(shownError(error) || 'Lorebook folders could not be saved.', 'Lorebooks');
         render();
         return false;
     }
@@ -519,11 +520,11 @@ function createLorebookLibrary(worldInfo) {
         searchTimer = setTimeout(() => renderLorebookLibrary(library), 120);
     });
     newFolder.addEventListener('click', async () => {
-        const name = window.prompt('Name this lorebook folder:')?.trim();
+        const name = window.prompt(t`Name this lorebook folder:`)?.trim();
         if (!name) return;
         const metadata = getNeconyanLorebookFolders();
         if (metadata.folders.some(folder => folder.name.toLowerCase() === name.toLowerCase())) {
-            globalThis.toastr?.warning?.('A folder with that name already exists.', 'Lorebooks');
+            globalThis.toastr?.warning?.(t`A folder with that name already exists.`, 'Lorebooks');
             return;
         }
         await mutateLorebookFolders(current => ({
@@ -620,11 +621,11 @@ function renderLorebookLibrary(library) {
             const rename = button('Rename', 'neconyan-lorebook-folder-action');
             rename.addEventListener('click', async event => {
                 event.stopPropagation();
-                const nextName = window.prompt('Rename this folder:', label)?.trim();
+                const nextName = window.prompt(t`Rename this folder:`, label)?.trim();
                 if (!nextName || nextName === label) return;
                 const currentMetadata = getNeconyanLorebookFolders();
                 if (currentMetadata.folders.some(folder => folder.id !== id && folder.name.toLowerCase() === nextName.toLowerCase())) {
-                    globalThis.toastr?.warning?.('A folder with that name already exists.', 'Lorebooks');
+                    globalThis.toastr?.warning?.(t`A folder with that name already exists.`, 'Lorebooks');
                     return;
                 }
                 await mutateLorebookFolders(current => ({
@@ -635,7 +636,7 @@ function renderLorebookLibrary(library) {
             const remove = button('Delete', 'neconyan-lorebook-folder-action caution');
             remove.addEventListener('click', async event => {
                 event.stopPropagation();
-                if (!window.confirm(`Delete the folder “${label}”? Its books will become Unfiled.`)) return;
+                if (!window.confirm(t`Delete the folder “${label}”? Its books will become Unfiled.`)) return;
                 if (nativeState.lorebookFolder === id) nativeState.lorebookFolder = 'all';
                 await mutateLorebookFolders(current => ({
                     ...current,
@@ -669,6 +670,8 @@ function renderLorebookLibrary(library) {
         open.append(element('i', 'fa-solid fa-book-open', ''), element('span', 'neconyan-lorebook-book-name', name));
         open.addEventListener('click', () => selectLorebook(name));
         const location = element('span', 'neconyan-lorebook-book-location', getLorebookFolderName(metadata, metadata.assignments[name]));
+        // "Unfiled" is built with t; any other text here is a folder's name.
+        location.setAttribute('data-i18n-ignore', '');
         const move = document.createElement('select');
         move.className = 'text_pole neconyan-lorebook-book-move';
         move.setAttribute('aria-label', t`Folder for ${name}`);

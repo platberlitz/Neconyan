@@ -3,6 +3,8 @@
 import { abortableSleep, getRetryAfterMs, isTransientProviderStatus, isTrustedProviderOutputUrl } from "./hosted-provider.js";
 import { readProviderErrorResponse } from "./provider-adapters.js";
 import { readResponseText } from "./security.js";
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
 
 export const PIXAI_API_BASE = "https://api.pixai.art/v2";
 export const PIXAI_CREATE_URL = `${PIXAI_API_BASE}/image/create`;
@@ -125,22 +127,22 @@ function truncateText(value, limit) {
 
 function parsePixaiLoras(value) {
     if (value == null) return [];
-    if (typeof value !== "string") throw new Error("Enter PixAI LoRAs as a comma-separated list of version IDs or links.");
+    if (typeof value !== "string") throw new Error(uiText("Enter PixAI LoRAs as a comma-separated list of version IDs or links."));
     if (!value.trim()) return [];
     const entries = value.split(",", MAX_PIXAI_LORAS + 1);
-    if (entries.length > MAX_PIXAI_LORAS) throw new Error("Use at most 15 PixAI LoRAs. Your plan may allow fewer.");
+    if (entries.length > MAX_PIXAI_LORAS) throw new Error(uiText("Use at most 15 PixAI LoRAs. Your plan may allow fewer."));
     const seen = new Set();
     return entries.map((entry, index) => {
         const match = /^(?:https:\/\/(?:www\.)?pixai\.art\/model\/\d+\/(\d+)\/?|(\d+))(?:\s*:\s*(.*))?$/i.exec(entry.trim());
         const label = `PixAI LoRA ${index + 1}`;
-        if (!match) throw new Error(`${label}: enter the version ID or the PixAI version link.`);
+        if (!match) throw new Error(formatLocaleSlots(uiText("${0}: enter the version ID or the PixAI version link."), label));
         // PixAI IDs exceed JavaScript's safe integer range. Keep them as strings.
         const modelId = match[1] ?? match[2];
-        if (seen.has(modelId)) throw new Error(`${label}: this version is already in the list.`);
+        if (seen.has(modelId)) throw new Error(formatLocaleSlots(uiText("${0}: this version is already in the list."), label));
         const rawWeight = match[3];
         const weight = rawWeight === undefined ? 1 : Number(rawWeight);
         if (rawWeight !== undefined && (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(rawWeight) || weight > 1)) {
-            throw new Error(`${label}: use a weight between 0 and 1, or leave it out.`);
+            throw new Error(formatLocaleSlots(uiText("${0}: use a weight between 0 and 1, or leave it out."), label));
         }
         seen.add(modelId);
         return { modelId, weight };
@@ -159,7 +161,7 @@ export function buildPixaiImageRequest({
     const modelVersionId = normalizePixaiModel(model);
     const family = getPixaiModelFamily(modelVersionId);
     const finalPrompt = truncateText(prompt, family === "tsubaki" ? TSUBAKI_PROMPT_LIMIT : DEFAULT_PROMPT_LIMIT);
-    if (!finalPrompt.trim()) throw new Error("PixAI needs a prompt");
+    if (!finalPrompt.trim()) throw new Error(uiText("PixAI needs a prompt"));
     const finalNegative = truncateText(negative, NEGATIVE_PROMPT_LIMIT);
     const resolution = getPixaiSize(width, height);
     const body = {
@@ -228,13 +230,12 @@ function defaultCreateError(message) {
     return new Error(message);
 }
 
-async function describePixaiError(response, action) {
+async function describePixaiError(response, caption) {
     const { data, message } = await readProviderErrorResponse(response);
     const code = typeof data?.code === "string" && /^[A-Z0-9_]{2,64}$/.test(data.code) ? data.code : "";
     const label = code ? `${response.status} ${code}` : String(response.status);
     const detail = message && message !== code ? message : (response.statusText || "no detail");
-    if (response.status === 401) return `PixAI rejected the API key (${label}): ${detail}`;
-    return `PixAI ${action} failed (${label}): ${detail}`;
+    return formatLocaleSlots(response.status === 401 ? uiText("PixAI rejected the API key (${0}): ${1}") : caption, label, detail);
 }
 
 async function readJson(response, createError) {
@@ -262,7 +263,7 @@ export async function createPixaiTask({ body, apiKey, fetchImpl = globalThis.fet
         redirect: "error",
         signal,
     });
-    if (!response.ok) throw createError(await describePixaiError(response, "image request"), "QIG_PROVIDER_ERROR");
+    if (!response.ok) throw createError(await describePixaiError(response, uiText("PixAI image request failed (${0}): ${1}")), "QIG_PROVIDER_ERROR");
     const task = await readJson(response, createError);
     const id = typeof task?.id === "string" ? task.id.trim() : (Number.isSafeInteger(task?.id) ? String(task.id) : "");
     if (!isValidPixaiTaskId(id)) throw createError("PixAI did not return a task ID", "QIG_PROVIDER_ERROR");
@@ -291,6 +292,8 @@ export function pickPixaiMediaUrl(items, mediaId) {
 export function describePixaiTaskFailure(task) {
     const status = String(task?.status || "failed").toLowerCase();
     const detail = String(task?.taskStatusMsgI18n?.defaultMessage || "").trim().slice(0, 1000);
+    if (status === "failed") return detail ? formatLocaleSlots(uiText("PixAI image failed: ${0}"), detail) : uiText("PixAI image failed");
+    if (status === "cancelled" && !detail) return uiText("PixAI image cancelled");
     return `PixAI image ${status}${detail ? `: ${detail}` : ""}`;
 }
 
@@ -333,14 +336,14 @@ export async function pollPixaiTask({
                 await wait(getRetryAfterMs(response), signal);
                 continue;
             }
-            throw createError(await describePixaiError(response, "status check"), "QIG_PROVIDER_ERROR");
+            throw createError(await describePixaiError(response, uiText("PixAI status check failed (${0}): ${1}")), "QIG_PROVIDER_ERROR");
         }
         seenTask = true;
         const task = await readJson(response, createError);
         const status = String(task?.status || "").toLowerCase();
         if (status === "completed") {
             const output = getPixaiTaskOutput(task);
-            if (!output) throw createError("PixAI finished without an image", "QIG_BAD_IMAGE");
+            if (!output) throw createError(uiText("PixAI finished without an image"), "QIG_BAD_IMAGE");
             if (output.url && isTrustedPixaiImageUrl(output.url)) return output.url;
             if (!output.mediaId) throw unsafePixaiImageUrl(createError);
             // Recover the same image through PixAI without fetching an untrusted URL or submitting again.
@@ -350,9 +353,9 @@ export async function pollPixaiTask({
                 redirect: "error",
                 signal,
             });
-            if (!lookup.ok) throw createError(await describePixaiError(lookup, "image lookup"), "QIG_PROVIDER_ERROR");
+            if (!lookup.ok) throw createError(await describePixaiError(lookup, uiText("PixAI image lookup failed (${0}): ${1}")), "QIG_PROVIDER_ERROR");
             const url = pickPixaiMediaUrl(await readJson(lookup, createError), output.mediaId);
-            if (!url) throw createError("PixAI finished, but its image address is unavailable", "QIG_BAD_IMAGE");
+            if (!url) throw createError(uiText("PixAI finished, but its image address is unavailable"), "QIG_BAD_IMAGE");
             if (!isTrustedPixaiImageUrl(url)) throw unsafePixaiImageUrl(createError);
             return url;
         }

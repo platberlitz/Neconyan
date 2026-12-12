@@ -264,6 +264,9 @@ function visitServer(directory) {
     }
 }
 if (fs.existsSync(serverRoot)) visitServer(serverRoot);
+// visit() skips every folder called lib. Quick Image Gen keeps its own code in one, so its uiText() messages are read here.
+const imageGenLib = path.join(root, 'scripts/extensions/quick-image-gen/lib');
+if (fs.existsSync(imageGenLib)) visitServer(imageGenLib);
 // Bundled assistant roles and summaries are shown on Home as plain text.
 const assistants = JSON.parse(fs.readFileSync(path.resolve('default/content/assistants/manifest.json'), 'utf8'));
 for (const personality of assistants.personalities || []) [personality.role, personality.summary].forEach(addCaption);

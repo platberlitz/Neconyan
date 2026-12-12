@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
 import { readResponseText } from "./security.js";
 
 const MAX_WORKFLOW_BYTES = 1024 * 1024;
@@ -131,10 +133,10 @@ export function buildComfyBuiltinWorkflow(options = {}) {
         const vaeModel = String(options.vaeModel || "").trim();
         const clipType = String(options.clipType || "flux").trim() || "flux";
         if (!clipModel1) {
-            throw new Error("ComfyUI Diffusion/UNET mode requires CLIP Model 1");
+            throw new Error(uiText("ComfyUI Diffusion/UNET mode requires CLIP Model 1"));
         }
         if (!vaeModel) {
-            throw new Error("ComfyUI Diffusion/UNET mode requires a VAE Model");
+            throw new Error(uiText("ComfyUI Diffusion/UNET mode requires a VAE Model"));
         }
         workflow["11"] = {
             class_type: "UNETLoader",
@@ -175,11 +177,11 @@ function cloneJsonInput(value) {
     if (typeof value === "string") {
         if (byteLength(value) > MAX_WORKFLOW_BYTES) throw new Error("ComfyUI workflow JSON is too large");
         const source = value.trim();
-        if (!source) throw new Error("ComfyUI workflow JSON is required");
+        if (!source) throw new Error(uiText("ComfyUI workflow JSON is required"));
         try {
             return JSON.parse(source);
         } catch {
-            throw new Error("ComfyUI workflow must be valid JSON");
+            throw new Error(uiText("ComfyUI workflow must be valid JSON"));
         }
     }
 
@@ -237,7 +239,7 @@ export function parseComfyWorkflow(value) {
     const promptNodes = getPromptNodes(parsed);
     if (Array.isArray(parsed.nodes) || Array.isArray(parsed.links)
         || Array.isArray(promptNodes.nodes) || Array.isArray(promptNodes.links)) {
-        throw new Error("ComfyUI visual workflow export detected; export and use API format instead");
+        throw new Error(uiText("ComfyUI visual workflow export detected; export and use API format instead"));
     }
     assertBoundedDepth(parsed);
     validateNodeMap(promptNodes);
@@ -506,10 +508,10 @@ function parseBaseUrl(value) {
     try {
         parsed = new URL(String(value || "").trim());
     } catch {
-        throw new Error("ComfyUI base URL must be an absolute HTTP or HTTPS URL");
+        throw new Error(uiText("ComfyUI base URL must be an absolute HTTP or HTTPS URL"));
     }
     if (!/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password) {
-        throw new Error("ComfyUI base URL must use HTTP or HTTPS without embedded credentials");
+        throw new Error(uiText("ComfyUI base URL must use HTTP or HTTPS without embedded credentials"));
     }
     parsed.search = "";
     parsed.hash = "";
@@ -765,7 +767,7 @@ async function disposeResponseBody(response) {
 }
 
 function historyTimeoutError(timeoutMs) {
-    const error = new Error(`ComfyUI history polling timed out after ${timeoutMs} ms`);
+    const error = new Error(formatLocaleSlots(uiText("ComfyUI history polling timed out after ${0} ms"), timeoutMs));
     error.code = "COMFY_HISTORY_TIMEOUT";
     return error;
 }
@@ -823,10 +825,10 @@ export async function pollComfyHistory(promptId, options = {}) {
                     }
                     const result = parseComfyHistoryEntry(history[promptId], options);
                     if (result.state === "success") return result;
-                    if (result.state === "error") throw new Error(`ComfyUI execution error: ${result.message}`);
-                    if (result.state === "interrupted") throw new Error(`ComfyUI execution interrupted: ${result.message}`);
+                    if (result.state === "error") throw new Error(formatLocaleSlots(uiText("ComfyUI execution error: ${0}"), result.message));
+                    if (result.state === "interrupted") throw new Error(formatLocaleSlots(uiText("ComfyUI execution interrupted: ${0}"), result.message));
                     if (result.state === "completed_no_images") {
-                        throw new Error("ComfyUI completed without images matching the requested output selection");
+                        throw new Error(uiText("ComfyUI completed without images matching the requested output selection"));
                     }
                 }
             }

@@ -1,3 +1,5 @@
+import { uiText } from "../../../ui-text.js";
+
 export function createAccessibleIconButton(documentRef, {
     tagName = "button",
     id = "",
@@ -43,8 +45,8 @@ export function resolveMainGenerationControlState({
             ariaBusy: true,
             disabled: false,
             iconClass: cancelling ? "fa-spinner fa-spin" : "fa-stop",
-            label: cancelling ? "Cancelling..." : "Cancel",
-            title: cancelling ? "Cancellation requested" : "Cancel active image generation",
+            label: cancelling ? uiText("Cancelling...") : "Cancel",
+            title: cancelling ? uiText("Cancellation requested") : uiText("Cancel active image generation"),
         };
     }
     if (active && manageBusyState) {
@@ -54,7 +56,7 @@ export function resolveMainGenerationControlState({
             disabled: true,
             iconClass: "fa-spinner fa-spin",
             label: "Generating...",
-            title: "Image generation is active; use the palette button to cancel",
+            title: uiText("Image generation is active; use the palette button to cancel"),
         };
     }
     return {

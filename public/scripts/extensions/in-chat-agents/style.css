@@ -4198,22 +4198,121 @@ body.neconyan .ica--standalone-title { display: none; }
     padding-left: 0;
 }
 
-.ica--companion-quick-history,
-.ica--bulk-history {
+.ica--companion-prompt-group,
+.ica--companion-prompt-settings.ica--advanced-options {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--ica-border-subtle, var(--neco-border, var(--SmartThemeBorderColor)));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--ica-bg-raised, var(--neco-raised, var(--SmartThemeChatTintColor))) 55%, transparent);
+}
+
+.ica--companion-prompt-header {
+    display: flex;
     align-items: center;
-    gap: 6px 12px;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--ica-border-subtle, var(--neco-border, var(--SmartThemeBorderColor)));
+    border-start-start-radius: 9px;
+    border-start-end-radius: 9px;
+    background: color-mix(in srgb, var(--ica-bg-raised, var(--neco-raised, var(--SmartThemeChatTintColor))) 72%, transparent);
+}
+
+.ica--companion-prompt-header strong {
+    font-size: 0.9em;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ica-text, var(--neco-ink, var(--SmartThemeBodyColor)));
+}
+
+.ica--companion-prompt-settings.ica--advanced-options > summary {
+    min-height: 36px;
+    padding: 6px 12px;
+    margin-bottom: 0;
+    color: var(--ica-text, var(--neco-ink, var(--SmartThemeBodyColor)));
+    font-weight: 600;
+    list-style: none;
+    user-select: none;
+    box-sizing: border-box;
+}
+
+.ica--companion-prompt-settings.ica--advanced-options > summary::-webkit-details-marker {
+    display: none;
+}
+
+.ica--companion-prompt-settings.ica--advanced-options[open] > summary {
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--ica-border-subtle, var(--neco-border, var(--SmartThemeBorderColor)));
+    border-start-start-radius: 9px;
+    border-start-end-radius: 9px;
+    background: color-mix(in srgb, var(--ica-bg-raised, var(--neco-raised, var(--SmartThemeChatTintColor))) 72%, transparent);
+}
+
+.ica--companion-quick-history {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 5px 12px;
+    box-sizing: border-box;
+}
+
+.ica--companion-quick-history + .ica--companion-quick-history {
+    border-top: 1px solid color-mix(in srgb, var(--ica-border-subtle, var(--neco-border, var(--SmartThemeBorderColor))) 70%, transparent);
+}
+
+.ica--companion-quick-history > .ica--prompt-line:has(> .ica--companion-quick-depth) {
+    margin-left: 7px;
+    padding-left: 14px;
+    width: calc(100% - 7px);
+    border-left: 2px solid color-mix(in srgb, var(--ica-border, var(--neco-border, var(--SmartThemeBorderColor))) 65%, transparent);
+}
+
+.ica--companion-quick-history--group:not([data-prompt-disabled='true']):has(.checkbox_label input:checked) > .ica--prompt-line:has(> .ica--companion-quick-depth) {
+    border-left-color: color-mix(in srgb, var(--neco-ginger, var(--ica-accent, var(--SmartThemeQuoteColor))) 58%, var(--ica-border, var(--neco-border, var(--SmartThemeBorderColor))));
+}
+
+.ica--companion-quick-history--exclude > .ica--prompt-line:has(> small) {
+    margin-left: 7px;
+    padding-left: 14px;
+    width: calc(100% - 7px);
+    border-left: 2px solid color-mix(in srgb, var(--neco-ginger, var(--ica-accent, var(--SmartThemeQuoteColor))) 65%, transparent);
+}
+
+.ica--companion-quick-history--exclude > .ica--prompt-line > small {
+    color: var(--neco-muted, var(--ica-muted, var(--SmartThemeEmColor)));
+    font-size: 0.86em;
+    font-weight: 500;
+    line-height: 1.35;
 }
 
 .ica--bulk-history {
     display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
 }
 
 .ica--companion-quick-history .checkbox_label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     min-height: 36px;
+    padding-block: 4px;
     margin: 0;
+    line-height: 1.35;
+    color: var(--ica-text, var(--neco-ink, var(--SmartThemeBodyColor)));
+    box-sizing: border-box;
+}
+
+.ica--companion-quick-history .checkbox_label > input[type='checkbox'] {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.ica--companion-quick-history .checkbox_label > span {
+    min-width: 0;
 }
 
 :is(#ica--settings, #ica--tracker-panel, .ica--companion-quick) .ica--companion-quick input[type='checkbox'],
@@ -4239,18 +4338,101 @@ body.neconyan .ica--standalone-title { display: none; }
 }
 
 .ica--companion-quick-depth {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    min-height: 36px;
+    padding-block: 2px;
     margin: 0;
-    color: var(--ica-muted);
+    color: var(--neco-muted, var(--ica-muted, var(--SmartThemeEmColor)));
+    font-size: 0.94em;
+    box-sizing: border-box;
+}
+
+.ica--companion-quick-depth > span:first-child {
+    margin-right: auto;
+    min-width: 0;
+    line-height: 1.3;
+}
+
+.ica--companion-quick-depth > span[aria-hidden='true'] {
+    flex-shrink: 0;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ica-border, var(--neco-border, var(--SmartThemeBorderColor))) 26%, transparent);
+    color: var(--neco-muted, var(--ica-muted, var(--SmartThemeEmColor)));
+    font-size: 0.82em;
+    font-weight: 500;
+    line-height: 1.25;
+    white-space: nowrap;
 }
 
 .ica--companion-quick-depth input.text_pole {
-    width: 5.5em;
-    min-height: 36px;
+    width: 4.25rem;
+    min-width: 64px;
+    height: 32px;
+    min-height: 32px;
+    padding: 4px 8px;
     margin: 0;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    --neconyan-control-radius: 7px;
+    border-radius: 7px;
+    border: 1px solid var(--ica-border, var(--neco-border, var(--SmartThemeBorderColor)));
+    background: var(--neco-surface, var(--ica-bg-surface, var(--SmartThemeBlurTintColor)));
+    color: var(--neco-ink, var(--ica-text, var(--SmartThemeBodyColor)));
+    font-size: 0.92em;
     font-variant-numeric: tabular-nums;
+    text-align: center;
+    line-height: 1.2;
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+:is(#ica--settings, #ica--tracker-panel, .ica--cdash) .ica--companion-quick .ica--companion-quick-depth input.text_pole {
+    width: 4.25rem;
+    min-width: 64px;
+    height: 32px;
+    min-height: 32px;
+    padding: 4px 8px;
+    --neconyan-control-radius: 7px;
+    border-radius: 7px;
+}
+
+.ica--companion-quick-depth input.text_pole::-webkit-inner-spin-button,
+.ica--companion-quick-depth input.text_pole::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.ica--companion-quick-depth input.text_pole::placeholder {
+    color: var(--neco-muted, var(--ica-muted, var(--SmartThemeEmColor)));
+    opacity: 0.85;
+}
+
+.ica--companion-quick-depth input.text_pole:focus-visible {
+    outline: 2px solid var(--neco-ginger, var(--ica-focus, var(--SmartThemeQuoteColor)));
+    outline-offset: 1px;
+    border-color: var(--neco-ginger, var(--ica-focus, var(--SmartThemeQuoteColor)));
+}
+
+.ica--companion-quick-history--group[data-prompt-disabled='true'] .checkbox_label,
+.ica--companion-quick-history--group[data-prompt-disabled='true'] .ica--companion-quick-depth {
+    opacity: 0.54;
+    cursor: not-allowed;
+}
+
+.ica--companion-quick-history--group[data-prompt-disabled='true'] input:disabled {
+    filter: none;
+}
+
+:is(#ica--settings, #ica--tracker-panel, .ica--cdash, .ica--companion-quick) .ica--companion-quick-depth input.text_pole:disabled {
+    background: color-mix(in srgb, var(--neco-surface, var(--ica-bg-surface, var(--SmartThemeBlurTintColor))) 55%, var(--neco-raised, var(--ica-bg-raised, var(--SmartThemeChatTintColor))));
+    border-color: var(--ica-border, var(--neco-border, var(--SmartThemeBorderColor)));
+    color: var(--neco-ink, var(--ica-text, var(--SmartThemeBodyColor)));
+    cursor: not-allowed;
+    filter: none;
+    opacity: 1;
 }
 
 .ica--companion-quick-links {
@@ -4630,7 +4812,8 @@ body.neconyan .ica--standalone-title { display: none; }
 
 @media (max-width: 768px), (pointer: coarse), (any-pointer: coarse) {
     .ica--companion-quick-history .checkbox_label,
-    .ica--companion-quick-depth input.text_pole,
+    .ica--companion-quick-depth,
+    .ica--companion-prompt-settings.ica--advanced-options > summary,
     .ica--companion-quick-links > summary,
     :is(#ica--settings, #ica--tracker-panel, .ica--companion-quick) button.ica--companion-quick-tab,
     :is(#ica--settings, #ica--tracker-panel, .ica--companion-quick) .ica--companion-quick-search input.text_pole,
@@ -4638,6 +4821,23 @@ body.neconyan .ica--standalone-title { display: none; }
     .ica--companion-quick-options .checkbox_label,
     .ica--companion-quick-more.menu_button {
         min-height: 44px;
+    }
+
+    .ica--companion-quick-depth {
+        gap: 6px;
+    }
+
+    .ica--companion-quick-depth > span[aria-hidden='true'] {
+        padding: 2px 6px;
+        font-size: 0.78em;
+    }
+
+    :is(#ica--settings, #ica--tracker-panel, .ica--cdash) .ica--companion-quick .ica--companion-quick-depth input.text_pole {
+        width: 3.75rem;
+        min-width: 60px;
+        height: 34px;
+        min-height: 34px;
+        padding: 4px 6px;
     }
 }
 
@@ -8724,6 +8924,12 @@ body.reduced-motion #ica--editor .ica--chatroom-site-pill {
 .ica--prompt-line > :first-child {
     flex: 1 1 auto;
     min-width: 0;
+}
+
+.ica--companion-quick-history > .ica--prompt-line {
+    width: 100%;
+    gap: 8px;
+    box-sizing: border-box;
 }
 
 .ica--prompt-line--stack {

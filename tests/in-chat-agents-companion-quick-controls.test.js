@@ -342,4 +342,27 @@ describe('companion quick controls', () => {
             translations = {};
         }
     });
+
+    test('wraps What the chat model sees in a framed group and marks paused rows', () => {
+        agents = [companion('a', 'Alpha', { includeInChatHistory: true, chatHistoryDepth: 3, feedback: { enabled: true, depth: 2 } })];
+        const activeCard = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'card' });
+        expect(activeCard).toContain('class="ica--companion-prompt-group" role="group" aria-label="What the chat model sees"');
+        expect(activeCard).toContain('<div class="ica--companion-prompt-header"><strong>What the chat model sees</strong></div>');
+        expect(activeCard).toContain('class="ica--companion-quick-history ica--companion-quick-history--exclude"');
+        expect(activeCard).toContain('class="ica--companion-quick-history ica--companion-quick-history--group"');
+        expect(activeCard).not.toContain('data-prompt-disabled="true"');
+
+        excluded.add('a');
+        try {
+            const pausedCard = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'card' });
+            expect(pausedCard).toContain('class="ica--companion-prompt-group" role="group" aria-label="What the chat model sees"');
+            expect(pausedCard.match(/data-prompt-disabled="true"/g)).toHaveLength(2);
+
+            const pausedPanel = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'panel' });
+            expect(pausedPanel).toContain('data-quick-prompt-settings>');
+            expect(pausedPanel.match(/data-prompt-disabled="true"/g)).toHaveLength(2);
+        } finally {
+            excluded.delete('a');
+        }
+    });
 });

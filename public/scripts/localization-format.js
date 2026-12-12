@@ -252,6 +252,14 @@ const interfaceCounts = {
         many: translate => translate('Delete ${0} tags (${1})? Their assignments are removed too, and Undo stays available in this window.', 'scoped.count.tags_confirm_delete_many'),
         other: translate => translate('Delete ${0} tags (${1})? Their assignments are removed too, and Undo stays available in this window.', 'scoped.count.tags_confirm_delete_other'),
     },
+    janny_retry: {
+        zero: translate => translate('in ${0} seconds', 'scoped.count.janny_retry_zero'),
+        one: translate => translate('in ${0} second', 'scoped.count.janny_retry_one'),
+        two: translate => translate('in ${0} seconds', 'scoped.count.janny_retry_two'),
+        few: translate => translate('in ${0} seconds', 'scoped.count.janny_retry_few'),
+        many: translate => translate('in ${0} seconds', 'scoped.count.janny_retry_many'),
+        other: translate => translate('in ${0} seconds', 'scoped.count.janny_retry_other'),
+    },
     folder_character_count: {
         zero: translate => translate('${0} characters', 'scoped.count.folder_character_count_zero'),
         one: translate => translate('${0} character', 'scoped.count.folder_character_count_one'),

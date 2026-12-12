@@ -254,6 +254,7 @@ describe('Notebook links in the link-cleanup report', () => {
         const shown = [];
         const reporter = vm.createContext({
             t: context.t,
+            i18n: { localizeMessage: text => text },
             escapeHtml: text => String(text),
             toastr: { error: (body, title) => shown.push({ body, title }) },
         });

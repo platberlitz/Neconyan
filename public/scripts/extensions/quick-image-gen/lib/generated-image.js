@@ -1,3 +1,6 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
+
 const GEMINI_SUCCESS_FINISH_REASONS = new Set(["", "STOP"]);
 
 function encodePathSegment(value) {
@@ -43,9 +46,10 @@ export function getGeminiCandidateFailure(candidate) {
         .filter(Boolean)
         .join(" ")
         .slice(0, 300);
-    const suffix = explanation ? `: ${explanation}` : "";
 
-    return `Gemini did not complete image generation (${finishReason})${suffix}`;
+    return explanation
+        ? formatLocaleSlots(uiText("Gemini did not complete image generation (${0}): ${1}"), finishReason, explanation)
+        : formatLocaleSlots(uiText("Gemini did not complete image generation (${0})"), finishReason);
 }
 
 export function isEffectivelyBlankPixels(pixels) {

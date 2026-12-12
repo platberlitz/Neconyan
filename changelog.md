@@ -80,6 +80,8 @@
 - **Catelier** now has a translated name in all 17 languages, like Mewmory and Purrks. Look for **Miautelier** in German, **Gataller** in Spanish and **ニャトリエ** in Japanese.
 - Trope Guard has one small **Add a trope** box per list, so adding a trope takes one line instead of editing a multi-line list, and **Quick add to** starts collapsed and stays open or closed for the session
 - In **Story Mode** on phones, the **+ Beat** button now stays clear of the swipe arrows under the **Messenger** and **Tide** chat styles, and switching from **Full home** to **Recent chats only** on **Home** now starts at the top so the layout bar and **Recent chats** heading stay in view.
+- In a translated Neconyan, your tags, folders, lorebooks, expressions and **Quick Image Gen** setups now keep the names you gave them. Lorebook and Quick Image Gen counts are worded more clearly.
+- Aligned help buttons, framed groups and resized count fields in **What the chat model sees** on companion cards and in the **Companion** panel for phones and desktops.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -173,6 +175,9 @@
 - PR #1205 (2026-12-11) `test(e2e): skip scoped settings reads in settings/get mocks`
 - PR #1206 (2026-12-11) `feat(agents): collapse Trope Guard quick add and simplify trope input`
 - PR #1207 (2026-12-11) `fix(ui): clear + beat swipe arrows, reset Home scroll and isolate E2E`
+- PR #1208 (2026-12-11) `test(browser): settle four flaky nightly browser checks`
+- PR #1209 (2026-12-11) `fix(i18n): keep names as typed and prepare image errors for translation`
+- PR #1210 (2026-12-12) `fix(agents): align and tidy What the chat model sees controls`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

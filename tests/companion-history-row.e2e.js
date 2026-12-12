@@ -136,6 +136,33 @@ for (const { phone, surface } of [true, false].flatMap(phone => ['Companion', 'A
             expect(label.height).toBeGreaterThanOrEqual(phone ? 44 : 36);
             expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth + 1);
         }
+        const promptLayout = await controls.evaluate(root => {
+            const buttons = [...root.querySelectorAll('.ica--companion-quick-history .ica--prompt-help-btn')]
+                .filter(el => el.getBoundingClientRect().width > 0)
+                .map(el => el.getBoundingClientRect().right);
+            const inputs = [...root.querySelectorAll('.ica--companion-quick-depth input.text_pole')]
+                .filter(el => el.getBoundingClientRect().width > 0)
+                .map(el => {
+                    const rect = el.getBoundingClientRect();
+                    const style = getComputedStyle(el);
+                    return {
+                        width: rect.width,
+                        height: rect.height,
+                        radius: parseFloat(style.borderTopLeftRadius),
+                        textAlign: style.textAlign,
+                    };
+                });
+            return { buttons, inputs };
+        });
+        expect(promptLayout.buttons.length).toBeGreaterThanOrEqual(5);
+        expect(Math.max(...promptLayout.buttons) - Math.min(...promptLayout.buttons)).toBeLessThanOrEqual(1.5);
+        for (const input of promptLayout.inputs) {
+            expect(input.height).toBeGreaterThanOrEqual(30);
+            expect(input.height).toBeLessThanOrEqual(36);
+            expect(input.width).toBeGreaterThanOrEqual(56);
+            expect(input.radius).toBeLessThanOrEqual(8);
+            expect(input.textAlign).toBe('center');
+        }
         await expect(exclusion).toBeVisible();
         await expect(controls.getByRole('checkbox').first()).toHaveAccessibleName(exclusionName);
         await keep.check();

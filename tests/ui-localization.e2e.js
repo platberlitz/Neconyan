@@ -1200,6 +1200,7 @@ test('Caption displays preserve every audit macro and escaped lorebook failure d
             renderMacroText: text => scope.el('code', '', text), VERDICT_TEXT: {},
             planCardLinkRewrites: () => [{ owner: 'personas' }], rewritePersonaLinks: fail, rewriteCard: fail,
             closedChatSteps: () => [], notebookResults: () => ({ moved: 0, failed: [] }),
+            i18n: { localizeMessage: text => text },
             toastr: { error: html => root.insertAdjacentHTML('beforeend', html) },
         });
         await scope.rewriteLorebookLinks('My book');
