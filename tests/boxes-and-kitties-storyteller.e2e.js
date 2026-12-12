@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, chooseBest, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
+    ROOT, chooseBest, currentTurnNumber, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 // Storyteller connection defaults, honest fallback notices, Table Studio picker,
@@ -54,16 +54,23 @@ function savedSettings(page) {
     });
 }
 
-async function startCrownOfThistles(page, { phone, name = 'Pippa Briar', beforeBegin = null }) {
+async function startCrownOfThistles(page, { phone, name = 'Pippa Briar', onGmStep = null, beforeBegin = null }) {
     await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
     await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
     const crownPick = page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-scenario-id='crown-of-thistles'] .bk-scn-pick`);
     await crownPick.scrollIntoViewIfNeeded();
     await press(page, crownPick, phone);
     await expect(crownPick).toHaveAttribute('aria-checked', 'true');
+    if (onGmStep) {
+        await goToSetupStep(page, 'gm', phone);
+        await onGmStep();
+    }
+    await goToSetupStep(page, 'character', phone);
     await page.locator('#bk-setup-name').fill(name);
+    await goToSetupStep(page, 'rules', phone);
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='alley-cat']`), phone);
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
+    await goToSetupStep(page, 'terms', phone);
     await press(page, page.locator('#bk-setup-accept'), phone);
     const begin = page.locator(`${ROOT} .bk-begin`);
     await expect(begin).toBeEnabled();
@@ -94,7 +101,7 @@ for (const device of ['phone', 'desktop']) {
 
         await startCrownOfThistles(page, {
             phone,
-            beforeBegin: async () => {
+            onGmStep: async () => {
                 const picker = page.locator('#bk-setup-storyteller');
                 await picker.scrollIntoViewIfNeeded();
                 await expect(picker).toBeVisible();
@@ -141,9 +148,9 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 15000 });
         await waitForChoices(page);
 
-        const beforeCount = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+        const beforeTurn = await currentTurnNumber(page);
         await chooseBest(page, phone);
-        await expect.poll(async () => page.locator(`${ROOT} .bk-story .bk-entry`).count(), { timeout: 30000 }).toBeGreaterThan(beforeCount);
+        await expect.poll(async () => currentTurnNumber(page), { timeout: 30000 }).toBeGreaterThan(beforeTurn);
         await waitForChoices(page);
         await expect(notice).toBeVisible();
         await expect(notice).toHaveAttribute('data-bk-notice', 'offline_mode');
@@ -183,9 +190,9 @@ for (const device of ['phone', 'desktop']) {
             await expect(page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`)).toHaveCount(0);
 
             // Take a story turn and verify live model narration and clean rendering.
-            const beforeCount = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+            const beforeTurn = await currentTurnNumber(page);
             await chooseBest(page, phone);
-            await expect.poll(async () => page.locator(`${ROOT} .bk-story .bk-entry`).count(), { timeout: 30000 }).toBeGreaterThan(beforeCount);
+            await expect.poll(async () => currentTurnNumber(page), { timeout: 30000 }).toBeGreaterThan(beforeTurn);
             await waitForChoices(page);
             await settleCssTransitions(page);
 
@@ -238,17 +245,20 @@ test('opening pending state, failure notice and one-tap retry recover into live 
         const crownPick = page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-scenario-id='crown-of-thistles'] .bk-scn-pick`);
         await crownPick.scrollIntoViewIfNeeded();
         await press(page, crownPick, false);
+        await goToSetupStep(page, 'character', false);
         await page.locator('#bk-setup-name').fill('Pippa Briar');
+        await goToSetupStep(page, 'rules', false);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='alley-cat']`), false);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), false);
+        await goToSetupStep(page, 'terms', false);
         await press(page, page.locator('#bk-setup-accept'), false);
         await press(page, page.locator(`${ROOT} .bk-begin`), false);
 
-        // While the opening model call is in flight, the table shows the calm pending state rather than template text.
+        // While the opening model call is in flight, the table shows the live working card rather than template text.
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
         const pendingNote = page.locator(`${ROOT} .bk-story [data-bk-opening-pending='true']`);
         await expect(pendingNote).toBeVisible({ timeout: 15000 });
-        await expect(pendingNote).toContainText('is setting the scene...');
+        await expect(pendingNote.locator('.bk-working-label')).toContainText(/opening scene|setting the scene/i);
         await expect(page.locator(`${ROOT} .bk-story .bk-opening`)).toHaveCount(0);
 
         // Release the held failing request -> honest fallback banner + Retry opening button appear via SSE.

@@ -1,7 +1,7 @@
 /* global document, window, getComputedStyle */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, findEncounter, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, findEncounter, goToSetupStep, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // Battle layout (spec 8.20.7): a crowded fight, three foes, a party of four
 // and six moves, fits a phone at 393x852 and a desktop at 1280x900. A real
@@ -152,8 +152,10 @@ for (const device of ['phone', 'desktop']) {
             length: 'standard',
             gm: 'bella',
             beforeBegin: async () => {
+                await goToSetupStep(page, 'gm', phone);
                 await press(page, page.locator(`${ROOT} .bk-gm-story label`), phone);
                 await expect(page.locator('#bk-setup-gm-story')).toBeChecked();
+                await goToSetupStep(page, 'terms', phone);
             },
         });
         expect(await findEncounter(page, phone), 'the table offers a fight').toBe(true);
@@ -177,6 +179,7 @@ for (const device of ['phone', 'desktop']) {
         await screenshot(page, info, `battle-layout-${device}`);
 
         const studioBack = await openStudio(page, phone);
+        await openStudioTab(page, 'choices-widgets', phone);
         const layoutField = page.locator(`${ROOT} .bk-studio-field[data-bk-field='battle.layout']`);
         if (phone) {
             await expect(layoutField).toHaveAttribute('data-bk-capped', 'true');

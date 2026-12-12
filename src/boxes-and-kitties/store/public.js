@@ -94,14 +94,14 @@ function publicTurnSet(set) {
     };
 }
 
-const LINE_TAGS = new Set(['narrate', 'say', 'aside']);
+const LINE_TAGS = new Set(['narrate', 'say', 'aside', 'player']);
 
 /** Typed narration lines for the browser; null when the entry has none. */
 function publicLines(lines) {
     if (!Array.isArray(lines)) return null;
     return lines.filter(line => LINE_TAGS.has(line?.tag)).map(line => ({
         tag: line.tag,
-        ...(line.tag === 'say' ? { speaker: text(line.speaker), expression: text(line.expression) || 'neutral' } : {}),
+        ...(line.tag === 'say' || line.tag === 'player' ? { speaker: text(line.speaker) || (line.tag === 'player' ? 'pc' : ''), expression: text(line.expression) || 'neutral' } : {}),
         text: text(line.text),
     }));
 }
@@ -143,6 +143,7 @@ function publicTurn(turn) {
         effects: clone(turn.effects ?? []),
         narration: text(turn.narration),
         narrationSource: turn.narrationSource ?? null,
+        writeForPlayer: turn.writeForPlayer === true,
         lines: publicLines(turn.lines),
     };
     const loreHits = publicLoreHits(turn.loreHits);
@@ -422,6 +423,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 voice: state.table?.voice ?? null,
                 art: state.table?.art ?? null,
                 customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
+                writeForPlayer: state.table?.writeForPlayer === true,
             },
             mode: state.mode ?? 'exploration',
             battle: state.mode === 'battle' && state.battle ? {

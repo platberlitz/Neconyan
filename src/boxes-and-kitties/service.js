@@ -1553,6 +1553,9 @@ function tableCommand(state, game, body) {
     if (body.customPrompt !== undefined) {
         table.customPrompt = body.customPrompt === null ? '' : normaliseCustomPrompt(body.customPrompt, CUSTOM_PROMPT_MAX_CHARS);
     }
+    if (body.writeForPlayer !== undefined) {
+        table.writeForPlayer = Boolean(body.writeForPlayer);
+    }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
     return { events: changed ? [{ type: 'table.changed', turn: state.turn, data: { table } }] : [] };
 }
@@ -1897,11 +1900,15 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             throw new StoreError(409, 'too_many_active', `Finish or forfeit a campaign first: ${MAX_ACTIVE_CAMPAIGNS} can be open at once.`);
         }
         const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
-        const accountCustomPrompt = readSettings(root).values?.customPrompt ?? '';
+        const accountSettingsValues = readSettings(root).values ?? {};
+        const accountCustomPrompt = accountSettingsValues.customPrompt ?? '';
         const customPrompt = normaliseCustomPrompt(
             body.customPrompt !== undefined ? body.customPrompt : accountCustomPrompt,
             CUSTOM_PROMPT_MAX_CHARS,
         );
+        const writeForPlayer = body.writeForPlayer !== undefined
+            ? Boolean(body.writeForPlayer)
+            : Boolean(accountSettingsValues.writeForPlayer);
         const frozen = {
             ...rulesTerms(),
             ...rulesPromptTerms(),
@@ -1929,7 +1936,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
                 hardRulesLocked: true,
             },
         };
-        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt });
+        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer });
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,
@@ -2694,6 +2701,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     webSearch: 'off',
     decision: DECISION_DEFAULTS,
     customPrompt: '',
+    writeForPlayer: false,
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, WEB_SEARCH_MODES };
 
@@ -2713,6 +2721,7 @@ function settingsView(settings) {
             webSearch: normalizeWebSearchMode(values.webSearch),
             decision: normaliseDecisionSetting(values.decision),
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
+            writeForPlayer: values.writeForPlayer === true,
         },
         ui: safeUi(settings.ui),
     };
@@ -2798,6 +2807,9 @@ export async function putSettings(accountRoot, body) {
     }
     if (patch.customPrompt !== undefined) {
         patch.customPrompt = normaliseCustomPrompt(patch.customPrompt, CUSTOM_PROMPT_MAX_CHARS);
+    }
+    if (patch.writeForPlayer !== undefined) {
+        patch.writeForPlayer = Boolean(patch.writeForPlayer);
     }
     return writeSettings(accountRoot, body.revision, settings => ({
         ...settings,

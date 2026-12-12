@@ -34,6 +34,12 @@ function verificationBadge(result) {
     }, [icon(verified ? 'fa-circle-check' : 'fa-triangle-exclamation'), h('span', { text: verified ? 'Verified' : 'Altered' })]);
 }
 
+function personaVoiceLabel(mode) {
+    if (mode === 'on') return 'Game Master wrote short lines for your persona (choices and rules stayed locked)';
+    if (mode === 'mixed') return 'Mixed: turned on for part of the campaign (choices and rules stayed locked)';
+    return 'Off (only your own spoken lines)';
+}
+
 export function colophon(result, { kittyless = false } = {}) {
     const chronicle = result?.chronicle || {};
     const rows = [
@@ -42,6 +48,7 @@ export function colophon(result, { kittyless = false } = {}) {
         ['Scenario', chronicle.world?.title || chronicle.scenario?.id],
         ['Played on', tierLabel(chronicle.difficulty, { kittyless })],
         ['Length', lengthLabel(chronicle.length)],
+        ['Persona voice', personaVoiceLabel(chronicle.rulesMeta?.personaVoice)],
         ['Started', formatDate(chronicle.startedAt)],
         ['Ended', formatDate(chronicle.endedAt)],
         ['Turns', chronicle.summary?.turns ?? chronicle.turns?.length],

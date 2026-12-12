@@ -20,6 +20,26 @@ export function dispositionLabel(value) {
 }
 
 // People in the scene right now, for the sheet's 'People here' widget.
+let liveTranslate = null;
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    import('../../i18n.js').then((mod) => {
+        if (typeof mod?.translate === 'function') liveTranslate = mod.translate;
+    }).catch(() => {});
+}
+
+export function translate(text, key) {
+    return liveTranslate ? liveTranslate(text, key) : text;
+}
+
+export function logPages(view) {
+    const views = trackerViews(view);
+    return [
+        views.journal || views.clues ? { id: 'notes', label: views.journal ? 'Journal' : 'Clues', icon: 'fa-feather' } : null,
+        views.cast ? { id: 'cast', label: translate('Cast', 'scoped.cast.title'), icon: 'fa-users' } : null,
+        views.map ? { id: 'map', label: 'Map', icon: 'fa-map' } : null,
+    ].filter(Boolean);
+}
+
 export function peopleHere(view) {
     const people = (Array.isArray(view?.state?.npcs) ? view.state.npcs : []).filter(person => person.alive !== false);
     return h('div', { class: 'bk-people-here', dataset: { bkWidget: 'people' } }, [

@@ -9,6 +9,7 @@ import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-
 import { imagePreloadStrategy } from '../shared/craft.js';
 import { setImageSource } from '../../loaded-images.js';
 import { createWorkingCard } from '../components/working.js';
+import { logPages } from '../components/world-status.js';
 import { createStoryPages } from './story-pages.js';
 import {
     choiceCountLabel,
@@ -274,7 +275,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const element = h('div', { class: 'bk-table-view', dataset: { bkTab: tab } }, [topbar, strip, scroller, pill, tabs, announcer]);
 
     function setTab(id) {
-        if (id === 'journal' && !logPagesFor(view).length) id = 'story';
+        if (id === 'journal' && !logPages(view).length) id = 'story';
         tab = id;
         element.dataset.bkTab = id;
         for (const node of tabButtons) node.setAttribute('aria-selected', String(node.dataset.bkTab === id));
@@ -751,15 +752,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let trackersMod = null;
     let trackersLoading = null;
 
-    function logPagesFor(currentView) {
-        const views = currentView?.frozen?.views || {};
-        return [
-            views.journal !== false || views.clues !== false ? { id: 'notes', label: views.journal !== false ? 'Journal' : 'Clues', icon: 'fa-feather' } : null,
-            views.cast !== false ? { id: 'cast', label: 'Cast', icon: 'fa-users' } : null,
-            views.map !== false ? { id: 'map', label: 'Map', icon: 'fa-map' } : null,
-        ].filter(Boolean);
-    }
-
     function ensureTrackers() {
         if (trackersMod) return;
         trackersLoading ??= import('../components/trackers.js').then(mod => {
@@ -771,7 +763,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderLog() {
-        const pages = trackersMod ? trackersMod.logPages(view) : logPagesFor(view);
+        const pages = logPages(view);
         if (!pages.some(page => page.id === logPage)) logPage = pages[0]?.id || '';
         journal.hidden = !pages.length;
         const journalTab = tabButtons.find(node => node.dataset.bkTab === 'journal');
@@ -986,7 +978,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
         if (document.querySelector('dialog.bk-relog[open]')) return;
-        if (currentFlow === 'pages' && tab === 'story') {
+        const inWidget = event.target instanceof Element && Boolean(event.target.closest('[role="tablist"], [role="menu"], [role="radiogroup"], dialog[open]'));
+        if (currentFlow === 'pages' && tab === 'story' && !inWidget) {
             if (event.key === 'ArrowRight') {
                 event.preventDefault();
                 storyPages.next();

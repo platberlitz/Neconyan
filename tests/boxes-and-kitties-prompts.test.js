@@ -281,6 +281,19 @@ describe('budget trimming', () => {
     it('refuses when the rules, ruling and task alone exceed the budget', () => {
         expect(() => compile('narration', { budget: 200 })).toThrow(expect.objectContaining({ code: 'over_budget' }));
     });
+
+    it('appends persona voice guidance to narrating L0 only when writeForPlayer is on, leaving Rules Core hash untouched', () => {
+        const off = compile('narration', { writeForPlayer: false });
+        const on = compile('narration', { writeForPlayer: true });
+        expect(off.messages[0].content).not.toContain('Persona voice is on.');
+        expect(on.messages[0].content).toContain('Persona voice is on.');
+        expect(on.messages[0].content).toContain('@say pc (expression): "words"');
+        expect(on.messages[1].content).toContain('You may add at most one further short line for Pip as @say pc.');
+        expect(off.messages[1].content).toContain('Do not repeat them and do not write new words for Pip.');
+        const structOn = compile('choices', { writeForPlayer: true });
+        expect(structOn.messages[0].content).not.toContain('Persona voice is on.');
+        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(PINNED_HASH);
+    });
 });
 
 describe('voice sheets', () => {

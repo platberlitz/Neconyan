@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, chooseBest, layoutProblems, openAccount, openMode, press, screenshot, settle, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, chooseBest, currentTurnNumber, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, settle, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // Play as your own persona: pick a Neconyan persona and its Scenario Notes in Setup, see the
 // note's portrait at the table and the persona in the opening, while the account's persona
@@ -110,6 +110,7 @@ for (const device of ['phone', 'desktop']) {
 
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
         await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+        await goToSetupStep(page, 'character', phone);
         const picker = page.locator(`${ROOT} .bk-persona-picker`);
         await expect(picker.locator('.bk-persona-option[data-bk-persona=\'new\']')).toContainText('New adventurer');
         const option = picker.locator(`.bk-persona-option[data-bk-persona='${PERSONA_ID}']`);
@@ -162,8 +163,10 @@ for (const device of ['phone', 'desktop']) {
         await detail.locator('.bk-suggest').scrollIntoViewIfNeeded();
         await screenshot(page, info, `${device}-persona-suggest`);
 
+        await goToSetupStep(page, 'rules', phone);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='housecat']`), phone);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
+        await goToSetupStep(page, 'terms', phone);
         const begin = page.locator(`${ROOT} .bk-begin`);
         await expect(begin).toBeDisabled();
         await press(page, page.locator('#bk-setup-accept'), phone);
@@ -173,7 +176,7 @@ for (const device of ['phone', 'desktop']) {
         await waitForChoices(page);
 
         // The opening names the persona cleanly without pasting raw bio or note prose into the template.
-        const opening = page.locator(`${ROOT} .bk-story .bk-opening`);
+        const opening = page.locator(`${ROOT} .bk-story`);
         await expect(opening).toContainText(`You are ${NAME}, ${TITLE}.`);
         await expect(opening).not.toContainText('Wren once fought duels with a sword and a shield.');
         await expect(opening).not.toContainText('behind the fish market');
@@ -193,9 +196,9 @@ for (const device of ['phone', 'desktop']) {
         // The sheet redraws after a turn without reloading the portrait.
         await face.evaluate(image => { image.bkPersonaMark = true; });
         if (phone) await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='story']`), phone);
-        const entries = await page.locator(`${ROOT} .bk-story .bk-entry:not(.is-pending)`).count();
+        const turnBefore = await currentTurnNumber(page);
         await chooseBest(page, phone);
-        await expect.poll(async () => page.locator(`${ROOT} .bk-story .bk-entry:not(.is-pending)`).count(), { timeout: 30000 }).toBeGreaterThan(entries);
+        await expect.poll(async () => currentTurnNumber(page), { timeout: 30000 }).toBeGreaterThan(turnBefore);
         await expect.poll(async () => (await tableState(page)).phase, { timeout: 30000 }).not.toBe('narrating');
         await settle(page);
         expect(await page.locator(`${ROOT} .bk-sheet-portrait`).evaluate(image => image.bkPersonaMark === true && image.complete && image.naturalWidth > 0)).toBe(true);
@@ -210,6 +213,7 @@ for (const device of ['phone', 'desktop']) {
         await again.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
         await openMode(again);
         await press(again, again.locator(`${ROOT} .bk-new-game`), phone);
+        await goToSetupStep(again, 'character', phone);
         await expect(again.locator(`${ROOT} .bk-persona-option[data-bk-persona='${PERSONA_ID}']`)).toHaveAttribute('aria-checked', 'true');
         await expect(again.locator('#bk-setup-name')).toBeHidden();
         await again.close();
@@ -253,17 +257,20 @@ test('markdown persona heading never leaks into opening while still reaching the
         await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
         await openMode(page);
         await press(page, page.locator(`${ROOT} .bk-new-game`), false);
+        await goToSetupStep(page, 'character', false);
         await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='${KRIS_ID}']`), false);
         await press(page, page.locator(`${ROOT} .bk-persona-detail label.bk-persona-note:has(#bk-persona-note-relay)`), false);
         await expect(page.locator('#bk-persona-note-relay')).toBeChecked();
+        await goToSetupStep(page, 'rules', false);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='housecat']`), false);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), false);
+        await goToSetupStep(page, 'terms', false);
         await press(page, page.locator('#bk-setup-accept'), false);
         await press(page, page.locator(`${ROOT} .bk-begin`), false);
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
         await waitForChoices(page);
 
-        const opening = page.locator(`${ROOT} .bk-story .bk-opening`);
+        const opening = page.locator(`${ROOT} .bk-story`);
         await expect(opening).toContainText('You are Kris.');
         await expect(opening).not.toContainText('# Kris');
         await expect(opening).not.toContainText('he/him');

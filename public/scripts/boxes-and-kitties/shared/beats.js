@@ -71,7 +71,7 @@ function assetPortraitFor(view, speakerId) {
 }
 
 export function personaNameOf(view) {
-    return clean(view?.persona?.name) || clean(view?.state?.character?.name) || 'You';
+    return clean(view?.persona?.name) || clean(view?.state?.sheet?.name) || clean(view?.state?.character?.name) || 'You';
 }
 
 export function personaPortraitOf(view) {
@@ -86,7 +86,7 @@ export function personaPortraitOf(view) {
  */
 export function speakerOf(line, view) {
     const tag = line?.tag || 'narrate';
-    const gm = view?.gm || {};
+    const gm = view?.frozen?.gm || view?.gm || {};
     const gmExpr = line?.expression || expressionFor(view);
 
     if (tag === 'player' || line?.speaker === 'pc') {
@@ -155,7 +155,7 @@ export function speakerOf(line, view) {
         role: 'npc',
         id: speakerId || 'npc',
         name: clean(castMember?.name) || clean(npc?.name) || humanise(speakerId),
-        roleLabel: clean(castMember?.role) || clean(npc?.role) || 'Cast',
+        roleLabel: clean(castMember?.role) || clean(npc?.role) || 'Character',
         expression: expr,
         portraitUrl: url,
         isCatArt: isCatArtUrl(url),

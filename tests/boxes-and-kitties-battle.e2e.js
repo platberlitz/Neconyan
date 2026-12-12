@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, chooseBest, findEncounter, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, chooseBest, findEncounter, goToSetupStep, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // Party members in battle (section 14.11): Bella fights beside you, takes a
 // stance between rounds, can follow up with a combo, and whoever falls stays
@@ -58,8 +58,10 @@ for (const device of ['desktop', 'phone']) {
             length: 'standard',
             gm: 'bella',
             beforeBegin: async () => {
+                await goToSetupStep(page, 'gm', phone);
                 await press(page, page.locator(`${ROOT} .bk-gm-story label`), phone);
                 await expect(page.locator('#bk-setup-gm-story')).toBeChecked();
+                await goToSetupStep(page, 'terms', phone);
             },
         });
 
@@ -175,12 +177,14 @@ test('the camp keeps Bella back and the Chronicle remembers the party', async ({
     await press(page, ending.locator('.bk-open-chronicle'), false);
     const chronicle = page.locator(`${ROOT} .bk-chronicle`);
     await expect(chronicle).toBeVisible({ timeout: 30000 });
+    await chronicle.locator('.bk-book-jump').selectOption({ label: 'Powers' });
     await expect(chronicle.locator('.bk-chronicle-powers h2')).toHaveText('Powers');
     await expect(chronicle.locator('.bk-chronicle-powers li').first()).toBeVisible();
+    await chronicle.locator('.bk-book-jump').selectOption({ label: 'The Fallen' });
     const fallen = chronicle.locator('.bk-chronicle-fallen');
     await expect(fallen.locator('h2')).toHaveText('The Fallen');
     await expect(fallen).toContainText(/Nobody fell\.|Bella/);
     expect(await layoutProblems(page)).toEqual([]);
-    await chronicle.locator('.bk-chronicle-powers').scrollIntoViewIfNeeded();
+    await chronicle.locator('.bk-book-jump').selectOption({ label: 'Powers' });
     await screenshot(page, info, 'chronicle-party-desktop');
 });

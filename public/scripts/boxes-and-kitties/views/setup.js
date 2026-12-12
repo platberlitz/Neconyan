@@ -97,6 +97,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         name: '',
         accepted: false,
         gmInStory: false,
+        writeForPlayer: Boolean(settings?.writeForPlayer),
         loreBooks: [],
         lorePathfinder: true,
         webSearch: savedWebMode,
@@ -198,6 +199,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 ? 'Game Master: chosen by the surprise'
                 : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
             draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
+            draft.writeForPlayer ? h('li', { text: 'Persona voice: on. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
             draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
@@ -369,6 +371,27 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         h('p', { class: 'bk-quiet bk-gm-story-note', text: 'They walk beside you and can lend a hand a few times. They get hurt, and they can die. They know only what you know.' }),
     ]);
 
+    const writeForPlayerInput = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-write-for-player',
+        class: 'bk-accept-box',
+        checked: draft.writeForPlayer,
+        onchange: event => {
+            draft.writeForPlayer = Boolean(event.target.checked);
+            refreshTerms();
+        },
+    });
+    const writeForPlayerField = h('div', { class: 'bk-setup-persona-voice' }, [
+        h('label', { class: 'bk-accept', for: 'bk-setup-write-for-player' }, [
+            writeForPlayerInput,
+            h('span', { text: 'Game Master writes for your persona' }),
+        ]),
+        h('p', {
+            class: 'bk-quiet bk-setup-persona-note',
+            text: 'Off by default. Lets the Game Master write short spoken lines and small reactions for your character. Choices, rolls, damage and deaths stay locked to the rules. You can switch this in Table Studio later.',
+        }),
+    ]);
+
     begin.addEventListener('click', async () => {
         if (begin.disabled || !card) return;
         error.hidden = true;
@@ -384,6 +407,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
+            writeForPlayer: Boolean(draft.writeForPlayer),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
@@ -460,6 +484,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             nodes: [
                 picker.element,
                 inStoryField,
+                writeForPlayerField,
                 narratorField ? h('div', { class: 'bk-setup-storyteller' }, [narratorField.element, storytellerStatus]) : null,
             ].filter(Boolean),
         },

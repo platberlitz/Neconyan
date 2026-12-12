@@ -103,18 +103,26 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
     let state = null;
     const turns = [];
     let resolvedTurns = 0;
+    let sawPersonaVoiceOn = false;
+    let sawPersonaVoiceOff = false;
     for (const record of records) {
         state = reduce(state, record);
         if (record.type === 'roll.resolved') {
             resolvedTurns += 1;
         }
         if (record.type === 'turn.narrated' && state.turns?.length) {
-            turns.push(publicTurn(state.turns[state.turns.length - 1]));
+            const narratedTurn = publicTurn(state.turns[state.turns.length - 1]);
+            turns.push(narratedTurn);
+            if (narratedTurn.writeForPlayer) sawPersonaVoiceOn = true;
+            else sawPersonaVoiceOff = true;
         }
     }
     if (!state) {
         throw new StoreError(500, 'empty_log', 'The campaign log is empty.');
     }
+    const personaVoice = sawPersonaVoiceOn && sawPersonaVoiceOff
+        ? 'mixed'
+        : (sawPersonaVoiceOn ? 'on' : (sawPersonaVoiceOff ? 'off' : (state.table?.writeForPlayer ? 'on' : 'off')));
     const frozen = campaign.frozen ?? {};
     const ending = state.ending ?? {};
     return {
@@ -153,6 +161,7 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
             rulesPromptVersion: frozen.rulesPromptVersion ?? null,
             rulesPromptHash: frozen.rulesPromptHash ?? null,
             hardRulesLocked: true,
+            personaVoice,
             limits: frozen.limits ? clone(frozen.limits) : null,
         },
         seal: {

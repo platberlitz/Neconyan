@@ -211,6 +211,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         },
     });
     const promptHost = h('div', { class: 'bk-studio-prompt-host' });
+    const personaVoiceHost = h('div', { class: 'bk-studio-persona-voice-host' });
+    const decisionHost = h('div', { class: 'bk-studio-decision-host' });
 
     const STUDIO_TABS = [
         { id: 'layout', label: 'Layout' },
@@ -238,6 +240,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Storyteller')]),
                 narrator.element,
                 concurrency.element,
+            ]),
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'persona-voice' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Persona voice')]),
+                personaVoiceHost,
+            ]),
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'decision' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Decision checks')]),
+                decisionHost,
             ]),
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'performance' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Performance')]),
@@ -626,10 +636,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                     ...Object.entries(UI_FIELDS[group]).map(([key, rule]) => field(group, key, rule, values[group][key], capped)),
                     group === 'plaques' ? loreField() : null,
                     group === 'plaques' ? webSearchField() : null,
-                    group === 'plaques' ? decisionField() : null,
                 ].filter(Boolean)),
             ]));
         }
+        decisionHost.replaceChildren(decisionField());
     }
 
     function drawPreview() {
@@ -841,6 +851,92 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         }
     }
 
+    async function saveDefaultWriteForPlayer(next) {
+        await flush();
+        const enabled = Boolean(next);
+        try {
+            look.adopt(await api.putSettings(look.get().revision, { writeForPlayer: enabled }));
+            say(enabled ? 'Default persona voice turned on for new campaigns.' : 'Default persona voice turned off.');
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                look.adopt(error.data.settings);
+                look.adopt(await api.putSettings(look.get().revision, { writeForPlayer: enabled }));
+                say(enabled ? 'Default persona voice turned on for new campaigns.' : 'Default persona voice turned off.');
+                return;
+            }
+            say(error?.message || 'That setting could not be saved.');
+        }
+    }
+
+    async function saveCampaignWriteForPlayer(next) {
+        if (!campaignId || !api.putTable) return saveDefaultWriteForPlayer(next);
+        const enabled = Boolean(next);
+        const adoptCampaign = payload => {
+            if (payload?.campaign) {
+                activeCampaign = payload.campaign;
+            } else if (payload?.state) {
+                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
+            }
+            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
+            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
+        };
+        try {
+            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, writeForPlayer: enabled }));
+            say(enabled ? 'Game Master can write short persona lines from the next turn.' : 'Game Master will no longer write lines for your persona.');
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (error?.code === 'stale_seq') {
+                adoptCampaign(await api.campaign(campaignId));
+                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, writeForPlayer: enabled }));
+                say(enabled ? 'Game Master can write short persona lines from the next turn.' : 'Game Master will no longer write lines for your persona.');
+                return;
+            }
+            say(error?.message || 'That setting could not be saved.');
+        }
+    }
+
+    function mountPersonaVoice(savedSettings) {
+        const isCampaign = Boolean(activeCampaign && campaignId);
+        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        let current = isCampaign
+            ? Boolean(activeCampaign.state?.table?.writeForPlayer)
+            : Boolean(savedSettings?.values?.writeForPlayer ?? look.get().values?.writeForPlayer);
+        const toggle = h('input', {
+            type: 'checkbox',
+            id: 'bk-studio-write-for-player',
+            class: 'bk-accept-box',
+            checked: current,
+            disabled: isSealed,
+            onchange: async event => {
+                const next = Boolean(event.target.checked);
+                toggle.disabled = true;
+                try {
+                    await (isCampaign ? saveCampaignWriteForPlayer(next) : saveDefaultWriteForPlayer(next));
+                    current = next;
+                } catch {
+                    toggle.checked = current;
+                } finally {
+                    toggle.disabled = isSealed;
+                }
+            },
+        });
+        const noteText = isSealed
+            ? 'This campaign is sealed in the archive. Persona voice can no longer be changed.'
+            : (isCampaign
+                ? 'Applies from the next turn and is noted in the Chronicle. Choices, rolls, damage and deaths stay locked to the rules.'
+                : 'Default for new campaigns (off by default). Lets the Game Master write short spoken lines and small reactions for your character.');
+        personaVoiceHost.replaceChildren(
+            h('div', { class: 'bk-studio-field bk-studio-persona-voice' }, [
+                h('label', { class: 'bk-accept', for: 'bk-studio-write-for-player' }, [
+                    toggle,
+                    h('span', { text: 'Game Master writes for your persona' }),
+                ]),
+                h('p', { class: 'bk-quiet bk-studio-note', text: noteText }),
+            ]),
+        );
+    }
+
     function mountPromptPanel(savedSettings) {
         const isCampaign = Boolean(activeCampaign && campaignId);
         const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
@@ -881,6 +977,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     storyteller = loadedSettings?.storyteller ?? null;
     activeCampaign = loadedCampaign?.campaign || loadedCampaign || null;
     activeSeq = Number(activeCampaign?.state?.seq) || 0;
+    mountPersonaVoice(loadedSettings);
     mountPromptPanel(loadedSettings);
     render();
     narrator.draw();

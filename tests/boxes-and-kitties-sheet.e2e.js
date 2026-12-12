@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, contrastProblems, layoutProblems, openAccount, openMode, press, screenshot, useStyle, useTheme, waitForChoices,
+    ROOT, beginCampaign, contrastProblems, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, useStyle, useTheme, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { LONG_JOURNAL, SEEDED, seedTrackerCampaign } from './boxes-and-kitties-tracker-seed.js';
 
@@ -289,12 +289,15 @@ test('views switched off at setup stay off at the table', async ({ app }) => {
         tier: 'housecat',
         length: 'short',
         beforeBegin: async () => {
+            await goToSetupStep(page, 'rules', true);
+            await openSetupExtra(page, 'views', true);
             for (const id of ['map', 'cast', 'clock']) {
                 const box = page.locator(`#bk-setup-view-${id}`);
                 await box.scrollIntoViewIfNeeded();
                 await box.tap();
                 await expect(box).not.toBeChecked();
             }
+            await goToSetupStep(page, 'terms', true);
         },
     });
     await showTab(page, true, 'journal');

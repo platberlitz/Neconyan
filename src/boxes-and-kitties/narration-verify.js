@@ -274,6 +274,27 @@ export function findSpokenActionObeyed(text, ctx = {}) {
     return false;
 }
 
+const PLAYER_ACTION_COMMIT = /\b(?:i|i'll|i will|i'm going to|i am going to|let me)\s+(?:attack|strike|slash|stab|shoot|kill|dodge|parry|heal|cast|pick\s+the\s+lock|unlock|steal|grab|snatch|take|throw|flee|run\s+away|retreat|surrender|yield|promise|swear|vow|pledge|agree\s+to|refuse\s+to|draw\s+my\s+(?:sword|blade|knife|weapon|gun|bow)|pull\s+(?:out\s+)?my\s+(?:sword|blade|knife|weapon|gun|bow)|use\s+(?:a|my)\s+(?:potion|spell|item|power))\b/i;
+
+/**
+ * Returns GM-authored player dialogue lines (`tag === 'player'`) that commit
+ * the player character to a mechanical action, attempt, promise or refusal
+ * beyond the settled ruling.
+ */
+export function findPersonaOverreachLines(parsed, ctx = {}) {
+    const playerLines = (parsed?.lines ?? []).filter(line => line.tag === 'player');
+    if (!playerLines.length) return [];
+    const actionBasis = [ctx?.ruling?.action, ...(ctx?.ruling?.mustShow ?? [])].filter(Boolean).join(' ');
+    const bad = [];
+    for (const line of playerLines) {
+        const lineText = String(line.text ?? '');
+        const smuggled = SMUGGLED_ACTION_SPECS.some(spec =>
+            spec.spoken.test(lineText) && !spec.spoken.test(actionBasis) && !spec.narrated.test(actionBasis));
+        if (smuggled || PLAYER_ACTION_COMMIT.test(lineText)) bad.push(line);
+    }
+    return bad;
+}
+
 function normaliseInput(parsedOrText, ctx) {
     if (typeof parsedOrText === 'string') {
         const raw = parsedOrText;
@@ -283,6 +304,8 @@ function normaliseInput(parsedOrText, ctx) {
             aliases: ctx?.speakerAliases ?? {},
             silenced: ctx?.silenced ?? [],
             epilogue: ctx?.kind === 'epilogue',
+            writeForPlayer: Boolean(ctx?.writeForPlayer),
+            spoken: ctx?.spoken ?? '',
         });
         return { parsed, raw };
     }
@@ -326,12 +349,16 @@ export function verifyNarration(parsedOrText, ctx = {}) {
     }
 
     if (findSpokenActionObeyed(text, ctx)) errors.push('speech-obeyed');
+    if (findPersonaOverreachLines(parsed, ctx).length > 0) errors.push('persona-overreach');
 
     for (const phrase of ctx?.gm?.voiceSheet?.tabooPhrases ?? []) {
         if (phrase && text.toLowerCase().includes(String(phrase).toLowerCase())) advisories.push('taboo-phrase');
     }
     for (const flag of parsed?.flags ?? []) {
-        if (['numbers', 'choice-list', 'what-next', 'pc-say', 'unknown-speaker', 'reasoning'].includes(flag)) advisories.push(flag);
+        if (flag === 'pc-say' && ctx?.writeForPlayer) continue;
+        if (['numbers', 'choice-list', 'what-next', 'pc-say', 'pc-echo', 'pc-over-limit', 'unknown-speaker', 'reasoning'].includes(flag)) {
+            advisories.push(flag);
+        }
     }
     return { ok: errors.length === 0, errors: [...new Set(errors)], advisories: [...new Set(advisories)] };
 }
@@ -356,6 +383,7 @@ const HINTS = Object.freeze({
     'avatar-meta': 'The Game Master\'s character talks like a person in the story. No numbers, odds, skill names or rules in their lines.',
     'avatar-rescue': 'The RULING is a failure. The Game Master\'s character does not save the player character or undo the result.',
     'speech-obeyed': 'The player\'s spoken line is words only, never a performed action or settled outcome. Narrate only the chosen card and the settled ruling.',
+    'persona-overreach': 'Lines for the player character (@say pc) are colour and brief reaction only: never choose, attempt, promise, refuse or change the settled action or ruling.',
     'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',
 });
 

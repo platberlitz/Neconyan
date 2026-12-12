@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, chooseBest, contrastProblems, layoutProblems, openAccount, openMode, screenshot,
+    ROOT, beginCampaign, chooseBest, contrastProblems, currentTurnNumber, goToChoicesPage, layoutProblems, openAccount, openMode, screenshot,
     useStyle, useTheme, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
@@ -21,10 +21,11 @@ const craftOf = id => SYSTEM.has(id) ? 'system' : PLAIN.has(id) ? 'plain' : 'fol
 async function tableWithRuling(page, phone) {
     await openMode(page);
     await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
-    const before = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+    const before = await currentTurnNumber(page);
     await chooseBest(page, phone);
-    await expect.poll(() => page.locator(`${ROOT} .bk-story .bk-entry`).count(), { timeout: 30000 }).toBeGreaterThan(before);
+    await expect.poll(() => currentTurnNumber(page), { timeout: 30000 }).toBeGreaterThan(before);
     expect((await waitForChoices(page)).view).toBe('table');
+    await goToChoicesPage(page, phone);
 }
 
 async function checkStyle(page, id, device, info, failures) {

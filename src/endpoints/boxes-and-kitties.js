@@ -81,6 +81,7 @@ const settingsPatch = closed({
     // The Decision role: { source, presetId, endpoint, model, threshold, profileId }, closed.
     decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
+    writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
 });
 
 function nested(validator) {
@@ -181,6 +182,7 @@ const BEGIN_FIELDS = {
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
+    writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
 };
 
 const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };
@@ -276,6 +278,7 @@ export const SCHEMAS = Object.freeze({
         voice: { check: isAssetChoice },
         art: { check: isAssetChoice },
         customPrompt: { check: value => value === null || isString(CUSTOM_PROMPT_MAX_CHARS)(value), code: 'bad_custom_prompt' },
+        writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     }),
     settings: closed({
         revision: SETTINGS_REVISION,

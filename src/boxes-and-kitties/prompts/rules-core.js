@@ -68,6 +68,14 @@ export function intensityLine(intensity) {
     return Object.hasOwn(INTENSITY_LINES, intensity ?? '') ? INTENSITY_LINES[intensity] : '';
 }
 
+// Optional L0 line appended outside the hashed rules core when persona voice is enabled.
+export const PERSONA_VOICE_LINE =
+    'Persona voice is on. You may write short spoken lines and small reactions for the player character, each on its own line as @say pc (expression): "words". At most two such lines a turn, each under 25 words. They are colour only: they never choose, attempt, promise or refuse anything, never change the chosen action, the roll or the RULING, and never replace the words inside <player_spoken_dialogue>.';
+
+export function personaVoiceLine(on = false) {
+    return on ? PERSONA_VOICE_LINE : '';
+}
+
 export function rulesCoreFor(version = RULES_PROMPT_VERSION, kind = 'full') {
     const entry = RULES_PROMPTS[version] ?? RULES_PROMPTS[RULES_PROMPT_VERSION];
     return kind === 'struct' ? entry.struct : entry.full;

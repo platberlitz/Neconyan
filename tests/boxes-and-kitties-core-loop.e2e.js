@@ -1,7 +1,7 @@
 /* global document, window, MutationObserver */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, currentTurnNumber, goToChoicesPage, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // One whole campaign per device: start, reroll once, choose, see the ruling before the
 // narration, take an act break, reach the ending and read the Chronicle. An ended campaign
@@ -37,6 +37,7 @@ for (const device of ['phone', 'desktop']) {
         await beginCampaign(page, { phone, tier: 'housecat', length: 'short' });
         await expect(page.locator(`${ROOT} .bk-tier-badge`)).toHaveText('Housecat');
         await expect(page.locator(`${ROOT} .bk-caption`)).toContainText('Game Master');
+        await goToChoicesPage(page, phone);
         await expect(page.locator(`${ROOT} .bk-choices`)).toContainText('What do you do?');
         expect(await layoutProblems(page)).toEqual([]);
 
@@ -46,6 +47,7 @@ for (const device of ['phone', 'desktop']) {
         const firstSet = await page.locator(`${ROOT} .bk-plaques .bk-plaque-text`).allTextContents();
         await press(page, reroll, phone);
         await waitForChoices(page);
+        await goToChoicesPage(page, phone);
         await expect(reroll).toBeDisabled();
         await expect(reroll).toHaveText('Reroll spent');
         await expect(page.locator(`${ROOT} .bk-reroll-note`)).toHaveText('Reroll spent. These are your choices this turn.');
@@ -57,7 +59,7 @@ for (const device of ['phone', 'desktop']) {
             const root = document.querySelector('#bk-root');
             const order = [];
             window.bkOrder = order;
-            const narrated = () => root.querySelectorAll('.bk-story .bk-entry:not(.is-pending) .bk-narration').length;
+            const narrated = () => root.querySelectorAll('.bk-story .bk-entry:not(.is-pending) :is(.bk-narration, .bk-bubble)').length;
             const start = narrated();
             new MutationObserver(() => {
                 const said = root.querySelector('.bk-announce')?.textContent || '';
@@ -65,20 +67,21 @@ for (const device of ['phone', 'desktop']) {
                 if (narrated() > start && !order.includes('narration')) order.push('narration');
             }).observe(root, { subtree: true, childList: true, characterData: true });
         });
-        const before = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+        const before = await currentTurnNumber(page);
         const plaque = page.locator(`${ROOT} .bk-plaques .bk-plaque:not([data-bk-risk='deadly'])`).first();
         await press(page, plaque, phone);
-        await expect.poll(() => page.locator(`${ROOT} .bk-story .bk-entry:not(.is-pending)`).count(), { timeout: 30000 }).toBeGreaterThan(before);
+        await expect.poll(() => currentTurnNumber(page), { timeout: 30000 }).toBeGreaterThan(before);
         await expect.poll(() => page.evaluate(() => window.bkOrder.join(' '))).toBe('ruling narration');
-        const entry = page.locator(`${ROOT} .bk-story .bk-entry:not(.is-pending)`).last();
+        const entry = page.locator(`${ROOT} .bk-story .bk-entry:not(.is-pending)`).first();
         expect(await entry.evaluate(node => {
             const tray = node.querySelector('.bk-tray');
-            const narration = node.querySelector('.bk-narration');
+            const narration = node.querySelector(':is(.bk-narration, .bk-bubble)');
             return Boolean(tray && narration && (tray.compareDocumentPosition(narration) & 4));
         })).toBe(true);
         await expect(entry.locator('.bk-final')).toHaveText('This result is final.');
         await screenshot(page, info, `${device}-core-ruling`);
 
+        await goToChoicesPage(page, phone);
         await checkPanes(page, phone);
 
         const seen = await playToEnd(page, {
@@ -104,10 +107,13 @@ for (const device of ['phone', 'desktop']) {
         await press(page, ending.locator('.bk-open-chronicle'), phone);
         const chronicle = page.locator(`${ROOT} .bk-chronicle`);
         await expect(chronicle).toBeVisible();
-        await expect(chronicle.locator('.bk-chapter-title').first()).toHaveText('Act 1');
-        await expect(chronicle.locator('.bk-chronicle-entry')).toHaveCount(seen.turns + 1);
-        await expect(chronicle.locator('.bk-verification')).toHaveText('Verified');
+        await expect(chronicle.locator('.bk-book-jump')).toBeVisible();
         await expect(chronicle.locator('.bk-export')).toHaveAttribute('href', /format=json/);
+        // Jump to Act 1 and the Ending to verify chapter headings and verification badge in the paginated book.
+        await chronicle.locator('.bk-book-jump').selectOption({ label: 'Act 1' });
+        await expect(chronicle.locator('.bk-page[data-bk-active=\'true\'] .bk-chapter-title')).toHaveText('Act 1');
+        await chronicle.locator('.bk-book-jump').selectOption({ label: 'Ending & Colophon' });
+        await expect(chronicle.locator('.bk-page[data-bk-active=\'true\'] .bk-verification')).toHaveText('Verified');
         await screenshot(page, info, `${device}-core-chronicle`);
 
         // The finished campaign cannot be played on.

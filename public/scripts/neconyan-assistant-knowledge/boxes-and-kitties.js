@@ -20,10 +20,14 @@ export default [
     },
     {
         id: 'bk.play-combat',
-        title: 'Boxes & Kitties: choices, rerolls, speech, powers, battles and party',
-        keys: ['Reroll choices', 'Add a spoken line', 'spoken dialogue', 'no free actions', 'critical failure', 'Compile my powers', 'Power Compiler', 'Boxes & Kitties battle', 'Boxes & Kitties party', 'Stance'],
+        title: 'Boxes & Kitties: pages, choices, speech, persona voice, powers and battles',
+        keys: ['Reroll choices', 'Add a spoken line', 'spoken dialogue', 'no free actions', 'critical failure', 'Compile my powers', 'Power Compiler', 'Boxes & Kitties battle', 'Boxes & Kitties party', 'Stance', 'Book pages', 'Classic scroll', 'Story log', 'Game Master writes for your persona', 'Persona voice', 'write dialogue for my persona', 'write for my persona', 'persona dialogue', 'Use the house template', 'house template', 'taking a long time', 'taking longer'],
         sources: [
             bk + 'views/table.js',
+            bk + 'views/story-pages.js',
+            bk + 'views/setup.js',
+            bk + 'views/table-studio.js',
+            bk + 'components/working.js',
             bk + 'shared/labels.js',
             bk + 'components/speech.js',
             bk + 'views/powers-panel.js',
@@ -31,8 +35,8 @@ export default [
             bk + 'components/party.js',
             bkServer + 'rules/constants.js',
         ],
-        anchors: ['Reroll choices', 'Add a spoken line', 'Compile my powers', 'Battle moves', 'Your party', 'No free actions'],
-        content: 'Every turn in Boxes & Kitties uses the offered choice plaques with no free actions; critical failures are permanent and cannot be undone. Reroll choices replaces the hand up to your difficulty tier\'s campaign cap (Ironcat allows zero rerolls). Add a spoken line lets your character say something alongside your chosen move for story flavour only: spoken dialogue never changes dice, odds or effects. During setup, Compile my powers turns freeform abilities into balanced server-checked moves. Combat opens the Battle screen with structured Battle moves, enemy intent and Your party companions whose fighting roster and camp reserve you manage between acts.',
+        anchors: ['Reroll choices', 'Add a spoken line', 'Compile my powers', 'Battle moves', 'Your party', 'No free actions', 'Story log', 'Game Master writes for your persona', 'Use the house template'],
+        content: 'Boxes & Kitties turns through each scene one speaker bubble per page by default, with Story log for re-reading earlier turns and a live status card while the Game Master writes (including Use the house template to finish a settled turn if a model runs slow). Every turn uses the offered choice plaques with no free actions; critical failures are permanent. Reroll choices replaces the hand up to your difficulty tier\'s cap (Ironcat allows zero). Add a spoken line lets your character speak alongside your move for story flavour only: spoken dialogue never changes dice, odds or effects. Optional Game Master writes for your persona (off by default, toggleable in setup or Table Studio) lets the GM write short persona lines without changing rolls or choices. Compile my powers turns freeform abilities into balanced server-checked moves, and combat opens Battle moves alongside Your party companions.',
     },
     {
         id: 'bk.lore-web-art',
@@ -49,15 +53,15 @@ export default [
     },
     {
         id: 'bk.studio-prompts-perf',
-        title: 'Boxes & Kitties: Table Studio, custom narrator notes and performance',
-        keys: ['Table Studio', 'Storybook Folio', 'Visual Novel Stage', 'Atmospheric Full-Bleed', 'Chronicle Book', 'Tactical Minimal', 'Rules & narrator notes', 'Immutable hard rules', 'Custom narrator notes', 'Device performance', 'Boxes & Kitties performance'],
+        title: 'Boxes & Kitties: Table Studio, reading flow, custom notes and performance',
+        keys: ['Table Studio', 'Storybook Folio', 'Cinematic Stage', 'Visual Novel Stage', 'Atmospheric Full-Bleed', 'Chronicle Book', 'Tactical Minimal', 'Reading flow', 'Book pages', 'Classic scroll', 'Rules & narrator notes', 'Immutable hard rules', 'Custom narrator notes', 'Device performance', 'Boxes & Kitties performance'],
         sources: [
             bk + 'views/table-studio.js',
             bk + 'shared/ui-schema.js',
             bk + 'components/prompt-panel.js',
             bk + 'components/perf-control.js',
         ],
-        anchors: ['Storybook Folio', 'Visual Novel Stage', 'Atmospheric Full-Bleed', 'Chronicle Book', 'Tactical Minimal', 'Rules & narrator notes', 'Immutable hard rules', 'Custom narrator notes (optional)', 'Device performance'],
-        content: 'Table Studio styles the Boxes & Kitties table with five layout presets: Storybook Folio, Visual Novel Stage, Atmospheric Full-Bleed, Chronicle Book and Tactical Minimal, plus per-device looks. Under Rules & narrator notes, Immutable hard rules shows the locked server rules, while Custom narrator notes (optional) accepts up to 1,200 characters of lower-priority tone and pacing guidance before Begin or during play without altering frozen rules. Device performance offers Auto, Lite, Balanced and Rich tiers: Auto follows Low-memory mode and Reduced Motion, and Lite trims transitions and releases off-screen stage art in the background.',
+        anchors: ['Storybook Folio', 'Cinematic Stage', 'Atmospheric Full-Bleed', 'Chronicle Book', 'Tactical Minimal', 'Reading flow', 'Book pages', 'Classic scroll', 'Rules & narrator notes', 'Immutable hard rules', 'Custom narrator notes (optional)', 'Device performance'],
+        content: 'Table Studio styles the Boxes & Kitties table across tabbed panels with five presets: Storybook Folio, Cinematic Stage, Atmospheric Full-Bleed, Chronicle Book and Tactical Minimal, plus per-device looks. Reading flow switches between Book pages (the default one-beat-per-page view) and Classic scroll. Under Rules & narrator notes, Immutable hard rules shows the locked server rules, while Custom narrator notes (optional) accepts up to 1,200 characters of lower-priority tone and pacing guidance before Begin or during play without altering frozen rules. Device performance offers Auto, Lite, Balanced and Rich tiers: Auto follows Low-memory mode and Reduced Motion, and Lite trims transitions and releases off-screen stage art in the background.',
     },
 ];

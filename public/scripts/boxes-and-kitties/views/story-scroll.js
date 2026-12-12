@@ -37,11 +37,29 @@ export function webCitations(sources) {
     ]);
 }
 
+function scrollNarration(turn, speaker) {
+    const lines = Array.isArray(turn?.lines) ? turn.lines.filter(line => line && typeof line.text === 'string' && line.text.trim()) : [];
+    const hasPlayerLine = lines.some(line => line.tag === 'player');
+    if (!hasPlayerLine) return narrationBlock(turn?.narration);
+    return h('div', { class: 'bk-narration', 'data-i18n-ignore': 'true' }, lines.map(line => {
+        if (line.tag === 'player') {
+            return h('div', { class: 'bk-scroll-player-line', dataset: { bkTag: 'player' } }, [
+                h('div', { class: 'bk-scroll-player-head' }, [
+                    h('strong', { text: speaker || 'You' }),
+                    h('span', { class: 'bk-bubble-badge', text: 'Written by the Game Master' }),
+                ]),
+                h('p', { text: line.text }),
+            ]);
+        }
+        return h('p', { text: line.text });
+    }));
+}
+
 function turnEntry(turn, names, speaker) {
     return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) } }, [
         tray(turn, names),
         spokenLine(speaker, turn.spoken),
-        narrationBlock(turn.narration),
+        scrollNarration(turn, speaker),
         webCitations(turn.webSources),
     ].filter(Boolean));
 }

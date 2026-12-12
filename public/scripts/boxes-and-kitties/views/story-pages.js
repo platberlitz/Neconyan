@@ -47,6 +47,8 @@ export function createStoryPages({
     onOpenLog,
 } = {}) {
     let lastContentKey = '';
+    let lastBaseKey = '';
+    let returnToChoices = false;
     let choicesPageIndex = -1;
     let portraitPool = [];
 
@@ -110,7 +112,9 @@ export function createStoryPages({
         const battle = state?.mode === 'battle' && state.battle ? state.battle : null;
         const pages = [];
         const allBeats = [];
+        const wasOnChoices = isOnChoicesPage();
         let contentKey = '';
+        let baseKey = '';
 
         const shortReport = document.getElementById('bk-root')?.dataset?.bkBReport === 'short';
 
@@ -137,13 +141,15 @@ export function createStoryPages({
                     node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
                 });
             }
-            contentKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${combined.length}:${state.phase}`;
+            baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${combined.length}`;
+            contentKey = `${baseKey}:${state.phase}`;
         } else if (isOpeningWaiting && workingNode) {
             pages.push({
                 kind: 'working',
                 label: 'Setting the scene',
                 node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
             });
+            baseKey = 'opening:pending';
             contentKey = 'opening:pending';
         } else if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
             const ruling = tray(pendingRuling, names);
@@ -176,6 +182,7 @@ export function createStoryPages({
                 label: 'Resolving turn',
                 node: h('div', { class: 'bk-page-inner bk-entry is-pending', 'data-i18n-ignore': 'true' }, children),
             });
+            baseKey = `pending:${pendingRuling.n}`;
             contentKey = `pending:${pendingRuling.n}:${state.phase}`;
         } else {
             clearPending?.();
@@ -214,7 +221,8 @@ export function createStoryPages({
                         });
                     }
                 }
-                contentKey = `turn:${newest.n}:${beats.length}:${state.phase}`;
+                baseKey = `turn:${newest.n}:${beats.length}`;
+                contentKey = `${baseKey}:${state.phase}`;
             } else {
                 const openingBeats = beatsForOpening(view);
                 allBeats.push(...openingBeats);
@@ -232,7 +240,8 @@ export function createStoryPages({
                         ].filter(Boolean)),
                     });
                 }
-                contentKey = `opening:${state.opening?.source || ''}:${openingBeats.length}:${state.phase}`;
+                baseKey = `opening:${state.opening?.source || ''}:${openingBeats.length}`;
+                contentKey = `${baseKey}:${state.phase}`;
             }
 
             if (workingNode && (state.phase === 'narrating' || state.phase === 'rerolling' || state.status === 'ending' || state.phase === 'ending')) {
@@ -262,10 +271,23 @@ export function createStoryPages({
         portraitPool = keepLoadedImages(urls, portraitPool);
 
         const sameContent = contentKey === lastContentKey;
-        const jumpTo = sameContent
-            ? Math.min(pager.index(), Math.max(0, pages.length - 1))
-            : (pages.length && pages[pages.length - 1].kind === 'working' ? pages.length - 1 : 0);
+        const sameBase = Boolean(baseKey) && baseKey === lastBaseKey;
+        if (!sameBase) {
+            returnToChoices = false;
+        } else if (state.phase === 'rerolling' && wasOnChoices) {
+            returnToChoices = true;
+        }
+        let jumpTo = 0;
+        if (sameContent) {
+            jumpTo = Math.min(pager.index(), Math.max(0, pages.length - 1));
+        } else if (sameBase && hasChoices && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
+            jumpTo = choicesPageIndex;
+            returnToChoices = false;
+        } else if (pages.length && pages[pages.length - 1].kind === 'working') {
+            jumpTo = pages.length - 1;
+        }
         lastContentKey = contentKey;
+        lastBaseKey = baseKey;
         logBtn.hidden = !turns.length && !beatsForOpening(view).length;
 
         pager.setPages(pages, { jumpTo, instant: true, silent: true });

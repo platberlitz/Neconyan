@@ -5,7 +5,21 @@
 
 import { compilePrompt } from '../prompts/compiler.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration } from '../prompts/narration-format.js';
+import { findPersonaOverreachLines } from '../narration-verify.js';
 import { repairHintFor, verifyNarration } from '../verify.js';
+
+export function stripOverreachingPlayerLines(parsed, ctx = {}) {
+    const offending = new Set(findPersonaOverreachLines(parsed, ctx));
+    if (!offending.size) return null;
+    const lines = (parsed?.lines ?? []).filter(line => !offending.has(line));
+    const chars = lines.reduce((sum, line) => sum + String(line.text ?? '').length, 0);
+    return {
+        ...parsed,
+        lines,
+        chars,
+        ok: lines.some(line => line.tag === 'narrate'),
+    };
+}
 
 export const NARRATE_PREFILL = '@narrate:';
 const TAG_START = /^\s*@[a-z]+\b/i;
@@ -55,6 +69,7 @@ export function narrativeModule({ id, maxTokens, task, epilogue = false }) {
                 ruling: ctx.ruling,
                 spoken: ctx.spoken ?? '',
                 lastWords: Boolean(ctx.lastWords),
+                writeForPlayer: Boolean(ctx.writeForPlayer),
                 style: ctx.style ?? '',
                 task: [typeof task === 'function' ? task(ctx) : task, note].filter(Boolean).join('\n\n'),
                 prefill: NARRATE_PREFILL,
@@ -73,12 +88,28 @@ export function narrativeModule({ id, maxTokens, task, epilogue = false }) {
                 epilogue,
                 aliases: ctx.speakerAliases ?? {},
                 silenced: ctx.silenced ?? [],
+                writeForPlayer: Boolean(ctx.writeForPlayer),
+                spoken: ctx.spoken ?? '',
             });
             if (!parsed.ok) throw new StepParseError(['no-narrate']);
             return { ...parsed, raw };
         },
         validate(parsed, ctx = {}) {
             const result = verifyNarration(parsed, ctx);
+            if (!result.ok && result.errors.length === 1 && result.errors[0] === 'persona-overreach') {
+                const stripped = stripOverreachingPlayerLines(parsed, ctx);
+                if (stripped) {
+                    const recheck = verifyNarration(stripped, ctx);
+                    if (recheck.ok) {
+                        return {
+                            ok: true,
+                            value: stripped,
+                            errors: [],
+                            advisories: [...new Set([...recheck.advisories, 'persona-overreach-stripped'])],
+                        };
+                    }
+                }
+            }
             return { ok: result.ok, value: parsed, errors: result.errors, advisories: result.advisories };
         },
         repairHint(errors) {

@@ -19,7 +19,8 @@ function task(ctx) {
         'Make it vivid and concrete: ground it in this act and its beats, the scene, the people present and the player character, in the Game Master voice.',
         'Two to four short paragraphs, about 120 to 200 words. Stop at the moment the next decision is needed.',
         FORMAT,
-    ];
+        ctx?.writeForPlayer ? '@say pc (expression): an optional short spoken line or brief reaction for the player character (at most two, colour only, never choosing or attempting an action)' : '',
+    ].filter(Boolean);
     if (ctx.critical) lines.splice(1, 0, 'This is a critical failure. Make it a disaster on the page.');
     if (ctx.death) lines.splice(1, 0, 'The player character dies in this scene. Show it plainly; nobody comes to save them.');
     return lines.join('\n');

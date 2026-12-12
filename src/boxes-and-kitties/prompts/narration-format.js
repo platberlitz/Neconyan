@@ -13,7 +13,36 @@ export const EXPRESSIONS = Object.freeze([
     'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning',
 ]);
 
-export const NARRATION_LIMITS = Object.freeze({ minChars: 60, maxChars: 1800, epitaphChars: 120, asidesPerTurn: 1 });
+export const NARRATION_LIMITS = Object.freeze({
+    minChars: 60,
+    maxChars: 1800,
+    epitaphChars: 120,
+    asidesPerTurn: 1,
+    playerLinesPerTurn: 2,
+    playerLineChars: 200,
+});
+
+function normaliseForEcho(text) {
+    return String(text ?? '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function isPlayerSpokenEcho(lineText, spokenText) {
+    const a = normaliseForEcho(lineText);
+    const b = normaliseForEcho(spokenText);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    if (b.length >= 12 && (a.includes(b) || b.includes(a))) return true;
+    const wordsA = new Set(a.split(' ').filter(w => w.length > 2));
+    const wordsB = new Set(b.split(' ').filter(w => w.length > 2));
+    if (wordsA.size < 3 || wordsB.size < 3) return false;
+    let overlap = 0;
+    for (const w of wordsA) if (wordsB.has(w)) overlap++;
+    return overlap / Math.min(wordsA.size, wordsB.size) >= 0.8;
+}
 
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
 const SAY_HEAD = /^([a-z0-9][a-z0-9_-]{0,47})(?:\s*\(\s*([a-z]+)\s*\))?$/i;
@@ -140,6 +169,8 @@ export function parseNarration(text, options = {}) {
         epilogue = false,
         aliases = {},
         silenced = [],
+        writeForPlayer = false,
+        spoken = '',
     } = options;
     const flags = [];
     const stripped = stripReasoning(text);
@@ -151,6 +182,7 @@ export function parseNarration(text, options = {}) {
     const activeSpeakers = activeNamedSpeakers(speakers, names, silenced);
     const lines = [];
     let epitaph = null;
+    let playerLines = 0;
     let seenNonEmpty = 0;
     let sawBlank = false;
     for (const source of rawWithBreaks) {
@@ -193,8 +225,24 @@ export function parseNarration(text, options = {}) {
             const say = head.match(SAY_HEAD);
             const named = say ? say[1].toLowerCase() : '';
             const speaker = Object.hasOwn(aliases, named) ? aliases[named] : named;
-            if (speaker === 'pc') {
-                flags.push('pc-say');
+            if (speaker === 'pc' || speaker === 'player') {
+                if (!writeForPlayer) {
+                    flags.push('pc-say');
+                    continue;
+                }
+                const trimmedBody = clean(body).slice(0, NARRATION_LIMITS.playerLineChars);
+                if (!trimmedBody) continue;
+                if (spoken && isPlayerSpokenEcho(trimmedBody, spoken)) {
+                    flags.push('pc-echo');
+                    continue;
+                }
+                if (playerLines >= NARRATION_LIMITS.playerLinesPerTurn) {
+                    flags.push('pc-over-limit');
+                    continue;
+                }
+                playerLines += 1;
+                const expression = say?.[2] && EXPRESSIONS.includes(say[2].toLowerCase()) ? say[2].toLowerCase() : 'neutral';
+                lines.push({ tag: 'player', speaker: 'pc', expression, text: trimmedBody });
                 continue;
             }
             if (silenced.includes(speaker)) {
@@ -273,6 +321,7 @@ export function parseNarration(text, options = {}) {
 export function renderLines(lines) {
     return (lines ?? []).map(line => {
         if (line.tag === 'say') return `@say ${line.speaker} (${line.expression ?? 'neutral'}): ${line.text}`;
+        if (line.tag === 'player') return `@say pc (${line.expression ?? 'neutral'}): ${line.text}`;
         return `@${line.tag}: ${line.text}`;
     }).join('\n');
 }
@@ -281,6 +330,7 @@ export function renderLines(lines) {
 export function plainNarration(lines, names = {}) {
     return (lines ?? []).map(line => {
         if (line.tag === 'say') return `${names[line.speaker] ?? line.speaker}: ${line.text}`;
+        if (line.tag === 'player') return `${names.pc ?? 'You'}: ${line.text}`;
         if (line.tag === 'aside') return /^\(.*\)$/.test(line.text) ? line.text : `(${line.text})`;
         return line.text;
     }).join('\n\n');

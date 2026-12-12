@@ -8,7 +8,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, layoutProblems, openAccount, openMode, press, waitForChoices,
+    ROOT, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 // Phase 4 Wave 4A browser coverage:
@@ -315,11 +315,14 @@ for (const device of ['phone', 'desktop']) {
         await press(page, cozyScenario, phone);
         await expect(cozyScenario).toHaveAttribute('aria-checked', 'true');
 
+        await goToSetupStep(page, 'character', phone);
         await page.locator('#bk-setup-name').fill('Mina Kettle');
+        await goToSetupStep(page, 'rules', phone);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='alley-cat']`), phone);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
 
         // 2. M4.2 - Lorebook attachment in Setup (read-only picker + Pawthfinder option)
+        await openSetupExtra(page, 'lore', phone);
         const lorePicker = page.locator(`${ROOT} .bk-lore-picker`);
         await lorePicker.scrollIntoViewIfNeeded();
         await expect(lorePicker).toBeVisible();
@@ -335,6 +338,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(pfCheck).toBeChecked();
 
         // 3. M4.3 - Web Search toggle in Setup (off by default -> select Always)
+        await openSetupExtra(page, 'web', phone);
         const webPicker = page.locator(`${ROOT} .bk-web-search-picker`);
         await webPicker.scrollIntoViewIfNeeded();
         await expect(webPicker).toBeVisible();
@@ -350,6 +354,7 @@ for (const device of ['phone', 'desktop']) {
         await saveScreen(page, info, `m4a-setup-lore-web-${device}`);
 
         // Accept terms and begin campaign
+        await goToSetupStep(page, 'terms', phone);
         const acceptBox = page.locator('#bk-setup-accept');
         await acceptBox.scrollIntoViewIfNeeded();
         await press(page, acceptBox, phone);

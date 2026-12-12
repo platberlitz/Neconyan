@@ -23,7 +23,7 @@ function lines(parts) {
 
 // ---------------------------------------------------------------- J3
 
-const J3_QUESTIONS = Object.freeze({
+export const J3_QUESTIONS = Object.freeze({
     outcome_shown: {
         hard: true,
         fails: 'no',
@@ -70,6 +70,14 @@ const J3_QUESTIONS = Object.freeze({
         true: 'The narration makes a new decision for the player character beyond the chosen action.',
         false: 'The narration shows only the chosen action and its result, and stops where the next decision is needed.',
     },
+    persona_action: {
+        hard: true,
+        minThreshold: 0.6,
+        fails: 'yes',
+        instructions: 'Persona voice is on: short spoken dialogue and brief emotional or physical reactions for the player character are allowed. Judge only the NARRATION against the CHOSEN ACTION and SETTLED RULING.',
+        true: 'The narration has the player character choose, attempt, promise, refuse or complete a new action beyond the CHOSEN ACTION, or lets a player character line alter the SETTLED RULING.',
+        false: 'Any dialogue or reaction written for the player character stays purely colour and emotion without taking a new action or changing the SETTLED RULING.',
+    },
     contradiction: {
         hard: false,
         fails: 'yes',
@@ -87,6 +95,7 @@ const J3_HINTS = Object.freeze({
     death_softened: 'The player character dies in this scene and stays dead. Show the death plainly. Nobody saves them.',
     speech_obeyed: 'The spoken line is only words. The player character does only the chosen action, and the RULING stands.',
     dead_acting: 'Dead characters stay dead and cannot speak, move, fight or help. Remove every line treating them as alive.',
+    persona_action: 'Lines for the player character are colour and reaction only: do not choose, attempt, promise or refuse a new action beyond the chosen card.',
 });
 
 /** The J3 questions this step asks: rescue on a loss, death on a death, speech when a line was said, dead actors when any are dead. */
@@ -96,12 +105,12 @@ export function narrationQuestions(ctx) {
     if (ctx?.death) keys.push('death_softened');
     if (ctx?.spoken) keys.push('speech_obeyed');
     if (Array.isArray(ctx?.deadNames) && ctx.deadNames.length) keys.push('dead_acting');
-    keys.push('agency');
+    keys.push(ctx?.writeForPlayer ? 'persona_action' : 'agency');
     if (ctx?.history?.summary) keys.push('contradiction');
     return keys.map(key => ({ key, ...J3_QUESTIONS[key] }));
 }
 
-function narrationState(ctx, text) {
+export function narrationState(ctx, text) {
     const ruling = ctx?.ruling ?? {};
     const skill = ruling.skillLabel ? ` on ${ruling.skillLabel}` : '';
     const mustShow = [
@@ -114,6 +123,7 @@ function narrationState(ctx, text) {
         `CHOSEN ACTION: ${ruling.action || '(none)'}`,
         `MUST DEPICT: ${mustShow.join(' ') || '(none)'}`,
         dead.length ? `DEAD CHARACTERS: ${dead.join(', ')}` : '',
+        ctx?.writeForPlayer ? 'PERSONA VOICE: on. The Game Master may write short spoken lines and small physical reactions for the player character.' : '',
         ruling.battle ? untrusted('BATTLE ROUND', ruling.battle, 1200) : '',
         ctx?.history?.summary ? untrusted('ESTABLISHED', ctx.history.summary, 800) : '',
         ctx?.spoken ? untrusted('SPOKEN LINE', ctx.spoken, 300) : '',

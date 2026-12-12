@@ -2,11 +2,14 @@
 
 import { narrativeModule } from './narrative.js';
 
-const TASK = [
-    'Open the story. Set the scene, show where the player character stands and why they are here.',
-    'Make it vivid and concrete: ground it in the premise, this act and its goal, the setting, the people present and the player character, in the Game Master voice.',
-    'Two or three short paragraphs, about 100 to 180 words. End just before the first decision.',
-    'Write every line with a tag: @narrate: for story text, @say speakerId (expression): for a present character, @aside: for one remark in your own voice.',
-].join('\n');
+function task(ctx) {
+    return [
+        'Open the story. Set the scene, show where the player character stands and why they are here.',
+        'Make it vivid and concrete: ground it in the premise, this act and its goal, the setting, the people present and the player character, in the Game Master voice.',
+        'Two or three short paragraphs, about 100 to 180 words. End just before the first decision.',
+        'Write every line with a tag: @narrate: for story text, @say speakerId (expression): for a present character, @aside: for one remark in your own voice.',
+        ctx?.writeForPlayer ? 'You may also add at most two short lines as @say pc (expression): for the player character (colour only).' : '',
+    ].filter(Boolean).join('\n');
+}
 
-export default narrativeModule({ id: 'opening', maxTokens: 260, task: TASK });
+export default narrativeModule({ id: 'opening', maxTokens: 260, task });

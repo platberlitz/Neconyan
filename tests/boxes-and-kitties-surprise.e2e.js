@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // Surprise Me: the server draws a sealed scenario inside the ticked genres, the player sees only
 // its title, pitch, genre and length, may draw again before Begin, and the table opens on it.
@@ -94,7 +94,9 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-terms`)).toContainText(`Scenario: ${secondTitle}`);
 
         // Begin: the sealed world is written, then the table opens on it.
+        await goToSetupStep(page, 'character', phone);
         await page.locator('#bk-setup-name').fill('Lin Qiao');
+        await goToSetupStep(page, 'terms', phone);
         await press(page, page.locator('#bk-setup-accept'), phone);
         await press(page, page.locator(`${ROOT} .bk-begin`), phone);
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });

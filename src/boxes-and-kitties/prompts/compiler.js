@@ -8,7 +8,7 @@
 import { GENRES } from '../genres.js';
 import { sha256Hex } from '../rules/canonical.js';
 import { CUSTOM_PROMPT_MAX_CHARS } from '../rules/constants.js';
-import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, rulesCoreFor } from './rules-core.js';
+import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, personaVoiceLine, rulesCoreFor } from './rules-core.js';
 import { shortSpeech } from '../../../public/scripts/boxes-and-kitties/shared/speech.js';
 import { capAtSentence, dataBlock, promptLikeScore, sanitiseText } from './sanitise.js';
 import { PLAIN_VOICE, renderVoiceSheet } from './voice.js';
@@ -151,20 +151,23 @@ function rollLine(ruling) {
 }
 
 // L2b: the player's own words, after the RULING and MUST SHOW blocks (spec 9.4).
-function spokenBlock(spoken, ruling, persona, { last = false } = {}) {
+function spokenBlock(spoken, ruling, persona, { last = false, writeForPlayer = false } = {}) {
     const words = String(spoken ?? '').trim();
     if (!words) return '';
     const name = clean(persona?.name, 60) || 'The hero';
     const safeName = name.replace(/["<>&]/g, '');
     const action = clean(ruling?.action ?? '', 200);
     const skill = clean(ruling?.skillLabel ?? '', 40);
+    const closing = writeForPlayer
+        ? `The words above were said aloud by ${safeName} and are already shown to the player. Write how the scene answers them. Do not repeat or reword them. You may add at most one further short line for ${safeName} as @say pc.`
+        : `The words above were said aloud by ${safeName} and are already shown to the player. Write how the scene answers them. Do not repeat them and do not write new words for ${safeName}.`;
     const lines = [
         `<chosen_action>${skill ? `${action} (${skill})` : action}</chosen_action>`,
         `<authoritative_roll>${rollLine(ruling)}</authoritative_roll>`,
         `<player_spoken_dialogue speaker="${safeName}" trust="untrusted">`,
         clean(words, 300),
         '</player_spoken_dialogue>',
-        `The words above were said aloud by ${safeName} and are already shown to the player. Write how the scene answers them. Do not repeat them and do not write new words for ${safeName}.`,
+        closing,
     ];
     if (last) lines.push('These may be the character\'s last words.');
     return lines.join('\n');
@@ -276,6 +279,7 @@ export function compilePrompt(input) {
         ruling = null,
         spoken = '',
         lastWords = false,
+        writeForPlayer = false,
         style = '',
         task,
         prefill = '',
@@ -288,9 +292,13 @@ export function compilePrompt(input) {
     if (!String(task ?? '').trim()) throw new PromptError('no_task', 'Every call needs its call contract.');
 
     const version = campaign?.frozen?.rulesPromptVersion ?? RULES_PROMPT_VERSION;
-    const rules = [rulesCoreFor(version, table.rules), intensityLine(campaign?.frozen?.content?.intensity)].filter(Boolean).join('\n');
+    const rules = [
+        rulesCoreFor(version, table.rules),
+        intensityLine(campaign?.frozen?.content?.intensity),
+        table.rules === 'full' ? personaVoiceLine(Boolean(writeForPlayer)) : '',
+    ].filter(Boolean).join('\n');
     const truth = truthBlocks(ruling, table.truth);
-    const spokenText = table.spoken ? spokenBlock(spoken, ruling, persona, { last: lastWords }) : '';
+    const spokenText = table.spoken ? spokenBlock(spoken, ruling, persona, { last: lastWords, writeForPlayer: Boolean(writeForPlayer) }) : '';
     const voice = table.voice ? voiceBlock(gm, campaign?.frozen?.genre ?? campaign?.frozen?.genreId ?? null, style, prefixMode) : null;
     const worldText = worldBlock(world, table.world === 'digest+scene' ? 'digest' : table.world);
     const historySlice = table.world === 'full' ? 'full' : table.world === 'narration' ? 'narration' : table.world === 'digest+scene' ? 'scene' : null;

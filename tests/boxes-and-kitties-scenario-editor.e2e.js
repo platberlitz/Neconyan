@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // The scenario gallery and editor: twelve bundled scenarios, Customise makes an editable copy
 // that keeps its prebuilt world until the premise changes, files go out and come back in, and a
@@ -140,9 +140,12 @@ for (const device of ['phone', 'desktop']) {
         await expect(copy.locator('.bk-scn-pick')).toHaveAttribute('aria-checked', 'true');
 
         // Begin: the world is written, then the table opens on it.
+        await goToSetupStep(page, 'character', phone);
         await page.locator('#bk-setup-name').fill('Rowan Vale');
+        await goToSetupStep(page, 'rules', phone);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='housecat']`), phone);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
+        await goToSetupStep(page, 'terms', phone);
         await press(page, page.locator('#bk-setup-accept'), phone);
         await press(page, page.locator(`${ROOT} .bk-begin`), phone);
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });

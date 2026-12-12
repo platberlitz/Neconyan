@@ -308,7 +308,9 @@ for (const device of ['phone', 'desktop']) {
         await focalYSlider.fill('38');
         await focalYSlider.dispatchEvent('input');
         await press(page, page.locator(`${ROOT} .bk-as-upload-submit`), phone);
+        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='saved']`), phone);
         await expect(page.locator(`${ROOT} .bk-as-card[data-bk-assigned='true']`)).toBeVisible({ timeout: 20000 });
+        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='make']`), phone);
         await expect.poll(() => page.evaluate(() => {
             const imgs = [...document.querySelectorAll('#bk-root .bk-as-frame-bg')];
             return imgs.length === 2 && imgs.every(img => img.src.includes('/api/boxes-and-kitties/campaigns/') && img.complete && img.naturalWidth > 0);
@@ -328,7 +330,9 @@ for (const device of ['phone', 'desktop']) {
             buffer: customSpritePng,
         });
         await press(page, page.locator(`${ROOT} .bk-as-upload-submit`), phone);
+        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='saved']`), phone);
         await expect(page.locator(`${ROOT} .bk-as-card[data-bk-assigned='true']`)).toBeVisible({ timeout: 20000 });
+        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='make']`), phone);
         await expect.poll(() => page.evaluate(() => {
             const imgs = [...document.querySelectorAll('#bk-root .bk-as-frame-sprite')];
             return imgs.length === 2 && imgs.every(img => img.src.includes('/api/boxes-and-kitties/campaigns/') && img.complete && img.naturalWidth > 0);
@@ -384,6 +388,7 @@ for (const device of ['phone', 'desktop']) {
         const genBody = await genRes.json().catch(() => ({}));
         expect(genRes.status(), JSON.stringify(genBody)).toBe(201);
         await expect.poll(() => mockImageServer.requests.length, { timeout: 20000 }).toBeGreaterThan(0);
+        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='saved']`), phone);
         await expect(page.locator(`${ROOT} .bk-as-card`)).toHaveCount(2, { timeout: 20000 });
         await expect(page.locator(`${ROOT} .bk-as-card[data-bk-assigned='true']`)).toContainText(/Quick Image Gen/i);
 

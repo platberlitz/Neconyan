@@ -128,6 +128,39 @@ describe('parseNarration', () => {
             { tag: 'say', speaker: 'npc-mira', expression: 'neutral', text: 'Something moved by the pilings.' },
         ]);
     });
+    it('parses @say pc into player lines only when writeForPlayer is on, enforcing limits and echo drop', () => {
+        const text = [
+            '@narrate: Rain rattles against the shutters.',
+            '@say pc (thinking): "Hold the lantern higher."',
+            '@say pc (pleased): "Not a step further."',
+            '@say pc (grim): "Third line should drop."',
+        ].join('\n');
+        const off = parseNarration(text, { speakers: SPEAKERS, writeForPlayer: false });
+        expect(off.lines.every(line => line.tag !== 'player')).toBe(true);
+        const on = parseNarration(text, { speakers: SPEAKERS, writeForPlayer: true });
+        expect(on.ok).toBe(true);
+        expect(on.lines.filter(line => line.tag === 'player')).toEqual([
+            { tag: 'player', speaker: 'pc', expression: 'thinking', text: '"Hold the lantern higher."' },
+            { tag: 'player', speaker: 'pc', expression: 'pleased', text: '"Not a step further."' },
+        ]);
+        expect(on.flags).toContain('pc-over-limit');
+
+        const echoed = parseNarration(
+            '@narrate: The door creaks.\n@say pc: "Hold the boat!"\n@say pc (worried): "Watch the pier."',
+            { speakers: SPEAKERS, writeForPlayer: true, spoken: 'Hold the boat!' },
+        );
+        expect(echoed.flags).toContain('pc-echo');
+        expect(echoed.lines.filter(line => line.tag === 'player')).toEqual([
+            { tag: 'player', speaker: 'pc', expression: 'worried', text: '"Watch the pier."' },
+        ]);
+
+        const clipped = parseNarration(
+            `@narrate: Fog rolls in.\n@say pc: "${'word '.repeat(60)}"`,
+            { speakers: SPEAKERS, writeForPlayer: true },
+        );
+        const pcLine = clipped.lines.find(line => line.tag === 'player');
+        expect(pcLine.text.length).toBeLessThanOrEqual(200);
+    });
 });
 
 describe('plainNarration', () => {
@@ -135,8 +168,9 @@ describe('plainNarration', () => {
         const lines = [
             { tag: 'narrate', text: 'Rain.' },
             { tag: 'say', speaker: 'npc-mira', expression: 'grim', text: 'Inside.' },
+            { tag: 'player', speaker: 'pc', expression: 'wry', text: 'Right behind you.' },
             { tag: 'aside', text: 'I brought an umbrella.' },
         ];
-        expect(plainNarration(lines, { 'npc-mira': 'Mira' })).toBe('Rain.\n\nMira: Inside.\n\n(I brought an umbrella.)');
+        expect(plainNarration(lines, { 'npc-mira': 'Mira', pc: 'Pip' })).toBe('Rain.\n\nMira: Inside.\n\nPip: Right behind you.\n\n(I brought an umbrella.)');
     });
 });

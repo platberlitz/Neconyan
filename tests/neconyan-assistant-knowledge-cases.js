@@ -933,4 +933,7 @@ export const refreshedKnowledgeCases = [
     ['Can I attach Lorebooks or Web Search to a Boxes & Kitties campaign?', 'bk.lore-web-art', 'Lorebooks (optional)'],
     ['Can Custom narrator notes override Immutable hard rules in Boxes & Kitties?', 'bk.studio-prompts-perf', 'lower-priority tone and pacing guidance before Begin or during play without altering frozen rules'],
     ['What do Auto, Lite, Balanced and Rich do in Boxes & Kitties Device performance?', 'bk.studio-prompts-perf', 'Auto follows Low-memory mode and Reduced Motion'],
+    ['How do I switch Boxes & Kitties between Book pages and Classic scroll or pick Cinematic Stage?', 'bk.studio-prompts-perf', 'Reading flow switches between Book pages'],
+    ['Can the Game Master write dialogue for my persona in Boxes & Kitties?', 'bk.play-combat', 'Game Master writes for your persona'],
+    ['What can I do if the Boxes & Kitties Game Master is taking a long time to finish a turn?', 'bk.play-combat', 'Use the house template'],
 ];

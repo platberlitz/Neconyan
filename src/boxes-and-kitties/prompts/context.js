@@ -275,6 +275,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null 
         persona: personaFor(state, world, persona),
         gm,
         style: customPromptFor(campaign, state),
+        writeForPlayer: state?.table?.writeForPlayer === true,
         speakers,
         names,
         deadNames: deadNamesFor(state, world),

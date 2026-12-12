@@ -1,32 +1,12 @@
 import { h, icon, sectionTitle } from '../ui.js';
-import { DISPOSITIONS, dispositionLabel, peopleHere, trackerViews, worldClock } from './world-status.js';
-export { DISPOSITIONS, dispositionLabel, peopleHere, trackerViews, worldClock };
-
-let liveTranslate = null;
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    import('../../i18n.js').then((mod) => {
-        if (typeof mod?.translate === 'function') liveTranslate = mod.translate;
-    }).catch(() => {});
-}
-function translate(text, key) {
-    return liveTranslate ? liveTranslate(text, key) : text;
-}
+import { DISPOSITIONS, dispositionLabel, logPages, peopleHere, trackerViews, translate, worldClock } from './world-status.js';
+export { DISPOSITIONS, dispositionLabel, logPages, peopleHere, trackerViews, worldClock };
 
 // Tracker views (plan 5.2 and 8.2): the Cast with its relationships, the Map,
 // the Journal and the in-world clock. Each is drawn from the public campaign
 // view alone, so nothing here can show what the server keeps sealed.
 
 const SVG = 'http://www.w3.org/2000/svg';
-
-// The pages of the Journal tab, in order. A page whose views are all off is left out.
-export function logPages(view) {
-    const views = trackerViews(view);
-    return [
-        views.journal || views.clues ? { id: 'notes', label: views.journal ? 'Journal' : 'Clues', icon: 'fa-feather' } : null,
-        views.cast ? { id: 'cast', label: translate('Cast', 'scoped.cast.title'), icon: 'fa-users' } : null,
-        views.map ? { id: 'map', label: 'Map', icon: 'fa-map' } : null,
-    ].filter(Boolean);
-}
 
 export function dispositionStep(word) {
     const index = DISPOSITIONS.indexOf(String(word || ''));

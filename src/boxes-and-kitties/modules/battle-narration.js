@@ -6,7 +6,7 @@
 
 import { sentencesOf } from '../prompts/battle-block.js';
 import { repairHintFor, verifyNarration } from '../verify.js';
-import { narrativeModule } from './narrative.js';
+import { narrativeModule, stripOverreachingPlayerLines } from './narrative.js';
 
 const FORMAT = [
     'Write every line with a tag:',
@@ -117,7 +117,8 @@ function task(ctx) {
         'One or two short paragraphs, 60 to 120 words. Use names, not numbers. Stop when the round is over.',
         'A fighter marked DOWNED or DEAD in the roster says nothing and does not get up. Nobody comes back.',
         FORMAT,
-    ];
+        ctx?.writeForPlayer ? '@say pc (expression): an optional short line for the player character while standing (at most two, colour only)' : '',
+    ].filter(Boolean);
     if (ctx.death) lines.splice(1, 0, 'The player character dies in this round. Show it plainly; nobody comes to save them.');
     else if (ctx.critical) lines.splice(1, 0, 'The player character\'s action is a critical failure. Make it hurt on the page.');
     return lines.join('\n');
@@ -159,18 +160,31 @@ const battleNarrationModule = Object.freeze({
         };
     },
     validate(parsed, ctx = {}) {
-        const result = verifyNarration(parsed, ctx);
+        let current = parsed;
+        let result = verifyNarration(current, ctx);
+        const extraAdvisories = [];
+        if (!result.ok && result.errors.length === 1 && result.errors[0] === 'persona-overreach') {
+            const stripped = stripOverreachingPlayerLines(current, ctx);
+            if (stripped) {
+                const recheck = verifyNarration(stripped, ctx);
+                if (recheck.ok) {
+                    current = stripped;
+                    result = recheck;
+                    extraAdvisories.push('persona-overreach-stripped');
+                }
+            }
+        }
         const errors = [...result.errors];
-        const advisories = [...result.advisories];
-        const text = (parsed?.lines ?? []).map(line => line.text).join('\n');
+        const advisories = [...result.advisories, ...extraAdvisories];
+        const text = (current?.lines ?? []).map(line => line.text).join('\n');
         const pcName = ctx.persona?.name ?? '';
         const missing = (ctx.block?.mustShow ?? []).filter(item => !depicts(text, item, pcName));
         if (missing.length) errors.push('must-show-missing');
-        if ((parsed?.casualtySays ?? 0) >= 2) errors.push('casualty-spoke');
-        else if (parsed?.casualtySays) advisories.push('casualty-say');
+        if ((current?.casualtySays ?? 0) >= 2) errors.push('casualty-spoke');
+        else if (current?.casualtySays) advisories.push('casualty-say');
         if (revives(text, casualtyNames(ctx), pcName, ctx.standingNames ?? [])) errors.push('casualty-revived');
-        if (parsed?.flags?.includes('battle-number')) advisories.push('battle-number');
-        return { ok: errors.length === 0, value: parsed, errors: [...new Set(errors)], advisories: [...new Set(advisories)], missing };
+        if (current?.flags?.includes('battle-number')) advisories.push('battle-number');
+        return { ok: errors.length === 0, value: current, errors: [...new Set(errors)], advisories: [...new Set(advisories)], missing };
     },
     repairHint(errors) {
         const extra = (errors ?? []).map(code => HINTS[code]).filter(Boolean);

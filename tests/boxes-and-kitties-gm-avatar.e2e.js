@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, layoutProblems, openAccount, openMode, press, screenshot, tableState } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, tableState } from './boxes-and-kitties-e2e-helpers.js';
 
 // The Game Master in the story: an opt-in companion with visible health and a
 // small, never-refilled number of helps. Spending one is an ordinary choice.
@@ -43,12 +43,14 @@ for (const device of ['phone', 'desktop']) {
             tier: 'housecat',
             length: 'short',
             beforeBegin: async () => {
+                await goToSetupStep(page, 'gm', phone);
                 const box = page.locator(`${ROOT} #bk-setup-gm-story`);
                 await expect(box).not.toBeChecked();
                 await expect(page.locator(`${ROOT} .bk-gm-story-note`)).toContainText('they can die');
                 await box.scrollIntoViewIfNeeded();
                 await press(page, page.locator(`${ROOT} .bk-gm-story label`), phone);
                 await expect(box).toBeChecked();
+                await goToSetupStep(page, 'terms', phone);
                 await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('can fall like anyone else');
                 expect(await layoutProblems(page)).toEqual([]);
                 await screenshot(page, info, `${device}-gm-story-setup`);
@@ -62,6 +64,7 @@ for (const device of ['phone', 'desktop']) {
         await screenshot(page, info, `${device}-gm-story-sheet`);
 
         await showStory(page, phone);
+        await goToChoicesPage(page, phone);
         const assist = page.locator(`${ROOT} .bk-plaque[data-bk-kind='assist']`);
         await expect(assist).toHaveCount(1);
         await expect(assist.locator('.bk-assist-tag')).toHaveText('Uses one help from your Game Master');

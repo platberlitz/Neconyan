@@ -6,6 +6,8 @@ import {
     ROOT,
     contrastProblems,
     findEncounter,
+    goToChoicesPage,
+    goToSetupStep,
     layoutProblems,
     openAccount,
     openMode,
@@ -127,6 +129,7 @@ async function runWebKitWalkthrough(app, { phone }) {
         expect(await a11yAudit(page)).toEqual([]);
         expect(await layoutProblems(page, { phone })).toEqual([]);
         if (!phone) {
+            await goToSetupStep(page, 'rules', phone);
             const firstTier = page.locator(`${ROOT} [data-bk-group="tier"] [role="radio"]`).first();
             await firstTier.focus();
             await page.keyboard.press('ArrowRight');
@@ -135,19 +138,27 @@ async function runWebKitWalkthrough(app, { phone }) {
         }
 
         // 3. Begin campaign -> Table (Bella + GM story so fights appear cleanly)
+        await goToSetupStep(page, 'gm', phone);
         const bellaCard = page.locator(`${ROOT} .bk-gm-card[data-bk-gm='bella']`);
         await press(page, bellaCard, phone);
+        await press(page, page.locator(`${ROOT} .bk-gm-story label`), phone);
+        await goToSetupStep(page, 'character', phone);
         await page.locator('#bk-setup-name').fill('Wren Ashdown');
+        await goToSetupStep(page, 'rules', phone);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='housecat']`), phone);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
+        await goToSetupStep(page, 'terms', phone);
         await press(page, page.locator('#bk-setup-accept'), phone);
-        await press(page, page.locator(`${ROOT} .bk-gm-story label`), phone);
         await press(page, page.locator(`${ROOT} .bk-begin`), phone);
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 45000 });
         await waitForChoices(page);
         await settle(page);
         expect(await a11yAudit(page)).toEqual([]);
         expect(await layoutProblems(page, { phone })).toEqual([]);
+
+        // Verify horizontal book pager turns cleanly to the Choices page in WebKit
+        await goToChoicesPage(page, phone);
+        await expect(page.locator(`${ROOT} .bk-page[data-bk-page-kind='choices']`)).toHaveAttribute('data-bk-active', 'true');
 
         // 4. Spoken Dialogue (phone modal <dialog> / desktop inline bar)
         await press(page, page.locator(`${ROOT} .bk-say-pill`), phone);
@@ -237,15 +248,18 @@ test('accessibility, keyboard navigation, contrast, Windows 98 and Kittyless swe
     expect(await a11yAudit(page)).toEqual([]);
 
     // Radiogroup ArrowRight / End / Home keyboard navigation
+    await goToSetupStep(page, 'rules', false);
     const tierRadios = page.locator(`${ROOT} [data-bk-group="tier"] [role="radio"]`);
     await tierRadios.first().focus();
     await page.keyboard.press('End');
     await expect(tierRadios.last()).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Home');
     await expect(tierRadios.first()).toHaveAttribute('aria-checked', 'true');
-
-    await page.locator('#bk-setup-name').fill('Wren Ashdown');
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), false);
+
+    await goToSetupStep(page, 'character', false);
+    await page.locator('#bk-setup-name').fill('Wren Ashdown');
+    await goToSetupStep(page, 'terms', false);
     await press(page, page.locator('#bk-setup-accept'), false);
     await press(page, page.locator(`${ROOT} .bk-begin`), false);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 45000 });

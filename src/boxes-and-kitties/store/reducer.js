@@ -273,6 +273,7 @@ const HANDLERS = {
             effects: current.effects ?? [],
             narration: String(data.narration ?? ''),
             narrationSource: data.source ?? 'template',
+            writeForPlayer: data.writeForPlayer !== undefined ? Boolean(data.writeForPlayer) : Boolean(state.table?.writeForPlayer),
             ...(Array.isArray(data.lines) ? { lines: clone(data.lines) } : {}),
             ...(Array.isArray(data.loreHits) && data.loreHits.length ? { loreHits: clone(data.loreHits) } : {}),
             ...(Array.isArray(data.webSources) && data.webSources.length ? { webSources: clone(data.webSources) } : {}),

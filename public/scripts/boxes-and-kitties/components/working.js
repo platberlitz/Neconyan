@@ -3,6 +3,7 @@ import { spriteFor } from '../shared/gm-face.js';
 import { isCatArtUrl } from '../shared/beats.js';
 import { button, h } from '../ui.js';
 
+export const WORKING_ESCAPE_MS = 15_000;
 export const WORKING_SLOW_MS = 20_000;
 export const WORKING_TEMPLATE_MS = 60_000;
 export const WORKING_STALL_MS = 300_000;
@@ -37,6 +38,7 @@ export function createWorkingCard({
     gm = null,
     kittyless = false,
     compact = false,
+    escapeAtMs = WORKING_ESCAPE_MS,
     slowAtMs = WORKING_SLOW_MS,
     showTemplateAtMs = WORKING_TEMPLATE_MS,
     stallAtMs = WORKING_STALL_MS,
@@ -149,7 +151,7 @@ export function createWorkingCard({
         cueEl.textContent = cue;
         cueEl.hidden = !cue;
 
-        const showTemplate = Boolean(templateBtn) && (elapsed >= showTemplateAtMs || currentPhase === 'retrying');
+        const showTemplate = Boolean(templateBtn) && (elapsed >= escapeAtMs || currentPhase === 'retrying');
         const showCancel = Boolean(cancelBtn) && elapsed >= slowAtMs;
         const showRetry = Boolean(retryBtn) && elapsed >= stallAtMs;
         const buttons = [

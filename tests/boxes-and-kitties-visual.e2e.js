@@ -2,8 +2,8 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, chooseBest, contrastProblems, layoutProblems, openAccount, openMode, press, screenshot,
-    tableState, useAccent, useTheme, waitForChoices,
+    ROOT, beginCampaign, chooseBest, contrastProblems, currentTurnNumber, goToChoicesPage, layoutProblems, openAccount, openMode, openStudioTab,
+    press, screenshot, tableState, useAccent, useTheme, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 // The table reads well under both Calico tones with the default, a pale and a dark accent:
@@ -21,9 +21,9 @@ const THEMES = [
 
 async function playTurns(page, count, phone) {
     for (let turn = 0; turn < count; turn++) {
-        const before = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+        const before = await currentTurnNumber(page);
         await chooseBest(page, phone);
-        await expect.poll(() => page.locator(`${ROOT} .bk-story .bk-entry`).count(), { timeout: 30000 }).toBeGreaterThan(before);
+        await expect.poll(() => currentTurnNumber(page), { timeout: 30000 }).toBeGreaterThan(before);
         const state = await waitForChoices(page);
         expect(state.view).toBe('table');
         if (state.offers || state.resume) return;
@@ -36,14 +36,17 @@ const PRESETS = ['visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minim
 async function usePreset(page, phone, preset) {
     await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
     await press(page, page.locator(`${ROOT} .bk-menu .bk-studio-open`), phone);
+    await openStudioTab(page, 'layout', phone);
     await press(page, page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='${preset}']`), phone);
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
     await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await waitForChoices(page);
+    await goToChoicesPage(page, phone);
 }
 
-async function checkTable(page) {
+async function checkTable(page, phone = false) {
+    await goToChoicesPage(page, phone);
     await expect(page.locator(`${ROOT} .bk-tier-badge`)).toBeVisible();
     await expect(page.locator(`${ROOT} .bk-reroll`)).toBeVisible();
     await expect(page.locator(`${ROOT} .bk-table-view :is(input, textarea, select, [contenteditable])`)).toHaveCount(0);

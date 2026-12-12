@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, openStudioTab, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 const TABLE_TEXT_FIELDS = [
@@ -33,6 +33,8 @@ for (const phone of [true, false]) {
             tier: 'ironcat',
             length: 'short',
             beforeBegin: async () => {
+                await goToSetupStep(page, 'rules', phone);
+                await openSetupExtra(page, 'prompt', phone);
                 const hardRules = page.locator(`${ROOT} .bk-hard-rules`);
                 await expect(hardRules).toBeVisible();
                 await expect(hardRules.locator('li')).toHaveCount(5);
@@ -45,6 +47,7 @@ for (const phone of [true, false]) {
                 await expect(hint).toBeVisible();
                 await expect(page.locator(`${ROOT} .bk-custom-prompt-count`)).toContainText(`${adversarialNotes.length}`);
 
+                await openSetupExtra(page, 'perf', phone);
                 const liteBtn = page.locator(`${ROOT} .bk-setup-perf [data-bk-perf-choice='lite']`);
                 await expect(liteBtn).toBeVisible();
                 await press(page, liteBtn, phone);
@@ -57,6 +60,7 @@ for (const phone of [true, false]) {
                 await settleCssTransitions(page);
                 expect(await layoutProblems(page)).toEqual([]);
                 await screenshot(page, info, `phase5a-setup-${label}`);
+                await goToSetupStep(page, 'terms', phone);
             },
         });
 
@@ -69,6 +73,7 @@ for (const phone of [true, false]) {
         await openStudioFromTable(page, phone);
 
         // Switch performance tiers live (Lite -> Rich -> Auto + low-memory-mode integration).
+        await openStudioTab(page, 'table', phone);
         const perfGroup = page.locator(`${ROOT} .bk-studio-group[data-bk-group='performance']`);
         await expect(perfGroup).toBeVisible();
         const richBtn = perfGroup.locator('[data-bk-perf-choice="rich"]');
@@ -94,6 +99,7 @@ for (const phone of [true, false]) {
         });
 
         // Verify Immutable Hard Rules & mid-campaign narrator notes update without touching frozen rules.
+        await openStudioTab(page, 'notes', phone);
         const promptGroup = page.locator(`${ROOT} .bk-studio-group[data-bk-group='prompt']`);
         await expect(promptGroup).toBeVisible();
         await expect(promptGroup.locator('.bk-hard-rules li')).toHaveCount(5);

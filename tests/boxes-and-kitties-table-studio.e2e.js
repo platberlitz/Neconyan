@@ -3,15 +3,15 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, goToChoicesPage, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 // Table Studio changes how the table looks, never what the player can do: every preset keeps the
 // plaques and the reroll counter, adds no text box and keeps the story readable on a phone.
 
 const PRESETS = ['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal'];
-const TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not(#bk-say-input)', 'textarea', '[contenteditable]:not([contenteditable=false])'];
-const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not(#bk-say-input)', 'textarea:not(#bk-custom-prompt-input)', '[contenteditable]:not([contenteditable=false])'];
+const TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input)', 'textarea', '[contenteditable]:not([contenteditable=false])'];
+const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input)', 'textarea:not(#bk-custom-prompt-input)', '[contenteditable]:not([contenteditable=false])'];
 const textFields = (scope, parts = TEXT_FIELD_PARTS) => parts.map(part => `${scope} ${part}`).join(', ');
 
 async function openStudioFromTable(page, phone) {
@@ -24,9 +24,11 @@ async function leaveStudio(page, phone) {
     await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await waitForChoices(page);
+    await goToChoicesPage(page, phone);
 }
 
 async function choosePreset(page, phone, preset) {
+    await openStudioTab(page, 'layout', phone);
     const card = page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='${preset}']`);
     await press(page, card, phone);
     await expect(card).toHaveAttribute('aria-pressed', 'true');
@@ -76,6 +78,7 @@ async function reopenWithPerf(page, phone, perf) {
     await press(page, page.locator(`${ROOT} .bk-hall .bk-card`).first(), phone);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await waitForChoices(page);
+    await goToChoicesPage(page, phone);
     await settleCssTransitions(page);
 }
 
@@ -98,8 +101,10 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
         await expect(page.locator(textFields(`${ROOT} .bk-studio`, STUDIO_TEXT_FIELD_PARTS))).toHaveCount(0);
         await expect(page.locator(`${ROOT} .bk-studio-preset`)).toHaveCount(PRESETS.length);
+        await expect(page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='visual-novel']`)).toContainText('Cinematic Stage');
 
         // The reroll counter offers no Hidden choice, and the server refuses one.
+        await openStudioTab(page, 'choices-widgets', phone);
         const reroll = page.locator(`${ROOT} .bk-studio-field[data-bk-field='widgets.rerollCounter'] .bk-studio-segment`);
         await expect(reroll).toHaveCount(2);
         expect(await reroll.evaluateAll(nodes => nodes.map(node => node.dataset.bkValue))).toEqual(['pinned', 'sheet']);
@@ -179,6 +184,7 @@ test('the Decision checks picker is off by default, saves a preset and fits a ph
     await openMode(page);
     await press(page, page.locator(`${ROOT} .bk-hall .bk-studio-open`), true);
     await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
+    await openStudioTab(page, 'table', true);
     const picker = page.locator(`${ROOT} .bk-studio-field[data-bk-field='checks.decision'] select`);
     await expect(picker).toHaveValue('off');
     await expect(picker.locator('option[value="mewmory"]')).toHaveCount(1);
@@ -205,6 +211,7 @@ test('a customised look is named, resettable and shows the Second Winds in a row
     await page.locator(`${ROOT} .bk-hall .bk-studio-open`).click();
     await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
 
+    await openStudioTab(page, 'choices-widgets', false);
     await page.locator(`${ROOT} .bk-studio-field[data-bk-field='plaques.odds'] .bk-studio-segment[data-bk-value='band-only']`).click();
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-odds', 'band-only');
     await expect(page.locator(`${ROOT} .bk-studio-look-name`)).toContainText('Storybook Folio (customised)');

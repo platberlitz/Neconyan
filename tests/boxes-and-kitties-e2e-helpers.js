@@ -38,17 +38,100 @@ export async function press(page, locator, phone) {
     else await locator.click();
 }
 
-export async function beginCampaign(page, { phone = false, name = 'Wren Ashdown', tier = 'alley-cat', length = 'short', gm = null, beforeBegin = null } = {}) {
+export async function goToSetupStep(page, step, phone) {
+    const tab = page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step='${step}']`);
+    if (await tab.getAttribute('aria-current') !== 'step') {
+        await press(page, tab, phone);
+    }
+    await expect(tab).toHaveAttribute('aria-current', 'step');
+    await expect.poll(() => page.evaluate(name => {
+        const track = document.querySelector('#bk-root .bk-setup-pager .bk-pages');
+        const target = document.querySelector(`#bk-root .bk-page[data-bk-active='true'] .bk-setup-step[data-bk-setup-step-panel='${name}']`);
+        if (!track || !target) return false;
+        const pageEl = target.closest('.bk-page');
+        return Math.abs(pageEl.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4;
+    }, step), { timeout: 10000 }).toBe(true);
+}
+
+export async function openSetupExtra(page, id, phone) {
+    const drawer = page.locator(`${ROOT} details.bk-setup-extra[data-bk-setup-extra='${id}']`);
+    if (await drawer.evaluate(node => !node.open)) {
+        await press(page, drawer.locator('summary'), phone);
+    }
+    await expect(drawer).toHaveJSProperty('open', true);
+}
+
+export async function openStudioTab(page, tab, phone) {
+    const button = page.locator(`${ROOT} .bk-studio-tabs .bk-studio-tab[data-bk-studio-tab='${tab}']`);
+    if (await button.getAttribute('aria-selected') !== 'true') {
+        await press(page, button, phone);
+    }
+    await expect(button).toHaveAttribute('aria-selected', 'true');
+}
+
+export async function goToChoicesPage(page, phone) {
+    const isPages = await page.evaluate(() => document.querySelector('#bk-root')?.dataset.bkFlow === 'pages');
+    if (!isPages) return;
+    const hasChoicesPage = await page.locator(`${ROOT} .bk-page--choices`).count();
+    if (!hasChoicesPage) return;
+    const onChoices = await page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count();
+    if (!onChoices) {
+        const jump = page.locator(`${ROOT} .bk-pager-jump`);
+        if (await jump.isVisible().catch(() => false)) {
+            await press(page, jump, phone);
+        } else {
+            // Fall back to stepping forward with Next until the Choices page is active.
+            for (let i = 0; i < 16; i += 1) {
+                if (await page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count()) break;
+                const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+                if (await next.isDisabled()) break;
+                await press(page, next, phone);
+            }
+        }
+    }
+    await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveAttribute('data-bk-active', 'true', { timeout: 10000 });
+    await expect.poll(() => page.evaluate(() => {
+        const track = document.querySelector('#bk-root .bk-story-pager .bk-pages');
+        const target = document.querySelector('#bk-root .bk-page--choices');
+        if (!track || !target) return true;
+        return Math.abs(target.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4;
+    }), { timeout: 10000 }).toBe(true);
+}
+
+export function currentTurnNumber(page) {
+    return page.evaluate(() => {
+        const entries = [...document.querySelectorAll('#bk-root .bk-story .bk-entry:not(.is-pending)')];
+        let max = 0;
+        for (const el of entries) {
+            const n = Number(el.dataset.turn || 0);
+            if (n > max) max = n;
+        }
+        return max || entries.length;
+    });
+}
+
+export async function beginCampaign(page, { phone = false, name = 'Wren Ashdown', tier = 'alley-cat', length = 'short', gm = null, writeForPlayer = null, beforeBegin = null } = {}) {
     await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
     await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
-    if (gm) {
-        const card = page.locator(`${ROOT} .bk-gm-card[data-bk-gm='${gm}']`);
-        await press(page, card, phone);
-        await expect(card).toHaveAttribute('aria-checked', 'true');
+    if (gm || writeForPlayer !== null) {
+        await goToSetupStep(page, 'gm', phone);
+        if (gm) {
+            const card = page.locator(`${ROOT} .bk-gm-card[data-bk-gm='${gm}']`);
+            await press(page, card, phone);
+            await expect(card).toHaveAttribute('aria-checked', 'true');
+        }
+        if (writeForPlayer !== null) {
+            const box = page.locator('#bk-setup-write-for-player');
+            const checked = await box.isChecked();
+            if (checked !== Boolean(writeForPlayer)) await press(page, box, phone);
+        }
     }
+    await goToSetupStep(page, 'character', phone);
     await page.locator('#bk-setup-name').fill(name);
+    await goToSetupStep(page, 'rules', phone);
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='${tier}']`), phone);
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='${length}']`), phone);
+    await goToSetupStep(page, 'terms', phone);
     const begin = page.locator(`${ROOT} .bk-begin`);
     await expect(begin).toBeDisabled();
     await press(page, page.locator('#bk-setup-accept'), phone);
@@ -104,6 +187,7 @@ export function bestPlaque(page) {
 }
 
 export async function chooseBest(page, phone) {
+    await goToChoicesPage(page, phone);
     const { index } = await bestPlaque(page);
     const plaques = page.locator(`${ROOT} .bk-plaques .bk-plaque:not(.bk-offer)`);
     if (index >= 0) {
@@ -117,6 +201,7 @@ export async function chooseBest(page, phone) {
 }
 
 export async function takeAdvance(page, phone) {
+    await goToChoicesPage(page, phone);
     await press(page, page.locator(`${ROOT} .bk-offer`).first(), phone);
     await press(page, page.locator(`${ROOT} .bk-advance-go`), phone);
     await expect(page.locator(`${ROOT} .bk-act-break`)).toHaveCount(0, { timeout: 30000 });
@@ -128,20 +213,24 @@ export async function findEncounter(page, phone) {
     for (let step = 0; step < 40; step++) {
         const state = await waitForChoices(page);
         if (state.view !== 'table') break;
-        if (await encounter.count()) return true;
+        if (await encounter.count()) {
+            await goToChoicesPage(page, phone);
+            return true;
+        }
         if (state.offers) {
             await takeAdvance(page, phone);
             continue;
         }
         if (state.resume) {
+            await goToChoicesPage(page, phone);
             await press(page, page.locator(`${ROOT} .bk-resume`), phone);
             continue;
         }
-        const before = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+        const before = await currentTurnNumber(page);
         await chooseBest(page, phone);
         await expect.poll(async () => {
             const now = await tableState(page);
-            return now.view !== 'table' || await page.locator(`${ROOT} .bk-story .bk-entry`).count() > before;
+            return now.view !== 'table' || await currentTurnNumber(page) > before;
         }, { timeout: 30000 }).toBe(true);
     }
     return false;
@@ -155,22 +244,24 @@ export async function playToEnd(page, { phone = false, maxSteps = 80, onActBreak
         if (state.view === 'ending' || state.view === 'chronicle') return seen;
         if (state.offers) {
             seen.actBreaks++;
+            await goToChoicesPage(page, phone);
             if (onActBreak) await onActBreak(seen);
             await takeAdvance(page, phone);
             continue;
         }
         if (state.resume) {
+            await goToChoicesPage(page, phone);
             await press(page, page.locator(`${ROOT} .bk-resume`), phone);
             continue;
         }
-        const before = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+        const before = await currentTurnNumber(page);
         const beforeMeta = await page.locator(`${ROOT} .bk-topbar-meta`).textContent().catch(() => '');
         await chooseBest(page, phone);
         seen.turns++;
         await expect.poll(async () => {
             const now = await tableState(page);
             if (now.view !== 'table') return true;
-            if (await page.locator(`${ROOT} .bk-story .bk-entry`).count() > before) return true;
+            if (await currentTurnNumber(page) > before) return true;
             const nowMeta = await page.locator(`${ROOT} .bk-topbar-meta`).textContent().catch(() => '');
             return Boolean(beforeMeta && nowMeta && nowMeta !== beforeMeta);
         }, { timeout: 30000 }).toBe(true);
@@ -191,8 +282,13 @@ export function layoutProblems(page) {
             if (value && value !== 'none') problems.push(`backdrop-filter on ${node.className}`);
         }
         const phone = matchMedia('(max-width: 768px)').matches;
-        const rail = node => node.closest('.bk-rail');
+        const rail = node => node.closest('.bk-rail, .bk-wizard-steps, .bk-studio-tabs');
+        const offPage = node => {
+            const pageEl = node.closest('.bk-page');
+            return Boolean(pageEl && pageEl.dataset.bkActive !== 'true');
+        };
         for (const node of root.querySelectorAll('button, a.menu_button, [role=tab]')) {
+            if (offPage(node)) continue;
             const rect = node.getBoundingClientRect();
             if (!rect.width || !rect.height) continue;
             if (phone && (rect.height < 44 || rect.width < 44)) problems.push(`small target ${node.className} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
@@ -201,6 +297,7 @@ export function layoutProblems(page) {
         }
         if (phone) {
             for (const node of root.querySelectorAll('.bk-plaque')) {
+                if (offPage(node)) continue;
                 const rect = node.getBoundingClientRect();
                 if (rect.height && rect.height < 56) problems.push(`short plaque ${Math.round(rect.height)}`);
             }
@@ -226,6 +323,8 @@ export function contrastProblems(page) {
         };
         const over = (top, bottom) => [0, 1, 2].map(i => top[i] * top[3] + bottom[i] * (1 - top[3])).concat(1);
         const visible = node => {
+            const pageEl = node.closest('.bk-page');
+            if (pageEl && pageEl.dataset.bkActive !== 'true') return false;
             const rect = node.getBoundingClientRect();
             const style = getComputedStyle(node);
             return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && Number(style.opacity) > 0.5;
@@ -248,7 +347,9 @@ export function contrastProblems(page) {
         };
         const problems = [];
         const text = ['.bk-topbar-title', '.bk-topbar-meta', '.bk-topbar-clocks', '.bk-tier-badge', '.bk-section-title',
-            '.bk-narration p', '.bk-plaque-text', '.bk-odds', '.bk-stakes', '.bk-deadly', '.bk-reroll', '.bk-reroll-badge',
+            '.bk-narration p', '.bk-bubble-name', '.bk-bubble-text p', '.bk-bubble-role', '.bk-bubble-badge',
+            '.bk-pager-status', '.bk-working-title', '.bk-working-detail',
+            '.bk-plaque-text', '.bk-odds', '.bk-stakes', '.bk-deadly', '.bk-reroll', '.bk-reroll-badge',
             '.bk-reroll-note', '.bk-ruling-check', '.bk-ruling-roll', '.bk-effects li', '.bk-final', '.bk-die', '.bk-stamp',
             '.bk-caption strong', '.bk-caption span', '.bk-name', '.bk-name .bk-quiet', '.bk-vital-head', '.bk-clock-label',
             '.bk-chip', '.bk-journal-list li', '.bk-empty', '.bk-quiet', '.bk-strip-vitals', '.bk-strip-reroll', '.bk-tab'];
