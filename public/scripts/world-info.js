@@ -922,7 +922,10 @@ export async function flushWorldInfoEditor() {
     return { name, data: await loadWorldInfo(name) };
 }
 
-export function selectWorldInfoEntry(uid) {
+export function selectWorldInfoEntry(uid, { scrollList = false } = {}) {
+    if (isWorldInfoDesktopSplitLayout() && selectDesktopWorldInfoEntryInPlace(uid, { scrollPaneIfStacked: true, scrollList })) {
+        return;
+    }
     desktopSelectedWorldInfoUid = uid === null ? null : Number(uid);
     return updateEditor(uid === null ? navigation_option.none : Number(uid), false);
 }
@@ -2405,6 +2408,7 @@ function syncWorldInfoDesktopEditorPopout() {
 
 async function syncWorldInfoEditorLayout() {
     syncWorldInfoDesktopEditorPopout();
+    syncWorldInfoStickyEditorHeight();
     if (!worldInfoEditor) return;
     // Entry handlers capture the layout they were rendered for. Rebuild from the
     // current draft when crossing the split-pane breakpoint, keeping selection.
@@ -2465,6 +2469,111 @@ function clearWorldInfoDesktopEditor() {
     pane.removeClass('world_popup_editor_pane_has_selection');
     title.text(t`No entry selected`);
     uid.text('');
+}
+
+let worldInfoStickyScrollerObserver = null;
+let observedWorldInfoStickyScroller = null;
+
+function syncWorldInfoStickyEditorHeight() {
+    if (typeof document === 'undefined' || typeof HTMLElement !== 'function') {
+        return;
+    }
+    const worldInfo = document.getElementById('WorldInfo');
+    const workspace = document.getElementById('world_popup_workspace');
+    if (!(worldInfo instanceof HTMLElement) || !(workspace instanceof HTMLElement)) {
+        return;
+    }
+    const scroller = worldInfo.closest('.scrollableInner, .scrollableInnerFull');
+    if (!(scroller instanceof HTMLElement)) {
+        worldInfoStickyScrollerObserver?.disconnect();
+        worldInfoStickyScrollerObserver = null;
+        observedWorldInfoStickyScroller = null;
+        workspace.style.removeProperty('--sb-world-info-sticky-max-height');
+        return;
+    }
+    const apply = () => {
+        const height = Math.floor(scroller.clientHeight - 16);
+        if (height > 0) {
+            workspace.style.setProperty('--sb-world-info-sticky-max-height', `${Math.max(160, height)}px`);
+        }
+    };
+    apply();
+    if (observedWorldInfoStickyScroller !== scroller && typeof ResizeObserver === 'function') {
+        worldInfoStickyScrollerObserver?.disconnect();
+        worldInfoStickyScrollerObserver = new ResizeObserver(apply);
+        worldInfoStickyScrollerObserver.observe(scroller);
+        observedWorldInfoStickyScroller = scroller;
+    }
+}
+
+function isWorldInfoDesktopEditorStacked(workspaceEl) {
+    if (typeof Element !== 'function' || !(workspaceEl instanceof Element)) {
+        return false;
+    }
+    if (workspaceEl.classList.contains('neco-lore-focus') && workspaceEl.classList.contains('world_popup_has_selection')) {
+        return true;
+    }
+    if (workspaceEl.classList.contains('world_popup_editor_popout')) {
+        return false;
+    }
+    const rawColumns = (globalThis.getComputedStyle?.(workspaceEl)?.gridTemplateColumns ?? '').trim();
+    if (!rawColumns || rawColumns === 'none' || /^repeat\(\s*(?:[2-9]|\d{2,})\s*,/i.test(rawColumns)) {
+        return false;
+    }
+    let normalized = rawColumns;
+    while (/\([^()]*\)/.test(normalized)) {
+        normalized = normalized.replace(/\([^()]*\)/g, '');
+    }
+    const tracks = normalized.trim().split(/\s+/).filter(Boolean);
+    return tracks.length > 0 && tracks.length <= 1;
+}
+
+function selectDesktopWorldInfoEntryInPlace(uid, { force = false, scrollPaneIfStacked = false, scrollList = false } = {}) {
+    const { workspace, pane, host } = getWorldInfoDesktopEditorElements();
+    const worldEntriesList = $('#world_popup_entries_list');
+    if (!isWorldInfoDesktopSplitLayout() || !host.length || !workspace.length) {
+        return false;
+    }
+    syncWorldInfoStickyEditorHeight();
+    if (uid === null) {
+        desktopSelectedWorldInfoUid = null;
+        setWorldInfoDesktopEditorPopout(false);
+        clearWorldInfoDesktopEditor();
+        worldEntriesList.find('.world_entry.world_entry_selected').removeClass('world_entry_selected');
+        return true;
+    }
+    if (typeof uid !== 'number' && (typeof uid !== 'string' || uid.trim() === '')) {
+        return false;
+    }
+    const numericUid = Number(uid);
+    if (!Number.isFinite(numericUid)) {
+        return false;
+    }
+    const editor = worldInfoEditor;
+    const entry = editor?.data?.entries?.[numericUid];
+    if (!entry) {
+        return false;
+    }
+    const entryEl = worldEntriesList.find(`.world_entry[uid="${numericUid}"]`);
+    if (!entryEl.length || entryEl.hasClass('neco-entry-folder-hidden')) {
+        return false;
+    }
+    const alreadyOpen = !force && desktopSelectedWorldInfoUid === numericUid && host.children().length > 0;
+    desktopSelectedWorldInfoUid = numericUid;
+    worldEntriesList.find('.world_entry.world_entry_selected').not(entryEl).removeClass('world_entry_selected');
+    entryEl.addClass('world_entry_selected');
+    if (!alreadyOpen) {
+        clearEntryList(host);
+        renderWorldInfoEntryEditor(editor.name, editor.data, entry, host, { desktop: true });
+        host.scrollTop(0);
+    }
+    const stacked = isWorldInfoDesktopEditorStacked(workspace[0]);
+    if (scrollPaneIfStacked && stacked && !pane?.hasClass('world_popup_editor_pane_popout')) {
+        pane[0]?.scrollIntoView({ block: 'nearest' });
+    } else if (scrollList && !stacked) {
+        entryEl[0]?.scrollIntoView({ block: 'nearest' });
+    }
+    return true;
 }
 
 function getWorldInfoListViewFilter() {
@@ -2809,7 +2918,7 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
     updateEditor = async (navigation, flashOnNav = true) => await displayWorldEntries(name, data, navigation, flashOnNav);
 
     const worldEntriesList = $('#world_popup_entries_list');
-    const { workspace: desktopWorkspace, host: desktopEditorHost } = getWorldInfoDesktopEditorElements();
+    const { workspace: desktopWorkspace, pane: desktopEditorPane, host: desktopEditorHost } = getWorldInfoDesktopEditorElements();
     const isDesktopSplit = isWorldInfoDesktopSplitLayout();
     syncWorldInfoDesktopEditorPopout();
     const requestedUid = typeof navigation === 'number' && Number(navigation) >= 0 ? Number(navigation) : null;
@@ -2837,6 +2946,8 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
         $('#world_info_pagination').html('').prop('hidden', true);
         return;
     }
+
+    syncWorldInfoStickyEditorHeight();
 
     if (desktopSelectedWorldInfoUid !== null && !data.entries[desktopSelectedWorldInfoUid]) {
         desktopSelectedWorldInfoUid = null;
@@ -2994,8 +3105,12 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
 
     if (requestedUid !== null) {
         const element = worldEntriesList.find(`.world_entry[uid="${requestedUid}"]`);
-        const target = isDesktopSplit && !flashOnNav
-            ? desktopEditorHost.children()[0] ?? element[0]
+        const scrollEditorPane = isDesktopSplit
+            && !flashOnNav
+            && isWorldInfoDesktopEditorStacked(desktopWorkspace[0])
+            && !desktopEditorPane?.hasClass('world_popup_editor_pane_popout');
+        const target = scrollEditorPane
+            ? desktopEditorPane?.[0] ?? desktopEditorHost.children()[0] ?? element[0]
             : element[0];
         target?.scrollIntoView({ block: 'nearest' });
         if (element.length && flashOnNav) flashHighlight(element);
@@ -3672,8 +3787,14 @@ function enableKeysInputHelper({ template, entry, entryPropName, name, data }) {
             $(this).toggleClass('empty', !data.entries[uid][entryPropName].length);
             // Update the commentInput's placeholder for primary keys
             if (entryPropName === 'key') {
-                const commentInput = $(_event.currentTarget).closest('.world_entry_form').find('textarea[name="comment"]');
+                const inlineComment = $(_event.currentTarget).closest('.world_entry_form').find('textarea[name="comment"]');
+                const commentInput = inlineComment.length
+                    ? inlineComment
+                    : $('#world_popup_entries_list').find(`.world_entry[uid="${uid}"] textarea[name="comment"]`);
                 setCommentPlaceholder(data.entries[uid][entryPropName].join(', '), commentInput);
+                if (!noSave && desktopSelectedWorldInfoUid === Number(uid)) {
+                    setWorldInfoDesktopEditorMeta(data.entries[uid]);
+                }
             }
         });
 
@@ -3712,8 +3833,14 @@ function enableKeysInputHelper({ template, entry, entryPropName, name, data }) {
             }
             // Update the commentInput's placeholder for primary keys
             if (entryPropName === 'key') {
-                const commentInput = $(_event.currentTarget).closest('.world_entry_form').find('textarea[name="comment"]');
+                const inlineComment = $(_event.currentTarget).closest('.world_entry_form').find('textarea[name="comment"]');
+                const commentInput = inlineComment.length
+                    ? inlineComment
+                    : $('#world_popup_entries_list').find(`.world_entry[uid="${uid}"] textarea[name="comment"]`);
                 setCommentPlaceholder(value, commentInput);
+                if (!noSave && desktopSelectedWorldInfoUid === Number(uid)) {
+                    setWorldInfoDesktopEditorMeta(data.entries[uid]);
+                }
             }
         });
         input.val(entry[entryPropName].join(', ')).trigger('input', { skipReset: true });
@@ -4098,6 +4225,451 @@ function setCommentPlaceholder(keys, commentInput) {
  * @param {object} data - The world info data object.
  * @param {object} entry - The entry object to be edited.
  */
+function renderWorldInfoEntryEditor(name, data, entry, targetOutlet, { desktop = false } = {}) {
+    const finishRender = trackWorldInfoEntryRender(data, entry.uid);
+    const editTemplate = WI_ENTRY_EDIT_TEMPLATE.clone();
+    const editorSurface = desktop
+        ? $('<div class="world_entry world_entry_editor_surface"></div>').attr('uid', entry.uid).data('uid', entry.uid)
+        : null;
+    const editorRoot = desktop ? editorSurface : editTemplate;
+
+    // Neconyan rearranges the native controls before binding their existing save handlers.
+    const contentBlock = editTemplate.find('[name="contentAndCharFilterBlock"]').detach();
+    contentBlock.find('textarea[name="content"]').attr('aria-label', t`Content`);
+    const keywords = editTemplate.find('[name="keywordsAndLogicBlock"]').detach();
+    const placement = editTemplate.find('.world_entry_placement_controls').detach();
+    const overrides = editTemplate.find('[name="perEntryOverridesBlock"]').detach();
+    const memo = editTemplate.find('.commentContainer').detach();
+    const bottom = editTemplate.find('[name="WIEntryBottomControls"]').detach();
+    const extraRows = editTemplate.children('.flex-container.wide100p.flexGap10').detach();
+    const matching = editTemplate.find('.world-entry-advanced-details-content').children().detach();
+    overrides.addClass('neconyan-entry-fields').children().addClass('neconyan-entry-field')
+        .children('small').addClass('neconyan-entry-field-heading').removeClass('textAlignCenter');
+    extraRows.addClass('neconyan-entry-fields neconyan-entry-fields-with-options').children().each((_, element) => {
+        const field = $(element).addClass('neconyan-entry-field').removeClass('flexNoGap');
+        field.children().first().addClass('neconyan-entry-field-heading').removeClass('marginBot5');
+        // Optional toggles sit below the value, leaving paired labels and controls on shared rows.
+        field.append(field.find('.checkbox_label').removeClass('flexNoGap').detach());
+    });
+    const flags = $('<div class="neconyan-entry-flags"></div>');
+    for (const name of ['excludeRecursion', 'preventRecursion', 'delay_until_recursion', 'ignoreBudget', 'agentBlacklisted']) {
+        flags.append(contentBlock.find(`input[name="${name}"]`).closest('label').detach());
+    }
+    flags.append(bottom.find('label').detach());
+    flags.add(matching).find('label').removeClass('flexNoGap');
+    const contentLabel = contentBlock.find('label').first();
+    const contentHeader = $('<div class="neconyan-entry-content-heading"></div>');
+    contentHeader.append(contentLabel.find('.mdhotkey_location').detach(), contentLabel.find('.editor_maximize').detach(), contentLabel.find('.world_entry_form_token_counter').parent().detach());
+    contentLabel.replaceWith(contentHeader);
+    const advanced = $('<details class="world-entry-advanced-details neconyan-entry-advanced"></details>');
+    advanced.append($('<summary></summary>').append(
+        $('<span></span>').text(t`Advanced entry settings`),
+        $('<i class="fa-solid fa-chevron-down" aria-hidden="true"></i>'),
+    ));
+    const advancedBody = $('<div class="world-entry-advanced-details-content neconyan-entry-advanced-content"></div>');
+    advancedBody.append($('<h4></h4>').text(t`Activation rules`), flags, overrides);
+    advancedBody.append($('<h4></h4>').text(t`Inclusion and timing`), extraRows);
+    advancedBody.append($('<h4></h4>').text(t`Additional matching sources`), $('<div class="neconyan-entry-flags"></div>').append(matching));
+    advanced.append(advancedBody);
+    const keyTest = createKeyTestSection(() => data.entries[entry.uid], () => ({
+        caseSensitive: world_info_case_sensitive, matchWholeWords: world_info_match_whole_words,
+    }));
+    editTemplate.empty().append($('<div class="neconyan-entry-editor"></div>').append(contentBlock, keywords, keyTest, placement, memo, advanced));
+
+    // UID display
+    editTemplate.find('.world_entry_form_uid_value').text(`(UID: ${entry.uid})`);
+
+    // Placement and activation controls live in the opened editor so list rows stay concise.
+    for (const fieldName of ['position', 'depth', 'order', 'probability']) {
+        const fieldId = `world_entry_${fieldName}_${entry.uid}`;
+        editTemplate.find(`[name="${fieldName}"]`).attr('id', fieldId);
+        editTemplate.find(`label[for="${fieldName}"]`).attr('for', fieldId);
+    }
+    const orderInput = editTemplate.find('input[name="order"]');
+    orderInput.data('uid', entry.uid);
+    orderInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = Number($(this).val());
+        data.entries[uid].order = !isNaN(value) ? value : 0;
+        updatePosOrdDisplayHelper({ template: editTemplate, data, uid });
+        setWIOriginalDataValue(data, uid, 'insertion_order', data.entries[uid].order);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    orderInput.val(entry.order).trigger('input', { noSave: true });
+
+    handleProbabilityInputHelper({ probabilityInput: editTemplate.find('input[name="probability"]'), data, entry, name });
+
+    const depthInput = editTemplate.find('input[name="depth"]');
+    handleNumberInputHelper({
+        inputElem: depthInput,
+        entry, entryKey: 'depth', data, name, min: 0, max: MAX_SCAN_DEPTH, clamp: false,
+    });
+
+    if (entry.position === undefined) entry.position = 0;
+    const positionInput = editTemplate.find('select[name="position"]');
+    positionInput.data('uid', entry.uid);
+    positionInput.on('click', e => e.stopPropagation());
+    positionInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = Number($(this).val());
+        data.entries[uid].position = !isNaN(value) ? value : 0;
+        if (value === world_info_position.atDepth) {
+            depthInput.prop('disabled', false);
+            const role = Number($(this).find(':selected').data('role'));
+            data.entries[uid].role = role;
+        } else {
+            depthInput.prop('disabled', true);
+            data.entries[uid].role = null;
+        }
+        updatePosOrdDisplayHelper({ template: editTemplate, data, uid });
+        setWIOriginalDataValue(data, uid, 'position', data.entries[uid].position == 0 ? 'before_char' : 'after_char');
+        setWIOriginalDataValue(data, uid, 'extensions.position', data.entries[uid].position);
+        setWIOriginalDataValue(data, uid, 'extensions.role', data.entries[uid].role);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    const roleValue = entry.position === world_info_position.atDepth ? String(entry.role ?? extension_prompt_roles.SYSTEM) : '';
+    editTemplate.find(`select[name="position"] option[value="${entry.position}"][data-role="${roleValue}"]`).prop('selected', true);
+    const isAtDepth = entry.position === world_info_position.atDepth;
+    depthInput.prop('disabled', !isAtDepth);
+
+    // Key inputs
+    const keyInput = enableKeysInputHelper({ template: editTemplate, entry, entryPropName: 'key', name, data });
+    const keySecondaryInput = enableKeysInputHelper({ template: editTemplate, entry, entryPropName: 'keysecondary', name, data });
+    if (!keyInput.isFancy) initScrollHeight(keyInput.control);
+    if (!keySecondaryInput.isFancy) initScrollHeight(keySecondaryInput.control);
+
+    // Key input switch
+    editTemplate.find('.switch_input_type_icon').on('click', function () {
+        power_user.wi_key_input_plaintext = !power_user.wi_key_input_plaintext;
+        saveSettingsDebounced();
+        const uid = Number($(this).parents('.world_entry').data('uid') ?? entry.uid);
+        if (!power_user.wi_key_input_plaintext) {
+            const keys = Object.values(data.entries ?? {}).flatMap(item => [
+                ...(Array.isArray(item?.key) ? item.key : []),
+                ...(Array.isArray(item?.keysecondary) ? item.keysecondary : []),
+            ]);
+            updateWorldEntryKeyOptionsCache(keys, { reset: true });
+        }
+        if (desktop && worldInfoEditor?.data === data && selectDesktopWorldInfoEntryInPlace(uid, { force: true })) {
+            return;
+        }
+        updateEditor(uid, false);
+        if (!desktop) {
+            $(`.world_entry[uid="${uid}"] .inline-drawer-toggle`).trigger('click');
+        }
+    }).each((_, icon) => {
+        $(icon).attr('title', $(icon).data(power_user.wi_key_input_plaintext ? 'tooltip-on' : 'tooltip-off'));
+        $(icon).text($(icon).data(power_user.wi_key_input_plaintext ? 'icon-on' : 'icon-off'));
+    });
+
+    // Probability toggle
+    handleProbabilityToggleHelper({
+        probabilityToggle: editTemplate.find('input[name="useProbability"]'),
+        data, entry, name,
+        probabilityInput: editTemplate.find('input[name="probability"]'),
+        probabilityContainer: editTemplate.find('.probabilityContainer'),
+    });
+
+    // Comment toggle
+    const commentToggle = editTemplate.find('input[name="addMemo"]');
+    commentToggle.data('uid', entry.uid);
+    commentToggle.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).prop('checked');
+        const commentContainer = editorRoot.find('.commentContainer');
+        data.entries[uid].addMemo = value;
+        !noSave && await saveWorldInfo(name, data);
+        value ? commentContainer.show() : commentContainer.hide();
+    });
+    const hasMemo = entry.addMemo ?? true;
+    commentToggle.prop('checked', hasMemo);
+    hasMemo ? editorRoot.find('.commentContainer').show() : editorRoot.find('.commentContainer').hide();
+
+    // Logic AND/NOT
+    const selectiveLogicDropdown = editTemplate.find('select[name="entryLogicType"]');
+    selectiveLogicDropdown.data('uid', entry.uid);
+    selectiveLogicDropdown.on('click', e => e.stopPropagation());
+    selectiveLogicDropdown.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = Number($(this).val());
+        data.entries[uid].selectiveLogic = !isNaN(value) ? value : world_info_logic.AND_ANY;
+        setWIOriginalDataValue(data, uid, 'extensions.selectiveLogic', data.entries[uid].selectiveLogic);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    editTemplate.find(`select[name="entryLogicType"] option[value=${entry.selectiveLogic}]`).prop('selected', true).trigger('input', { noSave: true });
+
+    // Selective
+    const selectiveInput = editTemplate.find('input[name="selective"]');
+    selectiveInput.data('uid', entry.uid);
+    selectiveInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).prop('checked');
+        data.entries[uid].selective = value;
+        setWIOriginalDataValue(data, uid, 'selective', data.entries[uid].selective);
+        !noSave && await saveWorldInfo(name, data);
+        const keysecondary = editorRoot.find('.keysecondary');
+        const keysecondarytextpole = editorRoot.find('.keysecondarytextpole');
+        const keyprimaryselect = editorRoot.find('.keyprimaryselect');
+        const keyprimaryHeight = keyprimaryselect.outerHeight();
+        keysecondarytextpole.css('height', keyprimaryHeight + 'px');
+        value ? keysecondary.show() : keysecondary.hide();
+    });
+    const isSelective = entry.selective ?? false;
+    selectiveInput.prop('checked', isSelective);
+    isSelective ? editTemplate.find('.keysecondary').show() : editTemplate.find('.keysecondary').hide();
+
+    // Character filter
+    const characterFilterLabel = editTemplate.find('label[for="characterFilter"] > small');
+    characterFilterLabel.text(entry.characterFilter?.isExclude ? 'Exclude Character(s)' : 'Filter to Character(s)');
+    const characterExclusionInput = editTemplate.find('input[name="character_exclusion"]');
+    characterExclusionInput.data('uid', entry.uid);
+    characterExclusionInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).prop('checked');
+        characterFilterLabel.text(value ? 'Exclude Character(s)' : 'Filter to Character(s)');
+        if (data.entries[uid].characterFilter) {
+            if (!value && data.entries[uid].characterFilter.names.length === 0 && data.entries[uid].characterFilter.tags.length === 0) {
+                delete data.entries[uid].characterFilter;
+            } else {
+                data.entries[uid].characterFilter.isExclude = value;
+            }
+        } else if (value) {
+            Object.assign(data.entries[uid], { characterFilter: { isExclude: true, names: [], tags: [] } });
+        }
+        setWIOriginalDataValue(data, uid, 'character_filter', data.entries[uid].characterFilter);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    characterExclusionInput.prop('checked', entry.characterFilter?.isExclude ?? false);
+
+    const characterFilter = editTemplate.find('select[name="characterFilter"]');
+    characterFilter.data('uid', entry.uid);
+    initCharacterFilterPickerHelper(characterFilter);
+    fillCharacterAndTagOptionsHelper({ characterFilter, entry });
+    handleCharacterFilterChangeHelper({ characterFilter, data, entry, name });
+
+    // Content
+    const counter = editTemplate.find('.world_entry_form_token_counter');
+    const countTokensDebounced = debounce(async function (counter, value) {
+        const numberOfTokens = await getTokenCountAsync(value);
+        $(counter).text(numberOfTokens);
+    }, debounce_timeout.short);
+    const contentInputId = `world_entry_content_${entry.uid}`;
+    const contentInput = editTemplate.find('textarea[name="content"]');
+    contentInput.data('uid', entry.uid);
+    contentInput.attr('id', contentInputId);
+    contentInput[0].dataset.macros = ''; // active
+    contentInput.on('input', async function (_, { skipCount, noSave } = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).val();
+        data.entries[uid].content = value;
+        setWIOriginalDataValue(data, uid, 'content', data.entries[uid].content);
+        !noSave && await saveWorldInfo(name, data);
+        if (!skipCount) countTokensDebounced(counter, value);
+    });
+    contentInput.val(entry.content).trigger('input', { skipCount: true, noSave: true });
+    editTemplate.find('.editor_maximize').attr('data-for', contentInputId);
+
+    // Outlet name
+    const outletNameInput = editTemplate.find('input[name="outletName"]');
+    outletNameInput.data('uid', entry.uid);
+    outletNameInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).val();
+        data.entries[uid].outletName = value;
+        setWIOriginalDataValue(data, uid, 'extensions.outlet_name', data.entries[uid].outletName);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    outletNameInput.val(entry.outletName ?? '').trigger('input', { noSave: true });
+    setTimeout(() => createEntryInputAutocomplete(outletNameInput, getOutletNameCallback(data), { allowMultiple: true }), 1);
+
+    // Scan depth
+    const scanDepthInput = editTemplate.find('input[name="scanDepth"]');
+    scanDepthInput.data('uid', entry.uid);
+    scanDepthInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const isEmpty = $(this).val() === '';
+        const value = Number($(this).val());
+        if (value < 0) {
+            $(this).val(0).trigger('input');
+            toastr.warning('Scan depth cannot be negative');
+            return;
+        }
+        if (value > MAX_SCAN_DEPTH) {
+            $(this).val(MAX_SCAN_DEPTH).trigger('input');
+            toastr.warning(`Scan depth cannot exceed ${MAX_SCAN_DEPTH}`);
+            return;
+        }
+        data.entries[uid].scanDepth = !isEmpty && !isNaN(value) && value >= 0 && value <= MAX_SCAN_DEPTH ? Math.floor(value) : null;
+        setWIOriginalDataValue(data, uid, 'extensions.scan_depth', data.entries[uid].scanDepth);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    scanDepthInput.val(entry.scanDepth ?? '');
+
+    // Group
+    const groupInput = editTemplate.find('input[name="group"]');
+    groupInput.data('uid', entry.uid);
+    groupInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = String($(this).val()).trim();
+        data.entries[uid].group = value;
+        setWIOriginalDataValue(data, uid, 'extensions.group', data.entries[uid].group);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    groupInput.val(entry.group ?? '').trigger('input', { noSave: true });
+    setTimeout(() => createEntryInputAutocomplete(groupInput, getInclusionGroupCallback(data), { allowMultiple: true }), 1);
+
+    // Inclusion priority
+    const groupOverrideInput = editTemplate.find('input[name="groupOverride"]');
+    groupOverrideInput.data('uid', entry.uid);
+    groupOverrideInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).prop('checked');
+        data.entries[uid].groupOverride = value;
+        setWIOriginalDataValue(data, uid, 'extensions.group_override', data.entries[uid].groupOverride);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    groupOverrideInput.prop('checked', entry.groupOverride).trigger('input', { noSave: true });
+
+    // Group weight
+    handleNumberInputHelper({
+        inputElem: editTemplate.find('input[name="groupWeight"]'),
+        entry, entryKey: 'groupWeight', data, name, min: 1, max: 999999, clamp: true,
+    });
+
+    // Sticky, cooldown, delay
+    handleNumberInputHelper({
+        inputElem: editTemplate.find('input[name="sticky"]'),
+        entry, entryKey: 'sticky', data, name, min: 1, max: 10000, clamp: false,
+    });
+    handleNumberInputHelper({
+        inputElem: editTemplate.find('input[name="cooldown"]'),
+        entry, entryKey: 'cooldown', data, name, min: 1, max: 10000, clamp: false,
+    });
+    handleNumberInputHelper({
+        inputElem: editTemplate.find('input[name="delay"]'),
+        entry, entryKey: 'delay', data, name, min: 1, max: 10000, clamp: false,
+    });
+
+    // Exclude/prevent recursion
+    handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'excludeRecursion', data, name });
+    handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'preventRecursion', data, name });
+
+    // Delay until recursion
+    const delayUntilRecursionInput = editTemplate.find('input[name="delay_until_recursion"]');
+    delayUntilRecursionInput.data('uid', entry.uid);
+    const delayUntilRecursionLevelInput = editTemplate.find('input[name="delayUntilRecursionLevel"]');
+    delayUntilRecursionLevelInput.data('uid', entry.uid);
+    delayUntilRecursionInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const toggled = $(this).prop('checked');
+        const value = toggled ? data.entries[uid].delayUntilRecursion || true : false;
+        if (!toggled) delayUntilRecursionLevelInput.val('');
+        data.entries[uid].delayUntilRecursion = value;
+        setWIOriginalDataValue(data, uid, 'extensions.delay_until_recursion', data.entries[uid].delayUntilRecursion);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    delayUntilRecursionInput.prop('checked', entry.delayUntilRecursion).trigger('input', { noSave: true });
+    delayUntilRecursionLevelInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const content = String($(this).val());
+        const numericLevel = Number(content);
+        const value = content === '' ? (typeof data.entries[uid].delayUntilRecursion === 'boolean' ? data.entries[uid].delayUntilRecursion : true)
+            : numericLevel === 1 ? true
+                : Number.isInteger(numericLevel) && numericLevel > 1 ? numericLevel
+                    : false;
+        data.entries[uid].delayUntilRecursion = value;
+        delayUntilRecursionInput.prop('checked', Boolean(value));
+        setWIOriginalDataValue(data, uid, 'extensions.delay_until_recursion', data.entries[uid].delayUntilRecursion);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    delayUntilRecursionLevelInput.val(['number', 'string'].includes(typeof entry.delayUntilRecursion) ? entry.delayUntilRecursion : '').trigger('input', { noSave: true });
+
+    // Boolean selects
+    handleBooleanSelectHelper({ selectElem: editTemplate.find('select[name="caseSensitive"]'), entry, entryKey: 'caseSensitive', data, name });
+    handleBooleanSelectHelper({ selectElem: editTemplate.find('select[name="matchWholeWords"]'), entry, entryKey: 'matchWholeWords', data, name });
+    handleBooleanSelectHelper({ selectElem: editTemplate.find('select[name="useGroupScoring"]'), entry, entryKey: 'useGroupScoring', data, name });
+
+    // Match checkboxes
+    handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchPersonaDescription', data, name });
+    handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchCharacterDescription', data, name });
+    handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchCharacterPersonality', data, name });
+    handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchCharacterDepthPrompt', data, name });
+    handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchScenario', data, name });
+    handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchCreatorNotes', data, name });
+
+    // Automation ID
+    const automationIdInput = editTemplate.find('input[name="automationId"]');
+    automationIdInput.data('uid', entry.uid);
+    automationIdInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).val();
+        data.entries[uid].automationId = value;
+        setWIOriginalDataValue(data, uid, 'extensions.automation_id', data.entries[uid].automationId);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    automationIdInput.val(entry.automationId ?? '').trigger('input', { noSave: true });
+    setTimeout(() => createEntryInputAutocomplete(automationIdInput, getAutomationIdCallback(data)), 1);
+
+    // Generation Type Triggers
+    const generationTypeTriggers = editTemplate.find('select[name="triggers"]');
+    generationTypeTriggers.data('uid', entry.uid);
+    generationTypeTriggers.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).val();
+        data.entries[uid].triggers = Array.isArray(value) ? value : [];
+        setWIOriginalDataValue(data, uid, 'extensions.triggers', data.entries[uid].triggers);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    createSelectPicker(/** @type {HTMLSelectElement} */ (generationTypeTriggers[0]), {
+        labels: () => ({
+            title: t`Filter to Generation Triggers`,
+            search: t`Search...`,
+            placeholder: t`All types (default)`,
+        }),
+    });
+    generationTypeTriggers
+        .val(Array.isArray(entry.triggers) ? entry.triggers : [])
+        .trigger('input', { noSave: true })
+        .trigger('change');
+
+    // Ignore budget
+    const ignoreBudgetInput = editTemplate.find('input[name="ignoreBudget"]');
+    ignoreBudgetInput.data('uid', entry.uid);
+    ignoreBudgetInput.on('input', async function (_, { noSave = false } = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).prop('checked');
+        data.entries[uid].ignoreBudget = value;
+        setWIOriginalDataValue(data, uid, 'extensions.ignore_budget', data.entries[uid].ignoreBudget);
+        !noSave && await saveWorldInfo(name, data);
+    });
+    ignoreBudgetInput.prop('checked', entry.ignoreBudget ?? false).trigger('input', { noSave: true });
+
+    const agentBlacklistedInput = editTemplate.find('input[name="agentBlacklisted"]');
+    agentBlacklistedInput.data('uid', entry.uid);
+    agentBlacklistedInput.on('input', async function (_, options = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).prop('checked');
+        data.entries[uid].agentBlacklisted = value;
+        setWIOriginalDataValue(data, uid, 'extensions.agent_blacklisted', data.entries[uid].agentBlacklisted);
+        if (!options.noSave) {
+            await saveWorldInfo(name, data);
+        }
+    });
+    agentBlacklistedInput.prop('checked', entry.agentBlacklisted ?? false).trigger('input', { noSave: true });
+
+    countTokensDebounced(counter, contentInput.val());
+
+    editTemplate.find('.inline-drawer-content').css('display', 'none');
+    if (desktop) {
+        editorSurface.append(editTemplate);
+        targetOutlet.append(editorSurface);
+        setWorldInfoDesktopEditorMeta(data.entries[entry.uid] ?? entry);
+    } else {
+        targetOutlet.append(editTemplate);
+    }
+    finishRender();
+}
+
 export async function getWorldEntry(name, data, entry, options = {}) {
     return buildWorldEntry(name, data, entry, options);
 }
@@ -4234,461 +4806,32 @@ function buildWorldEntry(name, data, entry, options = {}) {
 
     const editOutlet = headerTemplate.find('.inline-drawer-outlet');
 
-    function addEditorDrawerContent(targetOutlet = editOutlet, { desktop = false } = {}) {
-        const finishRender = trackWorldInfoEntryRender(data, entry.uid);
-        const editTemplate = WI_ENTRY_EDIT_TEMPLATE.clone();
-        const editorSurface = desktop
-            ? $('<div class="world_entry world_entry_editor_surface"></div>').attr('uid', entry.uid)
-            : null;
-        const editorRoot = desktop ? editorSurface : editTemplate;
-
-        // Neconyan rearranges the native controls before binding their existing save handlers.
-        const contentBlock = editTemplate.find('[name="contentAndCharFilterBlock"]').detach();
-        contentBlock.find('textarea[name="content"]').attr('aria-label', t`Content`);
-        const keywords = editTemplate.find('[name="keywordsAndLogicBlock"]').detach();
-        const placement = editTemplate.find('.world_entry_placement_controls').detach();
-        const overrides = editTemplate.find('[name="perEntryOverridesBlock"]').detach();
-        const memo = editTemplate.find('.commentContainer').detach();
-        const bottom = editTemplate.find('[name="WIEntryBottomControls"]').detach();
-        const extraRows = editTemplate.children('.flex-container.wide100p.flexGap10').detach();
-        const matching = editTemplate.find('.world-entry-advanced-details-content').children().detach();
-        overrides.addClass('neconyan-entry-fields').children().addClass('neconyan-entry-field')
-            .children('small').addClass('neconyan-entry-field-heading').removeClass('textAlignCenter');
-        extraRows.addClass('neconyan-entry-fields neconyan-entry-fields-with-options').children().each((_, element) => {
-            const field = $(element).addClass('neconyan-entry-field').removeClass('flexNoGap');
-            field.children().first().addClass('neconyan-entry-field-heading').removeClass('marginBot5');
-            // Optional toggles sit below the value, leaving paired labels and controls on shared rows.
-            field.append(field.find('.checkbox_label').removeClass('flexNoGap').detach());
-        });
-        const flags = $('<div class="neconyan-entry-flags"></div>');
-        for (const name of ['excludeRecursion', 'preventRecursion', 'delay_until_recursion', 'ignoreBudget', 'agentBlacklisted']) {
-            flags.append(contentBlock.find(`input[name="${name}"]`).closest('label').detach());
-        }
-        flags.append(bottom.find('label').detach());
-        flags.add(matching).find('label').removeClass('flexNoGap');
-        const contentLabel = contentBlock.find('label').first();
-        const contentHeader = $('<div class="neconyan-entry-content-heading"></div>');
-        contentHeader.append(contentLabel.find('.mdhotkey_location').detach(), contentLabel.find('.editor_maximize').detach(), contentLabel.find('.world_entry_form_token_counter').parent().detach());
-        contentLabel.replaceWith(contentHeader);
-        const advanced = $('<details class="world-entry-advanced-details neconyan-entry-advanced"></details>');
-        advanced.append($('<summary></summary>').append(
-            $('<span></span>').text(t`Advanced entry settings`),
-            $('<i class="fa-solid fa-chevron-down" aria-hidden="true"></i>'),
-        ));
-        const advancedBody = $('<div class="world-entry-advanced-details-content neconyan-entry-advanced-content"></div>');
-        advancedBody.append($('<h4></h4>').text(t`Activation rules`), flags, overrides);
-        advancedBody.append($('<h4></h4>').text(t`Inclusion and timing`), extraRows);
-        advancedBody.append($('<h4></h4>').text(t`Additional matching sources`), $('<div class="neconyan-entry-flags"></div>').append(matching));
-        advanced.append(advancedBody);
-        const keyTest = createKeyTestSection(() => data.entries[entry.uid], () => ({
-            caseSensitive: world_info_case_sensitive, matchWholeWords: world_info_match_whole_words,
-        }));
-        editTemplate.empty().append($('<div class="neconyan-entry-editor"></div>').append(contentBlock, keywords, keyTest, placement, memo, advanced));
-
-        // UID display
-        editTemplate.find('.world_entry_form_uid_value').text(`(UID: ${entry.uid})`);
-
-        // Placement and activation controls live in the opened editor so list rows stay concise.
-        for (const fieldName of ['position', 'depth', 'order', 'probability']) {
-            const fieldId = `world_entry_${fieldName}_${entry.uid}`;
-            editTemplate.find(`[name="${fieldName}"]`).attr('id', fieldId);
-            editTemplate.find(`label[for="${fieldName}"]`).attr('for', fieldId);
-        }
-        const orderInput = editTemplate.find('input[name="order"]');
-        orderInput.data('uid', entry.uid);
-        orderInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = Number($(this).val());
-            data.entries[uid].order = !isNaN(value) ? value : 0;
-            updatePosOrdDisplayHelper({ template: editTemplate, data, uid });
-            setWIOriginalDataValue(data, uid, 'insertion_order', data.entries[uid].order);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        orderInput.val(entry.order).trigger('input', { noSave: true });
-
-        handleProbabilityInputHelper({ probabilityInput: editTemplate.find('input[name="probability"]'), data, entry, name });
-
-        const depthInput = editTemplate.find('input[name="depth"]');
-        handleNumberInputHelper({
-            inputElem: depthInput,
-            entry, entryKey: 'depth', data, name, min: 0, max: MAX_SCAN_DEPTH, clamp: false,
-        });
-
-        if (entry.position === undefined) entry.position = 0;
-        const positionInput = editTemplate.find('select[name="position"]');
-        positionInput.data('uid', entry.uid);
-        positionInput.on('click', e => e.stopPropagation());
-        positionInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = Number($(this).val());
-            data.entries[uid].position = !isNaN(value) ? value : 0;
-            if (value === world_info_position.atDepth) {
-                depthInput.prop('disabled', false);
-                const role = Number($(this).find(':selected').data('role'));
-                data.entries[uid].role = role;
-            } else {
-                depthInput.prop('disabled', true);
-                data.entries[uid].role = null;
-            }
-            updatePosOrdDisplayHelper({ template: editTemplate, data, uid });
-            setWIOriginalDataValue(data, uid, 'position', data.entries[uid].position == 0 ? 'before_char' : 'after_char');
-            setWIOriginalDataValue(data, uid, 'extensions.position', data.entries[uid].position);
-            setWIOriginalDataValue(data, uid, 'extensions.role', data.entries[uid].role);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        const roleValue = entry.position === world_info_position.atDepth ? String(entry.role ?? extension_prompt_roles.SYSTEM) : '';
-        editTemplate.find(`select[name="position"] option[value="${entry.position}"][data-role="${roleValue}"]`).prop('selected', true);
-        const isAtDepth = entry.position === world_info_position.atDepth;
-        depthInput.prop('disabled', !isAtDepth);
-
-        // Key inputs
-        const keyInput = enableKeysInputHelper({ template: editTemplate, entry, entryPropName: 'key', name, data });
-        const keySecondaryInput = enableKeysInputHelper({ template: editTemplate, entry, entryPropName: 'keysecondary', name, data });
-        if (!keyInput.isFancy) initScrollHeight(keyInput.control);
-        if (!keySecondaryInput.isFancy) initScrollHeight(keySecondaryInput.control);
-
-        // Key input switch
-        editTemplate.find('.switch_input_type_icon').on('click', function () {
-            power_user.wi_key_input_plaintext = !power_user.wi_key_input_plaintext;
-            saveSettingsDebounced();
-            const uid = ($(this).parents('.world_entry')).data('uid');
-            updateEditor(uid, false);
-            if (!desktop) {
-                $(`.world_entry[uid="${uid}"] .inline-drawer-toggle`).trigger('click');
-            }
-        }).each((_, icon) => {
-            $(icon).attr('title', $(icon).data(power_user.wi_key_input_plaintext ? 'tooltip-on' : 'tooltip-off'));
-            $(icon).text($(icon).data(power_user.wi_key_input_plaintext ? 'icon-on' : 'icon-off'));
-        });
-
-        // Probability toggle
-        handleProbabilityToggleHelper({
-            probabilityToggle: editTemplate.find('input[name="useProbability"]'),
-            data, entry, name,
-            probabilityInput: editTemplate.find('input[name="probability"]'),
-            probabilityContainer: editTemplate.find('.probabilityContainer'),
-        });
-
-        // Comment toggle
-        const commentToggle = editTemplate.find('input[name="addMemo"]');
-        commentToggle.data('uid', entry.uid);
-        commentToggle.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).prop('checked');
-            const commentContainer = editorRoot.find('.commentContainer');
-            data.entries[uid].addMemo = value;
-            !noSave && await saveWorldInfo(name, data);
-            value ? commentContainer.show() : commentContainer.hide();
-        });
-        const hasMemo = entry.addMemo ?? true;
-        commentToggle.prop('checked', hasMemo);
-        hasMemo ? editorRoot.find('.commentContainer').show() : editorRoot.find('.commentContainer').hide();
-
-        // Logic AND/NOT
-        const selectiveLogicDropdown = editTemplate.find('select[name="entryLogicType"]');
-        selectiveLogicDropdown.data('uid', entry.uid);
-        selectiveLogicDropdown.on('click', e => e.stopPropagation());
-        selectiveLogicDropdown.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = Number($(this).val());
-            data.entries[uid].selectiveLogic = !isNaN(value) ? value : world_info_logic.AND_ANY;
-            setWIOriginalDataValue(data, uid, 'extensions.selectiveLogic', data.entries[uid].selectiveLogic);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        editTemplate.find(`select[name="entryLogicType"] option[value=${entry.selectiveLogic}]`).prop('selected', true).trigger('input', { noSave: true });
-
-        // Selective
-        const selectiveInput = editTemplate.find('input[name="selective"]');
-        selectiveInput.data('uid', entry.uid);
-        selectiveInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).prop('checked');
-            data.entries[uid].selective = value;
-            setWIOriginalDataValue(data, uid, 'selective', data.entries[uid].selective);
-            !noSave && await saveWorldInfo(name, data);
-            const keysecondary = editorRoot.find('.keysecondary');
-            const keysecondarytextpole = editorRoot.find('.keysecondarytextpole');
-            const keyprimaryselect = editorRoot.find('.keyprimaryselect');
-            const keyprimaryHeight = keyprimaryselect.outerHeight();
-            keysecondarytextpole.css('height', keyprimaryHeight + 'px');
-            value ? keysecondary.show() : keysecondary.hide();
-        });
-        const isSelective = entry.selective ?? false;
-        selectiveInput.prop('checked', isSelective);
-        isSelective ? editTemplate.find('.keysecondary').show() : editTemplate.find('.keysecondary').hide();
-
-        // Character filter
-        const characterFilterLabel = editTemplate.find('label[for="characterFilter"] > small');
-        characterFilterLabel.text(entry.characterFilter?.isExclude ? 'Exclude Character(s)' : 'Filter to Character(s)');
-        const characterExclusionInput = editTemplate.find('input[name="character_exclusion"]');
-        characterExclusionInput.data('uid', entry.uid);
-        characterExclusionInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).prop('checked');
-            characterFilterLabel.text(value ? 'Exclude Character(s)' : 'Filter to Character(s)');
-            if (data.entries[uid].characterFilter) {
-                if (!value && data.entries[uid].characterFilter.names.length === 0 && data.entries[uid].characterFilter.tags.length === 0) {
-                    delete data.entries[uid].characterFilter;
-                } else {
-                    data.entries[uid].characterFilter.isExclude = value;
-                }
-            } else if (value) {
-                Object.assign(data.entries[uid], { characterFilter: { isExclude: true, names: [], tags: [] } });
-            }
-            setWIOriginalDataValue(data, uid, 'character_filter', data.entries[uid].characterFilter);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        characterExclusionInput.prop('checked', entry.characterFilter?.isExclude ?? false);
-
-        const characterFilter = editTemplate.find('select[name="characterFilter"]');
-        characterFilter.data('uid', entry.uid);
-        initCharacterFilterPickerHelper(characterFilter);
-        fillCharacterAndTagOptionsHelper({ characterFilter, entry });
-        handleCharacterFilterChangeHelper({ characterFilter, data, entry, name });
-
-        // Content
-        const counter = editTemplate.find('.world_entry_form_token_counter');
-        const countTokensDebounced = debounce(async function (counter, value) {
-            const numberOfTokens = await getTokenCountAsync(value);
-            $(counter).text(numberOfTokens);
-        }, debounce_timeout.short);
-        const contentInputId = `world_entry_content_${entry.uid}`;
-        const contentInput = editTemplate.find('textarea[name="content"]');
-        contentInput.data('uid', entry.uid);
-        contentInput.attr('id', contentInputId);
-        contentInput[0].dataset.macros = ''; // active
-        contentInput.on('input', async function (_, { skipCount, noSave } = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).val();
-            data.entries[uid].content = value;
-            setWIOriginalDataValue(data, uid, 'content', data.entries[uid].content);
-            !noSave && await saveWorldInfo(name, data);
-            if (!skipCount) countTokensDebounced(counter, value);
-        });
-        contentInput.val(entry.content).trigger('input', { skipCount: true, noSave: true });
-        editTemplate.find('.editor_maximize').attr('data-for', contentInputId);
-
-        // Outlet name
-        const outletNameInput = editTemplate.find('input[name="outletName"]');
-        outletNameInput.data('uid', entry.uid);
-        outletNameInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).val();
-            data.entries[uid].outletName = value;
-            setWIOriginalDataValue(data, uid, 'extensions.outlet_name', data.entries[uid].outletName);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        outletNameInput.val(entry.outletName ?? '').trigger('input', { noSave: true });
-        setTimeout(() => createEntryInputAutocomplete(outletNameInput, getOutletNameCallback(data), { allowMultiple: true }), 1);
-
-        // Scan depth
-        const scanDepthInput = editTemplate.find('input[name="scanDepth"]');
-        scanDepthInput.data('uid', entry.uid);
-        scanDepthInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const isEmpty = $(this).val() === '';
-            const value = Number($(this).val());
-            if (value < 0) {
-                $(this).val(0).trigger('input');
-                toastr.warning('Scan depth cannot be negative');
-                return;
-            }
-            if (value > MAX_SCAN_DEPTH) {
-                $(this).val(MAX_SCAN_DEPTH).trigger('input');
-                toastr.warning(`Scan depth cannot exceed ${MAX_SCAN_DEPTH}`);
-                return;
-            }
-            data.entries[uid].scanDepth = !isEmpty && !isNaN(value) && value >= 0 && value <= MAX_SCAN_DEPTH ? Math.floor(value) : null;
-            setWIOriginalDataValue(data, uid, 'extensions.scan_depth', data.entries[uid].scanDepth);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        scanDepthInput.val(entry.scanDepth ?? '');
-
-        // Group
-        const groupInput = editTemplate.find('input[name="group"]');
-        groupInput.data('uid', entry.uid);
-        groupInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = String($(this).val()).trim();
-            data.entries[uid].group = value;
-            setWIOriginalDataValue(data, uid, 'extensions.group', data.entries[uid].group);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        groupInput.val(entry.group ?? '').trigger('input', { noSave: true });
-        setTimeout(() => createEntryInputAutocomplete(groupInput, getInclusionGroupCallback(data), { allowMultiple: true }), 1);
-
-        // Inclusion priority
-        const groupOverrideInput = editTemplate.find('input[name="groupOverride"]');
-        groupOverrideInput.data('uid', entry.uid);
-        groupOverrideInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).prop('checked');
-            data.entries[uid].groupOverride = value;
-            setWIOriginalDataValue(data, uid, 'extensions.group_override', data.entries[uid].groupOverride);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        groupOverrideInput.prop('checked', entry.groupOverride).trigger('input', { noSave: true });
-
-        // Group weight
-        handleNumberInputHelper({
-            inputElem: editTemplate.find('input[name="groupWeight"]'),
-            entry, entryKey: 'groupWeight', data, name, min: 1, max: 999999, clamp: true,
-        });
-
-        // Sticky, cooldown, delay
-        handleNumberInputHelper({
-            inputElem: editTemplate.find('input[name="sticky"]'),
-            entry, entryKey: 'sticky', data, name, min: 1, max: 10000, clamp: false,
-        });
-        handleNumberInputHelper({
-            inputElem: editTemplate.find('input[name="cooldown"]'),
-            entry, entryKey: 'cooldown', data, name, min: 1, max: 10000, clamp: false,
-        });
-        handleNumberInputHelper({
-            inputElem: editTemplate.find('input[name="delay"]'),
-            entry, entryKey: 'delay', data, name, min: 1, max: 10000, clamp: false,
-        });
-
-        // Exclude/prevent recursion
-        handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'excludeRecursion', data, name });
-        handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'preventRecursion', data, name });
-
-        // Delay until recursion
-        const delayUntilRecursionInput = editTemplate.find('input[name="delay_until_recursion"]');
-        delayUntilRecursionInput.data('uid', entry.uid);
-        const delayUntilRecursionLevelInput = editTemplate.find('input[name="delayUntilRecursionLevel"]');
-        delayUntilRecursionLevelInput.data('uid', entry.uid);
-        delayUntilRecursionInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const toggled = $(this).prop('checked');
-            const value = toggled ? data.entries[uid].delayUntilRecursion || true : false;
-            if (!toggled) delayUntilRecursionLevelInput.val('');
-            data.entries[uid].delayUntilRecursion = value;
-            setWIOriginalDataValue(data, uid, 'extensions.delay_until_recursion', data.entries[uid].delayUntilRecursion);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        delayUntilRecursionInput.prop('checked', entry.delayUntilRecursion).trigger('input', { noSave: true });
-        delayUntilRecursionLevelInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const content = String($(this).val());
-            const numericLevel = Number(content);
-            const value = content === '' ? (typeof data.entries[uid].delayUntilRecursion === 'boolean' ? data.entries[uid].delayUntilRecursion : true)
-                : numericLevel === 1 ? true
-                    : Number.isInteger(numericLevel) && numericLevel > 1 ? numericLevel
-                        : false;
-            data.entries[uid].delayUntilRecursion = value;
-            delayUntilRecursionInput.prop('checked', Boolean(value));
-            setWIOriginalDataValue(data, uid, 'extensions.delay_until_recursion', data.entries[uid].delayUntilRecursion);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        delayUntilRecursionLevelInput.val(['number', 'string'].includes(typeof entry.delayUntilRecursion) ? entry.delayUntilRecursion : '').trigger('input', { noSave: true });
-
-        // Boolean selects
-        handleBooleanSelectHelper({ selectElem: editTemplate.find('select[name="caseSensitive"]'), entry, entryKey: 'caseSensitive', data, name });
-        handleBooleanSelectHelper({ selectElem: editTemplate.find('select[name="matchWholeWords"]'), entry, entryKey: 'matchWholeWords', data, name });
-        handleBooleanSelectHelper({ selectElem: editTemplate.find('select[name="useGroupScoring"]'), entry, entryKey: 'useGroupScoring', data, name });
-
-        // Match checkboxes
-        handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchPersonaDescription', data, name });
-        handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchCharacterDescription', data, name });
-        handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchCharacterPersonality', data, name });
-        handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchCharacterDepthPrompt', data, name });
-        handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchScenario', data, name });
-        handleMatchCheckboxHelper({ template: editTemplate, entry, fieldName: 'matchCreatorNotes', data, name });
-
-        // Automation ID
-        const automationIdInput = editTemplate.find('input[name="automationId"]');
-        automationIdInput.data('uid', entry.uid);
-        automationIdInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).val();
-            data.entries[uid].automationId = value;
-            setWIOriginalDataValue(data, uid, 'extensions.automation_id', data.entries[uid].automationId);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        automationIdInput.val(entry.automationId ?? '').trigger('input', { noSave: true });
-        setTimeout(() => createEntryInputAutocomplete(automationIdInput, getAutomationIdCallback(data)), 1);
-
-        // Generation Type Triggers
-        const generationTypeTriggers = editTemplate.find('select[name="triggers"]');
-        generationTypeTriggers.data('uid', entry.uid);
-        generationTypeTriggers.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).val();
-            data.entries[uid].triggers = Array.isArray(value) ? value : [];
-            setWIOriginalDataValue(data, uid, 'extensions.triggers', data.entries[uid].triggers);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        createSelectPicker(/** @type {HTMLSelectElement} */ (generationTypeTriggers[0]), {
-            labels: () => ({
-                title: t`Filter to Generation Triggers`,
-                search: t`Search...`,
-                placeholder: t`All types (default)`,
-            }),
-        });
-        generationTypeTriggers
-            .val(Array.isArray(entry.triggers) ? entry.triggers : [])
-            .trigger('input', { noSave: true })
-            .trigger('change');
-
-        // Ignore budget
-        const ignoreBudgetInput = editTemplate.find('input[name="ignoreBudget"]');
-        ignoreBudgetInput.data('uid', entry.uid);
-        ignoreBudgetInput.on('input', async function (_, { noSave = false } = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).prop('checked');
-            data.entries[uid].ignoreBudget = value;
-            setWIOriginalDataValue(data, uid, 'extensions.ignore_budget', data.entries[uid].ignoreBudget);
-            !noSave && await saveWorldInfo(name, data);
-        });
-        ignoreBudgetInput.prop('checked', entry.ignoreBudget ?? false).trigger('input', { noSave: true });
-
-        const agentBlacklistedInput = editTemplate.find('input[name="agentBlacklisted"]');
-        agentBlacklistedInput.data('uid', entry.uid);
-        agentBlacklistedInput.on('input', async function (_, options = {}) {
-            const uid = $(this).data('uid');
-            const value = $(this).prop('checked');
-            data.entries[uid].agentBlacklisted = value;
-            setWIOriginalDataValue(data, uid, 'extensions.agent_blacklisted', data.entries[uid].agentBlacklisted);
-            if (!options.noSave) {
-                await saveWorldInfo(name, data);
-            }
-        });
-        agentBlacklistedInput.prop('checked', entry.agentBlacklisted ?? false).trigger('input', { noSave: true });
-
-        countTokensDebounced(counter, contentInput.val());
-
-        editTemplate.find('.inline-drawer-content').css('display', 'none');
-        if (desktop) {
-            editorSurface.append(editTemplate);
-            targetOutlet.append(editorSurface);
-            setWorldInfoDesktopEditorMeta(data.entries[entry.uid] ?? entry);
-        } else {
-            targetOutlet.append(editTemplate);
-        }
-        finishRender();
-    }
-
     if (isDesktopSplit) {
         const header = headerTemplate.find('.inline-drawer-header');
         const icon = headerTemplate.find('.inline-drawer-icon');
         icon.removeClass('inline-drawer-toggle down up fa-circle-chevron-down fa-circle-chevron-up')
             .addClass('fa-pen-to-square');
+        const openEntryInDesktopSplit = () => {
+            if (worldInfoEditor?.data === data && selectDesktopWorldInfoEntryInPlace(Number(entry.uid), { scrollPaneIfStacked: true })) {
+                return;
+            }
+            updateEditor(Number(entry.uid), false);
+        };
         header.addClass('inline-drawer-header-pointer').on('click', function (event) {
             if ($(event.target).closest('textarea, input, select, option, button, .menu_button, .killSwitch').length) {
                 return;
             }
-            updateEditor(Number(entry.uid), false);
+            openEntryInDesktopSplit();
         });
         icon.closest('button').on('click', function (event) {
             event.preventDefault();
             event.stopPropagation();
-            updateEditor(Number(entry.uid), false);
+            openEntryInDesktopSplit();
         });
 
         if (isSelectedEntry) {
             headerTemplate.addClass('world_entry_selected');
-            addEditorDrawerContent(desktopEditorHost, { desktop: true });
+            renderWorldInfoEntryEditor(name, data, entry, desktopEditorHost, { desktop: true });
         }
     } else {
         let drawerInitialized = false;
@@ -4710,7 +4853,7 @@ function buildWorldEntry(name, data, entry, options = {}) {
                 }, debounce_timeout.relaxed);
             } else {
                 drawerInitialized = true;
-                addEditorDrawerContent();
+                renderWorldInfoEntryEditor(name, data, entry, editOutlet);
             }
         });
     }
@@ -7503,10 +7646,12 @@ export function initWorldInfo() {
     $('#world_popup_editor_close').on('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        desktopSelectedWorldInfoUid = null;
-        setWorldInfoDesktopEditorPopout(false);
-        clearWorldInfoDesktopEditor();
-        updateEditor(navigation_option.none, false);
+        if (!selectDesktopWorldInfoEntryInPlace(null)) {
+            desktopSelectedWorldInfoUid = null;
+            setWorldInfoDesktopEditorPopout(false);
+            clearWorldInfoDesktopEditor();
+            updateEditor(navigation_option.none, false);
+        }
     });
 
     $('#world_popup_editor_popout').on('click', (event) => {
