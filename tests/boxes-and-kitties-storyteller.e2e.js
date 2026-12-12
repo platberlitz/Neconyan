@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
-import { test } from './neconyan-conversation-durable-fixture.js';
+import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT, chooseBest, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
@@ -208,3 +208,68 @@ for (const device of ['phone', 'desktop']) {
         }
     });
 }
+
+test('opening pending state, failure notice and one-tap retry recover into live opening prose', async ({ app }) => {
+    test.setTimeout(180000);
+    const providerOrigin = app.provider.url.replace(/\/v1$/, '');
+    const seenRequests = [];
+    const originalReply = app.provider.mode.reply;
+    app.provider.mode.reply = createReasoningMockReply(seenRequests);
+    app.provider.mode.hold = ['mewmory-writer', MODEL];
+    app.provider.mode.httpError = { status: 503, body: { error: { message: 'Temporary outage' } } };
+
+    try {
+        const account = await app.account({
+            phone: false,
+            seedConversation: false,
+            activeConnection: true,
+            configureSettings: saved => {
+                saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+                saved.oai_settings.openai_max_tokens = 300;
+                saved.oai_settings.openai_max_context = 256000;
+            },
+        });
+        const page = await account.open({ workspace: false, timeout: 30000 });
+        await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+        await openMode(page);
+
+        await press(page, page.locator(`${ROOT} .bk-new-game`), false);
+        await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+        const crownPick = page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-scenario-id='crown-of-thistles'] .bk-scn-pick`);
+        await crownPick.scrollIntoViewIfNeeded();
+        await press(page, crownPick, false);
+        await page.locator('#bk-setup-name').fill('Pippa Briar');
+        await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='alley-cat']`), false);
+        await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), false);
+        await press(page, page.locator('#bk-setup-accept'), false);
+        await press(page, page.locator(`${ROOT} .bk-begin`), false);
+
+        // While the opening model call is in flight, the table shows the calm pending state rather than template text.
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+        const pendingNote = page.locator(`${ROOT} .bk-story [data-bk-opening-pending='true']`);
+        await expect(pendingNote).toBeVisible({ timeout: 15000 });
+        await expect(pendingNote).toContainText('is setting the scene...');
+        await expect(page.locator(`${ROOT} .bk-story .bk-opening`)).toHaveCount(0);
+
+        // Release the held failing request -> honest fallback banner + Retry opening button appear via SSE.
+        await fetch(`${providerOrigin}/fixture/release`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const notice = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`);
+        await expect(notice).toBeVisible({ timeout: 15000 });
+        await expect(notice).toHaveAttribute('data-bk-notice', 'model_error');
+        const retryBtn = notice.locator('.bk-storyteller-retry');
+        await expect(retryBtn).toBeVisible();
+        await waitForChoices(page);
+
+        // Recover provider and retry with one click -> live opening prose replaces the template and clears the notice.
+        app.provider.mode.httpError = null;
+        await press(page, retryBtn, false);
+        await expect(page.locator(`${ROOT} .bk-story`)).toContainText(OPENING_LINE, { timeout: 20000 });
+        await expect(page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`)).toHaveCount(0);
+        expect(await layoutProblems(page)).toEqual([]);
+    } finally {
+        app.provider.mode.hold = '';
+        app.provider.mode.httpError = null;
+        await fetch(`${providerOrigin}/fixture/release`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+        app.provider.mode.reply = originalReply;
+    }
+});

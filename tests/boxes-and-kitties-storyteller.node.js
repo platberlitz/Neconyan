@@ -8,11 +8,13 @@ import {
     advance,
     beginCampaign,
     choose,
+    forfeit,
     getCampaign,
     getSettings,
     putSettings,
     rememberDirectories,
     resume,
+    retryOpening,
     subscribe,
     testing,
 } from '../src/boxes-and-kitties/service.js';
@@ -305,6 +307,172 @@ test('offline preview never calls a model and says so', async t => {
     await testing.idle();
     const opened = await getCampaign(accountRoot, id);
     assert.equal(opened.state.opening.source, 'template');
+    assert.equal(opened.storyteller.openingPending, false);
     assert.deepEqual(opened.storyteller.notice, { step: 'opening', reason: 'offline_mode' });
     assert.equal(calls.length, 0);
+});
+
+test('an uncaught opening job failure records a notice, redacts secrets and pushes an SSE update', async t => {
+    const accountRoot = account(t);
+    const { modules } = activeConnection();
+    testing.setGenerationModules(modules);
+    testing.failJobs('opening', 1, 'provider_error', `502 upstream failed for Bearer ${SECRET}`);
+
+    const begun = await beginCampaign(accountRoot, {
+        scenarioId: 'crown-of-thistles',
+        tier: 'alley-cat',
+        length: 'short',
+        character: { name: 'Pip', archetype: 'scout' },
+        accept: true,
+    });
+    assert.equal(begun.status, 201, JSON.stringify(begun.body));
+    const id = begun.body.campaignId;
+    const events = [];
+    const unsubscribe = subscribe(accountRoot, id, event => events.push(event));
+    t.after(unsubscribe);
+
+    await testing.idle();
+    const opened = await getCampaign(accountRoot, id);
+    assert.equal(opened.state.opening.source, 'template');
+    assert.equal(opened.storyteller.openingPending, false);
+    assert.equal(opened.storyteller.notice?.step, 'opening');
+    assert.equal(opened.storyteller.notice?.reason, 'provider_error');
+    assert.match(opened.storyteller.notice?.detail ?? '', /Bearer \[redacted\]/);
+    assert.doesNotMatch(JSON.stringify(opened), new RegExp(SECRET));
+
+    const pushed = events.filter(event => event.type === 'state' && event.view?.storyteller?.notice?.step === 'opening');
+    assert.ok(pushed.length >= 1, 'failure must emit an SSE state update carrying the fallback notice');
+    assert.equal(pushed.at(-1).view.storyteller.openingPending, false);
+});
+
+test('after a server restart clears notices, a template opening still reports an honest fallback notice', async t => {
+    const accountRoot = account(t);
+    const { modules } = activeConnection({ fail: true });
+    testing.setGenerationModules(modules);
+    const id = await begin(accountRoot);
+    await testing.idle();
+
+    // Simulate a server restart clearing the in-memory notice map.
+    testing.restart();
+    const reopened = await getCampaign(accountRoot, id);
+    assert.equal(reopened.state.opening.source, 'template');
+    assert.equal(reopened.storyteller.openingPending, false);
+    assert.deepEqual(reopened.storyteller.notice, { step: 'opening', reason: 'opening_fallback' });
+
+    const settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { narrator: { kind: 'none' } } });
+    const offlineView = await getCampaign(accountRoot, id);
+    assert.deepEqual(offlineView.storyteller.notice, { step: 'opening', reason: 'offline_mode' });
+});
+
+test('openingPending is true while the opening model call runs and flips false once it settles', async t => {
+    const accountRoot = account(t);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const base = activeConnection();
+    const modules = {
+        ...base.modules,
+        service: {
+            runChatProfile: async request => {
+                if (stepOf(request) === 'opening') await gate;
+                return base.modules.service.runChatProfile(request);
+            },
+        },
+    };
+    testing.setGenerationModules(modules);
+
+    try {
+        const begun = await beginCampaign(accountRoot, {
+            scenarioId: 'crown-of-thistles',
+            tier: 'alley-cat',
+            length: 'short',
+            character: { name: 'Pip', archetype: 'scout' },
+            accept: true,
+        });
+        assert.equal(begun.status, 201, JSON.stringify(begun.body));
+        const id = begun.body.campaignId;
+        assert.equal(begun.body.state.opening.source, 'template');
+        assert.equal(begun.body.campaign.storyteller.openingPending, true);
+        assert.equal(begun.body.campaign.storyteller.notice, null);
+
+        const during = await getCampaign(accountRoot, id);
+        assert.equal(during.storyteller.openingPending, true);
+        assert.equal(during.storyteller.notice, null);
+
+        // Retrying while already running is rejected with 409.
+        await assert.rejects(
+            retryOpening(accountRoot, id),
+            error => error.status === 409 && error.code === 'opening_pending',
+        );
+
+        const events = [];
+        const unsubscribe = subscribe(accountRoot, id, event => events.push(event));
+        t.after(unsubscribe);
+
+        release();
+        await testing.idle();
+
+        const settled = await getCampaign(accountRoot, id);
+        assert.equal(settled.state.opening.source, 'model');
+        assert.equal(settled.storyteller.openingPending, false);
+        assert.equal(settled.storyteller.notice, null);
+        const livePush = events.find(event => event.type === 'state' && event.view?.state?.opening?.source === 'model');
+        assert.ok(livePush, 'SSE pushed the live model opening');
+        assert.equal(livePush.view.storyteller.openingPending, false);
+    } finally {
+        release();
+    }
+});
+
+test('retryOpening retries a template opening and rejects narrated or archived campaigns', async t => {
+    const accountRoot = account(t);
+    let shouldFail = true;
+    const base = activeConnection();
+    const modules = {
+        ...base.modules,
+        service: {
+            runChatProfile: async request => {
+                if (shouldFail) throw new Error('503 temporary outage');
+                return base.modules.service.runChatProfile(request);
+            },
+        },
+    };
+    testing.setGenerationModules(modules);
+
+    const id = await begin(accountRoot);
+    await testing.idle();
+    const failed = await getCampaign(accountRoot, id);
+    assert.equal(failed.state.opening.source, 'template');
+    assert.equal(failed.storyteller.openingPending, false);
+    assert.equal(failed.storyteller.notice?.step, 'opening');
+
+    // Recover connection and retry opening.
+    shouldFail = false;
+    const retried = await retryOpening(accountRoot, id);
+    assert.equal(retried.status, 202);
+    assert.equal(retried.body.storyteller.openingPending, true);
+    await testing.idle();
+
+    const narrated = await getCampaign(accountRoot, id);
+    assert.equal(narrated.state.opening.source, 'model');
+    assert.equal(narrated.storyteller.openingPending, false);
+    assert.equal(narrated.storyteller.notice, null);
+
+    // Already narrated -> 409.
+    await assert.rejects(
+        retryOpening(accountRoot, id),
+        error => error.status === 409 && error.code === 'opening_already_narrated',
+    );
+
+    // Archived (forfeited) template campaign -> 409.
+    shouldFail = true;
+    const id2 = await begin(accountRoot);
+    await testing.idle();
+    const failed2 = await getCampaign(accountRoot, id2);
+    await forfeit(accountRoot, id2, { seq: failed2.state.seq, confirm: 'forfeit' });
+    await testing.idle();
+    await assert.rejects(
+        retryOpening(accountRoot, id2),
+        error => error.status === 409 && error.code === 'campaign_sealed',
+    );
 });

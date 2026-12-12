@@ -6,15 +6,19 @@ import { button, h, icon } from '../ui.js';
 const REASONS = Object.freeze({
     no_connection: 'No model is connected, so the house template told this part.',
     model_error: 'The model did not answer, so the house template told this part.',
+    provider_error: 'The model returned an error, so the house template told this part.',
     empty_reply: 'The model sent back an empty reply, so the house template told this part.',
     offline_mode: 'Offline preview is on, so the house template tells the story.',
+    opening_fallback: 'The opening fell back to the house template.',
 });
 
 const CLAUSES = Object.freeze({
     no_connection: 'no model is connected',
     model_error: 'the model did not answer',
+    provider_error: 'the model returned an error',
     empty_reply: 'the model sent back an empty reply',
     offline_mode: 'offline preview is on',
+    opening_fallback: 'the opening fell back to the house template',
 });
 
 const STEPS = Object.freeze({
@@ -184,7 +188,7 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 }
 
 // A calm, non-blocking note under the story. `notice` is { step, reason } or null.
-export function storytellerNotice(notice, { onSettings, label = '', text: wording = '' } = {}) {
+export function storytellerNotice(notice, { onSettings, onRetry, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
     const text = wording || reasonText(notice.reason);
@@ -195,6 +199,7 @@ export function storytellerNotice(notice, { onSettings, label = '', text: wordin
             h('span', { text }),
         ]),
         h('div', { class: 'bk-storyteller-notice-actions' }, [
+            onRetry ? button('Retry opening', { iconName: 'fa-rotate-right', className: 'bk-storyteller-retry', onclick: () => onRetry() }) : null,
             onSettings ? button('Storyteller model', { iconName: 'fa-sliders', className: 'bk-storyteller-settings', onclick: () => onSettings() }) : null,
             button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connect', onclick: () => openConnections() }),
         ].filter(Boolean)),

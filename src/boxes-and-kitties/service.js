@@ -285,7 +285,8 @@ function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
     );
     const job = runner.liveFor(streamKey(root, id));
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
-    view.storyteller = { notice: storytellerNotice(root, id) };
+    const openingPending = isOpeningPending(root, id, loaded.state);
+    view.storyteller = { notice: storytellerNotice(root, id, loaded.state, openingPending), openingPending };
     return view;
 }
 
@@ -513,6 +514,55 @@ export function templateNotice(events) {
     return null;
 }
 
+function openingJobKey(root, id) {
+    return `${streamKey(root, id)}:opening`;
+}
+
+function isInitialTemplateOpening(state) {
+    return Boolean(
+        state
+        && state.status === 'active'
+        && state.phase === 'awaiting-choice'
+        && !(state.turns?.length)
+        && state.opening?.source === 'template',
+    );
+}
+
+function isOpeningPending(root, id, state) {
+    if (!isInitialTemplateOpening(state)) return false;
+    const job = runner.liveFor(openingJobKey(root, id));
+    return Boolean(job && !job.openingDone);
+}
+
+const KNOWN_STORYTELLER_REASONS = new Set([
+    'no_connection',
+    'model_error',
+    'provider_error',
+    'empty_reply',
+    'offline_mode',
+    'opening_fallback',
+]);
+
+function safeFailureDetail(error) {
+    const raw = String(error?.message ?? '').replace(/\s+/g, ' ').trim();
+    if (!raw) return '';
+    return raw
+        .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+        .replace(/\bsk-[A-Za-z0-9_-]+/g, '[redacted]')
+        .replace(/\b(api[_-]?key|token|secret|password)\s*[:=]\s*\S+/gi, '$1=[redacted]')
+        .slice(0, 140);
+}
+
+function openingFailureNotice(error) {
+    const hint = String(error?.reason || error?.code || '').trim();
+    let reason = 'model_error';
+    if (KNOWN_STORYTELLER_REASONS.has(hint)) reason = hint;
+    else if (hint === 'no-model') reason = 'no_connection';
+    else if (hint === 'provider') reason = 'provider_error';
+    const detail = safeFailureDetail(error);
+    return detail ? { step: 'opening', reason, detail } : { step: 'opening', reason };
+}
+
 function noteStoryteller(root, id, notice) {
     const key = streamKey(root, id);
     if (notice) storytellerNotices.set(key, notice);
@@ -520,9 +570,18 @@ function noteStoryteller(root, id, notice) {
 }
 
 // The calm 'told from templates' notice for the table, or null.
-function storytellerNotice(root, id) {
+function storytellerNotice(root, id, state = null, openingPending = false) {
+    if (openingPending) return null;
     const notice = storytellerNotices.get(streamKey(root, id));
     if (notice) return { ...notice };
+    if (isInitialTemplateOpening(state)) {
+        if (!narratorOverride) {
+            const setting = narratorSetting(root);
+            if (setting.kind === 'none') return { step: 'opening', reason: 'offline_mode' };
+            if (!accountDirectories.has(root)) return { step: 'opening', reason: 'no_connection' };
+        }
+        return { step: 'opening', reason: 'opening_fallback' };
+    }
     if (!narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
     return null;
 }
@@ -697,7 +756,7 @@ function ensureOpeningJob(root, id) {
             return;
         }
     }
-    const key = `${streamKey(root, id)}:opening`;
+    const key = openingJobKey(root, id);
     if (runner.liveFor(key)) return;
     runner.accept({ key, kind: 'opening', root, id, attempt: 1 });
 }
@@ -705,8 +764,16 @@ function ensureOpeningJob(root, id) {
 // Swaps the template opening for the GM's, unless play has already moved on.
 async function executeOpening(job) {
     const { root, id } = job;
+    const fault = jobFaults.get('opening');
+    if (fault && fault.remaining > 0) {
+        fault.remaining -= 1;
+        const err = new Error(fault.message || fault.code);
+        err.code = fault.code;
+        throw err;
+    }
     const { narrator, reason } = await resolveNarrator(root);
     if (!narrator) {
+        job.openingDone = true;
         noteStoryteller(root, id, { step: 'opening', reason });
         publishFresh(root, id);
         return;
@@ -720,7 +787,10 @@ async function executeOpening(job) {
         const events = [{ type: 'opening.narrated', turn: state.turn, data: { narration: state.opening.text, source: 'template' } }];
         return { loaded, world, game: gameFor(loaded, world), events };
     });
-    if (!prepared) return;
+    if (!prepared) {
+        job.openingDone = true;
+        return;
+    }
     const { loaded, world, game } = prepared;
     const jobContext = await stepContext(root, narrator);
     const openingBatch = await runParallelSteps(jobContext, [
@@ -746,19 +816,27 @@ async function executeOpening(job) {
             }),
         },
     ], { scope: 'turn' });
-    const narrated = openingBatch.byKey.opening?.ok
-        ? openingBatch.byKey.opening.value
+    const openingStep = openingBatch.byKey.opening;
+    const narrated = openingStep?.ok
+        ? openingStep.value
         : { events: prepared.events, usage: jobContext.usage };
-    const notice = templateNotice(narrated.events);
+    const notice = openingStep?.ok === false
+        ? openingFailureNotice(openingStep.error)
+        : templateNotice(narrated.events);
     noteStoryteller(root, id, notice);
     if (notice) {
+        job.openingDone = true;
         publishFresh(root, id);
         return;
     }
     await withLock(campaignLockKey(root, id), () => {
+        job.openingDone = true;
         if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
         const fresh = loadCampaign(root, id);
-        if (fresh.state.seq !== loaded.state.seq) return;
+        if (fresh.state.seq !== loaded.state.seq) {
+            publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
+            return;
+        }
         const state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
         publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, world) });
     });
@@ -1051,7 +1129,12 @@ async function settlePowers(job, out) {
 }
 
 async function handleJobFailure(job, error) {
-    if (job.kind === 'opening') return;
+    if (job.kind === 'opening') {
+        job.openingDone = true;
+        noteStoryteller(job.root, job.id, openingFailureNotice(error));
+        publishFresh(job.root, job.id);
+        return;
+    }
     if (job.kind === 'gm-adapt') {
         await settleGm(job.root, job.gmId, { voiceSource: 'fallback', voiceReason: 'model_error' });
         return;
@@ -1279,6 +1362,30 @@ export async function forfeit(accountRoot, id, body) {
 export async function resume(accountRoot, id, body) {
     const { view, jobId } = await play(accountRoot, id, tm.resume, body);
     return { status: 202, body: { seq: view.state.seq, state: view.state, jobId } };
+}
+
+export async function retryOpening(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        const { state } = loaded;
+        if (state.status !== 'active') {
+            throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        }
+        if (!isInitialTemplateOpening(state)) {
+            throw new StoreError(409, 'opening_already_narrated', 'This campaign already has its opening.');
+        }
+        if (isOpeningPending(root, id, state)) {
+            throw new StoreError(409, 'opening_pending', 'The opening is already being written.');
+        }
+        noteStoryteller(root, id, null);
+        ensureOpeningJob(root, id);
+        const world = readWorld(loaded.dir);
+        const view = viewOf(root, id, loaded, world);
+        publish(root, id, { type: 'state', view });
+        return { status: 202, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
+    });
 }
 
 function tableCommand(state, game, body) {
@@ -3075,8 +3182,8 @@ export async function selectCampaignVisuals(accountRoot, id, {
 // Test hooks: these never run in normal play.
 export const testing = Object.freeze({
     runner,
-    failJobs(kind, count, code = 'job_failed') {
-        jobFaults.set(kind, { remaining: count, code });
+    failJobs(kind, count, code = 'job_failed', message = null) {
+        jobFaults.set(kind, { remaining: count, code, message });
     },
     clearFaults() {
         jobFaults.clear();
@@ -3114,5 +3221,6 @@ export const testing = Object.freeze({
         resetRecoveryMemo();
         jobFaults.clear();
         tacticJobs.clear();
+        storytellerNotices.clear();
     },
 });

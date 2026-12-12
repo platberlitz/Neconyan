@@ -130,19 +130,30 @@ export function sceneEvent(state, world) {
     });
 }
 
-function firstSentence(text) {
-    const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
-    const match = flat.match(/^.*?[.!?](?=\s|$)/);
-    return (match ? match[0] : flat).slice(0, 220);
+function cleanPersonaLabel(text) {
+    const firstLine = String(text ?? '')
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .find(Boolean) ?? '';
+    return firstLine
+        .replace(/^[\s#>*_~`-]+/, '')
+        .replace(/[*_`~]+/g, '')
+        .replace(/\s+/g, ' ')
+        .replace(/[.!?,;:\s]+$/, '')
+        .trim();
 }
 
-// The persona snapshot frozen at Begin colours the template opening: the first
-// equipped Scenario Note leads, so equipping notes changes how the story starts.
+// The template opening introduces the player cleanly by name (and optional
+// plain-text title). Full persona descriptions and Scenario Notes are supplied
+// to the Storyteller prompt context rather than pasted raw into the opening.
 function personaLine(persona) {
-    if (!persona?.name) return '';
-    const who = persona.title ? `You are ${persona.name}, ${persona.title}.` : `You are ${persona.name}.`;
-    const detail = firstSentence(persona.notes?.[0]?.description || persona.description);
-    return [who, detail].filter(Boolean).join(' ');
+    const name = cleanPersonaLabel(persona?.name);
+    if (!name) return '';
+    const title = cleanPersonaLabel(persona?.title);
+    if (title && title.toLowerCase() !== name.toLowerCase()) {
+        return `You are ${name}, ${title}.`;
+    }
+    return `You are ${name}.`;
 }
 
 /**

@@ -172,10 +172,11 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
         await waitForChoices(page);
 
-        // The opening is told to this persona, led by the first ticked note.
+        // The opening names the persona cleanly without pasting raw bio or note prose into the template.
         const opening = page.locator(`${ROOT} .bk-story .bk-opening`);
         await expect(opening).toContainText(`You are ${NAME}, ${TITLE}.`);
-        await expect(opening).toContainText('Wren once fought duels with a sword and a shield.');
+        await expect(opening).not.toContainText('Wren once fought duels with a sword and a shield.');
+        await expect(opening).not.toContainText('behind the fish market');
 
         if (phone) await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='sheet']`), phone);
         const sheet = page.locator(`${ROOT} .bk-sheet`);
@@ -214,3 +215,89 @@ for (const device of ['phone', 'desktop']) {
         await again.close();
     });
 }
+
+test('markdown persona heading never leaks into opening while still reaching the Storyteller prompt', async ({ app }) => {
+    test.setTimeout(180000);
+    const KRIS_ID = 'bk-kris.png';
+    const capturedPrompts = [];
+    const originalReply = app.provider.mode.reply;
+    const avatarsDir = path.join(app.dataRoot, 'default-user', 'User Avatars');
+    await fs.mkdir(avatarsDir, { recursive: true });
+    await fs.writeFile(path.join(avatarsDir, KRIS_ID), solidPng(48, 64, RED));
+    const account = await app.account({
+        phone: false,
+        seedConversation: false,
+        activeConnection: true,
+        configureSettings: saved => {
+            saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+            saved.power_user.personas = { ...saved.power_user.personas, [KRIS_ID]: 'Kris' };
+            saved.power_user.persona_descriptions = {
+                ...saved.power_user.persona_descriptions,
+                [KRIS_ID]: {
+                    description: '# Kris he/him.\nA quiet runner with silver hair.',
+                    title: '',
+                    position: 0,
+                    appendices: [
+                        { id: 'relay', name: 'Relay kit', description: '## Relay kit\nCarries a cracked relay deck.' },
+                    ],
+                    activeAppendices: ['relay'],
+                },
+            };
+        },
+    });
+
+    // First verify the offline template opening has only "You are Kris." with no raw Markdown.
+    app.provider.mode.httpError = { status: 503, body: { error: { message: 'Temporary outage' } } };
+    try {
+        const page = await account.open({ workspace: false, timeout: 30000 });
+        await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+        await openMode(page);
+        await press(page, page.locator(`${ROOT} .bk-new-game`), false);
+        await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='${KRIS_ID}']`), false);
+        await press(page, page.locator(`${ROOT} .bk-persona-detail label.bk-persona-note:has(#bk-persona-note-relay)`), false);
+        await expect(page.locator('#bk-persona-note-relay')).toBeChecked();
+        await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='housecat']`), false);
+        await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), false);
+        await press(page, page.locator('#bk-setup-accept'), false);
+        await press(page, page.locator(`${ROOT} .bk-begin`), false);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+        await waitForChoices(page);
+
+        const opening = page.locator(`${ROOT} .bk-story .bk-opening`);
+        await expect(opening).toContainText('You are Kris.');
+        await expect(opening).not.toContainText('# Kris');
+        await expect(opening).not.toContainText('he/him');
+        await expect(opening).not.toContainText('silver hair');
+
+        // Now let the mock Storyteller answer and retry the opening; confirm the full persona and note reach the prompt.
+        app.provider.mode.httpError = null;
+        app.provider.mode.reply = body => {
+            const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
+            if (/Open the story\./.test(prompt)) capturedPrompts.push(prompt);
+            return {
+                id: 'bk-kris-opening',
+                object: 'chat.completion',
+                model: body.model || 'mewmory-writer',
+                choices: [{
+                    index: 0,
+                    message: {
+                        role: 'assistant',
+                        content: 'Rain needles the shuttered arcade as Kris steps past the humming turnstile.',
+                    },
+                    finish_reason: 'stop',
+                }],
+            };
+        };
+
+        const retryBtn = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-retry`);
+        await expect(retryBtn).toBeVisible({ timeout: 15000 });
+        await press(page, retryBtn, false);
+        await expect(page.locator(`${ROOT} .bk-story`)).toContainText('shuttered arcade', { timeout: 20000 });
+        expect(capturedPrompts.length).toBeGreaterThanOrEqual(1);
+        expect(capturedPrompts[0]).toContain('A quiet runner with silver hair.');
+        expect(capturedPrompts[0]).toContain('Carries a cracked relay deck.');
+    } finally {
+        app.provider.mode.httpError = null;
+        app.provider.mode.reply = originalReply;
+    }
+});

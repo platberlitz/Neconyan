@@ -82,5 +82,8 @@ export function followCampaign(api, id, { onView, onSealed } = {}) {
 
 export function isWaiting(view) {
     const phase = view?.state?.phase;
-    return view?.state?.status === 'ending' || phase === 'narrating' || phase === 'rerolling';
+    return view?.state?.status === 'ending'
+        || phase === 'narrating'
+        || phase === 'rerolling'
+        || Boolean(view?.storyteller?.openingPending);
 }

@@ -133,6 +133,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/party',
         'POST /campaigns/:id/reroll',
         'POST /campaigns/:id/resume',
+        'POST /campaigns/:id/retry-opening',
         'POST /campaigns/:id/say-check',
         'POST /drafts',
         'POST /drafts/:id/begin',
@@ -162,7 +163,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', 'advance', 'assign', 'choose', 'cutout', 'forfeit', 'generate', 'party', 'reroll', 'resume', 'say-check', 'table', 'upload']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', 'advance', 'assign', 'choose', 'cutout', 'forfeit', 'generate', 'party', 'reroll', 'resume', 'retry-opening', 'say-check', 'table', 'upload']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {

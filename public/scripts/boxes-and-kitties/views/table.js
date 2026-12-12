@@ -87,8 +87,10 @@ function latestTurn(view) {
     return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
 }
 
-function writingNote(text) {
-    return h('p', { class: 'bk-writing', role: 'status' }, [icon('fa-feather'), h('span', { text })]);
+function writingNote(text, dataset = null) {
+    const props = { class: 'bk-writing', role: 'status' };
+    if (dataset) props.dataset = dataset;
+    return h('p', props, [icon('fa-feather'), h('span', { text })]);
 }
 
 function compactVitals(view) {
@@ -414,6 +416,29 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         await intent(() => api.resume(view.id, { seq: view.state.seq }));
     }
 
+    function isOpeningWaiting(target = view) {
+        const state = target?.state;
+        const turns = Array.isArray(state?.turns) ? state.turns : [];
+        return Boolean(target?.storyteller?.openingPending && state?.opening?.source === 'template' && !turns.length);
+    }
+
+    function canRetryOpening(target = view) {
+        const state = target?.state;
+        const notice = target?.storyteller?.notice;
+        if (!state || state.status !== 'active') return false;
+        if (state.phase !== 'awaiting-choice' || (state.turns?.length ?? 0) > 0) return false;
+        if (state.opening?.source !== 'template') return false;
+        if (target?.storyteller?.openingPending) return false;
+        if (notice?.step !== 'opening') return false;
+        return notice.reason !== 'offline_mode' && notice.reason !== 'no_connection';
+    }
+
+    async function retryOpening() {
+        if (!canRetryOpening()) return;
+        const result = await intent(() => api.retryOpening(view.id));
+        if (result?.campaign) update(result.campaign);
+    }
+
     async function forfeit() {
         toggleMenu(false);
         const confirmed = await actions.confirm({
@@ -529,6 +554,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             if (state.phase === 'narrating') story.append(writingNote('The Game Master is writing what happens next.'));
             return;
         }
+        if (isOpeningWaiting()) {
+            story.append(writingNote(`${gmName(gm)} is setting the scene...`, { bkOpeningPending: 'true' }));
+            return;
+        }
         if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
             story.append(narrationBlock(state.opening.text, 'bk-narration bk-opening'));
             const openingSources = webCitations(state.opening.webSources);
@@ -563,6 +592,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         actBreak = null;
         actBreakKey = '';
         clear(choicesBox);
+        if (isOpeningWaiting()) return;
         if (state.phase === 'paused-error') {
             choicesBox.append(
                 h('p', { class: 'bk-quiet', text: 'The Game Master stopped mid-sentence. Your roll is safe.' }),
@@ -798,11 +828,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let noticeKey = '';
     function renderNotice() {
         const notice = view.storyteller?.notice ?? null;
-        const key = notice ? `${notice.step}:${notice.reason}` : '';
+        const allowRetry = canRetryOpening();
+        const key = notice ? `${notice.step}:${notice.reason}:${allowRetry ? 'retry' : 'plain'}` : '';
         if (key === noticeKey) return;
         noticeKey = key;
         clear(noticeHost);
-        const card = storytellerNotice(notice, { onSettings: actions.studio ? () => actions.studio('storyteller') : null });
+        const card = storytellerNotice(notice, {
+            onSettings: actions.studio ? () => actions.studio('storyteller') : null,
+            onRetry: allowRetry ? () => retryOpening() : null,
+        });
         if (card) noticeHost.append(card);
     }
 
@@ -810,7 +844,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function update(next) {
         if (destroyed || !next?.state) return;
         if (next.state.seq < view.state.seq) return;
-        const stateKey = `${next.state.seq}:${next.state.phase || ''}:${next.state.status || ''}`;
+        const openingPending = Boolean(next.storyteller?.openingPending);
+        const stateKey = `${next.state.seq}:${next.state.phase || ''}:${next.state.status || ''}:${openingPending ? 'opening' : 'ready'}`;
         const sameState = stateKey === renderedStateKey;
         view = next;
         renderedStateKey = stateKey;

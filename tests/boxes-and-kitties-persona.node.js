@@ -188,7 +188,8 @@ test('Begin freezes a persona copy, uses the ticked note portrait and leaves Rol
     assert.equal(loaded.state.sheet?.name ?? loaded.state.character?.name ?? 'Wren Hollow', 'Wren Hollow');
     assert.equal(loaded.campaign.frozen.persona.personaId, 'wren.png');
     assert.match(loaded.state.opening.text, /You are Wren Hollow, Keeper of Maps\./);
-    assert.match(loaded.state.opening.text, /duels/);
+    assert.doesNotMatch(loaded.state.opening.text, /duels/);
+    assert.doesNotMatch(loaded.state.opening.text, /quiet archivist/);
 
     const view = begun.body.campaign;
     assert.equal(view.persona.name, 'Wren Hollow');
@@ -205,14 +206,73 @@ test('Begin freezes a persona copy, uses the ticked note portrait and leaves Rol
     assert.equal(listed.recentId, 'wren.png');
 });
 
-test('without a note portrait the persona portrait is used, and the opening changes with the notes', async t => {
-    const { accountRoot } = await setup(t);
+test('without a note portrait the persona portrait is used, and opening keeps bio out of the template', async t => {
+    const { accountRoot, root } = await setup(t);
     const plainBegin = await beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png' } });
     const noted = await beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png', noteIds: ['blade'] } });
     assert.equal(plainBegin.body.campaign.persona.portraitFrom, 'persona');
     assert.equal(noted.body.campaign.persona.portraitFrom, 'persona');
-    assert.notEqual(plainBegin.body.state.opening.text, noted.body.state.opening.text);
-    assert.match(plainBegin.body.state.opening.text, /quiet archivist/);
+    assert.match(plainBegin.body.state.opening.text, /You are Wren Hollow, Keeper of Maps\./);
+    assert.doesNotMatch(plainBegin.body.state.opening.text, /quiet archivist/);
+    assert.doesNotMatch(noted.body.state.opening.text, /duels/);
+    assert.deepEqual(readPersona(campaignDir(root, plainBegin.body.campaignId)).notes, []);
+    assert.deepEqual(readPersona(campaignDir(root, noted.body.campaignId)).notes.map(note => note.id), ['blade']);
+});
+
+test('markdown persona descriptions never leak into the opening, while still reaching the Storyteller prompt', async t => {
+    const { accountRoot, directories, settingsFile, root } = await setup(t);
+    const green = await png(0x00ff00ff);
+    fs.writeFileSync(path.join(directories.avatars, 'kris.png'), green);
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    settings.power_user.personas['kris.png'] = 'Kris';
+    settings.power_user.persona_descriptions['kris.png'] = {
+        description: '# Kris he/him.\nA quiet runner with silver hair.',
+        title: '# Kris',
+        appendices: [
+            { id: 'kit', name: 'Runner kit', description: '## Runner kit\nCarries a cracked relay deck.' },
+        ],
+        activeAppendices: ['kit'],
+    };
+    fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 4));
+
+    const openingPrompts = [];
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock' },
+        generate: async request => {
+            const step = String(request.stepNamespace ?? '').replace(/:repair$/, '').split(':').at(-1);
+            if (step === 'opening') {
+                openingPrompts.push((request.messages ?? []).map(m => m.content).join('\n'));
+                return { text: 'Neon rain puddles around Kris beside the arcade shutter as the cracked relay deck hums against the wet curb.' };
+            }
+            if (step === 'player-card') {
+                return { text: '{"summary":"Kris, a quiet runner with silver hair and a cracked relay deck."}' };
+            }
+            return { text: 'ok' };
+        },
+    });
+
+    const begun = await beginCampaign(accountRoot, {
+        ...BEGIN,
+        persona: { id: 'kris.png', noteIds: ['kit'] },
+    });
+    assert.equal(begun.status, 201);
+    const initialOpening = begun.body.state.opening.text;
+    assert.match(initialOpening, /You are Kris\./);
+    assert.doesNotMatch(initialOpening, /# Kris/);
+    assert.doesNotMatch(initialOpening, /he\/him/);
+    assert.doesNotMatch(initialOpening, /silver hair/);
+    assert.doesNotMatch(initialOpening, /Runner kit/);
+    assert.doesNotMatch(initialOpening, /You are Kris, Kris/);
+
+    await testing.idle();
+    assert.ok(openingPrompts.length >= 1, 'opening prompt should reach the Storyteller model');
+    const promptText = openingPrompts[0];
+    assert.match(promptText, /# The player character[\s\S]*<data kind="player">/);
+    assert.match(promptText, /A quiet runner with silver hair\./);
+    assert.match(promptText, /Carries a cracked relay deck\./);
+
+    const loaded = loadCampaign(root, begun.body.campaignId);
+    assert.equal(loaded.state.opening.source, 'model');
 });
 
 test('note limits are enforced and long notes are cut at a sentence', async t => {
