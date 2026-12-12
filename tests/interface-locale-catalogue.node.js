@@ -68,6 +68,13 @@ test('the interface catalogue collects captions from helpers, fallbacks, templat
             assert.ok(!Object.hasOwn(english, retired), `retired caption still in en.json: ${retired}`);
         }
     }
+    assert.ok(!keys.has('Cho phép'), 'stray Vietnamese key still collected: Cho phép');
+    assert.ok(!Object.hasOwn(english, 'Cho phép'), 'stray Vietnamese key still in en.json: Cho phép');
+    const viBase = JSON.parse(readFileSync(new URL('../public/locales/vi-vn.json', import.meta.url), 'utf8'));
+    assert.ok(!Object.hasOwn(viBase, 'Cho phép'), 'stray Vietnamese key still in vi-vn.json: Cho phép');
+    const viSupplement = JSON.parse(readFileSync(new URL('../public/locales/neconyan/vi-vn.json', import.meta.url), 'utf8'));
+    assert.ok(!Object.hasOwn(viSupplement, 'Cho phép'), 'stray Vietnamese key in neconyan/vi-vn.json: Cho phép');
+    assert.equal(viSupplement.Allow, 'Chấp thuận');
     const aliases = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en-aliases.json', import.meta.url), 'utf8'));
     for (const [key, caption] of Object.entries({
         'scoped.mewmory.recall_already_present': 'Original chat passages already in the model’s input: ${0} skipped.',

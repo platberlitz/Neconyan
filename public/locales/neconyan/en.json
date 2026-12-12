@@ -3788,7 +3788,6 @@
   "Sprite set": "Sprite set",
   "Set the hue of the world tint.": "Set the hue of the world tint.",
   "Only enable this if your model supports context sizes greater than 4096 tokens": "Only enable this if your model supports context sizes greater than 4096 tokens",
-  "Cho phép": "Cho phép",
   "Model Order": "Model Order",
   "Scale API Key": "Scale API Key",
   "Clear your cookie": "Clear your cookie",
