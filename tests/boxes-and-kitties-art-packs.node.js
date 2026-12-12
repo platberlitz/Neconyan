@@ -264,9 +264,9 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
         fs.rmSync(tempDataRoot, { recursive: true, force: true });
     });
 
-    it('bundles the verified v1.0.1 manifest with 18 chapters, 281 files, and 19 core WebPs on disk', () => {
+    it('bundles the verified v1.0.2 manifest with 18 chapters, 281 files, and 19 core WebPs on disk', () => {
         assert.equal(ART_MANIFEST.schema, 'bk.art-manifest/1');
-        assert.equal(ART_MANIFEST.artVersion, '1.0.1');
+        assert.equal(ART_MANIFEST.artVersion, '1.0.2');
         assert.equal(ART_MANIFEST.chapters.length, 18);
         assert.equal(ART_MANIFEST.counts.chapterFiles, 281);
         assert.equal(ART_MANIFEST.counts.phonePortraitRenditions, 16);
@@ -276,9 +276,13 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
 
         const coreFiles = ART_MANIFEST.assets.filter(asset => asset.coreFile).map(asset => asset.coreFile);
         assert.equal(coreFiles.length, 19);
-        for (const file of coreFiles) {
-            const full = path.join(CORE_IMG_DIR, file);
-            assert.equal(fs.existsSync(full), true, `Missing core WebP: ${file}`);
+        assert.equal(ART_MANIFEST.core.files.length, 19);
+        for (const entry of ART_MANIFEST.core.files) {
+            const full = path.join(CORE_IMG_DIR, entry.file);
+            assert.equal(fs.existsSync(full), true, `Missing core WebP: ${entry.file}`);
+            const data = fs.readFileSync(full);
+            assert.equal(data.length, entry.bytes, `Core WebP byte count mismatch: ${entry.file}`);
+            assert.equal(sha256(data), entry.sha256, `Core WebP SHA-256 mismatch: ${entry.file}`);
         }
     });
 
@@ -391,7 +395,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
             await downloadChapter('gm', { dataRoot: tempDataRoot });
 
             const listing = listArtPacks({ dataRoot: tempDataRoot });
-            assert.equal(listing.version, '1.0.1');
+            assert.equal(listing.version, '1.0.2');
             assert.equal(listing.installedCount, 3);
             assert.equal(listing.totalChapters, 18);
 
@@ -448,7 +452,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
             // GET /art/packs
             const listBefore = await httpRequest(apiBaseUrl, 'GET', '/api/boxes-and-kitties/art/packs');
             assert.equal(listBefore.status, 200);
-            assert.equal(listBefore.json.version, '1.0.1');
+            assert.equal(listBefore.json.version, '1.0.2');
             assert.equal(listBefore.json.totalChapters, 18);
 
             // POST /art/packs/:chapter/download rejects arbitrary body fields (never accepts user URL!)

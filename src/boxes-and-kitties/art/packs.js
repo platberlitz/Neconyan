@@ -1,6 +1,6 @@
 // Downloadable Art Packs for Boxes & Kitties (platberlitz/neconyan-bk-art).
 //
-// Manifest v1.0.1 is bundled on disk (src/boxes-and-kitties/art/manifest-v1.json).
+// Manifest v1.0.2 is bundled on disk (src/boxes-and-kitties/art/manifest-v1.json).
 // Downloaded chapters live in shared DATA_ROOT/_cache/boxes-and-kitties/art-packs/<version>/<chapter>/
 // so every account shares one cache and account reset/backup/import never touch it.
 
