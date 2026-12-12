@@ -787,7 +787,7 @@ function catchUpFixture(state = {}) {
         changeRowsForReader: (_element, _rows, change) => change(), applySettings, mergeServerWrites, setVisibility,
         delay: () => ++waits < 20 ? Promise.resolve() : new Promise(() => {}), refreshCurrentChatFromSaved: jest.fn(async () => { throw new Error('Offline'); }), printMessages: jest.fn(async () => {}), ...state,
     });
-    vm.runInContext(pick(['isBrowserReplyRunning', 'chatCopyHolds', 'holdServerWrites', 'carryServerWrites', 'drawingCaughtUpMessages', 'caughtUpRead', 'drawCaughtUpMessages']), runtime);
+    vm.runInContext(pick(['isBrowserReplyRunning', 'chatCopyHolds', 'serverWriteWatches', 'holdServerWrites', 'carryServerWrites', 'drawingCaughtUpMessages', 'caughtUpRead', 'drawCaughtUpMessages']), runtime);
     return runtime;
 }
 const tail = { id: 'c' };

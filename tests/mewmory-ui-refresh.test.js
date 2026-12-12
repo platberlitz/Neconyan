@@ -14,11 +14,16 @@ global.document = { querySelectorAll: () => [] };
 jest.unstable_mockModule('../public/scripts/user.js', () => ({
     getCurrentUserHandle: () => 'default-user', currentUser: { handle: 'default-user' },
 }));
+const carryServerWrites = jest.fn(() => true);
+const refreshCurrentChatFromSaved = jest.fn(async () => {});
+const holds = { held: false };
+const watchServerWriteHolds = jest.fn(() => holds.held ? null : { signal: new AbortController().signal, done: () => {} });
 jest.unstable_mockModule('../public/script.js', () => ({
     characters: [{ avatar: 'Mara.png' }], this_chid: 0, chat_metadata: chatMetadata, is_send_press: false, chat,
     getCurrentChatId: () => 'first', getChatGeneration: () => generation, getMaxContextTokens: () => 100000,
     flushPendingChatSaves: async () => true, getRequestHeaders: () => ({}), saveMetadata,
     saveChatConditional: jest.fn(async () => true), getChat: jest.fn(async () => true),
+    carryServerWrites, refreshCurrentChatFromSaved, watchServerWriteHolds,
 }));
 jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({
     is_group_generating: false, selected_group: null, getGroupChat: jest.fn(),
@@ -299,4 +304,183 @@ test('a file with every chat restores only the memories that belong to this chat
     expect(pickRestoreBackup(all, { storyId: 's1', branchId: 'b1' })).toEqual({ format: 'mewmory-export-1', exportedAt: 5, state: all.chats[0].state });
     expect(pickRestoreBackup(all, { storyId: 'x', branchId: 'y', locator: { chat: 'B' } })).toEqual({ format: 'mewmory-export-1', exportedAt: 9, state: all.chats[1].state });
     expect(() => pickRestoreBackup(all, { storyId: 'x', branchId: 'y', locator: { chat: 'C' } })).toThrow('This file has no memories for this chat.');
+});
+
+const heldChat = () => chat.push({ name: 'Mara', is_user: false, is_system: false, mes: 'a', mewmory_id: 'm0', extra: {} },
+    { name: 'Mara', is_user: false, is_system: true, mes: 'b', mewmory_id: 'm1', extra: { mewmoryKeepHidden: true } },
+    { name: 'Mara', is_user: false, is_system: false, mes: 'c', mewmory_id: 'm2', extra: {} });
+const showRow = (index, id) => ({ index, key: { id }, from: [true, true], to: [false, false] });
+// Every held message the file shows, as the route answers: the visible ones and the last one too.
+const heldWrite = { count: 3, settings: [], rows: [showRow(0, 'm0'), showRow(1, 'm1'), showRow(2, 'm2')], tail: { id: 'm2' }, append: [] };
+const carriedWrite = { ...heldWrite, rows: [showRow(1, 'm1')] };
+const heldServer = review => jest.fn(async (url, { body } = {}) => {
+    if (url.endsWith('config/get')) return response({ config, stories: [] });
+    if (url.endsWith('inspect')) return response({ locator: JSON.parse(body).locator, enabled: true, revision: 5, operations: [],
+        health: { pending: 0, pendingReview: review.count, pendingReviews: review.count ? [{ id: review.id, status: 'pending' }] : [] } });
+    if (url.endsWith('review/show')) return response(review.answer ?? { write: heldWrite, shown: 3, hidden: 0 });
+    return response({});
+});
+const asked = () => fetch.mock.calls.filter(([url]) => url.endsWith('review/show')).length;
+
+test('a held review is shown through the server once, never during a reply or while a copy of the chat is held', async () => {
+    initMewmory();
+    heldChat();
+    global.fetch = heldServer({ count: 1, id: 'r1' });
+    carryServerWrites.mockClear();
+    refreshCurrentChatFromSaved.mockClear();
+    global.document.body = { dataset: { generating: 'true' } };
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    expect(asked()).toBe(0);
+    delete global.document.body.dataset.generating;
+    holds.held = true;
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    expect(asked()).toBe(0);
+    holds.held = false;
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    expect(asked()).toBe(1);
+    expect(carryServerWrites).toHaveBeenCalledWith([carriedWrite]);
+    expect(refreshCurrentChatFromSaved).toHaveBeenCalledTimes(1);
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    expect(asked()).toBe(1);
+    delete global.document.body;
+});
+
+test('a reply that starts first takes held messages into the chat in place and reads the chat only after it', async () => {
+    initMewmory();
+    heldChat();
+    const review = { count: 0, id: 'r2' };
+    global.fetch = heldServer(review);
+    carryServerWrites.mockClear();
+    refreshCurrentChatFromSaved.mockClear();
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    expect(asked()).toBe(0);
+    const started = on.mock.calls.filter(([event]) => event === 'GENERATION_STARTED').map(([, listener]) => listener);
+    expect(started.map(listener => listener('normal', {}, true))).toEqual([undefined]);
+    expect(started.map(listener => listener('impersonate', {}, false))).toEqual([undefined]);
+    await Promise.all(started.map(listener => listener('normal', {}, false)));
+    expect(asked()).toBe(1);
+    expect(carryServerWrites).toHaveBeenCalledWith([carriedWrite]);
+    expect(refreshCurrentChatFromSaved).not.toHaveBeenCalled();
+    review.count = 1;
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    expect(refreshCurrentChatFromSaved).toHaveBeenCalledTimes(1);
+});
+
+test('a read that fails after the carry is tried again, though nothing is hidden on the page any more', async () => {
+    initMewmory();
+    heldChat();
+    global.fetch = heldServer({ count: 1, id: 'r3' });
+    carryServerWrites.mockClear();
+    refreshCurrentChatFromSaved.mockClear();
+    carryServerWrites.mockImplementationOnce(() => {
+        Object.assign(chat[1], { is_system: false, extra: {} });
+        return true;
+    });
+    refreshCurrentChatFromSaved.mockImplementationOnce(async () => { throw new Error('The saved chat is not ready to display.'); });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    global.window.setTimeout.mockClear();
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    expect(asked()).toBe(1);
+    expect(refreshCurrentChatFromSaved).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const retry = global.window.setTimeout.mock.calls.find(([, wait]) => wait === 15000);
+    expect(retry).toBeDefined();
+    retry[0]();
+    await settle();
+    expect(asked()).toBe(2);
+    expect(refreshCurrentChatFromSaved).toHaveBeenCalledTimes(2);
+    expect(carryServerWrites).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+});
+
+test('while held messages may need showing, a due update is checked every 1.5 s until seen, then every 5 s for 2 minutes, a busy failure only slowly', async () => {
+    initMewmory();
+    heldChat();
+    let now = 1000000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const tick = () => global.window.setTimeout.mock.lastCall[0]();
+    const delay = () => global.window.setTimeout.mock.lastCall[1];
+    const schedule = on.mock.calls.filter(([event]) => event === 'MESSAGE_EDITED').at(-1)[1];
+    const activeConfig = { ...config, autoUpdate: true, roles: { extractor: { enabled: true } } };
+    const health = { pending: 1, processing: null };
+    global.fetch = jest.fn(async (url, { body } = {}) => url.endsWith('config/get')
+        ? response({ config: activeConfig, stories: [] })
+        : response({ locator: JSON.parse(body).locator, enabled: true, health, operations: [] }));
+    schedule();
+    expect(delay()).toBe(1500);
+    await tick();
+    expect(delay()).toBe(1500);
+    // Up to 35 s after the news the quick checks go on; then an update that starts late is looked for every 5 s,
+    // until 2 min 35 s after the news; then only the slow checks.
+    now += 34000;
+    await tick();
+    expect(delay()).toBe(1500);
+    now += 2000;
+    await tick();
+    expect(delay()).toBe(5000);
+    now += 118000;
+    await tick();
+    expect(delay()).toBe(5000);
+    now += 2000;
+    await tick();
+    expect(delay()).toBe(15000);
+    // A tab that comes back reads at once.
+    global.window.dispatchEvent(new Event('visibilitychange'));
+    expect(delay()).toBe(0);
+    // News of the chat starts the quick checks again; once an update has been seen they stop.
+    schedule();
+    await tick();
+    expect(delay()).toBe(1500);
+    health.processing = { id: 'p0', status: 'complete', finishedAt: now };
+    await tick();
+    expect(delay()).toBe(5000);
+    // A busy service failed it. The server retries only after about ten minutes, so only the slow checks go on.
+    health.processing = { id: 'p1', status: 'failed', busy: true, retryAt: now + 60000, finishedAt: now };
+    await tick();
+    expect(delay()).toBe(15000);
+    await tick();
+    expect(delay()).toBe(30000);
+    now += 600000;
+    health.processing = { id: 'p2', status: 'complete', finishedAt: now };
+    await tick();
+    expect(delay()).toBe(60000);
+    clock.mockRestore();
+});
+
+test('an answer the page cannot carry makes it read the saved chat instead', async () => {
+    initMewmory();
+    heldChat();
+    global.fetch = heldServer({ count: 1, id: 'r5', answer: { write: null, shown: 1, hidden: 0 } });
+    carryServerWrites.mockClear();
+    refreshCurrentChatFromSaved.mockClear();
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    expect(asked()).toBe(1);
+    expect(carryServerWrites).not.toHaveBeenCalled();
+    expect(refreshCurrentChatFromSaved).toHaveBeenCalledTimes(1);
+});
+
+test('an answer that keeps reporting hidden messages is asked about again ever more slowly, up to every 15 s', async () => {
+    initMewmory();
+    heldChat();
+    global.fetch = heldServer({ count: 1, id: 'r6', answer: { write: null, shown: 0, hidden: 1 } });
+    global.window.setTimeout.mockClear();
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    const waits = [];
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const [retry, wait] = global.window.setTimeout.mock.lastCall;
+        waits.push(wait);
+        retry();
+        await settle();
+    }
+    expect(asked()).toBe(6);
+    expect(waits).toEqual([1500, 3000, 6000, 12000, 15000]);
 });

@@ -31,7 +31,6 @@ const NEW_CHAT_MARK = 'mewmory_new_chat';
 let initialized = false;
 let timer;
 let updateSequence = 0;
-let hiddenWakeBound = false;
 let viewKey = '';
 let selectionVersion = 0;
 let refreshVersion = 0;
@@ -45,6 +44,17 @@ let restoringVisibility = false;
 let pendingDisable = null;
 let lastRecall = null;
 let decorateFrame = 0;
+/** Neconyan: the set of held reviews this page has shown, and the chat a reply carried held messages into before its read. */
+let shownReviewKey = '';
+let reviewReadPending = '';
+let showingReview = false;
+let reviewReading = null;
+let reviewRetry = 0;
+let reviewWarned = '';
+/** How many answers in a row still reported held messages hidden. */
+let reviewStillHidden = 0;
+/** Settles once automatic hiding's own save and reload of the chat have ended; null when none is running. */
+let hideWrite = null;
 
 export function getMewmoryLocator() {
     if (conversationState.conversationWorkspaceOpen) return null;
@@ -197,7 +207,8 @@ async function refreshCurrentChat(filters, { signal }) {
             const operation = mewmory.view?.operations?.[0];
             if (['failed', 'interrupted'].includes(operation?.state)) mewmory.error = operation.error?.message || 'Memory processing needs attention.';
             if (!quiet || mewmoryDisplaySignature() !== before) notifyMewmory();
-            if (mewmory.busy) scheduleUpdate();
+            if (mewmory.busy) scheduleUpdate(1500, 15000, { following: true });
+            void showHeldForReview(currentKey);
         }
     }
 }
@@ -271,6 +282,119 @@ export async function retryMewmoryVisibilityRestore() {
         return true;
     } finally {
         restoringVisibility = false;
+    }
+}
+
+const REVIEW_RETRY_MS = 1500;
+const REVIEW_FAILED_RETRY_MS = 15000;
+const generatingReply = () => globalThis.document?.body?.dataset?.generating !== undefined;
+/** Messages Mewmory hid on this page, which a held review may need to show again. */
+const holdsMewmoryHidden = () => chat.some(message => message?.is_system === true && message.extra?.mewmoryKeepHidden === true);
+const heldReviewKey = (scope, view) => JSON.stringify([scope, (view?.health?.pendingReviews || []).map(item => item.id).sort()]);
+/** Whether a row of the server's answer is a message this page still hides. */
+const hidesHere = row => (row.key.id === undefined ? chat[row.index]
+    : chat.find(message => message?.mewmory_id === row.key.id))?.is_system === true;
+/**
+ * Synchronous, so a reply waits only when it may need held messages this page has not heard about yet. Automatic hiding
+ * does not stop it: while hiding waits for Agents or counts it writes nothing, and its own save and reload are waited for.
+ */
+const mayShowHeldBeforeReply = () => Boolean(currentView()?.enabled) && holdsMewmoryHidden()
+    && chat.at(-1)?.extra?.mewmoryKeepHidden !== true && !restoringVisibility;
+
+function retryHeldReview(scope, delay = REVIEW_RETRY_MS) {
+    if (reviewRetry) return;
+    reviewRetry = window.setTimeout(() => {
+        reviewRetry = 0;
+        if (scope === getMewmoryScope()) void showHeldForReview(scope);
+    }, delay);
+}
+
+/**
+ * When Mewmory holds a detail for review, the messages it hid for that passage come back only when an open page asks.
+ * This page asks the server to show them, takes the change into its open chat and then reads the saved chat. It makes no
+ * save of its own: a save sends the whole chat, and a page behind the file would get the integrity popup. A save still
+ * pending meets the newer file later, and the server's write is merged into it. Before a reply it only takes the change
+ * in; the read waits until the reply has ended. Anything in the way waits for a retry. It shows no notices.
+ */
+async function showHeldForReview(scope = getMewmoryScope(), { beforeReply = false, signal } = {}) {
+    const view = currentView();
+    const locator = getMewmoryLocator();
+    if (!locator || scope !== getMewmoryScope() || !view?.enabled) return false;
+    const key = heldReviewKey(scope, view);
+    if (!beforeReply) {
+        const wanted = reviewReadPending === scope || (view.health?.pendingReview > 0 && key !== shownReviewKey && holdsMewmoryHidden());
+        if (!wanted || showingReview || globalThis.document?.visibilityState === 'hidden') return false;
+        if (autoHiding || restoringVisibility || generatingReply()) {
+            retryHeldReview(scope);
+            return false;
+        }
+        showingReview = true;
+    }
+    let watch = null;
+    try {
+        const core = await import('../../script.js');
+        // A feature holding a copy of the chat may put it back, so nothing may change the chat under it.
+        watch = core.watchServerWriteHolds();
+        if (!watch) {
+            if (!beforeReply) retryHeldReview(scope);
+            return false;
+        }
+        const stopped = () => scope !== getMewmoryScope() || watch.signal.aborted;
+        if (!beforeReply) {
+            // The read redraws messages Agents may still be working on; wait for them as automatic hiding does.
+            while (isAgentWorkPending()) {
+                if (!await waitForAgentWorkIdle({ isCancelled: stopped })) break;
+            }
+            if (stopped() || generatingReply()) {
+                if (scope === getMewmoryScope()) retryHeldReview(scope);
+                return false;
+            }
+        }
+        const { write, shown, hidden } = await requestMewmory('review/show', { locator }, { scope, signal });
+        if (stopped()) throw new Error('The chat changed before held messages could be shown.');
+        // Only the messages this page still hides are carried: a browser reply refuses a write that touches its last
+        // message, and the answer names every held message the file shows. Without a write (a repeated message id)
+        // the page reads the chat instead.
+        const mine = write && { ...write, rows: write.rows.filter(hidesHere) };
+        const needed = shown > 0 && (!mine || mine.rows.length > 0);
+        const carried = Boolean(mine?.rows.length) && core.carryServerWrites([mine]);
+        // From here the read is owed until it has succeeded, even once nothing is hidden on this page any more.
+        if (needed) reviewReadPending = scope;
+        if (beforeReply || generatingReply()) {
+            // A reply is being put together, so the chat is not read now. The read follows once it has ended.
+            if (!beforeReply) retryHeldReview(scope);
+            return carried;
+        }
+        if (reviewReadPending === scope) {
+            reviewReading = core.refreshCurrentChatFromSaved({ signal: watch.signal });
+            try {
+                await reviewReading;
+            } finally {
+                reviewReading = null;
+            }
+        }
+        reviewReadPending = '';
+        // Another chat write was still settling, so some held messages are hidden still; the next ask shows them. An
+        // answer that keeps saying so is asked about again ever more slowly, up to every 15 s.
+        if (hidden > 0) {
+            retryHeldReview(scope, Math.min(REVIEW_RETRY_MS * 2 ** reviewStillHidden++, REVIEW_FAILED_RETRY_MS));
+            return false;
+        }
+        reviewStillHidden = 0;
+        if (view.health?.pendingReview > 0) shownReviewKey = key;
+        return true;
+    } catch (error) {
+        if (!beforeReply && scope === getMewmoryScope()) {
+            if (reviewWarned !== key && !watch?.signal.aborted) {
+                console.warn('[Mewmory] Messages held for review will be shown on a later try:', error?.message || error);
+                reviewWarned = key;
+            }
+            retryHeldReview(scope, watch?.signal.aborted ? REVIEW_RETRY_MS : REVIEW_FAILED_RETRY_MS);
+        }
+        return false;
+    } finally {
+        watch?.done();
+        if (!beforeReply) showingReview = false;
     }
 }
 
@@ -386,16 +510,25 @@ async function hideMessageWindow(scope, automatic = false, lastDisableId = mewmo
     const before = chat.map(message => ({ isSystem: Boolean(message.is_system), id: message.mewmory_id,
         date: message.send_date, name: message.name, user: message.is_user }));
     let saveResult;
-    const saved = await saveChatConditional({
-        mewmoryHidePolicy: { type: automatic ? 'automatic' : 'manual', lastDisableId },
-        skipUnchanged: false, throwOnError: true,
-        onMewmoryHideSaved: result => { saveResult = result; },
-    });
-    if (!saved || scope !== getMewmoryScope()) return 0;
-    // Only an explicit unchanged response proves there is nothing to reload; an
-    // older server that does not report `changed` keeps the safe reload.
-    if (saveResult?.roleplay?.changed === false) return 0;
-    await refreshRestoredChat(locator);
+    // Neconyan: a reply that starts while this save and reload run waits for them before it asks for held messages.
+    let finish;
+    const writing = new Promise(resolve => { finish = resolve; });
+    hideWrite = writing;
+    try {
+        const saved = await saveChatConditional({
+            mewmoryHidePolicy: { type: automatic ? 'automatic' : 'manual', lastDisableId },
+            skipUnchanged: false, throwOnError: true,
+            onMewmoryHideSaved: result => { saveResult = result; },
+        });
+        if (!saved || scope !== getMewmoryScope()) return 0;
+        // Only an explicit unchanged response proves there is nothing to reload; an
+        // older server that does not report `changed` keeps the safe reload.
+        if (saveResult?.roleplay?.changed === false) return 0;
+        await refreshRestoredChat(locator);
+    } finally {
+        if (hideWrite === writing) hideWrite = null;
+        finish();
+    }
     return chat.reduce((total, message, index) => {
         const prior = before[index];
         return total + Number(Boolean(prior && !prior.isSystem && message.is_system && message.extra?.mewmoryKeepHidden
@@ -709,33 +842,56 @@ export async function processMewmory({ all = false, checkpoint = false, unreadOn
     }
 }
 
-function scheduleUpdate(delay = 1500, waitingDelay = 15000) {
+/**
+ * The server first looks for automatic memory updates 30 s after it starts, then every 15 s. While an update is due and
+ * this page holds messages Mewmory hid, the page checks every 1.5 s for this long after news of the chat, until it sees
+ * the update, so a review holding them is noticed at once.
+ */
+const AUTOMATIC_START_MS = 35000;
+/**
+ * Then every 5 s until this long after the news, in case the server started late (busy with another chat, or paused at
+ * a limit). Limit: an update the server starts later than this is noticed at the next slow check, 15 s doubling to
+ * 2 minutes, or the next reply or change in the chat. An update that failed because the model service was busy is
+ * retried by the server after about ten minutes (the worker looks at an idle chat again only then); the page keeps the
+ * slow checks meanwhile and notices within them. Replies still get held messages through the ask before each reply.
+ */
+const AUTOMATIC_FOLLOW_MS = AUTOMATIC_START_MS + 120000;
+const FOLLOW_POLL_MS = 5000;
+/** When this page last had news of the chat, and the server's update as first seen after it. */
+let quickPoll = { since: 0, mark: null };
+const processingMark = () => {
+    const processing = mewmory.view?.health?.processing;
+    return JSON.stringify(processing ? [processing.id, processing.status, processing.finishedAt] : null);
+};
+
+function scheduleUpdate(delay = 1500, waitingDelay = 15000, { following = false } = {}) {
+    if (!following) quickPoll = { since: Date.now(), mark: null };
     const sequence = ++updateSequence;
     const scope = getMewmoryScope();
     window.clearTimeout(timer);
     timer = window.setTimeout(async () => {
         if (scope !== getMewmoryScope()) return;
-        // Nothing on this page is visible, so wait for the reader to come back
-        // instead of asking the server for a panel nobody is looking at.
-        if (document.visibilityState === 'hidden') {
-            if (!hiddenWakeBound) {
-                hiddenWakeBound = true;
-                window.addEventListener('visibilitychange', () => {
-                    if (document.visibilityState !== 'visible') return;
-                    hiddenWakeBound = false;
-                    scheduleUpdate();
-                });
-            }
-            return;
-        }
+        // Nothing on this page is visible. The reader coming back schedules the next read (initMewmory).
+        if (document.visibilityState === 'hidden') return;
         if (getMewmoryLocator()) await refreshMewmory();
         if (sequence !== updateSequence || scope !== getMewmoryScope()) return;
         const health = mewmory.view?.health;
         const pending = mewmory.config?.excludeHistory ? health?.checkpointPending : health?.pending;
         const waiting = mewmory.view?.enabled && mewmory.config?.autoUpdate && mewmory.config?.roles?.extractor?.enabled
             && pending > 0 && !['failed', 'cancelled'].includes(health?.processing?.status);
-        if (mewmory.busy || (health?.pendingReviews || []).some(item => item.status === 'running')) scheduleUpdate();
-        else if (waiting) scheduleUpdate(waitingDelay, Math.min(waitingDelay * 2, 120000));
+        // A failed update the server retries by itself because the model service was busy; it does so only after about
+        // ten minutes (src/mewmory/worker.js), so it gets the slow checks, not the 5 s ones.
+        const retrying = mewmory.view?.enabled && mewmory.config?.autoUpdate && mewmory.config?.roles?.extractor?.enabled
+            && pending > 0 && health?.processing?.status === 'failed' && health.processing.busy === true;
+        // An update the server is about to start may hold for review messages this page hid.
+        const since = Date.now() - quickPoll.since;
+        const holding = holdsMewmoryHidden();
+        const quick = waiting && holding && since < AUTOMATIC_START_MS && (quickPoll.mark ??= processingMark()) === processingMark();
+        const follow = waiting && holding && since < AUTOMATIC_FOLLOW_MS;
+        if (mewmory.busy || (health?.pendingReviews || []).some(item => item.status === 'running')) scheduleUpdate(1500, 15000, { following: true });
+        else if (quick) scheduleUpdate(1500, waitingDelay, { following: true });
+        else if (follow) scheduleUpdate(FOLLOW_POLL_MS, waitingDelay, { following: true });
+        else if (waiting || (retrying && holding)) scheduleUpdate(waitingDelay, Math.min(waitingDelay * 2, 120000), { following: true });
     }, delay);
 }
 
@@ -868,10 +1024,19 @@ export function initMewmory() {
     ]) {
         eventSource.on(event, () => { invalidateMewmoryRefresh(); scheduleUpdate(); });
     }
-    eventSource.on(event_types.GENERATION_STARTED, (_type, options, dryRun) => {
-        if (!dryRun && pendingEnable?.scope === getMewmoryScope() && !pendingEnable.timedOut) {
-            return awaitPendingEnable(pendingEnable.scope, options?.signal);
-        }
+    eventSource.on(event_types.GENERATION_STARTED, (type, options, dryRun) => {
+        if (dryRun) return;
+        const waiting = pendingEnable?.scope === getMewmoryScope() && !pendingEnable.timedOut
+            ? awaitPendingEnable(pendingEnable.scope, options?.signal) : undefined;
+        // A reply that starts before this page noticed a held review still gets the held messages.
+        if (options?.isAuxiliaryGeneration || type === 'impersonate' || (!reviewReading && !hideWrite && !mayShowHeldBeforeReply())) return waiting;
+        return (async () => {
+            await waiting;
+            await reviewReading?.catch(() => {});
+            // Automatic hiding may be saving and reloading the chat; the ask waits for that rather than run beside it.
+            while (hideWrite) await hideWrite;
+            if (mayShowHeldBeforeReply()) await showHeldForReview(getMewmoryScope(), { beforeReply: true, signal: options?.signal });
+        })();
     });
     eventSource.on(event_types.GENERATION_STOPPED, stopPendingEnableWait);
     eventSource.on(event_types.GENERATION_ENDED, () => void hideOverflowAutomatically());
@@ -889,6 +1054,10 @@ export function initMewmory() {
         if (currentView()?.enabled || chat_metadata[NEW_CHAT_MARK] || mewmory.config?.enableNewChats === false
             || chat.filter(message => message.is_user).length !== 1) return;
         return enableMewmoryForNewChat();
+    });
+    // A tab that comes back reads Mewmory at once, whatever poll was waiting.
+    window.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') scheduleUpdate(0);
     });
     window.addEventListener('mewmory:configured', () => { invalidateMewmoryRefresh(); void refreshMewmory(); scheduleUpdate(); });
     window.addEventListener('storage', event => {
