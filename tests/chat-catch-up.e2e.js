@@ -11,15 +11,6 @@ import { acknowledgeActiveSettings, test } from './neconyan-conversation-durable
 
 test.setTimeout(240000);
 
-// A memory reader that finds Nayuta's compass but forgets to cite it: Mewmory holds that passage for review.
-function extract(input) {
-    const scene = (input.sources ?? []).filter(source => source.type === 'chat');
-    if (input.mode === 'targeted_repair' || !scene.some(source => source.text.includes('Nayuta is the surveyor.'))) return { records: [], commitmentDecisions: [], interviews: [], activeNpcIds: [] };
-    return { records: [{ id: 'entity:nayuta', entityId: 'npc:nayuta', kind: 'entity', isCharacter: true, name: 'Nayuta', claims: [
-        { field: 'name', value: 'Nayuta', quote: 'Nayuta is the surveyor.' }, { field: 'text', value: 'Nayuta is the surveyor.', quote: 'Nayuta is the surveyor.' },
-        { field: 'appearance', value: 'Nayuta wears the brass survey compass.' }] }], activeNpcIds: ['npc:nayuta'], interviews: [] };
-}
-
 async function openGroup(page, account) {
     const created = await account.context.request.post('/api/characters/create', { headers: account.headers,
         data: { ch_name: 'Durable Kit', description: 'Kit is a cheerful mechanic.', first_mes: 'Hello from Kit.' } });
@@ -51,7 +42,6 @@ async function open(app, location, { group = false, without = [] } = {}) {
     let refuse = false;
     app.provider.mode.reply = async body => {
         const answer = (content, reason = 'stop') => ({ choices: [{ message: { role: 'assistant', content }, finish_reason: reason }] });
-        if (body.model === 'extractor') return answer(JSON.stringify(extract(JSON.parse(body.messages.at(-1).content))));
         if (hold) { reached(); await held; }
         return refuse ? answer('', 'content_filter') : answer(`Plain reply ${++replies}`);
     };
@@ -102,8 +92,8 @@ const applyNote = (page, value) => page.evaluate(async value => {
     await plan.commit(value);
 }, value);
 
-/** Mewmory's own background update holds a passage for review, which shows the two messages it had hidden. */
-async function mewmoryUnhides(page, account, app, chat, disk, { group = false } = {}) {
+/** Mewmory is switched on and then off from somewhere else, which shows the two messages it had hidden. This page is not told. */
+async function mewmoryUnhides(page, account, chat, disk, { group = false } = {}) {
     await page.evaluate(async () => {
         const context = window.SillyTavern.getContext();
         const row = (mes, isUser, hidden) => ({ name: isUser ? 'User' : 'Durable Nova', is_user: isUser, is_system: hidden, mes, send_date: new Date().toISOString(), extra: hidden ? { mewmoryKeepHidden: true } : {} });
@@ -113,15 +103,15 @@ async function mewmoryUnhides(page, account, app, chat, disk, { group = false } 
         await context.reloadCurrentChat();
     });
     expect((await disk()).filter(row => row.is_system)).toHaveLength(2);
-    const locator = group ? { chat, group } : { avatar: account.avatar, chat, group };
-    const { config } = await account.post('/api/mewmory/config/get');
-    for (const role of Object.values(config.roles)) Object.assign(role, { enabled: false, profileId: '', endpoint: '', model: '', modelOverride: '', tokenizer: 'cl100k_base' });
-    Object.assign(config, { autoUpdate: true, writerTokenizer: 'cl100k_base' });
-    Object.assign(config.roles.extractor, { enabled: true, endpoint: app.provider.url, model: 'extractor', allowedData: ['chat', 'character', 'lore', 'memory', 'file'] });
-    await account.post('/api/mewmory/config/save', { config });
+    const locator = { chat: String(chat), avatar: group ? '' : account.avatar, group };
     const view = await account.post('/api/mewmory/inspect', { locator });
-    await account.post('/api/mewmory/enabled', { locator, revision: view.revision, enabled: true });
-    await expect.poll(async () => (await disk()).filter(row => row.is_system).length, { timeout: 90000 }).toBe(0);
+    const on = await account.post('/api/mewmory/enabled', { locator, revision: view.revision, enabled: true });
+    const stamp = await page.evaluate(async locator => {
+        const chain = await import('/scripts/roleplay-save-chain.js');
+        return { account: chain.roleplayAccountStamp().account, sourceInstanceId: chain.getRoleplaySourceId(locator) };
+    }, locator);
+    await account.post('/api/mewmory/enabled', { locator, revision: on.revision, branchId: on.branchId, enabled: false, operationKey: crypto.randomUUID(), ...stamp });
+    expect((await disk()).filter(row => row.is_system)).toHaveLength(0);
     expect((await live(page)).filter(([, hidden]) => hidden), 'the page has not heard about it').toHaveLength(2);
 }
 
@@ -146,7 +136,7 @@ async function expectClash(page, file, act) {
 for (const location of ['browser', 'server']) {
     test(`an Author's Note is saved after Mewmory showed messages again: ${location} replies`, async ({ app }) => {
         const { page, account, chat, disk } = await open(app, location);
-        await mewmoryUnhides(page, account, app, chat, disk);
+        await mewmoryUnhides(page, account, chat, disk);
         await unlessPopup(page, applyNote(page, 'Keep it rainy.'));
         await savedTogether(page, disk);
         expect((await disk())[0].chat_metadata.note_prompt).toBe('Keep it rainy.');
@@ -155,7 +145,7 @@ for (const location of ['browser', 'server']) {
 
     test(`Regenerate replaces the reply once after Mewmory showed messages again: ${location} replies`, async ({ app }) => {
         const { page, account, chat, disk } = await open(app, location);
-        await mewmoryUnhides(page, account, app, chat, disk);
+        await mewmoryUnhides(page, account, chat, disk);
         const count = (await disk()).length;
         await unlessPopup(page, page.evaluate(async () => { const { Generate } = await import('/script.js'); await Generate('regenerate'); }));
         await expect.poll(async () => (await disk()).at(-1).mes, { timeout: 60000 }).toBe('Plain reply 1');
@@ -362,7 +352,7 @@ for (const type of ['swipe', 'continue']) {
 
 test('Undo does not hide a message again that Mewmory showed', async ({ app }) => {
     const { page, account, chat, disk, file } = await open(app, 'browser');
-    await mewmoryUnhides(page, account, app, chat, disk);
+    await mewmoryUnhides(page, account, chat, disk);
     const before = await fs.readFile(file, 'utf8');
     await page.evaluate(async () => {
         const { deleteMessage } = await import('/script.js');
@@ -385,7 +375,7 @@ test('Undo does not hide a message again that Mewmory showed', async ({ app }) =
 // Guided Regenerate copies the whole chat before it asks, and puts the copy back when no reply comes.
 test('a Guided Regenerate the provider refuses does not hide messages again that Mewmory showed', async ({ app }) => {
     const { page, account, chat, disk, file, refuseReplies } = await open(app, 'browser', { group: true });
-    await mewmoryUnhides(page, account, app, chat, disk, { group: true });
+    await mewmoryUnhides(page, account, chat, disk, { group: true });
     const before = await fs.readFile(file, 'utf8');
     refuseReplies();
     await page.locator('#send_textarea').fill('Make it rainier.');

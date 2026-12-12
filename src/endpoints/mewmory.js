@@ -22,7 +22,7 @@ import { askMemories, findConflicts } from '../mewmory/ask.js';
 import { bringShared, listShared, removeShared, shareRecords } from '../mewmory/shared.js';
 import { startOperation } from '../mewmory/operations.js';
 import { listJobs } from '../jobs/store.js';
-import { disableMewmory, resumeVisibilityRestore } from '../mewmory/visibility.js';
+import { disableMewmory, heldReviewWrite, restorePendingReviewVisibility, resumeVisibilityRestore } from '../mewmory/visibility.js';
 import { readGroupSceneStart } from '../../public/scripts/group-chat-visibility.js';
 
 export const router = express.Router();
@@ -372,6 +372,16 @@ route('/review/dismiss', async (directories, body) => {
     const locator = normalizeLocator(body.locator);
     const state = await dismissPendingReview(directories, locator, body.id);
     return inspectState(state, readConfig(directories), body.filters);
+});
+
+// An open page asks for this when a review holds messages Mewmory hid; nothing runs it in the background. `shown` counts
+// the held messages the file shows now, not only those this call showed; state is loaded again after the step to describe it.
+route('/review/show', async (directories, body) => {
+    const locator = normalizeLocator(body.locator);
+    const saved = readStateShared(directories, locator);
+    if (!saved.enabled || !saved.reviewBatches?.length) return { write: null, shown: 0, hidden: 0 };
+    restorePendingReviewVisibility(directories, locator, await loadCurrentState(directories, locator));
+    return heldReviewWrite(directories, locator, await loadCurrentState(directories, locator));
 });
 
 route('/duplicates', async (directories, body) => {

@@ -77,7 +77,7 @@ async function start(t, group, name) {
 /** The open chat with the page's own `carryServerWrites` and `holdServerWrites`, cut out of script.js as they stand. */
 function realPage(page, state = {}) {
     const script = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
-    const names = ['isBrowserReplyRunning', 'chatCopyHolds', 'holdServerWrites', 'carryServerWrites', 'caughtUpRead'];
+    const names = ['isBrowserReplyRunning', 'chatCopyHolds', 'serverWriteWatches', 'holdServerWrites', 'carryServerWrites', 'caughtUpRead'];
     const pieces = parse(script, { ecmaVersion: 'latest', sourceType: 'module' }).body.map(item => item.declaration ?? item)
         .filter(item => names.includes(item.id?.name ?? item.declarations?.[0]?.id?.name)).map(item => script.slice(item.start, item.end));
     const host = vm.createContext({ chat: page.messages, chat_metadata: page.metadata, applySettings, mergeServerWrites, setVisibility, savedChatRedraw: null,

@@ -798,15 +798,6 @@ export async function processBatch(directories, locator, options = {}, call = ca
     const endWork = beginServerWork();
     try {
         const result = await job;
-        if (result.reviewBatches?.length) {
-            const { restorePendingReviewVisibility } = await import('./visibility.js');
-            try {
-                restorePendingReviewVisibility(directories, locator, result);
-            } catch (error) {
-                // The completed memory batch stays committed. Visibility is retried by the worker.
-                console.warn('[Mewmory] Could not show sources held for review:', error.message);
-            }
-        }
         testHooks.afterBatch?.(result);
         return result;
     } finally {
