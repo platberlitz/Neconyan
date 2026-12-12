@@ -697,48 +697,10 @@ body.reduced-motion #bk-root[data-bk-dice] .bk-tray[data-bk-fresh='true'] :is(.b
 /* Widgets: pinned shows in the glance strip, sheet keeps it in the sheet, hidden shows it only when it surfaces */
 #bk-root[data-bk-w-vitals='hidden'] [data-bk-widget='vitals']:not([data-bk-surface='true']), #bk-root[data-bk-w-second-winds='hidden'] [data-bk-widget='second-winds']:not([data-bk-surface='true']), #bk-root[data-bk-w-clocks='hidden'] [data-bk-widget='clocks']:not([data-bk-surface='true']), #bk-root[data-bk-w-statuses='hidden'] [data-bk-widget='statuses']:not([data-bk-surface='true']), #bk-root[data-bk-w-people='hidden'] [data-bk-widget='people']:not([data-bk-surface='true']), #bk-root[data-bk-w-persona='hidden'] [data-bk-widget='persona']:not([data-bk-surface='true']), #bk-root[data-bk-w-scene-tags='hidden'] [data-bk-widget='scene-tags']:not([data-bk-surface='true']), #bk-root:not([data-bk-w-vitals='pinned']) :is(.bk-strip, .bk-topbar) [data-bk-widget='vitals']:not([data-bk-surface='true']), #bk-root:not([data-bk-w-second-winds='pinned']) :is(.bk-strip, .bk-topbar) [data-bk-widget='second-winds']:not([data-bk-surface='true']), #bk-root:not([data-bk-w-clocks='pinned']) :is(.bk-strip, .bk-topbar) [data-bk-widget='clocks']:not([data-bk-surface='true']), #bk-root:not([data-bk-w-statuses='pinned']) :is(.bk-strip, .bk-topbar) [data-bk-widget='statuses']:not([data-bk-surface='true']), #bk-root:not([data-bk-w-reroll-counter='pinned']) :is(.bk-strip, .bk-topbar) [data-bk-widget='reroll-counter'] { display: none; }
 #bk-root [data-bk-widget][data-bk-surface='true'] { color: var(--bk-accent-ink); font-weight: 700; }
-/* Layout presets on desktop and tablet */
-@media not all and (max-width: 768px) {
-  #bk-root:is([data-bk-layout='visual-novel'], [data-bk-layout='chronicle-book'], [data-bk-layout='tactical-minimal']) .bk-strip, #bk-root .bk-strip:has([data-bk-surface='true']) { display: flex; }
-  #bk-root:is([data-bk-layout='visual-novel'], [data-bk-layout='chronicle-book']) .bk-table { display: block; }
-  #bk-root:is([data-bk-layout='visual-novel'], [data-bk-layout='chronicle-book']) .bk-right { max-width: 46rem; margin-inline: auto; padding: 1.5rem 2rem 2rem; border-inline-start: 0; }
-  #bk-root:is([data-bk-layout='visual-novel'], [data-bk-layout='chronicle-book']) .bk-right-inner { position: static; max-height: none; overflow: visible; padding: 0; }
-  #bk-root:is([data-bk-layout='visual-novel'], [data-bk-layout='chronicle-book']) .bk-tabs { display: grid; }
-  #bk-root:is([data-bk-layout='visual-novel'], [data-bk-layout='chronicle-book']) .bk-table-view:not([data-bk-tab='story']) .bk-left, #bk-root:is([data-bk-layout='visual-novel'], [data-bk-layout='chronicle-book']) .bk-table-view[data-bk-tab='story'] .bk-right, #bk-root:is([data-bk-layout='visual-novel'], [data-bk-layout='chronicle-book']) .bk-table-view[data-bk-tab='sheet'] .bk-journal, #bk-root:is([data-bk-layout='visual-novel'], [data-bk-layout='chronicle-book']) .bk-table-view[data-bk-tab='journal'] .bk-sheet-holder { display: none; }
-  #bk-root[data-bk-layout='visual-novel'] .bk-left { max-width: 64rem; margin-inline: auto; }
-  #bk-root[data-bk-layout='visual-novel'] .bk-stage { margin-bottom: 0; }
-  #bk-root[data-bk-layout='visual-novel'] .bk-plate { align-items: flex-start; }
-  #bk-root[data-bk-layout='visual-novel'] .bk-stage-plate { border-radius: calc(var(--bk-radius-page) - 8px) calc(var(--bk-radius-page) - 8px) 0 0; background: linear-gradient(0deg, transparent, color-mix(in oklch, var(--bk-dark) 64%, transparent)); }
-  #bk-root[data-bk-layout='visual-novel'] .bk-crest { top: 1rem; bottom: auto; }
-  #bk-root[data-bk-layout='visual-novel'] .bk-caption { top: 1.5rem; bottom: auto; }
-  #bk-root[data-bk-layout='visual-novel'] .bk-manuscript { position: relative; z-index: 1; width: 92%; margin-top: calc(-1 * min(16vh, 150px)); padding: 1.25rem 1.5rem 1.5rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-page); background: color-mix(in oklch, var(--bk-page) 92%, transparent); box-shadow: var(--bk-shadow); }
-  #bk-root[data-bk-layout='full-bleed'] .bk-scroll { background: linear-gradient(180deg, color-mix(in oklch, var(--bk-dark) 35%, transparent), color-mix(in oklch, var(--bk-dark) 62%, transparent)),
-            radial-gradient(ellipse at 30% 10%, color-mix(in oklch, oklch(46% 0.09 var(--bk-genre-hue)) 70%, var(--neco-ginger)), transparent 70%),
-            linear-gradient(180deg, oklch(24% 0.04 var(--bk-genre-hue)), oklch(14% 0.025 var(--bk-genre-hue))); }
-  #bk-root[data-bk-layout='full-bleed'] .bk-table { grid-template-columns: minmax(0, 720px) var(--bk-right-width); justify-content: center; background: color-mix(in oklch, var(--bk-page) 94%, transparent); }
-  #bk-root[data-bk-layout='chronicle-book'] .bk-left { max-width: calc(68ch + 4rem); margin-inline: auto; }
-  #bk-root[data-bk-layout='chronicle-book'] .bk-stage { margin-bottom: 1.5rem; }
-  #bk-root[data-bk-layout='chronicle-book'] .bk-crest { inset-inline-end: -0.5rem; bottom: -1.25rem; }
-  #bk-root[data-bk-layout='chronicle-book'] .bk-crest-disc { width: 56px; height: 56px; border-width: 2px; font-size: 1.25rem; }
-  #bk-root[data-bk-layout='chronicle-book'] .bk-caption { inset-inline-end: calc(56px + 0.5rem); bottom: -1.125rem; }
-  #bk-root[data-bk-layout='tactical-minimal'] .bk-stage { margin-bottom: 1rem; }
-  #bk-root[data-bk-layout='tactical-minimal'] .bk-crest { top: 50%; bottom: auto; inset-inline-end: 0.75rem; translate: 0 -50%; }
-  #bk-root[data-bk-layout='tactical-minimal'] .bk-crest-disc { width: 48px; height: 48px; border-width: 2px; font-size: 1rem; }
-  #bk-root[data-bk-layout='tactical-minimal'] .bk-caption { display: none; }
-}
+/* Layout preset rules live in neconyan-boxes-and-kitties-layouts.css */
 @media (min-width: 1001px) {
   #bk-root[data-bk-plaques='two-column'] .bk-plaques:not([aria-label='Battle moves']) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* Layout presets on every screen */
-#bk-root[data-bk-layout='chronicle-book'] .bk-plaques { counter-reset: bk-entry; }
-#bk-root[data-bk-layout='chronicle-book'] .bk-plaque { border-width: 0 0 1px; border-radius: 0; background: transparent; box-shadow: none; }
-#bk-root[data-bk-layout='chronicle-book'] .bk-plaque-text::before { counter-increment: bk-entry; content: counter(bk-entry) '. '; color: var(--bk-accent-ink); font-variant-numeric: tabular-nums; font-weight: 700; }
-#bk-root[data-bk-layout='tactical-minimal'] .bk-stage::before { display: none; }
-#bk-root[data-bk-layout='tactical-minimal'] .bk-plate { min-height: 0; }
-#bk-root[data-bk-layout='tactical-minimal'] .bk-stage-plate { padding: 0.5rem 4.5rem 0.5rem 0.875rem; background: transparent; }
-#bk-root[data-bk-layout='tactical-minimal'] .bk-scene-title { font-size: 1.0625rem; }
-#bk-root[data-bk-layout='tactical-minimal'] .bk-scene-location { font-size: 0.75rem; }
-#bk-root[data-bk-layout='tactical-minimal'] .bk-strip { min-height: 2rem; gap: 0.125rem 0.75rem; font-size: 0.75rem; }
 #bk-root .bk-setup-perf { display: grid; gap: 0.5rem; }
 /* Perf: Lite drops depth, ambient overlays, and hover motion */
 #bk-root[data-bk-perf='lite'] { --bk-shadow: 0 0 0 1px var(--bk-rule); --bk-vignette: linear-gradient(transparent, transparent); --bk-grain: none; }

@@ -10,7 +10,10 @@ import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls } from '../components/prose-controls.js';
 import { createTropeGuardControls } from '../components/trope-guard-controls.js';
 import {
+    DEFAULT_DESKTOP_PRESET,
+    DEFAULT_PHONE_PRESET,
     PRESET_LABELS,
+    PRESET_SUMMARIES,
     UI_FIELDS,
     UI_GROUPS,
     UI_PRESETS,
@@ -20,6 +23,7 @@ import {
     checkProfileName,
     isCustomised,
     overridesFor,
+    presetForDevice,
     resetGroup,
     resolveUi,
     safeUi,
@@ -36,13 +40,8 @@ const GROUP_LABELS = Object.freeze({
     battle: 'Battle',
 });
 
-const PRESET_NOTES = Object.freeze({
-    'storybook-folio': 'The open book: scene plate above, sheet on the facing page.',
-    'visual-novel': 'A tall stage with the story in a dialogue box.',
-    'full-bleed': 'The scene fills the table behind a single column.',
-    'chronicle-book': 'One reading column with a small banner and numbered choices.',
-    'tactical-minimal': 'No ornaments, dense numbers, instant dice.',
-});
+const PRESET_NOTES = PRESET_SUMMARIES;
+const PREVIEW_SPRITE_URL = 'img/boxes-and-kitties/gms/beau/neutral.webp';
 
 const FIELD_LABELS = Object.freeze({
     stage: {
@@ -155,6 +154,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     let current = look.get();
     let ui = safeUi(current.device ?? current.ui);
     let deviceOwn = Boolean(current.device);
+    let editDevice = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)')?.matches ? 'phone' : 'desktop';
+    let previewMode = 'dialogue';
     let profiles = [];
     let saveTimer = 0;
     let saving = Promise.resolve();
@@ -183,6 +184,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         id: 'bk-studio-concurrency',
     });
     const lookName = h('strong', { class: 'bk-studio-look-name' });
+    const targetBar = h('div', { class: 'bk-studio-target', role: 'group', 'aria-label': 'Layout target device' });
     const presets = h('div', { class: 'bk-studio-presets', role: 'group', 'aria-label': 'Layout' });
     const surfaceGroups = h('div', { class: 'bk-studio-groups' });
     const stageTypeGroups = h('div', { class: 'bk-studio-groups' });
@@ -234,6 +236,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                     sectionTitle('Layout'),
                     button('Reset all', { iconName: 'fa-rotate-left', className: 'bk-studio-reset-all', onclick: () => void resetAll() }),
                 ]),
+                targetBar,
                 presets,
                 deviceSwitch,
             ]),
@@ -339,10 +342,90 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         if (save && !deviceOwn) queueSave();
     }
 
+    function activePresetFor(device = editDevice) {
+        return presetForDevice(ui, device);
+    }
+
     function change(group, key, value) {
-        const values = resolveUi(ui);
+        const preset = activePresetFor(editDevice);
+        const values = resolveUi(ui, { device: editDevice });
         values[group] = { ...values[group], [key]: value };
-        apply({ schema: UI_SCHEMA, preset: ui.preset, profileId: null, overrides: overridesFor(ui.preset, values) });
+        const nextOverrides = overridesFor(preset, values);
+        if (editDevice === 'phone') {
+            apply({
+                schema: UI_SCHEMA,
+                preset: ui.desktopPreset || ui.preset,
+                desktopPreset: ui.desktopPreset || ui.preset,
+                phonePreset: preset,
+                profileId: null,
+                overrides: ui.overrides || {},
+                phoneOverrides: nextOverrides,
+            });
+            return;
+        }
+        apply({
+            schema: UI_SCHEMA,
+            preset,
+            desktopPreset: preset,
+            phonePreset: ui.phonePreset || DEFAULT_PHONE_PRESET,
+            profileId: null,
+            overrides: nextOverrides,
+            phoneOverrides: ui.phoneOverrides || {},
+        });
+    }
+
+    function pickPreset(id) {
+        if (editDevice === 'phone') {
+            apply({
+                schema: UI_SCHEMA,
+                preset: ui.desktopPreset || ui.preset,
+                desktopPreset: ui.desktopPreset || ui.preset,
+                phonePreset: id,
+                profileId: null,
+                overrides: ui.overrides || {},
+                phoneOverrides: {},
+            });
+            say(`Phone layout set to ${PRESET_LABELS[id]}.`);
+            return;
+        }
+        apply({
+            schema: UI_SCHEMA,
+            preset: id,
+            desktopPreset: id,
+            phonePreset: ui.phonePreset || DEFAULT_PHONE_PRESET,
+            profileId: null,
+            overrides: {},
+            phoneOverrides: ui.phoneOverrides || {},
+        });
+        say(`Desktop layout set to ${PRESET_LABELS[id]}.`);
+    }
+
+    function copyTargetLayout() {
+        const sourcePreset = activePresetFor(editDevice);
+        const sourceOverrides = editDevice === 'phone' ? (ui.phoneOverrides || {}) : (ui.overrides || {});
+        if (editDevice === 'phone') {
+            apply({
+                schema: UI_SCHEMA,
+                preset: sourcePreset,
+                desktopPreset: sourcePreset,
+                phonePreset: sourcePreset,
+                profileId: null,
+                overrides: structuredClone(sourceOverrides),
+                phoneOverrides: structuredClone(sourceOverrides),
+            });
+            say(`Copied ${PRESET_LABELS[sourcePreset]} to Desktop.`);
+            return;
+        }
+        apply({
+            schema: UI_SCHEMA,
+            preset: sourcePreset,
+            desktopPreset: sourcePreset,
+            phonePreset: sourcePreset,
+            profileId: null,
+            overrides: structuredClone(sourceOverrides),
+            phoneOverrides: structuredClone(sourceOverrides),
+        });
+        say(`Copied ${PRESET_LABELS[sourcePreset]} to Phone.`);
     }
 
     function queueSave() {
@@ -533,23 +616,76 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     async function resetAll() {
-        const ok = await actions.confirm?.({ title: 'Reset the whole look?', text: `Every group goes back to ${PRESET_LABELS['storybook-folio']}.`, ok: 'Reset' });
+        const defaultName = editDevice === 'phone' ? PRESET_LABELS[DEFAULT_PHONE_PRESET] : PRESET_LABELS[DEFAULT_DESKTOP_PRESET];
+        const ok = await actions.confirm?.({
+            title: 'Reset the whole look?',
+            text: `Every group goes back to defaults (${defaultName} for ${editDevice === 'phone' ? 'Phone' : 'Desktop'}).`,
+            ok: 'Reset',
+        });
         if (ok === false) return;
         apply(resetGroup(ui, null));
         say('Look reset.');
     }
 
+    function renderTargetBar() {
+        clear(targetBar);
+        const copyLabel = editDevice === 'phone' ? 'Copy to Desktop' : 'Copy to Phone';
+        targetBar.append(
+            h('div', { class: 'bk-studio-segments bk-studio-target-tabs', role: 'group', 'aria-label': 'Edit layout for' }, [
+                h('button', {
+                    type: 'button',
+                    class: 'bk-studio-segment bk-studio-target-btn',
+                    dataset: { bkTarget: 'phone' },
+                    'aria-pressed': editDevice === 'phone' ? 'true' : 'false',
+                    onclick: () => { editDevice = 'phone'; render(); },
+                }, [icon('fa-mobile-screen'), h('span', { text: 'Phone' })]),
+                h('button', {
+                    type: 'button',
+                    class: 'bk-studio-segment bk-studio-target-btn',
+                    dataset: { bkTarget: 'desktop' },
+                    'aria-pressed': editDevice === 'desktop' ? 'true' : 'false',
+                    onclick: () => { editDevice = 'desktop'; render(); },
+                }, [icon('fa-desktop'), h('span', { text: 'Desktop' })]),
+            ]),
+            button(copyLabel, {
+                iconName: 'fa-copy',
+                className: 'bk-studio-copy-target',
+                onclick: () => copyTargetLayout(),
+            }),
+        );
+    }
+
+    function presetWireframe(id) {
+        return h('span', {
+            class: 'bk-studio-wireframe',
+            dataset: { bkWirePreset: id, bkWireDevice: editDevice },
+            'aria-hidden': 'true',
+        }, [
+            h('span', { class: 'bk-wire-bg' }),
+            h('span', { class: 'bk-wire-badge' }),
+            h('span', { class: 'bk-wire-actor-b' }),
+            h('span', { class: 'bk-wire-actor' }),
+            h('span', { class: 'bk-wire-pips' }, [h('span'), h('span')]),
+            h('span', { class: 'bk-wire-box' }, [
+                h('span', { class: 'bk-wire-tag' }),
+                h('span', { class: 'bk-wire-lines' }, [h('span'), h('span')]),
+            ]),
+            h('span', { class: 'bk-wire-dock' }),
+        ]);
+    }
+
     function presetButtons() {
         clear(presets);
+        const activePreset = activePresetFor(editDevice);
         for (const id of UI_PRESETS) {
             presets.append(h('button', {
                 type: 'button',
                 class: 'bk-studio-preset',
-                dataset: { bkPreset: id },
-                'aria-pressed': ui.preset === id ? 'true' : 'false',
-                onclick: () => apply({ schema: UI_SCHEMA, preset: id, profileId: null, overrides: {} }),
+                dataset: { bkPreset: id, bkTargetDevice: editDevice },
+                'aria-pressed': activePreset === id ? 'true' : 'false',
+                onclick: () => pickPreset(id),
             }, [
-                h('span', { class: 'bk-studio-preset-swatch', 'aria-hidden': 'true' }, [h('span'), h('span'), h('span')]),
+                presetWireframe(id),
                 h('strong', { text: PRESET_LABELS[id] }),
                 h('span', { class: 'bk-quiet', text: PRESET_NOTES[id] }),
             ]));
@@ -621,7 +757,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         clear(surfaceGroups);
         clear(stageTypeGroups);
         clear(choicesGroups);
-        const values = resolveUi(ui);
+        const values = resolveUi(ui, { device: editDevice });
+        const activeOverrides = editDevice === 'phone' ? (ui.phoneOverrides || {}) : (ui.overrides || {});
         const capped = drawn().capped || {};
         const groupHost = {
             surface: surfaceGroups,
@@ -632,7 +769,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             battle: choicesGroups,
         };
         for (const group of UI_GROUPS) {
-            const changed = Object.keys(ui.overrides?.[group] || {}).length > 0;
+            const changed = Object.keys(activeOverrides?.[group] || {}).length > 0;
             const host = groupHost[group] || choicesGroups;
             host.append(h('section', { class: 'bk-studio-group', dataset: { bkGroup: group } }, [
                 h('div', { class: 'bk-studio-group-head' }, [
@@ -641,7 +778,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                         iconName: 'fa-rotate-left',
                         className: 'bk-studio-reset',
                         disabled: !changed,
-                        onclick: () => { apply(resetGroup(ui, group)); say(`${GROUP_LABELS[group]} reset.`); },
+                        onclick: () => { apply(resetGroup(ui, group, editDevice)); say(`${GROUP_LABELS[group]} reset.`); },
                     }),
                 ]),
                 h('div', { class: 'bk-studio-fields' }, [
@@ -655,35 +792,121 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function drawPreview() {
-        const values = resolveUi(ui);
-        const next = h('div', { class: 'bk-studio-sample' }, [
+        const activePreset = activePresetFor(editDevice);
+        const values = resolveUi(ui, { device: editDevice });
+        const previewBar = h('div', { class: 'bk-studio-preview-bar' }, [
+            h('span', {
+                class: 'bk-quiet bk-studio-preview-label',
+                text: `${editDevice === 'phone' ? 'Phone' : 'Desktop'} · ${PRESET_LABELS[activePreset]}`,
+            }),
+            h('div', { class: 'bk-studio-segments bk-studio-preview-modes', role: 'group', 'aria-label': 'Preview page' }, [
+                h('button', {
+                    type: 'button',
+                    class: 'bk-studio-segment bk-studio-preview-mode',
+                    dataset: { bkPreviewToggle: 'dialogue' },
+                    'aria-pressed': previewMode === 'dialogue' ? 'true' : 'false',
+                    onclick: () => { previewMode = 'dialogue'; drawPreview(); },
+                    text: 'Dialogue',
+                }),
+                h('button', {
+                    type: 'button',
+                    class: 'bk-studio-segment bk-studio-preview-mode',
+                    dataset: { bkPreviewToggle: 'choices' },
+                    'aria-pressed': previewMode === 'choices' ? 'true' : 'false',
+                    onclick: () => { previewMode = 'choices'; drawPreview(); },
+                    text: 'Choices',
+                }),
+            ]),
+        ]);
+        const actorImg = !kittyless
+            ? h('img', {
+                class: 'bk-studio-actor-img',
+                src: PREVIEW_SPRITE_URL,
+                alt: '',
+                'aria-hidden': 'true',
+                decoding: 'async',
+            })
+            : null;
+        const dialogueCard = h('article', {
+            class: 'bk-bubble bk-studio-bubble',
+            dataset: { bkRole: 'gm', bkHasPortrait: kittyless ? 'false' : 'true' },
+        }, [
+            !kittyless ? h('div', { class: 'bk-bubble-media', 'aria-hidden': 'true' }, [
+                h('img', { class: 'bk-bubble-portrait', dataset: { bkKind: 'sprite' }, src: PREVIEW_SPRITE_URL, alt: '' }),
+            ]) : null,
+            h('div', { class: 'bk-bubble-body' }, [
+                h('header', { class: 'bk-bubble-head' }, [
+                    h('span', { class: 'bk-bubble-name', text: 'Beau' }),
+                    h('span', { class: 'bk-bubble-role', text: 'Game Master' }),
+                ]),
+                h('p', { class: 'bk-bubble-text', text: 'Rain needles the lantern quay. The gate guard squints up at the bell tower, hand resting on his whistle.' }),
+            ]),
+        ]);
+        const choicesCard = h('div', { class: 'bk-studio-choices-box' }, [
+            h('p', { class: 'bk-choices-title', text: 'Your move' }),
+            h('div', { class: 'bk-plaques', role: 'group', 'aria-label': 'Sample choices' }, SAMPLE_CHOICES.map((choice, index) => {
+                const node = plaque(choice, { state: 'rest' });
+                node.dataset.bkChoiceIndex = String(index + 1);
+                return node;
+            })),
+            h('div', { class: 'bk-reroll-row' }, [
+                button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
+                speechPill({ disabled: true }),
+            ]),
+        ]);
+        const partyPips = h('div', { class: 'bk-studio-party-pips', 'aria-hidden': 'true' }, [
+            h('span', { class: 'bk-pip-tile' }, [
+                h('span', { class: 'bk-pip-mono', text: 'P' }),
+                h('span', { class: 'bk-pip-bar' }, [h('span', { class: 'bk-pip-fill', style: 'width: 78%' })]),
+            ]),
+            h('span', { class: 'bk-pip-tile' }, [
+                h('span', { class: 'bk-pip-mono', text: 'B' }),
+                h('span', { class: 'bk-pip-bar' }, [h('span', { class: 'bk-pip-fill', style: 'width: 100%' })]),
+            ]),
+        ]);
+        const frame = h('div', {
+            class: 'bk-studio-stage-frame',
+            dataset: {
+                bkPreviewDevice: editDevice,
+                bkPreviewLayout: activePreset,
+                bkPreviewMode: previewMode,
+            },
+        }, [
+            h('div', { class: 'bk-studio-stage-scene' }, [
+                h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
+                h('div', { class: 'bk-stage-plate bk-studio-scene-pill' }, [
+                    h('h2', { class: 'bk-scene-title', text: 'The Lantern Quay' }),
+                    h('p', { class: 'bk-scene-location', text: 'Harbour gate, after the last bell' }),
+                ]),
+                actorImg ? h('div', { class: 'bk-studio-stage-actor', 'aria-hidden': 'true' }, [actorImg]) : null,
+                partyPips,
+            ]),
+            h('div', { class: 'bk-studio-stage-pane' }, [
+                previewMode === 'dialogue' ? dialogueCard : choicesCard,
+                h('div', { class: 'bk-studio-stage-pager', 'aria-hidden': 'true' }, [
+                    h('span', { class: 'bk-quiet', text: previewMode === 'dialogue' ? 'Page 1 of 3' : 'Choices' }),
+                    h('span', { class: 'bk-studio-stage-next', text: previewMode === 'dialogue' ? 'Next' : 'Log' }),
+                ]),
+            ]),
+        ]);
+        const next = h('div', {
+            class: 'bk-studio-sample',
+            dataset: {
+                bkPreset: activePreset,
+                bkFont: values.type.font,
+                bkPreviewDevice: editDevice,
+            },
+        }, [
+            previewBar,
+            frame,
             h('div', { class: 'bk-strip bk-studio-strip', 'aria-label': 'At a glance' }, [
                 h('span', { class: 'bk-strip-vitals', dataset: { bkWidget: 'vitals', bkSurface: 'false' }, text: 'Health 9 of 12' }),
                 h('span', { class: 'bk-strip-clock', dataset: { bkWidget: 'clocks', bkSurface: 'false' }, text: 'Doom 2 of 6' }),
                 h('span', { class: 'bk-strip-reroll', dataset: { bkWidget: 'reroll-counter' }, text: '1 reroll left' }),
             ]),
-            h('div', { class: 'bk-plate bk-studio-plate' }, [
-                h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
-                h('div', { class: 'bk-stage-plate' }, [
-                    h('h2', { class: 'bk-scene-title', text: 'The Lantern Quay' }),
-                    h('p', { class: 'bk-scene-location', text: 'Harbour gate, after the last bell' }),
-                ]),
-                h('div', { class: 'bk-crest', 'aria-hidden': 'true' }, [h('div', { class: 'bk-crest-disc', dataset: { bkFrame: 'portrait' } }, [icon('fa-cat')])]),
-            ]),
-            h('div', { class: 'bk-narration bk-studio-narration' }, [
-                h('p', { text: 'Rain needles the quay. The gate guard stamps his boots and squints at the bell tower, where something small and quick is moving.' }),
-                h('p', { class: 'bk-voice', text: '\'Who goes there?\' he calls, too late and too loud.' }),
-            ]),
-            h('div', { class: 'bk-plaques', role: 'group', 'aria-label': 'Sample choices' }, SAMPLE_CHOICES.map(choice => plaque(choice, { state: 'rest' }))),
-            h('div', { class: 'bk-reroll-row' }, [
-                button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
-                speechPill({ disabled: true }),
-            ]),
             tray(SAMPLE_TURN),
             h('div', { class: 'bk-studio-sheet' }, [secondWinds({ secondWinds: 2 }, 'standard', { secondWinds: 3 })]),
         ]);
-        next.dataset.bkPreset = ui.preset;
-        next.dataset.bkFont = values.type.font;
         clear(previewBox);
         previewBox.append(next);
     }
@@ -709,7 +932,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     async function saveLook() {
-        const name = await askName(`Name this look (up to ${UI_PROFILE_NAME_MAX} characters)`, PRESET_LABELS[ui.preset]);
+        const name = await askName(`Name this look (up to ${UI_PROFILE_NAME_MAX} characters)`, PRESET_LABELS[activePresetFor(editDevice)]);
         if (!name) return;
         try {
             const result = await api.createUiProfile(name, ui);
@@ -810,8 +1033,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function render() {
-        const name = PRESET_LABELS[ui.preset] || PRESET_LABELS['storybook-folio'];
-        lookName.textContent = isCustomised(ui) ? `${name} (customised)` : name;
+        const activePreset = activePresetFor(editDevice);
+        const name = PRESET_LABELS[activePreset] || PRESET_LABELS[DEFAULT_DESKTOP_PRESET];
+        const tag = editDevice === 'phone' ? 'Phone' : 'Desktop';
+        lookName.textContent = isCustomised(ui, editDevice) ? `${tag}: ${name} (customised)` : `${tag}: ${name}`;
+        renderTargetBar();
         presetButtons();
         groupSections();
         drawPreview();
