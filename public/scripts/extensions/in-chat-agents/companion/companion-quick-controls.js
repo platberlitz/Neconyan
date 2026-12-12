@@ -331,7 +331,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
     const historyLabel = getCompanionHistoryPromptLabel(agent.category);
     /* Each label shares a line with the button that explains it (see .ica--prompt-line). */
     const promptFields = `
-                <div class="ica--companion-quick-history">
+                <div class="ica--companion-quick-history ica--companion-quick-history--exclude">
                     <span class="ica--prompt-line">
                         <label class="checkbox_label">
                             <input type="checkbox" data-quick-exclude${excluded ? ' checked' : ''}>
@@ -341,7 +341,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                     </span>
                     ${excluded ? `<span class="ica--prompt-line"><small>Kept out of the chat prompt</small>${promptHelp('paused', 'Kept out of the chat prompt')}</span>` : ''}
                 </div>
-                <div class="ica--companion-quick-history">
+                <div class="ica--companion-quick-history ica--companion-quick-history--group"${excluded ? ' data-prompt-disabled="true"' : ''}>
                     <span class="ica--prompt-line">
                         <label class="checkbox_label">
                             <input type="checkbox" data-quick-keep${config.includeInChatHistory ? ' checked' : ''}${disabled}>
@@ -359,7 +359,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                     </span>
                     ${insertDepthHtml}
                 </div>
-                <div class="ica--companion-quick-history">
+                <div class="ica--companion-quick-history ica--companion-quick-history--group"${excluded ? ' data-prompt-disabled="true"' : ''}>
                     <span class="ica--prompt-line">
                         <label class="checkbox_label">
                             <input type="checkbox" data-quick-feedback${feedback?.enabled ? ' checked' : ''}${disabled}>
@@ -380,8 +380,8 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                 <summary class="ica--companion-prompt-summary" aria-label="What the chat model sees">What the chat model sees</summary>
                 ${promptFields}
             </details>`
-        : `<div role="group" aria-label="What the chat model sees">
-                <div><strong>What the chat model sees</strong></div>
+        : `<div class="ica--companion-prompt-group" role="group" aria-label="What the chat model sees">
+                <div class="ica--companion-prompt-header"><strong>What the chat model sees</strong></div>
                 ${promptFields}
             </div>`;
     return `

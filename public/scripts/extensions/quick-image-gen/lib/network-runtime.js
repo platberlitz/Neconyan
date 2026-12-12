@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
 import { readResponseText } from "./security.js";
 
 function abortWithReason(controller, reason) {
@@ -104,10 +106,9 @@ export async function clonedResponseIncludes(response, expected, maxBytes = 64 *
 
 export function getCorsFailureMessage(url, currentOrigin = globalThis.location?.origin || "") {
     const origin = String(currentOrigin || "").trim();
-    const a1111Hint = origin && origin !== "null"
-        ? ` or launch A1111 with --cors-allow-origins=${origin}`
-        : "";
-    return `Cannot reach ${url} (CORS). Enable enableCorsProxy in SillyTavern config.yaml${a1111Hint}`;
+    return origin && origin !== "null"
+        ? formatLocaleSlots(uiText("Cannot reach ${0} (CORS). Enable enableCorsProxy in SillyTavern config.yaml or launch A1111 with --cors-allow-origins=${1}"), url, origin)
+        : formatLocaleSlots(uiText("Cannot reach ${0} (CORS). Enable enableCorsProxy in SillyTavern config.yaml"), url);
 }
 
 function isLoopbackUrl(url) {
@@ -124,13 +125,13 @@ export function assertSafeConfigurableEndpoint(value, label = "Provider endpoint
     try {
         endpoint = new URL(raw, baseUrl);
     } catch {
-        throw new Error(`${label} must be an HTTP or HTTPS URL`);
+        throw new Error(formatLocaleSlots(uiText("${0} must be an HTTP or HTTPS URL"), label));
     }
     if (!/^https?:$/.test(endpoint.protocol) || endpoint.username || endpoint.password) {
-        throw new Error(`${label} must be an HTTP or HTTPS URL without embedded credentials`);
+        throw new Error(formatLocaleSlots(uiText("${0} must be an HTTP or HTTPS URL without embedded credentials"), label));
     }
     if (endpoint.protocol === "http:" && !isLoopbackUrl(endpoint)) {
-        throw new Error(`${label} must use HTTPS unless it targets localhost`);
+        throw new Error(formatLocaleSlots(uiText("${0} must use HTTPS unless it targets localhost"), label));
     }
     return value;
 }

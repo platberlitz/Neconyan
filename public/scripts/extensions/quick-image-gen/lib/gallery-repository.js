@@ -1,3 +1,4 @@
+import { uiText } from '../../../ui-text.js';
 import { MAX_PNG_FILE_BYTES, validateImageData } from './image-metadata.js';
 import { sanitizeEffectiveRequest } from './provider-contract.js';
 import { sanitizeReproducibleModel } from './security.js';
@@ -11,7 +12,7 @@ const DEFAULT_MANIFEST_KEY = 'qig_gallery_manifest_v2';
 const DEFAULT_LEGACY_KEY = 'qig_gallery';
 const MAX_SOURCE_ID_LENGTH = 512;
 const MAX_PENDING_ASSET_IDS = 500;
-const EXCLUSIVE_ACCESS_ERROR = 'Permanent gallery changes require Web Locks; new images are session-only';
+const EXCLUSIVE_ACCESS_ERROR = uiText('Permanent gallery changes require Web Locks; new images are session-only');
 const GALLERY_METADATA_FIELDS = Object.freeze([
   'steps', 'sampler', 'scheduler', 'cfgScale', 'seed', 'width', 'height',
   'provider', 'model', 'backend', 'serverSaveStatus',
@@ -1019,7 +1020,7 @@ export class GalleryRepository {
     if (!this.#hasExclusiveLock) throw new Error(EXCLUSIVE_ACCESS_ERROR);
     const current = parseManifest(this.storage, this.manifestKey);
     if (current.revision !== expectedRevision) {
-      throw new Error('Gallery changed in another tab; reload before saving again');
+      throw new Error(uiText('Gallery changed in another tab; reload before saving again'));
     }
     this.storage.setItem(this.manifestKey, JSON.stringify(manifest));
   }

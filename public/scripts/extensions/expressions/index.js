@@ -20,6 +20,7 @@ import { generateWebLlmChatPrompt, isWebLlmSupported } from '../shared.js';
 import { Popup, POPUP_RESULT } from '../../popup.js';
 import * as i18n from '../../i18n.js';
 import { formatInterfaceSlots } from '../../localization-format.js';
+import { shownError } from '../../shown-error.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { isExpressionLabel, isExpressionSpriteName, parseExpressionLabels, expressionLabelFromFilename, nextExpressionSpriteName } from './expression-labels.js';
 import { splitSpriteBitmap } from './sprite-pixels.js';
@@ -169,7 +170,9 @@ async function refreshExpressionOwners() {
     select.replaceChildren(new Option(t`Chat character`, ''));
     for (const target of entries) {
         personaTargets.set(target.avatar, target);
-        select.add(new Option(t`Persona: ${target.name}`, target.avatar));
+        const option = new Option(t`Persona: ${target.name}`, target.avatar);
+        option.setAttribute('data-i18n-ignore', '');
+        select.add(option);
     }
     if (!personaTargets.has(managedPersonaAvatar)) managedPersonaAvatar = '';
     select.value = managedPersonaAvatar;
@@ -1230,7 +1233,7 @@ async function generateAndUploadExpressionSprite(expression, spriteFolderName, {
         } catch (error) {
             if (isExpressionGenerationAbortError(error)) throw error;
             console.error('[Expressions] Failed to post-process generated sprite:', error);
-            toastr.error(error.message, t`Sprite Generation`);
+            toastr.error(shownError(error), t`Sprite Generation`);
             return false;
         }
     }
@@ -2391,6 +2394,7 @@ function renderCustomExpressions() {
         const option = document.createElement('option');
         option.value = expression;
         option.text = expression;
+        option.setAttribute('data-i18n-ignore', '');
         $('#expression_custom').append(option);
     }
 
@@ -2406,20 +2410,21 @@ async function renderFallbackExpressionPicker() {
     defaultPicker.empty();
 
 
-    addOption(OPTION_NO_FALLBACK, '[ No fallback ]', !extension_settings.expressions.fallback_expression && !extension_settings.expressions.showDefault);
-    addOption(OPTION_EMOJI_FALLBACK, '[ Default emojis ]', !!extension_settings.expressions.showDefault);
+    addOption(OPTION_NO_FALLBACK, t`[ No fallback ]`, !extension_settings.expressions.fallback_expression && !extension_settings.expressions.showDefault);
+    addOption(OPTION_EMOJI_FALLBACK, t`[ Default emojis ]`, !!extension_settings.expressions.showDefault);
 
     for (const expression of expressions) {
-        addOption(expression, expression, expression == extension_settings.expressions.fallback_expression);
+        addOption(expression, expression, expression == extension_settings.expressions.fallback_expression).setAttribute('data-i18n-ignore', '');
     }
 
-    /** @type {(value: string, label: string, isSelected: boolean) => void} */
+    /** @type {(value: string, label: string, isSelected: boolean) => HTMLOptionElement} */
     function addOption(value, label, isSelected) {
         const option = document.createElement('option');
         option.value = value;
         option.text = label;
         option.selected = isSelected;
         defaultPicker.append(option);
+        return option;
     }
 }
 
@@ -3330,7 +3335,7 @@ export async function init() {
             } catch (error) {
                 if (matting) this.checked = previous;
                 else this.value = String(previous);
-                status.text(error.message);
+                status.text(shownError(error));
             } finally { modelControls.prop('disabled', inSpriteGeneration); }
         });
         $('#expressions_agent_sprite_remove_background')

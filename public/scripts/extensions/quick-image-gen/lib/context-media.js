@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
 import { normalizeImageSource, MAX_IMAGE_BYTES } from "./security.js";
 import { detectImageFormat, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, validateImageData } from "./image-metadata.js";
 
@@ -573,21 +575,21 @@ export function validateContextMediaRemoteUrl(value) {
     try {
         parsed = new URL(source);
     } catch {
-        errors.push("Media URL must be an absolute HTTPS URL");
+        errors.push(uiText("Media URL must be an absolute HTTPS URL"));
     }
-    if (parsed?.protocol !== "https:") errors.push("Media URL must use HTTPS");
+    if (parsed?.protocol !== "https:") errors.push(uiText("Media URL must use HTTPS"));
     if (parsed && (parsed.username || parsed.password)) errors.push("Media URL must not contain embedded credentials");
-    if (parsed?.search || parsed?.hash) errors.push("Media URL must not contain query parameters or fragments");
+    if (parsed?.search || parsed?.hash) errors.push(uiText("Media URL must not contain query parameters or fragments"));
 
     const normalized = parsed?.protocol === "https:"
         ? normalizeImageSource(source, { allowHttp: false, allowRelative: false, blockPrivateHosts: true })
         : null;
     if (parsed?.protocol === "https:" && (!normalized || isObviouslyNonPublicHostname(parsed.hostname))) {
-        errors.push("Media URL host is private, local, or invalid");
+        errors.push(uiText("Media URL host is private, local, or invalid"));
     }
     const extension = parsed ? extensionFor(parsed.pathname) : "";
     const format = SUPPORTED_CONTEXT_MEDIA_FORMATS.find((item) => item.extensions.includes(extension));
-    if (!format) errors.push(`Unsupported media URL extension: ${extension || "(none)"}`);
+    if (!format) errors.push(formatLocaleSlots(uiText("Unsupported media URL extension: ${0}"), extension || "(none)"));
 
     return {
         valid: errors.length === 0,
@@ -615,7 +617,7 @@ export function validateContextMediaFile(file, options = {}) {
     const mimeFormat = SUPPORTED_CONTEXT_MEDIA_FORMATS.find((format) => format.mimeType === mimeType);
     const errors = [];
 
-    if (!extensionFormat) errors.push(`Unsupported media extension: ${extension || "(none)"}`);
+    if (!extensionFormat) errors.push(formatLocaleSlots(uiText("Unsupported media extension: ${0}"), extension || "(none)"));
     if (!mimeFormat) errors.push(`Unsupported media MIME type: ${mimeType || "(none)"}`);
     if (extensionFormat && mimeFormat && extensionFormat !== mimeFormat) {
         errors.push(`Media extension ${extension} does not match MIME type ${mimeType}`);
@@ -627,9 +629,9 @@ export function validateContextMediaFile(file, options = {}) {
     if (!Number.isSafeInteger(file?.size) || file.size < 0) {
         errors.push("Media size must be a non-negative safe integer");
     } else if (expectedType === "image" && file.size > Math.min(maxBytes, MAX_IMAGE_BYTES)) {
-        errors.push(`Images cannot exceed ${Math.min(maxBytes, MAX_IMAGE_BYTES)} bytes`);
+        errors.push(formatLocaleSlots(uiText("Images cannot exceed ${0} bytes"), Math.min(maxBytes, MAX_IMAGE_BYTES)));
     } else if (file.size > maxBytes) {
-        errors.push(`Media exceeds the ${maxBytes} byte limit`);
+        errors.push(formatLocaleSlots(uiText("Media exceeds the ${0} byte limit"), maxBytes));
     }
 
     return {
@@ -653,12 +655,13 @@ export function validateContextMediaFileSelection(files, options = {}) {
         throw new RangeError("maxTotalBytes must be a non-negative safe integer");
     }
 
+    const tooManyFiles = formatLocaleSlots(uiText("Select no more than ${0} Context Media files at once"), maxFiles);
     const source = files || [];
     const declaredLength = Number(source.length ?? 0);
     if (Number.isSafeInteger(declaredLength) && declaredLength > maxFiles) {
         return {
             valid: false,
-            errors: [`Select no more than ${maxFiles} Context Media files at once`],
+            errors: [tooManyFiles],
             files: [],
             totalBytes: 0,
         };
@@ -669,7 +672,7 @@ export function validateContextMediaFileSelection(files, options = {}) {
     const selectedSource = typeof source[Symbol.iterator] === "function" ? source : Array.from(source);
     for (const file of selectedSource) {
         if (selectedFiles.length >= maxFiles) {
-            errors.push(`Select no more than ${maxFiles} Context Media files at once`);
+            errors.push(tooManyFiles);
             break;
         }
         selectedFiles.push(file);
@@ -678,7 +681,7 @@ export function validateContextMediaFileSelection(files, options = {}) {
             continue;
         }
         if (file.size > maxTotalBytes - totalBytes) {
-            errors.push(`Selected Context Media files exceed the ${maxTotalBytes} byte aggregate limit`);
+            errors.push(formatLocaleSlots(uiText("Selected Context Media files exceed the ${0} byte aggregate limit"), maxTotalBytes));
             break;
         }
         totalBytes += file.size;

@@ -43,7 +43,7 @@ for (const [device, { phone, contextOptions, prepare, applyCss }] of Object.entr
         const buttons = tools.locator('.world_popup_action_group_contents > .menu_button:visible');
         await expect(buttons).toHaveCount(phone ? 9 : 7);
         const summary = page.locator('#world_info_results_summary');
-        await expect(summary).toHaveText('181 entries • all • showing 10 on this page');
+        await expect(summary).toHaveText('Entries: 181 • all • on this page: 10');
         await expect(page.locator('#world_popup_entries_list .world_entry')).toHaveCount(10);
         const health = page.locator('#neco-lore-health-button');
         const icon = health.locator('i.fa-shield-halved');

@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from '../../localization-format.js';
+import { uiText } from '../../ui-text.js';
 import { cleanSpriteBitmap } from './sprite-pixels.js';
 import { getExpressionSpriteBackground } from './sprite-prompts.js';
 
@@ -10,7 +12,7 @@ export async function enhanceSpriteBitmap(bitmap, settings, { headers, signal, c
         });
         if (!response.ok) {
             const error = await response.json().catch(() => ({}));
-            throw new Error(error.error || `Sprite processing failed (${response.status}).`);
+            throw new Error(error.error || formatLocaleSlots(uiText('Sprite processing failed (${0}).'), response.status));
         }
         check();
         return new Uint8Array(await response.arrayBuffer());

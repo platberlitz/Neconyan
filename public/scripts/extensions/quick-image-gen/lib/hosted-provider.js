@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
 import { MAX_PROVIDER_RESPONSE_BYTES, normalizeImageSource } from "./security.js";
 
 export const HOSTED_PROVIDER_IDS = new Set([
@@ -88,7 +90,7 @@ export function createHostedProviderDeadline(parentSignal, timeoutSeconds, provi
         seconds,
         didTimeOut: () => timedOut,
         timeoutError() {
-            const error = new Error(`${providerName} timed out after ${seconds} seconds`);
+            const error = new Error(formatLocaleSlots(uiText("${0} timed out after ${1} seconds"), providerName, seconds));
             error.code = "PROVIDER_DEADLINE_TIMEOUT";
             return error;
         },
@@ -177,15 +179,16 @@ export function parseCivitaiAirEcosystem(air) {
 /** Why a model URN cannot run on CivitAI through Quick Image Gen, or "" when it can. */
 export function getCivitaiModelProblem(air) {
     const text = String(air ?? "").trim();
-    const supported = `Quick Image Gen supports ${describeCivitaiSupportedEcosystems()} checkpoints: use a model URN that starts with ${describeCivitaiSupportedUrnPrefixes()}`;
-    if (!text) return `No CivitAI model URN is set. ${supported}.`;
+    const ecosystems = describeCivitaiSupportedEcosystems();
+    const prefixes = describeCivitaiSupportedUrnPrefixes();
+    if (!text) return formatLocaleSlots(uiText("No CivitAI model URN is set. Quick Image Gen supports ${0} checkpoints: use a model URN that starts with ${1}."), ecosystems, prefixes);
     const ecosystem = parseCivitaiAirEcosystem(text);
     if (!ecosystem) {
         const shown = text.length > 80 ? `${text.slice(0, 77)}...` : text;
-        return `CivitAI model URN "${shown}" does not name an ecosystem. ${supported}, copied from the model page's API tab.`;
+        return formatLocaleSlots(uiText("CivitAI model URN \"${0}\" does not name an ecosystem. Quick Image Gen supports ${1} checkpoints: use a model URN that starts with ${2}, copied from the model page's API tab."), shown, ecosystems, prefixes);
     }
     if (CIVITAI_SUPPORTED_ECOSYSTEMS.some(({ id }) => id === ecosystem)) return "";
-    return `CivitAI ecosystem "${ecosystem}" is not supported. ${supported}.`;
+    return formatLocaleSlots(uiText("CivitAI ecosystem \"${0}\" is not supported. Quick Image Gen supports ${1} checkpoints: use a model URN that starts with ${2}."), ecosystem, ecosystems, prefixes);
 }
 
 export function inferCivitaiEcosystem(air) {

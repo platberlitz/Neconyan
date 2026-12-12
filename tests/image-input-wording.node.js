@@ -376,6 +376,10 @@ function insertFailureHost() {
     const context = vm.createContext({ String, translate: (text, key) => { lookups.push([text, key]); return key ? text : `<${text}>`; } });
     // The module's import line goes and its exports become plain declarations; the rest is the real helper.
     vm.runInContext(read('public/scripts/toast-lines.js').replace(/^import .*\n/m, '').replace(/^export /gm, ''), context);
+    // The real error text helpers; their lookup of a whole message is the same stand-in.
+    Object.assign(context, { getCurrentLocale: () => 'en', localizeMessage: text => context.translate(text), t: String.raw });
+    vm.runInContext(read('public/scripts/shown-error.js').replace(/^import .*\n/m, '').replace(/^export /gm, ''), context);
+    vm.runInContext(extract(qigSource, 'function qigErrorText('), context);
     const insertFailureLines = vm.runInContext(`(${extract(qigSource, 'function insertFailureLines(')})`, context);
     // The page reads the lines first and builds the HTML once the toast module has loaded; here both happen at once.
     const insertFailureHtml = error => { const { sentence, reason } = insertFailureLines(error); return vm.runInContext('twoLineToastHtml', context)(sentence, reason); };

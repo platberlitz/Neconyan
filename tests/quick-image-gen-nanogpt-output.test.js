@@ -6,6 +6,9 @@ import { accountGenerationOutputBytes, limitGenerationOutputResponse, reserveGen
 import { PROVIDER_OUTPUT_HOST_SUFFIXES, isTrustedProviderOutputUrl } from '../public/scripts/extensions/quick-image-gen/lib/hosted-provider.js';
 import { clonedResponseIncludes, createAbortDeadline, getCorsFailureMessage, getCorsProxyStateKey } from '../public/scripts/extensions/quick-image-gen/lib/network-runtime.js';
 import { materializeProviderImageSource, readProviderErrorResponse } from '../public/scripts/extensions/quick-image-gen/lib/provider-adapters.js';
+import { providerError } from '../public/scripts/extensions/quick-image-gen/lib/provider-error.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 import { MAX_IMAGE_BYTES, readResponseArrayBuffer, readResponseText } from '../public/scripts/extensions/quick-image-gen/lib/security.js';
 
 const INDEX_SOURCE = fs.readFileSync(new URL('../public/scripts/extensions/quick-image-gen/index.js', import.meta.url), 'utf8');
@@ -50,6 +53,9 @@ function createQigBrowserRuntime(fetchMock) {
         MAX_IMAGE_BYTES,
         isTrustedProviderOutputUrl,
         readProviderErrorResponse,
+        providerError,
+        formatLocaleSlots,
+        uiText,
         readResponseArrayBuffer,
         readResponseText,
         limitGenerationOutputResponse,

@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
 import { normalizeSavedImagePath } from "./generated-image.js";
 import { MAX_IMAGE_BYTES } from "./security.js";
 
@@ -12,11 +14,11 @@ function outputLimitError(message) {
 export function reserveGenerationOutput(budget) {
     if (budget.error) throw budget.error;
     if (budget.bytes >= MAX_IMAGE_BYTES) {
-        budget.error = outputLimitError(`Generation run reached the ${MAX_IMAGE_BYTES / 1024 / 1024} MiB total output limit`);
+        budget.error = outputLimitError(formatLocaleSlots(uiText("Generation run reached the ${0} MiB total output limit"), MAX_IMAGE_BYTES / 1024 / 1024));
         throw budget.error;
     }
     if (budget.count >= MAX_BATCH_COUNT) {
-        throw outputLimitError(`Generation run reached the ${MAX_BATCH_COUNT} output limit`);
+        throw outputLimitError(formatLocaleSlots(uiText("Generation run reached the ${0} output limit"), MAX_BATCH_COUNT));
     }
     budget.count++;
     return { budget, bytes: 0 };
@@ -29,7 +31,7 @@ export function accountGenerationOutputBytes(output, byteLength) {
     const { budget } = output;
     if (budget.error) throw budget.error;
     if (additionalBytes > MAX_IMAGE_BYTES - budget.bytes) {
-        budget.error = outputLimitError(`Generation run outputs exceed the ${MAX_IMAGE_BYTES / 1024 / 1024} MiB total output limit`);
+        budget.error = outputLimitError(formatLocaleSlots(uiText("Generation run outputs exceed the ${0} MiB total output limit"), MAX_IMAGE_BYTES / 1024 / 1024));
         throw budget.error;
     }
     budget.bytes += additionalBytes;
@@ -107,6 +109,9 @@ export function createResultFailureError(failures) {
     const first = failures[0]?.error;
     const error = new AggregateError(failures.map(failure => failure.error), first?.message || String(first), { cause: first });
     if (first?.code) error.code = first.code;
+    // The notice translates these parts; the message stays English.
+    if (first?.qigProvider) error.qigProvider = first.qigProvider;
+    if (first?.messageParts) error.messageParts = first.messageParts;
     error.failedCount = failures.length;
     return attachResultFailures(error, failures);
 }

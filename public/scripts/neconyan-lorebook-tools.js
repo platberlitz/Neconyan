@@ -1,6 +1,8 @@
 import { eventSource, event_types, getMaxPromptTokens, getRequestHeaders } from '../script.js';
-import { t, translate } from './i18n.js';
-import { formatLocaleSlots } from './localization-format.js';
+import * as i18n from './i18n.js';
+import { formatInterfaceSlots, formatLocaleSlots } from './localization-format.js';
+import { shownError } from './shown-error.js';
+import { uiText } from './ui-text.js';
 import { renderTemplateAsync } from './templates.js';
 import { debounce, download } from './utils.js';
 import { getTokenCountAsync } from './tokenizers.js';
@@ -22,12 +24,19 @@ import { planLorebookRepair, repairChangeText, repairDefectText } from './necony
 import { formatTokenCount, measureTokenFootprint, tokenFootprintTitle, worldInfoTokenBudget } from './neconyan-lorebook-tokens.js';
 import { getLabClient, mountLabRecovery } from './labs-client.js';
 
+const { t, translate } = i18n;
 const CHOSEN_SCOPE = '__chosen__';
 
 function node(tag, text = '', className = '') {
     const element = document.createElement(tag);
     element.textContent = text;
     element.className = className;
+    return element;
+}
+
+/** Marks an element whose text holds a name someone typed, or is translated whole already. */
+function asIs(element) {
+    element.setAttribute('data-i18n-ignore', '');
     return element;
 }
 
@@ -42,15 +51,49 @@ async function historyRequest(name, options = {}) {
     const response = await fetch('/api/worldinfo/history', {
         method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, ...options }),
     });
-    if (!response.ok) throw new Error(`World Info save failed with status ${response.status}`);
+    if (!response.ok) throw new Error(formatLocaleSlots(uiText('World Info save failed with status ${0}'), response.status));
     return response.json();
+}
+
+function wrapperText(chip) {
+    switch (chip) {
+        case 'mismatched': return translate('mismatched', 'scoped.lorebook_tools.mismatched');
+        case 'broken heading': return translate('broken heading', 'scoped.lorebook_tools.broken_heading');
+        case 'unclosed': return translate('unclosed', 'scoped.lorebook_tools.unclosed');
+        default: return chip;
+    }
 }
 
 function delimiterNote(delimiter) {
     if (!delimiter) return '';
     const chip = delimiter.malformed ? malformedWrapperChip(delimiter.malformed) : '';
-    if (chip) return ` - ${chip}, repaired`;
-    return delimiter.replaced ? ` - replaces ${delimiter.replaced}` : '';
+    if (chip) return ` ${formatLocaleSlots(translate('- ${0}, repaired', 'scoped.lorebook_tools.repaired'), wrapperText(chip))}`;
+    return delimiter.replaced ? ` ${formatLocaleSlots(translate('- replaces ${0}', 'scoped.lorebook_tools.replaces'), delimiter.replaced)}` : '';
+}
+
+/** Kind or state of a saved preview. One this version does not know stays as it is. */
+function previewWord(word) {
+    switch (word) {
+        case 'replace': return translate('replace', 'scoped.lorebook_tools.preview_replace');
+        case 'delimit': return translate('delimit', 'scoped.lorebook_tools.preview_delimit');
+        case 'merge': return translate('merge', 'scoped.lorebook_tools.preview_merge');
+        case 'preparing': return translate('preparing', 'scoped.lorebook_tools.preview_preparing');
+        case 'running': return translate('running', 'scoped.lorebook_tools.preview_running');
+        case 'completed': return translate('completed', 'scoped.lorebook_tools.preview_completed');
+        case 'failed': return translate('failed', 'scoped.lorebook_tools.preview_failed');
+        case 'refused': return translate('refused', 'scoped.lorebook_tools.preview_refused');
+        default: return word;
+    }
+}
+
+/** Line above the token list. */
+function activeTokensText({ items, total, budget, usage, overBudget }) {
+    const values = [formatTokenCount(total), items.length];
+    if (!budget) return formatInterfaceSlots(translate('Always active: ~${0} tokens. Entries: ${1}.', 'scoped.lorebook_tools.active_tokens'), i18n, ...values);
+    const frame = overBudget
+        ? translate('Always active: ~${0} tokens of the ${2} World Info budget (${3}%) - over budget! Entries: ${1}.', 'scoped.lorebook_tools.active_tokens_over')
+        : translate('Always active: ~${0} tokens of the ${2} World Info budget (${3}%). Entries: ${1}.', 'scoped.lorebook_tools.active_tokens_budget');
+    return formatInterfaceSlots(frame, i18n, ...values, formatTokenCount(budget), Math.round(usage * 100));
 }
 
 /**
@@ -61,15 +104,18 @@ function delimiterNote(delimiter) {
 export function repairForExport(book) {
     const plan = planLorebookRepair(book);
     if (plan.defects.length) {
-        throw new Error(`Export stopped: this lorebook has problems that cannot be fixed automatically. ${plan.defects.map(repairDefectText).join('; ')}.`);
+        const frame = uiText('Export stopped: this lorebook has problems that cannot be fixed automatically. ${0}.');
+        const error = new Error(formatLocaleSlots(frame, plan.defects.map(defect => repairDefectText(defect)).join('; ')));
+        error.messageParts = [formatLocaleSlots(translate(frame), plan.defects.map(defect => repairDefectText(defect, translate)).join('; '))];
+        throw error;
     }
     if (plan.changes.length) {
         globalThis.toastr?.info(
-            plan.changes.map(repairChangeText).join('\n'),
+            plan.changes.map(change => repairChangeText(change, translate)).join('\n'),
             plan.changes.length === 1
                 ? `Fixed ${plan.changes.length} broken entry for export`
                 : `Fixed ${plan.changes.length} broken entries for export`,
-        );
+        )?.find?.('.toast-message').attr('data-i18n-ignore', '');
     }
     return plan.book;
 }
@@ -83,7 +129,11 @@ function renderDiff(host, changes) {
     const controls = node('div', '', 'neco-lore-diff-controls');
     const select = node('select', '', 'text_pole');
     select.setAttribute('aria-label', 'Changes');
-    for (const [index, change] of changes.entries()) select.add(new Option(`${index + 1}. ${change.title}${change.matches === undefined ? '' : ` (${change.matches})`}${delimiterNote(change.delimiter)}`, String(index)));
+    for (const [index, change] of changes.entries()) {
+        // The one change without an entry is the book's own settings, so its title is a caption.
+        const title = change.uid === null ? translate(change.title) : change.title;
+        select.add(asIs(new Option(`${index + 1}. ${title}${change.matches === undefined ? '' : ` (${change.matches})`}${delimiterNote(change.delimiter)}`, String(index))));
+    }
     const previous = button('Previous change', () => { select.selectedIndex--; render(); });
     const next = button('Next change', () => { select.selectedIndex++; render(); });
     const counter = node('span');
@@ -168,7 +218,7 @@ export async function mountLorebookTools(root) {
             const records = await client.list('lorestitch');
             saved.replaceChildren(new Option('Choose a saved LoreStitch preview', ''));
             for (const record of records.filter(item => item.book === state.name)) {
-                saved.add(new Option(`${record.operation} - ${new Date(record.createdAt).toLocaleString()} - ${record.state}`, record.key));
+                saved.add(new Option(`${previewWord(record.operation)} - ${new Date(record.createdAt).toLocaleString()} - ${previewWord(record.state)}`, record.key));
             }
         }
 
@@ -252,9 +302,9 @@ export async function mountLorebookTools(root) {
             healthIcon.classList.toggle('fa-triangle-exclamation', count > 0);
             healthButton.title = count
                 ? (count === 1
-                    ? `Health check: ${count} error or warning. Click to review.`
-                    : `Health check: ${count} errors or warnings. Click to review.`)
-                : 'Health check: no errors or warnings found yet. Click for the full check.';
+                    ? t`Health check: ${count} error or warning. Click to review.`
+                    : t`Health check: ${count} errors or warnings. Click to review.`)
+                : t`Health check: no errors or warnings found yet. Click for the full check.`;
         }
 
         function renderTokenMeter(footprint) {
@@ -264,7 +314,7 @@ export async function mountLorebookTools(root) {
             tokenButton.classList.toggle('neco-lore-over-budget', footprint.overBudget);
             tokenWarning.hidden = !footprint.overBudget;
             tokenLabel.textContent = `~${formatTokenCount(footprint.total)}`;
-            tokenButton.title = tokenFootprintTitle(footprint);
+            tokenButton.title = i18n.localizeMessage(tokenFootprintTitle(footprint));
         }
 
         async function updateMeters() {
@@ -285,7 +335,7 @@ export async function mountLorebookTools(root) {
         }
 
         function entryTitleFor(data, uid) {
-            return data?.entries?.[uid] ? lorebookEntryTitle(data.entries[uid]) : `Entry ${uid}`;
+            return data?.entries?.[uid] ? lorebookEntryTitle(data.entries[uid]) : t`Entry ${uid}`;
         }
 
         async function runHealth() {
@@ -319,13 +369,16 @@ export async function mountLorebookTools(root) {
             for (const item of diagnostics) counts.set(item.rule, (counts.get(item.rule) ?? 0) + 1);
             const rules = panel.querySelector('.neco-lore-health-rules');
             rules.replaceChildren();
-            for (const [rule, label] of Object.entries(HEALTH_RULES)) {
-                const chip = button(`${label} (${counts.get(rule) ?? 0})`, () => void savePrefs(name, {
+            const isEnglish = /^en\b/i.test(i18n.getCurrentLocale());
+            for (const [rule, english] of Object.entries(HEALTH_RULES)) {
+                const label = translate(english);
+                const inSentence = isEnglish ? label.toLowerCase() : label;
+                const chip = asIs(button(`${label} (${counts.get(rule) ?? 0})`, () => void savePrefs(name, {
                     ...prefs, mutedRules: muted.has(rule) ? prefs.mutedRules.filter(item => item !== rule) : [...prefs.mutedRules, rule],
-                }));
+                })));
                 chip.classList.add('neco-lore-chip');
                 chip.setAttribute('aria-pressed', String(!muted.has(rule)));
-                chip.title = muted.has(rule) ? `Show ${label.toLowerCase()} findings` : `Hide ${label.toLowerCase()} findings`;
+                chip.title = muted.has(rule) ? t`Show ${inSentence} findings` : t`Hide ${inSentence} findings`;
                 rules.append(chip);
             }
             const unmuted = diagnostics.filter(item => !muted.has(item.rule));
@@ -358,15 +411,15 @@ export async function mountLorebookTools(root) {
                 if (!items.length) continue;
                 const section = node('section', '', `neco-lore-health-group neco-lore-health-${severity}`);
                 const list = node('ul');
-                section.append(node('h4', `${heading} (${items.length})`), list);
+                section.append(asIs(node('h4', `${translate(heading)} (${items.length})`)), list);
                 for (const item of items) {
                     const row = node('li');
                     row.append(node('strong', HEALTH_RULES[item.rule] ?? item.rule), node('p', item.message));
                     if (item.details) row.append(node('code', item.details));
                     const actions = node('div', '', 'neco-lore-actions');
                     for (const uid of item.entryIds) {
-                        const jump = button(item.entryIds.length === 1 ? 'Go to entry' : `Go to ${entryTitleFor(data, uid)}`, () => void jumpToEntry(uid));
-                        actions.append(jump);
+                        const jump = button(item.entryIds.length === 1 ? t`Go to entry` : t`Go to ${entryTitleFor(data, uid)}`, () => void jumpToEntry(uid));
+                        actions.append(asIs(jump));
                     }
                     actions.append(button('Not an issue', () => void savePrefs(name, {
                         ...prefs, ignoredSignatures: [...prefs.ignoredSignatures, healthSignature(item)],
@@ -395,15 +448,15 @@ export async function mountLorebookTools(root) {
             const footprint = await measureTokenFootprint(editor.data, { count: countTokens, budget: tokenBudget() });
             renderTokenMeter(footprint);
             panel.querySelector('.neco-lore-token-summary').textContent = footprint.items.length
-                ? tokenFootprintTitle(footprint).replace(/ ?Click to inspect\.$/, '')
+                ? activeTokensText(footprint)
                 : 'No always-active entries - this lorebook adds nothing to every reply by itself.';
             const list = panel.querySelector('.neco-lore-token-list');
             list.replaceChildren();
             for (const item of footprint.items) {
                 const row = node('li');
-                const jump = button(item.title, () => void jumpToEntry(item.uid));
+                const jump = asIs(button(item.title, () => void jumpToEntry(item.uid)));
                 const share = footprint.total ? Math.round(item.tokens / footprint.total * 100) : 0;
-                row.append(jump, node('span', `~${formatTokenCount(item.tokens)} tokens (${share}%)`));
+                row.append(jump, node('span', formatInterfaceSlots(translate('~${0} tokens (${1}%)', 'scoped.lorebook_tools.token_share'), i18n, formatTokenCount(item.tokens), share)));
                 list.append(row);
             }
         }
@@ -426,6 +479,7 @@ export async function mountLorebookTools(root) {
             workspace.inert = true;
             historyButton.disabled = true;
             panel.setAttribute('aria-busy', 'true');
+            status.removeAttribute('data-i18n-ignore');
             status.textContent = 'Loading...';
             status.classList.remove('error');
             try {
@@ -433,9 +487,10 @@ export async function mountLorebookTools(root) {
                 status.textContent = '';
             } catch (error) {
                 console.error('Lorebook tools:', error);
-                status.textContent = String(error.message ?? error);
+                const message = shownError(error);
+                asIs(status).textContent = message;
                 status.classList.add('error');
-                globalThis.toastr?.error(String(error.message ?? error), 'Could not save the lorebook');
+                globalThis.toastr?.error(message, 'Could not save the lorebook')?.find?.('.toast-message').attr('data-i18n-ignore', '');
             } finally {
                 busy = false;
                 panel.inert = false;
@@ -471,9 +526,10 @@ export async function mountLorebookTools(root) {
                 const banner = panel.querySelector('.neco-lore-delimiter-banner');
                 const count = result.changes.length;
                 const repaired = result.changes.filter(change => change.delimiter?.malformed).length;
-                banner.textContent = count
-                    ? `${count} entr${count === 1 ? 'y' : 'ies'} will change.${repaired ? ` ${repaired} broken wrapper${repaired === 1 ? '' : 's'} (mismatched, unclosed or broken heading) will be repaired.` : ''}`
-                    : '';
+                const lines = [];
+                if (count) lines.push(formatInterfaceSlots(translate('Entries that will change: ${0}.', 'scoped.lorebook_tools.will_change'), i18n, count));
+                if (repaired) lines.push(formatInterfaceSlots(translate('Broken wrappers that will be repaired (mismatched, unclosed or broken heading): ${0}.', 'scoped.lorebook_tools.wrappers_repaired'), i18n, repaired));
+                banner.textContent = lines.join(' ');
                 banner.hidden = !count;
             }
         }
@@ -515,13 +571,13 @@ export async function mountLorebookTools(root) {
                 const scope = panel.querySelector('#neco-lore-delimiter-scope');
                 const scopeValue = scope.value;
                 scope.replaceChildren(new Option('All entries', ''), new Option('Chosen entries', CHOSEN_SCOPE));
-                for (const [uid, entry] of Object.entries(state.data.entries)) scope.add(new Option(lorebookEntryTitle(entry), uid));
+                for (const [uid, entry] of Object.entries(state.data.entries)) scope.add(asIs(new Option(lorebookEntryTitle(entry), uid)));
                 scope.value = scopeValue === CHOSEN_SCOPE || Object.hasOwn(state.data.entries, scopeValue) ? scopeValue : '';
                 const checklist = panel.querySelector('.neco-lore-delimiter-checklist');
                 const chosen = new Set([...checklist.querySelectorAll('input:checked')].map(input => input.value));
                 checklist.replaceChildren();
                 for (const [uid, entry] of Object.entries(state.data.entries)) {
-                    const label = node('label', '', 'checkbox_label');
+                    const label = asIs(node('label', '', 'checkbox_label'));
                     const input = node('input');
                     input.type = 'checkbox';
                     input.name = 'chosenUid';
@@ -601,7 +657,7 @@ export async function mountLorebookTools(root) {
             entryTabs.replaceChildren();
             for (const uid of liveTabs) {
                 const title = lorebookEntryTitle(editor.data.entries[uid]);
-                const tab = button(`${title}${dirty.has(uid) ? ' *' : ''}`, () => void selectWorldInfoEntry(uid));
+                const tab = asIs(button(`${title}${dirty.has(uid) ? ' *' : ''}`, () => void selectWorldInfoEntry(uid)));
                 // Host button roles and shell-navigation sizing must not override entry tabs.
                 tab.className = 'neco-lore-tab';
                 tab.dataset.uid = uid;
@@ -634,13 +690,13 @@ export async function mountLorebookTools(root) {
             list.replaceChildren();
             for (const candidate of book ? lorebookMergeCandidates(state.data, book) : []) {
                 const row = node('div', '', 'neco-lore-merge-row');
-                const label = node('label', lorebookEntryTitle(candidate.incoming));
+                const label = asIs(node('label', lorebookEntryTitle(candidate.incoming)));
                 const choice = node('select', '', 'text_pole');
                 choice.id = `neco-lore-merge-choice-${candidate.uid}`;
                 label.htmlFor = choice.id;
                 choice.dataset.uid = candidate.uid;
                 choice.add(new Option('Import as new', 'import'));
-                if (candidate.local) choice.add(new Option(`Overwrite: ${lorebookEntryTitle(candidate.local)}`, 'overwrite'));
+                if (candidate.local) choice.add(asIs(new Option(t`Overwrite: ${lorebookEntryTitle(candidate.local)}`, 'overwrite')));
                 choice.add(new Option('Skip', 'skip'));
                 choice.value = candidate.local ? 'skip' : 'import';
                 choice.addEventListener('change', () => clearPreview('merge'));
@@ -752,7 +808,7 @@ export async function mountLorebookTools(root) {
                 const values = new FormData(delimiterForm);
                 const chosenScope = values.get('uid') === CHOSEN_SCOPE;
                 const uids = values.getAll('chosenUid').map(String);
-                if (chosenScope && !uids.length) throw new Error('Choose at least one entry to change.');
+                if (chosenScope && !uids.length) throw new Error(uiText('Choose at least one entry to change.'));
                 await nativePreview('delimiters', 'delimit', {
                     style: values.get('delimiterStyle'), name: values.get('delimiterName') ?? '',
                     nameSource: values.get('nameSource'), uid: chosenScope ? '' : values.get('uid'),

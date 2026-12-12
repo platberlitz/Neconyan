@@ -1,3 +1,4 @@
+import { rememberServerWrite } from './roleplay-server-writes.js';
 import { pinnedImageRepairReceipts } from './roleplay-image-repair-store.js';
 import { reconnectRelocatedRoleplay } from './roleplay-transfer-recovery.js';
 import crypto from 'node:crypto';
@@ -1013,14 +1014,16 @@ function stageChatWrite(lease, input, host, intent, { source, before, beforeByte
     stageRoleplayPayload(lease, id, pending.after.payload, bytes, CHAT_LIMIT, { rawHash, readBack: false });
     for (const payload of memory.payloads) stageRoleplayPayload(lease, id, payload.name, payload.bytes, MAX_ARCHIVE_BYTES);
     state.pending = pending;
-    return prepared.patch ? { records: null, patch: prepared.patch, prepared, beforeFile } : { records: prepared.records, beforeFile };
+    return prepared.patch ? { records: null, patch: prepared.patch, prepared, beforeFile } : { records: prepared.records, beforeFile, serverWrite: prepared.serverWrite };
 }
 
 function prepareAndApplyChatWrite(lease, input, host, intent, context) {
     const staged = stageChatWrite(lease, input, host, intent, context);
     try {
         saveRoleplayAccount(lease);
-        return applyPending(lease, host, staged);
+        const result = applyPending(lease, host, staged);
+        if (staged.serverWrite && result.changed) rememberServerWrite(roleplayLease(lease).state.accountId, result.instanceId, context.before, result, staged.serverWrite);
+        return result;
     } catch (error) { throw Object.assign(error, { roleplayWritePending: true }); }
 }
 

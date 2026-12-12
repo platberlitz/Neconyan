@@ -1,4 +1,7 @@
+import { formatLocaleSlots } from '../../../localization-format.js';
+import { uiText } from '../../../ui-text.js';
 import { detectImageFormat } from './image-metadata.js';
+import { providerError } from './provider-error.js';
 import {
     MAX_IMAGE_BYTES,
     normalizeImageSource,
@@ -212,8 +215,9 @@ function throwGptImageRequestError(result) {
     const status = Number(result.status);
     const detail = extractProviderErrorMessage(result.data)
         || (typeof result.error === 'string' ? result.error.trim().slice(0, 1000) : '');
-    const label = Number.isFinite(status) ? `GPT Image error ${status}` : 'GPT Image request failed';
-    const error = new Error(detail ? `${label}: ${detail}` : label);
+    const error = Number.isFinite(status)
+        ? providerError('GPT Image', status, detail || undefined)
+        : new Error(detail ? `GPT Image request failed: ${detail}` : 'GPT Image request failed');
     if (Number.isFinite(status)) error.status = status;
     error.data = result.data;
     throw error;
@@ -460,7 +464,7 @@ export async function imageResponseToDataUrl(response) {
     const contentType = String(response?.headers?.get?.('content-type') || '').toLowerCase();
     const mime = contentType.split(';', 1)[0].trim();
     if (!mime.startsWith('image/') && mime !== 'application/octet-stream') {
-        throw new Error(`Provider returned ${contentType || 'an unknown content type'} instead of an image`);
+        throw new Error(formatLocaleSlots(uiText('Provider returned ${0} instead of an image'), contentType || 'an unknown content type'));
     }
     return imageBytesToDataUrl(await readResponseArrayBuffer(response, MAX_IMAGE_BYTES));
 }
@@ -552,11 +556,11 @@ export async function materializeProviderImageSource(source, {
         if (error instanceof TypeError && !signal?.aborted && allowBrowserFallback && !forceFetch) return normalized;
         const sourceDescription = describeProviderImageSource(normalized);
         const detail = String(error?.message || 'request failed').split(normalized).join(sourceDescription);
-        throw new Error(`Could not retrieve generated image from ${sourceDescription}: ${detail}`);
+        throw new Error(formatLocaleSlots(uiText('Could not retrieve generated image from ${0}: ${1}'), sourceDescription, detail));
     }
     if (!response.ok) {
         try { await response.body?.cancel?.(); } catch { /* best-effort disposal */ }
-        throw new Error(`Generated image URL returned HTTP ${response.status}`);
+        throw new Error(formatLocaleSlots(uiText('Generated image URL returned HTTP ${0}'), response.status));
     }
 
     const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();

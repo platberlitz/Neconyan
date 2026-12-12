@@ -81,6 +81,7 @@ import {
     getOneCharacter,
     getCharacterSource,
     user_avatar,
+    holdServerWrites,
 } from '../script.js';
 import {
     extension_settings,
@@ -188,6 +189,24 @@ export function getContext() {
         setExtensionPrompt,
         updateChatMetadata,
         saveChat: saveChatConditional,
+        /**
+         * Neconyan: call this if your extension keeps a copy of `chat` (all of it or some messages) or of `chatMetadata`
+         * across an `await` and may put the copy back and save it. Take it in the same step as the copy, with no `await`
+         * in between, and call the function it returns in a `finally` once the copy can no longer be put back, after
+         * the save of what you put back has finished. Calling that function again does nothing.
+         *
+         * Neconyan's server sometimes changes an open chat itself: Mewmory shows hidden messages again, or a reply is
+         * written on the server. The page then carries that change into its next save. While any hold is taken it does
+         * not, and that save shows 'Chat integrity check failed' as before, so your copy cannot undo the server's change
+         * without a word. Keep a hold only as long as the copy may be put back. A hold that is never released lasts
+         * until the page is reloaded, for every chat: until then saves show that popup, as they did before Neconyan
+         * learnt to catch up. Reading messages, or changing them in place, needs no hold.
+         *
+         * It protects only extensions that use it. Older versions have no such function:
+         * `const release = context.holdServerWrites?.() ?? (() => {});`
+         * @returns {() => void}
+         */
+        holdServerWrites,
         openCharacterChat,
         openGroupChat,
         saveMetadata,
