@@ -350,6 +350,7 @@ export async function mountLorebookTools(root) {
             panel.querySelector('.neco-lore-health-summary p').textContent = '';
             const result = await runLorebookHealth(editor.data, {
                 defaults: healthDefaults(),
+                translate,
                 onProgress: fraction => { bar.value = Math.round(fraction * 100); },
                 isCancelled: () => request !== healthRun || mode !== 'health',
             });
@@ -414,7 +415,7 @@ export async function mountLorebookTools(root) {
                 section.append(asIs(node('h4', `${translate(heading)} (${items.length})`)), list);
                 for (const item of items) {
                     const row = node('li');
-                    row.append(node('strong', HEALTH_RULES[item.rule] ?? item.rule), node('p', item.message));
+                    row.append(node('strong', HEALTH_RULES[item.rule] ?? item.rule), asIs(node('p', item.message)));
                     if (item.details) row.append(node('code', item.details));
                     const actions = node('div', '', 'neco-lore-actions');
                     for (const uid of item.entryIds) {
@@ -630,7 +631,7 @@ export async function mountLorebookTools(root) {
                     rollback.disabled = serializeLorebook(state.data) === serializeLorebook(commit.snapshot);
                     for (const sibling of list.querySelectorAll('button')) sibling.setAttribute('aria-pressed', String(sibling === row));
                 });
-                row.append(node('strong', commit.message), node('small', `${commit.id.slice(0, 7)} · ${new Date(commit.timestamp).toLocaleString()}`));
+                row.append(asIs(node('strong', commit.message)), node('small', `${commit.id.slice(0, 7)} · ${new Date(commit.timestamp).toLocaleString()}`));
                 list.append(row);
             }
             renderDiff(diff, changes);

@@ -3,7 +3,7 @@ import {
     canTestEntryKeys, classifyKey, findKeyMatches, keyTestVerdictText, testEntryKeys,
 } from '../public/scripts/neconyan-lorebook-keytest.js';
 import {
-    checkLorebookHealth, healthSignature, quickHealthCount, runLorebookHealth, sanitizeHealthPrefs,
+    checkLorebookHealth, HEALTH_LARGE_BOOK_THRESHOLD, healthSignature, quickHealthCount, runLorebookHealth, sanitizeHealthPrefs,
 } from '../public/scripts/neconyan-lorebook-health.js';
 import { planLorebookRepair, repairChangeText, repairDefectText } from '../public/scripts/neconyan-lorebook-repair.js';
 import {
@@ -143,6 +143,106 @@ describe('Health check', () => {
         expect(result.diagnostics).toHaveLength(2);
         expect(progress.at(-1)).toBe(1);
         expect(await runLorebookHealth(book, { isCancelled: () => true })).toBeNull();
+    });
+
+    test('translates health frames while keeping user-typed titles and keys verbatim', async () => {
+        const frames = {
+            'Entry "${0}" has a regex-shaped key that is not a valid regex - SillyTavern will not treat it as a regex.': 'Eintrag „${0}“ hat ungültigen Regex.',
+            'Entry "${0}" content has a malformed whole-content wrapper.': 'Eintrag „${0}“ hat defekten Wrapper.',
+            'Entry "${0}" is constant - SillyTavern ignores all of its keys, including these secondary keys.': 'Eintrag „${0}“ ist konstant.',
+            'Entry "${0}" is not selective - SillyTavern ignores its secondary keys.': 'Eintrag „${0}“ ist nicht selektiv.',
+            'Entry "${0}" is selective but has no secondary keys to match against.': 'Eintrag „${0}“ hat keine sekundären Schlüssel.',
+            'Entry "${0}" has no primary keys and no alternate activation source - it can never activate.': 'Eintrag „${0}“ kann nie aktiviert werden.',
+            'Entries ${0} share the primary key \'${1}\' - they compete for the same activation, but their shared inclusion group makes the tie intentional.': 'Einträge ${0} teilen sich „${1}“ mit Gruppe.',
+            'Entries ${0} share the primary key \'${1}\' - they compete for the same activation.': 'Einträge ${0} teilen sich „${1}“.',
+            'Entry "${0}" content contains its own keys - it may activate itself during recursion.': 'Eintrag „${0}“ löst sich selbst aus.',
+            'Entries ${0} may activate during recursion in a loop.': 'Einträge ${0} bilden eine Schleife.',
+            'The editor cannot open this entry because its record or ID is damaged.': 'Beschädigter Eintrag.',
+            'Lorebook has ${0} entries - the recursion cycle and self-trigger checks are skipped above ${1} for performance.': 'Lorebook hat ${0} Einträge (Limit ${1}).',
+        };
+        const dictionary = {
+            ...frames,
+            Default: 'Standard',
+            Settings: 'Einstellungen',
+            'A $& $1 "B"': 'Übersetzt',
+            '/[Default/': 'Ungültig',
+        };
+        const seenKeys = [];
+        const translate = key => {
+            seenKeys.push(key);
+            return dictionary[key] ?? key;
+        };
+
+        const book = {
+            entries: {
+                0: entry(0, { comment: 'Default', key: ['/[Default/'] }),
+                1: entry(1, { comment: 'Default', key: ['alpha'], content: '<Default>\nbody\n</Other>' }),
+                2: entry(2, { comment: 'Settings', key: ['beta'], keysecondary: ['x'], constant: true }),
+                3: entry(3, { comment: 'A $& $1 "B"', key: ['gamma'], keysecondary: ['x'] }),
+                4: entry(4, { comment: 'Default', key: ['delta'], selective: true }),
+                5: entry(5, { comment: 'Default' }),
+                6: entry(6, { comment: 'Default', key: ['Default'], content: 'Default' }),
+                7: entry(7, { comment: 'Settings', key: ['Default'] }),
+                8: entry(8, { comment: 'Default', key: ['A $& $1 "B"'], group: 'Default' }),
+                9: entry(9, { comment: 'A $& $1 "B"', key: ['A $& $1 "B"'], group: 'Default' }),
+                10: entry(10, { comment: 'Default', key: ['loopA'], content: 'loopB' }),
+                11: entry(11, { comment: 'Settings', key: ['loopB'], content: 'loopA' }),
+                12: { content: 'Missing ID.' },
+            },
+        };
+
+        const syncResult = checkLorebookHealth(book, { translate });
+        const asyncResult = await runLorebookHealth(book, { translate });
+        expect(asyncResult).toEqual(syncResult);
+
+        const largeEntries = {};
+        for (let idx = 0; idx <= HEALTH_LARGE_BOOK_THRESHOLD; idx++) {
+            largeEntries[idx] = entry(idx, { comment: `Item ${idx}`, constant: true });
+        }
+        const largeResult = checkLorebookHealth({ entries: largeEntries }, { translate });
+
+        for (const frame of Object.keys(frames)) {
+            expect(seenKeys).toContain(frame);
+        }
+        for (const userText of ['Default', 'Settings', 'A $& $1 "B"', '/[Default/']) {
+            expect(seenKeys).not.toContain(userText);
+        }
+
+        const allMessages = [...syncResult.diagnostics, ...largeResult.diagnostics].map(item => item.message);
+        for (const message of allMessages) {
+            expect(message).not.toContain('Standard');
+            expect(message).not.toContain('Einstellungen');
+            expect(message).not.toContain('Übersetzt');
+        }
+        expect(syncResult.diagnostics.map(item => item.message)).toEqual(expect.arrayContaining([
+            'Beschädigter Eintrag.',
+            'Eintrag „Default“ hat ungültigen Regex.',
+            'Eintrag „Default“ hat defekten Wrapper.',
+            'Eintrag „Settings“ ist konstant.',
+            'Eintrag „A $& $1 "B"“ ist nicht selektiv.',
+            'Eintrag „Default“ kann nie aktiviert werden.',
+            'Einträge "Default" and "Settings" teilen sich „Default“.',
+            'Einträge "Default" and "A $& $1 "B"" teilen sich „A $& $1 "B"“ mit Gruppe.',
+            'Einträge "Default" and "Settings" bilden eine Schleife.',
+            'Eintrag „Default“ hat keine sekundären Schlüssel.',
+            'Eintrag „Default“ löst sich selbst aus.',
+        ]));
+        expect(largeResult.diagnostics).toEqual([
+            expect.objectContaining({
+                rule: 'recursion-cycle',
+                message: `Lorebook hat ${HEALTH_LARGE_BOOK_THRESHOLD + 1} Einträge (Limit ${HEALTH_LARGE_BOOK_THRESHOLD}).`,
+            }),
+        ]);
+
+        const englishDefault = checkLorebookHealth(book);
+        const englishInvalidTranslator = checkLorebookHealth(book, { translate: 'not-a-function' });
+        expect(englishInvalidTranslator).toEqual(englishDefault);
+        expect(englishDefault.diagnostics.map(item => item.message)).toEqual(expect.arrayContaining([
+            'The editor cannot open this entry because its record or ID is damaged.',
+            'Entry "Default" has no primary keys and no alternate activation source - it can never activate.',
+            'Entries "Default" and "Settings" share the primary key \'Default\' - they compete for the same activation.',
+            'Entries "Default" and "A $& $1 "B"" share the primary key \'A $& $1 "B"\' - they compete for the same activation, but their shared inclusion group makes the tie intentional.',
+        ]));
     });
 });
 
