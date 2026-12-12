@@ -339,6 +339,77 @@ describe('protected browser save authority', () => {
     }
 });
 
+describe('a save that meets writes of the server itself', () => {
+    const refusal = revision => response(400, { error: 'integrity', roleplay: { account, source: { ...source, revision, rawHash: 'c'.repeat(64) } },
+        serverWrites: [{ count: 1, settings: [['variables', [], [{ turn: revision }]]], rows: [], tail: null, append: [] }] });
+    const send = async (answers, { catchUp = jest.fn(() => true), data = payload(), key = 'caught-up' } = {}) => {
+        rememberRoleplayRead(locator, evidence);
+        const token = beginRoleplaySave(locator, { operationKey: key });
+        const sent = [];
+        const result = await sendRoleplaySave(token, data, async body => {
+            sent.push(JSON.parse(body));
+            return answers(sent.length, body);
+        }, undefined, { catchUp });
+        finishRoleplaySave(token);
+        return { result, sent, catchUp };
+    };
+
+    test('is sent once more over the version it carried, under a key of its own', async () => {
+        const { result, sent, catchUp } = await send((count, body) => count === 1 ? refusal(2) : acknowledged(body));
+        expect(result.ok).toBe(true);
+        expect(catchUp).toHaveBeenCalledTimes(1);
+        expect(sent.map(body => [body.roleplay.source.revision, body.roleplay.operationKey])).toEqual([[1, 'caught-up'], [2, 'caught-up~1']]);
+        expect(sent[1].chat).toEqual([{ chat_metadata: { variables: { turn: 2 } } }, { mes: 'queued text' }]);
+    });
+
+    test('says, for the server log, that it caught up and over which version it was first sent', async () => {
+        const plain = revision => response(400, { error: 'integrity', roleplay: { account, source: { ...source, revision, rawHash: 'c'.repeat(64) } },
+            serverWrites: [{ count: 1, settings: [], rows: [], tail: null, append: [] }] });
+        const { sent } = await send((count, body) => count < 3 ? plain(count + 1) : acknowledged(body));
+        expect(sent.map(body => body.roleplay.catchUp)).toEqual([undefined, { round: 1, from: source }, { round: 2, from: source }]);
+    });
+
+    test('does not say it caught up when it is an overwrite', async () => {
+        rememberRoleplayRead(locator, evidence);
+        const token = beginRoleplaySave(locator, { operationKey: 'overwrite-after-catch-up' });
+        const sent = [];
+        const catchUp = jest.fn(() => catchUp.mock.calls.length === 1);
+        const refused = await sendRoleplaySave(token, payload(), async body => {
+            sent.push(JSON.parse(body));
+            return refusal(sent.length + 1);
+        }, undefined, { catchUp });
+        expect(refused.ok).toBe(false);
+        expect(sent.map(body => body.roleplay.catchUp?.round)).toEqual([undefined, 1]);
+        confirmRoleplayOverwrite(token, 'confirmed-overwrite');
+        await sendRoleplaySave(token, { ...payload(), force: true }, async body => {
+            sent.push(JSON.parse(body));
+            return acknowledged(body);
+        }, undefined, { catchUp });
+        finishRoleplaySave(token);
+        expect(sent.at(-1)).toMatchObject({ force: true, roleplay: { operationKey: 'confirmed-overwrite' } });
+        expect(sent.at(-1).roleplay.catchUp).toBeUndefined();
+    });
+
+    test('is refused as before when the page cannot carry them, or the server does not name them', async () => {
+        const declined = await send(() => refusal(2), { catchUp: jest.fn(() => false) });
+        expect(declined.result).toMatchObject({ ok: false, data: { error: 'integrity' } });
+        expect(declined.sent).toHaveLength(1);
+        const unnamed = await send(() => response(400, { error: 'integrity', roleplay: { account, source: { ...source, revision: 2 } } }));
+        expect(unnamed.result.ok).toBe(false);
+        expect(unnamed.catchUp).not.toHaveBeenCalled();
+    });
+
+    test('stops after five rounds, and never carries anything into a forced save', async () => {
+        const chased = await send(count => response(400, { error: 'integrity', roleplay: { account, source: { ...source, revision: count + 1, rawHash: 'c'.repeat(64) } },
+            serverWrites: [{ count: 1, settings: [], rows: [], tail: null, append: [] }] }));
+        expect(chased.result.ok).toBe(false);
+        expect(chased.sent).toHaveLength(6);
+        const forced = await send(() => refusal(2), { data: { ...payload(), force: true } });
+        expect(forced.result.ok).toBe(false);
+        expect(forced.catchUp).not.toHaveBeenCalled();
+    });
+});
+
 describe('unconfirmed save recovery', () => {
     const hashFor = revision => String(revision % 10).repeat(64);
     // A server that applies each save on top of the version it names, and replays a receipt for a key it already applied.

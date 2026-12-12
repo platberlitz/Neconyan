@@ -7,6 +7,8 @@ describe('Guided Correction', () => {
     let eventTypes;
     let extensionSettings;
     let generate;
+    let holds;
+    let holdServerWrites;
     let textarea;
     let workflows;
     let routing;
@@ -37,6 +39,12 @@ describe('Guided Correction', () => {
         };
         eventSource = { emit: jest.fn(async () => {}) };
         generate = jest.fn();
+        holds = new Set();
+        holdServerWrites = jest.fn(() => {
+            const hold = {};
+            holds.add(hold);
+            return () => holds.delete(hold);
+        });
         extensionSettings = {
             'guided-generations': {
                 injectionEndRole: 'system',
@@ -77,6 +85,7 @@ describe('Guided Correction', () => {
             Generate: generate,
             eventSource,
             event_types: eventTypes,
+            holdServerWrites,
             is_send_press: false,
         }));
         await jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({
@@ -436,5 +445,63 @@ describe('Guided Correction', () => {
         expect(textarea.value).toBe('Different draft');
         expect(context.chat[0].mes).toBe('Different reply');
         expect(globalThis.toastr.error).not.toHaveBeenCalled();
+    });
+
+    const reply = { name: 'Bot', mes: 'Fresh reply' };
+    const elsewhere = () => { context = { ...context, chatId: 'different', chat: [{ name: 'Other', mes: 'Different reply' }] }; };
+    test.each([
+        ['a new reply', () => generate.mockImplementation(async () => { context.chat.splice(1, 1, reply); })],
+        ['a correction written after the old reply', () => generate.mockImplementation(async () => { context.chat.push(reply); })],
+        ['a provider that fails', () => generate.mockRejectedValue(new Error('Provider failed'))],
+        ['a reply that never came', () => {}],
+        ['a restored chat that cannot be drawn or saved', () => {
+            context.saveChat.mockRejectedValue(new Error('Offline'));
+            generate.mockImplementation(async () => { context.redisplayChat.mockRejectedValueOnce(new Error('Not drawn')); });
+        }],
+        ['a guide that cannot be added', () => context.executeSlashCommandsWithOptions.mockRejectedValue(new Error('No commands'))],
+        ['a chat switched while the guide is added', () => {
+            const add = context.executeSlashCommandsWithOptions.getMockImplementation();
+            context.executeSlashCommandsWithOptions.mockImplementationOnce(async command => { await add(command); elsewhere(); });
+        }],
+        ['a chat switched while later messages are set aside', () => context.redisplayChat.mockImplementationOnce(async () => elsewhere())],
+        ['a chat switched while the reply runs', () => generate.mockImplementation(async () => elsewhere())],
+    ])('keeps server changes out from its copy of the chat until the last save, and lets them in again after %s', async (_name, arrange) => {
+        const rows = [{ is_user: true, mes: 'Prompt' }, { name: 'Bot', mes: 'Old reply' }, { is_user: true, mes: 'Later message' }];
+        context.chatId = 'original';
+        context.chat.push(...rows);
+        arrange();
+        const seen = [];
+        const watch = (name, mock) => {
+            const run = mock.getMockImplementation();
+            mock.mockImplementation(async (...args) => { seen.push([name, holds.size]); return run?.(...args); });
+        };
+        // What the next task sees once the copy exists: the hold has to come with it.
+        context.chat.map = function (...args) {
+            queueMicrotask(() => seen.push(['copy', holds.size]));
+            return Array.prototype.map.apply(this, args);
+        };
+        for (const [name, mock] of Object.entries({ generate, save: context.saveChat, drop: context.deleteMessage })) watch(name, mock);
+        workflows.capturePagePrompts.mockImplementation(async () => { seen.push(['before the copy', holds.size]); return null; });
+        workflows.ready = true;
+        const quiet = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const { guidedRegenerate } = await import('../public/scripts/extensions/guided-generations/scripts/guidedCorrection.js');
+        await guidedRegenerate();
+        quiet.mockRestore();
+        expect(seen.slice(0, 2)).toEqual([['before the copy', 0], ['copy', 1]]);
+        expect(seen.slice(2).filter(([, held]) => held !== 1)).toEqual([]);
+        expect(holdServerWrites).toHaveBeenCalledTimes(1);
+        expect(holds.size).toBe(0);
+    });
+
+    test.each(['accepted', 'refused'])('a reply the server writes (%s) is asked for without keeping server changes out', async outcome => {
+        context.chat.push({ is_user: true, mes: 'Prompt' }, { name: 'Bot', mes: 'Old reply' });
+        workflows.ready = true;
+        if (outcome === 'refused') workflows.submitRoleplayWorkflow.mockRejectedValueOnce(new Error('The chat changed.'));
+        const quiet = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const { guidedRegenerate } = await import('../public/scripts/extensions/guided-generations/scripts/guidedCorrection.js');
+        await guidedRegenerate();
+        quiet.mockRestore();
+        expect(workflows.submitRoleplayWorkflow).toHaveBeenCalledTimes(1);
+        expect(holdServerWrites).not.toHaveBeenCalled();
     });
 });

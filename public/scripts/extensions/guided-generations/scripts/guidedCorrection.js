@@ -1,4 +1,4 @@
-import { Generate, eventSource, event_types, is_send_press } from '../../../../script.js';
+import { Generate, eventSource, event_types, holdServerWrites, is_send_press } from '../../../../script.js';
 import { is_group_generating } from '../../../group-chats.js';
 import { isReportedImageRefusal } from '../../../prompt-media-client.js';
 import {
@@ -186,7 +186,8 @@ async function guidedReplacement(regenerate) {
     }
 
     const context = getContext();
-    const chatSnapshot = context.chat.map(cloneChatMessage);
+    let chatSnapshot = null;
+    let releaseServerWrites = null;
     let trailingMessages = [];
     let didRestoreSnapshot = false;
     let injectionAttempted = false;
@@ -207,6 +208,11 @@ async function guidedReplacement(regenerate) {
         if (await submitGuidedWorkflow(hasGuide ? workflow : 'roleplay.correct',
             hasGuide ? { text: filledPrompt, depth, role: injectionRole, scan: true } : undefined)) return;
         if (!isOriginalChat()) return;
+
+        // Copied only once the reply is known to run here: the save before a server reply may still pick up what the
+        // server changed. From the copy until it can no longer be put back, no save may.
+        chatSnapshot = context.chat.map(cloneChatMessage);
+        releaseServerWrites = holdServerWrites();
 
         if (hasGuide) {
             // A literal pipe in the direction must not become another slash command.
@@ -259,6 +265,7 @@ async function guidedReplacement(regenerate) {
 
         if (!isReportedImageRefusal(error)) toastr.error(String(error?.message || error), label);
     } finally {
+        releaseServerWrites?.();
         if (isOriginalChat()) {
             if (browserGenerationAttempted && (!textarea.value || textarea.value === originalInput)) {
                 textarea.value = originalInput;
