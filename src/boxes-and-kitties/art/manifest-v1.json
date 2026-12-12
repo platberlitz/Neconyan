@@ -50,66 +50,66 @@
       {
         "id": "bg-cm-tea-shop",
         "file": "bg-cm-tea-shop.webp",
-        "w": 960,
-        "h": 540,
-        "bytes": 99344,
-        "sha256": "23a93244e973d6df2cdbcd8836268d6f2bc9756411445b9e57567b9914c79ecf"
+        "w": 1280,
+        "h": 720,
+        "bytes": 156270,
+        "sha256": "be17ad1c2c33a67c79aff2787e8e03857efe34dca839c4bf27f36a27ea40f433"
       },
       {
         "id": "bg-gh-manor-gate",
         "file": "bg-gh-manor-gate.webp",
-        "w": 960,
-        "h": 540,
-        "bytes": 94456,
-        "sha256": "db049f071eed09c9a39a576f2140524253978bb5875fcb8978d6f87c85ab782a"
+        "w": 1280,
+        "h": 720,
+        "bytes": 111994,
+        "sha256": "43aab17f2e82227d4a3824b81697fe184af7adacdd225d903bde5a04edbd8169"
       },
       {
         "id": "bg-hf-royal-road",
         "file": "bg-hf-royal-road.webp",
-        "w": 960,
-        "h": 540,
-        "bytes": 98410,
-        "sha256": "f872ce3a7f84b03274bb42d90e6c989268174fbe88c157026dbab38c116dc915"
+        "w": 1280,
+        "h": 720,
+        "bytes": 153636,
+        "sha256": "c9553e0007f0e6c1f3a80414ef933cc1efb2e24b52445d40fc9b103039850508"
       },
       {
         "id": "bg-pa-overpass-ruin",
         "file": "bg-pa-overpass-ruin.webp",
-        "w": 960,
-        "h": 540,
-        "bytes": 55552,
-        "sha256": "f78f859af48d2aaf7c3d1d551d1b9cdbe10f6627b4a5fcd69bbd2fea80c0ff19"
+        "w": 1280,
+        "h": 720,
+        "bytes": 66806,
+        "sha256": "6db0df1b9861d4da99872cec622f1e16f7522991e31543369b79b113a6eefa3f"
       },
       {
         "id": "bg-ps-ship-deck",
         "file": "bg-ps-ship-deck.webp",
-        "w": 960,
-        "h": 540,
-        "bytes": 92890,
-        "sha256": "1a8f13f98384a415adb3ddc536ec545d370e44534a9bc9e1632168b90a528aaa"
+        "w": 1280,
+        "h": 720,
+        "bytes": 131068,
+        "sha256": "1d2ac5d71c91bcdd0ccfee34db37dc2ff9bd20d91b00f606530c3e383b5da1bb"
       },
       {
         "id": "bg-so-command-bridge",
         "file": "bg-so-command-bridge.webp",
-        "w": 960,
-        "h": 540,
-        "bytes": 53470,
-        "sha256": "2c300157f2583a08dccbe53c78cd41aac5f7a81c007491e214c2103fe1143096"
+        "w": 1280,
+        "h": 720,
+        "bytes": 65452,
+        "sha256": "065b606b5c3b4ea4786929624ccfd155286f683bbfd0903fb80b0ddde44ccfb5"
       },
       {
         "id": "bg-sw-lake-shore",
         "file": "bg-sw-lake-shore.webp",
-        "w": 960,
-        "h": 540,
-        "bytes": 72344,
-        "sha256": "2a4e7c03054dd72275b4811113dbdbcd9458efd687df8bcc4226e2aabe0c419f"
+        "w": 1280,
+        "h": 720,
+        "bytes": 86020,
+        "sha256": "6c60681d8a2ea6dd30fac59a676c48e12fceb122cf99e0631017d9f9899cd5b5"
       },
       {
         "id": "bg-uf-subway-platform",
         "file": "bg-uf-subway-platform.webp",
-        "w": 960,
-        "h": 540,
-        "bytes": 34620,
-        "sha256": "d6f340e264c0c5ac04956f88fc730c7cac31fd5d331ceabf4ce98ca2ab7fd450"
+        "w": 1280,
+        "h": 720,
+        "bytes": 43624,
+        "sha256": "482e8416c00dcbad72436318fa6d8221927984639fefa14c726bdf66fe0b90d8"
       },
       {
         "id": "emblem-mode-plain",
@@ -130,66 +130,66 @@
       {
         "id": "gm-beau-grim",
         "file": "gm-beau-grim.webp",
-        "w": 384,
-        "h": 576,
-        "bytes": 24758,
-        "sha256": "cc6859eb42d22f0ab61e06939c9e57d591f6109622dee14e2e356b0229d28a4b"
+        "w": 512,
+        "h": 768,
+        "bytes": 40456,
+        "sha256": "5880871a4d62c126a4c7eb70f81272311c58aa245f615c30fb1a39c096da0bec"
       },
       {
         "id": "gm-beau-neutral",
         "file": "gm-beau-neutral.webp",
-        "w": 384,
-        "h": 576,
-        "bytes": 25242,
-        "sha256": "aed7786715d70e94abc736b5ea4caf92e6062f6064cff0e7401b8d0818a2036a"
+        "w": 512,
+        "h": 768,
+        "bytes": 40896,
+        "sha256": "65d7f77e50d7466654bfbf814d0f71c1c23f3c7e6b8bdbccb700b62a4c8cc789"
       },
       {
         "id": "gm-beau-pleased",
         "file": "gm-beau-pleased.webp",
-        "w": 384,
-        "h": 576,
-        "bytes": 24698,
-        "sha256": "ba68979d0fdbac53a80b59f9595b53365f576fcbd2ff20ba86575cafe15f6309"
+        "w": 512,
+        "h": 768,
+        "bytes": 40624,
+        "sha256": "566080d30f3fa73b7199ea1d6f0a838542739b360d23479e6bdc3815b0886b08"
       },
       {
         "id": "gm-beau-worried",
         "file": "gm-beau-worried.webp",
-        "w": 384,
-        "h": 576,
-        "bytes": 21286,
-        "sha256": "5fe32e1dff664cc3fa7a7efe6f98e3f86385103a158ee3d6f76d06cd54cff010"
+        "w": 512,
+        "h": 768,
+        "bytes": 35446,
+        "sha256": "2c1168efd08f3027445cace6a7f17b35b497586acb2f914471917dc86b889a45"
       },
       {
         "id": "gm-bella-grim",
         "file": "gm-bella-grim.webp",
-        "w": 384,
-        "h": 576,
-        "bytes": 24654,
-        "sha256": "5e0d3b73effd56443b87ad30197d8ec7b7b3247481b818dcb8d5cb79fd23aa15"
+        "w": 512,
+        "h": 768,
+        "bytes": 40306,
+        "sha256": "bc6407e6363d90a1740efd6d2bf422410716285c6f19f4fe69ff0765ee70f597"
       },
       {
         "id": "gm-bella-neutral",
         "file": "gm-bella-neutral.webp",
-        "w": 384,
-        "h": 576,
-        "bytes": 22468,
-        "sha256": "c74dd5ad3fa0fdc35e6515fb6de119c41db2b8752aae56601971ab078ffc399e"
+        "w": 512,
+        "h": 768,
+        "bytes": 36650,
+        "sha256": "b44a39127d46e2baacb1427eb5ba64a417a0273c32660df16df21de370c478df"
       },
       {
         "id": "gm-bella-pleased",
         "file": "gm-bella-pleased.webp",
-        "w": 384,
-        "h": 576,
-        "bytes": 23244,
-        "sha256": "3fdc971a7493a0aedbd6b73ec1d7ec0e8bd5607475afff3b0506855ae45dd9d8"
+        "w": 512,
+        "h": 768,
+        "bytes": 38482,
+        "sha256": "a612ce0c4db74fce9df1b797d296f3f9865f39a71be3628144e6baee9b1fc079"
       },
       {
         "id": "gm-bella-worried",
         "file": "gm-bella-worried.webp",
-        "w": 384,
-        "h": 576,
-        "bytes": 22792,
-        "sha256": "3297c0be7140d4e6f42569e9ec326c35bbe8236df378e4c8b4b8479ee2500f71"
+        "w": 512,
+        "h": 768,
+        "bytes": 37570,
+        "sha256": "cddec9864468d187200aad6f0acb67fe083bc7eb86a66abf825c6c8ad32d70e8"
       },
       {
         "id": "loading-vignette",

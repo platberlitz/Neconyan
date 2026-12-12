@@ -305,3 +305,219 @@ test('real Linux WebKit phone rendering on Phantom Stage and Casebook Column', a
         await browser.close();
     }
 });
+
+test('images load cleanly without distortion or clipping across Hall, Setup, Table, Studios, Battle, and Medallions', async ({ app }) => {
+    test.setTimeout(180000);
+    const { page } = await openAccount(app, { phone: true });
+    const failedImgResponses = [];
+    page.on('response', response => {
+        if (response.url().includes('/img/boxes-and-kitties/') && response.status() >= 400) {
+            failedImgResponses.push({ status: response.status(), url: response.url() });
+        }
+    });
+
+    async function assertAllVisibleImagesHealthy(surfaceLabel) {
+        await expect.poll(async () => page.evaluate(() => {
+            const imgs = [...document.querySelectorAll('#bk-root img')];
+            const broken = [];
+            const distorted = [];
+            for (const img of imgs) {
+                const cs = getComputedStyle(img);
+                const r = img.getBoundingClientRect();
+                if (cs.display === 'none' || cs.visibility === 'hidden' || r.width === 0 || r.height === 0) continue;
+                if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+                    broken.push({ cls: img.className, src: img.getAttribute('src') });
+                    continue;
+                }
+                const fit = cs.objectFit;
+                if (fit === 'fill' || !fit) {
+                    const natRatio = img.naturalWidth / img.naturalHeight;
+                    const renRatio = r.width / r.height;
+                    if (Math.abs(natRatio - renRatio) / Math.max(natRatio, renRatio) > 0.08) {
+                        distorted.push({ cls: img.className, nat: [img.naturalWidth, img.naturalHeight], ren: [Math.round(r.width), Math.round(r.height)] });
+                    }
+                }
+            }
+            return { broken, distorted };
+        }), { timeout: 15000, message: `${surfaceLabel}: all visible images healthy without distortion` }).toEqual({ broken: [], distorted: [] });
+    }
+
+    // 1. Hall
+    await openMode(page);
+    await assertAllVisibleImagesHealthy('Hall');
+
+    // Verify upgraded core GM sprites (512x768) and core backgrounds (1280x720) served live.
+    const coreDims = await page.evaluate(async () => {
+        const probe = src => new Promise((resolve, reject) => {
+            const img = new window.Image();
+            img.onload = () => resolve({ src, w: img.naturalWidth, h: img.naturalHeight });
+            img.onerror = () => reject(new Error(`failed to load ${src}`));
+            img.src = src;
+        });
+        return Promise.all([
+            probe('img/boxes-and-kitties/core/gm-beau-neutral.webp'),
+            probe('img/boxes-and-kitties/core/gm-bella-neutral.webp'),
+            probe('img/boxes-and-kitties/core/bg-hf-royal-road.webp'),
+            probe('img/boxes-and-kitties/core/bg-cm-tea-shop.webp'),
+        ]);
+    });
+    expect(coreDims[0]).toMatchObject({ w: 512, h: 768 });
+    expect(coreDims[1]).toMatchObject({ w: 512, h: 768 });
+    expect(coreDims[2]).toMatchObject({ w: 1280, h: 720 });
+    expect(coreDims[3]).toMatchObject({ w: 1280, h: 720 });
+
+    // 2 & 3. Setup (including GM picker sprites) -> Table
+    await beginCampaign(page, {
+        phone: true,
+        gm: 'beau',
+        beforeBegin: async () => {
+            await assertAllVisibleImagesHealthy('Setup');
+        },
+    });
+    await goToFirstStoryPage(page, true);
+    await assertAllVisibleImagesHealthy('Table');
+
+    // 4. Medallion actor token check: fills its square medallion with object-fit: cover and object-position 50% 8%.
+    const medallionCheck = await page.evaluate(async () => {
+        const { actorToken } = await import('/scripts/boxes-and-kitties/components/actor.js');
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:12px;top:12px;z-index:9999;--bk-medallion:56px;';
+        const token = actorToken(
+            { id: 'beau', name: 'Beau', kind: 'gm', hp: 10, hpMax: 10 },
+            { spriteUrl: 'img/boxes-and-kitties/core/gm-beau-neutral.webp' },
+        );
+        host.appendChild(token);
+        document.querySelector('#bk-root').appendChild(host);
+        const img = token.querySelector('.bk-actor-sprite');
+        await new Promise(resolve => { if (img.complete) resolve(); else { img.onload = resolve; img.onerror = resolve; } });
+        const med = token.querySelector('.bk-medallion').getBoundingClientRect();
+        const r = img.getBoundingClientRect();
+        const cs = getComputedStyle(img);
+        const result = {
+            medW: Math.round(med.width),
+            medH: Math.round(med.height),
+            imgW: Math.round(r.width),
+            imgH: Math.round(r.height),
+            objectFit: cs.objectFit,
+            objectPosition: cs.objectPosition,
+            natW: img.naturalWidth,
+            natH: img.naturalHeight,
+        };
+        host.remove();
+        return result;
+    });
+    expect(medallionCheck.medW).toBe(56);
+    expect(medallionCheck.medH).toBe(56);
+    expect(medallionCheck.imgW).toBe(56);
+    expect(medallionCheck.imgH).toBe(56);
+    expect(medallionCheck.objectFit).toBe('cover');
+    expect(medallionCheck.objectPosition).toBe('50% 8%');
+    expect(medallionCheck.natW).toBe(512);
+    expect(medallionCheck.natH).toBe(768);
+
+    // 5. Table Studio (zero 404 preview sprite!)
+    await openStudioFromTable(page, true);
+    await assertAllVisibleImagesHealthy('Table Studio');
+    const studioSpriteLoaded = await page.evaluate(() => {
+        const actorImg = document.querySelector('#bk-root .bk-studio-actor-img');
+        return Boolean(actorImg && actorImg.complete && actorImg.naturalWidth === 512 && actorImg.naturalHeight === 768);
+    });
+    expect(studioSpriteLoaded).toBe(true);
+
+    // 6. Asset Studio (upload a real portrait sprite and verify thumbnail fits inside its 16/10 box!)
+    await press(page, page.locator(`${ROOT} .bk-studio-back`), true);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await press(page, page.locator(`${ROOT} .bk-menu-button`), true);
+    await press(page, page.locator(`${ROOT} .bk-menu .bk-asset-studio-open`), true);
+    await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 30000 });
+    await press(page, page.locator(`${ROOT} .bk-asset-studio .bk-as-tab`, { hasText: 'Sprites' }), true);
+    await press(page, page.locator(`${ROOT} .bk-asset-studio .bk-as-tab`, { hasText: 'Upload' }), true);
+    const spriteFile = new URL('../public/img/boxes-and-kitties/core/gm-beau-neutral.webp', import.meta.url).pathname;
+    await page.locator(`${ROOT} .bk-as-file-input`).setInputFiles(spriteFile);
+    await expect(page.locator(`${ROOT} .bk-as-upload-submit`)).toBeEnabled({ timeout: 15000 });
+    await press(page, page.locator(`${ROOT} .bk-as-upload-submit`), true);
+    const savedTab = page.locator(`${ROOT} .bk-as-tab[data-bk-view="saved"]`);
+    await expect(savedTab).toContainText('1', { timeout: 20000 });
+    await press(page, savedTab, true);
+    await expect(page.locator(`${ROOT} .bk-as-thumb-wrap[data-bk-kind="sprite"] .bk-as-thumb`).first()).toBeVisible({ timeout: 15000 });
+    await assertAllVisibleImagesHealthy('Asset Studio');
+    const thumbFit = await page.evaluate(() => {
+        const wrap = document.querySelector('#bk-root .bk-as-thumb-wrap[data-bk-kind="sprite"]');
+        const img = wrap?.querySelector('.bk-as-thumb');
+        const wr = wrap.getBoundingClientRect();
+        const ir = img.getBoundingClientRect();
+        return {
+            wrapW: Math.round(wr.width),
+            wrapH: Math.round(wr.height),
+            imgW: Math.round(ir.width),
+            imgH: Math.round(ir.height),
+            objectFit: getComputedStyle(img).objectFit,
+        };
+    });
+    expect(thumbFit.imgH).toBeLessThanOrEqual(thumbFit.wrapH + 2);
+    expect(thumbFit.imgW).toBeLessThanOrEqual(thumbFit.wrapW + 2);
+    expect(thumbFit.objectFit).toBe('contain');
+
+    // 7. Battle stage image health & medallion check via real createBattleView()
+    const battleAudit = await page.evaluate(async () => {
+        const { createBattleView } = await import('/scripts/boxes-and-kitties/views/battle.js');
+        const host = document.createElement('div');
+        host.className = 'bk-battle-probe';
+        document.querySelector('#bk-root').appendChild(host);
+        const bv = createBattleView();
+        host.appendChild(bv.stage);
+        bv.update({
+            art: {
+                sceneBg: 'img/boxes-and-kitties/core/bg-hf-royal-road.webp',
+                battleSprites: {
+                    foes: ['img/boxes-and-kitties/core/gm-bella-grim.webp'],
+                    allies: ['img/boxes-and-kitties/core/gm-beau-neutral.webp'],
+                },
+            },
+            state: {
+                battle: {
+                    frame: 'fight',
+                    name: 'Bridge Skirmish',
+                    round: 1,
+                    pool: 'health',
+                    actors: [
+                        { id: 'foe-1', side: 'foe', kind: 'foe', name: 'Thorn Cat', hp: 10, hpMax: 10 },
+                        { id: 'ally-1', side: 'party', kind: 'member', role: 'vanguard', name: 'Companion', hp: 12, hpMax: 12 },
+                    ],
+                    intents: [],
+                },
+            },
+        });
+        const imgs = [...host.querySelectorAll('img')];
+        await Promise.all(imgs.map(img => new Promise(resolve => {
+            if (img.complete) resolve();
+            else { img.onload = resolve; img.onerror = resolve; }
+        })));
+        const broken = imgs.filter(img => !img.complete || img.naturalWidth === 0).map(img => img.getAttribute('src'));
+        const medallions = [...host.querySelectorAll('.bk-medallion[data-bk-has-sprite="true"]')].map(med => {
+            const img = med.querySelector('.bk-actor-sprite');
+            const mr = med.getBoundingClientRect();
+            const ir = img.getBoundingClientRect();
+            const cs = getComputedStyle(img);
+            return {
+                medW: Math.round(mr.width),
+                medH: Math.round(mr.height),
+                imgW: Math.round(ir.width),
+                imgH: Math.round(ir.height),
+                objectFit: cs.objectFit,
+                objectPosition: cs.objectPosition,
+            };
+        });
+        host.remove();
+        return { imgCount: imgs.length, broken, medallions };
+    });
+    expect(battleAudit.imgCount).toBeGreaterThanOrEqual(3);
+    expect(battleAudit.broken).toEqual([]);
+    for (const m of battleAudit.medallions) {
+        expect(m.imgW).toBe(m.medW);
+        expect(m.imgH).toBe(m.medH);
+        expect(m.objectFit).toBe('cover');
+        expect(m.objectPosition).toBe('50% 8%');
+    }
+    expect(failedImgResponses).toEqual([]);
+});
