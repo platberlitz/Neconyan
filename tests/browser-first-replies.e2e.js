@@ -194,12 +194,13 @@ const PROVIDER_FAILURE_GENERIC_TOAST = true;
 // The server group route saves, acknowledges settings and submits before it answers; its refusal event can arrive well after a browser refusal.
 const REFUSAL_EVENT_TIMEOUT_MS = 30000;
 
-const createRefusalAccount = async (app, phone) => {
+const createRefusalAccount = async (app, phone, configure = () => {}) => {
     const account = await app.account({ phone, activeConnection: true,
         contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {},
         configureSettings(saved) {
             saved.power_user.auto_swipe = false;
             saved.power_user.auto_continue = { enabled: false };
+            configure(saved);
         } });
     if (phone) await installIPhoneSafari(account.context);
     return account;
@@ -527,6 +528,73 @@ test.describe('browser image refusal notice', () => {
         expect(await page.evaluate(() => window.__refusals.length)).toBe(1);
         await expect(noticeToast(page)).toHaveCount(1);
         await expect(noticeToast(page).locator('.toast-title')).toHaveText(NOTICE_TITLE);
+    });
+
+    test('the server route shows one notice with no page errors when sent through Send (group chat)', async ({ app }, info) => {
+        test.setTimeout(240000);
+        const account = await createRefusalAccount(app, false, saved => {
+            saved.power_user.reply_generation_location = 'server';
+            saved.extension_settings.disabledExtensions = [...new Set([
+                ...(saved.extension_settings.disabledExtensions ?? []),
+                'third-party/sillytavern-character-colors',
+            ])];
+        });
+        const group = await createGroup(account);
+        await watchRefusals(account.context);
+        const pageErrors = collectPageErrors(account.context);
+        const page = await openRefusalPage(account, false);
+        await openGroup(page, group);
+        const groupChat = await page.evaluate(async () => (await import('/script.js')).getCurrentChatId());
+        expect(groupChat).toBe(group.chat_id);
+        await settleGroupChatSave(page);
+
+        await seedImages(page, [{}, {}, {}, {}, {}], 'Five pictures.');
+        await settleChat(page);
+        await settleGroupChatSave(page);
+
+        const browserGenerations = [];
+        const groupSubmits = [];
+        page.on('request', request => {
+            if (request.url().endsWith('/api/backends/chat-completions/generate')) browserGenerations.push(request.url());
+        });
+        page.on('response', response => {
+            if (response.url().endsWith('/api/roleplay/group/submit')) {
+                groupSubmits.push(response.json().catch(() => null).then(body => ({ status: response.status(), body })));
+            }
+        });
+
+        const beforeErrors = [pageErrors.length, await page.evaluate(() => window.__failures.length)];
+        await sendWithButton(page, false, 'Everyone, please look at this.');
+        const refusals = await allowRefusal(page);
+        await expect.poll(() => page.evaluate(async () => (await import('/script.js')).is_send_press), { timeout: 15000 }).toBe(false);
+        await expect.poll(() => page.evaluate(async () => (await import('/scripts/group-chats.js')).is_group_generating), { timeout: 15000 }).toBe(false);
+        await page.evaluate(() => new Promise(resolve => window.setTimeout(resolve, 50)));
+        const submits = await Promise.all(groupSubmits);
+
+        await saveState(info, 'server-group-send-notice-desktop', await stateOf(page, { pageErrors,
+            providerCalls: app.provider.calls.length, extra: { browserGenerations, submits } }));
+
+        expect(browserGenerations).toEqual([]);
+        expect(submits.some(item => item.status === 409 && item.body?.code === 'ROLEPLAY_IMAGE_INPUT')).toBe(true);
+        expect(refusals).toHaveLength(1);
+        expect(refusals[0].reason).toBe('too-many-images');
+        expect(refusals[0].message).toBe(TOO_MANY_IMAGES_TEXT);
+        expect(refusals[0].origin).toEqual({ workspace: 'roleplay', account: 'default-user',
+            locator: { group: true, chat: group.chat_id } });
+        expect(pageErrors).toHaveLength(beforeErrors[0]);
+        expect(await page.evaluate(() => window.__failures.length)).toBe(beforeErrors[1]);
+        expect(app.provider.calls).toHaveLength(0);
+        const last = await page.evaluate(async () => (await import('/script.js')).chat.at(-1));
+        expect(last.is_user).toBe(true);
+        expect(last.mes).toBe('Everyone, please look at this.');
+        await expect(page.locator('#send_textarea')).toHaveValue('');
+        await expect(page.locator('#send_but')).toBeVisible();
+        await expect(noticeToast(page)).toHaveCount(1);
+        await expect(noticeToast(page).locator('.toast-message')).toContainText(TOO_MANY_IMAGES_TEXT);
+        await expect(noticeToast(page).locator('.toast-message')).toContainText(NOTICE_ACTION);
+        await expect(page.locator('#toast-container .toast-error')).toHaveCount(0);
+        await openNoticeReview(page, false, { group: true, chat: group.chat_id });
+        await closeNoticeReview(page);
     });
 
     test('quiet and dry-run generations stay silent', async ({ app }, info) => {
