@@ -1,0 +1,39 @@
+/* Boxes & Kitties mobile-first zero-scroll and game-inspired Visual Novel layouts.
+ * Lazy-loaded alongside neconyan-boxes-and-kitties.css; zero blocking startup CSS bytes.
+ * Scoped strictly under #bk-root with accent-aware tokens only.
+ */
+
+/* Theatrical dark contrast anchors that stay legible in both Light and Dark themes. */
+:root[data-sb-surface-tone='light'] #bk-root {
+    --bk-stage-dark: color-mix(in oklch, var(--neco-ink) 92%, var(--neco-canvas));
+    --bk-stage-dark-ink: color-mix(in oklch, var(--neco-canvas) 96%, var(--neco-surface));
+    --bk-stage-border: color-mix(in oklch, var(--neco-canvas) 88%, var(--neco-ginger));
+    --bk-plaque-frame: color-mix(in oklch, var(--neco-surface) 92%, var(--neco-ginger));
+}
+
+:root[data-sb-surface-tone='dark'] #bk-root {
+    --bk-stage-dark: color-mix(in oklch, var(--neco-canvas) 88%, var(--neco-surface));
+    --bk-stage-dark-ink: color-mix(in oklch, var(--neco-ink) 96%, var(--neco-canvas));
+    --bk-stage-border: color-mix(in oklch, var(--neco-ink) 78%, var(--neco-ginger));
+    --bk-plaque-frame: color-mix(in oklch, var(--neco-raised) 90%, var(--neco-ginger));
+}
+
+#bk-root {
+    --bk-actor-scale: 1;
+    --bk-stage-dark: color-mix(in oklch, var(--neco-canvas) 88%, var(--neco-surface));
+    --bk-stage-dark-ink: color-mix(in oklch, var(--neco-ink) 96%, var(--neco-canvas));
+    --bk-stage-border: color-mix(in oklch, var(--neco-ink) 78%, var(--neco-ginger));
+    --bk-plaque-frame: color-mix(in oklch, var(--neco-surface) 92%, var(--neco-ginger));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #bk-root :is(.bk-stage-actors, .bk-actor-slot, .bk-actor-sprite, .bk-drawer-sheet) {
+        transition: none;
+        animation: none;
+    }
+}
+
+body.reduced-motion #bk-root :is(.bk-stage-actors, .bk-actor-slot, .bk-actor-sprite, .bk-drawer-sheet) {
+    transition: none;
+    animation: none;
+}

@@ -8,13 +8,16 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const modeRoot = path.join(repoRoot, 'public', 'scripts', 'boxes-and-kitties');
 const stylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties.css');
 const panelsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-panels.css');
+const layoutsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-layouts.css');
 const studioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css');
 const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
 const panelsStylesheet = fs.readFileSync(panelsStylesheetPath, 'utf8');
+const layoutsStylesheet = fs.readFileSync(layoutsStylesheetPath, 'utf8');
 const studioStylesheet = fs.readFileSync(studioStylesheetPath, 'utf8');
 const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties.css', source: stylesheet, ast: parse(stylesheet, { source: 'neconyan-boxes-and-kitties.css' }) },
     { name: 'neconyan-boxes-and-kitties-panels.css', source: panelsStylesheet, ast: parse(panelsStylesheet, { source: 'neconyan-boxes-and-kitties-panels.css' }) },
+    { name: 'neconyan-boxes-and-kitties-layouts.css', source: layoutsStylesheet, ast: parse(layoutsStylesheet, { source: 'neconyan-boxes-and-kitties-layouts.css' }) },
     { name: 'neconyan-boxes-and-kitties-studio.css', source: studioStylesheet, ast: parse(studioStylesheet, { source: 'neconyan-boxes-and-kitties-studio.css' }) },
 ];
 const KIB = 1024;
@@ -59,9 +62,10 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheet under 130 KiB, the panels stylesheet under 28 KiB, and the studio stylesheet under 32 KiB', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(28 * KIB);
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
     });
 

@@ -9,8 +9,9 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const modeRoot = path.join(repoRoot, 'public', 'scripts', 'boxes-and-kitties');
 const stylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties.css'), 'utf8');
 const panelsStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-panels.css'), 'utf8');
+const layoutsStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-layouts.css'), 'utf8');
 const studioStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css'), 'utf8');
-const combinedStylesheet = `${stylesheet}\n${panelsStylesheet}\n${studioStylesheet}`;
+const combinedStylesheet = `${stylesheet}\n${panelsStylesheet}\n${layoutsStylesheet}\n${studioStylesheet}`;
 
 const BK_CSS_1 = Object.freeze({
     surfaces: ['--bk-table', '--bk-page', '--bk-plaque', '--bk-tray'],

@@ -9,6 +9,7 @@ import { PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, autoPerf, craftFor, normaliseP
 
 const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261212-bk-beau-pose';
 const PANELS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-panels.css?v=20261212-bk-beau-pose';
+const LAYOUTS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-layouts.css?v=20261212-bk-beau-pose';
 const STUDIO_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-studio.css?v=20261212-bk-beau-pose';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
@@ -48,10 +49,13 @@ function placeBeforeCustomStyle(node) {
 function ensureStyles() {
     const loading = loadStylesheetAsync(STYLESHEET_HREF, { id: 'bk-stylesheet', priority: 'high' });
     const panelsLoading = loadStylesheetAsync(PANELS_STYLESHEET_HREF, { id: 'bk-panels-stylesheet', priority: 'high' });
+    const layoutsLoading = loadStylesheetAsync(LAYOUTS_STYLESHEET_HREF, { id: 'bk-layouts-stylesheet', priority: 'high' });
     const link = document.getElementById('bk-stylesheet');
     if (link) placeBeforeCustomStyle(link);
     const panelsLink = document.getElementById('bk-panels-stylesheet');
     if (panelsLink) placeBeforeCustomStyle(panelsLink);
+    const layoutsLink = document.getElementById('bk-layouts-stylesheet');
+    if (layoutsLink) placeBeforeCustomStyle(layoutsLink);
     const studioLink = document.getElementById('bk-studio-stylesheet');
     if (studioLink) placeBeforeCustomStyle(studioLink);
     let vars = document.getElementById('bk-ui-vars');
@@ -60,7 +64,7 @@ function ensureStyles() {
         vars.id = 'bk-ui-vars';
     }
     placeBeforeCustomStyle(vars);
-    return Promise.all([loading, panelsLoading]);
+    return Promise.all([loading, panelsLoading, layoutsLoading]);
 }
 
 function ensureStudioStyles() {
@@ -112,15 +116,18 @@ function drawLook(state) {
     const schema = state.look.schema;
     if (!schema) return;
     const ui = schema.safeUi(state.look.device ?? state.look.ui);
-    const { values, capped } = schema.applyPerfCaps(schema.resolveUi(ui), {
+    const device = state.root.dataset.bkDevice === 'phone' ? 'phone' : 'desktop';
+    const activePreset = schema.presetForDevice(ui, device);
+    const { values, capped } = schema.applyPerfCaps(schema.resolveUi(ui, { device }), {
         perf: state.root.dataset.bkPerf,
         reducedMotion: reducedMotion(),
-        phone: state.root.dataset.bkDevice === 'phone',
+        phone: device === 'phone',
     });
-    state.look.drawn = { preset: ui.preset, values, capped };
-    applyLook(state.root, values, ui.preset);
+    state.look.drawn = { preset: activePreset, device, values, capped };
+    applyLook(state.root, values, activePreset);
     writeUiVars(state);
     state.table?.setFlow?.(values.type?.flow || 'pages');
+    state.table?.setLayout?.({ preset: activePreset, device, flow: values.type?.flow || 'pages' });
 }
 
 async function loadLook(state) {
@@ -242,12 +249,13 @@ function createSession() {
     const api = createApi({ signal });
     const sheld = document.getElementById('sheld');
     const initialPerf = quickPerf();
+    const initialPhone = Boolean(window.matchMedia?.(PHONE_QUERY)?.matches);
     const root = h('div', {
         id: 'bk-root',
         class: 'bk-root',
         role: 'region',
         'aria-label': 'Boxes & Kitties',
-        dataset: { bkView: 'hall', bkPerf: initialPerf.resolved, bkPerfChoice: initialPerf.choice, bkLayout: 'storybook-folio', bkFlow: 'pages' },
+        dataset: { bkView: 'hall', bkPerf: initialPerf.resolved, bkPerfChoice: initialPerf.choice, bkLayout: initialPhone ? 'phantom-stage' : 'storybook-folio', bkFlow: 'pages' },
     });
     const onRootKey = event => {
         if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;

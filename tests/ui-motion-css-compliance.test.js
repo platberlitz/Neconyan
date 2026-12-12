@@ -100,6 +100,10 @@ const stylesheets = [
         url: new URL('../public/css/neconyan-boxes-and-kitties-panels.css', import.meta.url),
     },
     {
+        name: 'Boxes & Kitties Layouts',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-layouts.css', import.meta.url),
+    },
+    {
         name: 'Boxes & Kitties Studio',
         url: new URL('../public/css/neconyan-boxes-and-kitties-studio.css', import.meta.url),
     },

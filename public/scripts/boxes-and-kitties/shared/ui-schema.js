@@ -24,7 +24,26 @@ export const UI_PROFILE_SCHEMA = 'bk.ui-profile/1';
 export const UI_PROFILE_LIMIT = 12;
 export const UI_PROFILE_NAME_MAX = 40;
 export const UI_PROFILE_IMPORT_MAX_BYTES = 16 * 1024;
-export const UI_PRESETS = Object.freeze(['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal']);
+export const DEFAULT_DESKTOP_PRESET = 'storybook-folio';
+export const DEFAULT_PHONE_PRESET = 'phantom-stage';
+export const UI_PRESETS = Object.freeze([
+    'phantom-stage',
+    'cinema-dock',
+    'standing-stage',
+    'casebook-column',
+    'pantheon-plaque',
+    'classic-adv',
+    'nvl-overlay',
+    'storybook-folio',
+    'tactical-minimal',
+]);
+export const LEGACY_PRESET_MAP = Object.freeze({
+    'cinematic-stage': 'cinema-dock',
+    'visual-novel': 'cinema-dock',
+    'chronicle-book': 'casebook-column',
+    'full-bleed-table': 'standing-stage',
+    'full-bleed': 'standing-stage',
+});
 export const UI_GROUPS = Object.freeze(['stage', 'type', 'plaques', 'widgets', 'surface', 'battle']);
 const PROFILE_ID = /^[a-z2-7]{20}$/;
 
@@ -100,22 +119,50 @@ const FOLIO = Object.freeze({
 });
 
 const PRESET_CHANGES = Object.freeze({
-    'storybook-folio': {},
-    'visual-novel': {
-        stage: { height: 'tall', scrim: 20, portraitFrame: 'cameo' },
-        type: { voiceStyling: 'theatrical' },
-        plaques: { layout: 'compact' },
+    'phantom-stage': {
+        stage: { height: 'tall', fit: 'cover', scrim: 40, vignette: true, spriteScale: 105, spriteBias: 'left', spriteBaseline: 0, portraitFrame: 'tile', ornaments: 'full' },
+        type: { font: 'crisp-sans', voiceStyling: 'theatrical', flow: 'pages' },
+        plaques: { layout: 'compact', seal: 'struck', stakes: 'always' },
+        surface: { corners: 'crisp', shadow: 'deep' },
     },
-    'full-bleed': {
-        stage: { fit: 'cover', scrim: 60, vignette: true },
+    'cinema-dock': {
+        stage: { height: 'tall', fit: 'cover', scrim: 25, vignette: true, spriteScale: 100, spriteBias: 'centre', portraitFrame: 'cameo', ornaments: 'light' },
+        type: { font: 'crisp-sans', voiceStyling: 'theatrical', flow: 'pages' },
+        plaques: { layout: 'compact' },
         surface: { shadow: 'deep' },
     },
-    'chronicle-book': {
-        stage: { height: 'short', ornaments: 'light' },
-        type: { font: 'storybook-serif', measure: 'wide', voiceStyling: 'subtle' },
-        plaques: { seal: 'flat' },
-        widgets: { clocks: 'sheet', persona: 'sheet' },
+    'standing-stage': {
+        stage: { height: 'tall', fit: 'cover', scrim: 55, vignette: true, spriteScale: 110, spriteBias: 'centre', portraitFrame: 'cameo', ornaments: 'light' },
+        type: { voiceStyling: 'theatrical', flow: 'pages' },
+        plaques: { layout: 'compact' },
+        surface: { shadow: 'deep' },
     },
+    'casebook-column': {
+        stage: { height: 'tall', fit: 'cover', scrim: 30, vignette: true, spriteScale: 95, spriteBias: 'left', portraitFrame: 'tile', ornaments: 'light' },
+        type: { font: 'storybook-serif', measure: 'narrow', voiceStyling: 'standard', flow: 'pages' },
+        plaques: { layout: 'stacked', seal: 'flat' },
+        widgets: { clocks: 'sheet', persona: 'sheet' },
+        surface: { corners: 'crisp', shadow: 'soft' },
+    },
+    'pantheon-plaque': {
+        stage: { height: 'tall', fit: 'cover', scrim: 45, vignette: true, spriteScale: 115, spriteBias: 'left', portraitFrame: 'crest', ornaments: 'full' },
+        type: { font: 'storybook-serif', voiceStyling: 'theatrical', flow: 'pages' },
+        plaques: { layout: 'stacked', seal: 'struck' },
+        surface: { corners: 'crisp', shadow: 'deep' },
+    },
+    'classic-adv': {
+        stage: { height: 'tall', fit: 'cover', scrim: 30, vignette: true, spriteScale: 105, spriteBias: 'centre', portraitFrame: 'cameo', ornaments: 'light' },
+        type: { font: 'follow', voiceStyling: 'standard', flow: 'pages' },
+        plaques: { layout: 'compact' },
+        surface: { corners: 'soft', shadow: 'soft' },
+    },
+    'nvl-overlay': {
+        stage: { height: 'tall', fit: 'cover', scrim: 65, vignette: true, spriteScale: 95, spriteBias: 'centre', portraitFrame: 'round', ornaments: 'light' },
+        type: { font: 'storybook-serif', measure: 'comfortable', voiceStyling: 'standard', flow: 'pages' },
+        plaques: { layout: 'stacked', seal: 'flat' },
+        surface: { shadow: 'deep' },
+    },
+    'storybook-folio': {},
     'tactical-minimal': {
         stage: { height: 'short', vignette: false, ornaments: 'off', portraitFrame: 'tile' },
         type: { font: 'crisp-sans', measure: 'wide' },
@@ -126,12 +173,34 @@ const PRESET_CHANGES = Object.freeze({
 });
 
 export const PRESET_LABELS = Object.freeze({
+    'phantom-stage': 'Phantom Stage',
+    'cinema-dock': 'Cinema Dock',
+    'standing-stage': 'Standing Stage',
+    'casebook-column': 'Casebook Column',
+    'pantheon-plaque': 'Pantheon Plaque',
+    'classic-adv': 'Classic VN',
+    'nvl-overlay': 'NVL Overlay',
     'storybook-folio': 'Storybook Folio',
-    'visual-novel': 'Cinematic Stage',
-    'full-bleed': 'Atmospheric Full-Bleed',
-    'chronicle-book': 'Chronicle Book',
     'tactical-minimal': 'Tactical Minimal',
 });
+
+export const PRESET_SUMMARIES = Object.freeze({
+    'phantom-stage': 'Bust-up sprite overlapping an angled dialogue box',
+    'cinema-dock': 'Widescreen scene band above a framed portrait dock',
+    'standing-stage': 'Full-bleed canvas with tall standing sprites',
+    'casebook-column': 'Portrait rail and dark column with inline choices',
+    'pantheon-plaque': 'Large side sprite framing an ornate plaque',
+    'classic-adv': 'Centred standing sprite above a rounded speech box',
+    'nvl-overlay': 'Tinted full-screen story overlay with top portrait',
+    'storybook-folio': 'Illustrated folio page with framed stage',
+    'tactical-minimal': 'Compact HUD and dense choice bars',
+});
+
+export function normalizePreset(value) {
+    if (typeof value !== 'string') return null;
+    const mapped = LEGACY_PRESET_MAP[value] ?? value;
+    return UI_PRESETS.includes(mapped) ? mapped : null;
+}
 
 export class UiSchemaError extends Error {
     constructor(code, message, path = '') {
@@ -187,60 +256,38 @@ function checkGroup(group, value, path) {
     return out;
 }
 
-function checkOverrides(value) {
-    if (!isPlainObject(value)) throw badValue('overrides');
+function checkOverrides(value, fieldName = 'overrides') {
+    if (!isPlainObject(value)) throw badValue(fieldName);
     const out = {};
     for (const [group, entry] of Object.entries(value)) {
-        if (!UI_GROUPS.includes(group)) throw unknown(`overrides.${group}`);
-        const checked = checkGroup(group, entry, `overrides.${group}`);
+        if (!UI_GROUPS.includes(group)) throw unknown(`${fieldName}.${group}`);
+        const checked = checkGroup(group, entry, `${fieldName}.${group}`);
         if (Object.keys(checked).length) out[group] = checked;
     }
     return out;
 }
 
-export function presetValues(preset = 'storybook-folio') {
-    const changes = PRESET_CHANGES[preset] ?? PRESET_CHANGES['storybook-folio'];
+export function presetValues(preset = DEFAULT_DESKTOP_PRESET) {
+    const normalized = normalizePreset(preset) ?? DEFAULT_DESKTOP_PRESET;
+    const changes = PRESET_CHANGES[normalized] ?? PRESET_CHANGES[DEFAULT_DESKTOP_PRESET];
     const out = {};
     for (const group of UI_GROUPS) out[group] = { ...FOLIO[group], ...changes[group] };
     return out;
 }
 
 export function defaultUi() {
-    return { schema: UI_SCHEMA, preset: 'storybook-folio', profileId: null, overrides: {} };
+    return {
+        schema: UI_SCHEMA,
+        preset: DEFAULT_DESKTOP_PRESET,
+        desktopPreset: DEFAULT_DESKTOP_PRESET,
+        phonePreset: DEFAULT_PHONE_PRESET,
+        profileId: null,
+        overrides: {},
+        phoneOverrides: {},
+    };
 }
 
-// Checks a `ui` block. Unknown keys and out-of-list values are refused;
-// numbers are clamped. Overrides equal to the preset are dropped so the
-// block keeps only real changes.
-export function checkUi(value) {
-    if (!isPlainObject(value)) throw badValue('ui', 'The look must be an object.');
-    for (const key of Object.keys(value)) {
-        if (!['schema', 'preset', 'profileId', 'overrides'].includes(key)) throw unknown(key);
-    }
-    if (value.schema !== undefined && value.schema !== UI_SCHEMA) throw badValue('schema');
-    const preset = value.preset ?? 'storybook-folio';
-    if (!UI_PRESETS.includes(preset)) throw badValue('preset');
-    const profileId = value.profileId ?? null;
-    if (profileId !== null && (typeof profileId !== 'string' || !PROFILE_ID.test(profileId))) throw badValue('profileId');
-    const overrides = value.overrides === undefined ? {} : checkOverrides(value.overrides);
-    return { schema: UI_SCHEMA, preset, profileId, overrides: overridesFor(preset, mergeValues(presetValues(preset), overrides)) };
-}
-
-function mergeValues(base, overrides) {
-    const out = {};
-    for (const group of UI_GROUPS) out[group] = { ...base[group], ...overrides[group] };
-    return out;
-}
-
-// The full look to draw: preset defaults, then the player's changes.
-export function resolveUi(ui) {
-    const checked = safeUi(ui);
-    return mergeValues(presetValues(checked.preset), checked.overrides);
-}
-
-// Only the values that differ from the preset.
-export function overridesFor(preset, values) {
-    const base = presetValues(preset);
+function diffValues(base, values) {
     const out = {};
     for (const group of UI_GROUPS) {
         for (const [key, value] of Object.entries(values?.[group] ?? {})) {
@@ -250,24 +297,105 @@ export function overridesFor(preset, values) {
     return out;
 }
 
-export function isCustomised(ui) {
-    return Object.keys(safeUi(ui).overrides).length > 0;
+// Checks a `ui` block. Unknown keys and out-of-list values are refused;
+// numbers are clamped. Legacy preset IDs map seamlessly to the current 9-preset
+// catalogue. Overrides equal to the active baseline are dropped so the block
+// keeps only real changes.
+export function checkUi(value) {
+    if (!isPlainObject(value)) throw badValue('ui', 'The look must be an object.');
+    const allowed = ['schema', 'preset', 'desktopPreset', 'phonePreset', 'profileId', 'overrides', 'phoneOverrides'];
+    for (const key of Object.keys(value)) {
+        if (!allowed.includes(key)) throw unknown(key);
+    }
+    if (value.schema !== undefined && value.schema !== UI_SCHEMA) throw badValue('schema');
+    const hasExplicitDesktop = value.desktopPreset !== undefined;
+    const hasExplicitPhone = value.phonePreset !== undefined;
+    const hasLegacyPreset = value.preset !== undefined;
+    const rawDesktop = hasExplicitDesktop ? value.desktopPreset : (hasLegacyPreset ? value.preset : DEFAULT_DESKTOP_PRESET);
+    const desktopPreset = normalizePreset(rawDesktop);
+    if (!desktopPreset) throw badValue(hasExplicitDesktop ? 'desktopPreset' : 'preset');
+    let phonePreset;
+    if (hasExplicitPhone) {
+        phonePreset = normalizePreset(value.phonePreset);
+        if (!phonePreset) throw badValue('phonePreset');
+    } else if (!hasExplicitDesktop && hasLegacyPreset && desktopPreset !== DEFAULT_DESKTOP_PRESET) {
+        phonePreset = desktopPreset;
+    } else {
+        phonePreset = DEFAULT_PHONE_PRESET;
+    }
+    const profileId = value.profileId ?? null;
+    if (profileId !== null && (typeof profileId !== 'string' || !PROFILE_ID.test(profileId))) throw badValue('profileId');
+    const rawOverrides = value.overrides === undefined ? {} : checkOverrides(value.overrides, 'overrides');
+    const rawPhoneOverrides = value.phoneOverrides === undefined ? {} : checkOverrides(value.phoneOverrides, 'phoneOverrides');
+    const overrides = overridesFor(desktopPreset, mergeValues(presetValues(desktopPreset), rawOverrides));
+    const phoneBaseline = mergeValues(presetValues(phonePreset), overrides);
+    const phoneOverrides = diffValues(phoneBaseline, mergeValues(phoneBaseline, rawPhoneOverrides));
+    return {
+        schema: UI_SCHEMA,
+        preset: desktopPreset,
+        desktopPreset,
+        phonePreset,
+        profileId,
+        overrides,
+        phoneOverrides,
+    };
 }
 
-export function resetGroup(ui, group = null) {
+export function normalizeUiProfile(value) {
+    return checkUi(value ?? defaultUi());
+}
+
+function mergeValues(base, overrides) {
+    const out = {};
+    for (const group of UI_GROUPS) out[group] = { ...base[group], ...overrides[group] };
+    return out;
+}
+
+export function presetForDevice(ui, device = 'desktop') {
+    const checked = safeUi(ui);
+    return device === 'phone' ? checked.phonePreset : checked.desktopPreset;
+}
+
+// The full look to draw: preset defaults for the active device, then overrides.
+export function resolveUi(ui, { device = 'desktop' } = {}) {
+    const checked = safeUi(ui);
+    const preset = device === 'phone' ? checked.phonePreset : checked.desktopPreset;
+    const merged = mergeValues(presetValues(preset), checked.overrides);
+    return device === 'phone' ? mergeValues(merged, checked.phoneOverrides) : merged;
+}
+
+// Only the values that differ from the preset.
+export function overridesFor(preset, values) {
+    return diffValues(presetValues(preset), values);
+}
+
+export function isCustomised(ui, device = null) {
+    const checked = safeUi(ui);
+    if (device === 'desktop') return Object.keys(checked.overrides).length > 0;
+    if (device === 'phone') return Object.keys(checked.phoneOverrides).length > 0 || Object.keys(checked.overrides).length > 0;
+    return Object.keys(checked.overrides).length > 0 || Object.keys(checked.phoneOverrides).length > 0;
+}
+
+export function resetGroup(ui, group = null, device = null) {
     const checked = safeUi(ui);
     if (group !== null && !UI_GROUPS.includes(group)) throw badValue('group');
     const overrides = { ...checked.overrides };
-    if (group === null) return { ...checked, overrides: {} };
-    delete overrides[group];
-    return { ...checked, overrides };
+    const phoneOverrides = { ...checked.phoneOverrides };
+    if (group === null) {
+        if (device === 'phone') return { ...checked, phoneOverrides: {} };
+        if (device === 'desktop') return { ...checked, overrides: {} };
+        return { ...checked, overrides: {}, phoneOverrides: {} };
+    }
+    if (device !== 'phone') delete overrides[group];
+    if (device !== 'desktop') delete phoneOverrides[group];
+    return { ...checked, overrides, phoneOverrides };
 }
 
 // Never throws: a stored or device copy that fails the check falls back to the
 // default look.
 export function safeUi(value) {
     try {
-        return checkUi(value ?? defaultUi());
+        return normalizeUiProfile(value);
     } catch {
         return defaultUi();
     }

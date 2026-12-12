@@ -60,9 +60,13 @@ const STAGE_HEIGHTS = {
     phone: { short: 'clamp(140px, 22dvh, 190px)', standard: 'clamp(180px, 28dvh, 240px)', tall: 'clamp(220px, 36dvh, 310px)' },
 };
 const LAYOUT_HEIGHTS = {
-    'visual-novel': { desktop: { tall: 'min(68vh, 640px)' }, phone: { tall: '46dvh' } },
-    'full-bleed': { phone: { short: '160px', standard: '200px', tall: '260px' } },
-    'chronicle-book': { desktop: { short: '160px', standard: '220px', tall: '300px' }, phone: { short: '120px', standard: '150px', tall: '190px' } },
+    'phantom-stage': { desktop: { tall: 'min(72vh, 660px)' }, phone: { tall: '100%' } },
+    'cinema-dock': { desktop: { tall: 'min(56vh, 520px)' }, phone: { tall: '38dvh' } },
+    'standing-stage': { desktop: { tall: 'min(74vh, 680px)' }, phone: { tall: '100%' } },
+    'casebook-column': { desktop: { short: '100%', standard: '100%', tall: '100%' }, phone: { short: '24dvh', standard: '28dvh', tall: '28dvh' } },
+    'pantheon-plaque': { desktop: { tall: 'min(74vh, 680px)' }, phone: { tall: '100%' } },
+    'classic-adv': { desktop: { tall: 'min(68vh, 640px)' }, phone: { tall: '100%' } },
+    'nvl-overlay': { desktop: { tall: 'min(74vh, 680px)' }, phone: { tall: '100%' } },
     'tactical-minimal': { desktop: { short: '4rem' }, phone: { short: '4rem' } },
 };
 const SERIF_STACK = '\'Literata\', \'Iowan Old Style\', \'Palatino Linotype\', Palatino, \'Book Antiqua\', Georgia, serif';
@@ -96,6 +100,7 @@ export function lookCss(values, preset, genreHue = null) {
         ['--bk-scrim', `linear-gradient(180deg, transparent ${scrimStart}%, color-mix(in oklch, var(--bk-dark) ${scrimMix}%, transparent))`],
         ['--bk-vignette', stage.vignette ? null : 'linear-gradient(transparent, transparent)'],
         ['--bk-sprite-scale', Math.round(86 * stage.spriteScale) / 10000],
+        ['--bk-actor-scale', Math.round(stage.spriteScale) / 100],
         ['--bk-sprite-shift', `${stage.spriteBaseline * 2}px`],
         ['--bk-focus-x', FOCUS[stage.spriteBias]],
         ['--bk-font-narration', type.font === 'storybook-serif' ? SERIF_STACK : type.font === 'crisp-sans' ? SANS_STACK : null],
@@ -135,6 +140,7 @@ export function applyLook(root, values, preset) {
         bkSpeech: plaques.speech,
         bkFit: stage.fit,
         bkFrame: stage.portraitFrame,
+        bkSpriteBias: stage.spriteBias,
         bkVoice: type.voiceStyling,
         bkFlow: type.flow ?? 'pages',
         bkCorners: surface.corners,

@@ -1,8 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
 
 import {
+    DEFAULT_DESKTOP_PRESET,
+    DEFAULT_PHONE_PRESET,
+    LEGACY_PRESET_MAP,
     PERF_NOTE,
     PRESET_LABELS,
+    PRESET_SUMMARIES,
     UI_FIELDS,
     UI_GROUPS,
     UI_PRESETS,
@@ -12,7 +16,10 @@ import {
     checkUiProfileFile,
     defaultUi,
     isCustomised,
+    normalizePreset,
+    normalizeUiProfile,
     oddsBand,
+    presetForDevice,
     presetValues,
     resetGroup,
     resolveUi,
@@ -35,10 +42,23 @@ function validValue(rule) {
 }
 
 describe('Table Studio schema', () => {
-    it('ships five presets with labels and every group filled', () => {
-        expect(UI_PRESETS).toEqual(['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal']);
+    it('ships nine presets with labels, summaries and every group filled', () => {
+        expect(UI_PRESETS).toEqual([
+            'phantom-stage',
+            'cinema-dock',
+            'standing-stage',
+            'casebook-column',
+            'pantheon-plaque',
+            'classic-adv',
+            'nvl-overlay',
+            'storybook-folio',
+            'tactical-minimal',
+        ]);
+        expect(DEFAULT_DESKTOP_PRESET).toBe('storybook-folio');
+        expect(DEFAULT_PHONE_PRESET).toBe('phantom-stage');
         for (const preset of UI_PRESETS) {
             expect(PRESET_LABELS[preset]).toEqual(expect.any(String));
+            expect(PRESET_SUMMARIES[preset]).toEqual(expect.any(String));
             const values = presetValues(preset);
             for (const group of UI_GROUPS) {
                 expect(Object.keys(values[group]).sort()).toEqual(Object.keys(UI_FIELDS[group]).sort());
@@ -49,6 +69,43 @@ describe('Table Studio schema', () => {
             expect(values.widgets.rerollCounter).not.toBe('hidden');
             expect(values.plaques.speech).not.toBe('hidden');
         }
+    });
+
+    it('migrates legacy preset names cleanly in normalizeUiProfile and checkUi', () => {
+        expect(LEGACY_PRESET_MAP).toEqual({
+            'cinematic-stage': 'cinema-dock',
+            'visual-novel': 'cinema-dock',
+            'chronicle-book': 'casebook-column',
+            'full-bleed-table': 'standing-stage',
+            'full-bleed': 'standing-stage',
+        });
+        expect(normalizePreset('cinematic-stage')).toBe('cinema-dock');
+        expect(normalizePreset('chronicle-book')).toBe('casebook-column');
+        expect(normalizePreset('full-bleed-table')).toBe('standing-stage');
+        expect(normalizePreset('visual-novel')).toBe('cinema-dock');
+        expect(normalizePreset('full-bleed')).toBe('standing-stage');
+
+        const migrated = normalizeUiProfile({ preset: 'chronicle-book', overrides: { stage: { scrim: 40 } } });
+        expect(migrated.preset).toBe('casebook-column');
+        expect(migrated.desktopPreset).toBe('casebook-column');
+        expect(migrated.phonePreset).toBe('casebook-column');
+        expect(migrated.overrides).toEqual({ stage: { scrim: 40 } });
+
+        const untouchedDefault = normalizeUiProfile({ preset: 'storybook-folio', overrides: {} });
+        expect(untouchedDefault.desktopPreset).toBe('storybook-folio');
+        expect(untouchedDefault.phonePreset).toBe('phantom-stage');
+
+        const split = checkUi({
+            desktopPreset: 'pantheon-plaque',
+            phonePreset: 'casebook-column',
+            overrides: { stage: { scrim: 45 } },
+            phoneOverrides: { type: { size: 15 } },
+        });
+        expect(presetForDevice(split, 'desktop')).toBe('pantheon-plaque');
+        expect(presetForDevice(split, 'phone')).toBe('casebook-column');
+        expect(resolveUi(split, { device: 'desktop' }).stage.scrim).toBe(45);
+        expect(resolveUi(split, { device: 'phone' }).type.size).toBe(15);
+        expect(codeOf(() => checkUi({ phoneOverrides: { widgets: { rerollCounter: 'hidden' } } }))).toBe('bad_ui_value');
     });
 
     it('accepts every listed value of every key', () => {
@@ -115,7 +172,7 @@ describe('Table Studio schema', () => {
     });
 
     it('keeps only real changes and resets per group', () => {
-        const ui = checkUi({ preset: 'visual-novel', overrides: { stage: { height: 'tall', scrim: 40 }, plaques: { odds: 'band-only' } } });
+        const ui = checkUi({ preset: 'cinema-dock', overrides: { stage: { height: 'tall', scrim: 40 }, plaques: { odds: 'band-only' } } });
         expect(ui.overrides).toEqual({ stage: { scrim: 40 }, plaques: { odds: 'band-only' } });
         expect(isCustomised(ui)).toBe(true);
         expect(resetGroup(ui, 'stage').overrides).toEqual({ plaques: { odds: 'band-only' } });
@@ -129,7 +186,18 @@ describe('Table Studio schema', () => {
         expect(codeOf(() => checkProfileName(''))).toBe('bad_ui_profile');
         expect(codeOf(() => checkProfileName('x'.repeat(41)))).toBe('bad_ui_profile');
         const file = { schema: 'bk.ui-profile/1', name: 'Quiet', ui: { preset: 'chronicle-book', profileId: 'abcdefghijklmnopqrst' }, exportedAt: '2026-12-10T00:00:00.000Z' };
-        expect(checkUiProfileFile(file)).toEqual({ name: 'Quiet', ui: { schema: 'bk.ui/1', preset: 'chronicle-book', profileId: null, overrides: {} } });
+        expect(checkUiProfileFile(file)).toEqual({
+            name: 'Quiet',
+            ui: {
+                schema: 'bk.ui/1',
+                preset: 'casebook-column',
+                desktopPreset: 'casebook-column',
+                phonePreset: 'casebook-column',
+                profileId: null,
+                overrides: {},
+                phoneOverrides: {},
+            },
+        });
         expect(codeOf(() => checkUiProfileFile({ ...file, more: true }))).toBe('bad_ui_profile');
         expect(codeOf(() => checkUiProfileFile({ ...file, ui: { overrides: { widgets: { rerollCounter: 'hidden' } } } }))).toBe('bad_ui_profile');
         expect(codeOf(() => checkUiProfileFile({ ...file, ui: { overrides: { plaques: { speech: 'textbox' } } } }))).toBe('bad_ui_profile');
@@ -178,8 +246,11 @@ describe('Table Studio schema', () => {
         expect([95, 80, 64, 50, 40, 25, 19, 0].map(oddsBand)).toEqual(['Very likely', 'Very likely', 'Likely', 'Even odds', 'Even odds', 'Unlikely', 'Long shot', 'Long shot']);
     });
 
-    it('defaults reading flow to book pages and labels visual-novel as Cinematic Stage', () => {
-        expect(PRESET_LABELS['visual-novel']).toBe('Cinematic Stage');
+    it('defaults reading flow to book pages and defaults phone layout to Phantom Stage', () => {
+        expect(PRESET_LABELS['phantom-stage']).toBe('Phantom Stage');
+        expect(PRESET_LABELS['cinema-dock']).toBe('Cinema Dock');
+        expect(defaultUi().phonePreset).toBe('phantom-stage');
+        expect(defaultUi().desktopPreset).toBe('storybook-folio');
         expect(UI_FIELDS.type.flow.values).toEqual(['pages', 'scroll']);
         expect(resolveUi(defaultUi()).type.flow).toBe('pages');
         expect(resolveUi(checkUi({ overrides: { type: { flow: 'scroll' } } })).type.flow).toBe('scroll');

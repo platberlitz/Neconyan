@@ -49,35 +49,45 @@ async function call(url, method, pathname, body) {
 
 const LOOK = { preset: 'visual-novel', overrides: { stage: { scrim: 45 }, plaques: { odds: 'band-only' } } };
 
-test('the look starts as Storybook Folio and saves with a revision check', async t => {
+test('the look starts as Storybook Folio on desktop and Phantom Stage on phone, migrating legacy presets cleanly', async t => {
     const server = await startServer(t);
     const first = await call(server.url, 'GET', '/settings');
     assert.equal(first.status, 200);
-    assert.deepEqual(first.data.ui, { schema: 'bk.ui/1', preset: 'storybook-folio', profileId: null, overrides: {} });
+    assert.deepEqual(first.data.ui, {
+        schema: 'bk.ui/1',
+        preset: 'storybook-folio',
+        desktopPreset: 'storybook-folio',
+        phonePreset: 'phantom-stage',
+        profileId: null,
+        overrides: {},
+        phoneOverrides: {},
+    });
 
     const saved = await call(server.url, 'PUT', '/ui', { revision: first.data.revision, ui: LOOK });
     assert.equal(saved.status, 200, JSON.stringify(saved.data));
     assert.equal(saved.data.revision, first.data.revision + 1);
-    assert.equal(saved.data.ui.preset, 'visual-novel');
+    assert.equal(saved.data.ui.preset, 'cinema-dock');
+    assert.equal(saved.data.ui.desktopPreset, 'cinema-dock');
+    assert.equal(saved.data.ui.phonePreset, 'cinema-dock');
     assert.deepEqual(saved.data.ui.overrides, { stage: { scrim: 45 }, plaques: { odds: 'band-only' } });
     assert.deepEqual(saved.data.values, first.data.values);
 
     const stale = await call(server.url, 'PUT', '/ui', { revision: first.data.revision, ui: { preset: 'chronicle-book' } });
     assert.equal(stale.status, 409);
     assert.equal(stale.data.error, 'settings_conflict');
-    assert.equal(stale.data.settings.ui.preset, 'visual-novel');
+    assert.equal(stale.data.settings.ui.preset, 'cinema-dock');
 
     // Other settings keep the look.
     const other = await call(server.url, 'PUT', '/settings', { revision: saved.data.revision, patch: { showOdds: false } });
     assert.equal(other.status, 200);
-    assert.equal(other.data.ui.preset, 'visual-novel');
+    assert.equal(other.data.ui.preset, 'cinema-dock');
 
     const reset = await call(server.url, 'POST', '/ui/reset', { revision: other.data.revision, group: 'stage' });
     assert.equal(reset.status, 200);
     assert.deepEqual(reset.data.ui.overrides, { plaques: { odds: 'band-only' } });
     const resetAll = await call(server.url, 'POST', '/ui/reset', { revision: reset.data.revision });
     assert.deepEqual(resetAll.data.ui.overrides, {});
-    assert.equal(resetAll.data.ui.preset, 'visual-novel');
+    assert.equal(resetAll.data.ui.preset, 'cinema-dock');
     const badGroup = await call(server.url, 'POST', '/ui/reset', { revision: resetAll.data.revision, group: 'tier' });
     assert.equal(badGroup.status, 400);
     assert.equal(fs.readFileSync(path.join(server.accountRoot, 'settings.json'), 'utf8'), MAIN_SETTINGS);
@@ -118,7 +128,7 @@ test('saved looks: save, rename, export, import, delete and the limit of twelve'
     const id = created.data.profile.id;
     assert.match(id, /^[a-z2-7]{20}$/);
     assert.equal(created.data.profile.name, 'Late night');
-    assert.equal(created.data.profile.preset, 'visual-novel');
+    assert.equal(created.data.profile.preset, 'cinema-dock');
 
     const renamed = await call(server.url, 'PUT', `/ui-profiles/${id}`, { name: 'Bedtime' });
     assert.equal(renamed.status, 200);
