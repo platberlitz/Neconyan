@@ -59,6 +59,8 @@ test('the interface catalogue collects captions from helpers, fallbacks, templat
         ['Changing this profile updates every role set to ‘${0}’. Choose the connection for embeddings separately.',
             'Every role set to ‘Use the profile for all roles’ follows this one, so changing it here switches them together. Embeddings choose their own connection.',
             'Every role set to ‘${0}’ follows this one, so changing it here switches them together. Embeddings choose their own connection.'],
+        ['Navigate from either prompt with /nnterm. Type /nnterm and use autocomplete.',
+            'Navigate from either prompt with /sbterm. Type /sbterm and use autocomplete.'],
     ];
     for (const [caption, ...retiredKeys] of captionMoves) {
         assert.ok(keys.has(caption), `missing ${caption}`);

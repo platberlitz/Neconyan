@@ -716,10 +716,13 @@ export class AutoComplete {
 
         if (this.result.length == 0 && this.effectiveParserResult != this.parserResult && isForced) {
             // no matching secondary results and forced trigger -> show current command details
-            this.secondaryParserResult = null;
-            this.result = [this.effectiveParserResult.optionList.find(it => it.name == this.effectiveParserResult.name)];
-            this.name = this.effectiveParserResult.name;
-            this.fuzzyRegex = /(.*)(.*)(.*)/;
+            const currentOption = this.parserResult.optionList.find(it => it.name == this.parserResult.name);
+            if (currentOption) {
+                this.secondaryParserResult = null;
+                this.result = [currentOption];
+                this.name = this.effectiveParserResult.name;
+                this.fuzzyRegex = /(.*)(.*)(.*)/;
+            }
         }
 
         this.result = this.result
@@ -765,7 +768,7 @@ export class AutoComplete {
             return this.hide();
         }
         if (this.result.length == 0) {
-            if (!isInput) {
+            if (!isInput || !this.isReplaceable) {
                 // no result and no input? hide autocomplete
                 return this.hide();
             }

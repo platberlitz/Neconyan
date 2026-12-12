@@ -4,7 +4,8 @@ const BANNER_ID = 'sbterm-banner';
 const STATUS_ID = 'sbterm-statusline';
 const STATUS_DETAILS_ID = 'sbterm-status-details';
 const BOTTOM_BAR_VISIBILITY_KEY = 'sb-bottom-chat-bar-visible';
-const COMMAND_NAME = 'sbterm';
+const COMMAND_NAME = 'nnterm';
+const LEGACY_COMMAND_NAME = 'sbterm';
 const HOME_COMMAND_NAME = 'home';
 const CAT_ART = `<svg class="sbterm-kitty" viewBox="0 0 32 28" width="32" height="28" aria-hidden="true" focusable="false" shape-rendering="crispEdges">
     <path class="sbterm-kitty-outline" d="M4 2h4v2h2v2h12V4h2V2h4v12h2v8h-2v2h-4v2H8v-2H4v-2H2v-8h2Z"/>
@@ -143,7 +144,7 @@ const TOGGLE_CONFIG = {
 };
 
 const COMMAND_GLOSSARY = [
-    ['/sbterm', 'Configure Termeownal UI'],
+    ['/nnterm', 'Configure Termeownal UI'],
     ['/home', 'Open Neconyan Home'],
     ...Object.keys(SHELL_DESTINATIONS)
         .filter(destination => destination !== 'api')
@@ -369,7 +370,7 @@ function updateSettings(patch) {
     }
     if (changed) {
         if ('enabled' in patch) {
-            // ponytail: /sbterm off (and the settings drawer) must be fully
+            // ponytail: /nnterm off (and the settings drawer) must be fully
             // reversible: drop the injected UI, hand host bars back, rebuild
             // on re-enable. Fixes the audit P1 reversibility finding.
             if (settings.enabled) rebuildDom();
@@ -456,7 +457,7 @@ function renderDrawer() {
         checkboxRow('sbterm-show-avatar', 'Show chat avatars', settings.avatarVisible, value => updateSettings({ avatarVisible: value })),
         checkboxRow('sbterm-avatar-tint', 'Tint avatars to palette', settings.avatarTint, value => updateSettings({ avatarTint: value })),
         checkboxRow('sbterm-kittyless', 'Hide cats (Kittyless)', shownKittyless(settings), value => setKittyless(value)),
-        el('small', 'sbterm-command-hint', 'Navigate from either prompt with /sbterm. Type /sbterm and use autocomplete.'),
+        el('small', 'sbterm-command-hint', 'Navigate from either prompt with /nnterm. Type /nnterm and use autocomplete.'),
     );
 
     drawer.append(toggle, content);
@@ -974,6 +975,9 @@ function unregisterCommands() {
     if (registeredCommand && commandParser?.commands?.[COMMAND_NAME] === registeredCommand) {
         delete commandParser.commands[COMMAND_NAME];
     }
+    if (registeredCommand && commandParser?.commands?.[LEGACY_COMMAND_NAME] === registeredCommand) {
+        delete commandParser.commands[LEGACY_COMMAND_NAME];
+    }
     if (registeredHomeCommand && commandParser?.commands?.[HOME_COMMAND_NAME] === registeredHomeCommand) {
         delete commandParser.commands[HOME_COMMAND_NAME];
     }
@@ -1020,9 +1024,18 @@ function registerCommand() {
     registeredCommand = command;
     try {
         parser.addCommandObject(command);
+        if (!Object.hasOwn(parser.commands, LEGACY_COMMAND_NAME)) {
+            Object.defineProperty(parser.commands, LEGACY_COMMAND_NAME, {
+                value: command,
+                writable: true,
+                enumerable: false,
+                configurable: true,
+            });
+        }
         return true;
     } catch (error) {
         if (parser.commands?.[COMMAND_NAME] === command) delete parser.commands[COMMAND_NAME];
+        if (parser.commands?.[LEGACY_COMMAND_NAME] === command) delete parser.commands[LEGACY_COMMAND_NAME];
         registeredCommand = null;
         console.error(`Termeownal UI could not register /${COMMAND_NAME}`, error);
         return false;
@@ -1135,7 +1148,7 @@ function isOwnedCommand(input) {
     const name = command.match(/^\/([^\s|]+)/)?.[1]?.toLowerCase();
     const topLevel = registeredTopLevel.find(item => item.name === name);
     return active && getSettings().enabled && (
-        (registeredCommand && commandParser?.commands?.[COMMAND_NAME] === registeredCommand && /^\/sbterm(?:\s|$)/.test(command)) ||
+        (registeredCommand && commandParser?.commands?.[name] === registeredCommand && /^\/(?:nnterm|sbterm)(?:\s|$)/.test(command)) ||
         (registeredHomeCommand && commandParser?.commands?.[HOME_COMMAND_NAME] === registeredHomeCommand && /^\/home\s*$/.test(command)) ||
         (topLevel && commandParser?.commands?.[name] === topLevel.command)
     );
