@@ -611,6 +611,9 @@ export class SlashCommandParser {
                 );
                 return result;
             }
+            if (executor.command && !Object.prototype.propertyIsEnumerable.call(this.commands, executor.name)) {
+                return null;
+            }
             const result = new SlashCommandAutoCompleteNameResult(executor, this.scopeIndex[this.commandIndex.indexOf(executor)], this.commands);
             return result;
         }
