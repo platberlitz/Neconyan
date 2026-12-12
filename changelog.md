@@ -184,6 +184,7 @@
 - PR #1211 (2026-12-12) `fix(chats): keep both changes when the server saved the chat first`
 - PR #1212 (2026-12-12) `fix(lorebooks): keep scroll position when opening lower entries on desktop`
 - PR #1213 (2026-12-12) `feat(world-info-lab): attach saved lorebooks directly on the Scan tab`
+- PR #1215 (2026-12-12) `test(i18n): allow independent exact (missing) key in scoped pipeline check`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
