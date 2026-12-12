@@ -26,6 +26,17 @@ const HTML_SPAN_NO_ATTR_REGEX = /<([^\s<>]+)>[\s\S]*?<\/\1>/g;
 const HTML_SPAN_WITH_ATTR_REGEX = /<([^\s<>]+)\s[^<>]+>[\s\S]*?<\/\1>/g;
 const HTML_SPAN_OPEN_TAG_REGEX = /<[^<>]+?>/gi;
 
+const SETEXT_H1_REGEX = /^(.+)\n=+[ \t]*\n+/gm;
+const SETEXT_H1_SMOOTH_REGEX = /^(.+)\n={2,}[ \t]*\n+/gm;
+const SETEXT_H2_REGEX = /^(.+)\n-+[ \t]*\n+/gm;
+const SETEXT_H2_SMOOTH_REGEX = /^(.+)\n-{2,}[ \t]*\n+/gm;
+const ATX_HEADER_LINE_REGEX = /^(#.*)\n+/gm;
+const CUSTOM_HEADER_ID_STRIP_REGEX = /\s?\{([^{]+?)}\s*$/;
+const CUSTOM_HEADER_ID_MATCH_REGEX = /\{([^{]+?)}\s*$/;
+const GH_HEADER_ID_DISALLOWED_REGEX = /[&+$,/:;=?@"#{}|^¨~[\]`\\*)(%.!'<>]/g;
+const RAW_HEADER_ID_QUOTE_REGEX = /["']/g;
+const DEFAULT_HEADER_ID_DISALLOWED_REGEX = /[^\w]/g;
+
 function isTitleOpener(ch) {
     return ch === '"' || ch === '\'' || ch === '(' || ch === '|';
 }
@@ -41,6 +52,80 @@ function skipSpacesAndTabs(text, index, limit) {
     return index;
 }
 
+function parseAtxHeaderLine(line, requireSpace) {
+    const len = line.length;
+    let hashes = 0;
+    while (hashes < 6 && hashes < len && line[hashes] === '#') {
+        hashes++;
+    }
+    if (hashes === 0) {
+        return null;
+    }
+
+    let contentStart = skipSpacesAndTabs(line, hashes, len);
+    if (requireSpace) {
+        if (contentStart === hashes) {
+            return null;
+        }
+        if (contentStart === len) {
+            if (contentStart - hashes < 2) {
+                return null;
+            }
+            contentStart = len - 1;
+        }
+    } else if (contentStart === len) {
+        if (contentStart > hashes) {
+            contentStart = len - 1;
+        } else if (hashes >= 2) {
+            hashes -= 1;
+            contentStart = hashes;
+        } else {
+            return null;
+        }
+    }
+
+    let contentEnd = len;
+    while (contentEnd > contentStart + 1 && line[contentEnd - 1] === '#') {
+        contentEnd--;
+    }
+    while (contentEnd > contentStart + 1 && (line[contentEnd - 1] === ' ' || line[contentEnd - 1] === '\t')) {
+        contentEnd--;
+    }
+
+    return {
+        levelOffset: hashes,
+        text: line.slice(contentStart, contentEnd),
+    };
+}
+
+function replaceVanillaHardBreaks(text) {
+    if (!text.includes('  \n')) {
+        return text;
+    }
+
+    let out = '';
+    let lastCopied = 0;
+    let searchFrom = 0;
+
+    while (true) {
+        const idx = text.indexOf('  \n', searchFrom);
+        if (idx === -1) {
+            break;
+        }
+
+        let runStart = idx;
+        while (runStart > lastCopied && text[runStart - 1] === ' ') {
+            runStart--;
+        }
+
+        out += text.slice(lastCopied, runStart) + '<br />\n';
+        lastCopied = idx + 3;
+        searchFrom = lastCopied;
+    }
+
+    return out + text.slice(lastCopied);
+}
+
 function extractLineTitle(text, lineStart, lineEnd) {
     const start = skipSpacesAndTabs(text, lineStart, lineEnd);
     let end = lineEnd;
@@ -54,7 +139,7 @@ function extractLineTitle(text, lineStart, lineEnd) {
 }
 
 /**
- * Patches showdown to unrestrictedly unhash HTML spans and harden link, image, and tag subParsers against ReDoS.
+ * Patches showdown to unrestrictedly unhash HTML spans and harden link, image, tag, header, and spanGamut subParsers against ReDoS.
  * @param {import('showdown')} showdown The showdown object to patch
  */
 export function addShowdownPatch(showdown) {
@@ -530,5 +615,163 @@ export function addShowdownPatch(showdown) {
             return text;
         }
         return out + text.slice(lastCopied);
+    });
+
+    showdown.subParser('headers', function (text, options, globals) {
+        'use strict';
+
+        text = globals.converter._dispatch('headers.before', text, options, globals);
+
+        const parsedHeaderLevelStart = parseInt(options.headerLevelStart);
+        const headerLevelStart = Number.isNaN(parsedHeaderLevelStart) ? 1 : parsedHeaderLevelStart;
+
+        const setextRegexH1 = options.smoothLivePreview ? SETEXT_H1_SMOOTH_REGEX : SETEXT_H1_REGEX;
+        const setextRegexH2 = options.smoothLivePreview ? SETEXT_H2_SMOOTH_REGEX : SETEXT_H2_REGEX;
+
+        function headerId(m) {
+            let title;
+            let prefix;
+
+            // It is separate from other options to allow combining prefix and customized
+            if (options.customizedHeaderId) {
+                const match = m.match(CUSTOM_HEADER_ID_MATCH_REGEX);
+                if (match && match[1]) {
+                    m = match[1];
+                }
+            }
+
+            title = m;
+
+            // Prefix id to prevent causing inadvertent pre-existing style matches.
+            if (showdown.helper.isString(options.prefixHeaderId)) {
+                prefix = options.prefixHeaderId;
+            } else if (options.prefixHeaderId === true) {
+                prefix = 'section-';
+            } else {
+                prefix = '';
+            }
+
+            if (!options.rawPrefixHeaderId) {
+                title = prefix + title;
+            }
+
+            if (options.ghCompatibleHeaderId) {
+                title = title
+                    .replace(/ /g, '-')
+                    .replace(/&amp;/g, '')
+                    .replace(/¨T/g, '')
+                    .replace(/¨D/g, '')
+                    .replace(GH_HEADER_ID_DISALLOWED_REGEX, '')
+                    .toLowerCase();
+            } else if (options.rawHeaderId) {
+                title = title
+                    .replace(/ /g, '-')
+                    .replace(/&amp;/g, '&')
+                    .replace(/¨T/g, '¨')
+                    .replace(/¨D/g, '$')
+                    .replace(RAW_HEADER_ID_QUOTE_REGEX, '-')
+                    .toLowerCase();
+            } else {
+                title = title
+                    .replace(DEFAULT_HEADER_ID_DISALLOWED_REGEX, '')
+                    .toLowerCase();
+            }
+
+            if (options.rawPrefixHeaderId) {
+                title = prefix + title;
+            }
+
+            if (globals.hashLinkCounts[title]) {
+                title = title + '-' + (globals.hashLinkCounts[title]++);
+            } else {
+                globals.hashLinkCounts[title] = 1;
+            }
+            return title;
+        }
+
+        text = text.replace(setextRegexH1, function (wholeMatch, m1) {
+            const spanGamut = showdown.subParser('spanGamut')(m1, options, globals);
+            const hID = options.noHeaderId ? '' : ' id="' + headerId(m1) + '"';
+            const hLevel = headerLevelStart;
+            const hashBlock = '<h' + hLevel + hID + '>' + spanGamut + '</h' + hLevel + '>';
+            return showdown.subParser('hashBlock')(hashBlock, options, globals);
+        });
+
+        text = text.replace(setextRegexH2, function (matchFound, m1) {
+            const spanGamut = showdown.subParser('spanGamut')(m1, options, globals);
+            const hID = options.noHeaderId ? '' : ' id="' + headerId(m1) + '"';
+            const hLevel = headerLevelStart + 1;
+            const hashBlock = '<h' + hLevel + hID + '>' + spanGamut + '</h' + hLevel + '>';
+            return showdown.subParser('hashBlock')(hashBlock, options, globals);
+        });
+
+        const requireSpace = Boolean(options.requireSpaceBeforeHeadingText);
+        text = text.replace(ATX_HEADER_LINE_REGEX, function (wholeMatch, line) {
+            const parsed = parseAtxHeaderLine(line, requireSpace);
+            if (!parsed) {
+                return wholeMatch;
+            }
+
+            let hText = parsed.text;
+            if (options.customizedHeaderId) {
+                hText = hText.replace(CUSTOM_HEADER_ID_STRIP_REGEX, '');
+            }
+
+            const span = showdown.subParser('spanGamut')(hText, options, globals);
+            const hID = options.noHeaderId ? '' : ' id="' + headerId(parsed.text) + '"';
+            const hLevel = headerLevelStart - 1 + parsed.levelOffset;
+            const header = '<h' + hLevel + hID + '>' + span + '</h' + hLevel + '>';
+
+            return showdown.subParser('hashBlock')(header, options, globals);
+        });
+
+        text = globals.converter._dispatch('headers.after', text, options, globals);
+        return text;
+    });
+
+    showdown.subParser('spanGamut', function (text, options, globals) {
+        'use strict';
+
+        text = globals.converter._dispatch('spanGamut.before', text, options, globals);
+        text = showdown.subParser('codeSpans')(text, options, globals);
+        text = showdown.subParser('escapeSpecialCharsWithinTagAttributes')(text, options, globals);
+        text = showdown.subParser('encodeBackslashEscapes')(text, options, globals);
+
+        // Process anchor and image tags. Images must come first,
+        // because ![foo][f] looks like an anchor.
+        text = showdown.subParser('images')(text, options, globals);
+        text = showdown.subParser('anchors')(text, options, globals);
+
+        // Make links out of things like `<http://example.com/>`
+        // Must come after anchors, because you can use < and >
+        // delimiters in inline links like [this](<url>).
+        text = showdown.subParser('autoLinks')(text, options, globals);
+        text = showdown.subParser('simplifiedAutoLinks')(text, options, globals);
+        text = showdown.subParser('emoji')(text, options, globals);
+        text = showdown.subParser('underline')(text, options, globals);
+        text = showdown.subParser('italicsAndBold')(text, options, globals);
+        text = showdown.subParser('strikethrough')(text, options, globals);
+        text = showdown.subParser('ellipsis')(text, options, globals);
+
+        // we need to hash HTML tags inside spans
+        text = showdown.subParser('hashHTMLSpans')(text, options, globals);
+
+        // now we encode amps and angles
+        text = showdown.subParser('encodeAmpsAndAngles')(text, options, globals);
+
+        // Do hard breaks
+        if (options.simpleLineBreaks) {
+            // GFM style hard breaks
+            // only add line breaks if the text does not contain a block (special case for lists)
+            if (!/\n\n¨K/.test(text)) {
+                text = text.replace(/\n+/g, '<br />\n');
+            }
+        } else {
+            // Vanilla hard breaks
+            text = replaceVanillaHardBreaks(text);
+        }
+
+        text = globals.converter._dispatch('spanGamut.after', text, options, globals);
+        return text;
     });
 }
