@@ -1,3 +1,4 @@
+import { createWorkingCard } from '../components/working.js';
 import { button, h } from '../ui.js';
 
 const POLL_MS = 700;
@@ -27,6 +28,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
     let view = null;
     let draws = 0;
     let drawing = false;
+    let workingCard = null;
 
     const result = h('div', { class: 'bk-srp-result', 'aria-live': 'polite' });
     const drawButton = button('Surprise me', { variant: 'menu', iconName: 'fa-wand-magic-sparkles', className: 'bk-srp-draw', onclick: () => void draw() });
@@ -96,8 +98,13 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         drawButton.querySelector('span')?.replaceChildren(draftId ? 'Surprise me again' : 'Surprise me');
         drawButton.disabled = drawing;
         if (drawing && !ready) {
-            result.replaceChildren(h('p', { class: 'bk-quiet bk-srp-pending', role: 'status', text: 'Drawing a surprise...' }));
+            workingCard ??= createWorkingCard({ label: 'Drawing a surprise...', compact: true, className: 'bk-srp-pending' });
+            result.replaceChildren(workingCard.element);
             return;
+        }
+        if (workingCard) {
+            workingCard.destroy();
+            workingCard = null;
         }
         if (!ready) {
             result.replaceChildren(h('p', { class: 'bk-quiet bk-scn-empty', text: 'Tick genres to narrow it down, or leave them all clear for anything.' }));

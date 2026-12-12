@@ -286,7 +286,8 @@ function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
     const job = runner.liveFor(streamKey(root, id));
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
     const openingPending = isOpeningPending(root, id, loaded.state);
-    view.storyteller = { notice: storytellerNotice(root, id, loaded.state, openingPending), openingPending };
+    const progress = progressFor(root, id);
+    view.storyteller = { notice: storytellerNotice(root, id, loaded.state, openingPending), openingPending, progress };
     return view;
 }
 
@@ -366,6 +367,62 @@ export function rememberDirectories(accountRoot, directories) {
 const NARRATOR_PROFILE_ID = /^[\w-]{1,128}$/;
 // The latest step that fell back to template words, per campaign: { step, reason }.
 const storytellerNotices = new Map();
+// Live progress of an active narration job, per campaign: { kind, step, phase, label, attempt, startedAt, updatedAt }.
+const jobProgress = new Map();
+
+const INITIAL_PROGRESS_LABELS = Object.freeze({
+    opening: 'Writing the opening scene',
+    turn: 'Writing what happens',
+    reroll: 'Rewriting with the new roll',
+    epilogue: 'Writing the ending',
+});
+
+const STEP_LABELS = Object.freeze({
+    opening: 'Writing the opening scene',
+    narration: 'Writing what happens',
+    'battle-narration': 'Describing the battle round',
+    epilogue: 'Writing the ending',
+    choices: 'Weighing your next moves',
+    'scene-plan': 'Planning the scene',
+    'scene-extract': 'Updating the scene notes',
+    'pc-card': 'Reading your character sheet',
+});
+
+function progressFor(root, id) {
+    const entry = jobProgress.get(streamKey(root, id));
+    return entry ? { ...entry } : null;
+}
+
+function reportProgress(root, id, patch = {}) {
+    const key = streamKey(root, id);
+    const prev = jobProgress.get(key) ?? null;
+    const nowMs = Date.now();
+    const step = String(patch.step || prev?.step || 'working');
+    const baseStep = step.replace(/:rewrite$/, '');
+    const phase = String(patch.phase || prev?.phase || 'working');
+    const attempt = Number.isInteger(patch.attempt) && patch.attempt > 0 ? patch.attempt : (prev?.attempt ?? 1);
+    const label = patch.label
+        || (phase === 'polishing'
+            ? 'Polishing the scene'
+            : (phase === 'retrying'
+                ? 'Taking a second pass'
+                : (STEP_LABELS[baseStep] || prev?.label || 'The Game Master is writing')));
+    const next = {
+        kind: String(patch.kind || prev?.kind || 'turn'),
+        step,
+        phase,
+        label,
+        attempt,
+        startedAt: Number.isFinite(patch.startedAt) ? patch.startedAt : (prev?.startedAt ?? nowMs),
+        updatedAt: nowMs,
+    };
+    jobProgress.set(key, next);
+    publish(root, id, { type: 'progress', progress: { ...next } });
+}
+
+function clearProgress(root, id) {
+    jobProgress.delete(streamKey(root, id));
+}
 
 /**
  * The saved Storyteller model choice. A missing or unreadable choice (older
@@ -541,6 +598,8 @@ const KNOWN_STORYTELLER_REASONS = new Set([
     'empty_reply',
     'offline_mode',
     'opening_fallback',
+    'timeout',
+    'skipped',
 ]);
 
 function safeFailureDetail(error) {
@@ -598,9 +657,11 @@ async function decisionFor(root) {
     return decision;
 }
 
-async function stepContext(root, narrator) {
+async function stepContext(root, narrator, { signal = null, onStep = null } = {}) {
     return createStepContext({
         directories: narrator?.directories ?? null,
+        signal,
+        onStep,
         decision: await decisionFor(root),
         limits: narrator?.limits ?? null,
         concurrency: normaliseConcurrency(narrator?.concurrency ?? readSettings(root).values?.concurrency),
@@ -698,53 +759,88 @@ async function executeJob(job) {
     if (job.kind === 'power-compile') return executePowerCompile(job);
     const { root, id } = job;
     const { narrator, reason } = await resolveNarrator(root);
-    const jobContext = await stepContext(root, narrator);
-    for (let pass = 0; pass < NARRATION_PASSES; pass += 1) {
-        const prepared = await withLock(campaignLockKey(root, id), () => {
-            if (job.abandoned) return null;
-            if (pass === 0) crashPoint('job:start');
-            if (!fs.existsSync(campaignDir(root, id))) return null;
-            const loaded = loadCampaign(root, id);
-            const world = readWorld(loaded.dir);
-            const game = gameFor(loaded, world);
-            const events = jobEvents(loaded.state, game);
-            if (events === null) return null;
-            const fault = jobFaults.get(job.kind);
-            if (fault && fault.remaining > 0 && loaded.state.status === 'active') {
-                fault.remaining -= 1;
-                throw new Error(fault.code);
+    const onStep = patch => {
+        if (job.abandoned) return;
+        reportProgress(root, id, { ...patch, kind: job.kind, startedAt: job.startedAt });
+    };
+    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep });
+    reportProgress(root, id, {
+        kind: job.kind,
+        step: job.kind,
+        phase: 'starting',
+        label: INITIAL_PROGRESS_LABELS[job.kind] || 'The Game Master is writing',
+        startedAt: job.startedAt,
+    });
+    try {
+        for (let pass = 0; pass < NARRATION_PASSES; pass += 1) {
+            const prepared = await withLock(campaignLockKey(root, id), () => {
+                if (job.abandoned) return null;
+                if (pass === 0) crashPoint('job:start');
+                if (!fs.existsSync(campaignDir(root, id))) return null;
+                const loaded = loadCampaign(root, id);
+                const world = readWorld(loaded.dir);
+                const game = gameFor(loaded, world);
+                const events = jobEvents(loaded.state, game);
+                if (events === null) return null;
+                const fault = jobFaults.get(job.kind);
+                if (fault && fault.remaining > 0 && loaded.state.status === 'active') {
+                    fault.remaining -= 1;
+                    throw new Error(fault.code);
+                }
+                if (!narrator || !events.length || pass === NARRATION_PASSES - 1) {
+                    clearProgress(root, id);
+                    const step = templateNotice(events);
+                    if (step) noteStoryteller(root, id, { step: step.step, reason: reason ?? 'model_error' });
+                    finishJob(root, id, loaded, world, events, game.at);
+                    return null;
+                }
+                return { loaded, world, game, events };
+            });
+            if (!prepared) return;
+            const { loaded, world, game } = prepared;
+            let narrated;
+            try {
+                narrated = await narrateJobEvents({
+                    loaded: narrationInput(root, loaded, world),
+                    events: prepared.events,
+                    gm: gmVoiceFor(loaded.campaign),
+                    binding: narrator.binding,
+                    generate: narrator.generate,
+                    orchestration: narrator.orchestration,
+                    jobContext,
+                    at: game.at,
+                    game,
+                    resolveEvidence: resolveEvidenceFor(root, loaded, world),
+                });
+            } catch (error) {
+                if (job.abandoned && !job.timedOut) return;
+                if (job.timedOut || error?.name === 'AbortError') {
+                    await withLock(campaignLockKey(root, id), () => {
+                        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
+                        const fresh = loadCampaign(root, id);
+                        if (fresh.state.seq !== loaded.state.seq) return;
+                        clearProgress(root, id);
+                        const step = templateNotice(prepared.events);
+                        noteStoryteller(root, id, { step: step?.step || (job.kind === 'epilogue' ? 'ending' : 'turn'), reason: 'timeout' });
+                        finishJob(root, id, fresh, world, prepared.events, game.at);
+                    });
+                    return;
+                }
+                throw error;
             }
-            if (!narrator || !events.length || pass === NARRATION_PASSES - 1) {
-                const step = templateNotice(events);
-                if (step) noteStoryteller(root, id, { step: step.step, reason: reason ?? 'model_error' });
-                finishJob(root, id, loaded, world, events, game.at);
-                return null;
-            }
-            return { loaded, world, game, events };
-        });
-        if (!prepared) return;
-        const { loaded, world, game } = prepared;
-        const narrated = await narrateJobEvents({
-            loaded: narrationInput(root, loaded, world),
-            events: prepared.events,
-            gm: gmVoiceFor(loaded.campaign),
-            binding: narrator.binding,
-            generate: narrator.generate,
-            orchestration: narrator.orchestration,
-            jobContext,
-            at: game.at,
-            game,
-            resolveEvidence: resolveEvidenceFor(root, loaded, world),
-        });
-        const done = await withLock(campaignLockKey(root, id), () => {
-            if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return true;
-            const fresh = loadCampaign(root, id);
-            if (fresh.state.seq !== loaded.state.seq) return false;
-            if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, templateNotice(narrated.events));
-            finishJob(root, id, fresh, world, narrated.events, game.at);
-            return true;
-        });
-        if (done) return;
+            const done = await withLock(campaignLockKey(root, id), () => {
+                if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return true;
+                const fresh = loadCampaign(root, id);
+                if (fresh.state.seq !== loaded.state.seq) return false;
+                clearProgress(root, id);
+                if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, templateNotice(narrated.events));
+                finishJob(root, id, fresh, world, narrated.events, game.at);
+                return true;
+            });
+            if (done) return;
+        }
+    } finally {
+        if (!job.abandoned || job.timedOut) clearProgress(root, id);
     }
 }
 
@@ -792,54 +888,74 @@ async function executeOpening(job) {
         return;
     }
     const { loaded, world, game } = prepared;
-    const jobContext = await stepContext(root, narrator);
-    const openingBatch = await runParallelSteps(jobContext, [
-        {
-            key: 'pc-card',
-            stepNamespace: `bk-pc-card:${id}`,
-            run: stepCtx => refinePlayerCard(job, narrator, stepCtx),
-        },
-        {
-            key: 'opening',
-            stepNamespace: `bk:${loaded.campaign.id}:opening`,
-            run: stepCtx => narrateJobEvents({
-                loaded: narrationInput(root, loaded, world),
-                events: prepared.events,
-                gm: gmVoiceFor(loaded.campaign),
-                binding: narrator.binding,
-                generate: narrator.generate,
-                orchestration: narrator.orchestration,
-                jobContext: stepCtx,
-                at: game.at,
-                game,
-                resolveEvidence: resolveEvidenceFor(root, loaded, world),
-            }),
-        },
-    ], { scope: 'turn' });
-    const openingStep = openingBatch.byKey.opening;
-    const narrated = openingStep?.ok
-        ? openingStep.value
-        : { events: prepared.events, usage: jobContext.usage };
-    const notice = openingStep?.ok === false
-        ? openingFailureNotice(openingStep.error)
-        : templateNotice(narrated.events);
-    noteStoryteller(root, id, notice);
-    if (notice) {
-        job.openingDone = true;
-        publishFresh(root, id);
-        return;
-    }
-    await withLock(campaignLockKey(root, id), () => {
-        job.openingDone = true;
-        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
-        const fresh = loadCampaign(root, id);
-        if (fresh.state.seq !== loaded.state.seq) {
-            publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
+    const onStep = patch => {
+        if (job.abandoned) return;
+        reportProgress(root, id, { ...patch, kind: 'opening', startedAt: job.startedAt });
+    };
+    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep });
+    reportProgress(root, id, {
+        kind: 'opening',
+        step: 'opening',
+        phase: 'starting',
+        label: INITIAL_PROGRESS_LABELS.opening,
+        startedAt: job.startedAt,
+    });
+    try {
+        const openingBatch = await runParallelSteps(jobContext, [
+            {
+                key: 'pc-card',
+                stepNamespace: `bk-pc-card:${id}`,
+                run: stepCtx => refinePlayerCard(job, narrator, stepCtx),
+            },
+            {
+                key: 'opening',
+                stepNamespace: `bk:${loaded.campaign.id}:opening`,
+                run: stepCtx => narrateJobEvents({
+                    loaded: narrationInput(root, loaded, world),
+                    events: prepared.events,
+                    gm: gmVoiceFor(loaded.campaign),
+                    binding: narrator.binding,
+                    generate: narrator.generate,
+                    orchestration: narrator.orchestration,
+                    jobContext: stepCtx,
+                    at: game.at,
+                    game,
+                    resolveEvidence: resolveEvidenceFor(root, loaded, world),
+                }),
+            },
+        ], { scope: 'turn' });
+        if (job.abandoned && !job.timedOut) return;
+        const openingStep = openingBatch.byKey.opening;
+        const narrated = openingStep?.ok
+            ? openingStep.value
+            : { events: prepared.events, usage: jobContext.usage };
+        const notice = job.timedOut
+            ? { step: 'opening', reason: 'timeout' }
+            : (openingStep?.ok === false
+                ? openingFailureNotice(openingStep.error)
+                : templateNotice(narrated.events));
+        noteStoryteller(root, id, notice);
+        if (notice) {
+            clearProgress(root, id);
+            job.openingDone = true;
+            publishFresh(root, id);
             return;
         }
-        const state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
-        publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, world) });
-    });
+        await withLock(campaignLockKey(root, id), () => {
+            clearProgress(root, id);
+            job.openingDone = true;
+            if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
+            const fresh = loadCampaign(root, id);
+            if (fresh.state.seq !== loaded.state.seq) {
+                publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
+                return;
+            }
+            const state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
+            publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, world) });
+        });
+    } finally {
+        if (!job.abandoned || job.timedOut) clearProgress(root, id);
+    }
 }
 
 // The player card starts as a code-made summary at Begin; with a model, the
@@ -1385,6 +1501,45 @@ export async function retryOpening(accountRoot, id) {
         const view = viewOf(root, id, loaded, world);
         publish(root, id, { type: 'state', view });
         return { status: 202, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
+    });
+}
+
+export async function skipNarration(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        const { state } = loaded;
+        if (state.status !== 'active' && state.status !== 'ending') {
+            throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        }
+        const world = readWorld(loaded.dir);
+        if (isOpeningPending(root, id, state)) {
+            const aborted = runner.abort(openingJobKey(root, id), 'skipped');
+            if (aborted) aborted.openingDone = true;
+            clearProgress(root, id);
+            noteStoryteller(root, id, { step: 'opening', reason: 'skipped' });
+            const view = viewOf(root, id, loaded, world);
+            publish(root, id, { type: 'state', view });
+            return { status: 200, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
+        }
+        if (needsJob(state)) {
+            runner.abort(streamKey(root, id), 'skipped');
+            clearProgress(root, id);
+            const game = gameFor(loaded, world);
+            const events = jobEvents(state, game) ?? [];
+            const noticeStep = templateNotice(events)?.step || (state.status === 'ending' ? 'ending' : 'turn');
+            noteStoryteller(root, id, { step: noticeStep, reason: 'skipped' });
+            finishJob(root, id, loaded, world, events, game.at);
+            if (!fs.existsSync(campaignDir(root, id))) {
+                return { status: 200, body: { sealed: true, id, storyteller: { notice: null, openingPending: false, progress: null } } };
+            }
+            const fresh = loadCampaign(root, id);
+            const view = viewOf(root, id, fresh, world);
+            return { status: 200, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
+        }
+        const view = viewOf(root, id, loaded, world);
+        return { status: 200, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
     });
 }
 
@@ -3215,12 +3370,21 @@ export const testing = Object.freeze({
     idle() {
         return runner.idle();
     },
+    // Sets the stall timeout (ms) used to abort hung jobs; null restores the 300 s default.
+    setStallTimeoutMs(ms) {
+        runner.setStallTimeoutMs(ms);
+    },
+    getStallTimeoutMs() {
+        return runner.getStallTimeoutMs();
+    },
     // Forgets in-memory jobs and recovery, as a restarted server would.
     restart() {
         runner.reset();
+        runner.setStallTimeoutMs(null);
         resetRecoveryMemo();
         jobFaults.clear();
         tacticJobs.clear();
         storytellerNotices.clear();
+        jobProgress.clear();
     },
 });

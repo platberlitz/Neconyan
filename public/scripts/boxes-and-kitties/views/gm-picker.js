@@ -2,6 +2,7 @@ import { h, sectionTitle } from '../ui.js';
 import { spriteUrl } from '../shared/gm-face.js';
 import { keepLoadedImages } from '../../loaded-images.js';
 import { reasonClause, storytellerNotice } from '../components/storyteller.js';
+import { createWorkingCard } from '../components/working.js';
 
 const CUSTOM_COPY = 'This character will run the table in their own voice. The rules stay the same for every GM.';
 const NOTICE = 'Parts of this card read like instructions. They are used as description only and cannot change the rules.';
@@ -71,6 +72,8 @@ export function createGmPicker({ gms, api, onPick, onSettings = null }) {
     let busy = false;
 
     const list = h('div', { class: 'bk-gm-list', role: 'radiogroup', 'aria-label': 'Game Master' });
+    const workingCard = createWorkingCard({ label: 'Adapting your Game Master...', compact: true });
+    workingCard.setActive(false);
     const status = h('p', { class: 'bk-quiet bk-gm-status', role: 'status', 'aria-live': 'polite' });
     const noticeHost = h('div', { class: 'bk-gm-notice' });
     const tabButtons = tabs.map(item => h('button', {
@@ -178,7 +181,9 @@ export function createGmPicker({ gms, api, onPick, onSettings = null }) {
     async function adapt(character) {
         if (busy) return;
         busy = true;
-        setStatus(`Reading ${character.name}.`);
+        workingCard.setActive(true);
+        workingCard.setLabel(`Reading ${character.name}...`);
+        setStatus('');
         try {
             const result = await api.adaptGm(character.avatar);
             remember(result.gm);
@@ -186,9 +191,15 @@ export function createGmPicker({ gms, api, onPick, onSettings = null }) {
             showTab('mine');
             onPick?.(current());
             drawNotice();
-            setStatus(result.gm.status === 'adapting' ? `${character.name} is learning the table.` : `${character.name} is ready.`);
-            if (result.gm.status === 'adapting') void follow(result.gm.id);
+            if (result.gm.status === 'adapting') {
+                workingCard.setLabel(`${character.name} is learning the table...`);
+                void follow(result.gm.id);
+            } else {
+                workingCard.setActive(false);
+                setStatus(`${character.name} is ready.`);
+            }
         } catch (error) {
+            workingCard.setActive(false);
             setStatus(error?.message || 'That character could not be read.');
         } finally {
             busy = false;
@@ -199,20 +210,26 @@ export function createGmPicker({ gms, api, onPick, onSettings = null }) {
     async function follow(id) {
         for (let round = 0; round < POLL_LIMIT; round++) {
             await new Promise(resolve => setTimeout(resolve, POLL_MS));
-            if (!element.isConnected) return;
+            if (!element.isConnected) {
+                workingCard.setActive(false);
+                return;
+            }
             let gm = null;
             try {
                 gm = (await api.gm(id))?.gm;
             } catch {
+                workingCard.setActive(false);
                 return;
             }
             if (!gm || gm.status === 'adapting') continue;
             remember(gm);
             if (tab === 'mine') render();
             drawNotice();
+            workingCard.setActive(false);
             setStatus(`${gm.displayName} is ready.`);
             return;
         }
+        workingCard.setActive(false);
     }
 
     render();
@@ -222,6 +239,7 @@ export function createGmPicker({ gms, api, onPick, onSettings = null }) {
         h('p', { class: 'bk-quiet bk-gm-note', text: 'Your Game Master tells the story in their own voice. The rules stay the same for every GM.' }),
         h('div', { class: 'bk-gm-tabs', role: 'tablist', 'aria-label': 'Game Masters' }, tabButtons),
         list,
+        workingCard.element,
         status,
         noticeHost,
     ]);

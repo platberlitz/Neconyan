@@ -26,6 +26,7 @@ export const BK_OUTPUT_FLOOR = 16384;
 export function createStepContext({
     directories = null,
     signal = null,
+    onStep = null,
     artifacts = new Map(),
     usage = null,
     decision = null,
@@ -40,6 +41,8 @@ export function createStepContext({
     return {
         directories,
         signal,
+        // Optional progress callback: ({ step, phase, label?, attempt? }) => void.
+        onStep: typeof onStep === 'function' ? onStep : null,
         // The Decision role connection (decision.js), or null when it is off.
         decision,
         // The connection's own output and context limits: { configured, context }.
@@ -85,11 +88,13 @@ export function visibleReply(text) {
 
 /**
  * The non-secret reason a step fell back, for the notice the player sees.
- * @returns {'no_connection'|'model_error'|'empty_reply'}
+ * @returns {'no_connection'|'model_error'|'empty_reply'|'timeout'|'skipped'}
  */
 export function fallbackReason(errors = []) {
     const list = Array.isArray(errors) ? errors : [];
     if (list.includes('no-model')) return 'no_connection';
+    if (list.includes('timeout')) return 'timeout';
+    if (list.includes('skipped')) return 'skipped';
     if (list.includes('provider') || list.includes('prompt')) return 'model_error';
     if (list.includes('empty')) return 'empty_reply';
     return 'model_error';
@@ -206,6 +211,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, na
         return fallback([error?.code ?? 'prompt']);
     }
     jobContext.usage.repairs += 1;
+    jobContext.onStep?.({ step: `${module.id}:rewrite`, phase: 'polishing', attempt: 1 });
     const messages = [
         ...withoutPrefill(built.messages),
         { role: 'assistant', content: String(previous ?? '').slice(0, 4000) },
@@ -253,6 +259,7 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
         return fallback([error?.code ?? 'prompt']);
     }
 
+    jobContext.onStep?.({ step: module.id, phase: 'calling', attempt: 1 });
     let first;
     try {
         first = await callModel(jobContext, { generate, binding, messages: built.messages, maxTokens: module.maxTokens, stepNamespace: `${namespace}:${module.id}` });
@@ -268,6 +275,7 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
     }
 
     jobContext.usage.repairs += 1;
+    jobContext.onStep?.({ step: module.id, phase: 'retrying', attempt: 2 });
     const repairMessages = [
         ...withoutPrefill(built.messages),
         ...(first.text ? [{ role: 'assistant', content: `${built.prefill ?? ''}${first.text}`.slice(0, 4000) }] : []),

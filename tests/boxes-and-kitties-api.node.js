@@ -135,6 +135,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/resume',
         'POST /campaigns/:id/retry-opening',
         'POST /campaigns/:id/say-check',
+        'POST /campaigns/:id/skip-narration',
         'POST /drafts',
         'POST /drafts/:id/begin',
         'POST /drafts/:id/powers/compile',
@@ -163,7 +164,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', 'advance', 'assign', 'choose', 'cutout', 'forfeit', 'generate', 'party', 'reroll', 'resume', 'retry-opening', 'say-check', 'table', 'upload']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', 'advance', 'assign', 'choose', 'cutout', 'forfeit', 'generate', 'party', 'reroll', 'resume', 'retry-opening', 'say-check', 'skip-narration', 'table', 'upload']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
@@ -496,7 +497,7 @@ test('the stream sends the saved state first and the narrated turn after a choic
     const chosen = await call(server.url, 'POST', `/campaigns/${id}/choose`, { seq, choiceId });
     assert.equal(chosen.status, 202);
     let event = await nextEvent();
-    while (event.data?.view?.state?.phase !== 'awaiting-choice' && event.data?.view?.state?.status === 'active') {
+    while (event.event !== 'state' || (event.data?.view?.state?.phase !== 'awaiting-choice' && event.data?.view?.state?.status === 'active')) {
         event = await nextEvent();
     }
     assert.equal(event.event, 'state');

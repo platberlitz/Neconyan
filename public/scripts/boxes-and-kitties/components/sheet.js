@@ -1,7 +1,7 @@
 import { h, icon, sectionTitle } from '../ui.js';
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { clock } from './clocks.js';
-import { peopleHere, worldClock } from './trackers.js';
+import { peopleHere, worldClock } from './world-status.js';
 import { skillLabel, statusLabel, tierLabel } from '../shared/labels.js';
 
 function bar(label, value, kind) {

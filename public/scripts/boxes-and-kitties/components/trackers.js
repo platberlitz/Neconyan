@@ -1,4 +1,6 @@
 import { h, icon, sectionTitle } from '../ui.js';
+import { DISPOSITIONS, dispositionLabel, peopleHere, trackerViews, worldClock } from './world-status.js';
+export { DISPOSITIONS, dispositionLabel, peopleHere, trackerViews, worldClock };
 
 let liveTranslate = null;
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -14,21 +16,7 @@ function translate(text, key) {
 // the Journal and the in-world clock. Each is drawn from the public campaign
 // view alone, so nothing here can show what the server keeps sealed.
 
-export const DISPOSITIONS = Object.freeze(['hostile', 'wary', 'neutral', 'friendly', 'devoted']);
-const DISPOSITION_LABELS = Object.freeze({ hostile: 'Hostile', wary: 'Wary', neutral: 'Neutral', friendly: 'Friendly', devoted: 'Devoted' });
-const TIME_LABELS = Object.freeze({ dawn: 'Dawn', day: 'Daytime', dusk: 'Dusk', night: 'Night' });
 const SVG = 'http://www.w3.org/2000/svg';
-
-export function trackerViews(view) {
-    const views = view?.frozen?.views || {};
-    return {
-        map: views.map !== false,
-        cast: views.cast !== false,
-        clues: views.clues !== false,
-        journal: views.journal !== false,
-        clock: views.clock !== false,
-    };
-}
 
 // The pages of the Journal tab, in order. A page whose views are all off is left out.
 export function logPages(view) {
@@ -43,10 +31,6 @@ export function logPages(view) {
 export function dispositionStep(word) {
     const index = DISPOSITIONS.indexOf(String(word || ''));
     return index === -1 ? 2 : index;
-}
-
-export function dispositionLabel(word) {
-    return DISPOSITION_LABELS[DISPOSITIONS[dispositionStep(word)]];
 }
 
 // Five steps from Hostile to Devoted. The word is always written beside the
@@ -93,20 +77,6 @@ export function castPanel(view) {
         people.length
             ? h('ul', { class: 'bk-people', 'aria-label': translate('Cast', 'scoped.cast.title') }, castOrder(people).map(personRow))
             : h('p', { class: 'bk-quiet', text: 'No one met yet. People you meet join this list with how they feel about you.' }),
-    ]);
-}
-
-// People in the scene right now, for the sheet's 'People here' widget.
-export function peopleHere(view) {
-    const people = (Array.isArray(view?.state?.npcs) ? view.state.npcs : []).filter(person => person.alive !== false);
-    return h('div', { class: 'bk-people-here', dataset: { bkWidget: 'people' } }, [
-        sectionTitle('People here'),
-        people.length
-            ? h('ul', { class: 'bk-people-here-list' }, people.map(person => h('li', {}, [
-                h('span', { text: person.name, 'data-i18n-ignore': 'true' }),
-                h('span', { class: 'bk-quiet', text: dispositionLabel(person.disposition) }),
-            ])))
-            : h('p', { class: 'bk-quiet', text: 'No one else is here.' }),
     ]);
 }
 
@@ -339,18 +309,4 @@ export function notesPanel(view) {
         !views.map && places.length ? sectionTitle('Places') : null,
         !views.map && places.length ? listOrEmpty(places.map(node => node.name), '') : null,
     ].filter(Boolean));
-}
-
-// The in-world clock: the day and the light. Drawn only once the story has
-// said what time it is or a day has passed.
-export function worldClock(view) {
-    if (!trackerViews(view).clock) return null;
-    const day = Math.max(1, Number(view?.state?.time?.day) || 1);
-    const light = view?.state?.scene?.artCue?.timeOfDay;
-    const time = TIME_LABELS[light] || '';
-    if (!time && day <= 1) return null;
-    return h('p', { class: 'bk-world-clock', dataset: { bkTime: light || 'unknown' } }, [
-        icon(light === 'night' || light === 'dusk' ? 'fa-moon' : 'fa-clock'),
-        h('span', { text: time ? `Day ${day} · ${time}` : `Day ${day}` }),
-    ]);
 }

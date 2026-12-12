@@ -101,10 +101,9 @@ export function createStoryPages({
         setRolledShown,
         clearPending,
         isOpeningWaiting,
-        writingNote,
-        gmDisplayName,
         hasChoices,
         battleView = null,
+        workingNode = null,
     }) {
         const state = view.state;
         const turns = Array.isArray(state.turns) ? state.turns : [];
@@ -131,23 +130,19 @@ export function createStoryPages({
                     ]),
                 });
             }
-            if (state.phase === 'narrating') {
+            if (state.phase === 'narrating' && workingNode) {
                 pages.push({
                     kind: 'working',
                     label: 'Game Master working',
-                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [
-                        writingNote('The Game Master is writing what happens next.'),
-                    ]),
+                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
                 });
             }
             contentKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${combined.length}:${state.phase}`;
-        } else if (isOpeningWaiting) {
+        } else if (isOpeningWaiting && workingNode) {
             pages.push({
                 kind: 'working',
                 label: 'Setting the scene',
-                node: h('div', { class: 'bk-page-inner bk-page-working' }, [
-                    writingNote(`${gmDisplayName || 'Game Master'} is setting the scene...`, { bkOpeningPending: 'true' }),
-                ]),
+                node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
             });
             contentKey = 'opening:pending';
         } else if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
@@ -173,8 +168,8 @@ export function createStoryPages({
                 allBeats.push(spokenBeat);
                 children.push(renderBubble(spokenBeat, { kittyless }));
             }
-            if (state.phase === 'narrating') {
-                children.push(writingNote('The Game Master is writing what happens next.'));
+            if (state.phase === 'narrating' && workingNode) {
+                children.push(workingNode);
             }
             pages.push({
                 kind: 'working',
@@ -240,29 +235,14 @@ export function createStoryPages({
                 contentKey = `opening:${state.opening?.source || ''}:${openingBeats.length}:${state.phase}`;
             }
 
-            if (state.phase === 'narrating') {
+            if (workingNode && (state.phase === 'narrating' || state.phase === 'rerolling' || state.status === 'ending' || state.phase === 'ending')) {
+                const label = state.phase === 'rerolling'
+                    ? 'Dealing choices'
+                    : ((state.status === 'ending' || state.phase === 'ending') ? 'Writing epilogue' : 'Writing');
                 pages.push({
                     kind: 'working',
-                    label: 'Writing',
-                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [
-                        writingNote('The Game Master is writing what happens next.'),
-                    ]),
-                });
-            } else if (state.phase === 'rerolling') {
-                pages.push({
-                    kind: 'working',
-                    label: 'Dealing choices',
-                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [
-                        writingNote('The Game Master is dealing new choices.'),
-                    ]),
-                });
-            } else if (state.status === 'ending' || state.phase === 'ending') {
-                pages.push({
-                    kind: 'working',
-                    label: 'Writing epilogue',
-                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [
-                        writingNote('The Game Master is writing the epilogue.'),
-                    ]),
+                    label,
+                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
                 });
             }
         }

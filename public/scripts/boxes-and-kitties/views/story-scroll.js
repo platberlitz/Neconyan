@@ -62,8 +62,7 @@ export function renderScrollStory({
     setRolledShown,
     clearPending,
     isOpeningWaiting,
-    writingNote,
-    gmDisplayName,
+    workingNode = null,
 }) {
     const state = view.state;
     const turns = Array.isArray(state.turns) ? state.turns : [];
@@ -73,11 +72,11 @@ export function renderScrollStory({
         const report = battleView?.report(view);
         if (report) story.append(report);
         if (state.battle.narration) story.append(h('article', { class: 'bk-entry is-battle' }, [narrationBlock(state.battle.narration)]));
-        if (state.phase === 'narrating') story.append(writingNote('The Game Master is writing what happens next.'));
+        if (state.phase === 'narrating' && workingNode) story.append(workingNode);
         return;
     }
-    if (isOpeningWaiting()) {
-        story.append(writingNote(`${gmDisplayName} is setting the scene...`, { bkOpeningPending: 'true' }));
+    if (isOpeningWaiting) {
+        if (workingNode) story.append(workingNode);
         return;
     }
     if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
@@ -94,8 +93,8 @@ export function renderScrollStory({
     } else {
         clearPending();
     }
-    if (state.phase === 'narrating') story.append(writingNote('The Game Master is writing what happens next.'));
-    if (state.phase === 'rerolling') story.append(writingNote('The Game Master is dealing new choices.'));
-    if (state.status === 'ending' || state.phase === 'ending') story.append(writingNote('The Game Master is writing the epilogue.'));
+    if (workingNode && (state.phase === 'narrating' || state.phase === 'rerolling' || state.status === 'ending' || state.phase === 'ending')) {
+        story.append(workingNode);
+    }
     if (atBottom && story.childElementCount > 1) scroller.scrollTop = scroller.scrollHeight;
 }

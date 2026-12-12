@@ -1,5 +1,6 @@
 import { button, h, icon } from '../ui.js';
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
+import { createWorkingCard } from '../components/working.js';
 
 const NEW_ID = 'new';
 const FROZEN_COPY = 'This is a copy for this campaign. Changing the persona later will not change this story.';
@@ -240,6 +241,8 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
 
         const reasons = h('ul', { class: 'bk-suggest-reasons', hidden: true });
         const suggestion = h('p', { class: 'bk-quiet bk-suggest-result', role: 'status', 'aria-live': 'polite' });
+        const suggestWorking = createWorkingCard({ label: 'Reading your persona...', compact: true });
+        suggestWorking.setActive(false);
         const suggest = button('Suggest an archetype', {
             iconName: 'fa-wand-magic-sparkles',
             variant: 'quiet',
@@ -249,7 +252,9 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 if (suggesting || !api) return;
                 suggesting = true;
                 suggest.disabled = true;
-                suggestion.textContent = 'Reading your persona...';
+                suggestion.textContent = '';
+                suggestWorking.setActive(true);
+                suggestWorking.setLabel('Reading your persona...');
                 try {
                     const result = await api.suggestCharacter({ personaId: chosen.id, noteIds: [...noteIds] });
                     onSuggest?.(result.archetype);
@@ -260,6 +265,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                     suggestion.textContent = failure?.message || 'No suggestion this time. Pick the archetype you like.';
                 } finally {
                     suggesting = false;
+                    suggestWorking.setActive(false);
                     suggest.disabled = false;
                 }
             },
@@ -292,7 +298,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 h('div', { class: 'bk-preset-new' }, [presetName, save]),
                 statusLine,
             ].filter(Boolean)),
-            h('div', { class: 'bk-suggest' }, [suggest, suggestion, reasons]),
+            h('div', { class: 'bk-suggest' }, [suggest, suggestWorking.element, suggestion, reasons]),
         ].filter(Boolean));
         detail.hidden = false;
         keepLoadedImages(previous, detail);

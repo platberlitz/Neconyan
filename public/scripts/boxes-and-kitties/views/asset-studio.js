@@ -1,6 +1,7 @@
 import { setImageSource } from '../../loaded-images.js';
 import { getExtensionCapability } from '../../neconyan-conversation/extension-capabilities.js';
 import { button, clear, h, heading, icon, sectionTitle } from '../ui.js';
+import { createWorkingCard } from '../components/working.js';
 
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
 const ALLOWED_UPLOAD_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -100,6 +101,8 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
 
     const browserQig = readBrowserQigState();
     const status = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
+    const workingCard = createWorkingCard({ label: 'Working on artwork...', compact: true });
+    workingCard.setActive(false);
     const viewTabs = h('div', { class: 'bk-as-tabs bk-as-mode-tabs', role: 'tablist', 'aria-label': 'Studio section' });
     const catTabs = h('div', { class: 'bk-as-tabs', role: 'tablist', 'aria-label': 'Artwork type' });
     const slotList = h('div', { class: 'bk-as-slots', role: 'group', 'aria-label': 'Artwork slots' });
@@ -322,7 +325,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     async function runAction(label, task) {
         if (busy) return;
         busy = true;
-        status.textContent = label;
+        status.textContent = '';
+        workingCard.setActive(true);
+        workingCard.setLabel(label);
         renderAll();
         try {
             await task();
@@ -330,6 +335,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             status.textContent = error?.message || 'That artwork action did not finish. Try again.';
         } finally {
             busy = false;
+            workingCard.setActive(false);
             renderAll();
         }
     }
@@ -799,6 +805,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         viewTabs,
         makePanel,
         savedPanel,
+        workingCard.element,
         status,
     ]);
 }

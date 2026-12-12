@@ -192,6 +192,7 @@ function previewOfferState({ state, events, turnIndex, offerIndex, narratedEvent
 
 async function attachEvidence(jobContext, options, step, state, ctx, scanText) {
     if (typeof options.resolveEvidence !== 'function') return { loreHits: [], webSources: [] };
+    jobContext.onStep?.({ step: `${step}:evidence`, phase: 'evidence', label: 'Checking lore and references' });
     try {
         const resolved = await options.resolveEvidence({
             step,
@@ -232,6 +233,7 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
     const ruling = turnRuling(state);
     const ctx = turnContext({ ...loaded, state, gm }, ruling, { text: data.narration });
     const attached = await attachEvidence(jobContext, options, 'turn', state, ctx, ctx.loreScan);
+    jobContext.onStep?.({ step: 'turn', phase: 'narrating', label: 'Writing what happens' });
     const namespace = `bk:${loaded.campaign.id}:turn-${data.turn}`;
     const bounds = { state, world: loaded.world };
     const concurrency = resolveConcurrency(jobContext.concurrency, { scope: 'turn' });
@@ -396,6 +398,7 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
 /** The model writes the cards of an ordinary set; the code-made set stays when it cannot. */
 async function offerChoices(jobContext, options, state, data) {
     const { loaded, gm, binding, generate, game } = options;
+    jobContext.onStep?.({ step: 'choices', phase: 'choices', label: 'Weighing your next moves' });
     const seal = choiceCtx(state, { ...game, world: loaded.world }, data.set);
     const ctx = {
         ...baseContext({ ...loaded, state, gm }),
@@ -428,6 +431,7 @@ function battleRoundOf(state) {
 /** One model call per round: the saved block in, narration out; the template when the checks fail. */
 async function narrateBattleRound(jobContext, options, state, close, step) {
     const { loaded, gm, binding, generate } = options;
+    jobContext.onStep?.({ step: 'battle', phase: 'battle', label: 'Describing the battle round' });
     const block = readBattleBlock(close.report);
     if (!block) return null;
     const pcName = state.sheet?.name ?? loaded.persona?.name ?? '';
@@ -462,6 +466,7 @@ async function narrateEpilogue(jobContext, options, state, data) {
     const ctx = epilogueContext({ ...loaded, state, gm }, { text: data.text, epitaph: data.epitaph });
     const scanText = [loreScanText(state, loaded.world, loaded.lore), data.title, data.cause].filter(Boolean).join('\n');
     await attachEvidence(jobContext, options, 'epilogue', state, ctx, scanText);
+    jobContext.onStep?.({ step: 'ending', phase: 'ending', label: 'Writing the ending' });
     const namespace = `bk:${loaded.campaign.id}:epilogue`;
     const drafted = await runBkModelStep(jobContext, { module: epilogueModule, ctx, binding, namespace, generate });
     const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: epilogueModule });
@@ -481,6 +486,7 @@ async function narrateOpening(jobContext, options, state, data) {
         worldPublic.objective,
     ].filter(Boolean).join('\n');
     const attached = await attachEvidence(jobContext, options, 'opening', state, ctx, scanText);
+    jobContext.onStep?.({ step: 'opening', phase: 'opening', label: 'Writing the opening scene' });
     const namespace = `bk:${loaded.campaign.id}:opening`;
     const drafted = await runBkModelStep(jobContext, { module: openingModule, ctx, binding, namespace, generate });
     const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: openingModule });

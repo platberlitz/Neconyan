@@ -150,6 +150,7 @@ export function createApi({ signal } = {}) {
         forfeit: (id, body) => request('POST', campaignPath(id, '/forfeit'), body),
         resume: (id, body) => request('POST', campaignPath(id, '/resume'), body),
         retryOpening: id => request('POST', campaignPath(id, '/retry-opening'), {}),
+        skipNarration: id => request('POST', campaignPath(id, '/skip-narration'), {}),
         gms: () => request('GET', '/gms'),
         gm: id => request('GET', `/gms/${encodeURIComponent(String(id))}`),
         adaptGm: avatar => request('POST', '/gms', { avatar: String(avatar) }),

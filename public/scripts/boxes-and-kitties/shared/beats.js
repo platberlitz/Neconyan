@@ -29,7 +29,7 @@ export function safePortraitUrl(url) {
 }
 
 export function isCatArtUrl(url) {
-    return typeof url === 'string' && /\/img\/boxes-and-kitties\/gms\/|\/api\/boxes-and-kitties\/gms\//i.test(url);
+    return typeof url === 'string' && /(?:^|\/)img\/boxes-and-kitties\/(?:core\/gm-|gms\/|gm-)/i.test(url);
 }
 
 function castLookup(view) {

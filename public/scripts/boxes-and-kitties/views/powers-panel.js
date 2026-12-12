@@ -1,6 +1,7 @@
 import { button, h, icon, sectionTitle } from '../ui.js';
 import { skillLabel, tierLabel } from '../shared/labels.js';
 import { reasonClause, storytellerNotice } from '../components/storyteller.js';
+import { createWorkingCard } from '../components/working.js';
 
 const TEXT_MAX = 600;
 const POLL_MS = 400;
@@ -89,6 +90,8 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
     const compile = button('Compile my powers', { variant: 'menu', iconName: 'fa-wand-magic-sparkles', className: 'bk-powers-compile', onclick: () => void run(false) });
     const fit = button('Surprise me / Fit the setting', { variant: 'menu', iconName: 'fa-shuffle', className: 'bk-powers-fit', onclick: () => void run(true) });
     const status = h('p', { class: 'bk-quiet bk-powers-status', role: 'status', 'aria-live': 'polite' });
+    const workingCard = createWorkingCard({ label: 'Compiling your powers...', compact: true });
+    workingCard.setActive(false);
     const error = h('p', { class: 'bk-error bk-powers-error', role: 'alert', hidden: true });
     const list = h('ul', { class: 'bk-power-list', 'aria-label': 'Your power sheet' });
     const usage = h('p', { class: 'bk-quiet bk-powers-usage' });
@@ -103,6 +106,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
             counter,
         ]),
         h('div', { class: 'bk-powers-actions' }, [compile, fit]),
+        workingCard.element,
         status,
         noticeHost,
         error,
@@ -253,7 +257,9 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         busy = true;
         const mine = ++token;
         showError('');
-        status.textContent = useFit ? 'Picking powers that fit the setting...' : 'Compiling your powers...';
+        status.textContent = '';
+        workingCard.setActive(true);
+        workingCard.setLabel(useFit ? 'Picking powers that fit the setting...' : 'Compiling your powers...');
         refreshControls();
         try {
             const id = await draftId();
@@ -279,6 +285,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         } finally {
             if (mine === token) {
                 busy = false;
+                workingCard.setActive(false);
                 renderSheet();
                 drawNotice();
             }
@@ -295,6 +302,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         scenarioKey = key;
         token += 1;
         busy = false;
+        workingCard.setActive(false);
         view = null;
         openSwap = '';
         status.textContent = '';

@@ -3,12 +3,12 @@ import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { partyPanel } from '../components/party.js';
 import { sheetPanel } from '../components/sheet.js';
-import { castPanel, logPages, mapPanel, notesPanel } from '../components/trackers.js';
 import { createSpeech } from '../components/speech.js';
 import { storytellerNotice } from '../components/storyteller.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { imagePreloadStrategy } from '../shared/craft.js';
 import { setImageSource } from '../../loaded-images.js';
+import { createWorkingCard } from '../components/working.js';
 import { createStoryPages } from './story-pages.js';
 import {
     choiceCountLabel,
@@ -40,12 +40,6 @@ function speakerFor(view) {
 function latestTurn(view) {
     const turns = Array.isArray(view.state?.turns) ? view.state.turns : [];
     return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
-}
-
-function writingNote(text, dataset = null) {
-    const props = { class: 'bk-writing', role: 'status' };
-    if (dataset) props.dataset = dataset;
-    return h('p', props, [icon('fa-feather'), h('span', { text })]);
 }
 
 function compactVitals(view) {
@@ -91,6 +85,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let tab = 'story';
     let logPage = '';
     let follower = null;
+    let liveProgress = firstView?.storyteller?.progress || null;
+    let workingCard = null;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
     let checksOn = null;
     // J13: with a Decision role, a drafted line gets a gentle nudge. It never stops the line.
@@ -278,7 +274,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const element = h('div', { class: 'bk-table-view', dataset: { bkTab: tab } }, [topbar, strip, scroller, pill, tabs, announcer]);
 
     function setTab(id) {
-        if (id === 'journal' && !logPages(view).length) id = 'story';
+        if (id === 'journal' && !logPagesFor(view).length) id = 'story';
         tab = id;
         element.dataset.bkTab = id;
         for (const node of tabButtons) node.setAttribute('aria-selected', String(node.dataset.bkTab === id));
@@ -550,6 +546,58 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return scrollLoading;
     }
 
+    function workingLabelFor(state, openingPending) {
+        if (liveProgress?.label) return liveProgress.label;
+        const who = gmName(gm);
+        if (openingPending) return `${who} is setting the scene`;
+        if (state.phase === 'rerolling') return `${who} is dealing new choices`;
+        if (state.status === 'ending' || state.phase === 'ending') return `${who} is writing the epilogue`;
+        return `${who} is writing what happens next`;
+    }
+
+    async function useHouseTemplate() {
+        const result = await intent(() => api.skipNarration(view.id));
+        if (result?.state) update(result);
+        else if (result?.view?.state) update(result.view);
+    }
+
+    function syncWorkingCard() {
+        const state = view.state;
+        const openingPending = isOpeningWaiting();
+        const waiting = openingPending
+            || state.phase === 'narrating'
+            || state.phase === 'rerolling'
+            || state.status === 'ending'
+            || state.phase === 'ending';
+        if (!waiting) {
+            if (workingCard) {
+                workingCard.destroy();
+                workingCard = null;
+            }
+            liveProgress = null;
+            return null;
+        }
+        if (!workingCard) {
+            workingCard = createWorkingCard({
+                label: workingLabelFor(state, openingPending),
+                gm,
+                kittyless,
+                onTemplate: () => useHouseTemplate(),
+            });
+        }
+        if (openingPending) workingCard.element.dataset.bkOpeningPending = 'true';
+        else delete workingCard.element.dataset.bkOpeningPending;
+        if (liveProgress) workingCard.setProgress(liveProgress);
+        else workingCard.setLabel(workingLabelFor(state, openingPending));
+        return workingCard.element;
+    }
+
+    function setProgress(progress) {
+        if (destroyed) return;
+        liveProgress = progress && typeof progress === 'object' ? progress : null;
+        if (workingCard && liveProgress) workingCard.setProgress(liveProgress);
+    }
+
     function renderStory() {
         const state = view.state;
         const names = namesFor(view);
@@ -557,6 +605,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) {
             pendingRuling = null;
         }
+        const workingNode = syncWorkingCard();
         if (currentFlow === 'scroll') {
             if (choicesBox.parentNode !== manuscript) manuscript.append(choicesBox);
             if (!scrollModule) {
@@ -571,11 +620,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 pendingRuling,
                 rolledShown,
                 setRolledShown: n => { rolledShown = n; },
+                clearPending: () => { pendingRuling = null; },
                 battleView,
                 isOpeningWaiting: isOpeningWaiting(),
-                gmNameText: gmName(gm),
                 scroller,
-                writingNote,
+                workingNode,
             });
             return;
         }
@@ -591,10 +640,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             setRolledShown: n => { rolledShown = n; },
             clearPending: () => { pendingRuling = null; },
             isOpeningWaiting: isOpeningWaiting(),
-            gmDisplayName: gmName(gm),
-            writingNote,
             hasChoices: choicesBox.childNodes.length > 0,
             battleView,
+            workingNode,
         });
     }
 
@@ -700,8 +748,30 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     // The Journal tab holds the views kept at setup: the Journal and Clues, the Cast and the Map.
+    let trackersMod = null;
+    let trackersLoading = null;
+
+    function logPagesFor(currentView) {
+        const views = currentView?.frozen?.views || {};
+        return [
+            views.journal !== false || views.clues !== false ? { id: 'notes', label: views.journal !== false ? 'Journal' : 'Clues', icon: 'fa-feather' } : null,
+            views.cast !== false ? { id: 'cast', label: 'Cast', icon: 'fa-users' } : null,
+            views.map !== false ? { id: 'map', label: 'Map', icon: 'fa-map' } : null,
+        ].filter(Boolean);
+    }
+
+    function ensureTrackers() {
+        if (trackersMod) return;
+        trackersLoading ??= import('../components/trackers.js').then(mod => {
+            trackersMod = mod;
+            if (!destroyed) renderLog();
+        }).catch(() => {
+            trackersLoading = null;
+        });
+    }
+
     function renderLog() {
-        const pages = logPages(view);
+        const pages = trackersMod ? trackersMod.logPages(view) : logPagesFor(view);
         if (!pages.some(page => page.id === logPage)) logPage = pages[0]?.id || '';
         journal.hidden = !pages.length;
         const journalTab = tabButtons.find(node => node.dataset.bkTab === 'journal');
@@ -718,7 +788,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             dataset: { bkLogTab: page.id },
             onclick: () => showLogPage(page.id),
         }, [icon(page.icon), h('span', { text: page.label })])));
-        const draw = { notes: notesPanel, cast: castPanel, map: mapPanel }[logPage];
+        if (!pages.length) {
+            logBody.replaceChildren();
+            return;
+        }
+        if (!trackersMod) {
+            ensureTrackers();
+            return;
+        }
+        const draw = { notes: trackersMod.notesPanel, cast: trackersMod.castPanel, map: trackersMod.mapPanel }[logPage];
         logBody.replaceChildren(...(draw ? [draw(view)] : []));
         logBody.setAttribute('aria-label', pages.find(page => page.id === logPage)?.label || 'Journal');
     }
@@ -965,6 +1043,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     update(firstView);
     follower = sealed ? null : followCampaign(api, view.id, {
         onView: next => update(next),
+        onProgress: progress => setProgress(progress),
         onSealed: () => handleSealed(),
     });
     if (isWaiting(view)) follower?.poke();
@@ -972,6 +1051,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     return Object.freeze({
         element,
         update,
+        setProgress,
         setPerf,
         setFlow,
         releaseCache,
@@ -980,6 +1060,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             document.removeEventListener('visibilitychange', onVisibilityChange);
             const root = document.getElementById('bk-root');
             if (root) delete root.dataset.bkMode;
+            workingCard?.destroy();
+            workingCard = null;
             storyPages.destroy();
             choicesWatch?.disconnect();
             follower?.close();

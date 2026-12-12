@@ -8,6 +8,8 @@ const REASONS = Object.freeze({
     model_error: 'The model did not answer, so the house template told this part.',
     provider_error: 'The model returned an error, so the house template told this part.',
     empty_reply: 'The model sent back an empty reply, so the house template told this part.',
+    timeout: 'The model took too long, so the house template told this part.',
+    skipped: 'You switched to the house template for this part.',
     offline_mode: 'Offline preview is on, so the house template tells the story.',
     opening_fallback: 'The opening fell back to the house template.',
 });
@@ -17,6 +19,8 @@ const CLAUSES = Object.freeze({
     model_error: 'the model did not answer',
     provider_error: 'the model returned an error',
     empty_reply: 'the model sent back an empty reply',
+    timeout: 'the model took too long',
+    skipped: 'you switched to the house template',
     offline_mode: 'offline preview is on',
     opening_fallback: 'the opening fell back to the house template',
 });

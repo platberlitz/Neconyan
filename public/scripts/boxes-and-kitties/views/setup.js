@@ -8,6 +8,7 @@ import { storytellerField } from '../components/storyteller.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createPager } from '../components/pager.js';
+import { createWorkingCard } from '../components/working.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
@@ -106,7 +107,13 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     let beginning = false;
 
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
-    const progress = h('p', { class: 'bk-quiet bk-world-progress', role: 'status', 'aria-live': 'polite', hidden: true });
+    const progressCard = createWorkingCard({
+        label: 'Writing the world for this scenario...',
+        compact: true,
+        className: 'bk-world-progress',
+    });
+    progressCard.setActive(false);
+    const progress = progressCard.element;
     const artPrompt = h('div', { class: 'bk-art-hint', hidden: true });
     const terms = h('ul', { class: 'bk-terms' });
     const rulesHost = h('div', { class: 'bk-setup-rules' });
@@ -385,18 +392,21 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         };
         try {
             if (card.source === 'bundled' || card.prebuilt) {
+                progressCard.setActive(true);
+                progressCard.setLabel('Setting the table...');
                 await actions.begin({ scenarioId: draft.scenarioId, ...body });
             } else if (card.source === 'surprise') {
-                progress.textContent = progressText(null);
-                progress.hidden = false;
-                await actions.beginSurprise(card.draftId, body, step => { progress.textContent = progressText(step); });
+                progressCard.setActive(true);
+                progressCard.setLabel(progressText(null));
+                await actions.beginSurprise(card.draftId, body, step => { progressCard.setLabel(progressText(step)); });
             } else {
-                progress.textContent = progressText(null);
-                progress.hidden = false;
-                await actions.beginDraft(draft.scenarioId, body, step => { progress.textContent = progressText(step); });
+                progressCard.setActive(true);
+                progressCard.setLabel(progressText(null));
+                await actions.beginDraft(draft.scenarioId, body, step => { progressCard.setLabel(progressText(step)); });
             }
+            progressCard.setActive(false);
         } catch (failure) {
-            progress.hidden = true;
+            progressCard.setActive(false);
             error.textContent = failure?.message || 'The campaign could not begin. Try again.';
             error.hidden = false;
         } finally {

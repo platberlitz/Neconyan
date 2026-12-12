@@ -802,6 +802,7 @@ router.post('/campaigns/:id/advance', playRoute(SCHEMAS.advance, bk.advance));
 router.post('/campaigns/:id/forfeit', playRoute(SCHEMAS.forfeit, bk.forfeit));
 router.post('/campaigns/:id/resume', playRoute(SCHEMAS.resume, bk.resume));
 router.post('/campaigns/:id/retry-opening', playRoute(SCHEMAS.empty, bk.retryOpening));
+router.post('/campaigns/:id/skip-narration', playRoute(SCHEMAS.empty, bk.skipNarration));
 router.put('/campaigns/:id/table', playRoute(SCHEMAS.table, bk.setTable));
 
 router.get('/campaigns/:id/assets', route(QUERIES.none, async (request, response) => {
@@ -943,6 +944,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/forfeit',
     'POST /campaigns/:id/resume',
     'POST /campaigns/:id/retry-opening',
+    'POST /campaigns/:id/skip-narration',
     'PUT /campaigns/:id/table',
     'GET /campaigns/:id/assets',
     'GET /campaigns/:id/assets/:assetId',
