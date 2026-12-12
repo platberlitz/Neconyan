@@ -494,6 +494,7 @@
 
 .neco-lore-entry-tabs {
     display: flex;
+    flex: 0 0 auto;
     gap: 6px;
     overflow-x: auto;
     margin-bottom: 12px;
@@ -607,6 +608,10 @@
     overflow: visible;
 }
 
+#WorldInfo.sb-shell-embedded-content #world_popup {
+    overflow: visible;
+}
+
 #world_popup_workspace {
     min-width: 0;
 }
@@ -621,6 +626,7 @@
 
 #world_popup_editor_header {
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -1713,6 +1719,15 @@ body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .wo
         gap: 14px;
     }
 
+    #WorldInfo.sb-shell-embedded-content #world_popup_workspace:not(.neco-lore-focus.world_popup_has_selection):not(.world_popup_editor_popout) > #world_popup_editor_pane:not(.world_popup_editor_pane_popout) {
+        --sb-world-info-sticky-limit: var(--sb-world-info-sticky-max-height, calc(100dvh - var(--sb-topbar-layout-offset, var(--topBarBlockSize, 48px)) - 136px));
+        position: sticky;
+        top: 8px;
+        box-sizing: border-box;
+        min-height: min(clamp(360px, 58vh, 820px), var(--sb-world-info-sticky-limit));
+        max-height: var(--sb-world-info-sticky-limit);
+    }
+
     body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .world_entry .inline-drawer-header,
     body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .world_entry .inline-drawer-header:hover {
         display: grid !important;
@@ -1951,6 +1966,7 @@ body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .wo
         flex: 1 1 auto;
         min-height: 0;
         overflow: auto;
+        overscroll-behavior: contain;
         padding-right: 4px;
     }
 

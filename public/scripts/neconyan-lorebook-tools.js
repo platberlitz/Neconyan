@@ -257,7 +257,7 @@ export async function mountLorebookTools(root) {
                 event.preventDefault();
                 const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
                     : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-                tabs[next].focus();
+                tabs[next].focus({ preventScroll: true });
                 tabs[next].click();
             }
         });
@@ -331,7 +331,7 @@ export async function mountLorebookTools(root) {
 
         async function jumpToEntry(uid) {
             close(false);
-            await selectWorldInfoEntry(uid);
+            await selectWorldInfoEntry(uid, { scrollList: true });
         }
 
         function entryTitleFor(data, uid) {
@@ -680,7 +680,7 @@ export async function mountLorebookTools(root) {
                 item.append(tab, remove);
                 entryTabs.append(item);
             }
-            if (restoreTabFocus) entryTabs.querySelector('[aria-selected="true"]')?.focus();
+            if (restoreTabFocus) entryTabs.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
         }
 
         function setIncoming(book) {
