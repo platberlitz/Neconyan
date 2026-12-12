@@ -18,6 +18,7 @@ const { loadCurrentState } = await import('../src/mewmory/sources.js');
 const { recordSpend } = await import('../src/mewmory/spend.js');
 const { chatPath, mutateState, readState, writeJson } = await import('../src/mewmory/store.js');
 const { dismissPendingReview, scanProcessing, startPendingReview, startProcessing, waitForPendingReview, waitForProcessing } = await import('../src/mewmory/worker.js');
+const { heldReviewWrite, restorePendingReviewVisibility } = await import('../src/mewmory/visibility.js');
 
 const empty = { records: [], interviews: [], activeNpcIds: [] };
 const model = value => ({ value, usage: { role: 'extractor', input: 5, output: 3 } });
@@ -463,7 +464,7 @@ test('an explicit checkpoint checks its content policy and the current group aud
     assert.deepEqual(changed.coverage, initial.coverage);
 });
 
-test('a review reopens eligible Mewmory hides in the protected transcript and leaves manual hides in place', async t => {
+test('a review leaves the saved chat alone until a page asks, then reopens only eligible Mewmory hides', async t => {
     const { fixture: protectedFixture } = await import('./roleplay-transactions-fixture.js');
     const { readRoleplayChat } = await import('../src/generation/roleplay-source.js');
     const saved = protectedFixture(t, false, 'mewmory-review-visibility');
@@ -482,11 +483,21 @@ test('a review reopens eligible Mewmory hides in the protected transcript and le
 
     const state = await processBatch(directories, locator, {}, initial);
     assert.equal(pending(state).length, 1);
+    const untouched = readRoleplayChat(saved.scope, locator);
+    assert.equal(untouched.records[1].is_system, true, 'a memory update never writes the chat by itself');
+    assert.equal(untouched.records[1].extra.mewmoryKeepHidden, true);
+    const before = heldReviewWrite(directories, locator, state);
+    assert.equal(before.shown, 0);
+    assert.equal(before.hidden, 1, 'only the eligible Mewmory hide is held; the manual hide is not');
+    restorePendingReviewVisibility(directories, locator, await loadCurrentState(directories, locator));
     const stored = readRoleplayChat(saved.scope, locator);
     assert.equal(stored.records[1].is_system, false);
     assert.equal(stored.records[1].extra.mewmoryKeepHidden, undefined);
     assert.equal(stored.records[2].is_system, true);
     assert.equal(stored.records[2].extra.manual, true);
+    const after = heldReviewWrite(directories, locator, await loadCurrentState(directories, locator));
+    assert.deepEqual([after.shown, after.hidden], [1, 0]);
+    assert.deepEqual(after.write.rows.map(row => [row.index, row.from, row.to]), [[0, [true, true], [false, false]]]);
     const result = await prepareMewmoryPrompt(directories, { locator, history: [{ index: 0, text: stored.records[1].mes }] },
         undefined, { scheduleBackground: false });
     assert.equal(result.waiting, undefined);

@@ -603,6 +603,7 @@ test('L10N-33: serialized templates retain translated fields and explicit attrib
         const { renderTemplateAsync } = await import('/scripts/templates.js');
         addLocaleData('vi-vn', {
             'Fixture Allow': 'Cho phép',
+            'Cho phép': 'Ủy quyền',
             'Fixture fallback': 'Fixture match',
             'fixture.explicit': 'Cho phép',
             'fixture.identity': 'fixture.identity',

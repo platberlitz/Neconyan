@@ -295,10 +295,6 @@ export async function scanProcessing(directories, call, { reconcile = true } = {
                 state = readStateShared(directories, story.locator);
             }
             abortRevokedReview(directories, story.locator, state);
-            if (state.reviewBatches?.length) {
-                const { restorePendingReviewVisibility } = await import('./visibility.js');
-                restorePendingReviewVisibility(directories, story.locator, state);
-            }
             await yieldToRequests();
             if (running.has(key)) continue;
             if (!running.has(reviewKey(key)) && state.reviewBatches?.some(batch => batch.attempt)) {

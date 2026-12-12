@@ -123,6 +123,8 @@ async function modeButton(page, width, mode) {
     return page.locator(`#neconyan-workspace-rail [data-neconyan-chat-mode="${mode}"]`);
 }
 
+const submitComposerCommand = (page, width) => (width === 393 ? page.locator('#send_but').click() : page.keyboard.press('Enter'));
+
 async function expectLoadedFont(page, name, style = 'normal') {
     await expect.poll(() => page.evaluate(({ name, style }) => [...document.fonts].some(face => face.family.replace(/['"]/g, '') === name && face.style === style), { name, style })).toBe(true);
     const loaded = await page.evaluate(async ({ name, style }) => {
@@ -1102,7 +1104,7 @@ for (const width of [393, 1280]) {
                 await expect(page.locator('[data-neconyan-cat]')).toBeVisible({ timeout: 60000 });
                 const command = action => page.evaluate(async action => {
                     const parser = window.SillyTavern.getContext().SlashCommandParser;
-                    return parser.commands.sbterm.callback({}, action);
+                    return parser.commands.nnterm.callback({}, action);
                 }, action);
                 await page.addStyleTag({ url: '/scripts/extensions/third-party/Neconyan-Terminal-UI/style.css' });
                 await page.evaluate(async () => {
@@ -1118,6 +1120,40 @@ for (const width of [393, 1280]) {
                 expect(header.y).toBeGreaterThanOrEqual(0);
                 await page.locator('.sbterm-command-glossary > summary').click();
                 await expect(page.locator('.sbterm-command-glossary-list')).toBeVisible();
+                await expect(page.locator('.sbterm-command-glossary-command').first()).toHaveText('/nnterm');
+                await expect(page.locator('.sbterm-command-glossary-list')).not.toContainText('/sbterm');
+                await expect(page.locator('#sbterm-settings-drawer .sbterm-command-hint')).toContainText('/nnterm');
+                await expect(page.locator('#sbterm-settings-drawer .sbterm-command-hint')).not.toContainText('/sbterm');
+                const commandVisibility = await page.evaluate(async () => {
+                    const parser = window.SillyTavern.getContext().SlashCommandParser;
+                    const p = new parser();
+                    const sbNames = (await p.getNameAt('/sb', 3))?.optionList?.map(o => o.name) ?? [];
+                    const nnNames = (await p.getNameAt('/nn', 3))?.optionList?.map(o => o.name) ?? [];
+                    const sbtermExact = await p.getNameAt('/sbterm', 7);
+                    const sbtermWithArg = await p.getNameAt('/sbterm on', 10);
+                    const detailsHost = document.createElement('div');
+                    detailsHost.append(parser.commands.nnterm.renderHelpDetails('nnterm'));
+                    return {
+                        keys: Object.keys(parser.commands),
+                        aliasSameRef: parser.commands.sbterm === parser.commands.nnterm,
+                        aliasLength: (parser.commands.nnterm.aliases ?? []).length,
+                        sbNames,
+                        nnNames,
+                        sbtermExact,
+                        sbtermWithArg,
+                        detailsText: detailsHost.textContent ?? '',
+                    };
+                });
+                expect(commandVisibility.keys).toContain('nnterm');
+                expect(commandVisibility.keys).not.toContain('sbterm');
+                expect(commandVisibility.aliasSameRef).toBe(true);
+                expect(commandVisibility.aliasLength).toBe(0);
+                expect(commandVisibility.sbNames).not.toContain('sbterm');
+                expect(commandVisibility.nnNames).toContain('nnterm');
+                expect(commandVisibility.sbtermExact).toBeNull();
+                expect(commandVisibility.sbtermWithArg).toBeNull();
+                expect(commandVisibility.detailsText).toContain('/nnterm');
+                expect(commandVisibility.detailsText).not.toContain('sbterm');
                 if (width === 393) {
                     await page.locator('#sb-hamburger').tap();
                     await expect(page.locator('body')).toHaveClass(/neconyan-rail-drawer-open/);
@@ -1183,9 +1219,22 @@ for (const width of [393, 1280]) {
                 await page.evaluate(() => window.toastr.clear());
                 await expect(page.locator('#toast-container .toast')).toHaveCount(0);
                 await page.screenshot({ path: info.outputPath(`terminal-chat-${tone}-${width}.png`) });
-                await page.locator('#send_textarea').fill('/sbterm palette terminal-amber');
+                await page.locator('#send_textarea').fill('/nnterm palette terminal-amber');
                 await page.locator('#send_but').click();
                 await expect(page.locator('body')).toHaveAttribute('data-sbterm-palette', 'terminal-amber');
+                await expect(page.locator('#send_textarea')).toHaveValue('');
+                await page.locator('#send_textarea').focus();
+                await page.keyboard.type('/sbterm palette phosphor-green');
+                await expect(page.locator('.autoComplete-wrap')).toBeHidden();
+                await expect(page.locator('.autoComplete-detailsWrap')).toBeHidden();
+                await submitComposerCommand(page, width);
+                await expect(page.locator('body')).toHaveAttribute('data-sbterm-palette', 'phosphor-green');
+                await expect(page.locator('#send_textarea')).toHaveValue('');
+                await page.locator('#send_textarea').focus();
+                await page.keyboard.type('/sbterm');
+                await expect(page.locator('.autoComplete-wrap')).toBeHidden();
+                await expect(page.locator('.autoComplete-detailsWrap')).toBeHidden();
+                await submitComposerCommand(page, width);
                 await expect(page.locator('#send_textarea')).toHaveValue('');
                 await command('open-chats');
                 await expect(page.locator('.popup:visible')).toBeVisible();

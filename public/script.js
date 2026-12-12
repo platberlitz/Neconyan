@@ -469,6 +469,7 @@ import {
 import { configureCardScriptRuntime, initCardScriptRuntime, resetCardScriptSession, scheduleCardScriptReconcile, setCardScriptMessageStreaming, destroySandbox, getCardScriptChatScope } from './scripts/card-script-runtime.js';
 import { bindPortraitUrls, findCastSpeaker } from './scripts/portrait-urls.js';
 import { installToastMinimumDuration } from './scripts/toast-duration.js';
+import { applyToastBidiDir } from './scripts/popup-bidi.js';
 import { appendComposerSendAdditions, discardComposerSend, prepareComposerSend } from './scripts/composer-send-hooks.js';
 import { registerBackgroundMemoryHandler } from './scripts/background-memory-saver.js';
 import { claimChatOpenRequest, followRenamedCharacter, forgetRenamedCharacter, markChatOpenRequests, noteRenamedCharacter } from './scripts/chat-open-requests.js';
@@ -627,6 +628,7 @@ toastr.subscribe(function (args) {
     const $toast = args.options.newestOnTop
         ? $container.children().first()
         : $container.children().last();
+    applyToastBidiDir($toast[0], args.options);
 
     // Meaning of "clickable":
     // Interactable unless tapToDismiss was explicitly false
@@ -5978,6 +5980,7 @@ function isBrowserReplyRunning() {
 }
 
 const chatCopyHolds = new Set();
+const serverWriteWatches = new Set();
 
 /**
  * Stops saves from catching up while a feature holds a copy of the open chat that it may put back: the copy knows
@@ -5990,7 +5993,21 @@ export function holdServerWrites() {
     const hold = Symbol('chat copy');
     chatCopyHolds.add(hold);
     caughtUpRead?.abort();
+    for (const watch of serverWriteWatches) watch.abort();
     return () => { chatCopyHolds.delete(hold); };
+}
+
+/**
+ * Neconyan: for a write to the open chat that this page asks the server for, such as Mewmory showing messages held for
+ * review. Null while a feature holds a copy of the chat (holdServerWrites); otherwise a signal that aborts as soon as one
+ * does. Call `done` once the write has been read back or given up.
+ * @returns {{signal: AbortSignal, done: () => void}|null}
+ */
+export function watchServerWriteHolds() {
+    if (chatCopyHolds.size) return null;
+    const watch = new AbortController();
+    serverWriteWatches.add(watch);
+    return { signal: watch.signal, done: () => { serverWriteWatches.delete(watch); } };
 }
 
 /**

@@ -513,6 +513,7 @@ export const refreshedKnowledgeCases = [
     ['Where did Bulk Edit go on the Regexes page?', 'tools.regex', 'Select several adds tick boxes'],
     ['Where do I choose the Termeownal Sakura Latte or Catppuccin Mocha palette?', 'tools.terminal', 'including the newer Catppuccin Mocha'],
     ['How do I hide the cats in Termeownal UI?', 'tools.terminal', 'its own Hide cats (Kittyless) switch'],
+    ['What is the Termeownal UI slash command and how do I use /nnterm to hide cats?', 'tools.terminal', '/nnterm kittyless on or off'],
     ['Where is Redo cleanup in Character Expressions now?', 'images.expression-generation', 'Under More image tools, Redo cleanup'],
     ['Where is Show expressions in phone chat under Display and choices?', 'images.expression-phone', 'Display and choices and enable Show expressions in phone chat'],
     ['Can my character description expand another backgroundInstructions placeholder?', 'images.expression-prompts', 'macro text inside a character card is never expanded again'],

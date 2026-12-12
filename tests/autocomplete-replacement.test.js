@@ -1,12 +1,15 @@
 /* global globalThis, document */
 import { jest } from '@jest/globals';
 
-jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: {} }));
+jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
+    power_user: { stscript: { matching: 'fuzzy', autocomplete: { autoHide: false } } },
+}));
 jest.unstable_mockModule('../public/scripts/utils.js', () => ({ debounce: fn => fn, escapeRegex: value => value }));
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((acc, part, index) => acc + part + (values[index] ?? ''), ''),
 }));
 const { AutoComplete } = await import('../public/scripts/autocomplete/AutoComplete.js');
+const { AutoCompleteSecondaryNameResult } = await import('../public/scripts/autocomplete/AutoCompleteSecondaryNameResult.js');
 
 function completion(text = '/ec Keep the rest | /pass tail') {
     const input = Object.assign(new EventTarget(), {
@@ -115,4 +118,74 @@ test('accepts a current asynchronous result', async () => {
     await ac.show(true);
     expect(ac.parserResult).toBeNull();
     expect(ac.hide).toHaveBeenCalled();
+});
+
+test('show(false, true) on an absent command name with unmatched secondary result hides without pushing a blank option', async () => {
+    const { ac, input } = completion('/sbterm arg');
+    input.selectionStart = input.value.length;
+    input.selectionEnd = input.value.length;
+    const secondaryResult = Object.assign(new AutoCompleteSecondaryNameResult(), {
+        start: 8,
+        name: 'arg',
+        optionList: [{ name: 'palette', value: 'palette' }],
+        isRequired: false,
+        forceMatch: true,
+    });
+    ac.getNameAt = async () => ({
+        start: 1,
+        name: 'sbterm',
+        optionList: [{ name: 'nnterm', value: 'nnterm' }],
+        getSecondaryNameAt: () => secondaryResult,
+    });
+    ac.checkIfActivate = () => true;
+    delete ac.show;
+    globalThis.document = { activeElement: input };
+    await ac.show(false, true);
+    expect(ac.hide).toHaveBeenCalled();
+    expect(ac.result).toEqual([]);
+});
+
+test('show(true, true) on an absent command name with unmatched non-forceMatch secondary result keeps secondaryParserResult and hides', async () => {
+    const { ac, input } = completion('/sbterm arg');
+    input.selectionStart = input.value.length;
+    input.selectionEnd = input.value.length;
+    const secondaryResult = Object.assign(new AutoCompleteSecondaryNameResult(), {
+        start: 8,
+        name: 'arg',
+        optionList: [{ name: 'palette', value: 'palette' }],
+        isRequired: false,
+        forceMatch: false,
+    });
+    ac.getNameAt = async () => ({
+        start: 1,
+        name: 'sbterm',
+        optionList: [{ name: 'nnterm', value: 'nnterm' }],
+        getSecondaryNameAt: () => secondaryResult,
+    });
+    ac.checkIfActivate = () => true;
+    delete ac.show;
+    globalThis.document = { activeElement: input };
+    await ac.show(true, true);
+    expect(ac.secondaryParserResult).toBe(secondaryResult);
+    expect(ac.hide).toHaveBeenCalled();
+    expect(ac.result).toEqual([]);
+});
+
+test('show(true, false) on an absent command name when non-replaceable hides without pushing a blank option', async () => {
+    const { ac, input } = completion('/sbterm on');
+    input.selectionStart = input.value.length;
+    input.selectionEnd = input.value.length;
+    ac.getNameAt = async () => ({
+        start: 1,
+        name: 'sbterm',
+        optionList: [{ name: 'nnterm', value: 'nnterm' }],
+        getSecondaryNameAt: () => null,
+    });
+    ac.checkIfActivate = () => true;
+    delete ac.show;
+    globalThis.document = { activeElement: input };
+    await ac.show(true, false);
+    expect(ac.isReplaceable).toBe(false);
+    expect(ac.hide).toHaveBeenCalled();
+    expect(ac.result).toEqual([]);
 });

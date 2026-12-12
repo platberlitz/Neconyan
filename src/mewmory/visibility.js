@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { describeServerWrite, setVisibility } from '../../public/scripts/chat-server-writes.js';
 import { roleplayNativeHost } from '../endpoints/chats.js';
 import { captureRoleplayStorageSourceLocked } from '../generation/roleplay-source.js';
 import { abortJob } from '../jobs/runner.js';
@@ -33,7 +34,7 @@ export function restoreMewmoryHidden(records, includes = () => true) {
     return { records: result, restored };
 }
 
-/** Reopen only Mewmory-owned hides whose exact revisions still need review. */
+/** Reopen only Mewmory-owned hides whose exact revisions still need review. Runs only when an open page asks (POST /api/mewmory/review/show), never in the background. */
 export function restorePendingReviewVisibility(directories, locator, state) {
     const selector = current => {
         const held = pendingReviewHolds(current);
@@ -62,6 +63,26 @@ export function restorePendingReviewVisibility(directories, locator, state) {
         return commitSingleChatWriteLocked(lease, { operationKey, sourceKind: 'storage', mode: 'update',
             source: captured.source, records: changed.records, backup: { deferBackup: true } }, roleplayNativeHost);
     });
+}
+
+/**
+ * The held messages the saved chat now shows, as the hidden-state write an open page carries
+ * (public/scripts/chat-server-writes.js), and how many held messages it still hides. A page that is behind
+ * adopts from this even when its own ask changed nothing.
+ */
+export function heldReviewWrite(directories, locator, state) {
+    if (!state.enabled || !state.reviewBatches?.length) return { write: null, shown: 0, hidden: 0 };
+    const held = pendingReviewHolds(state);
+    const offset = state.inheritedTimeline?.length || 0;
+    const isHeld = index => {
+        const ref = state.timeline[offset + index];
+        return Boolean(ref && held.has(refKey(ref)));
+    };
+    const { metadata, messages } = readChatShared(directories, locator);
+    const after = [{ chat_metadata: metadata }, ...messages];
+    const visible = (row, index) => isHeld(index) && row.is_system !== true && row.extra?.mewmoryKeepHidden !== true;
+    const before = after.map((row, index) => index && visible(row, index - 1) ? setVisibility(structuredClone(row), [true, true]) : row);
+    return { write: describeServerWrite(before, after), shown: messages.filter(visible).length, hidden: restoreMewmoryHidden(after, isHeld).restored };
 }
 
 function cancelMemoryWork(directories, locator, owner) {
