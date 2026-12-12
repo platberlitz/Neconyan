@@ -42,6 +42,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
             });
             await page.addScriptTag({ content: [
                 declarations('../public/scripts/utils.js', ['escapeHtml', 'clamp']),
+                declarations('../public/scripts/popup-bidi.js', ['applyPopupContentBidiDir']),
                 declarations('../public/scripts/popup.js', ['POPUP_TYPE', 'POPUP_RESULT', 'showPopupHelper', 'Popup', 'PopupUtils', 'fixToastrForDialogs', 'getTopmostModalLayer']),
                 declarations(`${agentPath}index.js`, ['openBulkEditPopup', 'applyBulkEdit', 'refreshAgentReferenceOptions']),
             ].join('\n') });

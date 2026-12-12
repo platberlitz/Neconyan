@@ -469,6 +469,7 @@ import {
 import { configureCardScriptRuntime, initCardScriptRuntime, resetCardScriptSession, scheduleCardScriptReconcile, setCardScriptMessageStreaming, destroySandbox, getCardScriptChatScope } from './scripts/card-script-runtime.js';
 import { bindPortraitUrls, findCastSpeaker } from './scripts/portrait-urls.js';
 import { installToastMinimumDuration } from './scripts/toast-duration.js';
+import { applyToastBidiDir } from './scripts/popup-bidi.js';
 import { appendComposerSendAdditions, discardComposerSend, prepareComposerSend } from './scripts/composer-send-hooks.js';
 import { registerBackgroundMemoryHandler } from './scripts/background-memory-saver.js';
 import { claimChatOpenRequest, followRenamedCharacter, forgetRenamedCharacter, markChatOpenRequests, noteRenamedCharacter } from './scripts/chat-open-requests.js';
@@ -627,6 +628,7 @@ toastr.subscribe(function (args) {
     const $toast = args.options.newestOnTop
         ? $container.children().first()
         : $container.children().last();
+    applyToastBidiDir($toast[0], args.options);
 
     // Meaning of "clickable":
     // Interactable unless tapToDismiss was explicitly false
