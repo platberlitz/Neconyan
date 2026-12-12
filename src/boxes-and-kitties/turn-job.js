@@ -15,6 +15,7 @@ import choicesModule, { composeSet } from './modules/choices.js';
 import epilogueModule from './modules/epilogue.js';
 import narrationModule from './modules/narration.js';
 import openingModule from './modules/opening.js';
+import { polishArtifact } from './modules/prose-polish.js';
 import sceneExtractModule from './modules/scene-extract.js';
 import scenePlanModule from './modules/scene-plan.js';
 import { readBattleBlock } from './prompts/battle-block.js';
@@ -384,6 +385,16 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         }
     }
 
+    if (artifact && artifact.source !== 'fallback') {
+        artifact = await polishArtifact(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            orchestration: profile?.id ?? 'swift',
+        });
+    }
     const diff = narrationModule.toDiff(artifact.value, ctx);
     const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
     const told = {
@@ -448,7 +459,17 @@ async function narrateBattleRound(jobContext, options, state, close, step) {
     };
     const namespace = `bk:${loaded.campaign.id}:battle-${state.turn}-${step}`;
     const drafted = await runBkModelStep(jobContext, { module: battleNarrationModule, ctx, binding, namespace, generate });
-    const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: battleNarrationModule });
+    let artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: battleNarrationModule });
+    if (artifact && artifact.source !== 'fallback') {
+        artifact = await polishArtifact(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            orchestration: options.profile?.id ?? 'swift',
+        });
+    }
     const diff = battleNarrationModule.toDiff(artifact.value, ctx);
     return { narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
 }
@@ -481,7 +502,18 @@ async function narrateEpilogue(jobContext, options, state, data) {
     jobContext.onStep?.({ step: 'ending', phase: 'ending', label: 'Writing the ending' });
     const namespace = `bk:${loaded.campaign.id}:epilogue`;
     const drafted = await runBkModelStep(jobContext, { module: epilogueModule, ctx, binding, namespace, generate });
-    const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: epilogueModule });
+    let artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: epilogueModule });
+    if (artifact && artifact.source !== 'fallback') {
+        artifact = await polishArtifact(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            orchestration: options.profile?.id ?? 'swift',
+            epilogue: true,
+        });
+    }
     const diff = epilogueModule.toDiff(artifact.value, ctx);
     return { ...data, text: diff.narration, lines: diff.lines, epitaph: diff.epitaph || data.epitaph, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
 }
@@ -505,7 +537,17 @@ async function narrateOpening(jobContext, options, state, data) {
     jobContext.onStep?.({ step: 'opening', phase: 'opening', label: 'Writing the opening scene' });
     const namespace = `bk:${loaded.campaign.id}:opening`;
     const drafted = await runBkModelStep(jobContext, { module: openingModule, ctx, binding, namespace, generate });
-    const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: openingModule });
+    let artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: openingModule });
+    if (artifact && artifact.source !== 'fallback') {
+        artifact = await polishArtifact(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            orchestration: options.profile?.id ?? 'swift',
+        });
+    }
     const diff = openingModule.toDiff(artifact.value, ctx);
     return {
         ...data,

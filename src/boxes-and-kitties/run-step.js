@@ -237,7 +237,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, na
  * @param {{module: object, ctx: object, binding?: object|null, namespace: string, generate?: Function|null}} step
  * @returns {Promise<{value: object, source: 'model'|'repair'|'fallback', model: string|null, errors: string[], advisories: string[]}>}
  */
-export async function runBkModelStep(jobContext, { module, ctx, binding = null, namespace, generate = null }) {
+export async function runBkModelStep(jobContext, { module, ctx, binding = null, namespace, generate = null, allowRetry = true, countFallback = true }) {
     const key = `bk-step:${namespace}:${module.id}`;
     if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
 
@@ -246,7 +246,7 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
         return artifact;
     };
     const fallback = errors => {
-        jobContext.usage.fallbacks += 1;
+        if (countFallback) jobContext.usage.fallbacks += 1;
         return save({ value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [] });
     };
 
@@ -273,6 +273,8 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
         if (verdict.ok) return save({ value: verdict.value, source: 'model', model: first.model, errors: [], advisories: verdict.advisories });
         errors = verdict.errors;
     }
+
+    if (!allowRetry) return fallback(errors);
 
     jobContext.usage.repairs += 1;
     jobContext.onStep?.({ step: module.id, phase: 'retrying', attempt: 2 });

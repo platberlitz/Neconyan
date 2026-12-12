@@ -7,6 +7,7 @@ import { speechPill } from '../components/speech.js';
 import { concurrencyField, storytellerField } from '../components/storyteller.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
+import { createProseControls } from '../components/prose-controls.js';
 import {
     PRESET_LABELS,
     UI_FIELDS,
@@ -211,6 +212,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         },
     });
     const promptHost = h('div', { class: 'bk-studio-prompt-host' });
+    const proseHost = h('div', { class: 'bk-studio-prose-host' });
     const personaVoiceHost = h('div', { class: 'bk-studio-persona-voice-host' });
     const decisionHost = h('div', { class: 'bk-studio-decision-host' });
 
@@ -255,6 +257,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             ]),
         ]),
         notes: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'notes' } }, [
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prose' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Prose, polish and banned names')]),
+                proseHost,
+            ]),
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prompt' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Rules & narrator notes')]),
                 promptHost,
@@ -937,6 +943,70 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         );
     }
 
+    async function saveDefaultProse(next) {
+        await flush();
+        try {
+            const saved = await api.putSettings(look.get().revision, { prose: next });
+            look.adopt(saved);
+            say('Default prose settings saved.');
+            return 'Default prose settings saved.';
+        } catch (error) {
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                look.adopt(error.data.settings);
+                const retry = await api.putSettings(look.get().revision, { prose: next });
+                look.adopt(retry);
+                say('Default prose settings saved.');
+                return 'Default prose settings saved.';
+            }
+            throw error;
+        }
+    }
+
+    async function saveCampaignProse(next) {
+        if (!campaignId || !api.putTable) return saveDefaultProse(next);
+        const adoptCampaign = payload => {
+            if (payload?.campaign) {
+                activeCampaign = payload.campaign;
+            } else if (payload?.state) {
+                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
+            }
+            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
+            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
+        };
+        try {
+            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, prose: next }));
+            say('Campaign prose settings saved.');
+            return 'Campaign prose settings saved.';
+        } catch (error) {
+            if (error?.code === 'stale_seq') {
+                adoptCampaign(await api.campaign(campaignId));
+                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, prose: next }));
+                say('Campaign prose settings saved.');
+                return 'Campaign prose settings saved.';
+            }
+            throw error;
+        }
+    }
+
+    function mountProsePanel(savedSettings) {
+        const isCampaign = Boolean(activeCampaign && campaignId);
+        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const initial = isCampaign
+            ? activeCampaign.state?.table?.prose
+            : (savedSettings?.values?.prose ?? look.get().values?.prose);
+        const orchestration = savedSettings?.values?.orchestration ?? look.get().values?.orchestration ?? 'swift';
+        const panel = createProseControls({
+            initial,
+            orchestration,
+            readOnly: isSealed,
+            compact: false,
+            idPrefix: 'bk-studio-prose',
+            saveLabel: isCampaign ? 'Save campaign prose settings' : 'Save default prose settings',
+            onSave: isCampaign ? saveCampaignProse : saveDefaultProse,
+        });
+        proseHost.replaceChildren(panel.element);
+    }
+
     function mountPromptPanel(savedSettings) {
         const isCampaign = Boolean(activeCampaign && campaignId);
         const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
@@ -978,6 +1048,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     activeCampaign = loadedCampaign?.campaign || loadedCampaign || null;
     activeSeq = Number(activeCampaign?.state?.seq) || 0;
     mountPersonaVoice(loadedSettings);
+    mountProsePanel(loadedSettings);
     mountPromptPanel(loadedSettings);
     render();
     narrator.draw();

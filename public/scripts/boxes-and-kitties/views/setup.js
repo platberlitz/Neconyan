@@ -7,6 +7,7 @@ import { createScenarioGallery } from './scenario-gallery.js';
 import { storytellerField } from '../components/storyteller.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
+import { createProseControls, normaliseProseUi } from '../components/prose-controls.js';
 import { createPager } from '../components/pager.js';
 import { createWorkingCard } from '../components/working.js';
 
@@ -102,6 +103,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         lorePathfinder: true,
         webSearch: savedWebMode,
         customPrompt: String(settings?.customPrompt || '').slice(0, Number(rules?.customPromptMaxChars) || 1200),
+        prose: normaliseProseUi(settings?.prose),
         views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
     };
     let card = null;
@@ -412,6 +414,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
             customPrompt: draft.customPrompt,
+            prose: draft.prose,
             views: { ...draft.views },
         };
         try {
@@ -454,6 +457,20 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const promptField = h('div', { class: 'bk-field bk-setup-prompt' }, [
         sectionTitle('Rules & narrator notes'),
         promptPanel.element,
+    ]);
+
+    const prosePanel = createProseControls({
+        initial: draft.prose,
+        orchestration: settings?.orchestration || 'swift',
+        compact: true,
+        idPrefix: 'bk-setup-prose',
+        onChange: next => {
+            draft.prose = next;
+        },
+    });
+    const proseField = h('div', { class: 'bk-field bk-setup-prose' }, [
+        sectionTitle('Prose, polish and banned names'),
+        prosePanel.element,
     ]);
 
     const perfField = h('div', { class: 'bk-field bk-setup-perf' }, [
@@ -505,6 +522,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             nodes: [
                 rulesHost,
                 h('div', { class: 'bk-setup-extras' }, [
+                    extraDrawer('Prose, polish & banned names', 'prose', proseField),
                     extraDrawer('Lorebooks (optional)', 'lore', loreField),
                     extraDrawer('Web Search (optional)', 'web', webSearchField),
                     extraDrawer('What the table shows', 'views', viewsField),

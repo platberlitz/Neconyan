@@ -1,0 +1,191 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+    POLISH_STEP_LABELS,
+    dialogueHumaniserModule,
+    formatTaggedLines,
+    polishArtifact,
+    proofreaderModule,
+    resolvePolishPasses,
+} from '../src/boxes-and-kitties/modules/prose-polish.js';
+import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
+
+function baseCtx(overrides = {}) {
+    return {
+        moduleId: 'narration',
+        kind: 'turn',
+        orchestration: 'careful',
+        prose: { polishMode: 'auto' },
+        ruling: { outcome: 'fail', harms: ['bruised ribs'], died: [] },
+        outcome: 'fail',
+        bad: true,
+        deadNames: ['Old Silas'],
+        speakers: { ada: { id: 'ada', name: 'Ada Marsh' } },
+        names: { ada: 'Ada Marsh' },
+        writeForPlayer: false,
+        ...overrides,
+    };
+}
+
+function baseArtifact(lines) {
+    const resolvedLines = lines || [
+        { tag: 'narrate', text: 'Your boot slips on the wet quay stone and your ribs slam hard into the bollard.' },
+        { tag: 'say', speaker: 'ada', expression: 'worried', text: 'Are you sure you want to climb down there in this tide?' },
+    ];
+    return {
+        source: 'model',
+        value: {
+            lines: resolvedLines,
+            plain: resolvedLines.map(line => line.text).join('\n\n'),
+        },
+        errors: [],
+        advisories: [],
+        model: 'mock',
+        usage: null,
+    };
+}
+
+test('resolvePolishPasses follows Swift Off / Careful Proofreader On defaults and explicit modes', () => {
+    const withSay = baseArtifact().value.lines;
+    const narrateOnly = [{ tag: 'narrate', text: 'Rain drums across the slate.' }];
+    assert.deepEqual(resolvePolishPasses({ prose: { polishMode: 'auto' }, orchestration: 'swift', lines: withSay }), []);
+    assert.deepEqual(resolvePolishPasses({ prose: { polishMode: 'auto' }, orchestration: 'careful', lines: withSay }), ['proofreader']);
+    assert.deepEqual(resolvePolishPasses({ prose: { polishMode: 'off' }, orchestration: 'careful', lines: withSay }), []);
+    assert.deepEqual(resolvePolishPasses({ prose: { polishMode: 'proofreader' }, orchestration: 'swift', lines: withSay }), ['proofreader']);
+    assert.deepEqual(resolvePolishPasses({ prose: { polishMode: 'dialogue' }, orchestration: 'swift', lines: withSay }), ['dialogue']);
+    assert.deepEqual(resolvePolishPasses({ prose: { polishMode: 'dialogue' }, orchestration: 'swift', lines: narrateOnly }), []);
+    assert.deepEqual(resolvePolishPasses({ prose: { polishMode: 'both' }, orchestration: 'swift', lines: withSay }), ['proofreader', 'dialogue']);
+});
+
+test('Proofreader and Dialogue Humaniser prompts contain zero em-dashes and keep tagged format instructions', () => {
+    const draftText = formatTaggedLines(baseArtifact().value.lines);
+    const proofBuilt = proofreaderModule.buildMessages({ ...baseCtx(), draftText });
+    const dialogueBuilt = dialogueHumaniserModule.buildMessages({ ...baseCtx(), draftText });
+    for (const msg of [...proofBuilt.messages, ...dialogueBuilt.messages]) {
+        assert.ok(!msg.content.includes('\u2014'), 'no em-dash in polish prompt');
+    }
+    assert.match(proofBuilt.messages[0].content, /Preserve function, replace wording/i);
+    assert.match(dialogueBuilt.messages[0].content, /NEVER delete a @say line/i);
+});
+
+test('Proofreader tightens prose, reports live step progress, and preserves dialogue lines', async () => {
+    const steps = [];
+    const jobContext = createStepContext({
+        onStep: info => steps.push(info),
+    });
+    const generate = async request => {
+        if (request.stepNamespace.endsWith(':proofread')) {
+            return {
+                text: [
+                    '@narrate: Your boot slides off the wet quay stone and your ribs take the iron bollard square.',
+                    '@say ada (worried): You really mean to go down those rungs while the tide is still coming in?',
+                ].join('\n'),
+                model: 'mock',
+            };
+        }
+        return { text: '', model: 'mock' };
+    };
+    const out = await polishArtifact(jobContext, {
+        artifact: baseArtifact(),
+        ctx: baseCtx({ prose: { polishMode: 'proofreader' } }),
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate,
+        namespace: 'bk:test:turn-1',
+        orchestration: 'swift',
+    });
+    assert.equal(out.source, 'model');
+    assert.equal(out.value.lines.length, 2);
+    assert.equal(out.value.lines[1].speaker, 'ada');
+    assert.match(out.value.lines[0].text, /iron bollard square/);
+    assert.equal(steps[0].step, 'proofread');
+    assert.equal(steps[0].label, POLISH_STEP_LABELS.proofread);
+});
+
+test('Proofreader rewrite that softens a failed roll is rejected by Layer A and falls back to the verified draft', async () => {
+    const original = baseArtifact();
+    const generate = async () => ({
+        text: [
+            '@narrate: You slip for a second, yet you manage to escape unharmed and catch yourself easily.',
+            '@say ada (calm): Looks like it works after all.',
+        ].join('\n'),
+        model: 'mock',
+    });
+    const out = await polishArtifact(createStepContext(), {
+        artifact: original,
+        ctx: baseCtx({ prose: { polishMode: 'proofreader' } }),
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate,
+        namespace: 'bk:test:turn-2',
+        orchestration: 'careful',
+    });
+    assert.equal(out.value.plain, original.value.plain);
+    assert.deepEqual(out.value.lines, original.value.lines);
+});
+
+test('Proofreader or Dialogue Humaniser rewrite that drops a spoken dialogue line is rejected', async () => {
+    const original = baseArtifact();
+    const generate = async () => ({
+        text: '@narrate: Your boot slips on the wet quay stone and your ribs slam hard into the bollard.',
+        model: 'mock',
+    });
+    const out = await polishArtifact(createStepContext(), {
+        artifact: original,
+        ctx: baseCtx({ prose: { polishMode: 'both' } }),
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate,
+        namespace: 'bk:test:turn-3',
+        orchestration: 'careful',
+    });
+    assert.equal(out.value.lines.length, 2);
+    assert.equal(out.value.lines[1].speaker, 'ada');
+});
+
+test('Dialogue Humaniser skips when there are no spoken lines and runs after Proofreader when polishMode is both', async () => {
+    const calls = [];
+    const steps = [];
+    const jobContext = createStepContext({ onStep: info => steps.push(info) });
+    const generate = async request => {
+        calls.push(request.stepNamespace);
+        if (request.stepNamespace.endsWith(':proofread')) {
+            return {
+                text: [
+                    '@narrate: Your boot slips on the wet stone and your ribs slam into the iron bollard.',
+                    '@say ada (worried): Are you certain you want to go down there?',
+                ].join('\n'),
+                model: 'mock',
+            };
+        }
+        return {
+            text: [
+                '@narrate: Your boot slips on the wet stone and your ribs slam into the iron bollard.',
+                '@say ada (worried): Down those rungs? With the water already halfway up the ladder?',
+            ].join('\n'),
+            model: 'mock',
+        };
+    };
+
+    const withDialogue = await polishArtifact(jobContext, {
+        artifact: baseArtifact(),
+        ctx: baseCtx({ prose: { polishMode: 'both' } }),
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate,
+        namespace: 'bk:test:turn-4',
+        orchestration: 'swift',
+    });
+    assert.deepEqual(calls, ['bk:test:turn-4:proofread', 'bk:test:turn-4:humanise']);
+    assert.deepEqual(steps.filter(s => s.phase === 'polishing').map(s => s.step), ['proofread', 'humanise']);
+    assert.match(withDialogue.value.lines[1].text, /halfway up the ladder/);
+
+    calls.length = 0;
+    const narrateOnly = baseArtifact([{ tag: 'narrate', text: 'Rain drums hard across the quay.' }]);
+    await polishArtifact(createStepContext(), {
+        artifact: narrateOnly,
+        ctx: baseCtx({ prose: { polishMode: 'dialogue' } }),
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate,
+        namespace: 'bk:test:turn-5',
+        orchestration: 'swift',
+    });
+    assert.deepEqual(calls, [], 'Dialogue Humaniser skips turns with no spoken @say lines');
+});

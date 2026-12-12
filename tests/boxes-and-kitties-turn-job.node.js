@@ -172,7 +172,7 @@ test('the Careful profile plans the scene before it narrates', async t => {
     await choose(accountRoot, id, { seq: view.state.seq, choiceId: view.state.choices.offered[0].id });
     await testing.idle();
     const steps = calls.map(call => call.stepNamespace).filter(name => name.includes(':turn-1:'));
-    assert.deepEqual(steps, [`bk:${id}:turn-1:scene-plan`, `bk:${id}:turn-1:narration`]);
+    assert.deepEqual(steps, [`bk:${id}:turn-1:scene-plan`, `bk:${id}:turn-1:narration`, `bk:${id}:turn-1:proofread`]);
     const plan = calls.find(call => call.stepNamespace.endsWith(':turn-1:narration')).messages[1].content;
     assert.match(plan, /consequence lands/);
 });
@@ -450,7 +450,7 @@ test('Careful: the plan carries the scene report, then narration, then the cards
     const model = wiringModel();
     const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, orchestration: 'careful', game, at: game.at });
     const id = game.campaignId;
-    assert.deepEqual(model.calls.map(call => call.stepNamespace), [`bk:${id}:turn-1:scene-plan`, `bk:${id}:turn-1:narration`, `bk:${id}:offer-2-0:choices`]);
+    assert.deepEqual(model.calls.map(call => call.stepNamespace), [`bk:${id}:turn-1:scene-plan`, `bk:${id}:turn-1:narration`, `bk:${id}:offer-2-0:choices`, `bk:${id}:turn-1:proofread`]);
     assert.match(model.calls[0].messages.at(-2).content, /Exits: harbour-office/);
     assert.match(model.calls[1].messages[1].content, /The office door gives/);
     const [narrated, scene, offered] = out.events;

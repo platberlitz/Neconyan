@@ -16,12 +16,21 @@ function formatElapsed(ms) {
     return `${mins}m ${String(rem).padStart(2, '0')}s`;
 }
 
+const POLISH_STEP_DETAILS = Object.freeze({
+    proofread: 'Tightening the prose...',
+    humanise: 'Sharpening the dialogue...',
+    'trope-check': 'Checking for stale tropes...',
+    'trope-rewrite': 'Steering past a trope...',
+});
+
 function detailFromProgress(progress) {
     if (!progress || typeof progress !== 'object') return '';
     if (progress.phase === 'retrying') {
         const attempt = Number(progress.attempt) || 2;
         return `Retrying with the model (attempt ${attempt})`;
     }
+    const step = String(progress.step || '').replace(/:rewrite$/, '');
+    if (POLISH_STEP_DETAILS[step]) return POLISH_STEP_DETAILS[step];
     if (progress.phase === 'polishing') return 'Polishing the scene';
     if (progress.detail) return String(progress.detail);
     return '';

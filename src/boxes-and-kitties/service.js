@@ -387,6 +387,10 @@ const STEP_LABELS = Object.freeze({
     'scene-plan': 'Planning the scene',
     'scene-extract': 'Updating the scene notes',
     'pc-card': 'Reading your character sheet',
+    proofread: 'Tightening the prose...',
+    humanise: 'Sharpening the dialogue...',
+    'trope-check': 'Checking for stale tropes...',
+    'trope-rewrite': 'Steering past a trope...',
 });
 
 function progressFor(root, id) {
@@ -403,11 +407,12 @@ function reportProgress(root, id, patch = {}) {
     const phase = String(patch.phase || prev?.phase || 'working');
     const attempt = Number.isInteger(patch.attempt) && patch.attempt > 0 ? patch.attempt : (prev?.attempt ?? 1);
     const label = patch.label
-        || (phase === 'polishing'
-            ? 'Polishing the scene'
-            : (phase === 'retrying'
-                ? 'Taking a second pass'
-                : (STEP_LABELS[baseStep] || prev?.label || 'The Game Master is writing')));
+        || (STEP_LABELS[baseStep]
+            || (phase === 'polishing'
+                ? 'Polishing the scene'
+                : (phase === 'retrying'
+                    ? 'Taking a second pass'
+                    : (prev?.label || 'The Game Master is writing'))));
     const next = {
         kind: String(patch.kind || prev?.kind || 'turn'),
         step,
