@@ -3,6 +3,7 @@ import { shouldSendOnEnter } from './RossAscends-mods.js';
 import { t } from './i18n.js';
 import { power_user, toastPositionClasses } from './power-user.js';
 import { clamp, removeFromArray, runAfterAnimation, uuidv4 } from './utils.js';
+import { applyPopupContentBidiDir } from './popup-bidi.js';
 
 /** @readonly */
 /** @enum {Number} */
@@ -531,6 +532,7 @@ export class Popup {
         } else {
             console.warn('Unknown popup text type. Should be jQuery, HTMLElement or string.', content);
         }
+        applyPopupContentBidiDir(this.content);
 
         // Already prepare the auto-focus control by adding the "autofocus" attribute, this should be respected by showModal()
         this.setAutoFocus({ applyAutoFocus: true });
