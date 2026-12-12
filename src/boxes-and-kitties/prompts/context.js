@@ -356,6 +356,8 @@ export function turnContext(loaded, ruling, template) {
         },
         spoken: state?.current?.spoken ?? '',
         speechGuard: state?.current?.speechGuard ?? null,
+        freeAction: state?.current?.freeAction ?? null,
+        callout: state?.current?.callout ?? null,
         loreScan: loreScanText(state, world, loaded.lore),
         lastWords: death,
         template,
@@ -409,7 +411,8 @@ export function battleContext(loaded, round, template) {
         }
     }
     const pcAction = block.actions.find(action => action.name === pcName) ?? null;
-    const choice = (state?.choices?.offered ?? []).find(entry => entry.id === state?.current?.choiceId) ?? null;
+    const choice = (state?.choices?.offered ?? []).find(entry => entry.id === state?.current?.choiceId)
+        ?? (state?.current?.freeAction?.id === state?.current?.choiceId ? state.current.freeAction : null);
     const death = isDeath(state);
     const pcFallen = casualties.some(entry => entry.id === 'pc');
     const outcome = pcAction?.outcome ?? null;
@@ -445,6 +448,8 @@ export function battleContext(loaded, round, template) {
         },
         spoken: state?.current?.spoken ?? '',
         speechGuard: state?.current?.speechGuard ?? null,
+        freeAction: state?.current?.freeAction ?? null,
+        callout: state?.current?.callout ?? null,
         lastWords: death,
         block,
         casualties,

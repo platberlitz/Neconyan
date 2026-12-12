@@ -119,6 +119,7 @@ function task(ctx) {
         FORMAT,
         ctx?.writeForPlayer ? '@say pc (expression): an optional short line for the player character while standing (at most two, colour only)' : '',
     ].filter(Boolean);
+    if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the player\'s impossible or rule-breaking battle stunt directly in-character, refuse it, and depict every consequence and enemy action in <battle_round_outcome>.');
     if (ctx.death) lines.splice(1, 0, 'The player character dies in this round. Show it plainly; nobody comes to save them.');
     else if (ctx.critical) lines.splice(1, 0, 'The player character\'s action is a critical failure. Make it hurt on the page.');
     return lines.join('\n');

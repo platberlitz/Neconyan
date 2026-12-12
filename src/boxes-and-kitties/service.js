@@ -61,7 +61,11 @@ import { createAvatar } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { newSeedHex } from './rules/dice.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
-import { CUSTOM_PROMPT_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
+import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
+import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
+import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
+import freeActionAdjudicateModule from './modules/free-action-adjudicate.js';
+import { sheetSummary } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -170,7 +174,7 @@ import {
     normaliseDecisionSetting,
     resolveDecision,
 } from './decision.js';
-import { askTactics, checkVoiceSheet, guardSpeech, selectSceneBackground, selectSpriteVisual, speechNudge } from './decision-sites.js';
+import { askTactics, calloutLineFor, checkVoiceSheet, guardFreeAction, guardSpeech, selectSceneBackground, selectSpriteVisual, speechNudge } from './decision-sites.js';
 import {
     IMPORT_MAX_BYTES,
     MAX_USER_SCENARIOS,
@@ -1414,18 +1418,166 @@ export async function getCampaign(accountRoot, id) {
  * refuse the choice, and neither reaches a roll, a target or an effect: J13
  * only labels the line, and J15 only reorders the code's own top three moves.
  */
+function freeActionSnapshot(root, id) {
+    try {
+        const loaded = loadCampaign(root, id);
+        return {
+            campaign: loaded.campaign,
+            world: readWorld(root, id),
+            persona: readPersona(root, id),
+            state: loaded.state,
+        };
+    } catch {
+        return null;
+    }
+}
+
+async function adjudicateFreeActionForChoose(root, id, rawFreeAction, decision, concurrency) {
+    const rawText = String(rawFreeAction ?? '').trim();
+    if (!rawText) return { adjudication: null, voiceSheet: null };
+    const snap = freeActionSnapshot(root, id);
+    if (!snap) return { adjudication: null, voiceSheet: null };
+    const { campaign, world, persona, state } = snap;
+    const voiceSheet = gmVoiceFor(campaign).voiceSheet;
+    const battle = state.mode === 'battle' && state.battle && !state.battle.result ? state.battle : null;
+    const deterministicGuard = guardFreeActionDeterministic(rawText, { state, world, battle });
+
+    // Tier 1 blatant catches skip model latency and route straight to call-out.
+    if (deterministicGuard.verdict === 'blatant') {
+        return {
+            voiceSheet,
+            adjudication: combineGuardAndAdjudication({
+                rawText,
+                deterministicGuard,
+                state,
+                world,
+                battle,
+            }),
+        };
+    }
+
+    const inventory = (state.sheet?.inventory ?? [])
+        .filter(item => item && (item.qty ?? 1) > 0)
+        .map(item => item.name || item.id || item.key)
+        .filter(Boolean);
+    const powers = (state.sheet?.powers ?? [])
+        .map(power => power.name || power.id)
+        .filter(Boolean);
+    const npcs = (state.scene?.npcsPresent ?? [])
+        .filter(npcId => state.npcs?.[npcId]?.alive !== false)
+        .map(npcId => state.npcs?.[npcId]?.name || npcId);
+    const foes = battle
+        ? Object.values(battle.enemies ?? {}).filter(enemy => !enemy.downed && !enemy.out).map(enemy => enemy.name || enemy.id)
+        : [];
+
+    const runJ13 = () => (decision
+        ? guardFreeAction(decision, {
+            freeAction: rawText,
+            sceneTitle: state.scene?.title ?? '',
+            mode: battle ? `battle (${battle.frame})` : 'exploration',
+            inventory,
+            powers,
+            npcs,
+            foes,
+            limit: 'choose',
+        })
+        : Promise.resolve(null));
+
+    const runLlmAdjudicate = async () => {
+        const narrator = await narratorFor(root);
+        if (!narrator) {
+            return adjudicateFreeActionDeterministic(rawText, { state, world, battle });
+        }
+        try {
+            const jobContext = await stepContext(root, narrator);
+            const step = await runBkModelStep(jobContext, {
+                module: freeActionAdjudicateModule,
+                ctx: {
+                    campaign,
+                    world,
+                    persona,
+                    state,
+                    rawText,
+                    guardVerdict: deterministicGuard,
+                    sheetText: sheetSummary(state),
+                    history: { scene: state.scene?.summary ?? state.scene?.title ?? '' },
+                    limits: narrator.limits ?? null,
+                },
+                binding: narrator.binding,
+                generate: narrator.generate,
+            });
+            return step.value ?? adjudicateFreeActionDeterministic(rawText, { state, world, battle });
+        } catch {
+            return adjudicateFreeActionDeterministic(rawText, { state, world, battle });
+        }
+    };
+
+    let j13Verdict = null;
+    let llmDraft = null;
+    if (concurrency === 'single-slot') {
+        j13Verdict = await runJ13();
+        llmDraft = await runLlmAdjudicate();
+    } else {
+        [j13Verdict, llmDraft] = await Promise.all([runJ13(), runLlmAdjudicate()]);
+    }
+
+    return {
+        voiceSheet,
+        adjudication: combineGuardAndAdjudication({
+            rawText,
+            deterministicGuard,
+            j13Verdict,
+            llmDraft,
+            state,
+            world,
+            battle,
+        }),
+    };
+}
+
 export async function choose(accountRoot, id, body) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     const decision = await decisionFor(root);
+    const concurrency = normaliseConcurrency(readSettings(root).values?.concurrency);
+    const isFreeAction = typeof body.freeAction === 'string' && body.freeAction.trim().length > 0 && body.freeAction.length <= FREE_ACTION_MAX_CHARS;
     let speechVerdict = null;
     let tactics = null;
     let speechVoice = null;
-    if (decision) {
+    let freeActionAdjudication = null;
+    let calloutVoice = null;
+
+    if (isFreeAction) {
+        const spoken = guardedLine(body.say);
+        const runSpeech = () => {
+            if (!decision || !spoken) return Promise.resolve(null);
+            const context = speechContext(root, id, body.choiceId);
+            speechVoice = context ? gmVoiceFor(context.campaign).voiceSheet : null;
+            return context
+                ? guardSpeech(decision, { spoken, choiceText: body.freeAction.trim(), sceneTitle: context.sceneTitle, limit: 'choose' })
+                : Promise.resolve(null);
+        };
+        if (concurrency === 'single-slot') {
+            const adj = await adjudicateFreeActionForChoose(root, id, body.freeAction, decision, concurrency);
+            freeActionAdjudication = adj.adjudication;
+            calloutVoice = adj.voiceSheet;
+            speechVerdict = await runSpeech();
+            tactics = decision ? await waitForTactics(root, id) : null;
+        } else {
+            const [adj, speechRes, tacticsRes] = await Promise.all([
+                adjudicateFreeActionForChoose(root, id, body.freeAction, decision, concurrency),
+                runSpeech(),
+                decision ? waitForTactics(root, id) : Promise.resolve(null),
+            ]);
+            freeActionAdjudication = adj.adjudication;
+            calloutVoice = adj.voiceSheet;
+            speechVerdict = speechRes;
+            tactics = tacticsRes;
+        }
+    } else if (decision) {
         const spoken = guardedLine(body.say);
         const context = spoken ? speechContext(root, id, body.choiceId) : null;
         speechVoice = context ? gmVoiceFor(context.campaign).voiceSheet : null;
-        const concurrency = normaliseConcurrency(readSettings(root).values?.concurrency);
         if (concurrency === 'single-slot') {
             speechVerdict = context
                 ? await guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, limit: 'choose' })
@@ -1438,11 +1590,15 @@ export async function choose(accountRoot, id, body) {
             ]);
         }
     }
-    const command = (state, game, input) => tm.choose(state, { ...game, speechVerdict, tactics }, input);
+    const command = (state, game, input) => tm.choose(state, { ...game, speechVerdict, tactics, freeActionAdjudication }, input);
     const { result, view, jobId } = await play(accountRoot, id, command, body);
     const extra = result.battle ? { battle: result.battle } : {};
     if (!result.duplicate && speechVerdict?.status === 'flagged') {
         extra.speechWarning = { code: 'say_flagged', flags: [...speechVerdict.flags], nudge: speechNudge(speechVoice, speechVerdict.spoken) };
+    }
+    if (!result.duplicate && result.ruling?.callout) {
+        const gmLine = calloutLineFor(calloutVoice, body.freeAction);
+        extra.callout = { ...result.ruling.callout, ...(gmLine ? { gmLine } : {}) };
     }
     return { status: 202, body: { seq: view.state.seq, ruling: result.ruling, duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
 }

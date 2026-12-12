@@ -6,7 +6,7 @@ import express from 'express';
 
 import * as bk from '../boxes-and-kitties/service.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
-import { CUSTOM_PROMPT_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
+import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
 import {
     DIRECTOR_STYLES,
@@ -287,12 +287,26 @@ export const SCHEMAS = Object.freeze({
         scenarioId: { required: true, check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
         ...BEGIN_FIELDS,
     }),
-    choose: closed({
-        seq: SEQ,
-        choiceId: { required: true, check: isString(40), code: 'unknown_choice' },
-        say: { check: value => value === null || typeof value === 'string', code: 'bad_say' },
-        stances: { check: stancesShape, code: 'bad_stance' },
-    }),
+    choose: (() => {
+        const base = closed({
+            seq: SEQ,
+            choiceId: { check: isString(40), code: 'unknown_choice' },
+            freeAction: { check: isString(FREE_ACTION_MAX_CHARS), code: 'bad_free_action' },
+            say: { check: value => value === null || typeof value === 'string', code: 'bad_say' },
+            stances: { check: stancesShape, code: 'bad_stance' },
+        });
+        const validate = body => {
+            const parsed = base(body);
+            const hasChoice = typeof parsed.choiceId === 'string' && parsed.choiceId.trim().length > 0;
+            const hasFree = typeof parsed.freeAction === 'string' && parsed.freeAction.trim().length > 0;
+            if (hasChoice === hasFree) {
+                throw new RequestError(400, 'bad_choose_payload', 'Send either choiceId or freeAction, not both or neither.');
+            }
+            return parsed;
+        };
+        validate.fields = base.fields;
+        return validate;
+    })(),
     sayCheck: closed({
         seq: SEQ,
         say: { required: true, check: value => value === null || typeof value === 'string', code: 'bad_say' },

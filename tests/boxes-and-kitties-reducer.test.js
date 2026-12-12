@@ -122,7 +122,7 @@ describe('Boxes & Kitties reducer', () => {
         const begun = at('campaign.begun');
         expect(begun.status).toBe('active');
         expect(begun.turns).toEqual([]);
-        expect(begun.counters).toEqual({ criticalFailures: 0, criticalSuccesses: 0, rerollsUsed: 0, secondWindsUsed: 0, fallbackTurns: 0 });
+        expect(begun.counters).toEqual({ criticalFailures: 0, criticalSuccesses: 0, rerollsUsed: 0, secondWindsUsed: 0, fallbackTurns: 0, calloutsTotal: 0 });
 
         expect(at('opening.narrated').opening).toEqual({ text: 'The lamp burns.', source: 'template' });
 

@@ -65,6 +65,12 @@ const BEAU_VOICE = {
         'Ah. That line has rather a lot of verbs in it, my lord. Say it; the card will do it.',
         'I can only carry the words to the table. The doing is on the card. (I checked. Twice.)',
     ],
+    calloutLines: [
+        'Ah, my lord, I did check behind the curtain and there is no lightning bolt back there. I even looked under the tea tray. (・_・;)',
+        'Bold gambit, my lord, truly inspired; unfortunately the dice are glaring at both of us and the table has rules.',
+        'I would love to hand you a spare miracle, truly I would, but the satchel is empty and the room is still very much awake.',
+        'Nice try, my lord. I dropped the silverware once today; I am not dropping the rules as well.',
+    ],
 };
 
 // Bella's sheet is the approved one from the art-direction track, verbatim.
@@ -96,6 +102,12 @@ const BELLA_VOICE = {
         'An action in quotation marks. The card decides what you do; give me only the words.',
         'I counted: two verbs, no dialogue. Words only; the card does the rest.',
         'A spoken line is for speaking. The doing belongs to the card. Trim it.',
+    ],
+    calloutLines: [
+        'No. I checked the inventory myself. There is no such device, and the world does not take dictation.',
+        'Ambitious. Unfounded. The dice remain where I left them, and you have just spent your opening on theatre.',
+        'One miracle requested; zero granted. Beau might indulge a flourish; I do not. Pay the price.',
+        'Rules are not optional simply because you typed them with confidence. Take the consequence and try again.',
     ],
 };
 

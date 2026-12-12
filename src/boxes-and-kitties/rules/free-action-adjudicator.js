@@ -43,17 +43,17 @@ const IMPROVISE_STATUS_SET = new Set(IMPROVISE_STATUSES);
 
 const SKILL_KEYWORDS = Object.freeze([
     { skill: 'stealth', re: /\b(?:sneak|creep|hide|shadow|slip\s+past|tiptoe|silent(?:ly)?|conceal|blend\s+in|ambush|crouch|lurk)\b/i },
-    { skill: 'notice', re: /\b(?:inspect|examine|search|listen|watch|spot|look\s+(?:for|around|closely)|scan|check\s+for|track\s+clues|investigate|observe|study|peer|sniff)\b/i },
-    { skill: 'tinker', re: /\b(?:pick\s+the\s+lock|lockpick|disarm|rig|jam|pry|tamper|wire|sabotage|fix|repair|mend|craft|wedge|unbolt|dismantle|mechanism|lever|trap)\b/i },
-    { skill: 'lore', re: /\b(?:recall|translate|decipher|read\s+(?:the\s+)?(?:runes|symbols|books?|notes?|chronicle|register|glyphs)|identify|deduce|analyse|analyze|ritual|history|arcane|clue)\b/i },
+    { skill: 'tinker', re: /\b(?:pick\s+the\s+lock|lockpick|wire\s+pick|disarm|rig|jam|pry|tamper|wire|sabotage|fix|repair|mend|craft|wedge|unbolt|dismantle|mechanism|tumbler|lever|trap)\b/i },
+    { skill: 'lore', re: /\b(?:recall|translate|decipher|read\s+(?:the\s+)?(?:runes|symbols|books?|notes?|chronicle|register|glyphs)|identify|deduce|analyse|analyze|ritual|history|arcane|clue|herbology|alchem)\b/i },
     { skill: 'persuade', re: /\b(?:persuade|convince|reason\s+with|appeal\s+to|negotiate|bargain|calm|reassure|parley|plead|ask\s+politely|diplomacy|coax|mediate)\b/i },
     { skill: 'deceive', re: /\b(?:lie|bluff|distract|feint|pretend|disguise|misdirect|trick|con|forge|fake|decoy|lure|hoodwink)\b/i },
-    { skill: 'intimidate', re: /\b(?:threaten|intimidate|glare|roar|growl|snarl|bully|taunt|coerce|stare\s+down|brandish|warn\s+off|bark\s+at)\b/i },
+    { skill: 'intimidate', re: /\b(?:threaten|intimidate|glare|roar|growl|snarl|bully|taunt|coerce|stare\s+down|brandish|warn\s+(?:him|her|them|off)|narrow\s+(?:my|your)\s+eyes|bark\s+at)\b/i },
     { skill: 'athletics', re: /\b(?:climb|leap|jump|vault|sprint|run|dash|swim|scale|scramble|push|shove|topple|heave|lift|kick\s+down|chase|swing\s+across|balance)\b/i },
-    { skill: 'survival', re: /\b(?:forage|track|bandage|stabilise|stabilize|tend|camp|shelter|navigate|trail|herb|weather|wilderness|snare|scout)\b/i },
+    { skill: 'survival', re: /\b(?:forage|track|boot\s+prints|footprints|prints|bandage|stabilise|stabilize|tend|camp|shelter|navigate|trail|herb|weather|wilderness|snare|scout)\b/i },
     { skill: 'ranged', re: /\b(?:shoot|fire|aim|snipe|throw|toss|hurl|sling|loose\s+an?\s+arrow|pelt|lob)\b/i },
     { skill: 'melee', re: /\b(?:strike|slash|stab|swing|punch|kick|bash|cleave|lunge|tackle|grapple|wrestle|bite|claw|hit|attack|smash)\b/i },
     { skill: 'defence', re: /\b(?:defend|brace|parry|block|shield|duck|dodge|take\s+cover|guard|weather|hold\s+the\s+line)\b/i },
+    { skill: 'notice', re: /\b(?:inspect|examine|search|listen|watch|spot|look\s+(?:for|around|closely)|scan|check\s+for|track\s+clues|investigate|observe|study|peer|sniff)\b/i },
 ]);
 
 const SAFE_FLAVOUR_RE = /^(?:i\s+)?(?:adjust|straighten|brush|tidy|smooth)\s+my\s+(?:coat|hat|collar|cloak|fur|whiskers|scarf)|^(?:i\s+)?(?:nod|smile|sigh|breathe\s+deeply|take\s+a\s+deep\s+breath|pause\s+(?:and\s+)?reflect|sit\s+quietly|pat\s+my\s+pockets?|stretch\s+my\s+(?:shoulders|legs))\.?$/i;
@@ -250,7 +250,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
     }
 
     // 3. Stabilise a dying ally
-    if (dying.length && /\b(?:stabilis|stabiliz|tend|patch\s+up|revive|bandage|save)\b/i.test(low)) {
+    if (dying.length && /\b(?:stabilis(?:e|es|ed|ing)|stabiliz(?:e|es|ed|ing)|tend(?:ing)?|patch\s+up|revive|bandage|bind\b.*(?:wound|bleeding)|staunch|stop\s+(?:the\s+)?bleeding|save)\b/i.test(low)) {
         const target = findTargetActor(text, dying);
         return {
             classification: 'battle',
@@ -289,7 +289,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
 
     // 6. Defend
     if (/\b(?:defend|brace|guard|shield|parry|hold\s+the\s+line|take\s+cover|hunker\s+down|block)\b/i.test(low)
-        && !/\b(?:kick|throw|toss|topple|trip|slash|stab|shoot|attack)\b/i.test(low)) {
+        && !/\b(?:kick|throw|toss|topple|trip|slash|stab|shoot|attack|strike|lunge)\b/i.test(low)) {
         return {
             classification: 'battle',
             archetype: 'defend',
@@ -328,7 +328,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
     }
 
     // 9. Creative improvisation vs straightforward strike
-    const looksImprovised = /\b(?:throw|toss|kick\s+(?:a|the)|sand|lantern|oil|crate|table|chair|rope|chandelier|dust|smoke|feint|trip|distract|taunt|blind|tangle|spill|topple|improvise|barrel|curtain|rug|bottle|mirror|whistle)\b/i.test(low);
+    const looksImprovised = /\b(?:throw|toss|kick\s+(?:a|the)|sand|ash|lantern|lamp|oil|crate|table|tablecloth|chair|rope|chandelier|dust|smoke|feint|trip|distract|taunt|blind|tangle|spill|topple|improvise|barrel|curtain|rug|bottle|mirror|whistle|spice|kettle|bucket|water|rattle|flick|shatter|yank|tip\s+the)\b/i.test(low);
     const foe = findTargetActor(text, foes);
     if (looksImprovised || !foe) {
         const skill = pickSkillFromText(text, FRAME_SKILLS[frame].strike[0]);

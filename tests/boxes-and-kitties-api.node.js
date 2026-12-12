@@ -174,7 +174,7 @@ test('play schemas are closed and carry no free-text or rewrite fields', () => {
             assert.equal(fields.includes(field), false, `${name} accepts ${field}`);
         }
     }
-    assert.deepEqual([...SCHEMAS.choose.fields].sort(), ['choiceId', 'say', 'seq', 'stances']);
+    assert.deepEqual([...SCHEMAS.choose.fields].sort(), ['choiceId', 'freeAction', 'say', 'seq', 'stances']);
     assert.deepEqual([...SCHEMAS.reroll.fields], ['seq']);
 });
 

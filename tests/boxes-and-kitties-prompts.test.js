@@ -85,15 +85,18 @@ function allText(compiled) {
 }
 
 describe('Rules Core', () => {
-    it('keeps the frozen rules text and its hash pinned', () => {
-        expect(RULES_PROMPT_VERSION).toBe('bk-rules-prompt/1');
-        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(PINNED_HASH);
-        expect(rulesPromptTerms()).toEqual({ rulesPromptVersion: 'bk-rules-prompt/1', rulesPromptHash: PINNED_HASH });
-        const expected = createHash('sha256').update(`${RULES_CORE}\n${RULES_CORE_STRUCT}`).digest('hex');
-        expect(expected).toBe(PINNED_HASH);
+    it('keeps the frozen v1 rules text pinned alongside v2 as current default', () => {
+        expect(RULES_PROMPT_VERSION).toBe('bk-rules-prompt/2');
+        expect(rulesPromptHash('bk-rules-prompt/1')).toBe(PINNED_HASH);
+        const v1 = RULES_PROMPTS['bk-rules-prompt/1'];
+        expect(createHash('sha256').update(`${v1.full}\n${v1.struct}`).digest('hex')).toBe(PINNED_HASH);
+        const v2Hash = createHash('sha256').update(`${RULES_CORE}\n${RULES_CORE_STRUCT}`).digest('hex');
+        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(v2Hash);
+        expect(rulesPromptTerms()).toEqual({ rulesPromptVersion: 'bk-rules-prompt/2', rulesPromptHash: v2Hash });
         expect(RULES_PROMPTS[RULES_PROMPT_VERSION].full).toBe(RULES_CORE);
         expect(RULES_CORE.startsWith('# Rules of the table\nYou are the Game Master of a finite tabletop adventure called Boxes & Kitties.')).toBe(true);
         expect(RULES_CORE).toContain('11. During a battle you receive <battle_round_outcome>.');
+        expect(RULES_CORE).toContain('12. When a <gm_callout> block is present');
         expect(RULES_CORE_STRUCT).toContain('Reply in the exact format requested');
     });
 });
@@ -106,6 +109,7 @@ describe('compilePrompt layers', () => {
             epilogue: ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
             'scene-plan': ['L0', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
             choices: ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
+            'free-action-adjudicate': ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
             'scene-extract': ['L0', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
             summary: ['L0', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
             worldgen: ['L0', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L1', 'L6'],
@@ -341,7 +345,8 @@ describe('budget trimming', () => {
         expect(off.messages[1].content).toContain('Do not repeat them and do not write new words for Pip.');
         const structOn = compile('choices', { writeForPlayer: true });
         expect(structOn.messages[0].content).not.toContain('Persona voice is on.');
-        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(PINNED_HASH);
+        expect(rulesPromptHash('bk-rules-prompt/1')).toBe(PINNED_HASH);
+        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(rulesPromptHash('bk-rules-prompt/2'));
     });
 });
 

@@ -20,6 +20,8 @@ export const VOICE_LIMITS = Object.freeze({
     titleForPlayer: 80,
     nudge: 160,
     nudges: 3,
+    calloutLine: 180,
+    calloutLines: 4,
 });
 
 const KAOMOJI_LEVELS = ['none', 'sparing', 'frequent'];
@@ -50,6 +52,7 @@ export function clampVoiceSheet(input, defaults = {}) {
         return own.length ? own : list(base[key], count, max);
     };
     const nudges = pickList('speechNudges', VOICE_LIMITS.nudges, VOICE_LIMITS.nudge);
+    const callouts = pickList('calloutLines', VOICE_LIMITS.calloutLines, VOICE_LIMITS.calloutLine);
     return {
         schema: VOICE_SCHEMA,
         identity: pick('identity', VOICE_LIMITS.identity) || 'A Game Master who tells the story plainly and fairly.',
@@ -73,6 +76,7 @@ export function clampVoiceSheet(input, defaults = {}) {
         kaomoji: KAOMOJI_LEVELS.includes(source.kaomoji) ? source.kaomoji
             : (KAOMOJI_LEVELS.includes(base.kaomoji) ? base.kaomoji : 'none'),
         speechNudges: nudges,
+        ...(callouts.length ? { calloutLines: callouts } : {}),
     };
 }
 

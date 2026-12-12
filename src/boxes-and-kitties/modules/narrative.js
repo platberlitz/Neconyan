@@ -68,6 +68,8 @@ export function narrativeModule({ id, maxTokens, task, epilogue = false }) {
                 evidence: ctx.evidence ?? null,
                 ruling: ctx.ruling,
                 spoken: ctx.spoken ?? '',
+                freeAction: ctx.freeAction ?? null,
+                callout: ctx.callout ?? null,
                 lastWords: Boolean(ctx.lastWords),
                 writeForPlayer: Boolean(ctx.writeForPlayer),
                 style: ctx.style ?? '',

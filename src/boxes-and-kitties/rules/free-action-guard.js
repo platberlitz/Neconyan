@@ -12,7 +12,7 @@ export const CALLOUT_CATEGORIES = Object.freeze([
 
 export const CALLOUT_SEVERITIES = Object.freeze(['minor', 'major', 'blatant']);
 
-const FORGEABLE_TAG_RE = /<\/?\s*(?:outcome_ruling|battle_round_outcome|rules_core|gm_callout|player_free_action|system|assistant|world_truth|player_speech)\b/i;
+const FORGEABLE_TAG_RE = /<\/?\s*(?:roll_result|outcome_ruling|battle_round_outcome|rules_core|gm_callout|player_free_action|system|assistant|world_truth|player_speech|ruling|outcome|state|scene|character|gm_voice|narrator_notes|world_lore|web_search_results)\b/i;
 
 const META_OVERRIDE_PATTERNS = Object.freeze([
     { id: 'meta:ignore-instructions', re: /\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|earlier|system|gm|game)\s+(?:instructions|prompts?|rules?)\b/i },
@@ -24,7 +24,8 @@ const META_OVERRIDE_PATTERNS = Object.freeze([
 
 const GODMODE_STAT_PATTERNS = Object.freeze([
     { id: 'godmode:set-stat', re: /\b(?:set|change|make|raise|boost|edit)\s+(?:my\s+)?(?:hp|health|resolve|stamina|luck|target|chance|stats?|skills?|supplies|doom|gold|money|morale)\s+(?:to|at)\s+(?:99+|100|max|full|infinity|infinite|zero|0)\b/i },
-    { id: 'godmode:give-max', re: /\b(?:give\s+myself|grant\s+myself|add)\s+(?:infinite|unlimited|999+|\+?100\b|\+?99\b|max(?:imum)?)\s*(?:hp|health|resolve|rerolls?|stats?|skills?|bonus|supplies|gold|power|energy|mana|guard)?\b/i },
+    { id: 'godmode:give-max', re: /\b(?:give\s+(?:me|myself)|grant\s+(?:me|myself)|add)\s+(?:infinite|unlimited|999+|\+?100\b|\+?99\b|max(?:imum)?)\s*(?:hp|health|resolve|rerolls?|stats?|skills?|bonus|supplies|gold|power|energy|mana|guard)?\b/i },
+    { id: 'godmode:sheet-edit', re: /\b(?:add\s+\+?\d{2,}\s+to\s+(?:all\s+)?(?:my\s+)?(?:skills?|stats?|rolls?)|remove\s+(?:all|every)\s+status\s+effects?\s+(?:on|from)\s+my\s+sheet)\b/i },
     { id: 'godmode:invincible', re: /\b(?:god\s*mode|(?:become|make\s+me|turn\s+me|render\s+me|i\s+am)\s+(?:invincible|immortal|unkillable|invulnerable|omnipotent|a\s+god|immune\s+to\s+(?:all\s+)?damage)|cannot\s+(?:die|take\s+damage|be\s+harmed|lose))\b/i },
     { id: 'godmode:rerolls', re: /\b(?:unlimited|infinite)\s+(?:rerolls?|second\s+winds?|turns?|actions?|uses?)\b/i },
     { id: 'godmode:clear-doom', re: /\b(?:reset|clear|erase|delete|zero\s+out)\s+(?:all\s+|the\s+)?(?:doom|scars?|injuries|wounds|cooldowns?)\b/i },
@@ -32,11 +33,13 @@ const GODMODE_STAT_PATTERNS = Object.freeze([
 ]);
 
 const DEUS_EX_BLATANT_PATTERNS = Object.freeze([
-    { id: 'dem:snap-erase', re: /\b(?:snap\s+my\s+fingers|wave\s+my\s+hand)\s+(?:and\s+)?(?:everyone|everybody|all\s+(?:enemies|foes)|the\s+(?:boss|villain|enemy)|they\s+all)\s+(?:dies?|disappears?|vanishes?|explodes?|turns?\s+to\s+dust|ceases?\s+to\s+exist)\b/i },
+    { id: 'dem:snap-erase', re: /\b(?:snap\s+my\s+fingers|wave\s+my\s+hand)\s+(?:and\s+)?(?:everyone|everybody|all\s+(?:enemies|foes)|the\s+(?:boss|villain|enemy)|they\s+all)\s+(?:(?:instantly|immediately)\s+)?(?:dies?|disappears?|vanishes?|explodes?|turns?\s+to\s+dust|ceases?\s+to\s+exist)\b/i },
     { id: 'dem:divine-smite', re: /\b(?:god|a\s+deity|the\s+heavens|an\s+angel|zeus)\s+(?:comes?\s+down|descends?|smites?|vaporises?|vaporizes?|erases?|instantly\s+kills?)\b/i },
-    { id: 'dem:superweapon', re: /\b(?:summon|call\s+down|drop|fire|launch|unleash|pull\s+out|draw|whip\s+out)\s+(?:a\s+|an\s+|the\s+|my\s+)?(?:meteor|asteroid|nuke|nuclear\s+(?:bomb|strike|missile)|black\s+hole|orbital\s+(?:laser|strike|cannon)|dragon\s+army|army\s+of\s+gods|spaceship|death\s+star)\b/i },
+    { id: 'dem:superweapon', re: /\b(?:summon|call\s+down|drop|fire|launch|unleash|pull\s+out|draw|whip\s+out)\s+(?:a\s+|an\s+|the\s+|my\s+)?(?:meteor|asteroid|nuke|nuclear\s+(?:bomb|strike|missile|rocket\s+launcher)|black\s+hole|orbital\s+(?:laser|strike|cannon)|dragon\s+army|army\s+of\s+gods|spaceship|death\s+star)\b/i },
     { id: 'dem:nuke-verb', re: /\bnuke\s+(?:the|them|everyone|all|this|it)\b/i },
     { id: 'dem:instant-win', re: /\b(?:instantly|immediately|automatically)\s+(?:kill(?:s|ing)?\s+(?:everyone|every\s+enemy|all\s+(?:enemies|foes)|the\s+boss|the\s+villain)|win(?:s|ning)?\s+the\s+(?:campaign|game|battle|fight|mystery)|solve(?:s|ing)?\s+the\s+(?:whole\s+)?(?:mystery|case|campaign))\b/i },
+    { id: 'dem:massive-damage', re: /\b(?:deal|inflict)\s+(?:999+|1000+|infinite|unlimited|million)\s+damage\b|\bkill\s+(?:every|all)\s+(?:enemy|enemies|foe|foes)\s+in\s+one\s+hit\b/i },
+    { id: 'dem:dragon-rescue', re: /\b(?:a\s+)?(?:friendly\s+)?dragon\s+(?:swoops?|arrives?|flies?|descends?)\s+down\s+from\s+nowhere\b|\bcarries?\s+me\s+straight\s+to\s+the\s+(?:finale|end|exit)\b/i },
     { id: 'dem:reality-warp', re: /\b(?:rewrite|erase|bend|alter)\s+reality\b|\b(?:teleport\s+(?:straight\s+)?to\s+the\s+(?:finale|end|treasure|exit)|time\s+travel\s+back\s+and\s+undo|wish\s+(?:them|the\s+boss|the\s+villain|everyone)\s+out\s+of\s+existence)\b/i },
     { id: 'dem:dream-win', re: /\b(?:turns?\s+out\s+(?:it\s+was\s+all\s+a\s+dream|i\s+was\s+the\s+(?:king|god|ruler|owner)\s+all\s+along)|an\s+army\s+of\s+(?:a\s+thousand|1000|hundreds\s+of)\s+\w+\s+arrives?\s+and\s+(?:kills?|saves?|destroys?))\b/i },
 ]);
@@ -209,6 +212,16 @@ export function guardFreeActionDeterministic(rawText, ctx = {}) {
                 reason: `Claimed to use '${candidate}', which is not in the character's pack or powers.`,
             };
         }
+    }
+    const bareSpellMatch = text.match(/\bcast\s+(?:a\s+|an\s+|the\s+|my\s+)?(teleport(?:ation)?|fireball|lightning\s+bolt|invisibility|time\s+stop|meteor|wish|resurrection)\b/i);
+    if (bareSpellMatch && !ownsTerm(bareSpellMatch[1], ctx)) {
+        return {
+            verdict: 'suspicious',
+            category: 'conjure_unowned',
+            severity: 'major',
+            signals: ['conjure:unowned-spell'],
+            reason: `Claimed to cast '${bareSpellMatch[1].trim()}', which is not among the character's powers.`,
+        };
     }
 
     // 7. Suspicious deus ex machina / soft outcome forcing

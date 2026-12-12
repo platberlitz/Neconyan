@@ -21,6 +21,7 @@ function task(ctx) {
         FORMAT,
         ctx?.writeForPlayer ? '@say pc (expression): an optional short spoken line or brief reaction for the player character (at most two, colour only, never choosing or attempting an action)' : '',
     ].filter(Boolean);
+    if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the player\'s impossible or rule-breaking attempt directly in-character, do not grant it, and depict every consequence in MUST SHOW.');
     if (ctx.critical) lines.splice(1, 0, 'This is a critical failure. Make it a disaster on the page.');
     if (ctx.death) lines.splice(1, 0, 'The player character dies in this scene. Show it plainly; nobody comes to save them.');
     return lines.join('\n');
