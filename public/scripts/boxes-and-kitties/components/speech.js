@@ -23,7 +23,7 @@ function leftText(value) {
 }
 
 // One field, one line. Enter only closes it: a plaque tap is what sends the line.
-function speechField({ value, onDone, onCancel, onState }) {
+export function speechField({ value, onDone, onCancel, onState }) {
     const input = h('input', {
         type: 'text',
         id: 'bk-say-input',
@@ -87,7 +87,7 @@ function speechField({ value, onDone, onCancel, onState }) {
  * The spoken line for one table. The draft lives only here: it survives a reroll and
  * is lost on reload, as nothing is saved until a plaque is tapped.
  */
-export function createSpeech({ root, onChange, check = null }) {
+export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = null }) {
     let draft = '';
     let typed = null;
     let open = false;
@@ -188,6 +188,10 @@ export function createSpeech({ root, onChange, check = null }) {
 
     function startEditing() {
         if (phone()) {
+            if (typeof onOpenPhoneSheet === 'function') {
+                onOpenPhoneSheet('say');
+                return;
+            }
             openSheet();
             return;
         }
@@ -223,6 +227,10 @@ export function createSpeech({ root, onChange, check = null }) {
     }
 
     return {
+        /** Open the speech composer programmatically. */
+        open() {
+            startEditing();
+        },
         /** The control beside the reroll button: a pill, or the bar while writing on a wide screen. */
         control({ disabled = false } = {}) {
             barField = null;
@@ -254,6 +262,15 @@ export function createSpeech({ root, onChange, check = null }) {
                 return { ok: true, spoken: checked.spoken || null };
             }
             return { ok: true, spoken: draft || null };
+        },
+        getDraft() {
+            return draft;
+        },
+        hasDraft() {
+            return Boolean(draft);
+        },
+        setDraft(value) {
+            setDraft(value);
         },
         sent() {
             asked += 1;

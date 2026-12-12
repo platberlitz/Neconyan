@@ -4,6 +4,7 @@ import { plaque } from '../components/plaque.js';
 import { tray } from '../components/tray.js';
 import { secondWinds } from '../components/sheet.js';
 import { speechPill } from '../components/speech.js';
+import { actSpeakPill, freeActionPill } from '../components/action-composer.js';
 import { concurrencyField, storytellerField } from '../components/storyteller.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
@@ -70,6 +71,7 @@ const FIELD_LABELS = Object.freeze({
         odds: 'Odds readout',
         diceTheatre: 'Dice theatre',
         speech: 'Spoken line control',
+        freeAction: 'Own action control',
     },
     widgets: {
         vitals: 'Health and Resolve',
@@ -125,6 +127,7 @@ const FIELD_NOTES = Object.freeze({
     'widgets.rerollCounter': 'The reroll counter always stays in view or in the sheet.',
     'plaques.layout': 'Two columns apply on wide screens only.',
     'plaques.speech': 'Phones always keep the pill.',
+    'plaques.freeAction': 'Always available. Phones use the Act or speak sheet; wide screens choose a pill or inline bar.',
     'plaques.odds': 'The ruling card always shows the exact target.',
     'battle.harm': 'Every intent, your Health and Guard, and who is down always stay in view.',
     'battle.partyStrip': 'On phones the party stays one tap away.',
@@ -860,10 +863,16 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 node.dataset.bkChoiceIndex = String(index + 1);
                 return node;
             })),
-            h('div', { class: 'bk-reroll-row' }, [
-                button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
-                speechPill({ disabled: true }),
-            ]),
+            h('div', { class: 'bk-reroll-row' }, editDevice === 'phone'
+                ? [
+                    button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
+                    actSpeakPill({ disabled: true, speechHidden: values.plaques.speech === 'hidden' }),
+                ]
+                : [
+                    button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
+                    freeActionPill({ disabled: true }),
+                    speechPill({ disabled: true }),
+                ]),
         ]);
         const partyPips = h('div', { class: 'bk-studio-party-pips', 'aria-hidden': 'true' }, [
             h('span', { class: 'bk-pip-tile' }, [

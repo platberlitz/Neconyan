@@ -2,7 +2,6 @@ import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { sheetPanel } from '../components/sheet.js';
-import { createSpeech } from '../components/speech.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { personaNameOf, personaPortraitOf, stageActorsForBeat } from '../shared/beats.js';
 import { imagePreloadStrategy } from '../shared/craft.js';
@@ -86,6 +85,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let logPage = '';
     let follower = null;
     let liveProgress = firstView?.storyteller?.progress || null;
+    let submittingFreeAction = false;
     let workingCard = null;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
     let checksOn = null;
@@ -97,7 +97,71 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!(await checksOn) || view.state.phase !== 'awaiting-choice') return null;
         return api.sayCheck(view.id, { seq: view.state.seq, say: spoken });
     }
-    const speech = createSpeech({ root: document.getElementById('bk-root'), onChange: () => renderChoices(), check: checkLine });
+    const bkRoot = document.getElementById('bk-root');
+    let composer = null;
+    let composerLoading = null;
+
+    function ensureComposer(after) {
+        if (composer) {
+            after?.(composer);
+            return Promise.resolve(composer);
+        }
+        composerLoading ??= import('../components/action-composer.js').then(({ createTableComposer }) => {
+            if (destroyed) return null;
+            composer = createTableComposer({
+                root: bkRoot,
+                checkSpeech: checkLine,
+                onSubmitFreeAction: text => chooseFreeAction(text),
+                onChange: () => renderChoices(),
+            });
+            composer.setBusy(submittingFreeAction);
+            renderChoices();
+            return composer;
+        }).catch(() => {
+            composerLoading = null;
+            return null;
+        });
+        if (after) {
+            composerLoading.then(loaded => {
+                if (loaded && !destroyed) after(loaded);
+            });
+        }
+        return composerLoading;
+    }
+
+    function fallbackPillControls({ disabled = false } = {}) {
+        const isPhone = bkRoot?.dataset.bkDevice === 'phone';
+        const speechHidden = bkRoot?.dataset.bkSpeech === 'hidden';
+        if (isPhone) {
+            return [button(speechHidden ? 'Own action' : 'Act or speak', {
+                iconName: 'fa-feather-pointed',
+                className: speechHidden ? 'bk-act-speak-pill' : 'bk-act-speak-pill bk-say-pill',
+                disabled,
+                onclick: () => ensureComposer(loaded => loaded.openAction({ disabled })),
+            })];
+        }
+        if (bkRoot?.dataset.bkFreeAction === 'bar' || bkRoot?.dataset.bkSpeech === 'bar') {
+            ensureComposer();
+        }
+        const controls = [];
+        if (bkRoot?.dataset.bkFreeAction !== 'bar') {
+            controls.push(button('Own action', {
+                iconName: 'fa-feather-pointed',
+                className: 'bk-free-action-pill',
+                disabled,
+                onclick: () => ensureComposer(loaded => loaded.openAction({ disabled })),
+            }));
+        }
+        if (!speechHidden && bkRoot?.dataset.bkSpeech !== 'bar') {
+            controls.push(button('Add a spoken line', {
+                iconName: 'fa-comment-dots',
+                className: 'bk-say-pill',
+                disabled,
+                onclick: () => ensureComposer(loaded => loaded.openSpeech({ disabled })),
+            }));
+        }
+        return controls;
+    }
 
     const announcer = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
     const topTitle = h('strong', { class: 'bk-topbar-title' });
@@ -364,7 +428,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             choicesBox.querySelector(`[data-choice-id="${CSS.escape(choice.id)}"]`)?.focus();
             return;
         }
-        const said = speech.take();
+        const said = composer ? composer.takeSpeech() : { ok: true, spoken: null };
         if (!said.ok) {
             announcer.textContent = said.reason;
             choicesBox.querySelector('#bk-say-input')?.focus();
@@ -386,7 +450,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             renderChoices();
             return;
         }
-        speech.sent();
+        composer?.sent();
         if (said.spoken && view.state.seq > sentSeq) renderChoices();
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
             if (result.battle?.report) announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
@@ -397,6 +461,72 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             announceRuling(result.ruling.turn, result.ruling, choice);
             renderStory();
         }
+    }
+
+    async function chooseFreeAction(freeActionText) {
+        if (view.state.phase !== 'awaiting-choice' || submittingFreeAction) return false;
+        const cleaned = String(freeActionText ?? '').trim();
+        if (!cleaned) return false;
+        const said = composer ? composer.takeSpeech() : { ok: true, spoken: null };
+        if (!said.ok) {
+            announcer.textContent = said.reason;
+            choicesBox.querySelector('#bk-say-input')?.focus();
+            return false;
+        }
+        confirmId = '';
+        submittingFreeAction = true;
+        composer?.setBusy(true);
+        for (const node of choicesBox.querySelectorAll('.bk-plaque')) {
+            node.dataset.bkState = 'locked';
+            node.disabled = true;
+        }
+        liveProgress = { phase: 'calling', label: 'Weighing your move...' };
+        announcer.textContent = 'Weighing your move...';
+        renderChoices();
+        const sentSeq = view.state.seq;
+        const body = { seq: sentSeq, freeAction: cleaned };
+        if (said.spoken) body.say = said.spoken;
+        const changed = stanceChanges();
+        if (changed) body.stances = changed;
+        const result = await intent(() => api.choose(view.id, body));
+        submittingFreeAction = false;
+        composer?.setBusy(false);
+        if (!result) {
+            liveProgress = null;
+            renderChoices();
+            return false;
+        }
+        composer?.sent();
+        const callout = result.callout || result.ruling?.callout || null;
+        if (callout) {
+            liveProgress = { phase: 'calling', label: `${gmName(gm)} spots a tall tale...` };
+            if (workingCard) workingCard.setProgress(liveProgress);
+        }
+        if (said.spoken && view.state.seq > sentSeq) renderChoices();
+        if (result.battle?.report) {
+            if (callout) {
+                announcer.textContent = `${gmName(gm)} calls out the attempt. ${result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.'}`;
+            } else {
+                announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
+            }
+            return true;
+        }
+        if (result.ruling || callout) {
+            const turnNum = result.ruling?.turn ?? (Number(view.state.turn) || 0) + 1;
+            const freeChoice = result.ruling?.freeAction || { text: cleaned, origin: 'free-action' };
+            pendingRuling = {
+                ...(result.ruling || {}),
+                n: turnNum,
+                chosen: result.ruling?.chosen || freeChoice.id || 'free-action',
+                freeAction: freeChoice,
+                callout,
+                spoken: said.spoken,
+                choiceSets: [],
+            };
+            announceRuling(turnNum, pendingRuling, freeChoice);
+            renderStory();
+        }
+        return true;
     }
 
     // Only stances that differ from what each member already holds travel with the move.
@@ -521,24 +651,28 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const state = view.state;
         const limits = view.frozen?.limits || {};
         const label = rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 });
+        const controlsDisabled = state.phase !== 'awaiting-choice' || submittingFreeAction;
+        const pillList = composer
+            ? composer.pillControls({ disabled: controlsDisabled })
+            : fallbackPillControls({ disabled: controlsDisabled });
         if (label === 'Ironcat: no rerolls') {
             return h('div', { class: 'bk-reroll-row' }, [
                 h('span', { class: 'bk-badge bk-reroll-badge', text: label }),
-                speech.control({ disabled: state.phase !== 'awaiting-choice' }),
+                ...pillList,
             ].filter(Boolean));
         }
         const spent = label === 'Reroll spent' || label === 'No rerolls left';
         const control = button(label, {
             iconName: spent ? 'fa-lock' : 'fa-rotate',
             className: 'bk-reroll',
-            disabled: spent || state.phase !== 'awaiting-choice',
+            disabled: spent || controlsDisabled,
             onclick: () => reroll(),
         });
         return h('div', { class: 'bk-reroll-row' }, [
             control,
-            speech.control({ disabled: state.phase !== 'awaiting-choice' }),
+            ...pillList,
             spent && label === 'Reroll spent' ? h('p', { class: 'bk-quiet bk-reroll-note', text: 'Reroll spent. These are your choices this turn.' }) : null,
-        ]);
+        ].filter(Boolean));
     }
 
     function renderStrip() {
@@ -690,6 +824,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
         const sayFocused = document.activeElement?.id === 'bk-say-input';
+        const freeFocused = document.activeElement?.id === 'bk-free-action-input';
         pillWanted = false;
         syncPill();
         if (state.phase === 'awaiting-advance') {
@@ -711,8 +846,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!offered.length) return;
         const setKey = `${state.seq}:${state.choices?.set}`;
         const plaques = offered.map((choice, index) => {
-            const node = plaque(choice, { state: 'rest', onChoose: () => choose(choice) });
+            const node = plaque(choice, { state: submittingFreeAction ? 'locked' : 'rest', onChoose: () => choose(choice) });
             node.dataset.bkChoiceIndex = String(index + 1);
+            if (submittingFreeAction) node.disabled = true;
             if (confirmId === choice.id) {
                 node.dataset.bkConfirm = 'true';
                 node.append(h('span', { class: 'bk-confirm-note', text: 'Deadly. Choose it again to confirm.' }));
@@ -725,17 +861,23 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const encounter = !battle && state.choices?.encounter
             ? h('div', { class: 'bk-encounter' }, [
                 h('p', { class: 'bk-quiet', text: 'Or stand and fight. The battle runs until one side gives way.' }),
-                plaque(state.choices.encounter, { state: 'rest', onChoose: () => choose(state.choices.encounter) }),
+                plaque(state.choices.encounter, { state: submittingFreeAction ? 'locked' : 'rest', onChoose: () => choose(state.choices.encounter) }),
             ])
             : null;
+        const freeBar = composer?.barControl({ disabled: state.phase !== 'awaiting-choice' || submittingFreeAction }) || null;
+        const speechChip = composer?.speechChip() || null;
+        const liveStatus = submittingFreeAction
+            ? h('p', { class: 'bk-free-action-status', role: 'status', 'aria-live': 'polite', text: liveProgress?.label || 'Weighing your move...' })
+            : null;
         choicesBox.append(...(battle
-            ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl()]), speech.chip(), ...deck]
-            : [sectionTitle('What do you do?'), speech.chip(), ...deck, encounter, rerollControl()]
+            ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl()]), speechChip, liveStatus, freeBar, ...deck]
+            : [sectionTitle('What do you do?'), speechChip, liveStatus, ...deck, encounter, rerollControl(), freeBar]
         ).filter(Boolean));
         pillWanted = true;
         syncPill();
         pill.textContent = choiceCountLabel(offered.length);
         if (sayFocused) choicesBox.querySelector('#bk-say-input')?.focus({ preventScroll: true });
+        else if (freeFocused) choicesBox.querySelector('#bk-free-action-input')?.focus({ preventScroll: true });
         if (setKey !== lastSetKey) {
             lastSetKey = setKey;
             confirmId = '';
@@ -1121,7 +1263,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderPartyPips();
         renderStrip();
         const newest = latestTurn(view);
-        if (newest && Number.isInteger(newest.roll)) announceRuling(newest.n, newest, chosenChoice(newest));
+        if (newest && (Number.isInteger(newest.roll) || newest.callout)) announceRuling(newest.n, newest, chosenChoice(newest));
         renderChoices();
         renderStory();
         renderSide();
@@ -1243,7 +1385,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             storyPages.destroy();
             choicesWatch?.disconnect();
             follower?.close();
-            speech.close();
+            composer?.close();
         },
     });
 }

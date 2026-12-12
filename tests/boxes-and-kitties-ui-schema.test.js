@@ -157,15 +157,26 @@ describe('Table Studio schema', () => {
         expect(error.message).toMatch(/never hidden/);
     });
 
-    it('gives the odds readout no off and the spoken line only pill, bar or hidden', () => {
+    it('gives the odds readout no off, spoken line pill/bar/hidden, and free actions pill or bar (never hidden)', () => {
         expect(UI_FIELDS.plaques.odds.values).toEqual(['exact-and-band', 'band-only', 'dice-formula']);
         expect(codeOf(() => checkUi({ overrides: { plaques: { odds: 'off' } } }))).toBe('bad_ui_value');
         expect(UI_FIELDS.plaques.speech.values).toEqual(['pill', 'bar', 'hidden']);
+        expect(UI_FIELDS.plaques.freeAction.values).toEqual(['pill', 'bar']);
+        const error = (() => {
+            try {
+                checkUi({ overrides: { plaques: { freeAction: 'hidden' } } });
+            } catch (caught) {
+                return caught;
+            }
+            return null;
+        })();
+        expect(error.code).toBe('bad_ui_value');
+        expect(error.message).toMatch(/never hidden/);
     });
 
-    it('has no key for the hard locks or for a free text box', () => {
+    it('has no key for the hard locks', () => {
         const keys = UI_GROUPS.flatMap(group => Object.keys(UI_FIELDS[group]).map(key => `${group}.${key}`.toLowerCase()));
-        for (const word of ['tier', 'ruling', 'forfeit', 'doom', 'textbox', 'freeaction', 'free-action', 'input', 'prompt', 'action']) {
+        for (const word of ['tier', 'ruling', 'forfeit', 'doom', 'textbox', 'input', 'prompt']) {
             expect(keys.filter(key => key.includes(word))).toEqual([]);
         }
         expect(Object.keys(UI_FIELDS.widgets)).not.toContain('tierBadge');

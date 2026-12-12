@@ -138,6 +138,7 @@ export function applyLook(root, values, preset) {
         bkSeal: plaques.seal,
         bkDice: plaques.diceTheatre,
         bkSpeech: plaques.speech,
+        bkFreeAction: plaques.freeAction,
         bkFit: stage.fit,
         bkFrame: stage.portraitFrame,
         bkSpriteBias: stage.spriteBias,

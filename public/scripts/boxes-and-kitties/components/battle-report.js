@@ -1,4 +1,5 @@
 import { button, h, icon, sectionTitle } from '../ui.js';
+import { calloutPlaque } from './tray.js';
 
 const OUTCOMES = Object.freeze([
     ['CRITICAL SUCCESS', 'critical', 'Perfect'],
@@ -28,13 +29,17 @@ function lineText(action) {
 function actionItem(action) {
     const outcome = outcomeOf(action.outcome);
     const { what, roll, detail } = lineText(action);
-    return h('li', { class: 'bk-report-line', dataset: { bkSide: action.side || 'foe', bkOutcome: outcome.key } }, [
-        action.fumble || outcome.key === 'fumble' ? h('span', { class: 'bk-fumble', text: 'Fumble' }) : null,
+    const isCallout = action.verb === 'GM Call-out' || Boolean(action.callout);
+    const dataset = { bkSide: action.side || 'foe', bkOutcome: outcome.key };
+    if (isCallout) dataset.bkCallout = 'true';
+    return h('li', { class: 'bk-report-line', dataset }, [
+        isCallout ? h('span', { class: 'bk-callout-badge', text: 'GM Call-out' }) : null,
+        !isCallout && (action.fumble || outcome.key === 'fumble') ? h('span', { class: 'bk-fumble', text: 'Fumble' }) : null,
         h('span', { class: 'bk-report-what', text: what }),
         roll ? h('span', { class: 'bk-report-roll bk-num', text: roll }) : null,
         outcome.word ? h('strong', { class: 'bk-report-outcome', text: outcome.word }) : null,
         detail ? h('span', { class: 'bk-report-detail', text: detail }) : null,
-    ]);
+    ].filter(Boolean));
 }
 
 function sideLine(actions, side, label) {
@@ -50,8 +55,9 @@ function sideLine(actions, side, label) {
 }
 
 // Section 8.20.1: the round in tally voice, shown before the prose. MUST SHOW items always stay in view.
-export function battleReport(report, { short = false } = {}) {
+export function battleReport(report, { short = false, callout = null } = {}) {
     if (!report || !report.actions?.length) return null;
+    const activeCallout = callout || report.callout || null;
     const lines = h('ol', { class: 'bk-report-lines', 'aria-label': `Round ${report.round}` }, report.actions.map(actionItem));
     const brief = h('ul', { class: 'bk-report-short' }, [
         sideLine(report.actions, 'party', 'Your side'),
@@ -60,16 +66,19 @@ export function battleReport(report, { short = false } = {}) {
     const musts = report.mustShow?.length
         ? h('ul', { class: 'bk-report-musts', 'aria-label': 'What happened' }, report.mustShow.map(item => h('li', { text: item })))
         : null;
+    const dataset = { bkRound: String(report.round), bkShort: String(short) };
+    if (activeCallout) dataset.bkCallout = 'true';
     const section = h('section', {
         class: 'bk-report',
         'aria-label': 'Battle report',
-        dataset: { bkRound: String(report.round), bkShort: String(short) },
+        dataset,
     }, [
         h('div', { class: 'bk-report-head' }, [icon('fa-scroll'), sectionTitle(`Round ${report.round} report`)]),
+        activeCallout ? calloutPlaque(activeCallout) : null,
         lines,
         brief,
         musts,
-    ]);
+    ].filter(Boolean));
     if (report.actions.length > REPORT_PHONE_LINES) {
         const more = button('Whole report', {
             className: 'bk-report-more',
@@ -90,9 +99,27 @@ export function battleReport(report, { short = false } = {}) {
  * Turns a settled battle round report into discrete speaker/tally beats for
  * Battle's page-turn flow. MUST SHOW items always come through as their own beat.
  */
-export function reportBeats(report, { short = false } = {}) {
+export function reportBeats(report, { short = false, callout = null } = {}) {
     if (!report || !report.actions?.length) return [];
     const beats = [];
+    const activeCallout = callout || report.callout || null;
+    if (activeCallout) {
+        const hook = activeCallout.gmLine || activeCallout.inCharacterHook || activeCallout.reason || 'The Game Master calls out that shortcut.';
+        beats.push({
+            kind: 'report',
+            tag: 'report',
+            role: 'gm',
+            speakerId: 'gm',
+            speakerName: 'GM Call-out',
+            roleLabel: `Round ${report.round}`,
+            text: hook,
+            roll: '',
+            outcomeWord: activeCallout.lethalAllowed ? 'Lethal in this fight' : '',
+            detail: activeCallout.reason && activeCallout.reason !== hook ? activeCallout.reason : '',
+            fumble: false,
+            callout: true,
+        });
+    }
     if (short) {
         for (const [side, label] of [['party', 'Your side'], ['foe', 'Their side']]) {
             const mine = report.actions.filter(action => (action.side || 'foe') === side);
@@ -118,18 +145,20 @@ export function reportBeats(report, { short = false } = {}) {
         for (const action of report.actions) {
             const outcome = outcomeOf(action.outcome);
             const { what, roll, detail } = lineText(action);
+            const isCallout = action.verb === 'GM Call-out' || Boolean(action.callout);
             beats.push({
                 kind: 'report',
                 tag: 'report',
-                role: (action.side || 'foe') === 'party' ? 'party' : 'npc',
-                speakerId: action.actorId || action.side || 'foe',
-                speakerName: action.name || 'Fighter',
-                roleLabel: `Round ${report.round}`,
+                role: isCallout ? 'gm' : ((action.side || 'foe') === 'party' ? 'party' : 'npc'),
+                speakerId: isCallout ? 'gm' : (action.actorId || action.side || 'foe'),
+                speakerName: isCallout ? 'GM Call-out' : (action.name || 'Fighter'),
+                roleLabel: isCallout ? 'GM Call-out' : `Round ${report.round}`,
                 text: what,
                 roll,
                 outcomeWord: outcome.word,
                 detail,
-                fumble: Boolean(action.fumble || outcome.key === 'fumble'),
+                fumble: Boolean(!isCallout && (action.fumble || outcome.key === 'fumble')),
+                callout: isCallout,
             });
         }
     }

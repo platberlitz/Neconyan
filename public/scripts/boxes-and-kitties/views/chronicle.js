@@ -8,7 +8,10 @@ import { paragraphs } from '../shared/narration-format.js';
 import { bandLabel, battleResultLabel, chosenChoice, endingClassLabel, frameLabel, roleLabel, tierLabel } from '../shared/labels.js';
 import { colophon, namesFor } from './ending.js';
 
-function tally(summary = {}) {
+function tally(summary = {}, turns = []) {
+    const callouts = Number.isFinite(Number(summary.calloutsTotal))
+        ? Number(summary.calloutsTotal)
+        : (Array.isArray(turns) ? turns.filter(turn => Boolean(turn?.callout)).length : 0);
     const rows = [
         ['Turns', summary.turns],
         ['Critical successes', summary.criticalSuccesses],
@@ -16,7 +19,8 @@ function tally(summary = {}) {
         ['Rerolls used', summary.rerollsUsed],
         ['Second Winds used', summary.secondWindsUsed],
         ['Scars', Array.isArray(summary.scars) ? summary.scars.length : summary.scars],
-    ].filter(([, value]) => Number.isFinite(Number(value)) && value !== null && value !== undefined);
+        callouts > 0 ? ['GM call-outs', callouts] : null,
+    ].filter(Boolean).filter(([, value]) => Number.isFinite(Number(value)) && value !== null && value !== undefined);
     return h('dl', { class: 'bk-tally' }, rows.map(([label, value]) => h('div', {}, [
         h('dt', { text: label }),
         h('dd', { text: String(value) }),
@@ -51,13 +55,23 @@ function renderLinesOrProse(lines, fallbackText, viewShape, kittyless) {
 function entry(turn, names, viewShape, kittyless, actHeading = null) {
     const choice = chosenChoice(turn);
     const said = turn.spoken ? `\u2018${turn.spoken}\u2019` : '';
-    return h('article', { class: 'bk-entry bk-chronicle-entry', dataset: { turn: String(turn.n) } }, [
+    const callout = turn.callout && typeof turn.callout === 'object' ? turn.callout : null;
+    return h('article', {
+        class: 'bk-entry bk-chronicle-entry',
+        dataset: {
+            turn: String(turn.n),
+            ...(callout ? { bkCallout: 'true', bkCalloutLevel: String(callout.level || 1) } : {}),
+        },
+    }, [
         actHeading ? h('h2', { class: 'bk-heading bk-chapter-title', text: actHeading }) : null,
         h('div', { class: 'bk-entry-head' }, [
             h('span', { class: 'bk-entry-turn', text: `Turn ${turn.n}` }),
             turn.sceneTitle ? h('span', { class: 'bk-entry-scene', text: turn.sceneTitle }) : null,
-        ]),
+            turn.freeAction ? h('span', { class: 'bk-badge bk-entry-free-action', text: 'Your own move' }) : null,
+            callout ? h('span', { class: 'bk-badge bk-entry-callout', text: 'GM Call-out' }) : null,
+        ].filter(Boolean)),
         choice ? h('p', { class: 'bk-entry-choice', text: [choice.text, said].filter(Boolean).join(' ') }) : null,
+        callout?.reason ? h('p', { class: 'bk-entry-callout-summary', 'data-i18n-ignore': 'true', text: callout.reason }) : null,
         tray(turn, names),
         renderLinesOrProse(turn.lines, turn.narration, viewShape, kittyless),
     ].filter(Boolean));
@@ -191,7 +205,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
             heading(chronicle.title || chronicle.world?.title || 'Untitled', 1, 'bk-heading bk-chronicle-title'),
             chronicle.world?.pitch ? h('p', { class: 'bk-quiet', text: chronicle.world.pitch }) : null,
             byline ? h('p', { class: 'bk-byline', text: byline }) : null,
-            tally(chronicle.summary),
+            tally(chronicle.summary, turns),
         ]),
     });
     jumpTargets.push({ index: 0, label: 'Cover' });

@@ -1003,6 +1003,10 @@
     color: var(--neco-on-accent);
 }
 
+#bk-root .bk-entry-free-action { border: 1px solid var(--neco-border); background: var(--neco-raised); color: var(--neco-ink); }
+#bk-root .bk-entry-callout { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); }
+#bk-root .bk-entry-callout-summary { margin: 0.25rem 0 0; padding-inline-start: 0.75rem; border-inline-start: 3px solid var(--neco-ginger); color: var(--neco-muted); font-size: 0.875rem; }
+
 @keyframes bk-vm-pulse {
     0%, 100% { opacity: 0.75; }
     50% { opacity: 0.35; }

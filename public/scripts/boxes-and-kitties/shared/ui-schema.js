@@ -79,6 +79,7 @@ export const UI_FIELDS = Object.freeze({
         odds: choice('exact-and-band', 'band-only', 'dice-formula'),
         diceTheatre: choice('animated-die', 'crisp-stamp', 'instant'),
         speech: choice('pill', 'bar', 'hidden'),
+        freeAction: choice('pill', 'bar'),
     }),
     widgets: Object.freeze({
         vitals: placement,
@@ -112,7 +113,7 @@ export const UI_FIELDS = Object.freeze({
 const FOLIO = Object.freeze({
     stage: { height: 'standard', fit: 'smart-centre', scrim: 35, vignette: true, spriteScale: 100, spriteBias: 'centre', spriteBaseline: 0, portraitFrame: 'crest', ornaments: 'full' },
     type: { font: 'follow', size: 'follow', lineHeight: 1.65, measure: 'comfortable', voiceStyling: 'standard', flow: 'pages' },
-    plaques: { layout: 'stacked', stakes: 'always', seal: 'struck', odds: 'exact-and-band', diceTheatre: 'animated-die', speech: 'pill' },
+    plaques: { layout: 'stacked', stakes: 'always', seal: 'struck', odds: 'exact-and-band', diceTheatre: 'animated-die', speech: 'pill', freeAction: 'pill' },
     widgets: { vitals: 'pinned', secondWinds: 'sheet', clocks: 'pinned', people: 'sheet', persona: 'pinned', sceneTags: 'hidden', rerollCounter: 'pinned', statuses: 'pinned' },
     surface: { tint: 'off', tintStrength: 0, density: 'comfortable', corners: 'soft', shadow: 'soft', genreAtmosphere: false, grain: false },
     battle: { layout: 'folio', partyStrip: 'pinned', report: 'full', harm: 'exact', deck: 'grouped', enemies: 'sprites' },
@@ -233,6 +234,9 @@ function checkValue(rule, value, path) {
         if (!rule.values.includes(value)) {
             if (path === 'widgets.rerollCounter' && value === 'hidden') {
                 throw badValue(path, 'The reroll counter can be pinned or kept in the sheet, never hidden.');
+            }
+            if (path === 'plaques.freeAction' && value === 'hidden') {
+                throw badValue(path, 'Own actions can be a pill or a bar, never hidden.');
             }
             throw badValue(path);
         }

@@ -204,9 +204,9 @@ export function createStoryPages({
             contentKey = 'opening:pending';
         } else if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
             const ruling = tray(pendingRuling, names);
-            if (rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
+            if (ruling && rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
             setRolledShown(pendingRuling.n);
-            const children = [ruling];
+            const children = [ruling].filter(Boolean);
             if (pendingRuling.spoken) {
                 const spokenBeat = {
                     kind: 'spoken',

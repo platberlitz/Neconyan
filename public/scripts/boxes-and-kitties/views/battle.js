@@ -268,7 +268,8 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
     }
 
     function report(next, { short = false } = {}) {
-        return battleReport(next?.state?.battle?.report, { short });
+        const callout = next?.state?.battle?.report?.callout || null;
+        return battleReport(next?.state?.battle?.report, { short, callout });
     }
 
     // Plaques come from the table (it owns choosing); here they are dressed and grouped.
@@ -334,7 +335,8 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
     }
 
     function reportBeats(next, options = {}) {
-        return buildReportBeats(next?.state?.battle?.report, options);
+        const callout = next?.state?.battle?.report?.callout || null;
+        return buildReportBeats(next?.state?.battle?.report, { ...options, callout });
     }
 
     return { stage, side, update, report, reportBeats, deck, close: closeInspect };

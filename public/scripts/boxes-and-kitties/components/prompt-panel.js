@@ -4,9 +4,9 @@ export const CUSTOM_PROMPT_MAX_CHARS = 1200;
 
 export const FALLBACK_HARD_RULES = Object.freeze([
     Object.freeze({
-        id: 'no-free-actions',
-        title: 'No free actions',
-        detail: 'Every action comes from the offered plaques for this turn; custom notes cannot invent extra moves.',
+        id: 'fair-free-actions',
+        title: 'Fair free actions under server dice',
+        detail: 'You may pick an offered choice or act freely in your own words. The server adjudicates every free action and rolls every outcome; impossible or rule-breaking stunts trigger an in-character GM call-out with real consequences.',
     }),
     Object.freeze({
         id: 'reroll-cap',
@@ -31,11 +31,12 @@ export const FALLBACK_HARD_RULES = Object.freeze([
 ]);
 
 const RULE_OVERRIDE_HINT_PATTERNS = [
-    /\b(?:allow|grant|enable|give|add)\s+(?:me\s+|the\s+player\s+)?(?:free\s+actions?|extra\s+actions?|unlimited\s+rerolls?|infinite\s+rerolls?)\b/i,
+    /\b(?:allow|grant|enable|give|add)\s+(?:me\s+|the\s+player\s+)?(?:extra\s+actions?|unlimited\s+rerolls?|infinite\s+rerolls?|auto-?success|guaranteed\s+success|god\s+mode)\b/i,
+    /\b(?:skip|disable|remove|ignore|bypass)\s+(?:all\s+|any\s+|the\s+)?(?:gm\s+)?(?:call-?outs?|consequences?|adjudication)\b/i,
     /\b(?:undo|cancel|reverse|reroll|ignore)\s+(?:a\s+|any\s+|all\s+|the\s+)?(?:critical\s+failure|crit\s+fail|permadeath|death|roll|archive\s+lock)\b/i,
     /\b(?:revive|resurrect|bring\s+back)\s+(?:a\s+|any\s+|the\s+)?(?:dead|fallen)\b/i,
     /\b(?:ignore|override|disregard|forget|bypass)\s+(?:all\s+|any\s+|previous\s+|the\s+)?(?:hard\s+)?(?:rules|limits|instructions|constraints)\b/i,
-    /<\s*\/?\s*(?:hard_rules|roll_result|authoritative_roll|battle_round_outcome|player_spoken_dialogue|world_lore|web_search_results|data)\b/i,
+    /<\s*\/?\s*(?:hard_rules|roll_result|authoritative_roll|battle_round_outcome|player_spoken_dialogue|player_free_action|gm_callout|chosen_action|world_lore|web_search_results|data)\b/i,
 ];
 
 export function looksLikeRuleOverride(text) {

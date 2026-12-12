@@ -301,10 +301,19 @@ export function choiceCountLabel(count) {
     return `${count} ${count === 1 ? 'choice' : 'choices'}`;
 }
 
+export function calloutLevelLabel(level) {
+    if (level >= 3) return 'Harsh reckoning';
+    if (level === 2) return 'Firm check';
+    return 'Gentle nudge';
+}
+
 export function rulingSummary(ruling, choice, names = {}) {
     const skill = skillLabel(ruling?.skill ?? choice?.skill);
     const lines = effectLines(ruling?.effects, names);
-    const head = `${skill}, target ${ruling?.target}, rolled ${ruling?.roll}. ${outcomeWord(ruling?.outcome)}.`;
+    const prefix = ruling?.callout ? `GM Call-out (${calloutLevelLabel(Number(ruling.callout.level) || 1)}). ` : '';
+    const head = Number.isInteger(ruling?.roll)
+        ? `${prefix}${skill}, target ${ruling?.target}, rolled ${ruling?.roll}. ${outcomeWord(ruling?.outcome)}.`
+        : `${prefix}${skill}. ${outcomeWord(ruling?.outcome)}.`;
     return lines.length ? `${head} ${lines.join('. ')}.` : head;
 }
 
@@ -313,5 +322,6 @@ export function chosenChoice(turn) {
         const found = (set.choices || []).find(choice => choice.id === turn.chosen);
         if (found) return found;
     }
+    if (turn?.freeAction && typeof turn.freeAction === 'object') return turn.freeAction;
     return null;
 }
