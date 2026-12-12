@@ -128,6 +128,7 @@ import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
 import { campaignSeed } from './store/secret.js';
 import { createInitialState } from './store/state.js';
 import { normaliseProseSettings, PROSE_DEFAULTS } from './prompts/banned-names.js';
+import { normaliseTropeGuardSettings, TROPE_GUARD_DEFAULTS } from './prompts/trope-guard.js';
 import {
     CUSTOM_GM_COPY,
     CUSTOM_GM_PATTERN,
@@ -1570,6 +1571,9 @@ function tableCommand(state, game, body) {
     if (body.prose !== undefined) {
         table.prose = normaliseProseSettings(body.prose, table.prose);
     }
+    if (body.tropeGuard !== undefined) {
+        table.tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, table.tropeGuard);
+    }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
     return { events: changed ? [{ type: 'table.changed', turn: state.turn, data: { table } }] : [] };
 }
@@ -1925,6 +1929,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             ? Boolean(body.writeForPlayer)
             : Boolean(accountSettingsValues.writeForPlayer);
         const prose = normaliseProseSettings(body.prose, accountSettingsValues.prose);
+        const tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, accountSettingsValues.tropeGuard);
         const frozen = {
             ...rulesTerms(),
             ...rulesPromptTerms(),
@@ -1952,7 +1957,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
                 hardRulesLocked: true,
             },
         };
-        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer, prose });
+        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer, prose, tropeGuard });
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,
@@ -2719,6 +2724,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     customPrompt: '',
     writeForPlayer: false,
     prose: PROSE_DEFAULTS,
+    tropeGuard: TROPE_GUARD_DEFAULTS,
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, WEB_SEARCH_MODES };
 
@@ -2740,6 +2746,7 @@ function settingsView(settings) {
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
             writeForPlayer: values.writeForPlayer === true,
             prose: normaliseProseSettings(values.prose),
+            tropeGuard: normaliseTropeGuardSettings(values.tropeGuard),
         },
         ui: safeUi(settings.ui),
     };
@@ -2833,6 +2840,9 @@ export async function putSettings(accountRoot, body) {
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
         if (patch.prose !== undefined) {
             nextValues.prose = normaliseProseSettings(patch.prose, settings.values?.prose);
+        }
+        if (patch.tropeGuard !== undefined) {
+            nextValues.tropeGuard = normaliseTropeGuardSettings(patch.tropeGuard, settings.values?.tropeGuard);
         }
         return {
             ...settings,

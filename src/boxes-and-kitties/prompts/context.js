@@ -6,6 +6,7 @@ import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
 import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
 import { nameTokensFrom, normaliseProseSettings } from './banned-names.js';
+import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
@@ -268,6 +269,10 @@ export function proseFor(state) {
     return normaliseProseSettings(state?.table?.prose);
 }
 
+export function tropeGuardFor(state) {
+    return normaliseTropeGuardSettings(state?.table?.tropeGuard);
+}
+
 /**
  * Established names in the active campaign (player character, cast, party,
  * GM avatar) that are always allowed through the banned-name lexicon.
@@ -296,6 +301,8 @@ export function allowNamesFor(state, world, persona = null) {
 export function baseContext({ campaign, world, state, persona = null, gm = null }) {
     const { speakers, names } = speakersFor(state, world);
     const resolvedPersona = personaFor(state, world, persona);
+    const tropeGuard = tropeGuardFor(state);
+    const pcName = resolvedPersona?.name || state?.sheet?.name || '';
     return {
         campaign,
         world: worldDigest(world),
@@ -303,6 +310,8 @@ export function baseContext({ campaign, world, state, persona = null, gm = null 
         gm,
         style: customPromptFor(campaign, state),
         prose: proseFor(state),
+        tropeGuard,
+        tropeGuardText: tropeGuardAvoidanceBlock(tropeGuard, pcName),
         allowNames: allowNamesFor(state, world, resolvedPersona),
         writeForPlayer: state?.table?.writeForPlayer === true,
         speakers,

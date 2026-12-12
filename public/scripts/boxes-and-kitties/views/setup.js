@@ -8,6 +8,7 @@ import { storytellerField } from '../components/storyteller.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls, normaliseProseUi } from '../components/prose-controls.js';
+import { createTropeGuardControls, normaliseTropeGuardUi } from '../components/trope-guard-controls.js';
 import { createPager } from '../components/pager.js';
 import { createWorkingCard } from '../components/working.js';
 
@@ -104,6 +105,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         webSearch: savedWebMode,
         customPrompt: String(settings?.customPrompt || '').slice(0, Number(rules?.customPromptMaxChars) || 1200),
         prose: normaliseProseUi(settings?.prose),
+        tropeGuard: normaliseTropeGuardUi(settings?.tropeGuard),
         views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
     };
     let card = null;
@@ -415,6 +417,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             webSearch: draft.webSearch,
             customPrompt: draft.customPrompt,
             prose: draft.prose,
+            tropeGuard: draft.tropeGuard,
             views: { ...draft.views },
         };
         try {
@@ -473,6 +476,17 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         prosePanel.element,
     ]);
 
+    const tropeGuardPanel = createTropeGuardControls({
+        value: draft.tropeGuard,
+        onChange: next => {
+            draft.tropeGuard = next;
+        },
+    });
+    const tropeGuardField = h('div', { class: 'bk-field bk-setup-trope-guard' }, [
+        sectionTitle('Trope Guard (optional)'),
+        tropeGuardPanel.node,
+    ]);
+
     const perfField = h('div', { class: 'bk-field bk-setup-perf' }, [
         sectionTitle('Performance'),
         createPerfControl({ signal }).element,
@@ -523,6 +537,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 rulesHost,
                 h('div', { class: 'bk-setup-extras' }, [
                     extraDrawer('Prose, polish & banned names', 'prose', proseField),
+                    extraDrawer('Trope Guard (optional)', 'trope-guard', tropeGuardField),
                     extraDrawer('Lorebooks (optional)', 'lore', loreField),
                     extraDrawer('Web Search (optional)', 'web', webSearchField),
                     extraDrawer('What the table shows', 'views', viewsField),

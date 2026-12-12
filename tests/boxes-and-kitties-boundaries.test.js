@@ -17,6 +17,7 @@ const ALLOWED_HOST_MODULES = new Set([
     'background-memory-saver.js',
     'loaded-images.js',
     'neconyan-conversation/extension-capabilities.js',
+    'extensions/in-chat-agents/companion/companion-shared.js',
     'popup.js',
 ]);
 

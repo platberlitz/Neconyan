@@ -123,6 +123,7 @@ const HANDLERS = {
         if (Array.isArray(data.lines)) state.opening.lines = clone(data.lines);
         if (Array.isArray(data.loreHits) && data.loreHits.length) state.opening.loreHits = clone(data.loreHits);
         if (Array.isArray(data.webSources) && data.webSources.length) state.opening.webSources = clone(data.webSources);
+        if (data.tropeGuard && typeof data.tropeGuard === 'object') state.opening.tropeGuard = clone(data.tropeGuard);
         return state;
     },
     'choices.offered'(state, data) {
@@ -277,6 +278,7 @@ const HANDLERS = {
             ...(Array.isArray(data.lines) ? { lines: clone(data.lines) } : {}),
             ...(Array.isArray(data.loreHits) && data.loreHits.length ? { loreHits: clone(data.loreHits) } : {}),
             ...(Array.isArray(data.webSources) && data.webSources.length ? { webSources: clone(data.webSources) } : {}),
+            ...(data.tropeGuard && typeof data.tropeGuard === 'object' ? { tropeGuard: clone(data.tropeGuard) } : {}),
             ...(current.battle ? { battle: clone(current.battle) } : {}),
         });
         if (state.turns.length > RECENT_TURNS_KEPT) {
@@ -417,6 +419,8 @@ const HANDLERS = {
             state.battle.lastNarrationSource = data.source ?? 'template';
             if (Array.isArray(data.lines)) state.battle.lastLines = clone(data.lines);
             else delete state.battle.lastLines;
+            if (data.tropeGuard && typeof data.tropeGuard === 'object') state.battle.tropeGuard = clone(data.tropeGuard);
+            else delete state.battle.tropeGuard;
         }
         state.current = null;
         state.pending = null;

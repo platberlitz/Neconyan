@@ -1,6 +1,7 @@
 import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { normaliseProseSettings } from '../prompts/banned-names.js';
+import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
@@ -129,6 +130,24 @@ function publicWebSources(sources) {
     })).filter(source => source.url);
 }
 
+function publicTropeGuard(report) {
+    if (!report || typeof report !== 'object') return null;
+    const verdict = ['slipped', 'close', 'clear'].includes(report.verdict) ? report.verdict : '';
+    if (!verdict) return null;
+    const clean = (arr, limit) => (Array.isArray(arr) ? arr : [])
+        .map(item => text(item).trim().slice(0, 240))
+        .filter(Boolean)
+        .slice(0, limit);
+    return {
+        verdict,
+        caught: clean(report.caught, 8),
+        atRisk: clean(report.atRisk, 6),
+        pivots: clean(report.pivots, 4),
+        rewritten: report.rewritten === true,
+        rewriteFailed: report.rewriteFailed === true,
+    };
+}
+
 function publicTurn(turn) {
     const view = {
         n: turn.n,
@@ -151,6 +170,8 @@ function publicTurn(turn) {
     if (loreHits.length) view.loreHits = loreHits;
     const webSources = publicWebSources(turn.webSources);
     if (webSources.length) view.webSources = webSources;
+    const tropeGuard = publicTropeGuard(turn.tropeGuard);
+    if (tropeGuard) view.tropeGuard = tropeGuard;
     if (turn.battle) {
         view.battle = publicBattleSummary(turn.battle);
     }
@@ -408,6 +429,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 lines: publicLines(state.opening.lines),
                 ...(publicLoreHits(state.opening.loreHits).length ? { loreHits: publicLoreHits(state.opening.loreHits) } : {}),
                 ...(publicWebSources(state.opening.webSources).length ? { webSources: publicWebSources(state.opening.webSources) } : {}),
+                ...(publicTropeGuard(state.opening.tropeGuard) ? { tropeGuard: publicTropeGuard(state.opening.tropeGuard) } : {}),
             } : null,
             turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(publicTurn),
             pending: state.pending ? { jobId: state.pending.jobId ?? null, kind: state.pending.kind ?? null } : null,
@@ -426,12 +448,14 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
                 writeForPlayer: state.table?.writeForPlayer === true,
                 prose: normaliseProseSettings(state.table?.prose),
+                tropeGuard: normaliseTropeGuardSettings(state.table?.tropeGuard),
             },
             mode: state.mode ?? 'exploration',
             battle: state.mode === 'battle' && state.battle ? {
                 ...publicBattle(state.battle),
                 narrationSource: state.battle.lastNarrationSource ?? 'template',
                 lines: publicLines(state.battle.lastLines),
+                ...(publicTropeGuard(state.battle.tropeGuard) ? { tropeGuard: publicTropeGuard(state.battle.tropeGuard) } : {}),
             } : null,
             battles: (state.battles ?? []).map(publicBattleSummary),
             party: publicParty(state.party, { act: state.act, avatar: state.avatar }),

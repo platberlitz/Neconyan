@@ -8,6 +8,7 @@ import { concurrencyField, storytellerField } from '../components/storyteller.js
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls } from '../components/prose-controls.js';
+import { createTropeGuardControls } from '../components/trope-guard-controls.js';
 import {
     PRESET_LABELS,
     UI_FIELDS,
@@ -213,6 +214,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     });
     const promptHost = h('div', { class: 'bk-studio-prompt-host' });
     const proseHost = h('div', { class: 'bk-studio-prose-host' });
+    const tropeGuardHost = h('div', { class: 'bk-studio-trope-guard-host' });
     const personaVoiceHost = h('div', { class: 'bk-studio-persona-voice-host' });
     const decisionHost = h('div', { class: 'bk-studio-decision-host' });
 
@@ -260,6 +262,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prose' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Prose, polish and banned names')]),
                 proseHost,
+            ]),
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'trope-guard' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Trope Guard')]),
+                tropeGuardHost,
             ]),
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prompt' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Rules & narrator notes')]),
@@ -1007,6 +1013,68 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         proseHost.replaceChildren(panel.element);
     }
 
+    async function saveDefaultTropeGuard(next) {
+        await flush();
+        try {
+            const saved = await api.putSettings(look.get().revision, { tropeGuard: next });
+            look.adopt(saved);
+            say('Default Trope Guard settings saved.');
+            return saved?.values?.tropeGuard ?? next;
+        } catch (error) {
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                look.adopt(error.data.settings);
+                const retry = await api.putSettings(look.get().revision, { tropeGuard: next });
+                look.adopt(retry);
+                say('Default Trope Guard settings saved.');
+                return retry?.values?.tropeGuard ?? next;
+            }
+            throw error;
+        }
+    }
+
+    async function saveCampaignTropeGuard(next) {
+        if (!campaignId || !api.putTable) return saveDefaultTropeGuard(next);
+        const adoptCampaign = payload => {
+            if (payload?.campaign) {
+                activeCampaign = payload.campaign;
+            } else if (payload?.state) {
+                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
+            }
+            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
+            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
+        };
+        try {
+            const result = await api.putTable(campaignId, { seq: activeSeq, tropeGuard: next });
+            adoptCampaign(result);
+            say('Campaign Trope Guard settings saved.');
+            return activeCampaign?.state?.table?.tropeGuard ?? next;
+        } catch (error) {
+            if (error?.code === 'stale_seq') {
+                adoptCampaign(await api.campaign(campaignId));
+                const retry = await api.putTable(campaignId, { seq: activeSeq, tropeGuard: next });
+                adoptCampaign(retry);
+                say('Campaign Trope Guard settings saved.');
+                return activeCampaign?.state?.table?.tropeGuard ?? next;
+            }
+            throw error;
+        }
+    }
+
+    function mountTropeGuardPanel(savedSettings) {
+        const isCampaign = Boolean(activeCampaign && campaignId);
+        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const initial = isCampaign
+            ? activeCampaign.state?.table?.tropeGuard
+            : (savedSettings?.values?.tropeGuard ?? look.get().values?.tropeGuard);
+        const panel = createTropeGuardControls({
+            value: initial,
+            readOnly: isSealed,
+            saveLabel: isCampaign ? 'Save campaign Trope Guard' : 'Save default Trope Guard',
+            onSave: isCampaign ? saveCampaignTropeGuard : saveDefaultTropeGuard,
+        });
+        tropeGuardHost.replaceChildren(panel.node);
+    }
+
     function mountPromptPanel(savedSettings) {
         const isCampaign = Boolean(activeCampaign && campaignId);
         const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
@@ -1049,6 +1117,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     activeSeq = Number(activeCampaign?.state?.seq) || 0;
     mountPersonaVoice(loadedSettings);
     mountProsePanel(loadedSettings);
+    mountTropeGuardPanel(loadedSettings);
     mountPromptPanel(loadedSettings);
     render();
     narrator.draw();

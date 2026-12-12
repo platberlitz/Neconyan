@@ -2,6 +2,7 @@ import { keepLoadedImages } from '../../loaded-images.js';
 import { button, h } from '../ui.js';
 import { createPager } from '../components/pager.js';
 import { renderBubble } from '../components/bubble.js';
+import { renderTropeGuardCard } from '../components/trope-guard-card.js';
 import { tray } from '../components/tray.js';
 import {
     beatsForLines,
@@ -117,21 +118,25 @@ export function createStoryPages({
         let baseKey = '';
 
         const shortReport = document.getElementById('bk-root')?.dataset?.bkBReport === 'short';
+        const showTropeCard = state.table?.tropeGuard?.showCard !== false;
 
         if (battle) {
             const rBeats = battleView?.reportBeats?.(view, { short: shortReport }) || [];
             const nBeats = beatsForLines(battle.lines, battle.narration, view);
             const combined = [...rBeats, ...nBeats];
+            const battleTropeCard = renderTropeGuardCard(battle.tropeGuard, { showCard: showTropeCard });
             allBeats.push(...combined);
             for (let i = 0; i < combined.length; i += 1) {
                 const beat = combined[i];
+                const isLast = i === combined.length - 1;
                 pages.push({
                     kind: 'beat',
                     label: beat.speakerName,
                     beat,
                     node: h('div', { class: 'bk-page-inner bk-entry is-battle', 'data-i18n-ignore': 'true' }, [
                         renderBubble(beat, { kittyless }),
-                    ]),
+                        isLast ? battleTropeCard : null,
+                    ].filter(Boolean)),
                 });
             }
             if (state.phase === 'narrating' && workingNode) {
@@ -191,6 +196,7 @@ export function createStoryPages({
                 const beats = beatsForTurn(newest, view);
                 allBeats.push(...beats);
                 const citations = pageCitations(newest.webSources);
+                const tropeCard = renderTropeGuardCard(newest.tropeGuard, { showCard: showTropeCard });
                 if (!beats.length) {
                     pages.push({
                         kind: 'beat',
@@ -198,6 +204,7 @@ export function createStoryPages({
                         node: h('div', { class: 'bk-page-inner bk-entry', dataset: { turn: String(newest.n) }, 'data-i18n-ignore': 'true' }, [
                             tray(newest, names),
                             citations,
+                            tropeCard,
                         ].filter(Boolean)),
                     });
                 } else {
@@ -217,6 +224,7 @@ export function createStoryPages({
                                 isFirst ? tray(newest, names) : null,
                                 renderBubble(beat, { kittyless }),
                                 isLast ? citations : null,
+                                isLast ? tropeCard : null,
                             ].filter(Boolean)),
                         });
                     }
@@ -227,6 +235,7 @@ export function createStoryPages({
                 const openingBeats = beatsForOpening(view);
                 allBeats.push(...openingBeats);
                 const citations = pageCitations(state.opening?.webSources);
+                const tropeCard = renderTropeGuardCard(state.opening?.tropeGuard, { showCard: showTropeCard });
                 for (let i = 0; i < openingBeats.length; i += 1) {
                     const beat = openingBeats[i];
                     const isLast = i === openingBeats.length - 1;
@@ -237,6 +246,7 @@ export function createStoryPages({
                         node: h('div', { class: 'bk-page-inner bk-opening', 'data-i18n-ignore': 'true' }, [
                             renderBubble(beat, { kittyless }),
                             isLast ? citations : null,
+                            isLast ? tropeCard : null,
                         ].filter(Boolean)),
                     });
                 }

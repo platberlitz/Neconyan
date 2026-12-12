@@ -16,6 +16,7 @@ import epilogueModule from './modules/epilogue.js';
 import narrationModule from './modules/narration.js';
 import openingModule from './modules/opening.js';
 import { polishArtifact } from './modules/prose-polish.js';
+import { applyTropeGuard } from './modules/trope-guard.js';
 import sceneExtractModule from './modules/scene-extract.js';
 import scenePlanModule from './modules/scene-plan.js';
 import { readBattleBlock } from './prompts/battle-block.js';
@@ -394,6 +395,13 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
             namespace,
             orchestration: profile?.id ?? 'swift',
         });
+        artifact = await applyTropeGuard(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+        });
     }
     const diff = narrationModule.toDiff(artifact.value, ctx);
     const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
@@ -404,6 +412,7 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         source: SOURCE_NAMES[artifact.source],
         verify: report(artifact),
         journal,
+        ...(artifact.tropeGuard ? { tropeGuard: artifact.tropeGuard } : {}),
         ...(attached.loreHits.length ? { loreHits: attached.loreHits } : {}),
         ...(attached.webSources.length ? { webSources: attached.webSources } : {}),
     };
@@ -469,9 +478,22 @@ async function narrateBattleRound(jobContext, options, state, close, step) {
             namespace,
             orchestration: options.profile?.id ?? 'swift',
         });
+        artifact = await applyTropeGuard(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+        });
     }
     const diff = battleNarrationModule.toDiff(artifact.value, ctx);
-    return { narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
+    return {
+        narration: diff.narration,
+        lines: diff.lines,
+        source: SOURCE_NAMES[artifact.source],
+        verify: report(artifact),
+        ...(artifact.tropeGuard ? { tropeGuard: artifact.tropeGuard } : {}),
+    };
 }
 
 async function narrateBattle(jobContext, options, state, data) {
@@ -547,6 +569,13 @@ async function narrateOpening(jobContext, options, state, data) {
             namespace,
             orchestration: options.profile?.id ?? 'swift',
         });
+        artifact = await applyTropeGuard(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+        });
     }
     const diff = openingModule.toDiff(artifact.value, ctx);
     return {
@@ -555,6 +584,7 @@ async function narrateOpening(jobContext, options, state, data) {
         lines: diff.lines,
         source: SOURCE_NAMES[artifact.source],
         verify: report(artifact),
+        ...(artifact.tropeGuard ? { tropeGuard: artifact.tropeGuard } : {}),
         ...(attached.loreHits.length ? { loreHits: attached.loreHits } : {}),
         ...(attached.webSources.length ? { webSources: attached.webSources } : {}),
     };

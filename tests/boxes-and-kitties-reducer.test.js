@@ -228,6 +228,13 @@ describe('Boxes & Kitties reducer', () => {
             extraBannedPhrases: [],
             polishMode: 'auto',
         });
+        expect(at('table.changed').table.tropeGuard).toEqual({
+            enabled: false,
+            tropes: [],
+            mode: 'prevent-and-check',
+            autoRewrite: false,
+            showCard: true,
+        });
 
         const ending = at('ending.triggered');
         expect(ending.status).toBe('ending');

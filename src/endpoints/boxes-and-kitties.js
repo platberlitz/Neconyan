@@ -15,6 +15,10 @@ import {
     PROSE_LIMITS,
     STYLE_BUDGETS,
 } from '../boxes-and-kitties/prompts/banned-names.js';
+import {
+    TROPE_GUARD_LIMITS,
+    TROPE_GUARD_MODES,
+} from '../boxes-and-kitties/prompts/trope-guard.js';
 
 export const router = express.Router();
 
@@ -94,6 +98,14 @@ const proseShape = closed({
     polishMode: { check: value => POLISH_MODES.includes(value), code: 'bad_prose' },
 });
 
+const tropeGuardShape = closed({
+    enabled: { check: value => typeof value === 'boolean', code: 'bad_trope_guard' },
+    tropes: { check: isStringList(TROPE_GUARD_LIMITS.maxTropes, TROPE_GUARD_LIMITS.maxTagChars), code: 'bad_trope_guard' },
+    mode: { check: value => TROPE_GUARD_MODES.includes(value), code: 'bad_trope_guard' },
+    autoRewrite: { check: value => typeof value === 'boolean', code: 'bad_trope_guard' },
+    showCard: { check: value => typeof value === 'boolean', code: 'bad_trope_guard' },
+});
+
 const settingsPatch = closed({
     defaultTier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     defaultLength: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -108,6 +120,7 @@ const settingsPatch = closed({
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
+    tropeGuard: { check: (value, key) => { tropeGuardShape(value, key); return true; }, code: 'bad_trope_guard' },
 });
 
 function nested(validator) {
@@ -210,6 +223,7 @@ const BEGIN_FIELDS = {
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     prose: { check: nested(proseShape), code: 'bad_prose' },
+    tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
 };
 
 const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };
@@ -307,6 +321,7 @@ export const SCHEMAS = Object.freeze({
         customPrompt: { check: value => value === null || isString(CUSTOM_PROMPT_MAX_CHARS)(value), code: 'bad_custom_prompt' },
         writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
         prose: { check: nested(proseShape), code: 'bad_prose' },
+        tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
     }),
     settings: closed({
         revision: SETTINGS_REVISION,
