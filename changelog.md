@@ -187,6 +187,7 @@
 - PR #1213 (2026-12-12) `feat(world-info-lab): attach saved lorebooks directly on the Scan tab`
 - PR #1214 (2026-12-12) `fix(i18n): translate expressions, image generation, folders, tags and lorebooks`
 - PR #1215 (2026-12-12) `test(i18n): allow independent exact (missing) key in scoped pipeline check`
+- PR #1218 (2026-12-12) `fix(i18n): remove stray Vietnamese key from base and English dictionaries`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
