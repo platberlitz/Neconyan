@@ -32,7 +32,9 @@ function getPublicLibInputsSignature(bundle = 'lib') {
     const hasher = crypto.createHash('sha256');
 
     hashFileIfPresent(hasher, path.join(serverDirectory, 'public', `${bundle}.js`));
-    if (bundle === 'notes-editor') {
+    if (bundle === 'lib') {
+        hashFileIfPresent(hasher, path.join(serverDirectory, 'public', 'scripts', 'util', 'showdown-patch.js'));
+    } else if (bundle === 'notes-editor') {
         hashFileIfPresent(hasher, path.join(serverDirectory, 'public', 'scripts', 'notebooks', 'folding.js'));
         hashFileIfPresent(hasher, path.join(serverDirectory, 'public', 'scripts', 'notebooks', 'list-editing.js'));
     }
