@@ -189,7 +189,7 @@ const RERUN_PARTS = Object.freeze(['places', 'endings']);
  * are kept only when the model manages them. Cast secrets are not asked
  * about: the other parts were written from the cast, so it is never re-run.
  */
-async function decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources }) {
+async function decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources, prose, allowNames }) {
     const { decision } = jobContext;
     const premise = [skeleton.genreLabel, skeleton.public?.pitch, skeleton.public?.setting, skeleton.public?.objective, skeleton.ctx?.premise?.threat]
         .filter(Boolean).join(' ');
@@ -223,7 +223,7 @@ async function decidedParts(jobContext, { skeleton, values, binding, generate, n
             return {
                 key: part,
                 stepNamespace: `${namespace}:j7:${module.id}`,
-                run: stepCtx => runBkModelStep(stepCtx, { module, ctx: { skeleton, evidence, budget }, binding, generate, namespace: `${namespace}:j7` }),
+                run: stepCtx => runBkModelStep(stepCtx, { module, ctx: { skeleton, evidence, budget, prose, allowNames, limits: stepCtx?.limits ?? null }, binding, generate, namespace: `${namespace}:j7` }),
             };
         });
     if (rerunTasks.length > 0) {
@@ -257,14 +257,14 @@ async function decidedParts(jobContext, { skeleton, values, binding, generate, n
  * @param {object} [options.evidence] {lore, web} background notes
  * @returns {Promise<{world: object, stockUsed: string[], sources: object, errors: string[], dropped: string[]}>}
  */
-export async function runWorldgen(jobContext, { input, binding = null, generate = null, progress = null, namespace = 'bk-world', evidence = null, budget } = {}) {
+export async function runWorldgen(jobContext, { input, binding = null, generate = null, progress = null, namespace = 'bk-world', evidence = null, budget, prose = null, allowNames = [] } = {}) {
     let completed = 0;
     const sources = {};
     const report = stage => progress?.({ stage, completed, total: WORLDGEN_TOTAL });
     const step = async (module, skeleton, activeContext = jobContext) => {
         const result = await runBkModelStep(activeContext, {
             module,
-            ctx: { skeleton, evidence, budget },
+            ctx: { skeleton, evidence, budget, prose, allowNames, limits: activeContext?.limits ?? null },
             binding,
             generate,
             namespace,
@@ -313,7 +313,7 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     }
     let parts = applyParts(skeleton, values);
     if (jobContext.decision) {
-        parts = await decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources });
+        parts = await decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources, prose, allowNames });
     }
     report('checks');
 

@@ -1,0 +1,135 @@
+// Pura Director prose craft and Grounded Prose Rules adapted for Boxes & Kitties.
+// Placed strictly below the immutable hashed Hard Rules Core (L0), and reconciled
+// with Boxes & Kitties' tagged VN beat format, settled # RULING authority,
+// narrationPerson, and writeForPlayer setting.
+
+import { normaliseProseSettings, PROSE_DEFAULTS } from './banned-names.js';
+
+export const SMALL_CONTEXT_BUDGET = 4150;
+export const MEDIUM_CONTEXT_BUDGET = 7500;
+export const LARGE_CONTEXT_BUDGET = 12000;
+
+/**
+ * Resolves the prompt input budget and automatic prose tiers from the model's
+ * context window, orchestration profile, and prose settings.
+ * BK_OUTPUT_FLOOR (16384) is never touched here.
+ */
+export function resolveProsePlan({ limits = null, prose: proseInput = PROSE_DEFAULTS, orchestration = 'swift' } = {}) {
+    const prose = normaliseProseSettings(proseInput);
+    const contextTokens = Number(limits?.context);
+    let inputBudget = SMALL_CONTEXT_BUDGET;
+    let tierBand = 'small';
+    if (Number.isFinite(contextTokens) && contextTokens >= 65536) {
+        inputBudget = LARGE_CONTEXT_BUDGET;
+        tierBand = 'large';
+    } else if (Number.isFinite(contextTokens) && contextTokens >= 32768) {
+        inputBudget = MEDIUM_CONTEXT_BUDGET;
+        tierBand = 'medium';
+    }
+
+    let styleTier = 'off';
+    if (prose.directorStyle !== 'minimal') {
+        if (prose.styleBudget === 'compact' || prose.styleBudget === 'full') {
+            styleTier = prose.styleBudget;
+        } else {
+            styleTier = tierBand === 'small' ? 'compact' : 'full';
+        }
+    }
+
+    let groundedOn = false;
+    if (prose.groundedRules === 'on') groundedOn = true;
+    else if (prose.groundedRules === 'off') groundedOn = false;
+    else if (tierBand === 'large') groundedOn = true;
+    else if (tierBand === 'medium') groundedOn = orchestration === 'careful';
+
+    return { prose, inputBudget, tierBand, styleTier, groundedOn };
+}
+
+function personLine(voice) {
+    return voice?.narrationPerson === 'third'
+        ? 'Narrate in the third person, grounded in what is present and observable.'
+        : 'Narrate in the second person ("you"), grounded in what is present and observable.';
+}
+
+function agencyLine(writeForPlayer) {
+    return writeForPlayer
+        ? 'You may write at most two brief spoken lines for the player character with @say pc (expression) as colour only; never decide their actions, invent new attempts, or contradict what they chose or spoke.'
+        : 'Leave the player character\'s dialogue, decisions, unchosen actions, and inner monologue to the player; narrate only what they chose and how the scene answers it.';
+}
+
+/**
+ * Adapted Pura Director Main Prompt (compact or full).
+ * Always stays subordinate to the settled # RULING and Rules of the table.
+ */
+export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer = false } = {}) {
+    if (tier === 'off') return '';
+
+    if (tier === 'compact') {
+        return [
+            '# Prose craft',
+            `- ${personLine(voice)} Write every beat using the requested tags (@narrate:, @say speakerId (expression):, @aside:, @epitaph:).`,
+            '- The settled RULING or battle outcome is absolute fact. Show its exact result and costs on the page without softening failures, undoing harm, or inventing rolls.',
+            `- ${agencyLine(writeForPlayer)}`,
+            '- Start at the exact endpoint of the previous beat. Carry prior events forward through consequences rather than recapping.',
+            '- Run NPCs independently with their own motives, limits, knowledge, and distinct speech rhythms. Never echo or parrot a previous line.',
+            '- Write concrete cause and effect with literal body movement, active setting details, and clear sensory cues. No editorial moralising and no sitcom banter.',
+            '- End on a concrete handoff (an action, consequence, discovery, or live tension) just before the next player decision.',
+        ].join('\n');
+    }
+
+    return [
+        '# Prose craft',
+        '## Direction and continuity',
+        `- ${personLine(voice)} Write every beat in the requested tagged format (@narrate:, @say speakerId (expression):, @aside:, @epitaph:).`,
+        '- The settled RULING or battle outcome is authoritative truth. Depict every required outcome, cost, injury, and failure plainly; never soften setbacks or invent numbers.',
+        `- ${agencyLine(writeForPlayer)}`,
+        '- Preserve chronology, physical states, positions, distances, injuries, possessions, knowledge, and consequences. Leave unspecified details open until the scene establishes them.',
+        '- Begin at the exact endpoint of the previous beat with the next perceivable turn. Carry prior events forward through their effects rather than retelling them.',
+        '- Give decisions, interactions, and consequences the most space. Compress routine travel; linger when attention, atmosphere, or tension matters.',
+        '',
+        '## Characters and dialogue',
+        '- Derive behaviour from established characterisation, present circumstances, and what each character can actually perceive, know, and infer.',
+        '- Give NPCs independent goals, priorities, rough edges, and limits: they initiate, cooperate, refuse, bargain, withdraw, and press their own interests.',
+        '- Treat traits as contextual tendencies rather than repeated catchphrases. Ground each character\'s vocabulary in their work, background, and habits.',
+        '- Make dialogue carry real scene work: pursue goals, trade information, test boundaries, lie, negotiate, and shift trust. Give each speaker a distinct rhythm and diction.',
+        '- Respond to the meaning and social effect of each line. Never echo or parrot previous wording. Avoid sitcom quips and stock banter beats.',
+        '- Let dialogue carry its own meaning; add explanation only when it reveals something the spoken exchange does not establish.',
+        '',
+        '## Causality, narration and turn end',
+        '- Resolve events through concrete cause and effect: event, uptake, appraisal, action, result. Track obstacles, light, weather, resources, access, and evidence.',
+        '- Use concrete nouns, direct verbs, precise sensory details, and spatially clear paragraphs. Describe bodies and movement literally and consistently.',
+        '- Treat the setting as active physical reality that constrains movement, privacy, safety, and timing. Default to grounded narration without editorial moral judgment.',
+        '- End at a meaningful handoff: an action, consequence, discovery, or unresolved tension, stopping cleanly before the player\'s next decision.',
+    ].join('\n');
+}
+
+/**
+ * Adapted Pura Grounded Prose Rules (anti-slop reinforcement).
+ */
+export function groundedProseBlock(enabled = false) {
+    if (!enabled) return '';
+    return [
+        '# Grounded prose rules',
+        'Write immediate, concrete prose. Show observable action, object handling, natural human sound, and sensory details tied to physical sources. Avoid abstract emotion, generic body-language clichés, stock metaphors, and negative-framed phrasing.',
+        '',
+        '## Core',
+        '- State what happens directly through positive physical action.',
+        '- Show reactions through character-specific gestures, habits, posture, grip, distance, balance, or handling of nearby objects.',
+        '- Use natural human vocalisations: breath, throat-clearing, quiet laughter, mutters, broken phrases, coughs, voice shifts.',
+        '- Ground setting details in material evidence: residue, light, layout, wear, temperature, texture, odour source, object placement.',
+        '- Replace any cliché, vague emotion, generic body tic, or abstract metaphor with one concrete observable detail.',
+        '',
+        '## Avoid',
+        '- Constructions: "not X but Y", "not quite X", litotes, negative parallelisms, "doesn\'t just X but Y", "they don\'t X", "say that again", "are you sure", "that does it", "that lands", "not a question", "really looks at", "like a physical blow", "like a stone into still water", "a promise and/or a threat", rule of threes filler, word-counting emphasis, "A beat", "A pause", "starts. stops.", "somewhere, X...", architectural or accounting metaphors for non-specialists ("account book", "files it away", "load-bearing"), flat tone comparisons to weather or groceries, fragment chains ("Flat. Factual. Clinical."), "Your face is doing a thing", "no heat behind it", "no venom behind it", em dashes, and generic similes.',
+        '- Echoing: never have a character repeat or "taste" a word from the prior line or parrot "(verbatim previous dialogue)?".',
+        '- Somatic tics: jaw tightening/working/shifting, mouths opening and closing, breath catching, whitening/pale knuckles, burning cheeks.',
+        '- Stock scents and atmosphere: ozone, sandalwood, cedar, cardamom, "something distinctly X", "The room smells like X", "dust motes", "metallic tang of X".',
+        '- Generic nicknames and shorthand: calling people "Gremlin", "Goblin", or "Menace"; possessive romantic shorthand ("Mine", forehead-touching after kisses).',
+        '- Non-animal vocalisations on humans: purring, chirping, growling (animals, cats, and demihuman characters are exempt when it fits their species).',
+        '- Audio formulas: "between an X and a Y", "half X, half Y", "makes a/an X sound", "strangled sound", "teakettle boiling".',
+        '',
+        '## Use instead',
+        '- Character-specific physical action, posture, grip, distance, gaze, or balance changes.',
+        '- Interaction with nearby objects, concrete environmental consequences, and sensory details with clear physical sources.',
+    ].join('\n');
+}

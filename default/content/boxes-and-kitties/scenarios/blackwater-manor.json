@@ -45,7 +45,7 @@
             "acts": [
                 {
                     "title": "The Heir Arrives",
-                    "goal": "Reach the manor, live through your first night and learn from Miss Cecily Ashworth what the house wants.",
+                    "goal": "Reach the manor, live through your first night and learn from Miss Cecily Aldridge what the house wants.",
                     "beats": [
                         "The village falls silent as you pass, and the vicar presses a sprig of rowan into your hand.",
                         "At the lychgate a pale lady and two blank-eyed servants come to welcome you home.",
@@ -66,7 +66,7 @@
                     "goal": "Cross the mere on flood night and break Morwenna's chain in the crypt before she takes you.",
                     "beats": [
                         "The mere rises over the jetty and the thralls carry candles down to the water.",
-                        "Major Silas Crane finally sees what moves beneath the boathouse.",
+                        "Major Arthur Crane finally sees what moves beneath the boathouse.",
                         "In the flooded crypt Lady Morwenna waits, smiling, already wearing half of your face."
                     ]
                 }
@@ -75,12 +75,12 @@
         "cast": {
             "people": [
                 {
-                    "name": "Miss Cecily Ashworth",
+                    "name": "Miss Cecily Aldridge",
                     "role": "Governess of the empty nursery",
                     "secret": "She burned Lady Agatha's true will on the house's orders, but copied it first and hid the copy in a music box."
                 },
                 {
-                    "name": "Major Silas Crane",
+                    "name": "Major Arthur Crane",
                     "role": "Retired hunter renting the boathouse",
                     "secret": "He came to shoot the thing in the mere years ago, missed, and has told himself ever since that it was fen gas."
                 },
@@ -90,7 +90,7 @@
                     "secret": "She drowned herself in 1741 to strike a bargain with the mere, and has worn every heir since like a borrowed coat."
                 },
                 {
-                    "name": "Father Ambrose Hale",
+                    "name": "Father Ambrose Bellamy",
                     "role": "Vicar of Fenwick",
                     "secret": "He has buried four Blackwater heirs and rings the church bell each autumn so the village stays indoors."
                 },
@@ -100,7 +100,7 @@
                     "secret": "He marks each drowned heir's grave in the bog with a stake, and knows where the oldest one lies."
                 },
                 {
-                    "name": "Mrs Prudence Thorne",
+                    "name": "Mrs Prudence Finch",
                     "role": "Housekeeper of Blackwater Manor",
                     "secret": "She has not aged since 1888, and she is the only servant who still remembers wanting to leave."
                 }
@@ -119,10 +119,10 @@
                 },
                 {
                     "actions": [
-                        "Earn Miss Cecily Ashworth's trust over weak tea in the cold nursery",
+                        "Earn Miss Cecily Aldridge's trust over weak tea in the cold nursery",
                         "Read the children's lesson books, where one small hand writes 'she is coming'",
                         "Mend the nursery's broken music box, whose tune opens the hidden stair",
-                        "Press Miss Cecily Ashworth on what she burned in the nursery grate",
+                        "Press Miss Cecily Aldridge on what she burned in the nursery grate",
                         "Watch the corridor through the nursery keyhole to learn when the servants pass"
                     ]
                 },
@@ -146,7 +146,7 @@
                 },
                 {
                     "actions": [
-                        "Convince Major Silas Crane that the thing in the mere is no trick of the gas",
+                        "Convince Major Arthur Crane that the thing in the mere is no trick of the gas",
                         "Row the leaking punt across the black mere through the reeds",
                         "Creep past the thralls dragging nets along the boathouse jetty",
                         "Wear the Blackwater signet and play the willing heir to pass the thralls",
@@ -243,7 +243,7 @@
                 },
                 {
                     "title": "Two Lanterns on the Causeway",
-                    "epilogue": "With Miss Cecily Ashworth beside you, you walk out at dawn as the manor sinks, and Fenwick opens its doors to you at last."
+                    "epilogue": "With Miss Cecily Aldridge beside you, you walk out at dawn as the manor sinks, and Fenwick opens its doors to you at last."
                 },
                 {
                     "title": "The Heir Who Stayed",
@@ -258,11 +258,11 @@
         "facts": [
             "You have inherited Blackwater Manor from a cousin you never met, and the house expected you before the letter did.",
             "Every Blackwater heir for two hundred years has died on the night of an autumn flood.",
-            "Miss Cecily Ashworth burned the late lady's true will, but copied it first.",
+            "Miss Cecily Aldridge burned the late lady's true will, but copied it first.",
             "The will that named you was signed a week after Lady Agatha was buried.",
             "The servants have not eaten, slept or aged since the last flood.",
             "Lady Morwenna Blackwater drowned in the mere in 1741 and walked back out of it.",
-            "Father Ambrose Hale has buried four heirs and rings the warning bell every autumn.",
+            "Father Ambrose Bellamy has buried four heirs and rings the warning bell every autumn.",
             "Morwenna's bones lie chained to the mere in the crypt; break the chain and she falls, but the house goes down with her.",
             "On flood night she steps into the heir's body for her own, and lays the old one in the crypt among the others."
         ],

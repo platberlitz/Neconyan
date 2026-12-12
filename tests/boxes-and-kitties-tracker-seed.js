@@ -38,7 +38,7 @@ export const SEEDED = Object.freeze({
         'The Choir Loft',
     ],
     cast: [
-        { name: 'Seraphina Wolverhampton-Fairweather', role: 'harbour pilot' },
+        { name: 'Cordelia Wolverhampton-Fairweather', role: 'harbour pilot' },
         { name: 'Odo Finch', role: 'archivist' },
         { name: 'The Pale Cantor of the Drowned Choir', role: 'choirmaster' },
         { name: 'Mags Penhallow', role: 'net mender' },
@@ -161,7 +161,7 @@ export async function seedTrackerCampaign(page, app) {
         {
             to: 0, light: 'night', mood: 'grim', time: 'hours',
             effects: current => [{ type: 'fact.reveal', id: hidden[1] }, loot(current, 1)],
-            journal: 'Seraphina will pilot no boat past the Customs House after dark.',
+            journal: 'Cordelia will pilot no boat past the Customs House after dark.',
         },
         {
             to: 2, light: 'night', mood: 'tense',

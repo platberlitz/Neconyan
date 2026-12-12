@@ -5,6 +5,7 @@
 import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
 import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
+import { nameTokensFrom, normaliseProseSettings } from './banned-names.js';
 import { plainNarration } from './narration-format.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
@@ -263,18 +264,46 @@ export function customPromptFor(campaign, state) {
     return '';
 }
 
+export function proseFor(state) {
+    return normaliseProseSettings(state?.table?.prose);
+}
+
+/**
+ * Established names in the active campaign (player character, cast, party,
+ * GM avatar) that are always allowed through the banned-name lexicon.
+ */
+export function allowNamesFor(state, world, persona = null) {
+    const names = [];
+    if (persona?.name) names.push(persona.name);
+    if (state?.sheet?.name) names.push(state.sheet.name);
+    if (state?.avatar?.name) names.push(state.avatar.name);
+    for (const member of world?.sealed?.cast ?? []) {
+        if (member?.name) names.push(member.name);
+    }
+    for (const place of world?.sealed?.locations ?? []) {
+        if (place?.name) names.push(place.name);
+    }
+    for (const member of Object.values(state?.party?.members ?? {})) {
+        if (member?.name) names.push(member.name);
+    }
+    return nameTokensFrom(names);
+}
+
 /**
  * Shared compiler input for a campaign moment.
  * @param {{campaign: object, world: object, state: object, persona?: object, gm?: object}} loaded
  */
 export function baseContext({ campaign, world, state, persona = null, gm = null }) {
     const { speakers, names } = speakersFor(state, world);
+    const resolvedPersona = personaFor(state, world, persona);
     return {
         campaign,
         world: worldDigest(world),
-        persona: personaFor(state, world, persona),
+        persona: resolvedPersona,
         gm,
         style: customPromptFor(campaign, state),
+        prose: proseFor(state),
+        allowNames: allowNamesFor(state, world, resolvedPersona),
         writeForPlayer: state?.table?.writeForPlayer === true,
         speakers,
         names,

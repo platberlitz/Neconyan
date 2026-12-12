@@ -9,7 +9,7 @@ const FORMAT = [
     '@aside: one short remark in your own voice, at most one',
     'Example:',
     '@narrate: The lock gives with a click that sounds far too loud. Then the floor gives as well.',
-    '@say npc-mira (shocked): "Rope! Take the rope!"',
+    '@say npc-bren (shocked): "Rope! Take the rope!"',
     '@narrate: You catch it one-handed. Your lantern does not make the trip.',
 ].join('\n');
 

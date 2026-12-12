@@ -33,7 +33,7 @@
     },
     "words": {
         "core": {
-            "digest": "The gallery owner, Augustus Monroe, is ruined and has staged a theft with insurance investigator Felix Ashdown to claim the diamond's inflated insurance. Conservator Dot Mercer unknowingly made a paste copy that now sits in the glass vault; the real Halcyon Diamond is in Ashdown's briefcase. Ashdown pressured Rosa Kline into hiring the crew so they take the blame. Winning means reaching Halberd Quay, beating Ashdown and taking the real stone from him before the police arrest whoever holds the paste.",
+            "digest": "The gallery owner, Augustus Monroe, is ruined and has staged a theft with insurance investigator Felix Ashdown to claim the diamond's inflated insurance. Conservator Dot Callahan unknowingly made a paste copy that now sits in the glass vault; the real Halcyon Diamond is in Ashdown's briefcase. Ashdown pressured Rosa Kline into hiring the crew so they take the blame. Winning means reaching Halberd Quay, beating Ashdown and taking the real stone from him before the police arrest whoever holds the paste.",
             "places": [
                 "The Velvet Lounge",
                 "Sapphire Row Garage",
@@ -58,7 +58,7 @@
                     "beats": [
                         "Champagne, a string quartet and four hundred guests who all notice shoes.",
                         "Sid Ferraro taps the eighth pane of glass and smiles like an old sinner.",
-                        "Under the loupe the diamond is a little too perfect, and Dot Mercer goes white."
+                        "Under the loupe the diamond is a little too perfect, and Dot Callahan goes white."
                     ]
                 },
                 {
@@ -100,7 +100,7 @@
                     "secret": "He built the vault lock decades ago and left himself a back door: the eighth pane of glass lifts out."
                 },
                 {
-                    "name": "Dot Mercer",
+                    "name": "Dot Callahan",
                     "role": "Gallery conservator",
                     "secret": "She made a perfect paste copy of the Halcyon Diamond, told it was for a touring exhibition, and now it sits in the vault."
                 }
@@ -260,7 +260,7 @@
             "Rosa Kline did not choose this crew herself: someone told her exactly who to call.",
             "The vault cameras were looped for an hour the night before the gala, and not by the crew.",
             "Felix Ashdown raised the diamond's insured value to three times its price a fortnight ago.",
-            "Dot Mercer made a perfect paste copy of the Halcyon Diamond, believing it was for a touring show.",
+            "Dot Callahan made a perfect paste copy of the Halcyon Diamond, believing it was for a touring show.",
             "Sid Ferraro built the vault lock and left a back door: the eighth pane of glass lifts out.",
             "The stone in the glass vault is paste; the real Halcyon Diamond left the building days ago.",
             "Augustus Monroe, the gallery owner, is broke and needs the insurance money to keep his name.",

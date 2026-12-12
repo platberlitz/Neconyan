@@ -231,7 +231,11 @@ async function attachEvidence(jobContext, options, step, state, ctx, scanText) {
 async function narrateTurn(jobContext, options, state, data, { offers = false, upcomingOffer = null, events = null, turnIndex = -1, at = null } = {}) {
     const { loaded, gm, binding, generate, profile, game, decision } = options;
     const ruling = turnRuling(state);
-    const ctx = turnContext({ ...loaded, state, gm }, ruling, { text: data.narration });
+    const ctx = {
+        ...turnContext({ ...loaded, state, gm }, ruling, { text: data.narration }),
+        limits: jobContext.limits ?? null,
+        orchestration: profile?.id ?? 'swift',
+    };
     const attached = await attachEvidence(jobContext, options, 'turn', state, ctx, ctx.loreScan);
     jobContext.onStep?.({ step: 'turn', phase: 'narrating', label: 'Writing what happens' });
     const namespace = `bk:${loaded.campaign.id}:turn-${data.turn}`;
@@ -437,7 +441,11 @@ async function narrateBattleRound(jobContext, options, state, close, step) {
     const pcName = state.sheet?.name ?? loaded.persona?.name ?? '';
     const template = battleTemplate(close.report, { pcName, battleName: close.name });
     const round = { report: close.report, block, actors: close.actors, previous: close.previous, battleName: close.name };
-    const ctx = battleContext({ ...loaded, state, gm }, round, template);
+    const ctx = {
+        ...battleContext({ ...loaded, state, gm }, round, template),
+        limits: jobContext.limits ?? null,
+        orchestration: options.profile?.id ?? 'swift',
+    };
     const namespace = `bk:${loaded.campaign.id}:battle-${state.turn}-${step}`;
     const drafted = await runBkModelStep(jobContext, { module: battleNarrationModule, ctx, binding, namespace, generate });
     const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: battleNarrationModule });
@@ -463,7 +471,11 @@ async function narrateBattleClose(jobContext, options, state, data) {
 
 async function narrateEpilogue(jobContext, options, state, data) {
     const { loaded, gm, binding, generate } = options;
-    const ctx = epilogueContext({ ...loaded, state, gm }, { text: data.text, epitaph: data.epitaph });
+    const ctx = {
+        ...epilogueContext({ ...loaded, state, gm }, { text: data.text, epitaph: data.epitaph }),
+        limits: jobContext.limits ?? null,
+        orchestration: options.profile?.id ?? 'swift',
+    };
     const scanText = [loreScanText(state, loaded.world, loaded.lore), data.title, data.cause].filter(Boolean).join('\n');
     await attachEvidence(jobContext, options, 'epilogue', state, ctx, scanText);
     jobContext.onStep?.({ step: 'ending', phase: 'ending', label: 'Writing the ending' });
@@ -476,7 +488,11 @@ async function narrateEpilogue(jobContext, options, state, data) {
 
 async function narrateOpening(jobContext, options, state, data) {
     const { loaded, gm, binding, generate } = options;
-    const ctx = openingContext({ ...loaded, state, gm }, { text: data.narration });
+    const ctx = {
+        ...openingContext({ ...loaded, state, gm }, { text: data.narration }),
+        limits: jobContext.limits ?? null,
+        orchestration: options.profile?.id ?? 'swift',
+    };
     const worldPublic = loaded.world?.public ?? {};
     const scanText = [
         loreScanText(state, loaded.world, loaded.lore),

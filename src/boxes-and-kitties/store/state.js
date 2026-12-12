@@ -1,6 +1,7 @@
 import { clone } from '../rules/canonical.js';
 import { emptyParty } from '../rules/party.js';
 import { DISPOSITIONS, DISPOSITION_MIN, LENGTHS, TIERS } from '../rules/tables/v1.js';
+import { normaliseProseSettings } from '../prompts/banned-names.js';
 import { crashPoint } from './crash-points.js';
 import { readLog, truncateTorn } from './events.js';
 import { readJson, writeJsonAtomic } from './files.js';
@@ -26,7 +27,7 @@ export function dispositionWord(value) {
  * The state a campaign starts with. It is logged whole inside campaign.begun,
  * so every later state can be rebuilt from the log alone.
  */
-export function createInitialState({ sheet, world, tierId, lengthId, customPrompt = '', writeForPlayer = false }) {
+export function createInitialState({ sheet, world, tierId, lengthId, customPrompt = '', writeForPlayer = false, prose = null }) {
     const tier = TIERS[tierId];
     const length = LENGTHS[lengthId];
     if (!tier || !length) {
@@ -89,7 +90,13 @@ export function createInitialState({ sheet, world, tierId, lengthId, customPromp
         epilogue: null,
         opening: null,
         summary: { text: '', throughTurn: 0 },
-        table: { voice: null, art: null, customPrompt: typeof customPrompt === 'string' ? customPrompt : '', writeForPlayer: Boolean(writeForPlayer) },
+        table: {
+            voice: null,
+            art: null,
+            customPrompt: typeof customPrompt === 'string' ? customPrompt : '',
+            writeForPlayer: Boolean(writeForPlayer),
+            prose: normaliseProseSettings(prose),
+        },
         promptCache: {},
         meta: { usage: {} },
         counters: { criticalFailures: 0, criticalSuccesses: 0, rerollsUsed: 0, secondWindsUsed: 0, fallbackTurns: 0 },

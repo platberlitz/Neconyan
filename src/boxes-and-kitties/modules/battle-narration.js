@@ -15,7 +15,7 @@ const FORMAT = [
     '@aside: one short remark in your own voice, at most one',
     'Example:',
     '@narrate: Your blade finds the gap under the Warden\'s arm and its guard folds.',
-    '@say m-mira (determined): "Now! While it\'s open!"',
+    '@say m-bren (determined): "Now! While it\'s open!"',
     '@narrate: The Warden reels back towards the gate, armour hanging loose.',
 ].join('\n');
 

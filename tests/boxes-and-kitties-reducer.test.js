@@ -216,7 +216,18 @@ describe('Boxes & Kitties reducer', () => {
         expect(afterAdvanceEffects.sheet.health.now).toBe(9);
 
         expect(at('asset.assigned').assets).toEqual({ cover: { id: 'art-1' } });
-        expect(at('table.changed').table).toEqual({ voice: 'calm', art: null, customPrompt: '', writeForPlayer: false });
+        expect(at('table.changed').table).toMatchObject({ voice: 'calm', art: null, customPrompt: '', writeForPlayer: false });
+        expect(at('table.changed').table.prose).toEqual({
+            directorStyle: 'pura',
+            styleBudget: 'auto',
+            groundedRules: 'auto',
+            banDefaultNames: true,
+            banExtendedNames: true,
+            extraBannedNames: [],
+            allowNames: [],
+            extraBannedPhrases: [],
+            polishMode: 'auto',
+        });
 
         const ending = at('ending.triggered');
         expect(ending.status).toBe('ending');

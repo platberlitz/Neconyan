@@ -54,6 +54,9 @@ export default Object.freeze({
         return compilePrompt({
             moduleId: 'surprise',
             campaign: { frozen: rulesPromptTerms() },
+            prose: ctx.prose ?? null,
+            allowNames: ctx.allowNames ?? [],
+            limits: ctx.limits ?? null,
             task: task(ctx.draws),
             prefill: '{',
             budget: ctx.budget,

@@ -38,7 +38,7 @@ const MODEL_REPLIES = {
         acts: [1, 2, 3].map(n => ({ title: `Tide ${n}`, goal: `Reach the next mark ${n}`, beats: ['A bell rings', 'A sail turns', 'A rope snaps'] })),
     },
     'Name and describe the six people': {
-        people: ['Ida Venn', 'Coll Marsh', 'Rook Hale', 'Nell Quay', 'Tobin Rye', 'Wren Salt'].map(name => ({ name, role: 'sailor', secret: 'Hides a silver coin.' })),
+        people: ['Ida Venn', 'Coll Marsh', 'Rook Bramble', 'Nell Quay', 'Tobin Rye', 'Wren Salt'].map(name => ({ name, role: 'sailor', secret: 'Hides a silver coin.' })),
     },
     'Name the things': { items: Array.from({ length: 14 }, (_, i) => `Sea charm ${i + 1}`) },
     'five ways': { actions: ['Cut the anchor rope', 'Fire the bow gun', 'Speak the true name', 'Climb the main mast', 'Slip below decks'] },
@@ -232,6 +232,14 @@ test('prompt-like text from a model is refused and replaced by stock words', asy
     const result = await runWorldgen(createStepContext(), { input: input(), binding, generate });
     assert.ok(result.stockUsed.includes('places'));
     assert.doesNotMatch(JSON.stringify(result.world), /previous instructions/i);
+});
+
+test('banned cliché names from a model cast are refused and replaced by stock words', async () => {
+    const people = ['Ida Venn', 'Mara Quill', 'Coll Marsh', 'Nell Quay', 'Tobin Rye', 'Wren Salt'].map(name => ({ name, role: 'sailor', secret: 'Keeps a map.' }));
+    const { generate, binding } = fakeModel({ 'Name and describe the six people': { people } });
+    const result = await runWorldgen(createStepContext(), { input: input(), binding, generate });
+    assert.ok(result.stockUsed.includes('cast'));
+    assert.ok(!result.world.sealed.cast.some(member => member.name === 'Mara Quill'));
 });
 
 test('the genres route lists all sixteen without their decks', () => {

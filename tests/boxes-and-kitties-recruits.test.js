@@ -49,26 +49,26 @@ describe('Boxes & Kitties recruits', () => {
 
     it('starts starters beside the player and walks late allies in at their act', () => {
         const world = withWorld(sealed => {
-            sealed.cast.find(entry => entry.id === 'elias').starter = true;
-            sealed.allies.push({ id: 'nell', name: 'Nell Vane', role: 'vanguard', joinsAct: 2, loyalty: 6, about: 'A net-mender.' });
+            sealed.cast.find(entry => entry.id === 'martin').starter = true;
+            sealed.allies.push({ id: 'nell', name: 'Nell Quay', role: 'vanguard', joinsAct: 2, loyalty: 6, about: 'A net-mender.' });
         });
-        expect(starterMembers(world, { tierId: 'alley-cat' }).map(member => member.id)).toEqual(['elias', 'tam']);
+        expect(starterMembers(world, { tierId: 'alley-cat' }).map(member => member.id)).toEqual(['martin', 'tam']);
         expect(checkWorld(world, { minCast: 1 }).errors).toEqual([]);
 
         const { game, state } = newGame({ world, party: {} });
-        expect(state.party.active).toEqual(['elias', 'tam']);
+        expect(state.party.active).toEqual(['martin', 'tam']);
         expect(actJoinEvents(state, game, 1)).toEqual([]);
         const arrivals = actJoinEvents(state, game, 2);
         expect(arrivals.map(entry => entry.data.member.id)).toEqual(['nell']);
         expect(arrivals[0].data.from).toBe('act');
         const after = commit(state, arrivals, game);
-        expect(after.party.active).toEqual(['elias', 'tam', 'nell']);
+        expect(after.party.active).toEqual(['martin', 'tam', 'nell']);
         expect(actJoinEvents(after, game, 2)).toEqual([]);
     });
 
     it('leaves an encounter ally behind only after a victory', () => {
         const world = withWorld(sealed => {
-            sealed.allies.push({ id: 'nell', name: 'Nell Vane', role: 'vanguard', joinsAct: 3, loyalty: 6, about: 'A net-mender.' });
+            sealed.allies.push({ id: 'nell', name: 'Nell Quay', role: 'vanguard', joinsAct: 3, loyalty: 6, about: 'A net-mender.' });
             sealed.encounters[0].rewards.ally = 'nell';
         });
         expect(checkWorld(world, { minCast: 1 }).errors).toEqual([]);

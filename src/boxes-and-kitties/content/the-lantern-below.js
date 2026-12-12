@@ -95,7 +95,7 @@ const LOCATIONS = [
         links: ['lamp-room'],
         worseExit: 'tide-caves',
         affordances: [
-            { id: 'd-elias', skill: 'persuade', band: 'standard', risk: 'low', stakes: ['relationship'], reward: ['ally'], npc: 'elias', text: 'Ask Elias Crane what the chapel bell once warned against' },
+            { id: 'd-martin', skill: 'persuade', band: 'standard', risk: 'low', stakes: ['relationship'], reward: ['ally'], npc: 'martin', text: 'Ask Martin Crane what the chapel bell once warned against' },
             { id: 'd-bell', skill: 'athletics', band: 'standard', risk: 'high', stakes: ['harm'], reward: ['progress'], text: 'Climb into the flooded belfry and ring the drowned bell' },
             { id: 'd-pews', skill: 'stealth', band: 'standard', risk: 'medium', stakes: ['exposure'], reward: ['progress'], text: 'Slip between the pews while the congregation sings to the sea' },
             { id: 'd-hymn', skill: 'deceive', band: 'hard', risk: 'medium', stakes: ['exposure'], reward: ['position'], text: 'Join the hymn and pretend you hear the light calling too' },
@@ -181,11 +181,11 @@ const CAST = [
         recruitable: { when: { flag: 'ada_trusts_you' }, role: 'support' },
     },
     {
-        id: 'elias',
-        name: 'Elias Crane',
+        id: 'martin',
+        name: 'Martin Crane',
         role: 'archivist',
         archetype: 'sceptic',
-        sprite: 'bk-art/npc-elias-crane',
+        sprite: 'bk-art/npc-martin-crane',
         disposition: 'neutral',
         secret: 'He has been ringing the bell every night to keep the tide out of the chapel.',
         health: 16,

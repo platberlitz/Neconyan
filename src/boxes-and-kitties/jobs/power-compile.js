@@ -77,6 +77,7 @@ export async function compilePowerSheet({
     namespace = 'bk-power-draft',
     countTokens = null,
     decision = null,
+    prose = null,
 }) {
     const budget = budgetFor(tierId);
     const text = fit ? '' : cleanTyped(typed).slice(0, POWER_TEXT_MAX);
@@ -118,6 +119,9 @@ export async function compilePowerSheet({
         lore: { text: lore.text },
         seed,
         hints,
+        prose,
+        allowNames: persona?.name ? [persona.name] : [],
+        limits: narrator?.limits ?? null,
     };
     const jobContext = createStepContext({ directories: narrator?.directories ?? null, limits: narrator?.limits ?? null });
     const step = await runBkModelStep(jobContext, {

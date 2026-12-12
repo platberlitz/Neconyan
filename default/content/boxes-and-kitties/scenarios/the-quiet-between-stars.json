@@ -56,7 +56,7 @@
                     "title": "The Green Dark",
                     "goal": "Cross the wild arboretum and reach the Coolant Cathedral, where the ship mind buried the truth.",
                     "beats": [
-                        "Seren Hale's band of accidental wakers live wild among the orchard trees and trust nobody.",
+                        "Seren Halstead's band of accidental wakers live wild among the orchard trees and trust nobody.",
                         "Hired hunters chase stray wakers through the wheat for a promised berth at landfall.",
                         "Deep in the reactor halls the ship mind's buried log explains why you, of all the sleepers, were woken."
                     ]
@@ -65,7 +65,7 @@
                     "title": "The Turn Home",
                     "goal": "Cross the cargo spine, break into the sealed bridge and turn the Long Patience back towards its promised world.",
                     "beats": [
-                        "Jax Dorran's smuggler hideout hides a way past the troopers guarding the bridge.",
+                        "Rory Dorran's smuggler hideout hides a way past the troopers guarding the bridge.",
                         "The ship readies a final burn that will commit it to the warlord's dead world for good.",
                         "On the bridge Grell Ashkar waits beside the course lock, patient as the dark outside."
                     ]
@@ -80,7 +80,7 @@
                     "secret": "She has hidden eleven course burns from the ship mind because the warlord holds her sleeping daughter's pod."
                 },
                 {
-                    "name": "Jax Dorran",
+                    "name": "Rory Dorran",
                     "role": "Stowaway smuggler of the cargo spine",
                     "secret": "He sold the cargo codes that let the warlord's stolen pod slip aboard, and has never forgiven himself."
                 },
@@ -90,12 +90,12 @@
                     "secret": "His home world is dead, and he means to land the sleepers there and rule them as his new people."
                 },
                 {
-                    "name": "K7-Vesper",
+                    "name": "K7-Keel",
                     "role": "Pod-tending droid of Wake Bay Nine",
                     "secret": "It logged your waking as a fault on purpose, to hide you from the warlord's watch."
                 },
                 {
-                    "name": "Seren Hale",
+                    "name": "Seren Halstead",
                     "role": "Leader of the wild wakers in the arboretum",
                     "secret": "She knows a maintenance crawlway that climbs from the arboretum roof towards the bridge."
                 },
@@ -146,7 +146,7 @@
                 },
                 {
                     "actions": [
-                        "Talk Jax Dorran into lending you his smuggler's routes and his nerve",
+                        "Talk Rory Dorran into lending you his smuggler's routes and his nerve",
                         "Haul yourself hand over hand along the weightless cargo spine",
                         "Slip between the crated tractors past the troopers' checkpoint",
                         "Fake a loyalty implant signal to walk through the bridge cordon",
@@ -261,7 +261,7 @@
             "Orla Tess has been hiding the burns because the warlord holds her sleeping daughter's pod.",
             "The cargo manifests list one pod that was never loaded at home.",
             "Grell Ashkar slept in that stolen pod and came aboard when the ship passed the wreck of his fleet.",
-            "Seren Hale knows a maintenance crawlway that climbs from the arboretum towards the bridge.",
+            "Seren Halstead knows a maintenance crawlway that climbs from the arboretum towards the bridge.",
             "Talin Ro reported the first burn to the ship mind, and the warlord silenced her for it.",
             "Turning the ship home will burn the reactor's last reserve, and nobody awake will sleep again before landfall.",
             "Grell Ashkar's home world is dead, and he means to land the sleepers there and rule them as his people."

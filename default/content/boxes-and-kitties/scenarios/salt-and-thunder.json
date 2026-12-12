@@ -18,7 +18,7 @@
             "setting": "The storm-bright waters around the Siren Shoals, where the sloop Thunder carries a chart inked in salt that redraws its own coastlines every night.",
             "playerRole": "The newly elected captain of the Thunder, voted in by a crew already wondering if they chose wrong.",
             "objective": "Follow the cursed chart to the lost treasure of Isla Dorada and keep the crew aboard and loyal until the gold is in the hold.",
-            "threat": "Captain Silas Marlowe and his bounty sloop, closing in under a red flag, and a mutiny brewing below decks."
+            "threat": "Captain Cormac Marlowe and his bounty sloop, closing in under a red flag, and a mutiny brewing below decks."
         },
         "notes": "",
         "locks": {
@@ -33,7 +33,7 @@
     },
     "words": {
         "core": {
-            "digest": "Twenty years ago Silas Marlowe, first mate of the Merry Lark, blew up his own ship for her gold and buried it on Isla Dorada. The drowned crew cursed his chart: it redraws itself and only runs true for a captain whose crew stays loyal. Marlowe has paid quartermaster Barnaby Gull to stir a mutiny so the chart fails and Marlowe can follow the Thunder in. Nell Saltmarsh, the Lark's cook, survived on Skull Key and saw it all. Winning means landing the gold with a loyal crew and naming Marlowe's crime before his own men.",
+            "digest": "Twenty years ago Cormac Marlowe, first mate of the Merry Lark, blew up his own ship for her gold and buried it on Isla Dorada. The drowned crew cursed his chart: it redraws itself and only runs true for a captain whose crew stays loyal. Marlowe has paid quartermaster Barnaby Gull to stir a mutiny so the chart fails and Marlowe can follow the Thunder in. Nell Saltmarsh, the Lark's cook, survived on Skull Key and saw it all. Winning means landing the gold with a loyal crew and naming Marlowe's crime before his own men.",
             "places": [
                 "Port Mercy",
                 "The Drowned Anchor",
@@ -63,7 +63,7 @@
                 },
                 {
                     "title": "Thunder on Isla Dorada",
-                    "goal": "Hold the crew together, land on Isla Dorada and take the gold from under Silas Marlowe's guns.",
+                    "goal": "Hold the crew together, land on Isla Dorada and take the gold from under Cormac Marlowe's guns.",
                     "beats": [
                         "Below decks the crew votes in whispers, and the ship's cat picks a side.",
                         "Marlowe's sloop rounds the point with every gun run out.",
@@ -85,7 +85,7 @@
                     "secret": "He sleeps on the chart every night, and its coastline runs truest wherever he has curled up."
                 },
                 {
-                    "name": "Silas Marlowe",
+                    "name": "Cormac Marlowe",
                     "role": "Bounty hunter captain of the Red Gannet",
                     "secret": "He was first mate of the Merry Lark and sank her himself for the gold he buried on Isla Dorada."
                 },
@@ -156,7 +156,7 @@
                 {
                     "actions": [
                         "Rig the longboat's pulleys to haul the treasure chests up from the sand",
-                        "Stare down Silas Marlowe on the beach and name the ship he sank",
+                        "Stare down Cormac Marlowe on the beach and name the ship he sank",
                         "Fire the Thunder's swivel gun at the longboats to keep them off the beach",
                         "Hold the dunes against the bounty hunters' charge with cutlass and barricade",
                         "Sit with the crew round a driftwood fire and sing until hearts steady"
@@ -230,7 +230,7 @@
             "actions": [
                 "Ride out Marlowe's broadside behind the dunes and outlast his landing party",
                 "Spot the chart's last true line and rig the longboats to carry the gold off before the tide turns",
-                "Face Silas Marlowe blade to blade, or out-bluff him in front of his own crew",
+                "Face Cormac Marlowe blade to blade, or out-bluff him in front of his own crew",
                 "Name Marlowe's old crime before his sailors until they lower their pistols",
                 "Cut out Marlowe's sloop by night, by rope, pistol or silence, and leave him stranded on the sand"
             ]
@@ -264,7 +264,7 @@
             "The Merry Lark did not strike a reef; she blew apart from her own powder room.",
             "Nell Saltmarsh, the Lark's cook, survived on Skull Key and saw who lit the fuse.",
             "Every name of the Lark's crew is written in salt on the chart's margin, except her first mate's.",
-            "The Lark's first mate was Silas Marlowe, who sank her and buried her gold on Isla Dorada."
+            "The Lark's first mate was Cormac Marlowe, who sank her and buried her gold on Isla Dorada."
         ],
         "ally": {
             "name": "Finn Driscoll",
@@ -273,7 +273,7 @@
         "encounters": [
             {
                 "title": "Marines on the Quay",
-                "prompt": "Silas Marlowe strolls down the Port Mercy quay with two navy marines and a warrant with your name on it."
+                "prompt": "Cormac Marlowe strolls down the Port Mercy quay with two navy marines and a warrant with your name on it."
             },
             {
                 "title": "The Admiral Comes Ashore",

@@ -8,6 +8,8 @@
 import { GENRES } from '../genres.js';
 import { sha256Hex } from '../rules/canonical.js';
 import { CUSTOM_PROMPT_MAX_CHARS } from '../rules/constants.js';
+import { bannedLexiconBlock } from './banned-names.js';
+import { groundedProseBlock, proseCraftBlock, resolveProsePlan } from './prose-craft.js';
 import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, personaVoiceLine, rulesCoreFor } from './rules-core.js';
 import { shortSpeech } from '../../../public/scripts/boxes-and-kitties/shared/speech.js';
 import { capAtSentence, dataBlock, promptLikeScore, sanitiseText } from './sanitise.js';
@@ -27,20 +29,20 @@ export class PromptError extends Error {
  * evidence: the L4 slice; voice: L5; spoken: L2b.
  */
 export const LAYER_TABLE = Object.freeze({
-    narration: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, spoken: true },
-    opening: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, spoken: false },
-    epilogue: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, spoken: true },
-    'scene-plan': { rules: 'struct', truth: 'full', world: 'full', player: 'full', evidence: 'lore', voice: false, spoken: true },
-    choices: { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'name', evidence: null, voice: false, spoken: false },
-    'scene-extract': { rules: 'struct', truth: 'ruling', world: 'narration', player: null, evidence: null, voice: false, spoken: false },
-    summary: { rules: 'struct', truth: 'ruling', world: 'narration', player: null, evidence: null, voice: false, spoken: false },
-    worldgen: { rules: 'struct', truth: null, world: 'full', player: 'brief', evidence: 'all', voice: false, spoken: false },
-    'gm-voice': { rules: 'struct', truth: null, world: null, player: null, evidence: 'card', voice: false, spoken: false },
-    surprise: { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, spoken: false },
-    'pc-card': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, spoken: false },
-    'pc-suggest': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, spoken: false },
-    'power-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, spoken: false },
-    'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'name', evidence: null, voice: true, spoken: true },
+    narration: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true },
+    opening: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: false },
+    epilogue: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true },
+    'scene-plan': { rules: 'struct', truth: 'full', world: 'full', player: 'full', evidence: 'lore', voice: false, prose: false, bans: false, spoken: true },
+    choices: { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'name', evidence: null, voice: false, prose: false, bans: false, spoken: false },
+    'scene-extract': { rules: 'struct', truth: 'ruling', world: 'narration', player: null, evidence: null, voice: false, prose: false, bans: false, spoken: false },
+    summary: { rules: 'struct', truth: 'ruling', world: 'narration', player: null, evidence: null, voice: false, prose: false, bans: false, spoken: false },
+    worldgen: { rules: 'struct', truth: null, world: 'full', player: 'brief', evidence: 'all', voice: false, prose: false, bans: true, spoken: false },
+    'gm-voice': { rules: 'struct', truth: null, world: null, player: null, evidence: 'card', voice: false, prose: false, bans: false, spoken: false },
+    surprise: { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false },
+    'pc-card': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false },
+    'pc-suggest': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false },
+    'power-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false },
+    'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'name', evidence: null, voice: true, prose: true, bans: true, spoken: true },
 });
 
 export const GENRE_TONES = Object.freeze({
@@ -49,10 +51,13 @@ export const GENRE_TONES = Object.freeze({
 });
 
 const SUMMARY_TRIM_TOKENS = 200;
-const DEFAULT_BUDGET = 4150;
 
 export function defaultCountTokens(text) {
     return Math.ceil(String(text ?? '').length / 4);
+}
+
+export function contextBudgetFor(limits) {
+    return resolveProsePlan({ limits }).inputBudget;
 }
 
 function block(title, body) {
@@ -281,15 +286,23 @@ export function compilePrompt(input) {
         lastWords = false,
         writeForPlayer = false,
         style = '',
+        prose = null,
+        allowNames = [],
+        tropeGuardText = '',
+        limits = null,
+        orchestration = 'swift',
         task,
         prefill = '',
-        budget = DEFAULT_BUDGET,
+        budget: explicitBudget = null,
         prefixMode = 'standard',
         countTokens = defaultCountTokens,
     } = input ?? {};
     const table = LAYER_TABLE[moduleId];
     if (!table) throw new PromptError('unknown_module', `No prompt layers for ${moduleId}.`);
     if (!String(task ?? '').trim()) throw new PromptError('no_task', 'Every call needs its call contract.');
+
+    const prosePlan = resolveProsePlan({ limits, prose, orchestration });
+    const budget = Number.isFinite(explicitBudget) && explicitBudget > 0 ? explicitBudget : prosePlan.inputBudget;
 
     const version = campaign?.frozen?.rulesPromptVersion ?? RULES_PROMPT_VERSION;
     const rules = [
@@ -300,6 +313,12 @@ export function compilePrompt(input) {
     const truth = truthBlocks(ruling, table.truth);
     const spokenText = table.spoken ? spokenBlock(spoken, ruling, persona, { last: lastWords, writeForPlayer: Boolean(writeForPlayer) }) : '';
     const voice = table.voice ? voiceBlock(gm, campaign?.frozen?.genre ?? campaign?.frozen?.genreId ?? null, style, prefixMode) : null;
+    const runtimeAllow = [
+        ...(Array.isArray(allowNames) ? allowNames : []),
+        persona?.name,
+        ...(Array.isArray(world?.cast) ? world.cast.map(person => person?.name) : []),
+    ].filter(Boolean);
+    const bannedTextFull = table.bans ? bannedLexiconBlock(prosePlan.prose, runtimeAllow) : '';
     const worldText = worldBlock(world, table.world === 'digest+scene' ? 'digest' : table.world);
     const historySlice = table.world === 'full' ? 'full' : table.world === 'narration' ? 'narration' : table.world === 'digest+scene' ? 'scene' : null;
     const allEvidence = evidenceEntries(evidence, table.evidence);
@@ -310,16 +329,34 @@ export function compilePrompt(input) {
     let recentDropped = 0;
     let summaryTokens = null;
     let playerTrimmed = false;
+    let styleTier = table.prose ? prosePlan.styleTier : 'off';
+    let groundedOn = table.prose ? prosePlan.groundedOn : false;
+    let bansOn = Boolean(bannedTextFull);
+    let tropeGuardOn = Boolean(table.prose && String(tropeGuardText ?? '').trim());
 
     const assemble = () => {
         const playerText = playerBlock(persona, table.player, { trimmed: playerTrimmed });
         const story = storyBlocks(history, historySlice, { summaryTokens, recentDropped, countTokens });
+        const craftText = styleTier !== 'off'
+            ? proseCraftBlock({ tier: styleTier, voice: gm?.voiceSheet ?? PLAIN_VOICE, writeForPlayer: Boolean(writeForPlayer) })
+            : '';
+        const groundedText = groundedOn ? groundedProseBlock(true) : '';
+        const bannedText = bansOn ? bannedTextFull : '';
+        const tropeText = tropeGuardOn ? String(tropeGuardText).trim() : '';
+        const l5Blocks = [
+            { id: 'L5a', text: craftText },
+            { id: 'L5b', text: voice ? voice.text : '' },
+            { id: 'L5c', text: groundedText },
+            { id: 'L5d', text: bannedText },
+            { id: 'L5e', text: tropeText },
+        ].filter(part => part.text);
+        const sharedL5 = prefixMode === 'shared';
         const systemBlocks = [
             { id: 'L0', text: rules },
-            ...(voice && !voice.shared ? [{ id: 'L5', text: voice.text }] : []),
+            ...(!sharedL5 ? l5Blocks : []),
             { id: 'L3', text: worldText },
             { id: 'L3b', text: playerText },
-            ...(voice && voice.shared ? [{ id: 'L5', text: voice.text }] : []),
+            ...(sharedL5 ? l5Blocks : []),
         ].filter(part => part.text);
         const userBlocks = [
             { id: 'L3-story', text: story.summary },
@@ -378,6 +415,37 @@ export function compilePrompt(input) {
             trimmed.push('player-card');
             return true;
         },
+        () => {
+            if (!tropeGuardOn) return false;
+            tropeGuardOn = false;
+            trimmed.push('trope-guard');
+            return true;
+        },
+        () => {
+            if (!groundedOn) return false;
+            groundedOn = false;
+            trimmed.push('grounded-prose');
+            return true;
+        },
+        () => {
+            if (styleTier === 'full') {
+                styleTier = 'compact';
+                trimmed.push('prose-craft:compact');
+                return true;
+            }
+            if (styleTier === 'compact') {
+                styleTier = 'off';
+                trimmed.push('prose-craft');
+                return true;
+            }
+            return false;
+        },
+        () => {
+            if (!bansOn) return false;
+            bansOn = false;
+            trimmed.push('banned-names');
+            return true;
+        },
     ];
     let step = 0;
     while (measure(parts) > budget && step < steps.length) {
@@ -408,5 +476,7 @@ export function compilePrompt(input) {
         layers,
         prefixHash: sha256Hex(system),
         trimmed,
+        budget,
+        tokens: measure(parts),
     };
 }

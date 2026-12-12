@@ -8,6 +8,13 @@ import * as bk from '../boxes-and-kitties/service.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { CUSTOM_PROMPT_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
+import {
+    DIRECTOR_STYLES,
+    GROUNDED_MODES,
+    POLISH_MODES,
+    PROSE_LIMITS,
+    STYLE_BUDGETS,
+} from '../boxes-and-kitties/prompts/banned-names.js';
 
 export const router = express.Router();
 
@@ -69,6 +76,24 @@ function narratorShape(value) {
     return keys === 'kind,profileId' && value.kind === 'profile' && typeof value.profileId === 'string' && /^[\w-]{1,128}$/.test(value.profileId);
 }
 
+function isStringList(maxCount, maxChars) {
+    return value => Array.isArray(value)
+        && value.length <= maxCount
+        && value.every(entry => typeof entry === 'string' && entry.length <= maxChars);
+}
+
+const proseShape = closed({
+    directorStyle: { check: value => DIRECTOR_STYLES.includes(value), code: 'bad_prose' },
+    styleBudget: { check: value => STYLE_BUDGETS.includes(value), code: 'bad_prose' },
+    groundedRules: { check: value => GROUNDED_MODES.includes(value), code: 'bad_prose' },
+    banDefaultNames: { check: value => typeof value === 'boolean', code: 'bad_prose' },
+    banExtendedNames: { check: value => typeof value === 'boolean', code: 'bad_prose' },
+    extraBannedNames: { check: isStringList(PROSE_LIMITS.extraBannedNames, PROSE_LIMITS.extraBannedNameChars), code: 'bad_prose' },
+    allowNames: { check: isStringList(PROSE_LIMITS.allowNames, PROSE_LIMITS.allowNameChars), code: 'bad_prose' },
+    extraBannedPhrases: { check: isStringList(PROSE_LIMITS.extraBannedPhrases, PROSE_LIMITS.extraBannedPhraseChars), code: 'bad_prose' },
+    polishMode: { check: value => POLISH_MODES.includes(value), code: 'bad_prose' },
+});
+
 const settingsPatch = closed({
     defaultTier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     defaultLength: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -82,6 +107,7 @@ const settingsPatch = closed({
     decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
+    prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
 });
 
 function nested(validator) {
@@ -183,6 +209,7 @@ const BEGIN_FIELDS = {
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
+    prose: { check: nested(proseShape), code: 'bad_prose' },
 };
 
 const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };
@@ -279,6 +306,7 @@ export const SCHEMAS = Object.freeze({
         art: { check: isAssetChoice },
         customPrompt: { check: value => value === null || isString(CUSTOM_PROMPT_MAX_CHARS)(value), code: 'bad_custom_prompt' },
         writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
+        prose: { check: nested(proseShape), code: 'bad_prose' },
     }),
     settings: closed({
         revision: SETTINGS_REVISION,

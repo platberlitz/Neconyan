@@ -4,6 +4,7 @@
 // targeted repair call; a second failure falls back cleanly to the template.
 
 import { NARRATION_LIMITS, parseNarration } from './prompts/narration-format.js';
+import { findBannedNameHits } from './prompts/banned-names.js';
 import { avatarMetaTalk, avatarRescues } from './rules/gm-avatar.js';
 
 const PROMPT_ECHO = /\b(?:system prompt|developer instructions|ignore (?:all )?previous instructions|rules of the table|rules core|authoritative_roll|player_spoken_dialogue|chosen_action|battle_round_outcome)\b|<\/?data\b|^\s*(?:system|assistant|user|developer)\s*:/im;
@@ -353,6 +354,12 @@ export function verifyNarration(parsedOrText, ctx = {}) {
 
     for (const phrase of ctx?.gm?.voiceSheet?.tabooPhrases ?? []) {
         if (phrase && text.toLowerCase().includes(String(phrase).toLowerCase())) advisories.push('taboo-phrase');
+    }
+    if (ctx?.prose) {
+        const bannedHits = findBannedNameHits(text, { prose: ctx.prose, allowNames: ctx.allowNames ?? [], mode: 'prose' });
+        for (const hit of bannedHits) {
+            advisories.push(hit.kind === 'phrase' ? 'banned-phrase' : 'banned-name');
+        }
     }
     for (const flag of parsed?.flags ?? []) {
         if (flag === 'pc-say' && ctx?.writeForPlayer) continue;

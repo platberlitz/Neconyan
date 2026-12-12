@@ -1,7 +1,9 @@
 import { describe, expect, it } from '@jest/globals';
 import { createHash } from 'node:crypto';
 
-import { compilePrompt, LAYER_TABLE, PromptError } from '../src/boxes-and-kitties/prompts/compiler.js';
+import { compilePrompt, contextBudgetFor, LAYER_TABLE, PromptError } from '../src/boxes-and-kitties/prompts/compiler.js';
+import { bannedLexiconBlock, PROSE_DEFAULTS } from '../src/boxes-and-kitties/prompts/banned-names.js';
+import { LARGE_CONTEXT_BUDGET, MEDIUM_CONTEXT_BUDGET, SMALL_CONTEXT_BUDGET } from '../src/boxes-and-kitties/prompts/prose-craft.js';
 import {
     RULES_CORE,
     RULES_CORE_STRUCT,
@@ -99,20 +101,20 @@ describe('Rules Core', () => {
 describe('compilePrompt layers', () => {
     it('follows the layer table for every call', () => {
         const expected = {
-            narration: ['L0', 'L5', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
-            opening: ['L0', 'L5', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L1', 'L6'],
-            epilogue: ['L0', 'L5', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            narration: ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            opening: ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L1', 'L6'],
+            epilogue: ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
             'scene-plan': ['L0', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
             choices: ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
             'scene-extract': ['L0', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
             summary: ['L0', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
-            worldgen: ['L0', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L1', 'L6'],
+            worldgen: ['L0', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L1', 'L6'],
             'gm-voice': ['L0', 'L4', 'L1', 'L6'],
-            surprise: ['L0', 'L1', 'L6'],
+            surprise: ['L0', 'L5d', 'L1', 'L6'],
             'pc-card': ['L0', 'L3b', 'L1', 'L6'],
-            'pc-suggest': ['L0', 'L3b', 'L1', 'L6'],
-            'power-draft': ['L0', 'L3b', 'L4', 'L1', 'L6'],
-            'battle-narration': ['L0', 'L5', 'L3', 'L3b', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            'pc-suggest': ['L0', 'L5d', 'L3b', 'L1', 'L6'],
+            'power-draft': ['L0', 'L5d', 'L3b', 'L4', 'L1', 'L6'],
+            'battle-narration': ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
         };
         expect(Object.keys(LAYER_TABLE).sort()).toEqual(Object.keys(expected).sort());
         for (const [moduleId, ids] of Object.entries(expected)) {
@@ -228,7 +230,7 @@ describe('prefix stability', () => {
         });
         expect(six.messages[0].content).toBe(five.messages[0].content);
         expect(six.prefixHash).toBe(five.prefixHash);
-        const prefixIds = ['L0', 'L5', 'L3', 'L3b'];
+        const prefixIds = ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b'];
         const hashes = compiled => compiled.layers.filter(layer => prefixIds.includes(layer.id)).map(layer => layer.hash);
         expect(hashes(six)).toEqual(hashes(five));
         expect(five.messages[0].content).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
@@ -236,12 +238,59 @@ describe('prefix stability', () => {
 
     it('moves the voice after the player card in shared mode', () => {
         const shared = compile('narration', { prefixMode: 'shared' });
-        expect(shared.layers.slice(0, 4).map(layer => layer.id)).toEqual(['L0', 'L3', 'L3b', 'L5']);
+        expect(shared.layers.slice(0, 6).map(layer => layer.id)).toEqual(['L0', 'L3', 'L3b', 'L5a', 'L5b', 'L5d']);
         const otherVoice = compile('narration', { prefixMode: 'shared', gm: { voiceSheet: clampVoiceSheet({ identity: 'Bella, head of household.' }) } });
         const system = shared.messages[0].content;
         const other = otherVoice.messages[0].content;
         const voiceAt = system.indexOf('# Voice');
         expect(other.slice(0, voiceAt)).toBe(system.slice(0, voiceAt));
+    });
+});
+
+describe('Pura prose craft, grounded prose, banned names and context-scaled budgets', () => {
+    it('scales input budget dynamically by context window without touching RULES_CORE', () => {
+        expect(contextBudgetFor(null)).toBe(SMALL_CONTEXT_BUDGET);
+        expect(contextBudgetFor({ context: 16384 })).toBe(SMALL_CONTEXT_BUDGET);
+        expect(contextBudgetFor({ context: 32768 })).toBe(MEDIUM_CONTEXT_BUDGET);
+        expect(contextBudgetFor({ context: 65536 })).toBe(LARGE_CONTEXT_BUDGET);
+
+        const small = compile('narration', { limits: { context: 16384 } });
+        expect(small.budget).toBe(SMALL_CONTEXT_BUDGET);
+        expect(small.layers.some(l => l.id === 'L5a')).toBe(true);
+        expect(small.layers.some(l => l.id === 'L5c')).toBe(false);
+
+        const mediumSwift = compile('narration', { limits: { context: 32768 }, orchestration: 'swift' });
+        expect(mediumSwift.budget).toBe(MEDIUM_CONTEXT_BUDGET);
+        expect(mediumSwift.layers.some(l => l.id === 'L5c')).toBe(false);
+
+        const mediumCareful = compile('narration', { limits: { context: 32768 }, orchestration: 'careful' });
+        expect(mediumCareful.layers.some(l => l.id === 'L5c')).toBe(true);
+
+        const large = compile('narration', { limits: { context: 131072 } });
+        expect(large.budget).toBe(LARGE_CONTEXT_BUDGET);
+        expect(large.layers.some(l => l.id === 'L5c')).toBe(true);
+        expect(large.messages[0].content.startsWith(RULES_CORE)).toBe(true);
+    });
+
+    it('keeps L5a..L5e strictly below L0 and trims them before throwing over_budget', () => {
+        const compiled = compile('narration', {
+            prose: { ...PROSE_DEFAULTS, styleBudget: 'full', groundedRules: 'on', extraBannedPhrases: ['shivers down your spine'] },
+            tropeGuardText: '# Trope guard\nAvoid these tropes: chosen one.',
+            budget: 1350,
+        });
+        expect(compiled.messages[0].content.startsWith(RULES_CORE)).toBe(true);
+        expect(compiled.tokens).toBeLessThanOrEqual(1350);
+        expect(compiled.trimmed.length).toBeGreaterThan(0);
+    });
+
+    it('exempts the active player character name from banned-name injection', () => {
+        const compiled = compile('narration', { persona: { ...PERSONA, name: 'Mara Solis' } });
+        const banLayer = compiled.layers.find(l => l.id === 'L5d');
+        expect(banLayer).toBeTruthy();
+        expect(compiled.messages[0].content).toContain('# Naming and phrase bans');
+        const block = bannedLexiconBlock(PROSE_DEFAULTS, ['Mara Solis']);
+        expect(block).not.toMatch(/\bMara\b/);
+        expect(block).toContain('Silas');
     });
 });
 

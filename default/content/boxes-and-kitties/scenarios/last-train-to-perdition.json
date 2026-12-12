@@ -33,7 +33,7 @@
     },
     "words": {
         "core": {
-            "digest": "Absalom Grey built the Perdition line and died on the salt flats in 1869, then bargained with something out there to ride his railroad for ever. Each year the overnight train carries his coffin in the sealed mail car. He wakes and feeds on passengers, and the railroad board, Judge Amos Thorne among them, keeps him fed with convicts. This year he has fed enough to step down at Perdition at sunrise as a living man, and the marshal's prisoner was meant to be his last meal. Cutting the mail car loose on the flats before dawn ends him.",
+            "digest": "Absalom Grey built the Perdition line and died on the salt flats in 1869, then bargained with something out there to ride his railroad for ever. Each year the overnight train carries his coffin in the sealed mail car. He wakes and feeds on passengers, and the railroad board, Judge Amos Bridger among them, keeps him fed with convicts. This year he has fed enough to step down at Perdition at sunrise as a living man, and the marshal's prisoner was meant to be his last meal. Cutting the mail car loose on the flats before dawn ends him.",
             "places": [
                 "The Dining Car",
                 "The Locomotive Footplate",
@@ -95,12 +95,12 @@
                     "secret": "Is paid by the railroad each year to pour laudanum into the passengers' coffee on this one night."
                 },
                 {
-                    "name": "Judge Amos Thorne",
+                    "name": "Judge Amos Bridger",
                     "role": "Circuit judge travelling in the Pullman sleeper",
                     "secret": "Sits on the railroad board and signs the convict transfers that put prisoners on this train every year."
                 },
                 {
-                    "name": "Dr Clara Voss",
+                    "name": "Dr Hannah Lindholm",
                     "role": "Frontier doctor tending your prisoner",
                     "secret": "Has signed three years of death certificates for passengers drained of blood with no wound on them."
                 }
@@ -141,7 +141,7 @@
                         "Search the cells for the source of the scratching under the floor",
                         "Beat back the hollow deputies at the cell door with the butt of your rifle",
                         "Read the convicts' names scratched into the cell walls by lantern light",
-                        "Rest on the prisoner car bench while Dr Clara Voss checks your wounds"
+                        "Rest on the prisoner car bench while Dr Hannah Lindholm checks your wounds"
                     ]
                 },
                 {
@@ -179,7 +179,7 @@
                 "Surveyor's spyglass",
                 "Railroad spike",
                 "Pouch of grave salt",
-                "Dr Voss's medicine bag"
+                "Dr Lindholm's medicine bag"
             ]
         },
         "calamities": {
@@ -267,7 +267,7 @@
             "Grey is bound to his rails: cut his car loose on the flats before sunrise and it rolls back into the salt, taking anyone still aboard."
         ],
         "ally": {
-            "name": "Eli Tolliver",
+            "name": "Otis Tolliver",
             "about": "The prisoner in your custody, a quick-handed horse thief who would rather fight beside you than be eaten in his chains."
         },
         "encounters": [

@@ -4,6 +4,7 @@
 // can never change a mechanic. A failed part falls back to the stock words.
 
 import { compilePrompt } from '../prompts/compiler.js';
+import { findBannedNameHits } from '../prompts/banned-names.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { DOMAINS } from '../rules/powers.js';
 import { SKILLS } from '../rules/tables/v1.js';
@@ -26,6 +27,9 @@ function buildMessages(ctx, task) {
         campaign: { frozen: rulesPromptTerms() },
         world: promptWorld(ctx),
         evidence: ctx.evidence ?? null,
+        prose: ctx.prose ?? null,
+        allowNames: ctx.allowNames ?? [],
+        limits: ctx.limits ?? null,
         task: [
             `You are building a ${ctx.skeleton.genreLabel} adventure. ${ctx.skeleton.tone}`,
             task,
@@ -85,6 +89,12 @@ export const worldCoreModule = part('core', {
         if (!digest) errors.push('digest');
         const places = cleanLines(parsed.places, ctx.skeleton.locations.length, 48, errors, 'places');
         if (places && new Set(places.map(name => name.toLowerCase())).size !== places.length) errors.push('places:duplicate');
+        if (places) {
+            places.forEach((place, index) => {
+                const hits = findBannedNameHits(place, { prose: ctx.prose, allowNames: ctx.allowNames, mode: 'entity' });
+                if (hits.length) errors.push(`place.${index + 1}:banned-name(${hits.map(h => h.name).join('/')})`);
+            });
+        }
         if (!Array.isArray(parsed.acts) || parsed.acts.length !== 3) {
             errors.push('acts:count');
             return null;
@@ -116,6 +126,10 @@ export const worldCastModule = part('cast', {
         const people = parsed.people.map((person, index) => {
             const entry = { name: cleanLine(person?.name, 48), role: cleanLine(person?.role, 60), secret: cleanLine(person?.secret, 200) };
             if (!entry.name || !entry.role || !entry.secret) errors.push(`person.${index + 1}:text`);
+            if (entry.name) {
+                const hits = findBannedNameHits(entry.name, { prose: ctx.prose, allowNames: ctx.allowNames, mode: 'entity' });
+                if (hits.length) errors.push(`person.${index + 1}:banned-name(${hits.map(h => h.name).join('/')})`);
+            }
             return entry;
         });
         if (new Set(people.map(person => person.name.toLowerCase())).size !== people.length) errors.push('people:duplicate');
@@ -258,6 +272,9 @@ function linePart(id, { maxTokens = 400, task, check, repair }) {
                 campaign: { frozen: rulesPromptTerms() },
                 world: promptWorld(ctx),
                 evidence: ctx.evidence ?? null,
+                prose: ctx.prose ?? null,
+                allowNames: ctx.allowNames ?? [],
+                limits: ctx.limits ?? null,
                 task: [
                     `You are building a ${ctx.skeleton.genreLabel} adventure. ${ctx.skeleton.tone}`,
                     task(ctx),

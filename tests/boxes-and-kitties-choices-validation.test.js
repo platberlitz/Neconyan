@@ -56,7 +56,7 @@ describe('Boxes & Kitties model choice validation', () => {
         const quay = offerAt();
         expect(acceptModelChoices([card({ skill: 'persuade', stakes: ['relationship'], reward: ['ally'], npc: 'ada' })], quay.offer).errors).toEqual(['choice:npc']);
         const office = offerAt({ scene: AT_OFFICE });
-        expect(acceptModelChoices([card({ skill: 'persuade', stakes: ['relationship'], reward: ['ally'], npc: 'elias' })], office.offer).errors).toEqual(['choice:npc']);
+        expect(acceptModelChoices([card({ skill: 'persuade', stakes: ['relationship'], reward: ['ally'], npc: 'martin' })], office.offer).errors).toEqual(['choice:npc']);
         const named = acceptModelChoices([card({ skill: 'persuade', stakes: ['relationship'], reward: ['ally'] })], office.offer);
         expect(named.proposals[0].npc).toBe('ada');
         const byName = acceptModelChoices([card({ skill: 'persuade', stakes: ['relationship'], reward: ['ally'], npc: 'Ada Marsh' })], office.offer);
@@ -136,7 +136,7 @@ describe('Boxes & Kitties model choice validation', () => {
 
     it('asks for a repair when no card survives, and keeps the code-made set on fallback', () => {
         const { offer, state } = offerAt();
-        const verdict = choicesModule.validate({ choices: [card({ skill: 'persuade', stakes: ['relationship'], reward: ['ally'], npc: 'elias' })], dropped: [] }, { offer });
+        const verdict = choicesModule.validate({ choices: [card({ skill: 'persuade', stakes: ['relationship'], reward: ['ally'], npc: 'martin' })], dropped: [] }, { offer });
         expect(verdict.ok).toBe(false);
         expect(verdict.errors).toEqual(['no-valid-choice', 'choice:npc']);
         const fallback = choicesModule.fallback({ offer });

@@ -127,6 +127,7 @@ import { SETTINGS_SCHEMA } from './store/schemas.js';
 import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
 import { campaignSeed } from './store/secret.js';
 import { createInitialState } from './store/state.js';
+import { normaliseProseSettings, PROSE_DEFAULTS } from './prompts/banned-names.js';
 import {
     CUSTOM_GM_COPY,
     CUSTOM_GM_PATTERN,
@@ -1074,11 +1075,13 @@ async function executeWorldgen(job) {
         throw new Error(fault.code);
     }
     const narrator = await narratorFor(job.root);
+    const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
     const result = await runWorldgen(await stepContext(job.root, narrator), {
         input: job.input,
         binding: narrator?.binding ?? null,
         generate: narrator?.generate ?? null,
         namespace: `bk-world:${job.draftId}`,
+        prose,
         progress: progress => {
             job.progress = progress;
         },
@@ -1160,10 +1163,11 @@ async function executeSurprise(job) {
         throw new Error(fault.code);
     }
     const narrator = await narratorFor(job.root);
+    const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
     const jobContext = await stepContext(job.root, narrator);
     const step = await runBkModelStep(jobContext, {
         module: surpriseModule,
-        ctx: { draws: job.draws },
+        ctx: { draws: job.draws, prose, limits: narrator?.limits ?? null },
         binding: narrator?.binding ?? null,
         generate: narrator?.generate ?? null,
         namespace: `bk-surprise:${job.draftId}:${job.roll}`,
@@ -1177,6 +1181,7 @@ async function executeSurprise(job) {
         binding: narrator?.binding ?? null,
         generate: narrator?.generate ?? null,
         namespace: `bk-world:${job.draftId}:${job.roll}`,
+        prose,
         progress: progress => {
             job.progress = progress;
         },
@@ -1213,6 +1218,7 @@ async function executePowerCompile(job) {
         narratorReason: reason,
         namespace: `bk-powers:${job.draftId}:${job.compile}`,
         decision: await decisionFor(job.root),
+        prose: normaliseProseSettings(readSettings(job.root).values?.prose),
     });
     await settlePowers(job, out);
 }
@@ -1556,6 +1562,9 @@ function tableCommand(state, game, body) {
     if (body.writeForPlayer !== undefined) {
         table.writeForPlayer = Boolean(body.writeForPlayer);
     }
+    if (body.prose !== undefined) {
+        table.prose = normaliseProseSettings(body.prose, table.prose);
+    }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
     return { events: changed ? [{ type: 'table.changed', turn: state.turn, data: { table } }] : [] };
 }
@@ -1786,9 +1795,10 @@ export async function suggestCharacter(accountRoot, directories, body) {
         notes: notes.map(note => ({ id: note.id, name: note.name, description: sanitiseText(note.description, { max: PERSONA_CAPS.note, stripInstructions: true }) })),
     };
     const narrator = await narratorFor(root);
+    const prose = normaliseProseSettings(readSettings(root).values?.prose);
     const step = await runBkModelStep(createStepContext({ directories: narrator?.directories ?? null, limits: narrator?.limits ?? null }), {
         module: pcSuggestModule,
-        ctx: { persona },
+        ctx: { persona, prose, allowNames: persona?.name ? [persona.name] : [], limits: narrator?.limits ?? null },
         binding: narrator?.binding ?? null,
         generate: narrator?.generate ?? null,
         namespace: `bk-pc-suggest:${createHash('sha256').update(canonicalJson(persona)).digest('hex').slice(0, 16)}`,
@@ -1909,6 +1919,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
         const writeForPlayer = body.writeForPlayer !== undefined
             ? Boolean(body.writeForPlayer)
             : Boolean(accountSettingsValues.writeForPlayer);
+        const prose = normaliseProseSettings(body.prose, accountSettingsValues.prose);
         const frozen = {
             ...rulesTerms(),
             ...rulesPromptTerms(),
@@ -1936,7 +1947,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
                 hardRulesLocked: true,
             },
         };
-        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer });
+        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer, prose });
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,
@@ -2702,6 +2713,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     decision: DECISION_DEFAULTS,
     customPrompt: '',
     writeForPlayer: false,
+    prose: PROSE_DEFAULTS,
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, WEB_SEARCH_MODES };
 
@@ -2722,6 +2734,7 @@ function settingsView(settings) {
             decision: normaliseDecisionSetting(values.decision),
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
             writeForPlayer: values.writeForPlayer === true,
+            prose: normaliseProseSettings(values.prose),
         },
         ui: safeUi(settings.ui),
     };
@@ -2811,10 +2824,16 @@ export async function putSettings(accountRoot, body) {
     if (patch.writeForPlayer !== undefined) {
         patch.writeForPlayer = Boolean(patch.writeForPlayer);
     }
-    return writeSettings(accountRoot, body.revision, settings => ({
-        ...settings,
-        values: { ...SETTINGS_DEFAULTS, ...settings.values, ...patch },
-    }));
+    return writeSettings(accountRoot, body.revision, settings => {
+        const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
+        if (patch.prose !== undefined) {
+            nextValues.prose = normaliseProseSettings(patch.prose, settings.values?.prose);
+        }
+        return {
+            ...settings,
+            values: nextValues,
+        };
+    });
 }
 
 function checkedUi(value) {
