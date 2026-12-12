@@ -1,0 +1,92 @@
+/* global document, getComputedStyle, window */
+import { readFileSync } from 'node:fs';
+import { expect } from '@playwright/test';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import {
+    ROOT, beginCampaign, chooseBest, contrastProblems, currentTurnNumber, goToChoicesPage, layoutProblems, openAccount, openMode, screenshot,
+    useStyle, useTheme, waitForChoices,
+} from './boxes-and-kitties-e2e-helpers.js';
+
+// Every Shell Style draws the table in its own craft: system styles bevel, plain styles drop
+// the ornaments and the rest keep the Storybook Folio. Windows 98 light keeps quiet ink readable.
+
+const source = readFileSync(new URL('../public/scripts/neconyan-tabs.js', import.meta.url), 'utf8');
+const styles = [...source.match(/const NN_THEMES = Object.freeze\(\[([\s\S]*?)\]\);/)[1].matchAll(/id:\s*'([^']+)'/g)].map(match => match[1]);
+
+const SYSTEM = new Set(['windows-98', 'windows-xp', 'windows-aero']);
+const PLAIN = new Set(['kittyless', 'clean-minimal', 'slate-flat', 'macos-minimal']);
+const craftOf = id => SYSTEM.has(id) ? 'system' : PLAIN.has(id) ? 'plain' : 'folio';
+
+async function tableWithRuling(page, phone) {
+    await openMode(page);
+    await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
+    const before = await currentTurnNumber(page);
+    await chooseBest(page, phone);
+    await expect.poll(() => currentTurnNumber(page), { timeout: 30000 }).toBeGreaterThan(before);
+    expect((await waitForChoices(page)).view).toBe('table');
+    await goToChoicesPage(page, phone);
+}
+
+async function checkStyle(page, id, device, info, failures) {
+    await useStyle(page, id);
+    await settleCssTransitions(page);
+    await expect(page.locator(ROOT)).toHaveAttribute('data-bk-craft', craftOf(id));
+    const problems = [...await layoutProblems(page), ...await contrastProblems(page)];
+    if (problems.length) failures.push(`${id}: ${problems.join(', ')}`);
+    await screenshot(page, info, `${device}-style-${id}`);
+}
+
+test('every Shell Style draws the table in its craft on desktop', async ({ app }, info) => {
+    test.setTimeout(420000);
+    expect(styles.length).toBeGreaterThanOrEqual(12);
+    const { page } = await openAccount(app);
+    await tableWithRuling(page, false);
+    await useTheme(page, 'Neconyan Calico');
+
+    const failures = [];
+    try {
+        for (const id of styles) await checkStyle(page, id, 'desktop', info, failures);
+
+        await useStyle(page, 'windows-98');
+        await settleCssTransitions(page);
+        const quiet = await page.evaluate(() => getComputedStyle(document.getElementById('bk-root')).getPropertyValue('--bk-ink-quiet').trim());
+        expect(quiet).not.toBe('');
+        expect(await page.locator(`${ROOT} .bk-plaque`).first().evaluate(node => getComputedStyle(node).borderRadius)).toBe('0px');
+
+        await useStyle(page, 'calico');
+        await page.evaluate(() => window.NeconyanShell.setCompactMode(true));
+        await expect(page.locator('html')).toHaveAttribute('data-sb-compact-mode', 'true');
+        await settleCssTransitions(page);
+        expect(await page.locator(`${ROOT} .bk-topbar`).evaluate(node => Math.round(node.getBoundingClientRect().height))).toBe(48);
+        const compact = await layoutProblems(page);
+        if (compact.length) failures.push(`compact: ${compact.join(', ')}`);
+        await screenshot(page, info, 'desktop-compact');
+    } finally {
+        await page.evaluate(() => window.NeconyanShell.setCompactMode(false));
+        await useStyle(page, 'calico');
+    }
+    expect(failures).toEqual([]);
+});
+
+test('Windows 98 and a plain style fit the phone table', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page } = await openAccount(app, { phone: true });
+    await tableWithRuling(page, true);
+    await useTheme(page, 'Neconyan Calico');
+
+    const failures = [];
+    try {
+        for (const id of ['windows-98', 'clean-minimal']) await checkStyle(page, id, 'phone', info, failures);
+        await useStyle(page, 'windows-98');
+        await page.locator(`${ROOT} .bk-tab[data-bk-tab='sheet']`).tap();
+        await settleCssTransitions(page);
+        const sheet = [...await layoutProblems(page), ...await contrastProblems(page)];
+        if (sheet.length) failures.push(`windows-98 sheet: ${sheet.join(', ')}`);
+        await screenshot(page, info, 'phone-style-windows-98-sheet');
+        await page.locator(`${ROOT} .bk-tab[data-bk-tab='story']`).tap();
+    } finally {
+        await useStyle(page, 'calico');
+    }
+    expect(failures).toEqual([]);
+});

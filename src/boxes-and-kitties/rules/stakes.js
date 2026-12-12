@@ -1,0 +1,372 @@
+// Stakes, rewards and the sealed outcome table (INV-04, 04 §4.5 and §4.6).
+// Every effect a choice can cause is decided when the choice is offered and
+// sealed with it; resolution only reads this table.
+
+import {
+    CHOICE_SET_MAX,
+    CHOICE_SET_MIN,
+    CHOICE_TEXT_MAX,
+    CHOICE_TEXT_MIN,
+} from './constants.js';
+import { computeTarget } from './character.js';
+import { pickIndex, rollFor } from './dice.js';
+import { successChance } from './outcome.js';
+import {
+    BANDS,
+    CHOICE_KINDS,
+    FATE_SKILL,
+    HARM,
+    NERVE,
+    REWARD_AMOUNTS,
+    REWARDS,
+    RISKS,
+    SKILLS,
+    STAKES,
+    TIERS,
+} from './tables/v1.js';
+
+const RISK_INDEX = Object.fromEntries(RISKS.map((risk, index) => [risk, index]));
+
+export function choiceId(turn, set, index) {
+    return `t${turn}s${set}c${index}`;
+}
+
+/**
+ * Drops bracketed check tags such as '[Stealth, hard]' and tidies spaces.
+ */
+export function stripCheckTags(text) {
+    return String(text ?? '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Two choices with the same skill and the same rewards ask for the same
+ * thing; a reroll may not offer one of those again.
+ */
+export function intentKey(choice) {
+    return `${choice.skill}|${[...(choice.reward || [])].sort().join('+')}`;
+}
+
+function sameShapeKey(choice) {
+    const assist = choice.kind === 'assist' ? '|assist' : '';
+    return `${intentKey(choice)}|${[...(choice.stakes || [])].sort().join('+')}${assist}`;
+}
+
+export function harmAmount(risk, critical, tierId) {
+    const base = HARM[risk][critical ? 1 : 0];
+    return Math.ceil(base * TIERS[tierId].harmMultiplier);
+}
+
+function findItem(state, key) {
+    return (state.sheet.inventory || []).find(item => item.key === key) || null;
+}
+
+function locationById(world, id) {
+    return (world?.sealed?.locations || []).find(location => location.id === id) || null;
+}
+
+/**
+ * Failure (or critical failure) cost of one stake, as concrete effects.
+ */
+export function stakeCost(stake, choice, critical, ctx) {
+    const { state, world, tierId } = ctx;
+    switch (stake) {
+        case 'harm':
+            return [{ type: 'health', value: -harmAmount(choice.risk, critical, tierId), source: 'physical' }];
+        case 'nerve':
+            return [{ type: 'resolve', value: -NERVE[choice.risk] * (critical ? 2 : 1), source: 'nerve' }];
+        case 'resource':
+            return [{ type: 'supplies', value: critical ? -2 : -1 }];
+        case 'time':
+            return [{ type: 'doom', value: critical ? 2 : 1, source: 'time' }];
+        case 'exposure':
+            return critical
+                ? [{ type: 'status.add', id: 'marked' }, { type: 'doom', value: 1, source: 'exposure' }]
+                : [{ type: 'status.add', id: 'marked' }];
+        case 'relationship':
+            return [{ type: 'npc.disposition', npc: choice.npc, value: critical ? -2 : -1 }];
+        case 'gear': {
+            if (critical) return [{ type: 'item.lose', key: choice.item }];
+            const item = findItem(state, choice.item);
+            return [{ type: Number.isInteger(item?.uses) ? 'item.use' : 'item.damage', key: choice.item }];
+        }
+        case 'position': {
+            const out = [{ type: 'status.add', id: 'cornered' }];
+            if (critical) {
+                const here = locationById(world, state.scene?.location);
+                if (here?.worseExit) out.push({ type: 'scene.move', location: here.worseExit });
+            }
+            return out;
+        }
+        default:
+            throw new RangeError(`Unknown stake: ${stake}`);
+    }
+}
+
+/**
+ * A partial success pays half the failure cost of the first stake, rounded up.
+ */
+export function partialCost(choice, ctx) {
+    const stake = choice.stakes[0];
+    switch (stake) {
+        case 'harm':
+            return [{ type: 'health', value: -Math.ceil(harmAmount(choice.risk, false, ctx.tierId) / 2), source: 'physical' }];
+        case 'nerve':
+            return [{ type: 'resolve', value: -1, source: 'nerve' }];
+        case 'resource':
+            return [{ type: 'supplies', value: -1 }];
+        case 'time':
+            return [{ type: 'doom', value: 1, source: 'time' }];
+        case 'exposure':
+            return [{ type: 'status.add', id: 'marked' }];
+        case 'relationship':
+            return [{ type: 'npc.disposition', npc: choice.npc, value: -1 }];
+        case 'gear':
+            return stakeCost('gear', choice, false, ctx);
+        case 'position':
+            return [{ type: 'status.add', id: 'cornered' }];
+        default:
+            throw new RangeError(`Unknown stake: ${stake}`);
+    }
+}
+
+function itemRank(item) {
+    if (Number.isFinite(item?.rank)) return item.rank;
+    return (item?.bonus?.value || 0) + (item?.consumable ? 5 : 0);
+}
+
+/**
+ * Draws loot from the act's loot table with the campaign dice. Luck 7 or
+ * more draws twice and keeps the better item.
+ */
+export function drawLoot(ctx, draw) {
+    const { state, world } = ctx;
+    const act = state.act || 1;
+    const table = world?.sealed?.acts?.find(entry => entry.n === act)?.lootTable || world?.sealed?.lootTable || [];
+    if (!table.length) return null;
+    const slotBase = `loot:s${ctx.set}c${ctx.index}-${draw}`;
+    const first = table[pickIndex(rollFor(ctx.seed, ctx.campaignId, ctx.turn, slotBase), table.length)];
+    let chosen = first;
+    if ((state.sheet.attributes.luck || 0) >= 7) {
+        const second = table[pickIndex(rollFor(ctx.seed, ctx.campaignId, ctx.turn, `${slotBase}-b`), table.length)];
+        if (itemRank(second) > itemRank(first)) chosen = second;
+    }
+    if (ctx.signature?.lootConsumables && !chosen.consumable) {
+        const extra = table[pickIndex(rollFor(ctx.seed, ctx.campaignId, ctx.turn, `${slotBase}-c`), table.length)];
+        if (extra.consumable) chosen = extra;
+    }
+    const item = JSON.parse(JSON.stringify(chosen));
+    item.key = `i${ctx.turn}s${ctx.set}c${ctx.index}-${draw}`;
+    if (item.damaged === undefined) item.damaged = false;
+    return item;
+}
+
+function nextHiddenFacts(ctx, count) {
+    const revealed = new Set(ctx.state.revealedFacts || []);
+    return (ctx.world?.sealed?.facts || [])
+        .filter(fact => fact.hidden && !revealed.has(fact.id))
+        .slice(0, count)
+        .map(fact => fact.id);
+}
+
+/**
+ * Reward effects for a success (or a critical success when critical).
+ */
+export function rewardEffects(reward, choice, critical, ctx) {
+    const tierIndex = critical ? 1 : 0;
+    switch (reward) {
+        case 'progress':
+            return [{ type: 'objective', value: REWARD_AMOUNTS.progress[tierIndex] }];
+        case 'loot': {
+            const out = [];
+            for (let draw = 0; draw < REWARD_AMOUNTS.loot[tierIndex]; draw++) {
+                const item = drawLoot(ctx, draw);
+                if (item) out.push({ type: 'item.add', item });
+            }
+            return out;
+        }
+        case 'info':
+            return nextHiddenFacts(ctx, REWARD_AMOUNTS.info[tierIndex]).map(id => ({ type: 'fact.reveal', id }));
+        case 'ally':
+            return [{ type: 'npc.disposition', npc: choice.npc, value: REWARD_AMOUNTS.ally[tierIndex] }];
+        case 'recover': {
+            const { health, resolve } = ctx.state.sheet;
+            const healthShare = health.now / Math.max(1, health.max);
+            const resolveShare = resolve.now / Math.max(1, resolve.max);
+            const out = healthShare <= resolveShare
+                ? [{ type: 'health', value: REWARD_AMOUNTS.recoverHealth[tierIndex] }]
+                : [{ type: 'resolve', value: REWARD_AMOUNTS.recoverResolve[tierIndex] }];
+            out.push({ type: 'status.remove', id: 'bleeding' });
+            return out;
+        }
+        case 'position':
+            return critical
+                ? [{ type: 'status.add', id: 'advantage' }, { type: 'status.remove', id: 'cornered' }, { type: 'status.remove', id: 'marked' }]
+                : [{ type: 'status.add', id: 'advantage' }];
+        default:
+            throw new RangeError(`Unknown reward: ${reward}`);
+    }
+}
+
+function choiceModifiers(choice, ctx) {
+    const extra = [];
+    if (choice.kind === 'assist') extra.push({ source: 'assist', value: 10 });
+    if (choice.kind === 'use-item') {
+        const item = findItem(ctx.state, choice.item);
+        if (item?.consumable === 'boost-15') extra.push({ source: `item:${item.key}`, value: 15 });
+    }
+    if (typeof ctx.signature?.modifiers === 'function') {
+        for (const entry of ctx.signature.modifiers(choice, ctx) || []) {
+            if (entry && Number.isFinite(entry.value) && entry.value !== 0) extra.push(entry);
+        }
+    }
+    return extra;
+}
+
+function useItemEffects(choice, ctx) {
+    if (choice.kind !== 'use-item' || !choice.item) return [];
+    return [{ type: 'item.use', key: choice.item }];
+}
+
+function consumableEffects(choice, ctx, consumables) {
+    if (choice.kind !== 'use-item') return [];
+    const item = findItem(ctx.state, choice.item);
+    const definition = item?.consumable ? consumables[item.consumable] : null;
+    return (definition?.effects || []).map(effect => ({ ...effect }));
+}
+
+/**
+ * Seals one validated choice: target, modifiers, chance and the five-row
+ * effects table, using the dice for any loot.
+ * @param {object} choice validated proposal
+ * @param {{state: object, world: object, tierId: string, turn: number, set: number, index: number, seed: string, campaignId: string, overBudget?: boolean, consumables?: object, signature?: {onSeal?: Function}}} ctx
+ */
+export function sealChoice(choice, ctx) {
+    const { state, tierId } = ctx;
+    const tier = TIERS[tierId];
+    const { target, modifiers } = computeTarget({
+        sheet: state.sheet,
+        skill: choice.skill,
+        band: choice.band,
+        tierId,
+        extra: choiceModifiers(choice, ctx),
+    });
+    const rewards = critical => choice.reward.flatMap(reward => rewardEffects(reward, choice, critical, ctx));
+    const costs = critical => choice.stakes.flatMap(stake => stakeCost(stake, choice, critical, ctx));
+    const always = useItemEffects(choice, ctx);
+    const onSuccess = consumableEffects(choice, ctx, ctx.consumables || {});
+    const successFlag = choice.flagOnSuccess ? [{ type: 'flag.set', id: choice.flagOnSuccess }] : [];
+    const failureFlag = choice.flagOnFailure ? [{ type: 'flag.set', id: choice.flagOnFailure }] : [];
+
+    const criticalSuccess = [...always, ...onSuccess, ...rewards(true), ...successFlag, { type: 'momentum' }];
+    if (choice.stakes.includes('time')) criticalSuccess.push({ type: 'doom', value: -1, rule: 'time-crit' });
+    const success = [...always, ...onSuccess, ...rewards(false), ...successFlag];
+    const partial = [...always, ...onSuccess, ...rewards(false), ...partialCost(choice, ctx), ...successFlag];
+    const failure = [...always, ...costs(false), ...failureFlag];
+    if (ctx.overBudget) failure.push({ type: 'doom', value: 1, source: 'overtime' });
+    const criticalFailure = [...always, ...costs(true), ...failureFlag];
+    if (tier.critFailExtraDoom) criticalFailure.push({ type: 'doom', value: tier.critFailExtraDoom, source: 'critical' });
+    for (let card = 0; card < tier.calamity.cards; card++) {
+        criticalFailure.push({ type: 'calamity', slot: `calamity:${ctx.turn * 10 + card}`, stakes: [...choice.stakes] });
+    }
+
+    const sealed = { criticalSuccess, success, partial, failure, criticalFailure };
+    if (typeof ctx.signature?.onSeal === 'function') ctx.signature.onSeal(choice, sealed, ctx);
+
+    const out = {
+        id: choiceId(ctx.turn, ctx.set, ctx.index),
+        text: stripCheckTags(choice.text),
+        skill: choice.skill,
+        band: choice.band,
+        risk: choice.risk,
+        stakes: [...choice.stakes],
+        reward: [...choice.reward],
+        kind: choice.kind || 'act',
+        target,
+        chance: successChance(target, tier),
+        modifiers,
+        sealed,
+    };
+    for (const key of ['npc', 'item', 'flagOnSuccess', 'flagOnFailure', 'source', 'affordance']) {
+        if (choice[key] !== undefined && choice[key] !== null) out[key] = choice[key];
+    }
+    return out;
+}
+
+function presentLivingNpc(state, npcId) {
+    if (!npcId) return false;
+    if (state.avatar && npcId === state.avatar.id) return Boolean(state.avatar.alive) && state.mode !== 'battle';
+    const npc = state.npcs?.[npcId];
+    return Boolean(npc?.alive) && (state.scene?.npcsPresent || []).includes(npcId);
+}
+
+/**
+ * Checks one proposal against 04 §4.6.2. Returns a list of error codes.
+ * @param {object} choice
+ * @param {{state: object, world: object, tierId: string, fateAllowed?: boolean, assistAvailable?: boolean, extraSkills?: string[]}} ctx
+ */
+export function validateChoice(choice, ctx) {
+    const errors = [];
+    if (!choice || typeof choice !== 'object') return ['not_a_choice'];
+    const text = stripCheckTags(choice.text);
+    if (text.length < CHOICE_TEXT_MIN || text.length > CHOICE_TEXT_MAX) errors.push('text_length');
+    const kind = choice.kind || 'act';
+    if (!CHOICE_KINDS.includes(kind)) errors.push('kind');
+    const skillKnown = SKILLS[choice.skill] || (ctx.extraSkills || []).includes(choice.skill);
+    if (kind === 'fate') {
+        if (choice.skill !== FATE_SKILL) errors.push('skill');
+        if (!ctx.fateAllowed) errors.push('fate_unavailable');
+    } else if (!skillKnown) {
+        errors.push('skill');
+    }
+    if (!(choice.band in BANDS)) errors.push('band');
+    if (!RISKS.includes(choice.risk)) errors.push('risk');
+    const stakes = Array.isArray(choice.stakes) ? choice.stakes : [];
+    const reward = Array.isArray(choice.reward) ? choice.reward : [];
+    if (stakes.length < 1 || stakes.length > 2 || new Set(stakes).size !== stakes.length || stakes.some(s => !STAKES.includes(s))) errors.push('stakes');
+    if (reward.length < 1 || reward.length > 2 || new Set(reward).size !== reward.length || reward.some(r => !REWARDS.includes(r))) errors.push('reward');
+    const needsNpc = stakes.includes('relationship') || reward.includes('ally') || kind === 'assist';
+    if (needsNpc && !presentLivingNpc(ctx.state, choice.npc)) errors.push('npc');
+    if (kind === 'assist' && !ctx.assistAvailable) errors.push('assist_unavailable');
+    const needsItem = stakes.includes('gear') || kind === 'use-item';
+    if (needsItem && !(ctx.state.sheet.inventory || []).some(item => item.key === choice.item)) errors.push('item');
+    const flags = new Set((ctx.world?.sealed?.flags || []).map(flag => flag.id));
+    for (const key of ['flagOnSuccess', 'flagOnFailure']) {
+        if (choice[key] !== undefined && choice[key] !== null && !flags.has(choice[key])) errors.push('flag');
+    }
+    if (reward.includes('progress') && (ctx.state.act || 1) > 1 && RISK_INDEX[choice.risk] < RISK_INDEX.medium) errors.push('progress_risk');
+    if (reward.includes('recover') && choice.risk === 'deadly') errors.push('recover_risk');
+    return errors;
+}
+
+/**
+ * Checks a whole set against 04 §4.6.3. Returns a list of error codes.
+ * @param {object[]} choices
+ * @param {{tierId: string, finale?: boolean, burned?: object[], fatePerSet?: number}} ctx
+ */
+export function validateChoiceSet(choices, ctx) {
+    const errors = [];
+    if (!Array.isArray(choices) || choices.length < CHOICE_SET_MIN || choices.length > CHOICE_SET_MAX) {
+        return ['set_size'];
+    }
+    if (ctx.finale) {
+        if (choices.length !== 3 || choices.some(choice => choice.kind !== 'finale')) errors.push('finale_shape');
+    } else {
+        if (!choices.some(choice => choice.reward.includes('progress'))) errors.push('no_progress');
+        const skills = new Set(choices.map(choice => choice.skill));
+        if (skills.size < (choices.length >= 4 ? 3 : 2)) errors.push('skill_variety');
+        if (new Set(choices.map(choice => choice.band)).size < 2) errors.push('band_variety');
+        if (ctx.tierId !== 'ironcat' && !choices.some(choice => RISK_INDEX[choice.risk] <= RISK_INDEX.medium)) errors.push('no_safe_choice');
+        const special = choices.filter(choice => ['assist', 'use-item', 'fate'].includes(choice.kind || 'act'));
+        const fates = special.filter(choice => choice.kind === 'fate').length;
+        const fateAllowance = Math.max(1, Math.min(2, ctx.fatePerSet || 1));
+        const overLimit = fates > 0 && fates === special.length ? fates > fateAllowance : special.length > 1;
+        if (overLimit) errors.push('special_kinds');
+    }
+    const shapes = choices.map(sameShapeKey);
+    if (new Set(shapes).size !== shapes.length) errors.push('duplicate_shape');
+    if (Array.isArray(ctx.burned) && ctx.burned.length) {
+        const burned = new Set(ctx.burned.map(intentKey));
+        if (choices.some(choice => burned.has(intentKey(choice)))) errors.push('repeats_burned');
+    }
+    return errors;
+}

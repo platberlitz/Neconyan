@@ -1,0 +1,566 @@
+{
+    "schema": "bk.genre/1",
+    "id": "space-opera",
+    "label": "Space Opera",
+    "pitch": "A battered ship, a loyal crew and a galaxy too big for any empire. Chase the stars, outrun the fleet and keep the lights on.",
+    "toneWords": [
+        "wonder",
+        "adventure",
+        "loyalty",
+        "vastness",
+        "daring",
+        "hope"
+    ],
+    "narrationGuide": "Paint the galaxy big and bright, with strange worlds around every jump. Keep the ship and its crew at the heart of every scene. Let danger feel cinematic and courage feel earned. When the power runs low, make the dark between stars press in.",
+    "skills": [
+        {
+            "id": "piloting",
+            "label": "Piloting",
+            "attribute": "agility"
+        },
+        {
+            "id": "engineering",
+            "label": "Engineering",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "diplomacy",
+            "label": "Diplomacy",
+            "attribute": "presence"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Resolve",
+        "supplies": "Ship Power"
+    },
+    "clockLabels": {
+        "doom": "The Fleet Closes In",
+        "objective": "The Mission"
+    },
+    "statusPool": [
+        "wounded",
+        "exhausted",
+        "marked",
+        "cornered",
+        "advantage",
+        "inspired",
+        "frightened"
+    ],
+    "mechanics": {
+        "signatureRule": "ship-systems",
+        "doomRate": 1,
+        "harmMix": {
+            "health": 0.5,
+            "resolve": 0.5
+        },
+        "startingSupplies": 3
+    },
+    "complicationDeck": [
+        {
+            "id": "console-sparks",
+            "stake": "harm",
+            "minor": true,
+            "title": "Console Sparks",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A bridge console bursts in a shower of sparks right beside your hand."
+        },
+        {
+            "id": "blaster-graze",
+            "stake": "harm",
+            "minor": false,
+            "title": "Blaster Graze",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "A bolt of blaster fire scorches past and burns a hot line along your shoulder."
+        },
+        {
+            "id": "hull-breach",
+            "stake": "harm",
+            "minor": false,
+            "title": "Hull Breach",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "The bulkhead tears open and the roar of escaping air drags you towards the stars."
+        },
+        {
+            "id": "void-stare",
+            "stake": "nerve",
+            "minor": true,
+            "title": "The Long Dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Through the viewport there is nothing at all, not a single star, for longer than there should be."
+        },
+        {
+            "id": "distress-call-silence",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Silent Distress Call",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A distress beacon repeats a familiar voice, but the ship it comes from has been dead for years."
+        },
+        {
+            "id": "power-drain",
+            "stake": "resource",
+            "minor": true,
+            "title": "Power Drain",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The cabin lights dim to amber as the reactor coughs and loses output."
+        },
+        {
+            "id": "reactor-leak",
+            "stake": "resource",
+            "minor": false,
+            "title": "Reactor Leak",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A coolant line ruptures and warning klaxons flood the engine room with red light."
+        },
+        {
+            "id": "nav-recalc",
+            "stake": "time",
+            "minor": true,
+            "title": "Jump Recalculation",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The navigation computer chimes an error and begins plotting the jump all over again."
+        },
+        {
+            "id": "fleet-on-scanners",
+            "stake": "time",
+            "minor": false,
+            "title": "Fleet on Scanners",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "Dozens of contacts blink onto the long-range scanner, moving in tight formation."
+        },
+        {
+            "id": "transponder-ping",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Transponder Ping",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Your old transponder code flashes up on a port authority screen, flagged in yellow."
+        },
+        {
+            "id": "imperial-alert",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Imperial Alert",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Every comms channel crackles with your ship's name and a reward for its capture."
+        },
+        {
+            "id": "crew-quarrel",
+            "stake": "relationship",
+            "minor": true,
+            "title": "Crew Quarrel",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Two of your crew square off in the galley, and the others look to you to settle it."
+        },
+        {
+            "id": "mutiny-whispers",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Mutiny Whispers",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Conversations stop when you walk into the mess, and someone has locked you out of the armoury."
+        },
+        {
+            "id": "betrayed-at-dock",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Betrayed at the Dock",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "The friend who promised safe harbour waits on the gantry with an imperial squad behind them."
+        },
+        {
+            "id": "tool-overload",
+            "stake": "gear",
+            "minor": true,
+            "title": "Overloaded Tool",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your multitool whines, overheats and spits out a puff of acrid smoke."
+        },
+        {
+            "id": "airlock-loss",
+            "stake": "gear",
+            "minor": false,
+            "title": "Lost to the Airlock",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "The cargo airlock cycles early and your best kit tumbles away into the void."
+        },
+        {
+            "id": "shields-down",
+            "stake": "gear",
+            "minor": false,
+            "title": "Shields Down",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                },
+                {
+                    "type": "supplies",
+                    "value": -2
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The shield generator dies with a groan and the next impact rocks the whole ship."
+        },
+        {
+            "id": "tractor-beam",
+            "stake": "position",
+            "minor": false,
+            "title": "Tractor Beam",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A blue beam locks onto the hull and the engines strain uselessly against it."
+        },
+        {
+            "id": "boarding-party",
+            "stake": "position",
+            "minor": false,
+            "title": "Boarding Party",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "health",
+                    "value": -4
+                }
+            ],
+            "mustDepict": "Cutting torches glow through the airlock door as armoured troopers force their way aboard."
+        },
+        {
+            "id": "decompression",
+            "stake": "harm",
+            "minor": false,
+            "title": "Explosive Decompression",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "The deck vents to space and you claw along the handrails with burning lungs until the seal slams shut."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "imperial-trooper",
+            "name": "Imperial Trooper",
+            "template": "minion",
+            "about": "White armour, drilled loyalty and a blaster rifle that is rarely as accurate as it should be."
+        },
+        {
+            "id": "pirate-raider",
+            "name": "Void Pirate",
+            "template": "minion",
+            "about": "Scavenger, opportunist and fond of boarding ships that look easier than they are."
+        },
+        {
+            "id": "bounty-hunter",
+            "name": "Bounty Hunter",
+            "template": "skirmisher",
+            "about": "Patient, well armed and very interested in the price on your head."
+        },
+        {
+            "id": "security-droid",
+            "name": "Security Droid",
+            "template": "minion",
+            "about": "Clanking, relentless and entirely without a sense of humour."
+        },
+        {
+            "id": "starfighter-ace",
+            "name": "Starfighter Ace",
+            "template": "skirmisher",
+            "about": "A hotshot pilot who never misses a chance to show off."
+        },
+        {
+            "id": "fleet-admiral",
+            "name": "Fleet Admiral",
+            "template": "elite",
+            "about": "Commands a battle group from a gleaming bridge and plays the long game."
+        },
+        {
+            "id": "alien-warlord",
+            "name": "Alien Warlord",
+            "template": "elite",
+            "about": "Rules a frontier system by strength and expects every visitor to kneel."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "ship-mechanic",
+            "name": "Ship Mechanic",
+            "about": "Talks to the engines, swears at the engines and somehow keeps them running."
+        },
+        {
+            "id": "smuggler-captain",
+            "name": "Smuggler Captain",
+            "about": "Charming, unreliable and always turns up at exactly the right moment."
+        },
+        {
+            "id": "loyal-droid",
+            "name": "Loyal Droid",
+            "about": "Fussy, brave and full of statistics nobody asked for."
+        },
+        {
+            "id": "rebel-envoy",
+            "name": "Rebel Envoy",
+            "about": "Carries hope and secrets between worlds, often at great personal cost."
+        }
+    ],
+    "lootTheme": [
+        "power cells",
+        "star charts",
+        "repair kits",
+        "medpacs",
+        "blaster upgrades",
+        "navigation codes",
+        "trade credits",
+        "alien artefacts",
+        "fuel canisters"
+    ],
+    "locationSeeds": [
+        "frontier space station",
+        "desert spaceport",
+        "derelict cruiser",
+        "asteroid mining colony",
+        "imperial dreadnought",
+        "jungle moon",
+        "orbital market",
+        "ice world outpost",
+        "nebula hideout",
+        "royal palace",
+        "shipyard",
+        "gas giant refinery"
+    ],
+    "namingBank": {
+        "people": [
+            "Captain Ilsa Varn",
+            "Teo Rask",
+            "Admiral Quorne",
+            "Ines Solenne",
+            "Rory Dorran",
+            "K7-Keel",
+            "Lio Antares",
+            "Seren Halstead",
+            "Brakka",
+            "Nim Calder",
+            "Orla Tess",
+            "Vexa Morrow",
+            "Dov Kessler",
+            "Talin Ro",
+            "Pix",
+            "Esme Varga",
+            "Grell",
+            "Hadley Okafor",
+            "Zara Nell",
+            "Corwin Ash"
+        ],
+        "places": [
+            "Halcyon Station",
+            "Varn Prime",
+            "The Outer Reach",
+            "Kestrel Drift",
+            "Solace Moon",
+            "Thornhold",
+            "Cinder Belt",
+            "Aurelia",
+            "The Shattered Gate",
+            "Kestrel Haven",
+            "Vael Nebula",
+            "Port Meridian"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The fleet scatters, the mission succeeds and your crew cheers as the ship jumps to light speed.",
+        "victory": "The mission is done, the ship is patched together with tape and hope, and the stars are yours again.",
+        "pyrrhic": "You win the day, but the ship limps home on emergency power with empty bunks behind you.",
+        "defeat": "The fleet closes the net, and your ship drifts into a hangar under imperial guns.",
+        "broken": "You still fly, but you no longer believe the stars hold anything worth chasing.",
+        "death": "Your ship becomes a new light in the night sky, burning bright and then gone.",
+        "forfeit": "You sell the ship, settle on a quiet farm world and only look up on clear nights."
+    },
+    "art": {
+        "qigStyle": "cinematic",
+        "promptFragments": [
+            "vast starfields and nebulae",
+            "sleek and battered starships",
+            "alien worlds on the horizon",
+            "glowing control panels",
+            "epic space vistas",
+            "blue engine glow"
+        ],
+        "negativeFragments": [
+            "medieval castle",
+            "modern city street",
+            "blurry",
+            "watermark",
+            "text artefacts"
+        ],
+        "backgroundSet": [
+            "bg-so-bridge",
+            "bg-so-spaceport",
+            "bg-so-station",
+            "bg-so-nebula",
+            "bg-so-derelict",
+            "bg-so-jungle-moon",
+            "bg-so-engine-room",
+            "bg-so-palace"
+        ],
+        "spriteSet": [
+            "sp-so-captain",
+            "sp-so-trooper",
+            "sp-so-pirate",
+            "sp-so-droid",
+            "sp-so-mechanic",
+            "sp-so-bounty-hunter",
+            "sp-so-admiral",
+            "sp-so-envoy"
+        ],
+        "atmosphere": {
+            "hue": 220,
+            "strength": 0.45
+        }
+    },
+    "content": {
+        "defaultIntensity": "mild",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

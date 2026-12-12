@@ -178,10 +178,10 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261212-lorebook-entry-scroll';
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261212-bk-mobile-layouts';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261212-lorebook-entry-scroll', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261212-bk-mobile-layouts', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
@@ -647,6 +647,7 @@ const NECONYAN_MODE_DEFINITIONS = Object.freeze([
     { id: 'conversation', label: 'Conversation', icon: 'fa-comments' },
     { id: 'meower', label: 'Meower', icon: 'fa-paw', extension: 'third-party/Neconyan-Hopper' },
     { id: 'story', label: 'Story Mode', icon: 'fa-feather-pointed', extension: 'third-party/Neconyan-Story-Mode' },
+    { id: 'boxes-and-kitties', label: 'Boxes & Kitties', icon: 'fa-dice-d20' },
 ]);
 const NECONYAN_MODE_IDS = new Set(NECONYAN_MODE_DEFINITIONS.map(mode => mode.id));
 let neconyanNativeToolsBound = false;
@@ -670,6 +671,9 @@ function getNeconyanModeDefinition(mode) {
 }
 
 export function getActualNeconyanMode() {
+    if (document.body?.classList.contains('bk-open')) {
+        return 'boxes-and-kitties';
+    }
     const sheld = document.getElementById('sheld');
     if (document.body?.classList.contains('sbstory') || document.getElementById('sbstory-bar')?.hidden === false) {
         return 'story';
@@ -682,6 +686,37 @@ export function getActualNeconyanMode() {
     }
     return 'roleplay';
 }
+
+// Boxes & Kitties loads only when opened; this stub forwards to the lazy module.
+let boxesAndKittiesModule = null;
+let boxesAndKittiesChatId = '';
+function loadBoxesAndKitties() {
+    boxesAndKittiesModule ||= import('./boxes-and-kitties/index.js').catch(error => {
+        boxesAndKittiesModule = null;
+        throw error;
+    });
+    return boxesAndKittiesModule;
+}
+globalThis.NeconyanModeLifecycle ||= {};
+globalThis.NeconyanModeLifecycle['boxes-and-kitties'] = Object.freeze({
+    async open(options = {}) {
+        const module = await loadBoxesAndKitties();
+        boxesAndKittiesChatId = String(getCurrentChatId() || '');
+        return module.open(options);
+    },
+    async close() {
+        return boxesAndKittiesModule ? (await boxesAndKittiesModule).close() : true;
+    },
+    isBusy() {
+        return Boolean(document.body?.classList.contains('bk-open') && globalThis.NeconyanBoxesAndKitties?.isBusy?.());
+    },
+});
+eventSource.on(event_types.CHAT_CHANGED, () => {
+    const chatId = String(getCurrentChatId() || '');
+    if (chatId && chatId !== boxesAndKittiesChatId && document.body?.classList.contains('bk-open')) {
+        void globalThis.NeconyanModeLifecycle['boxes-and-kitties'].close().finally(() => queueNeconyanModeSync());
+    }
+});
 
 function getNeconyanModeLifecycle(mode) {
     const normalizedMode = normalizeNeconyanMode(mode);
@@ -881,6 +916,16 @@ async function closeActiveNeconyanMode(targetMode, expectedContext, { presentati
         }
     }
 
+    if (activeMode === 'boxes-and-kitties') {
+        try {
+            const closed = (await getNeconyanModeLifecycle('boxes-and-kitties').close()) !== false;
+            return closed && isNeconyanModeContextCurrent(expectedContext);
+        } catch (error) {
+            console.error('Could not close Boxes & Kitties.', error);
+            return false;
+        }
+    }
+
     if (activeMode === 'meower') {
         const lifecycle = getNeconyanModeLifecycle('meower');
         try {
@@ -900,7 +945,7 @@ async function closeActiveNeconyanMode(targetMode, expectedContext, { presentati
     return true;
 }
 
-async function activateNeconyanMode(mode) {
+async function activateNeconyanMode(mode, options = {}) {
     const targetMode = normalizeNeconyanMode(mode);
     if (!targetMode) {
         globalThis.toastr?.warning?.('That Neconyan mode is unavailable.', 'Modes');
@@ -915,6 +960,9 @@ async function activateNeconyanMode(mode) {
         const definition = getNeconyanModeDefinition(targetMode);
         const expectedContext = getNeconyanModeContext();
         if (targetMode === 'roleplay' && !hasActiveCharacterChat() && !getActiveNeconyanAvatar()) {
+            if (getActualNeconyanMode() === 'boxes-and-kitties' && !await closeActiveNeconyanMode(targetMode, expectedContext)) {
+                return false;
+            }
             return promptForNeconyanCharacter(targetMode);
         }
         if (getActualNeconyanMode() === targetMode) {
@@ -1013,6 +1061,15 @@ async function activateNeconyanMode(mode) {
             }
             if (!activated) {
                 globalThis.toastr?.warning?.('Story Mode could not be opened. Check its extension settings and try again.', 'Story Mode');
+            }
+        } else if (targetMode === 'boxes-and-kitties') {
+            try {
+                activated = (await getNeconyanModeLifecycle(targetMode).open(options)) !== false;
+            } catch (error) {
+                console.error('Could not open Boxes & Kitties.', error);
+            }
+            if (!activated) {
+                globalThis.toastr?.warning?.('Boxes & Kitties could not be opened. Check your connection and try again.', 'Boxes & Kitties');
             }
         }
 
@@ -23715,6 +23772,14 @@ export async function consumeNeconyanRoute() {
         openShell('left', 'api');
     } else if (view === 'settings') {
         openShell('right', 'settings');
+    } else if (view === 'boxes-and-kitties') {
+        const target = { campaign: params.get('campaign') || '', chronicle: params.get('chronicle') || '' };
+        params.delete('campaign');
+        params.delete('chronicle');
+        // Opening waits for the shell to finish starting; the import never delays startup.
+        window.addEventListener('neconyan:ready', () => {
+            void activateNeconyanMode('boxes-and-kitties', { route: target });
+        }, { once: true });
     } else {
         return;
     }

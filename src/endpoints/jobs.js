@@ -340,7 +340,7 @@ router.post('/submit', (request, response) => {
         return response.status(accepted.created ? 202 : 200).json({ job: accepted.job, created: accepted.created });
     } catch (error) {
         // The body parser rejects an oversized intent before this handler; the
-        // store rejects an intent that would not fit the ledger.
+        // store rejects an intent that would not fit the job store.
         return fail(response, error);
     }
 });

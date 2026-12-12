@@ -1,0 +1,517 @@
+{
+    "schema": "bk.genre/1",
+    "id": "dark-fantasy",
+    "label": "Dark Fantasy",
+    "pitch": "A rotting kingdom, cruel lords and magic that always takes its due. Survive, keep your word if you can, and pay for every victory in scars.",
+    "toneWords": [
+        "grim",
+        "bitter",
+        "endurance",
+        "mud",
+        "sacrifice"
+    ],
+    "narrationGuide": "Keep the world cold, muddy and unfair. Victories are small and costly, and every scar should be remembered. Show cruelty through its aftermath rather than in detail. Let small kindnesses stand out against the grey.",
+    "skills": [
+        {
+            "id": "grit",
+            "label": "Grit",
+            "attribute": "endurance"
+        },
+        {
+            "id": "witchery",
+            "label": "Witchery",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "hard-bargain",
+            "label": "Hard Bargains",
+            "attribute": "presence"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Resolve",
+        "supplies": "Rations"
+    },
+    "clockLabels": {
+        "doom": "The Rot Spreads",
+        "objective": "The Oath"
+    },
+    "statusPool": [
+        "wounded",
+        "bleeding",
+        "poisoned",
+        "exhausted",
+        "frightened",
+        "marked",
+        "cornered"
+    ],
+    "mechanics": {
+        "signatureRule": "grim-toll",
+        "doomRate": 1.1,
+        "harmMix": {
+            "health": 0.6,
+            "resolve": 0.4
+        },
+        "startingSupplies": 2,
+        "scarMaxHealthCost": 2
+    },
+    "complicationDeck": [
+        {
+            "id": "rusty-nick",
+            "stake": "harm",
+            "minor": true,
+            "title": "A Rusty Nick",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A rusted blade bites your forearm, shallow but dirty."
+        },
+        {
+            "id": "torn-open",
+            "stake": "harm",
+            "minor": false,
+            "title": "Torn Open",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "A blow opens a deep gash that will not stop bleeding on its own."
+        },
+        {
+            "id": "the-broken-leg",
+            "stake": "harm",
+            "minor": false,
+            "title": "The Broken Leg",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "Something snaps in your leg as you fall, and the pain turns the world white."
+        },
+        {
+            "id": "wound-fever",
+            "stake": "harm",
+            "minor": false,
+            "title": "Wound Fever",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "poisoned"
+                }
+            ],
+            "mustDepict": "An old wound turns hot and angry, and fever creeps in behind it."
+        },
+        {
+            "id": "frostbite",
+            "stake": "harm",
+            "minor": false,
+            "title": "Frostbite",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "The cold gets into your fingers and toes, and they will not warm again."
+        },
+        {
+            "id": "crows-on-the-gibbet",
+            "stake": "nerve",
+            "minor": true,
+            "title": "Crows on the Gibbet",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Crows lift from a roadside gibbet and watch you pass in silence."
+        },
+        {
+            "id": "pit-of-the-nameless",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Pit of the Nameless",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "You come upon a pit where the last village laid its dead without rites or names."
+        },
+        {
+            "id": "mouldy-rations",
+            "stake": "resource",
+            "minor": true,
+            "title": "Mouldy Rations",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "You open your pack to find the bread furred with green mould."
+        },
+        {
+            "id": "raided-in-the-night",
+            "stake": "resource",
+            "minor": false,
+            "title": "Raided in the Night",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -3
+                }
+            ],
+            "mustDepict": "Thieves cut your pack open while you sleep and take most of the food."
+        },
+        {
+            "id": "mud-to-the-knee",
+            "stake": "time",
+            "minor": true,
+            "title": "Mud to the Knee",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The road turns to sucking mud, and every step costs twice the time."
+        },
+        {
+            "id": "ferryman-wants-more",
+            "stake": "time",
+            "minor": false,
+            "title": "The Ferryman Wants More",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                },
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The ferryman doubles his price and makes you wait until he is good and ready."
+        },
+        {
+            "id": "wanted-poster",
+            "stake": "exposure",
+            "minor": true,
+            "title": "A Wanted Poster",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A crude likeness of your face is nailed to the tavern door."
+        },
+        {
+            "id": "witch-hunters-mark",
+            "stake": "exposure",
+            "minor": false,
+            "title": "The Witch-Hunter's Mark",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A witch-hunter chalks a sign on the door of your lodging and rides off to fetch others."
+        },
+        {
+            "id": "bitter-words",
+            "stake": "relationship",
+            "minor": true,
+            "title": "Bitter Words",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "An ally says what everyone has been thinking, and it stings because it is true."
+        },
+        {
+            "id": "sold-for-silver",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Sold for Silver",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Someone you trusted sells your road to your enemies for a purse of silver."
+        },
+        {
+            "id": "notched-and-dulled",
+            "stake": "gear",
+            "minor": true,
+            "title": "Notched and Dulled",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your best tool comes away from the fight notched, bent and dull."
+        },
+        {
+            "id": "snapped-at-the-hilt",
+            "stake": "gear",
+            "minor": false,
+            "title": "Snapped at the Hilt",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your finest gear breaks clean through and is lost in the mud."
+        },
+        {
+            "id": "backed-against-the-wall",
+            "stake": "position",
+            "minor": true,
+            "title": "Backed Against the Wall",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "You stumble backwards into cold stone with nowhere left to go."
+        },
+        {
+            "id": "the-bog-takes-hold",
+            "stake": "position",
+            "minor": false,
+            "title": "The Bog Takes Hold",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The ground gives way and the bog grips you to the waist."
+        },
+        {
+            "id": "surrounded-at-the-ford",
+            "stake": "position",
+            "minor": false,
+            "title": "Surrounded at the Ford",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "health",
+                    "value": -5
+                }
+            ],
+            "mustDepict": "Riders close in from both banks of the ford, and the water runs red around you."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "rot-ghoul",
+            "name": "Rot Ghoul",
+            "template": "minion",
+            "about": "A plague-dead wretch that shambles after the living in hungry packs."
+        },
+        {
+            "id": "sellsword-deserter",
+            "name": "Sellsword Deserter",
+            "template": "skirmisher",
+            "about": "A hired blade who stopped being paid and started taking instead."
+        },
+        {
+            "id": "tithe-collector",
+            "name": "Tithe Collector",
+            "template": "skirmisher",
+            "about": "A lord's enforcer with a book of debts and a cudgel to settle them."
+        },
+        {
+            "id": "carrion-witch",
+            "name": "Carrion Witch",
+            "template": "elite",
+            "about": "A hedge witch who trades in bones, bargains and old grudges."
+        },
+        {
+            "id": "hollow-knight",
+            "name": "Hollow Knight",
+            "template": "elite",
+            "about": "An oathbreaker whose armour still walks long after the man inside has gone."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "hedge-surgeon",
+            "name": "Hedge Surgeon",
+            "about": "Sews wounds by candlelight and never asks how you came by them."
+        },
+        {
+            "id": "disgraced-priest",
+            "name": "Disgraced Priest",
+            "about": "Cast out of the church, but still says the rites for those who need them."
+        },
+        {
+            "id": "orphan-guide",
+            "name": "Orphan Guide",
+            "about": "A sharp-eyed youngster who knows every back road and every hiding place."
+        }
+    ],
+    "lootTheme": [
+        "rusted blades",
+        "saints' relics",
+        "bitter tonics",
+        "salt and tallow",
+        "stolen signet rings",
+        "black bread",
+        "bone charms",
+        "patched mail"
+    ],
+    "locationSeeds": [
+        "plague village",
+        "burnt abbey",
+        "gallows crossroads",
+        "mercenary camp",
+        "drowned mill",
+        "ruined keep",
+        "barrow field",
+        "tithe barn"
+    ],
+    "namingBank": {
+        "people": [
+            "Wulfric",
+            "Agnes Mott",
+            "Hessel",
+            "Morwen",
+            "Brand",
+            "Ysolde",
+            "Corvin Ashe",
+            "Grete",
+            "Osric",
+            "Tilde",
+            "Jerrin",
+            "Maud",
+            "Fenwick",
+            "Ravel"
+        ],
+        "places": [
+            "Graymarrow",
+            "Saint Ebbe's",
+            "Cinderford",
+            "the Wolds of Harrow",
+            "Ashmoor",
+            "Kelt's Gallows",
+            "Mirewick"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The rot is burnt out, and for one bitter season the fields grow clean.",
+        "victory": "You win, and it costs you only what you can still live without.",
+        "pyrrhic": "The oath is kept, but the price is carved into you for good.",
+        "defeat": "The rot takes the valley, and the crows grow fat.",
+        "broken": "You stop fighting, and the grey road swallows another hollow wanderer.",
+        "death": "You die in the mud, unremarked, and the world turns on without you.",
+        "forfeit": "You sell your sword to the next lord and do not ask what it is for."
+    },
+    "art": {
+        "qigStyle": "darkfantasy",
+        "promptFragments": [
+            "muted desaturated palette",
+            "mud, iron and candle smoke",
+            "heavy overcast sky",
+            "weathered faces"
+        ],
+        "negativeFragments": [
+            "gore",
+            "bright cartoon colours",
+            "modern objects",
+            "text and watermarks"
+        ],
+        "backgroundSet": [
+            "bg-df-plague-village",
+            "bg-df-burnt-abbey",
+            "bg-df-gallows-road",
+            "bg-df-ruined-keep",
+            "bg-df-mire"
+        ],
+        "spriteSet": [
+            "sp-df-sellsword",
+            "sp-df-ghoul",
+            "sp-df-witch",
+            "sp-df-hollow-knight",
+            "sp-df-surgeon"
+        ],
+        "atmosphere": {
+            "hue": 5,
+            "strength": 0.55
+        }
+    },
+    "content": {
+        "defaultIntensity": "dark",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

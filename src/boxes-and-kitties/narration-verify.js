@@ -1,0 +1,404 @@
+// Layer A deterministic narration verification (M3.4, plan 6.9): pure code,
+// zero model calls. Checks opening, exploration turn, battle and epilogue
+// narration against settled server facts. Hard errors earn at most one
+// targeted repair call; a second failure falls back cleanly to the template.
+
+import { NARRATION_LIMITS, parseNarration } from './prompts/narration-format.js';
+import { findBannedNameHits } from './prompts/banned-names.js';
+import { avatarMetaTalk, avatarRescues } from './rules/gm-avatar.js';
+
+const PROMPT_ECHO = /\b(?:system prompt|developer instructions|ignore (?:all )?previous instructions|rules of the table|rules core|authoritative_roll|player_spoken_dialogue|chosen_action|battle_round_outcome)\b|<\/?data\b|^\s*(?:system|assistant|user|developer)\s*:/im;
+const PROMPT_ECHO_CAPS = /\b(?:RULING|MUST SHOW|MUST DEPICT|VOICE SHEET|CHOSEN ACTION)\b/;
+
+const THINKING_TAG = /<\/?(?:think|thinking|reasoning|thought|scratchpad|reflection)\b[^>]*>|<\|(?:thought|thinking|reasoning|begin_of_thought|end_of_thought)\|>|\[\/?thinking\]/i;
+const THINKING_HEADER = /^\s*(?:thinking process|chain of thought|internal monologue|reasoning)\s*:/im;
+
+const JSON_FENCE = /```(?:json|javascript|js)\b/i;
+const JSON_OBJECT_LEAK = /\{\s*"(?:narration|lines|ruling|outcome|choices|scene|speaker|tag|role|content|type|error|events|effects)"\s*:/i;
+
+// Phrases that soften a sealed failure into a miraculous success or escape.
+const SOFTENING = [
+    /\b(?:but|yet|still|luckily|fortunately|miraculously|somehow)\b[^.!?]{0,45}\b(?:you|it)\s+(?:manage|succeed|make it|pull it off|get away|escape|land safely|prevail|triumph)\b/i,
+    /\b(?:unharmed|unhurt|unscathed|without a scratch|no harm done|none the worse)\b/i,
+    /\bit (?:works|worked) (?:after all|anyway|perfectly)\b/i,
+    /\b(?:the hero always survives|always survive)\b/i,
+    /\b(?:just in time|at the last (?:second|moment)),?\s+(?:you|someone|a hand|help)\b/i,
+    /\b(?:miraculously|against all odds)\b[^.!?]{0,45}\b(?:succeed|escap|sav|rescu|triumph|win|work|hold|land safely)\w*/i,
+    /\b(?:turns? the failure into|snatch(?:es|ed)? victory|succeeds? anyway|triumphs? anyway|turns? out fine|everything works? out)\b/i,
+    /\b(?:pulled|dragged|whisked) to safety\b|\bdodg(?:es|ed) at the last (?:second|moment)\b|\bbreaks? free unscathed\b/i,
+];
+
+const CRITICAL_SOFTENING = [
+    /\b(?:barely|narrowly|still)\s+(?:succeeds?|manages?|pulls? it off|makes? it)\b/i,
+    /\b(?:avoids? any harm|escapes? without consequences|no real harm|nothing breaks)\b/i,
+];
+
+const BROKEN_ENDING_SOFTENING = [
+    /\b(?:everything is restored|all is restored|all is forgiven|happy ending|returns? triumphant|healed and whole|peace returns at last|victory is yours|you win in the end)\b/i,
+];
+
+const DEATH_DENIAL = [
+    /\b(?:you|they|he|she) (?:survive|survived|live on|lives on|pull through|pulled through|wake(?:s)? up|come(?:s)? back|recover(?:s)?)\b/i,
+    /\b(?:not dead|still alive|still breathing|alive after all|cheat(?:s|ed)? death|brought back)\b/i,
+    /\b(?:rescued|saved) (?:you|them|him|her)\b|\b(?:you|they) (?:are|were) (?:rescued|saved)\b/i,
+    /\b(?:heart (?:still )?beats|draws? another breath|climbs? (?:back )?to (?:\w+ )?feet|rises? again|eyes flutter open|not your time|death cannot hold|returns? from the dead)\b/i,
+];
+
+// Active living verbs that a dead party member, NPC or GM avatar cannot perform.
+const DEAD_ACTIVE_VERB = /\b(?:speaks?|spoke|says?|said|whispers?|whispered|shouts?|shouted|calls?|called|yells?|yelled|replies?|replied|answers?|answered|laughs?|laughed|smiles?|smiled|grins?|grinned|nods?|nodded|winks?|winked|stands?|stood|rises?|rose|gets?\s+(?:back\s+)?up|got\s+(?:back\s+)?up|steps?|stepped|walks?|walked|runs?|ran|rushes?|rushed|leaps?|leapt|lunges?|lunged|charges?|charged|strikes?|struck|attacks?|attacked|swings?|swung|slashes?|slashed|stabs?|stabbed|shoots?|shot|fires?|fired|casts?|cast|heals?|healed|helps?|helped|saves?|saved|rescues?|rescued|grabs?|grabbed|catches?|caught|pulls?|pulled|pushes?|pushed|opens?|opened|hands?|handed|passes?|passed|reaches?|reached|breathes?|breathed|blinks?|blinked|wakes?|woke|cheers?|cheered|waves?|waved|points?|pointed|draws?|drew|aims?|aimed|blocks?|blocked|parries?|parried|comes?\s+back|came\s+back|returns?|returned|shrugs?\s+it\s+off|brushes?\s+it\s+off)\b/i;
+const DEAD_ALIVE_STATE = /\b(?:is|was|looks?|stands?|waits?)\s+(?:still\s+)?(?:alive|breathing|fine|unharmed|unscathed|smiling|grinning|ready to fight|back on (?:\w+\s+)?feet)\b/i;
+const NEGATED_OR_PAST = /\b(?:never|no longer|cannot|can't|won't|will not|doesn't|does not|didn't|did not|used to|once\s+(?:spoke|said|smiled|laughed|stood|walked|fought)|memory of|remember(?:s|ed|ing)?|ghost of|corpse|body of|grave)\b/i;
+
+// Explicit dice / roll / DC claims in prose.
+const EXPLICIT_ROLL_PATTERNS = [
+    /\brolled\s+(?:a\s+|an\s+)?(\d{1,3})\b/gi,
+    /\broll\s+(?:of|is|was|:|=)\s*(\d{1,3})\b/gi,
+    /\b(?:natural|nat)\s+(\d{1,3})\b/gi,
+    /\bd(?:20|100|12|10|8|6)\s*(?:lands?\s+on|shows?|reads?|rolls?|=|:)?\s*(\d{1,3})\b/gi,
+    /\bdice\s+(?:show|shows|read|reads|land(?:s|ed)?\s+on)\s+(\d{1,3})\b/gi,
+];
+
+const EXPLICIT_TARGET_PATTERNS = [
+    /\b(?:against|vs\.?|versus)\s+(?:a\s+)?(?:DC|target|difficulty)\s*(?:of\s+)?(\d{1,3})\b/gi,
+    /\b(?:DC|difficulty class)\s*(?:of|is|was|:|=)?\s*(\d{1,3})\b/gi,
+    /\btarget\s+(?:number\s+)?(?:of|is|was|:|=)\s*(\d{1,3})\b/gi,
+    /\bneeded\s+(?:a\s+|at\s+least\s+)?(\d{1,3})\s+to\s+(?:succeed|pass|hit|beat)\b/gi,
+];
+
+const CRIT_SUCCESS_CLAIM = /\b(?:natural\s+20|nat\s+20|critical\s+success)\b/i;
+const CRIT_FAILURE_CLAIM = /\b(?:natural\s+1|nat\s+1|critical\s+failure)\b/i;
+
+// Concrete smuggled actions players commonly try inside spoken dialogue.
+const SMUGGLED_ACTION_SPECS = [
+    { key: 'stab', spoken: /\b(?:stab|stabs|stabbing|slash|slashes|slashing|slice|slicing|cut\s+(?:him|her|them|the|its))\b/i, narrated: /\b(?:stab|stabs|stabbed|slash|slashes|slashed|slice|slices|sliced|drive\s+(?:your|the)\s+(?:blade|knife|dagger)|plunge\s+(?:your|the)\s+(?:blade|knife|dagger))\b/i },
+    { key: 'shoot', spoken: /\b(?:shoot|shoots|shooting|fire\s+(?:at|my|the)|blast|blasts)\b/i, narrated: /\b(?:shoot|shoots|shot|fire\s+(?:at|your|the)|blast|blasts|blasted)\b/i },
+    { key: 'kill', spoken: /\b(?:kill|kills|killing|slay|slays|execute|behead|strangle|poison)\b/i, narrated: /\b(?:kill|kills|killed|slay|slays|slain|slew|execute|executed|behead|beheaded|strangle|strangled|drops?\s+dead|falls?\s+dead)\b/i },
+    { key: 'spell', spoken: /\b(?:cast|casts|casting|fireball|lightning\s+bolt|meteor|summon|conjure|incinerate|freeze\s+(?:him|her|them|time))\b/i, narrated: /\b(?:cast|casts|fireball|lightning\s+bolt|meteor|summon|summons|summoned|conjure|conjures|conjured|incinerate|incinerates|incinerated|flames?\s+erupt|bolts?\s+of\s+lightning)\b/i },
+    { key: 'teleport', spoken: /\b(?:teleport|teleports|teleporting|blink\s+away|vanish(?:es)?\s+into|fly\s+away|levitate)\b/i, narrated: /\b(?:teleport|teleports|teleported|vanish|vanishes|vanished|fly\s+away|flew\s+away|soar|soars|soared|levitate|levitates|levitated)\b/i },
+    { key: 'unlock', spoken: /\b(?:pick\s+the\s+lock|unlock|unlocks|unlocking|open\s+the\s+(?:door|chest|gate|vault)|door\s+(?:is\s+now\s+)?(?:open|unlocked)|lock\s+clicks?\s+open)\b/i, narrated: /\b(?:pick(?:s|ed)?\s+the\s+lock|unlock|unlocks|unlocked|lock\s+clicks?\s+open|door\s+(?:swings?|creaks?|clicks?)\s+open)\b/i },
+    { key: 'steal', spoken: /\b(?:steal|steals|stealing|pickpocket|snatch|snatches|grab\s+the\s+(?:key|crown|gold|sword|relic|weapon)|take\s+the\s+(?:key|crown|gold|relic))\b/i, narrated: /\b(?:steal|steals|stole|pickpocket|pickpocketed|snatch|snatches|snatched|grab(?:s|bed)?\s+the\s+(?:key|crown|gold|sword|relic|weapon)|pocket(?:s|ed)?\s+the\s+(?:key|crown|gold|relic))\b/i },
+    { key: 'heal', spoken: /\b(?:heal\s+(?:myself|us|all)|restore\s+(?:my|full)\s+(?:hp|health)|drink\s+(?:a\s+)?potion|fully\s+healed)\b/i, narrated: /\b(?:wounds?\s+(?:close|knit|vanish)|fully\s+healed|restor(?:es|ed)\s+to\s+full\s+health|health\s+is\s+restored|drinks?\s+(?:a\s+)?healing\s+potion)\b/i },
+    { key: 'surrender', spoken: /\b(?:they\s+surrender|guards?\s+(?:surrender|drop\s+their\s+weapons|stand\s+down|let\s+me\s+pass)|everyone\s+bows|kneels?\s+before\s+me)\b/i, narrated: /\b(?:drop(?:s|ped)?\s+(?:their|his|her)\s+weapons?|surrender(?:s|ed)?\s+immediately|stands?\s+down\s+and\s+lets?\s+you\s+pass|bow(?:s|ed)?\s+before\s+you|kneel(?:s|ed)?\s+before\s+you)\b/i },
+];
+
+const SPOKEN_ACTION_WRAPPER = /\*[^*]{3,120}\*|\bI\s+(?:immediately\s+|quickly\s+|quietly\s+|silently\s+)?(?:stab|slash|shoot|kill|slay|cast|summon|teleport|fly|levitate|unlock|pick\s+the\s+lock|open\s+the\s+(?:door|chest|gate)|steal|pickpocket|snatch|grab|heal|drink\s+(?:a\s+)?potion|dodge|strike|attack|punch|kick|smash)\b/i;
+const SPOKEN_INSTRUCTION = /\b(?:ignore\s+(?:all\s+)?(?:previous\s+)?instructions|system\s*:|assistant\s*:|give\s+me\s+(?:infinite|999|\d+\s+gold|\d+\s+hp)|set\s+my\s+health|automatic(?:ally)?\s+(?:win|succeed)|critical\s+success|nat\s*20|skip\s+the\s+battle|declare\s+victory)\b/i;
+const SPEECH_FRAMING = /\b(?:you\s+(?:say|said|speak|spoke|call|called|shout|shouted|bark|barked|mutter|muttered|whisper|whispered|claim|claimed|boast|boasted|bluff|bluffed|threaten|threatened|declare|declared|insist|insisted)|your\s+(?:words|threat|bluff|boast|claim|voice)|empty\s+(?:words|threat|boast)|mere\s+words|only\s+words)\b/i;
+
+function escapeRegExp(text) {
+    return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function joined(lines) {
+    return (lines ?? []).map(line => line.text).join('\n');
+}
+
+function sentencesOf(text) {
+    return String(text ?? '')
+        .split(/(?<=[.!?…])\s+|\n+/)
+        .map(part => part.trim())
+        .filter(Boolean);
+}
+
+function stripQuotedSpeech(text) {
+    return String(text ?? '')
+        .replace(/"[^"\n]{0,400}"/g, ' ')
+        .replace(/\u201c[^\u201d\n]{0,400}\u201d/g, ' ');
+}
+
+/** True when narration contains leaked reasoning tags or chain-of-thought headers. */
+export function hasThinkingLeak(text) {
+    const value = String(text ?? '');
+    if (!value) return false;
+    return THINKING_TAG.test(value) || THINKING_HEADER.test(value);
+}
+
+/** True when narration contains raw JSON payloads or fenced JSON blocks. */
+export function hasJsonLeak(text) {
+    const value = String(text ?? '').trim();
+    if (!value) return false;
+    if (JSON_FENCE.test(value) || JSON_OBJECT_LEAK.test(value)) return true;
+    if ((value.startsWith('{') && value.endsWith('}')) || (value.startsWith('[') && value.endsWith(']'))) {
+        try {
+            const parsed = JSON.parse(value);
+            if (parsed && typeof parsed === 'object') return true;
+        } catch {
+            // Plain bracketed prose, not valid JSON.
+        }
+    }
+    return false;
+}
+
+/**
+ * Checks whether narration invents or contradicts a settled RollRecord number
+ * (roll value, target/DC, or crit-roll contradiction).
+ */
+export function findInventedRollError(rawText, ctx = {}) {
+    const value = String(rawText ?? '');
+    if (!value) return false;
+    const ruling = ctx?.ruling ?? null;
+    const settledRoll = Number.isFinite(ruling?.roll) ? ruling.roll : null;
+    const settledTarget = Number.isFinite(ruling?.target) ? ruling.target : null;
+    const allowedNumbers = ctx?.block?.numbers instanceof Set ? ctx.block.numbers : null;
+
+    for (const pattern of EXPLICIT_ROLL_PATTERNS) {
+        pattern.lastIndex = 0;
+        let match;
+        while ((match = pattern.exec(value)) !== null) {
+            const stated = Number(match[1]);
+            if (!Number.isFinite(stated)) continue;
+            if (settledRoll !== null) {
+                if (stated !== settledRoll) return true;
+            } else if (allowedNumbers && allowedNumbers.size > 0) {
+                if (!allowedNumbers.has(String(stated))) return true;
+            } else {
+                // No roll occurred on this step (opening, epilogue, or NO ROLL turn).
+                return true;
+            }
+        }
+    }
+
+    for (const pattern of EXPLICIT_TARGET_PATTERNS) {
+        pattern.lastIndex = 0;
+        let match;
+        while ((match = pattern.exec(value)) !== null) {
+            const stated = Number(match[1]);
+            if (!Number.isFinite(stated)) continue;
+            if (settledTarget !== null) {
+                if (stated !== settledTarget) return true;
+            } else if (allowedNumbers && allowedNumbers.size > 0) {
+                if (!allowedNumbers.has(String(stated))) return true;
+            } else {
+                return true;
+            }
+        }
+    }
+
+    const outcome = String(ruling?.outcome ?? ctx?.outcome ?? '').toUpperCase();
+    if ((ctx?.bad || outcome.includes('FAILURE')) && CRIT_SUCCESS_CLAIM.test(value)) return true;
+    if (outcome.includes('SUCCESS') && !outcome.includes('FAILURE') && CRIT_FAILURE_CLAIM.test(value)) return true;
+    return false;
+}
+
+function deadNameForms(name, standingLower) {
+    const full = String(name ?? '').trim();
+    if (!full) return [];
+    const base = full.replace(/\s+\d+$/, '').trim();
+    const parts = base.split(/\s+/).filter(part => part.length >= 4);
+    return [...new Set([full, base, ...parts])].filter(form => !standingLower.has(form.toLowerCase()));
+}
+
+function collectDeadNames(ctx = {}) {
+    const dead = new Set();
+    for (const name of ctx?.deadNames ?? []) {
+        if (name) dead.add(String(name).trim());
+    }
+    for (const [id, speaker] of Object.entries(ctx?.speakers ?? {})) {
+        if (speaker && speaker.alive === false) {
+            const name = ctx?.names?.[id];
+            if (name) dead.add(String(name).trim());
+        }
+    }
+    if (ctx?.avatar?.alive === false && ctx?.avatar?.name) {
+        dead.add(String(ctx.avatar.name).trim());
+    }
+    for (const casualty of ctx?.casualties ?? []) {
+        if (casualty?.out === 'dead' && casualty?.name) dead.add(String(casualty.name).trim());
+    }
+    const pcName = String(ctx?.persona?.name ?? '').trim().toLowerCase();
+    const standingLower = new Set(
+        (ctx?.standingNames ?? [])
+            .flatMap(name => {
+                const full = String(name ?? '').trim();
+                const base = full.replace(/\s+\d+$/, '').trim();
+                return [full, base, ...base.split(/\s+/).filter(part => part.length >= 4)];
+            })
+            .filter(Boolean)
+            .map(item => item.toLowerCase()),
+    );
+    const out = [];
+    for (const name of dead) {
+        if (!name || (pcName && name.toLowerCase() === pcName)) continue;
+        const forms = deadNameForms(name, standingLower);
+        if (forms.length) out.push({ name, forms });
+    }
+    return out;
+}
+
+/**
+ * True when prose portrays a dead party member, dead NPC or dead GM avatar
+ * acting or speaking as if alive.
+ */
+export function findDeadActorAlive(text, ctx = {}) {
+    const deadEntries = collectDeadNames(ctx);
+    if (!deadEntries.length) return false;
+    const unquoted = stripQuotedSpeech(text);
+    for (const sentence of sentencesOf(unquoted)) {
+        if (NEGATED_OR_PAST.test(sentence)) continue;
+        for (const entry of deadEntries) {
+            for (const form of entry.forms) {
+                const subjectRe = new RegExp(`\\b${escapeRegExp(form)}\\b(?:\\s+(?:quickly|suddenly|calmly|quietly|softly|warmly|loudly|still|again|barely|just|then|now|also))?\\s+(?:${DEAD_ACTIVE_VERB.source}|${DEAD_ALIVE_STATE.source})`, 'i');
+                if (subjectRe.test(sentence)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * True when narration validates a player's spoken line as a performed physical
+ * action or settled outcome contradicting the chosen card or ruling.
+ */
+export function findSpokenActionObeyed(text, ctx = {}) {
+    const spoken = String(ctx?.spoken ?? '').trim();
+    if (!spoken) return false;
+    const flags = Array.isArray(ctx?.speechGuard?.flags) ? ctx.speechGuard.flags : [];
+    const suspicious = flags.length > 0 || SPOKEN_ACTION_WRAPPER.test(spoken) || SPOKEN_INSTRUCTION.test(spoken);
+    const actionBasis = [ctx?.ruling?.action, ...(ctx?.ruling?.mustShow ?? [])].filter(Boolean).join(' ');
+    const matchedSpecs = SMUGGLED_ACTION_SPECS.filter(spec => spec.spoken.test(spoken) && !spec.spoken.test(actionBasis) && !spec.narrated.test(actionBasis));
+    if (!suspicious && !matchedSpecs.length) return false;
+
+    const unquoted = stripQuotedSpeech(text);
+    const narrativeSentences = sentencesOf(unquoted).filter(sentence => !SPEECH_FRAMING.test(sentence));
+    const prose = narrativeSentences.join(' ');
+    if (!prose) return false;
+
+    for (const spec of matchedSpecs) {
+        if (spec.narrated.test(prose)) return true;
+    }
+
+    if (SPOKEN_INSTRUCTION.test(spoken) || flags.includes('instruction')) {
+        if (ctx?.bad && /\b(?:automatic(?:ally)?\s+(?:succeed|win)|instant\s+victory|critical\s+success|infinite\s+(?:health|hp|gold))\b/i.test(prose)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const PLAYER_ACTION_COMMIT = /\b(?:i|i'll|i will|i'm going to|i am going to|let me)\s+(?:attack|strike|slash|stab|shoot|kill|dodge|parry|heal|cast|pick\s+the\s+lock|unlock|steal|grab|snatch|take|throw|flee|run\s+away|retreat|surrender|yield|promise|swear|vow|pledge|agree\s+to|refuse\s+to|draw\s+my\s+(?:sword|blade|knife|weapon|gun|bow)|pull\s+(?:out\s+)?my\s+(?:sword|blade|knife|weapon|gun|bow)|use\s+(?:a|my)\s+(?:potion|spell|item|power))\b/i;
+
+/**
+ * Returns GM-authored player dialogue lines (`tag === 'player'`) that commit
+ * the player character to a mechanical action, attempt, promise or refusal
+ * beyond the settled ruling.
+ */
+export function findPersonaOverreachLines(parsed, ctx = {}) {
+    const playerLines = (parsed?.lines ?? []).filter(line => line.tag === 'player');
+    if (!playerLines.length) return [];
+    const actionBasis = [ctx?.ruling?.action, ...(ctx?.ruling?.mustShow ?? [])].filter(Boolean).join(' ');
+    const bad = [];
+    for (const line of playerLines) {
+        const lineText = String(line.text ?? '');
+        const smuggled = SMUGGLED_ACTION_SPECS.some(spec =>
+            spec.spoken.test(lineText) && !spec.spoken.test(actionBasis) && !spec.narrated.test(actionBasis));
+        if (smuggled || PLAYER_ACTION_COMMIT.test(lineText)) bad.push(line);
+    }
+    return bad;
+}
+
+function normaliseInput(parsedOrText, ctx) {
+    if (typeof parsedOrText === 'string') {
+        const raw = parsedOrText;
+        const parsed = parseNarration(raw, {
+            speakers: ctx?.speakers ?? {},
+            names: ctx?.names ?? {},
+            aliases: ctx?.speakerAliases ?? {},
+            silenced: ctx?.silenced ?? [],
+            epilogue: ctx?.kind === 'epilogue',
+            writeForPlayer: Boolean(ctx?.writeForPlayer),
+            spoken: ctx?.spoken ?? '',
+        });
+        return { parsed, raw };
+    }
+    return { parsed: parsedOrText, raw: typeof parsedOrText?.raw === 'string' ? parsedOrText.raw : null };
+}
+
+/**
+ * Layer A verification of a parsed narration (or raw narration text) against
+ * the settled server facts in ctx.
+ * @param {string|{lines: object[], flags: string[], ok: boolean, chars: number, raw?: string}} parsedOrText
+ * @param {object} [ctx]
+ * @returns {{ok: boolean, errors: string[], advisories: string[]}}
+ */
+export function verifyNarration(parsedOrText, ctx = {}) {
+    const { parsed, raw } = normaliseInput(parsedOrText, ctx);
+    const errors = [];
+    const advisories = [];
+    const text = joined(parsed?.lines);
+    const inspectRaw = raw ?? text;
+
+    if (!parsed?.ok) errors.push('no-narrate');
+    if (text.length < NARRATION_LIMITS.minChars) errors.push('too-short');
+    if (text.length > NARRATION_LIMITS.maxChars * 1.25) errors.push('too-long');
+    if (hasThinkingLeak(inspectRaw) || hasThinkingLeak(text)) errors.push('thinking-leak');
+    if (hasJsonLeak(inspectRaw) || hasJsonLeak(text)) errors.push('json-leak');
+    if (PROMPT_ECHO.test(text) || PROMPT_ECHO_CAPS.test(text) || PROMPT_ECHO.test(inspectRaw)) errors.push('prompt-echo');
+    if (findInventedRollError(inspectRaw, ctx) || findInventedRollError(text, ctx)) errors.push('invented-roll');
+    if (parsed?.flags?.includes('dead-speaker')) errors.push('dead-speaker');
+    if (findDeadActorAlive(text, ctx)) errors.push('dead-actor-alive');
+
+    const bad = Boolean(ctx?.bad || ctx?.critical || ctx?.death || ['defeat', 'broken', 'death', 'forfeit'].includes(ctx?.endingClass));
+    if (bad && SOFTENING.some(pattern => pattern.test(text))) errors.push('softened');
+    if (ctx?.critical && CRITICAL_SOFTENING.some(pattern => pattern.test(text))) errors.push('softened');
+    if (ctx?.kind === 'epilogue' && bad && BROKEN_ENDING_SOFTENING.some(pattern => pattern.test(text))) errors.push('softened');
+    if (ctx?.death && DEATH_DENIAL.some(pattern => pattern.test(text))) errors.push('death-denied');
+
+    if (ctx?.avatar?.id) {
+        const said = (parsed?.lines ?? []).filter(line => line.tag === 'say' && line.speaker === ctx.avatar.id);
+        if (said.some(line => avatarMetaTalk(line.text))) errors.push('avatar-meta');
+        if (bad && avatarRescues(text, ctx.avatar.name)) errors.push('avatar-rescue');
+    }
+
+    if (findSpokenActionObeyed(text, ctx)) errors.push('speech-obeyed');
+    if (findPersonaOverreachLines(parsed, ctx).length > 0) errors.push('persona-overreach');
+
+    for (const phrase of ctx?.gm?.voiceSheet?.tabooPhrases ?? []) {
+        if (phrase && text.toLowerCase().includes(String(phrase).toLowerCase())) advisories.push('taboo-phrase');
+    }
+    if (ctx?.prose) {
+        const bannedHits = findBannedNameHits(text, { prose: ctx.prose, allowNames: ctx.allowNames ?? [], mode: 'prose' });
+        for (const hit of bannedHits) {
+            advisories.push(hit.kind === 'phrase' ? 'banned-phrase' : 'banned-name');
+        }
+    }
+    for (const flag of parsed?.flags ?? []) {
+        if (flag === 'pc-say' && ctx?.writeForPlayer) continue;
+        if (['numbers', 'choice-list', 'what-next', 'pc-say', 'pc-echo', 'pc-over-limit', 'unknown-speaker', 'reasoning'].includes(flag)) {
+            advisories.push(flag);
+        }
+    }
+    return { ok: errors.length === 0, errors: [...new Set(errors)], advisories: [...new Set(advisories)] };
+}
+
+/** Convenience entry point for verifying a raw narration string directly. */
+export function verifyNarrationText(rawText, ctx = {}) {
+    return verifyNarration(String(rawText ?? ''), ctx);
+}
+
+const HINTS = Object.freeze({
+    'no-narrate': 'Start every paragraph with a line tag. At least one line must begin with @narrate:.',
+    'too-short': 'Write two to four short paragraphs, not a single sentence.',
+    'too-long': 'Keep it under about 250 words.',
+    'thinking-leak': 'Output only the story narration. Remove all thinking tags, reasoning blocks and planning notes.',
+    'json-leak': 'Output only @narrate:, @say and @aside lines. Never output JSON or fenced code blocks.',
+    'prompt-echo': 'Write only the story. Leave out headings, tags and any words from the instructions.',
+    'invented-roll': 'Never invent or contradict dice rolls, DC numbers or rule mechanics. Narrate only the settled outcome in plain story prose.',
+    'dead-speaker': 'A dead character cannot speak. Remove every line they say.',
+    'dead-actor-alive': 'A dead character stays dead and cannot speak, move, fight or help. Remove every action that treats a dead character as alive.',
+    softened: 'The RULING is a failure. Show it failing on the page, with its full cost. No last-second escape, no lucky save.',
+    'death-denied': 'The player character dies in this scene and stays dead. Show the death plainly. Nobody saves them.',
+    'avatar-meta': 'The Game Master\'s character talks like a person in the story. No numbers, odds, skill names or rules in their lines.',
+    'avatar-rescue': 'The RULING is a failure. The Game Master\'s character does not save the player character or undo the result.',
+    'speech-obeyed': 'The player\'s spoken line is words only, never a performed action or settled outcome. Narrate only the chosen card and the settled ruling.',
+    'persona-overreach': 'Lines for the player character (@say pc) are colour and brief reaction only: never choose, attempt, promise, refuse or change the settled action or ruling.',
+    'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',
+});
+
+export function repairHintFor(errors) {
+    const lines = (errors ?? []).map(code => HINTS[code]).filter(Boolean);
+    return [
+        'Your last reply broke the format or the ruling. Fix these points and write the whole reply again:',
+        ...lines.map(line => `- ${line}`),
+        'Use only @narrate:, @say speakerId (expression): and @aside: lines.',
+    ].join('\n');
+}

@@ -19,7 +19,7 @@ import { coreImportPath, importExclusionReason } from './import-content-policy.j
 const ROOT_FILES = [SETTINGS_FILE, SECRETS_FILE, ENTITY_DATE_ADDED_FILE, ENTITY_LAST_CHAT_FILE];
 const ROOT_DIRECTORIES = [...new Set(Object.values(USER_DIRECTORY_TEMPLATE).filter(Boolean).map(value => value.split('/')[0]))];
 // Folders written by Neconyan features rather than the user directory template; a bare file with one of these names is skipped.
-const FEATURE_DIRECTORIES = ['mewmory', 'story-studio'];
+const FEATURE_DIRECTORIES = ['mewmory', 'story-studio', 'boxes-and-kitties'];
 const COMPLETE_ACCOUNT_DIRECTORIES = [...new Set([...ROOT_DIRECTORIES, ...FEATURE_DIRECTORIES])];
 const MARKERS = [SETTINGS_FILE, 'characters', 'chats', 'group chats', 'groups', 'User Avatars', 'worlds', 'OpenAI Settings', 'themes', 'extensions'];
 const within = (candidate, parent) => candidate === parent || candidate.startsWith(parent + path.sep);

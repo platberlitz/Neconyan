@@ -1,0 +1,1006 @@
+// Boxes & Kitties routes. Every request body has a closed shape: unknown fields
+// are refused, and there is no route that edits, deletes, rewinds or regenerates
+// a turn. The play service does the work; these handlers only check and reply.
+
+import express from 'express';
+
+import * as bk from '../boxes-and-kitties/service.js';
+import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
+import { CUSTOM_PROMPT_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
+import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
+import {
+    DIRECTOR_STYLES,
+    GROUNDED_MODES,
+    POLISH_MODES,
+    PROSE_LIMITS,
+    STYLE_BUDGETS,
+} from '../boxes-and-kitties/prompts/banned-names.js';
+import {
+    TROPE_GUARD_LIMITS,
+    TROPE_GUARD_MODES,
+} from '../boxes-and-kitties/prompts/trope-guard.js';
+
+export const router = express.Router();
+
+const BUNDLED_ID = /^[a-z0-9-]{3,48}$/;
+const ASSET_ID = /^[a-z0-9-]{1,48}$/;
+const SERVER_FAULT = 'Something went wrong. Your campaign is safe; try again.';
+const HEARTBEAT_MS = 25_000;
+
+class RequestError extends Error {
+    constructor(status, code, message) {
+        super(message);
+        this.name = 'RequestError';
+        this.status = status;
+        this.code = code;
+    }
+}
+
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+const isSeq = value => Number.isInteger(value) && value >= 0;
+const isString = max => value => typeof value === 'string' && value.length <= max;
+const isAssetChoice = value => value === null || (typeof value === 'string' && ASSET_ID.test(value));
+
+// Builds a validator for one closed body shape.
+function closed(shape) {
+    const validate = (body, where = 'body') => {
+        if (!isPlainObject(body)) throw new RequestError(400, 'bad_request', `The ${where} must be an object.`);
+        for (const key of Object.keys(body)) {
+            if (!Object.hasOwn(shape, key)) throw new RequestError(400, 'unknown_field', `'${key}' is not a field this route accepts.`);
+        }
+        for (const [key, rule] of Object.entries(shape)) {
+            const value = body[key];
+            if (value === undefined) {
+                if (rule.required) throw new RequestError(400, rule.code ?? 'missing_field', `'${key}' is required.`);
+                continue;
+            }
+            if (!rule.check(value, key)) throw new RequestError(400, rule.code ?? 'bad_field', `'${key}' is not valid.`);
+        }
+        return body;
+    };
+    validate.fields = Object.freeze(Object.keys(shape));
+    return validate;
+}
+
+const SEQ = { required: true, check: isSeq, code: 'bad_seq' };
+
+const characterShape = closed({
+    name: { required: true, check: isString(200), code: 'bad_character' },
+    archetype: { required: true, check: value => typeof value === 'string' && Object.hasOwn(ARCHETYPES, value), code: 'bad_character' },
+    look: { check: isString(2000), code: 'bad_character' },
+});
+
+function narratorShape(value) {
+    if (!isPlainObject(value)) return false;
+    const keys = Object.keys(value).sort().join(',');
+    if (keys === 'kind') return value.kind === 'active' || value.kind === 'none';
+    return keys === 'kind,profileId' && value.kind === 'profile' && typeof value.profileId === 'string' && /^[\w-]{1,128}$/.test(value.profileId);
+}
+
+function isStringList(maxCount, maxChars) {
+    return value => Array.isArray(value)
+        && value.length <= maxCount
+        && value.every(entry => typeof entry === 'string' && entry.length <= maxChars);
+}
+
+const proseShape = closed({
+    directorStyle: { check: value => DIRECTOR_STYLES.includes(value), code: 'bad_prose' },
+    styleBudget: { check: value => STYLE_BUDGETS.includes(value), code: 'bad_prose' },
+    groundedRules: { check: value => GROUNDED_MODES.includes(value), code: 'bad_prose' },
+    banDefaultNames: { check: value => typeof value === 'boolean', code: 'bad_prose' },
+    banExtendedNames: { check: value => typeof value === 'boolean', code: 'bad_prose' },
+    extraBannedNames: { check: isStringList(PROSE_LIMITS.extraBannedNames, PROSE_LIMITS.extraBannedNameChars), code: 'bad_prose' },
+    allowNames: { check: isStringList(PROSE_LIMITS.allowNames, PROSE_LIMITS.allowNameChars), code: 'bad_prose' },
+    extraBannedPhrases: { check: isStringList(PROSE_LIMITS.extraBannedPhrases, PROSE_LIMITS.extraBannedPhraseChars), code: 'bad_prose' },
+    polishMode: { check: value => POLISH_MODES.includes(value), code: 'bad_prose' },
+});
+
+const tropeGuardShape = closed({
+    enabled: { check: value => typeof value === 'boolean', code: 'bad_trope_guard' },
+    tropes: { check: isStringList(TROPE_GUARD_LIMITS.maxTropes, TROPE_GUARD_LIMITS.maxTagChars), code: 'bad_trope_guard' },
+    mode: { check: value => TROPE_GUARD_MODES.includes(value), code: 'bad_trope_guard' },
+    autoRewrite: { check: value => typeof value === 'boolean', code: 'bad_trope_guard' },
+    showCard: { check: value => typeof value === 'boolean', code: 'bad_trope_guard' },
+});
+
+const settingsPatch = closed({
+    defaultTier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
+    defaultLength: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
+    showOdds: { check: value => typeof value === 'boolean' },
+    narrator: { check: value => value === null || narratorShape(value), code: 'bad_narrator' },
+    orchestration: { check: value => bk.ORCHESTRATION_MODES.includes(value), code: 'bad_orchestration' },
+    concurrency: { check: value => bk.CONCURRENCY_PROFILES.includes(value), code: 'bad_concurrency' },
+    spokenLinesWakeLore: { check: value => typeof value === 'boolean' },
+    webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
+    // The Decision role: { source, presetId, endpoint, model, threshold, profileId }, closed.
+    decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },
+    customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
+    writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
+    prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
+    tropeGuard: { check: (value, key) => { tropeGuardShape(value, key); return true; }, code: 'bad_trope_guard' },
+});
+
+function nested(validator) {
+    return (value, key) => {
+        validator(value, key);
+        return true;
+    };
+}
+
+const isSmallInt = value => Number.isInteger(value) && value >= 0 && value <= 20;
+const word = isString(40);
+
+const riderShape = closed({
+    status: { required: true, check: word, code: 'bad_powers' },
+    rounds: { check: isSmallInt, code: 'bad_powers' },
+});
+
+const drawbackShape = closed({
+    kind: { required: true, check: word, code: 'bad_powers' },
+    note: { check: isString(160), code: 'bad_powers' },
+});
+
+// A drafted power is a wish, not a rule: the clamp rebuilds every card, so
+// this only keeps the shape small and closed.
+const powerCardShape = closed({
+    name: { check: isString(200), code: 'bad_powers' },
+    description: { check: isString(1000), code: 'bad_powers' },
+    domain: { check: word, code: 'bad_powers' },
+    kind: { check: word, code: 'bad_powers' },
+    skill: { check: word, code: 'bad_powers' },
+    band: { check: word, code: 'bad_powers' },
+    target: { check: word, code: 'bad_powers' },
+    range: { check: word, code: 'bad_powers' },
+    cost: { check: isSmallInt, code: 'bad_powers' },
+    cooldown: { check: isSmallInt, code: 'bad_powers' },
+    rider: { check: value => value === null || nested(riderShape)(value), code: 'bad_powers' },
+    drawback: { check: value => value === null || word(value) || nested(drawbackShape)(value), code: 'bad_powers' },
+});
+
+const powersShape = closed({
+    mode: { check: value => value === 'fit' || value === 'custom', code: 'bad_powers' },
+    text: { check: isString(2000), code: 'bad_powers' },
+    cards: { check: value => Array.isArray(value) && value.length <= 8 && value.every(card => nested(powerCardShape)(card)), code: 'bad_powers' },
+});
+
+const stancesShape = value => isPlainObject(value)
+    && Object.keys(value).length <= 3
+    && Object.entries(value).every(([key, stance]) => /^[a-z][a-z0-9-]{0,23}$/.test(key) && word(stance));
+
+const GENRE_ID = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,39}$/.test(value);
+const SETTINGS_REVISION = { required: true, check: value => Number.isInteger(value) && value >= 0, code: 'bad_revision' };
+const DRAFT_ID = /^[a-z2-7]{20}$/;
+const REVISION = { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' };
+
+const premiseShape = closed({
+    setting: { check: isString(300), code: 'bad_premise' },
+    playerRole: { check: isString(200), code: 'bad_premise' },
+    objective: { check: isString(200), code: 'bad_premise' },
+    threat: { check: isString(200), code: 'bad_premise' },
+});
+
+// A Roleplay persona to play as, read-only: its id is the avatar file name.
+const PERSONA_ID = value => typeof value === 'string' && /^[^/\\]{1,255}\.(png|jpe?g|webp)$/i.test(value) && !value.startsWith('.');
+const NOTE_ID = value => typeof value === 'string' && value.length >= 1 && value.length <= 120;
+const NOTE_IDS = value => Array.isArray(value) && value.length <= 3 && value.every(NOTE_ID);
+
+const personaChoiceShape = closed({
+    id: { required: true, check: PERSONA_ID, code: 'bad_persona' },
+    noteIds: { check: NOTE_IDS, code: 'too_many_notes' },
+    campaignNotes: { check: isString(1200), code: 'bad_persona' },
+});
+
+// Tracker views kept at setup: each one on or off, nothing else.
+const viewsShape = closed(Object.fromEntries(TRACKER_VIEWS.map(id => [id, { check: value => typeof value === 'boolean', code: 'bad_views' }])));
+
+const loreShape = closed({
+    books: {
+        required: true,
+        check: value => Array.isArray(value) && value.length <= 6 && value.every(name => typeof name === 'string' && name.trim().length > 0 && name.length <= 160),
+        code: 'bad_lore',
+    },
+    pathfinder: { check: value => typeof value === 'boolean', code: 'bad_lore' },
+});
+
+const BEGIN_FIELDS = {
+    tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
+    length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
+    character: { required: true, check: nested(characterShape), code: 'bad_character' },
+    accept: { required: true, check: value => value === true, code: 'not_accepted' },
+    companion: { check: value => value === null || value === 'beau' || value === 'bella', code: 'bad_companion' },
+    gmInStory: { check: value => typeof value === 'boolean', code: 'bad_gm_in_story' },
+    gm: { check: value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value), code: 'unknown_gm' },
+    powers: { check: value => value === null || nested(powersShape)(value), code: 'bad_powers' },
+    intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
+    persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
+    powersDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
+    lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
+    webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
+    views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
+    customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
+    writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
+    prose: { check: nested(proseShape), code: 'bad_prose' },
+    tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
+};
+
+const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };
+const powerSwapShape = closed({
+    out: { required: true, check: isString(80), code: 'unknown_power' },
+    in: { required: true, check: isString(80), code: 'unknown_power' },
+});
+
+// The scenario body itself is checked field by field in the service (strict
+// schema, unknown fields dropped, text capped); here it only has to be an object.
+const scenarioBody = { required: true, check: isPlainObject, code: 'bad_scenario' };
+
+// Surprise Me options: which genres to draw from, and whether the draw may
+// also pick the Game Master and the difficulty (Ironcat only when ticked).
+const isBoolean = value => typeof value === 'boolean';
+const SURPRISE_FIELDS = {
+    genres: { check: value => Array.isArray(value) && value.length <= 16 && value.every(GENRE_ID), code: 'unknown_genre' },
+    gm: { check: isBoolean, code: 'bad_surprise' },
+    tier: { check: isBoolean, code: 'bad_surprise' },
+    ironcat: { check: isBoolean, code: 'bad_surprise' },
+};
+const surpriseShape = closed(SURPRISE_FIELDS);
+
+export const SCHEMAS = Object.freeze({
+    draft: closed({
+        scenarioId: { check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
+        genre: { check: GENRE_ID, code: 'unknown_genre' },
+        secondaryGenre: { check: value => value === null || GENRE_ID(value), code: 'unknown_genre' },
+        intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
+        premise: { check: nested(premiseShape), code: 'bad_premise' },
+        title: { check: isString(80), code: 'bad_title' },
+        pitch: { check: isString(300), code: 'bad_pitch' },
+        surprise: { check: nested(surpriseShape), code: 'bad_surprise' },
+    }),
+    surprise: closed({ revision: REVISION, ...SURPRISE_FIELDS }),
+    putDraft: closed({
+        revision: REVISION,
+        genre: { check: GENRE_ID, code: 'unknown_genre' },
+        secondaryGenre: { check: value => value === null || GENRE_ID(value), code: 'unknown_genre' },
+        intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
+        premise: { check: nested(premiseShape), code: 'bad_premise' },
+    }),
+    draftWorld: closed({ revision: REVISION }),
+    powersCompile: closed({
+        revision: SETTINGS_REVISION,
+        typed: { check: isString(4000), code: 'power_text_too_long' },
+        fit: { check: value => value === true, code: 'bad_request' },
+        tier: POWERS_TIER,
+        persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
+        lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
+    }),
+    powersPut: closed({
+        revision: SETTINGS_REVISION,
+        swap: { check: value => nested(powerSwapShape)(value), code: 'unknown_power' },
+        tier: POWERS_TIER,
+    }),
+    scenario: closed({ scenario: scenarioBody }),
+    putScenario: closed({ revision: REVISION, scenario: scenarioBody }),
+    beginDraft: closed({ revision: REVISION, ...BEGIN_FIELDS }),
+    begin: closed({
+        scenarioId: { required: true, check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
+        ...BEGIN_FIELDS,
+    }),
+    choose: closed({
+        seq: SEQ,
+        choiceId: { required: true, check: isString(40), code: 'unknown_choice' },
+        say: { check: value => value === null || typeof value === 'string', code: 'bad_say' },
+        stances: { check: stancesShape, code: 'bad_stance' },
+    }),
+    sayCheck: closed({
+        seq: SEQ,
+        say: { required: true, check: value => value === null || typeof value === 'string', code: 'bad_say' },
+        // The card the player has highlighted, so J13 can read the line beside it.
+        choiceId: { check: isString(40), code: 'unknown_choice' },
+    }),
+    reroll: closed({ seq: SEQ }),
+    advance: closed({
+        seq: SEQ,
+        advanceId: { required: true, check: isString(40), code: 'unknown_offer' },
+        rest: { check: value => Number.isInteger(value) && value >= 0 && value <= 10, code: 'bad_rest' },
+    }),
+    forfeit: closed({
+        seq: SEQ,
+        confirm: { required: true, check: value => value === 'forfeit', code: 'bad_confirm' },
+    }),
+    resume: closed({ seq: SEQ }),
+    party: closed({
+        seq: SEQ,
+        active: { required: true, check: value => Array.isArray(value) && value.length <= 6 && value.every(isString(24)), code: 'bad_party' },
+    }),
+    table: closed({
+        seq: SEQ,
+        voice: { check: isAssetChoice },
+        art: { check: isAssetChoice },
+        customPrompt: { check: value => value === null || isString(CUSTOM_PROMPT_MAX_CHARS)(value), code: 'bad_custom_prompt' },
+        writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
+        prose: { check: nested(proseShape), code: 'bad_prose' },
+        tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
+    }),
+    settings: closed({
+        revision: SETTINGS_REVISION,
+        patch: { required: true, check: nested(settingsPatch) },
+    }),
+    ui: closed({
+        revision: SETTINGS_REVISION,
+        ui: { required: true, check: isPlainObject, code: 'bad_ui_value' },
+    }),
+    uiReset: closed({
+        revision: SETTINGS_REVISION,
+        group: { check: value => value === null || (typeof value === 'string' && value.length <= 20), code: 'bad_ui_value' },
+    }),
+    uiProfile: closed({
+        name: { required: true, check: isString(200), code: 'bad_ui_profile' },
+        ui: { required: true, check: isPlainObject, code: 'bad_ui_value' },
+    }),
+    uiProfileUpdate: closed({
+        name: { check: isString(200), code: 'bad_ui_profile' },
+        ui: { check: isPlainObject, code: 'bad_ui_value' },
+    }),
+    remove: closed({
+        confirm: { required: true, check: isString(400), code: 'confirm_mismatch' },
+    }),
+    adaptGm: closed({
+        avatar: { required: true, check: value => typeof value === 'string' && /^[^/\\]{1,200}\.png$/i.test(value) && !value.startsWith('.'), code: 'bad_avatar' },
+    }),
+    suggest: closed({
+        personaId: { required: true, check: PERSONA_ID, code: 'bad_persona' },
+        noteIds: { check: NOTE_IDS, code: 'too_many_notes' },
+    }),
+    note: closed({
+        name: { required: true, check: isString(60), code: 'bad_note' },
+        text: { required: true, check: isString(1200), code: 'bad_note' },
+        personaId: { check: value => value === null || PERSONA_ID(value), code: 'bad_note' },
+        scenarioId: { check: value => value === null || (typeof value === 'string' && value.length <= 48), code: 'bad_note' },
+    }),
+    artDownload: closed({}),
+    artGenerate: closed({
+        kind: { check: value => value === 'background' || value === 'sprite', code: 'bad_asset_kind' },
+        slot: { check: isString(64), code: 'bad_asset_slot' },
+        label: { check: isString(80), code: 'bad_asset_label' },
+        subject: { check: isString(400), code: 'bad_asset_subject' },
+        styleNote: { check: isString(240), code: 'bad_asset_style' },
+        locationName: { check: isString(120), code: 'bad_asset_label' },
+        sceneSummary: { check: isString(600), code: 'bad_asset_subject' },
+        actorName: { check: isString(120), code: 'bad_asset_label' },
+        actorRole: { check: isString(160), code: 'bad_asset_label' },
+        expression: { check: value => typeof value === 'string' && /^[a-z]{1,24}$/.test(value), code: 'bad_asset_expression' },
+        chromaKey: { check: value => value === 'magenta' || value === 'green', code: 'bad_chroma_key' },
+        useReference: { check: isBoolean, code: 'bad_request' },
+        referenceAssetId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,40}$/.test(value)), code: 'bad_asset_id' },
+        focal: {
+            check: value => isPlainObject(value)
+                && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x)))
+                && (value.y === undefined || (typeof value.y === 'number' && Number.isFinite(value.y))),
+            code: 'bad_focal',
+        },
+    }),
+    artUpload: closed({
+        kind: { check: value => value === 'background' || value === 'sprite', code: 'bad_asset_kind' },
+        slot: { check: value => value === null || (typeof value === 'string' && value.length <= 64), code: 'bad_slot' },
+        data: { required: true, check: value => typeof value === 'string' && value.length > 0, code: 'missing_image' },
+        mime: { check: value => value === null || (typeof value === 'string' && value.length <= 64), code: 'bad_image_type' },
+        label: { check: value => typeof value === 'string' && value.length <= 120, code: 'bad_label' },
+        cutout: { check: value => typeof value === 'boolean', code: 'bad_cutout' },
+        focal: {
+            check: value => value === null || (isPlainObject(value)
+                && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x)))
+                && (value.y === undefined || (typeof value.y === 'number' && Number.isFinite(value.y)))),
+            code: 'bad_focal',
+        },
+        focalX: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
+        focalY: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
+    }),
+    artAssign: closed({
+        slot: { required: true, check: value => typeof value === 'string' && value.length > 0 && value.length <= 64, code: 'bad_slot' },
+        assetId: { check: value => value === null || (typeof value === 'string' && value.length <= 64), code: 'bad_asset_id' },
+        focal: {
+            check: value => value === null || (isPlainObject(value)
+                && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x)))
+                && (value.y === undefined || (typeof value.y === 'number' && Number.isFinite(value.y)))),
+            code: 'bad_focal',
+        },
+        focalX: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
+        focalY: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
+    }),
+    empty: closed({}),
+});
+
+const GM_ID = /^[a-z][a-z0-9-]{0,63}$/;
+const GM_FILE = /^[a-z][a-z0-9-]{0,40}\.(png|webp|jpe?g|gif)$/;
+const AVATAR_FILE = /^[^/\\]{1,200}\.png$/i;
+const ART_CHAPTER = /^[a-z][a-z0-9-]{0,63}$/;
+const ART_ASSET_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
+
+const QUERIES = Object.freeze({
+    none: [],
+    turns: ['before', 'limit'],
+    archive: ['cursor', 'limit'],
+    export: ['format'],
+    thumbnail: ['preset'],
+    portrait: ['v'],
+    artAsset: ['variant', 'v'],
+});
+
+function checkQuery(request, allowed) {
+    for (const key of Object.keys(request.query ?? {})) {
+        if (!allowed.includes(key)) throw new RequestError(400, 'unknown_field', `'${key}' is not a query this route accepts.`);
+    }
+}
+
+function intQuery(value, { min, max, fallback, code }) {
+    if (value === undefined) return fallback;
+    if (typeof value !== 'string' || !/^\d{1,7}$/.test(value)) throw new RequestError(400, code, 'That number is not valid.');
+    const number = Number(value);
+    if (number < min || number > max) throw new RequestError(400, code, 'That number is out of range.');
+    return number;
+}
+
+function accountRoot(request) {
+    const root = request.user?.directories?.root;
+    if (typeof root !== 'string' || !root) throw new RequestError(401, 'no_account', 'Sign in to play Boxes & Kitties.');
+    bk.rememberDirectories(root, request.user.directories);
+    return root;
+}
+
+function sendError(response, error) {
+    const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500;
+    if (status >= 500) {
+        console.error('[boxes-and-kitties]', error);
+        if (!response.headersSent) response.status(status).json({ error: error?.code ?? 'server_error', message: SERVER_FAULT });
+        return;
+    }
+    const body = { error: error.code ?? 'bad_request', message: error.message };
+    if (error.state !== undefined) body.state = error.state;
+    if (error.settings !== undefined) body.settings = error.settings;
+    if (typeof error.reason === 'string') body.reason = error.reason;
+    if (Array.isArray(error.problems)) body.problems = error.problems;
+    if (!response.headersSent) response.status(status).json(body);
+}
+
+// Wraps a handler: checks the query allow-list and maps errors to the shared shape.
+function route(query, handler) {
+    return async (request, response) => {
+        try {
+            checkQuery(request, query);
+            await handler(request, response);
+        } catch (error) {
+            sendError(response, error);
+        }
+    };
+}
+
+function sendResult(response, { status, body }) {
+    response.status(status).json(body);
+}
+
+function playRoute(schema, command) {
+    return route(QUERIES.none, async (request, response) => {
+        const body = schema(request.body);
+        sendResult(response, await command(accountRoot(request), request.params.id, body));
+    });
+}
+
+router.get('/overview', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.overview(accountRoot(request)));
+}));
+
+router.get('/rules', route(QUERIES.none, async (request, response) => {
+    accountRoot(request);
+    response.json(bk.rules());
+}));
+
+router.get('/settings', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getSettings(accountRoot(request)));
+}));
+
+router.put('/settings', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.settings(request.body);
+    response.json(await bk.putSettings(accountRoot(request), body));
+}));
+
+// Downloadable art packs stored in shared DATA_ROOT/_cache/boxes-and-kitties/art-packs/.
+router.get('/art/packs', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listArtPacks(accountRoot(request)));
+}));
+
+router.get('/lorebooks', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listLorebooks(accountRoot(request)));
+}));
+
+router.get('/web-search', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getWebSearch(accountRoot(request)));
+}));
+
+router.post('/art/packs/:chapter/download', route(QUERIES.none, async (request, response) => {
+    SCHEMAS.artDownload(request.body ?? {});
+    const { chapter } = request.params;
+    if (!ART_CHAPTER.test(chapter)) throw new RequestError(404, 'art_pack_not_found', 'That art pack does not exist.');
+    response.json(await bk.downloadArtPack(accountRoot(request), chapter));
+}));
+
+router.delete('/art/packs/:chapter', route(QUERIES.none, async (request, response) => {
+    const { chapter } = request.params;
+    if (!ART_CHAPTER.test(chapter)) throw new RequestError(404, 'art_pack_not_found', 'That art pack does not exist.');
+    response.json(await bk.deleteArtPack(accountRoot(request), chapter));
+}));
+
+router.get('/art/asset/:id', route(QUERIES.artAsset, async (request, response) => {
+    const { id } = request.params;
+    if (!ART_ASSET_ID.test(id)) throw new RequestError(404, 'unknown_asset', 'No such artwork.');
+    const variant = request.query.variant ?? 'full';
+    if (variant !== 'full' && variant !== 'phone' && variant !== 'phone-portrait') {
+        throw new RequestError(400, 'bad_variant', 'That artwork size is not available.');
+    }
+    const found = await bk.getArtAsset(accountRoot(request), id, { variant });
+    if (found?.error) {
+        response.status(404).json({
+            error: found.error,
+            message: found.error === 'art_not_installed' ? 'Install the matching art pack to view this artwork.' : 'No such artwork.',
+            chapter: found.chapter ?? null,
+        });
+        return;
+    }
+    response.set('Content-Type', found.contentType);
+    response.set('Cache-Control', 'private, no-cache');
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.set('X-BK-Art-Source', found.source);
+    response.sendFile(found.filePath);
+}));
+
+router.get('/art/qig/status', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getQigArtStatus(accountRoot(request)));
+}));
+
+// Table Studio: the look lives in the feature's own settings file, never in
+// the main app settings.
+router.put('/ui', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.ui(request.body);
+    response.json(await bk.putUi(accountRoot(request), body));
+}));
+
+router.post('/ui/reset', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.uiReset(request.body);
+    response.json(await bk.resetUi(accountRoot(request), body));
+}));
+
+router.get('/ui-profiles', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listUiProfiles(accountRoot(request)));
+}));
+
+router.post('/ui-profiles', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.uiProfile(request.body);
+    sendResult(response, await bk.createUiProfile(accountRoot(request), body));
+}));
+
+router.post('/ui-profiles/import', route(QUERIES.none, async (request, response) => {
+    sendResult(response, await bk.importUiProfile(accountRoot(request), request.body));
+}));
+
+router.put('/ui-profiles/:id', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.uiProfileUpdate(request.body);
+    response.json(await bk.updateUiProfile(accountRoot(request), request.params.id, body));
+}));
+
+router.delete('/ui-profiles/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.deleteUiProfile(accountRoot(request), request.params.id));
+}));
+
+router.get('/ui-profiles/:id/export', route(QUERIES.none, async (request, response) => {
+    const file = await bk.exportUiProfile(accountRoot(request), request.params.id);
+    const name = file.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'look';
+    response.setHeader('Content-Disposition', `attachment; filename="${name}.bk-look.json"`);
+    response.json(file);
+}));
+
+router.get('/gms', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listGms(accountRoot(request)));
+}));
+
+router.post('/gms', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.adaptGm(request.body);
+    const root = accountRoot(request);
+    sendResult(response, await bk.adaptGm(root, body, request.user.directories));
+}));
+
+router.get('/gms/:gmId', route(QUERIES.none, async (request, response) => {
+    if (!GM_ID.test(request.params.gmId)) throw new RequestError(404, 'unknown_gm', 'No Game Master has that id.');
+    response.json(await bk.getGm(accountRoot(request), request.params.gmId));
+}));
+
+router.get('/gms/:gmId/:file', route(QUERIES.none, async (request, response) => {
+    const { gmId, file } = request.params;
+    if (!GM_ID.test(gmId) || !GM_FILE.test(file)) throw new RequestError(404, 'not_found', 'No such picture.');
+    const found = await bk.gmFile(accountRoot(request), gmId, file);
+    if (!found) throw new RequestError(404, 'not_found', 'No such picture.');
+    response.set('Cache-Control', 'private, max-age=86400');
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.sendFile(found);
+}));
+
+// The picker shows character avatars through the host's own thumbnail route.
+router.get('/avatar-thumbnail/:avatar', route(QUERIES.thumbnail, async (request, response) => {
+    const { avatar } = request.params;
+    if (!AVATAR_FILE.test(avatar) || avatar.startsWith('.')) throw new RequestError(404, 'not_found', 'No such picture.');
+    const preset = request.query.preset;
+    if (preset !== undefined && preset !== 'mobile') throw new RequestError(400, 'bad_preset', 'That thumbnail size is not available.');
+    const query = new URLSearchParams({ type: 'avatar', file: avatar });
+    if (preset) query.set('preset', preset);
+    response.set('Cache-Control', 'private, max-age=300');
+    response.redirect(302, `/thumbnail?${query}`);
+}));
+
+// Roleplay personas, read only. Nothing here writes the account settings.
+router.get('/personas', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listPersonasFor(accountRoot(request), request.user.directories));
+}));
+
+router.post('/personas/suggest', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.suggest(request.body);
+    response.json(await bk.suggestCharacter(accountRoot(request), request.user.directories, body));
+}));
+
+router.get('/personas/:persona', route(QUERIES.none, async (request, response) => {
+    const { persona } = request.params;
+    if (!PERSONA_ID(persona)) throw new RequestError(404, 'unknown_persona', 'No persona has that id.');
+    response.json(await bk.getPersona(accountRoot(request), request.user.directories, persona));
+}));
+
+// Persona pictures go through the host's own thumbnail route, like character avatars.
+router.get('/persona-thumbnail/:persona', route(QUERIES.thumbnail, async (request, response) => {
+    const { persona } = request.params;
+    if (!PERSONA_ID(persona)) throw new RequestError(404, 'not_found', 'No such picture.');
+    const preset = request.query.preset;
+    if (preset !== undefined && preset !== 'mobile') throw new RequestError(400, 'bad_preset', 'That thumbnail size is not available.');
+    accountRoot(request);
+    const query = new URLSearchParams({ type: 'persona', file: persona });
+    if (preset) query.set('preset', preset);
+    response.set('Cache-Control', 'private, max-age=300');
+    response.redirect(302, `/thumbnail?${query}`);
+}));
+
+function sendPicture(response, picture) {
+    response.set('Content-Type', picture.mime);
+    response.set('Cache-Control', 'private, max-age=300');
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.status(200).send(picture.bytes);
+}
+
+router.get('/persona-note-portrait/:persona/:note', route(QUERIES.none, async (request, response) => {
+    const { persona, note } = request.params;
+    if (!PERSONA_ID(persona) || !NOTE_ID(note)) throw new RequestError(404, 'not_found', 'No such picture.');
+    sendPicture(response, await bk.personaNotePortrait(accountRoot(request), request.user.directories, persona, note));
+}));
+
+// Campaign notes the player keeps to reuse.
+router.get('/notes', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listNotes(accountRoot(request)));
+}));
+
+router.post('/notes', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.note(request.body);
+    sendResult(response, await bk.createNote(accountRoot(request), body));
+}));
+
+router.delete('/notes/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.deleteNote(accountRoot(request), request.params.id));
+}));
+
+router.post('/begin', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.begin(request.body);
+    sendResult(response, await bk.beginCampaign(accountRoot(request), body));
+}));
+
+router.get('/scenarios', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listScenarios(accountRoot(request)));
+}));
+
+router.post('/scenarios', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.scenario(request.body);
+    sendResult(response, await bk.createScenario(accountRoot(request), body));
+}));
+
+router.post('/scenarios/import', route(QUERIES.none, async (request, response) => {
+    if (!isPlainObject(request.body)) throw new RequestError(400, 'bad_scenario', 'That file is not a scenario.');
+    sendResult(response, await bk.importScenario(accountRoot(request), request.body));
+}));
+
+router.get('/scenarios/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getScenario(accountRoot(request), request.params.id));
+}));
+
+router.put('/scenarios/:id', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.putScenario(request.body);
+    response.json(await bk.putScenario(accountRoot(request), request.params.id, body));
+}));
+
+router.delete('/scenarios/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.deleteScenario(accountRoot(request), request.params.id));
+}));
+
+router.post('/scenarios/:id/copy', route(QUERIES.none, async (request, response) => {
+    sendResult(response, await bk.copyScenario(accountRoot(request), request.params.id));
+}));
+
+router.get('/scenarios/:id/export', route(QUERIES.none, async (request, response) => {
+    const file = await bk.exportScenario(accountRoot(request), request.params.id);
+    const name = String(file.title || 'scenario').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'scenario';
+    response.setHeader('Content-Disposition', `attachment; filename="${name}.bk-scenario.json"`);
+    response.json(file);
+}));
+
+router.get('/genres', route(QUERIES.none, async (request, response) => {
+    accountRoot(request);
+    response.json(bk.listGenres());
+}));
+
+// Setup drafts: the choices before Begin and the world built for them.
+router.post('/drafts', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.draft(request.body);
+    const starts = ['scenarioId', 'genre', 'surprise'].filter(key => body[key] !== undefined);
+    if (starts.length !== 1) {
+        throw new RequestError(400, 'bad_request', 'Start from a scenario, a genre or a surprise, and only one of them.');
+    }
+    if ((body.scenarioId !== undefined || body.surprise !== undefined) && Object.keys(body).length > 1) {
+        throw new RequestError(400, 'bad_request', 'A scenario or surprise draft starts from that alone.');
+    }
+    sendResult(response, await bk.createDraft(accountRoot(request), body));
+}));
+
+router.get('/drafts/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getDraft(accountRoot(request), request.params.id));
+}));
+
+router.put('/drafts/:id', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.putDraft(request.body);
+    response.json(await bk.putDraft(accountRoot(request), request.params.id, body));
+}));
+
+router.delete('/drafts/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.deleteDraft(accountRoot(request), request.params.id));
+}));
+
+router.post('/drafts/:id/world', playRoute(SCHEMAS.draftWorld, bk.requestWorld));
+
+router.post('/drafts/:id/begin', playRoute(SCHEMAS.beginDraft, bk.beginDraft));
+
+router.post('/drafts/:id/surprise', playRoute(SCHEMAS.surprise, bk.rerollSurprise));
+router.post('/drafts/:id/powers/compile', playRoute(SCHEMAS.powersCompile, bk.compilePowers));
+router.get('/drafts/:id/powers', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getPowers(accountRoot(request), request.params.id));
+}));
+router.put('/drafts/:id/powers', playRoute(SCHEMAS.powersPut, bk.putPowers));
+
+router.get('/campaigns/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getCampaign(accountRoot(request), request.params.id));
+}));
+
+// The player portrait frozen into the campaign at Begin.
+router.get('/campaigns/:id/portrait', route(QUERIES.portrait, async (request, response) => {
+    sendPicture(response, await bk.campaignPortrait(accountRoot(request), request.params.id));
+}));
+
+router.get('/campaigns/:id/turns', route(QUERIES.turns, async (request, response) => {
+    const before = intQuery(request.query.before, { min: 1, max: 999_999, fallback: null, code: 'bad_cursor' });
+    const limit = intQuery(request.query.limit, { min: 1, max: 100, fallback: 20, code: 'bad_limit' });
+    response.json(await bk.campaignTurns(accountRoot(request), request.params.id, { before, limit }));
+}));
+
+// Live updates for one campaign. Sends the current state first, then every saved change.
+router.get('/campaigns/:id/stream', route(QUERIES.none, async (request, response) => {
+    const root = accountRoot(request);
+    const { id } = request.params;
+    const view = await bk.getCampaign(root, id);
+    response.status(200);
+    response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    response.setHeader('Cache-Control', 'no-cache, no-transform');
+    response.setHeader('Connection', 'keep-alive');
+    response.setHeader('X-Accel-Buffering', 'no');
+    response.flushHeaders?.();
+
+    let closedStream = false;
+    let unsubscribe = () => {};
+    let heartbeat = null;
+    const close = () => {
+        if (closedStream) return;
+        closedStream = true;
+        clearInterval(heartbeat);
+        unsubscribe();
+        if (!response.writableEnded) response.end();
+    };
+    const send = (event, data) => {
+        if (closedStream) return;
+        response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    send('state', { type: 'state', view });
+    unsubscribe = bk.subscribe(root, id, message => {
+        send(message.type, message);
+        if (message.type === 'sealed') close();
+    });
+    heartbeat = setInterval(() => {
+        if (!closedStream) response.write(': heartbeat\n\n');
+    }, HEARTBEAT_MS);
+    heartbeat.unref?.();
+    request.on('close', close);
+    request.on('aborted', close);
+    response.on('close', close);
+}));
+
+router.post('/campaigns/:id/choose', playRoute(SCHEMAS.choose, bk.choose));
+
+router.get('/campaigns/:id/battle', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getBattle(accountRoot(request), request.params.id));
+}));
+
+router.post('/campaigns/:id/party', playRoute(SCHEMAS.party, bk.setParty));
+
+router.post('/campaigns/:id/say-check', playRoute(SCHEMAS.sayCheck, bk.sayCheck));
+
+router.post('/campaigns/:id/reroll', playRoute(SCHEMAS.reroll, bk.reroll));
+router.post('/campaigns/:id/advance', playRoute(SCHEMAS.advance, bk.advance));
+router.post('/campaigns/:id/forfeit', playRoute(SCHEMAS.forfeit, bk.forfeit));
+router.post('/campaigns/:id/resume', playRoute(SCHEMAS.resume, bk.resume));
+router.post('/campaigns/:id/retry-opening', playRoute(SCHEMAS.empty, bk.retryOpening));
+router.post('/campaigns/:id/skip-narration', playRoute(SCHEMAS.empty, bk.skipNarration));
+router.put('/campaigns/:id/table', playRoute(SCHEMAS.table, bk.setTable));
+
+router.get('/campaigns/:id/assets', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listCampaignArtAssets(accountRoot(request), request.params.id));
+}));
+
+router.get('/campaigns/:id/assets/:assetId', route(QUERIES.portrait, async (request, response) => {
+    const picture = await bk.readCampaignArtAsset(accountRoot(request), request.params.id, request.params.assetId);
+    if (!picture) throw new RequestError(404, 'not_found', 'No such campaign artwork.');
+    response.setHeader('Content-Type', picture.mime);
+    response.setHeader('Cache-Control', 'private, no-cache');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.status(200).send(picture.bytes);
+}));
+
+router.post('/campaigns/:id/assets/generate', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.artGenerate(request.body);
+    const controller = new AbortController();
+    response.on('close', () => {
+        if (!response.writableEnded) controller.abort();
+    });
+    const result = await bk.generateCampaignArtAsset(accountRoot(request), request.params.id, body, {
+        signal: controller.signal,
+    });
+    response.status(201).json(result);
+}));
+
+router.post('/campaigns/:id/assets/upload', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.artUpload(request.body);
+    const result = await bk.uploadCampaignArtAsset(accountRoot(request), request.params.id, body);
+    response.status(201).json(result);
+}));
+
+router.post('/campaigns/:id/assets/:assetId/cutout', route(QUERIES.none, async (request, response) => {
+    SCHEMAS.empty(request.body ?? {});
+    const result = await bk.cutoutCampaignArtAsset(accountRoot(request), request.params.id, request.params.assetId);
+    response.json(result);
+}));
+
+router.patch('/campaigns/:id/assets/assign', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.artAssign(request.body);
+    const result = await bk.assignCampaignArtSlot(accountRoot(request), request.params.id, body);
+    response.json(result);
+}));
+
+router.delete('/campaigns/:id/assets/:assetId', route(QUERIES.none, async (request, response) => {
+    const result = await bk.deleteCampaignArtAsset(accountRoot(request), request.params.id, request.params.assetId);
+    response.json(result);
+}));
+
+router.get('/archive', route(QUERIES.archive, async (request, response) => {
+    const cursor = intQuery(request.query.cursor, { min: 0, max: 999_999, fallback: 0, code: 'bad_cursor' });
+    const limit = intQuery(request.query.limit, { min: 1, max: 100, fallback: 20, code: 'bad_limit' });
+    response.json(await bk.listArchive(accountRoot(request), { cursor, limit }));
+}));
+
+router.get('/archive/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getArchive(accountRoot(request), request.params.id));
+}));
+
+router.get('/archive/:id/export', route(QUERIES.export, async (request, response) => {
+    const format = request.query.format ?? 'json';
+    if (format !== 'json' && format !== 'text') throw new RequestError(400, 'bad_format', 'Export as json or text.');
+    const file = await bk.exportArchive(accountRoot(request), request.params.id, format);
+    response.setHeader('Content-Type', file.type);
+    response.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    response.status(200).send(file.body);
+}));
+
+router.post('/archive/:id/remove', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.remove(request.body);
+    response.json(await bk.removeArchive(accountRoot(request), request.params.id, body));
+}));
+
+// Every route a body can reach. The API test compares this with the router itself.
+export const ROUTE_TABLE = Object.freeze([
+    'GET /overview',
+    'GET /rules',
+    'GET /settings',
+    'PUT /settings',
+    'GET /art/packs',
+    'POST /art/packs/:chapter/download',
+    'DELETE /art/packs/:chapter',
+    'GET /art/asset/:id',
+    'GET /art/qig/status',
+    'GET /lorebooks',
+    'GET /web-search',
+    'PUT /ui',
+    'POST /ui/reset',
+    'GET /ui-profiles',
+    'POST /ui-profiles',
+    'POST /ui-profiles/import',
+    'PUT /ui-profiles/:id',
+    'DELETE /ui-profiles/:id',
+    'GET /ui-profiles/:id/export',
+    'GET /gms',
+    'POST /gms',
+    'GET /gms/:gmId',
+    'GET /gms/:gmId/:file',
+    'GET /avatar-thumbnail/:avatar',
+    'GET /personas',
+    'POST /personas/suggest',
+    'GET /personas/:persona',
+    'GET /persona-thumbnail/:persona',
+    'GET /persona-note-portrait/:persona/:note',
+    'GET /notes',
+    'POST /notes',
+    'DELETE /notes/:id',
+    'POST /begin',
+    'GET /scenarios',
+    'POST /scenarios',
+    'POST /scenarios/import',
+    'GET /scenarios/:id',
+    'PUT /scenarios/:id',
+    'DELETE /scenarios/:id',
+    'POST /scenarios/:id/copy',
+    'GET /scenarios/:id/export',
+    'GET /genres',
+    'POST /drafts',
+    'GET /drafts/:id',
+    'PUT /drafts/:id',
+    'DELETE /drafts/:id',
+    'POST /drafts/:id/world',
+    'POST /drafts/:id/begin',
+    'POST /drafts/:id/surprise',
+    'POST /drafts/:id/powers/compile',
+    'GET /drafts/:id/powers',
+    'PUT /drafts/:id/powers',
+    'GET /campaigns/:id',
+    'GET /campaigns/:id/portrait',
+    'GET /campaigns/:id/turns',
+    'GET /campaigns/:id/stream',
+    'POST /campaigns/:id/choose',
+    'GET /campaigns/:id/battle',
+    'POST /campaigns/:id/party',
+    'POST /campaigns/:id/say-check',
+    'POST /campaigns/:id/reroll',
+    'POST /campaigns/:id/advance',
+    'POST /campaigns/:id/forfeit',
+    'POST /campaigns/:id/resume',
+    'POST /campaigns/:id/retry-opening',
+    'POST /campaigns/:id/skip-narration',
+    'PUT /campaigns/:id/table',
+    'GET /campaigns/:id/assets',
+    'GET /campaigns/:id/assets/:assetId',
+    'POST /campaigns/:id/assets/generate',
+    'POST /campaigns/:id/assets/upload',
+    'POST /campaigns/:id/assets/:assetId/cutout',
+    'PATCH /campaigns/:id/assets/assign',
+    'DELETE /campaigns/:id/assets/:assetId',
+    'GET /archive',
+    'GET /archive/:id',
+    'GET /archive/:id/export',
+    'POST /archive/:id/remove',
+]);

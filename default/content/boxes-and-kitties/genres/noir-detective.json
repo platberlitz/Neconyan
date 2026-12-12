@@ -1,0 +1,560 @@
+{
+    "schema": "bk.genre/1",
+    "id": "noir-detective",
+    "label": "Noir Detective",
+    "pitch": "A rain-soaked city, a case nobody wants solved and a detective with more questions than friends. Follow the leads wherever they go.",
+    "toneWords": [
+        "shadow",
+        "rain",
+        "cynicism",
+        "secrets",
+        "smoke",
+        "melancholy"
+    ],
+    "narrationGuide": "Narrate in a dry, world-weary voice with an eye for telling detail. Every witness hides something, and every clue costs someone. The case moves only when the detective learns something new. Keep violence sudden and brief.",
+    "skills": [
+        {
+            "id": "investigation",
+            "label": "Investigation",
+            "attribute": "perception"
+        },
+        {
+            "id": "interrogation",
+            "label": "Interrogation",
+            "attribute": "presence"
+        },
+        {
+            "id": "deduction",
+            "label": "Deduction",
+            "attribute": "intelligence"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Nerve",
+        "supplies": "Cash"
+    },
+    "clockLabels": {
+        "doom": "The Trail Runs Cold",
+        "objective": "The Case"
+    },
+    "statusPool": [
+        "wounded",
+        "frightened",
+        "exhausted",
+        "marked",
+        "cornered",
+        "hidden",
+        "advantage"
+    ],
+    "mechanics": {
+        "signatureRule": "leads",
+        "doomRate": 0.9,
+        "harmMix": {
+            "health": 0.4,
+            "resolve": 0.6
+        },
+        "startingSupplies": 2
+    },
+    "complicationDeck": [
+        {
+            "id": "back-alley-sap",
+            "stake": "harm",
+            "minor": true,
+            "title": "Sapped in the Alley",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A blackjack cracks against the back of your skull as you step past a dark doorway."
+        },
+        {
+            "id": "gunshot-in-the-dark",
+            "stake": "harm",
+            "minor": false,
+            "title": "A Shot in the Dark",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "A muzzle flash lights up the stairwell and a bullet tears through your coat sleeve."
+        },
+        {
+            "id": "river-dump",
+            "stake": "harm",
+            "minor": false,
+            "title": "Into the River",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "Hard hands throw you off the pier, and the black water closes over your head."
+        },
+        {
+            "id": "sleepless-night",
+            "stake": "nerve",
+            "minor": true,
+            "title": "Sleepless Night",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "You sit up until dawn with cold coffee, staring at the case notes on the wall."
+        },
+        {
+            "id": "anonymous-threat",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Anonymous Threat",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A note slipped under your office door names your street, your landlady and your cat."
+        },
+        {
+            "id": "body-in-the-office",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Body in the Office",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "You open your office door to find your best witness slumped in your chair, beyond helping."
+        },
+        {
+            "id": "rent-due",
+            "stake": "resource",
+            "minor": true,
+            "title": "Rent Is Due",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The landlady stands at the top of the stairs with her arms folded and an envelope in her hand."
+        },
+        {
+            "id": "bribe-demanded",
+            "stake": "resource",
+            "minor": false,
+            "title": "Palm Grease",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "The desk sergeant smiles and taps his open palm before he says another word."
+        },
+        {
+            "id": "witness-leaves-town",
+            "stake": "time",
+            "minor": true,
+            "title": "Witness Leaves Town",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The rooming house clerk tells you the witness checked out an hour ago and left no address."
+        },
+        {
+            "id": "evidence-burned",
+            "stake": "time",
+            "minor": false,
+            "title": "Evidence Burned",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "Smoke rises from the records office windows, and the fire crew are in no hurry."
+        },
+        {
+            "id": "tailed",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Tailed",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "The same grey sedan has been three cars behind you since you left the docks."
+        },
+        {
+            "id": "name-in-the-papers",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Name in the Papers",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The evening edition prints your name and your client's in the same headline."
+        },
+        {
+            "id": "client-lies",
+            "stake": "relationship",
+            "minor": true,
+            "title": "The Client Lied",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Your client's story does not match the photographs, and their smile does not reach their eyes."
+        },
+        {
+            "id": "partner-on-the-take",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Partner on the Take",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "You spot your old partner pocketing an envelope from the very man you are investigating."
+        },
+        {
+            "id": "framed",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Framed",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The police find your gun at the crime scene, and the captain stops returning your calls."
+        },
+        {
+            "id": "camera-smashed",
+            "stake": "gear",
+            "minor": true,
+            "title": "Smashed Camera",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "A heavy boot comes down on your camera, and the film spills out into the gutter."
+        },
+        {
+            "id": "notebook-stolen",
+            "stake": "gear",
+            "minor": false,
+            "title": "Notebook Lifted",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your coat pocket is lighter, and you realise the bump on the tram was not an accident."
+        },
+        {
+            "id": "dead-end-alley",
+            "stake": "position",
+            "minor": false,
+            "title": "Dead-End Alley",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "health",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "You chase the shadow round a corner and find a brick wall and three men waiting."
+        },
+        {
+            "id": "locked-in-the-warehouse",
+            "stake": "position",
+            "minor": false,
+            "title": "Locked In",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The warehouse door slams shut behind you and a padlock clicks on the outside."
+        },
+        {
+            "id": "mob-warning",
+            "stake": "nerve",
+            "minor": false,
+            "title": "A Friendly Warning",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A polite man in a good suit buys you a drink and explains how much he would hate for you to get hurt."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "mob-heavy",
+            "name": "Mob Heavy",
+            "template": "minion",
+            "about": "Big shoulders, cheap suit and very few questions."
+        },
+        {
+            "id": "crooked-cop",
+            "name": "Crooked Cop",
+            "template": "minion",
+            "about": "Wears the badge for the pension and takes the envelopes for everything else."
+        },
+        {
+            "id": "hired-gun",
+            "name": "Hired Gun",
+            "template": "skirmisher",
+            "about": "Quiet, careful and paid well to make problems disappear."
+        },
+        {
+            "id": "dangerous-stranger",
+            "name": "Dangerous Stranger",
+            "template": "skirmisher",
+            "about": "Charming, clever and always two steps ahead of the truth."
+        },
+        {
+            "id": "crime-boss",
+            "name": "Crime Boss",
+            "template": "elite",
+            "about": "Owns the docks, the clubs and half the city council."
+        },
+        {
+            "id": "corrupt-commissioner",
+            "name": "Corrupt Commissioner",
+            "template": "elite",
+            "about": "Smiles for the cameras and signs the orders that bury cases."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "honest-reporter",
+            "name": "Honest Reporter",
+            "about": "Chases the story at any cost and owes you a favour or two."
+        },
+        {
+            "id": "loyal-secretary",
+            "name": "Loyal Secretary",
+            "about": "Runs the office, minds the books and knows more than she lets on."
+        },
+        {
+            "id": "street-informant",
+            "name": "Street Informant",
+            "about": "Sells gossip for cigarettes and is usually right."
+        },
+        {
+            "id": "retired-detective",
+            "name": "Retired Detective",
+            "about": "Lost the badge, kept the instincts and still hates loose ends."
+        }
+    ],
+    "lootTheme": [
+        "photographs",
+        "matchbooks",
+        "letters",
+        "keys",
+        "cash in envelopes",
+        "witness statements",
+        "pawn tickets",
+        "phone numbers",
+        "whisky"
+    ],
+    "locationSeeds": [
+        "detective office",
+        "smoky jazz club",
+        "rain-soaked docks",
+        "police precinct",
+        "seedy hotel",
+        "mansion on the hill",
+        "all-night diner",
+        "pawn shop",
+        "city morgue",
+        "newspaper office",
+        "racetrack",
+        "abandoned warehouse"
+    ],
+    "namingBank": {
+        "people": [
+            "Jack Marlowe",
+            "Vera Lane",
+            "Eddie Sloane",
+            "Lou Castellano",
+            "Dorothy Pike",
+            "Frankie Dunn",
+            "Rita Moreau",
+            "Sal Bruno",
+            "Harlan Webb",
+            "Mae Delaney",
+            "Vic Torrance",
+            "Gloria Hayes",
+            "Benny Kim",
+            "Iris Calloway",
+            "Mickey Shaw",
+            "Olive Grant",
+            "Nick Varga",
+            "Lillian Novak",
+            "Duke Ramsey",
+            "Stella Quinn"
+        ],
+        "places": [
+            "Bayport",
+            "The Blue Lantern Club",
+            "Harbour Row",
+            "Eastside Precinct",
+            "The Grand Majestic Hotel",
+            "Pier 19",
+            "Sunset Heights",
+            "Ravel's Diner",
+            "Crane Street",
+            "The Old Mill",
+            "Paradise Lounge",
+            "Union Station"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The truth comes out in the morning papers, the guilty go down and the rain finally stops.",
+        "victory": "You close the case and collect your fee, though some secrets you choose to keep.",
+        "pyrrhic": "You crack the case, but the price was a friend, and the city carries on as if nothing happened.",
+        "defeat": "The file is stamped closed, the guilty walk free and you pour another drink.",
+        "broken": "You still go to the office, but you have stopped believing the truth matters to anyone.",
+        "death": "They find you in an alley with the answer in your pocket and nobody left to read it.",
+        "forfeit": "You hand back the retainer, lock the office door and leave the city on the night train."
+    },
+    "art": {
+        "qigStyle": "filmnoir",
+        "promptFragments": [
+            "rain on dark streets",
+            "venetian blind shadows",
+            "trench coats and fedoras",
+            "cigarette smoke curling",
+            "streetlamp pools of light",
+            "1940s city"
+        ],
+        "negativeFragments": [
+            "bright colours",
+            "modern technology",
+            "blurry",
+            "watermark",
+            "text artefacts"
+        ],
+        "backgroundSet": [
+            "bg-nd-office",
+            "bg-nd-jazz-club",
+            "bg-nd-docks",
+            "bg-nd-precinct",
+            "bg-nd-hotel",
+            "bg-nd-diner",
+            "bg-nd-alley",
+            "bg-nd-mansion"
+        ],
+        "spriteSet": [
+            "sp-nd-detective",
+            "sp-nd-heavy",
+            "sp-nd-cop",
+            "sp-nd-stranger",
+            "sp-nd-boss",
+            "sp-nd-reporter",
+            "sp-nd-secretary",
+            "sp-nd-informant"
+        ],
+        "atmosphere": {
+            "hue": 210,
+            "strength": 0.3
+        }
+    },
+    "content": {
+        "defaultIntensity": "dark",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

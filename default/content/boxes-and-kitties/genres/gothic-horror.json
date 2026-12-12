@@ -1,0 +1,512 @@
+{
+    "schema": "bk.genre/1",
+    "id": "gothic-horror",
+    "label": "Gothic Horror",
+    "pitch": "Candlelit manors, old bloodlines and things that walk after dark. Lift the curse on the house before the long night swallows you.",
+    "toneWords": [
+        "dread",
+        "melancholy",
+        "secrets",
+        "decay",
+        "moonlight",
+        "longing"
+    ],
+    "narrationGuide": "Dwell on candlelight, shadow and old family secrets. Let the house feel alive and watchful. Night is always more dangerous than day, so mark the hours as they pass. Suggest the monstrous rather than showing it in full.",
+    "skills": [
+        {
+            "id": "faith",
+            "label": "Faith",
+            "attribute": "presence"
+        },
+        {
+            "id": "folklore",
+            "label": "Folklore",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "vigil",
+            "label": "Vigil",
+            "attribute": "endurance"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Resolve",
+        "supplies": "Candles & Salt"
+    },
+    "clockLabels": {
+        "doom": "The Long Night",
+        "objective": "The Curse Lifted"
+    },
+    "statusPool": [
+        "frightened",
+        "marked",
+        "wounded",
+        "bleeding",
+        "exhausted",
+        "cornered",
+        "hidden"
+    ],
+    "mechanics": {
+        "signatureRule": "dread-nights",
+        "doomRate": 1,
+        "harmMix": {
+            "health": 0.5,
+            "resolve": 0.5
+        },
+        "startingSupplies": 2,
+        "nightDoomMultiplier": 2
+    },
+    "complicationDeck": [
+        {
+            "id": "face-at-the-window",
+            "stake": "nerve",
+            "minor": true,
+            "title": "A Face at the Window",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A pale face watches you from an upstairs window, then is simply gone."
+        },
+        {
+            "id": "the-portraits-eyes",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Portrait's Eyes",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "The eyes of an old family portrait follow you across the gallery, and one of them blinks."
+        },
+        {
+            "id": "lullaby-in-the-nursery",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Lullaby in the Nursery",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A music box plays in the shut-up nursery, though no one has wound it in years."
+        },
+        {
+            "id": "your-name-on-a-tomb",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Your Name on a Tomb",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "In the crypt you find a tomb carved with your own name, and the date is tomorrow."
+        },
+        {
+            "id": "thorns-in-the-garden",
+            "stake": "harm",
+            "minor": true,
+            "title": "Thorns in the Garden",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Black roses catch at your sleeves and draw thin lines across your hands."
+        },
+        {
+            "id": "teeth-in-the-dark",
+            "stake": "harm",
+            "minor": false,
+            "title": "Teeth in the Dark",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "Something lunges from the shadows and its teeth find your arm before you can pull away."
+        },
+        {
+            "id": "the-revenants-grip",
+            "stake": "harm",
+            "minor": false,
+            "title": "The Revenant's Grip",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "A revenant's hands close on you with the strength of the grave."
+        },
+        {
+            "id": "hounds-on-the-moor",
+            "stake": "harm",
+            "minor": false,
+            "title": "Hounds on the Moor",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "Great black hounds come baying out of the mist and drag you down in the heather."
+        },
+        {
+            "id": "the-candle-gutters",
+            "stake": "resource",
+            "minor": true,
+            "title": "The Candle Gutters",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A cold draught snuffs your candle, and the wick will not take again."
+        },
+        {
+            "id": "holy-water-spilt",
+            "stake": "resource",
+            "minor": false,
+            "title": "The Holy Water Spilt",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Your flask cracks on the flagstones and the holy water hisses away into the dark."
+        },
+        {
+            "id": "the-clock-strikes-early",
+            "stake": "time",
+            "minor": true,
+            "title": "The Clock Strikes Early",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The hall clock strikes the hour too soon, and the light outside fades with it."
+        },
+        {
+            "id": "the-sun-sets-too-soon",
+            "stake": "time",
+            "minor": false,
+            "title": "The Sun Sets Too Soon",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "The sun drops behind the hills like a stone, and the night arrives hours ahead of time."
+        },
+        {
+            "id": "whispers-in-the-village",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Whispers in the Village",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Villagers fall silent as you pass and make the old sign against evil."
+        },
+        {
+            "id": "invited-in",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Invited In",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "You realise too late that you spoke the words of welcome, and something heard them."
+        },
+        {
+            "id": "a-cold-reception",
+            "stake": "relationship",
+            "minor": true,
+            "title": "A Cold Reception",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The housekeeper answers your questions with a thin smile and a closed door."
+        },
+        {
+            "id": "host-casts-no-shadow",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Your Host Casts No Shadow",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Your gracious host steps into the moonlight and casts no shadow at all."
+        },
+        {
+            "id": "tarnished-silver",
+            "stake": "gear",
+            "minor": true,
+            "title": "Tarnished Silver",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your best tool blackens overnight, as if something breathed on it."
+        },
+        {
+            "id": "the-lantern-smashed",
+            "stake": "gear",
+            "minor": false,
+            "title": "The Lantern Smashed",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your finest tool is torn from your grip and shatters somewhere far below the stairs."
+        },
+        {
+            "id": "the-door-locks",
+            "stake": "position",
+            "minor": true,
+            "title": "The Door Locks Behind You",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "The door swings shut behind you and the key turns on the other side."
+        },
+        {
+            "id": "lost-in-the-hedge-maze",
+            "stake": "position",
+            "minor": false,
+            "title": "Lost in the Hedge Maze",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Every turn of the hedge maze leads back to the same moonlit statue."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "thrall-servant",
+            "name": "Thrall Servant",
+            "template": "minion",
+            "about": "A glassy-eyed servant who obeys the master of the house without question."
+        },
+        {
+            "id": "hungry-revenant",
+            "name": "Hungry Revenant",
+            "template": "minion",
+            "about": "A restless dead thing risen from the churchyard, slow but relentless."
+        },
+        {
+            "id": "wailing-shade",
+            "name": "Wailing Shade",
+            "template": "skirmisher",
+            "about": "A grieving ghost that drifts through walls and chills the blood."
+        },
+        {
+            "id": "moor-wolf",
+            "name": "Wolf of the Moor",
+            "template": "skirmisher",
+            "about": "Too large and too clever to be an ordinary wolf."
+        },
+        {
+            "id": "the-pale-countess",
+            "name": "The Pale Countess",
+            "template": "elite",
+            "about": "Ancient, gracious and terribly patient, the true mistress of the house."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "village-priest",
+            "name": "Village Priest",
+            "about": "Frightened but faithful, and the keeper of the parish records."
+        },
+        {
+            "id": "retired-hunter",
+            "name": "Retired Hunter",
+            "about": "Grey-haired and limping, with a case of silver tools and hard-won lore."
+        },
+        {
+            "id": "the-governess",
+            "name": "The Governess",
+            "about": "Knows the house better than its owners and keeps its secrets carefully."
+        }
+    ],
+    "lootTheme": [
+        "silver-backed mirrors",
+        "holy water",
+        "garlic and salt",
+        "family letters",
+        "tallow candles",
+        "hunter's stakes",
+        "rosaries",
+        "skeleton keys"
+    ],
+    "locationSeeds": [
+        "crumbling manor",
+        "family crypt",
+        "moorland inn",
+        "ruined chapel",
+        "portrait gallery",
+        "overgrown hedge maze",
+        "village churchyard",
+        "clock tower"
+    ],
+    "namingBank": {
+        "people": [
+            "Lady Evangeline Rooke",
+            "Lord Edgar Beaumont",
+            "Father Ambrose Bellamy",
+            "Miss Honoria Fairbairn",
+            "Doctor Percival Graves",
+            "Mrs Prudence Finch",
+            "Isadora Wilde",
+            "Ezekiel Marsh",
+            "Cecily Aldridge",
+            "Valentin Drago"
+        ],
+        "places": [
+            "Ravenscar Hall",
+            "Wycombe Moor",
+            "Hollowell",
+            "Blackthorn Abbey",
+            "Saint Agnes's Churchyard",
+            "Castle Morvenne",
+            "the Lantern Inn"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "Dawn breaks over the manor, and for the first time in a century the bells ring for joy.",
+        "victory": "The curse is lifted, and you leave before the house can change its mind.",
+        "pyrrhic": "The curse ends with the bloodline, and you carry its last secret alone.",
+        "defeat": "The long night closes over the valley, and the house adds you to its portraits.",
+        "broken": "You stay on at the manor, pale and quiet, keeping its vigil for ever.",
+        "death": "They lay you to rest in the family crypt, and you do not stay there.",
+        "forfeit": "You take the first carriage at dawn and never speak the name of the house again."
+    },
+    "art": {
+        "qigStyle": "gothic",
+        "promptFragments": [
+            "candlelit gothic interior",
+            "moonlight through tall windows",
+            "mist on the moors",
+            "velvet, lace and old stone"
+        ],
+        "negativeFragments": [
+            "gore",
+            "modern objects",
+            "bright daylight",
+            "text and watermarks"
+        ],
+        "backgroundSet": [
+            "bg-gh-manor-hall",
+            "bg-gh-crypt",
+            "bg-gh-moor-road",
+            "bg-gh-chapel",
+            "bg-gh-portrait-gallery",
+            "bg-gh-hedge-maze"
+        ],
+        "spriteSet": [
+            "sp-gh-countess",
+            "sp-gh-priest",
+            "sp-gh-hunter",
+            "sp-gh-revenant",
+            "sp-gh-governess",
+            "sp-gh-wolf"
+        ],
+        "atmosphere": {
+            "hue": 280,
+            "strength": 0.5
+        }
+    },
+    "content": {
+        "defaultIntensity": "dark",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

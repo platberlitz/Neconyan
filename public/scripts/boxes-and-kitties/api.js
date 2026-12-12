@@ -1,0 +1,189 @@
+import { isCampaignId } from './shared/ids.js';
+
+const BASE = '/api/boxes-and-kitties';
+
+export class BkRequestError extends Error {
+    constructor(status, code, message, body = {}) {
+        super(message || 'Something went wrong.');
+        this.name = 'BkRequestError';
+        this.status = status;
+        this.code = code || 'request_failed';
+        this.body = body;
+    }
+}
+
+let tokenPromise = null;
+
+// The session token is stable: asking for it again returns the same one, so the
+// host's copy stays valid.
+function csrfToken(refresh = false) {
+    if (refresh || !tokenPromise) {
+        tokenPromise = fetch('/csrf-token', { cache: 'no-store', credentials: 'same-origin' })
+            .then(response => (response.ok ? response.json() : null))
+            .then(data => String(data?.token || ''))
+            .catch(() => '');
+    }
+    return tokenPromise;
+}
+
+async function invalidToken(response) {
+    if (response.status !== 403) return false;
+    try {
+        const text = await response.clone().text();
+        return /invalid csrf token/i.test(text);
+    } catch {
+        return false;
+    }
+}
+
+function campaignPath(id, suffix = '') {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That campaign id is not valid.');
+    return `/campaigns/${id}${suffix}`;
+}
+
+const SCENARIO_ID = /^(?:[a-z2-7]{20}|[a-z0-9-]{3,48})$/;
+
+function scenarioPath(id, suffix = '') {
+    if (!SCENARIO_ID.test(String(id))) throw new BkRequestError(400, 'bad_id', 'That scenario id is not valid.');
+    return `/scenarios/${id}${suffix}`;
+}
+
+function draftPath(id, suffix = '') {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That setup id is not valid.');
+    return `/drafts/${id}${suffix}`;
+}
+
+// A persona id is its avatar file name; the server checks it again.
+function personaPath(id) {
+    const value = String(id ?? '');
+    if (!/^[^/\\]{1,255}\.(png|jpe?g|webp)$/i.test(value) || value.startsWith('.')) {
+        throw new BkRequestError(400, 'bad_persona', 'That persona id is not valid.');
+    }
+    return `/personas/${encodeURIComponent(value)}`;
+}
+
+function notePath(id) {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That note id is not valid.');
+    return `/notes/${id}`;
+}
+
+function uiProfilePath(id, suffix = '') {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That look id is not valid.');
+    return `/ui-profiles/${id}${suffix}`;
+}
+
+function archivePath(id, suffix = '') {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That campaign id is not valid.');
+    return `/archive/${id}${suffix}`;
+}
+
+export function createApi({ signal } = {}) {
+    async function send(method, path, body, refresh = false, base = BASE) {
+        const token = await csrfToken(refresh);
+        const init = {
+            method,
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+            signal,
+            cache: 'no-store',
+            credentials: 'same-origin',
+        };
+        if (body !== undefined) init.body = JSON.stringify(body);
+        return fetch(`${base}${path}`, init);
+    }
+
+    async function request(method, path, body, base = BASE) {
+        let response = await send(method, path, body, false, base);
+        if (await invalidToken(response)) response = await send(method, path, body, true, base);
+        let data = null;
+        try {
+            data = await response.json();
+        } catch {
+            data = null;
+        }
+        if (!response.ok) {
+            throw new BkRequestError(response.status, data?.error, data?.message, data || {});
+        }
+        return data;
+    }
+
+    return Object.freeze({
+        overview: () => request('GET', '/overview'),
+        rules: () => request('GET', '/rules'),
+        settings: () => request('GET', '/settings'),
+        putSettings: (revision, patch) => request('PUT', '/settings', { revision, patch }),
+        putUi: (revision, ui) => request('PUT', '/ui', { revision, ui }),
+        resetUi: (revision, group) => request('POST', '/ui/reset', group ? { revision, group } : { revision }),
+        uiProfiles: () => request('GET', '/ui-profiles'),
+        createUiProfile: (name, ui) => request('POST', '/ui-profiles', { name, ui }),
+        updateUiProfile: (id, body) => request('PUT', uiProfilePath(id), body),
+        deleteUiProfile: id => request('DELETE', uiProfilePath(id)),
+        importUiProfile: file => request('POST', '/ui-profiles/import', file),
+        uiProfile: id => request('GET', uiProfilePath(id, '/export')),
+        uiProfileExportUrl: id => `${BASE}${uiProfilePath(id, '/export')}`,
+        begin: body => request('POST', '/begin', body),
+        genres: () => request('GET', '/genres'),
+        scenarios: () => request('GET', '/scenarios'),
+        scenario: id => request('GET', scenarioPath(id)),
+        createScenario: scenario => request('POST', '/scenarios', { scenario }),
+        putScenario: (id, revision, scenario) => request('PUT', scenarioPath(id), { revision, scenario }),
+        deleteScenario: id => request('DELETE', scenarioPath(id)),
+        copyScenario: id => request('POST', scenarioPath(id, '/copy')),
+        importScenario: scenario => request('POST', '/scenarios/import', scenario),
+        scenarioExportUrl: id => `${BASE}${scenarioPath(id, '/export')}`,
+        createDraft: body => request('POST', '/drafts', body),
+        draft: id => request('GET', draftPath(id)),
+        requestWorld: (id, body) => request('POST', draftPath(id, '/world'), body),
+        beginDraft: (id, body) => request('POST', draftPath(id, '/begin'), body),
+        rerollSurprise: (id, body) => request('POST', draftPath(id, '/surprise'), body),
+        compilePowers: (id, body) => request('POST', draftPath(id, '/powers/compile'), body),
+        powers: id => request('GET', draftPath(id, '/powers')),
+        putPowers: (id, body) => request('PUT', draftPath(id, '/powers'), body),
+        campaign: id => request('GET', campaignPath(id)),
+        putTable: (id, body) => request('PUT', campaignPath(id, '/table'), body),
+        turns: (id, limit = 20) => request('GET', campaignPath(id, `/turns?limit=${Number(limit) || 20}`)),
+        choose: (id, body) => request('POST', campaignPath(id, '/choose'), body),
+        sayCheck: (id, body) => request('POST', campaignPath(id, '/say-check'), body),
+        reroll: (id, body) => request('POST', campaignPath(id, '/reroll'), body),
+        advance: (id, body) => request('POST', campaignPath(id, '/advance'), body),
+        party: (id, body) => request('POST', campaignPath(id, '/party'), body),
+        battle: id => request('GET', campaignPath(id, '/battle')),
+        forfeit: (id, body) => request('POST', campaignPath(id, '/forfeit'), body),
+        resume: (id, body) => request('POST', campaignPath(id, '/resume'), body),
+        retryOpening: id => request('POST', campaignPath(id, '/retry-opening'), {}),
+        skipNarration: id => request('POST', campaignPath(id, '/skip-narration'), {}),
+        gms: () => request('GET', '/gms'),
+        gm: id => request('GET', `/gms/${encodeURIComponent(String(id))}`),
+        adaptGm: avatar => request('POST', '/gms', { avatar: String(avatar) }),
+        personas: () => request('GET', '/personas'),
+        persona: id => request('GET', personaPath(id)),
+        suggestCharacter: body => request('POST', '/personas/suggest', body),
+        notes: () => request('GET', '/notes'),
+        createNote: body => request('POST', '/notes', body),
+        deleteNote: id => request('DELETE', notePath(id)),
+        // The account's characters, minus the built-in assistant and Home cards.
+        characters: async () => {
+            const list = await request('POST', '/all', {}, '/api/characters');
+            return (Array.isArray(list) ? list : [])
+                .filter(card => typeof card?.avatar === 'string' && /\.png$/i.test(card.avatar))
+                .filter(card => !card.data?.extensions?.neconyan_assistant && !card.data?.extensions?.neconyan_home_character)
+                .map(card => ({ avatar: card.avatar, name: String(card.name || card.data?.name || card.avatar) }))
+                .sort((a, b) => a.name.localeCompare(b.name));
+        },
+        archive: () => request('GET', '/archive?limit=50'),
+        chronicle: id => request('GET', archivePath(id)),
+        artPacks: () => request('GET', '/art/packs'),
+        downloadArtPack: chapter => request('POST', `/art/packs/${encodeURIComponent(String(chapter))}/download`, {}),
+        deleteArtPack: chapter => request('DELETE', `/art/packs/${encodeURIComponent(String(chapter))}`),
+        qigStatus: () => request('GET', '/art/qig/status'),
+        campaignAssets: id => request('GET', campaignPath(id, '/assets')),
+        generateCampaignAsset: (id, body) => request('POST', campaignPath(id, '/assets/generate'), body),
+        uploadCampaignAsset: (id, body) => request('POST', campaignPath(id, '/assets/upload'), body),
+        cutoutCampaignAsset: (id, assetId) => request('POST', campaignPath(id, `/assets/${encodeURIComponent(String(assetId))}/cutout`), {}),
+        assignCampaignAsset: (id, body) => request('PATCH', campaignPath(id, '/assets/assign'), body),
+        deleteCampaignAsset: (id, assetId) => request('DELETE', campaignPath(id, `/assets/${encodeURIComponent(String(assetId))}`)),
+        lorebooks: () => request('GET', '/lorebooks'),
+        webSearch: () => request('GET', '/web-search'),
+        exportUrl: (id, format) => `${BASE}${archivePath(id, `/export?format=${format === 'text' ? 'text' : 'json'}`)}`,
+        streamUrl: id => `${BASE}${campaignPath(id, '/stream')}`,
+    });
+}

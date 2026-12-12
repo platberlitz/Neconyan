@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "the-glass-vault",
+        "source": "bundled",
+        "title": "The Glass Vault",
+        "cover": "bk-art/cover-the-glass-vault",
+        "genre": "heist-caper",
+        "secondaryGenre": null,
+        "pitch": "Three acts: plan it, enter it, get out with it. The Monroe Gallery keeps the Halcyon Diamond in a vault made of glass, where every guard can watch it and nobody can touch it.",
+        "length": "standard",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "mild"
+        },
+        "premise": {
+            "setting": "Kestrel City on the night of the Monroe Gallery charity gala, when the Halcyon Diamond goes on show in a glass vault beneath a ballroom full of the rich and the watchful.",
+            "playerRole": "A gentleman thief with a borrowed tuxedo, a small crew and one last favour owed to an old friend.",
+            "objective": "Plan the job, slip into the glass vault during the gala and walk out with the Halcyon Diamond before dawn.",
+            "threat": "Felix Ashdown, a polite and relentless insurance investigator who seems certain that tonight is the night someone tries for the diamond."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "the-glass-vault",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "The gallery owner, Augustus Monroe, is ruined and has staged a theft with insurance investigator Felix Ashdown to claim the diamond's inflated insurance. Conservator Dot Callahan unknowingly made a paste copy that now sits in the glass vault; the real Halcyon Diamond is in Ashdown's briefcase. Ashdown pressured Rosa Kline into hiring the crew so they take the blame. Winning means reaching Halberd Quay, beating Ashdown and taking the real stone from him before the police arrest whoever holds the paste.",
+            "places": [
+                "The Velvet Lounge",
+                "Sapphire Row Garage",
+                "The Monroe Ballroom",
+                "The Glass Vault",
+                "The Customs House Roof",
+                "Halberd Quay"
+            ],
+            "acts": [
+                {
+                    "title": "Plan It",
+                    "goal": "Gather the crew, learn the vault's weak points and win Vivienne Marchetti over before the gala doors open.",
+                    "beats": [
+                        "Rosa Kline slides the guest list across a sticky table at the Velvet Lounge and will not meet anyone's eye.",
+                        "Vivienne Marchetti refuses to drive until she hears who else is watching the job.",
+                        "A grey man with a briefcase is seen pacing out the gallery doors with a tape measure."
+                    ]
+                },
+                {
+                    "title": "Enter It",
+                    "goal": "Slip through the gala, reach the glass vault and lift the Halcyon Diamond without tripping the alarm.",
+                    "beats": [
+                        "Champagne, a string quartet and four hundred guests who all notice shoes.",
+                        "Sid Ferraro taps the eighth pane of glass and smiles like an old sinner.",
+                        "Under the loupe the diamond is a little too perfect, and Dot Callahan goes white."
+                    ]
+                },
+                {
+                    "title": "Get Out With It",
+                    "goal": "Reach the quay with the diamond, outwit Felix Ashdown and leave Kestrel City before the police arrive.",
+                    "beats": [
+                        "Juno Park's camera loop holds for nine minutes, maybe ten.",
+                        "Felix Ashdown waits at the quay with a briefcase and two hired guards.",
+                        "The launch engine coughs, and the real diamond is closer than anyone thinks."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Vivienne Marchetti",
+                    "role": "Getaway driver",
+                    "secret": "Felix Ashdown sent her brother to prison over a job he never pulled, and she agreed to drive only for the chance to see Ashdown face to face."
+                },
+                {
+                    "name": "Juno Park",
+                    "role": "Tech whiz running the camera loop",
+                    "secret": "She found the vault cameras already looped for an hour the night before the gala, and not by her."
+                },
+                {
+                    "name": "Felix Ashdown",
+                    "role": "Insurance investigator",
+                    "secret": "He and the gallery owner staged the theft themselves; the real diamond is in his briefcase and the crew is meant to take the fall."
+                },
+                {
+                    "name": "Rosa Kline",
+                    "role": "Gala caterer and inside contact",
+                    "secret": "Ashdown threatened her into recruiting this crew, and she is terrified of what happens to them tonight."
+                },
+                {
+                    "name": "Sid Ferraro",
+                    "role": "Retired safecracker at the gala",
+                    "secret": "He built the vault lock decades ago and left himself a back door: the eighth pane of glass lifts out."
+                },
+                {
+                    "name": "Dot Callahan",
+                    "role": "Gallery conservator",
+                    "secret": "She made a perfect paste copy of the Halcyon Diamond, told it was for a touring exhibition, and now it sits in the vault."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Watch the gallery's staff entrance from the lounge window and time the shift change",
+                        "Climb the drainpipe behind the lounge to photograph the gallery roof hatches",
+                        "Pose as a society journalist and pump the gala florist for the floor plan",
+                        "Stretch the crew's thin float to cover tuxedos, invitations and a waiter's jacket",
+                        "Rig a gadget from the spare parts in the lounge's back room"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Convince Vivienne Marchetti the job is clean enough to be worth her engine",
+                        "Read the old police file taped under the garage workbench",
+                        "Fit the getaway car with false plates and a hidden compartment before dusk",
+                        "Lean on Vivienne Marchetti to plot the getaway route tonight, not tomorrow",
+                        "Spot the grey saloon that has circled the garage three times this hour"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Swing down from the musicians' balcony to reach the vault stairs",
+                        "Recall the Halcyon Diamond's history when a sharp-eyed guest quizzes you on it",
+                        "Drift through the crowd with a silver tray until nobody sees the waiter any more",
+                        "Pick the lock on the cloakroom where the crew's tools were stashed",
+                        "Wait out three long speeches by the vault stairs without drawing a second glance"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Inch along the ledge above the laser grid towards the eighth pane",
+                        "Study the diamond under the loupe while the guards' footsteps circle closer",
+                        "Wrestle the vault guard into a broom cupboard before he reaches his radio",
+                        "Match the stone's flaws against the insurance photographs and trace the real diamond",
+                        "Catch your breath behind the cold glass and share out the last of the kit"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Talk Juno Park into holding the camera loop a few minutes longer",
+                        "Leap the gap from the customs house roof to the quay crane",
+                        "Creep along the roof's edge past the police spotlight sweeping the harbour",
+                        "Radio the harbour police in a borrowed voice and send them to the wrong pier",
+                        "Scan the quay through binoculars and count who is waiting by the launch"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Hot-wire the harbour launch while the alarm wails across the water",
+                        "Corner Felix Ashdown and make him believe the police are already on his trail",
+                        "Pitch smoke pellets across the quay to cover the run for the launch",
+                        "Hold the gangway against the hired guards",
+                        "Crouch behind the bollards, breathe slowly and steady your hands"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Opera glasses",
+                "Folding street map",
+                "First-aid tin",
+                "Velvet lock-pick roll",
+                "Flask of strong coffee",
+                "Collapsible rope ladder",
+                "Insulated vault suit",
+                "Silk bandage roll",
+                "Spare kit bag",
+                "Lucky silver dollar",
+                "Jeweller's loupe",
+                "Weighted umbrella",
+                "Forged police badge",
+                "Cold compress"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "Down the Lift Shaft",
+                    "mustDepict": "Your best tool slips from your fingers and clatters down the lift shaft, gone for good."
+                },
+                {
+                    "title": "Sealed in the Vault",
+                    "mustDepict": "The glass doors slide shut behind you, trapping you inside while the alarm creeps closer to ringing."
+                },
+                {
+                    "title": "Shift Change Comes Early",
+                    "mustDepict": "The night guards arrive twenty minutes early, and the whole schedule slides towards the alarm."
+                },
+                {
+                    "title": "Caught on Camera",
+                    "mustDepict": "A forgotten camera swivels towards you, and your face is now on a tape somewhere in the building."
+                },
+                {
+                    "title": "Burned Through the Float",
+                    "mustDepict": "A doorman's bribe costs double what you planned, and the crew's kit bag is lighter for it."
+                },
+                {
+                    "title": "Bruised in the Ductwork",
+                    "mustDepict": "You crawl through the air duct and crack your elbow on a hidden bolt, swallowing a yelp."
+                },
+                {
+                    "title": "Crew Bickering",
+                    "mustDepict": "Two of the crew snipe at each other over the earpiece, and your nerve frays as you listen."
+                },
+                {
+                    "title": "The Mark Looks Twice",
+                    "mustDepict": "A guest pauses mid-sentence and studies your face a little too long."
+                },
+                {
+                    "title": "Drill Bit Snaps",
+                    "mustDepict": "The drill bit snaps against toughened glass and leaves your best tool chipped and unreliable."
+                },
+                {
+                    "title": "The Laser Grid Recalibrates",
+                    "mustDepict": "The red beams shift into a new pattern and pin you in a narrow gap with nowhere left to step."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Brace on the gangway and weather the guards' rush until the launch pulls clear",
+                "Spot the false bottom in Felix Ashdown's briefcase and pick its lock before the police arrive",
+                "Brawl or bluff your way past Felix Ashdown and snatch the briefcase from his grip",
+                "Lay out the insurance fraud so plainly that Ashdown's hired guards walk away",
+                "Break for the launch through the dark, under cover of a well-thrown smoke pellet"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "Clean Hands, Real Stone",
+                    "epilogue": "You leave with the real Halcyon Diamond, Ashdown's fraud is in every morning paper, and the crew toasts on a beach far from any treaty."
+                },
+                {
+                    "title": "Engine Running",
+                    "epilogue": "Vivienne Marchetti has the engine running when you hit the quay, and the score is split fair and square before sunrise."
+                },
+                {
+                    "title": "A Face on File",
+                    "epilogue": "You have the diamond, but your face is on file now and the crew scatters to four different cities."
+                },
+                {
+                    "title": "Into the Fire",
+                    "epilogue": "The alarm wins, the crew melts away and the plans for the Glass Vault go into the fire."
+                }
+            ]
+        },
+        "facts": [
+            "The Halcyon Diamond goes on show tonight in the Monroe Gallery's glass vault, and the crew has until dawn to take it.",
+            "Rosa Kline did not choose this crew herself: someone told her exactly who to call.",
+            "The vault cameras were looped for an hour the night before the gala, and not by the crew.",
+            "Felix Ashdown raised the diamond's insured value to three times its price a fortnight ago.",
+            "Dot Callahan made a perfect paste copy of the Halcyon Diamond, believing it was for a touring show.",
+            "Sid Ferraro built the vault lock and left a back door: the eighth pane of glass lifts out.",
+            "The stone in the glass vault is paste; the real Halcyon Diamond left the building days ago.",
+            "Augustus Monroe, the gallery owner, is broke and needs the insurance money to keep his name.",
+            "Felix Ashdown carries the real diamond in his briefcase and plans to hand the crew to the police."
+        ],
+        "ally": {
+            "name": "Teddy Okonkwo",
+            "about": "Pickpocket and fixer with quick hands and quicker jokes, who has never once been caught holding anything."
+        },
+        "encounters": [
+            {
+                "title": "Trouble at the Velvet Lounge",
+                "prompt": "Felix Ashdown strolls into the lounge with two off-duty gallery guards, blocks the door and asks very politely what the crew is planning."
+            },
+            {
+                "title": "Face to Face in the Vault",
+                "prompt": "Felix Ashdown steps through the glass doors with two night guards just as the eighth pane comes free."
+            },
+            {
+                "title": "Rival Crew on the Dance Floor",
+                "prompt": "A rival crew in matching tuxedos spots you heading for the vault stairs and races through the waltzing guests to get there first."
+            }
+        ]
+    }
+}

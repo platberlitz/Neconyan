@@ -267,6 +267,31 @@ for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries Stor
     assert.equal(fs.readFileSync(path.join(p.base.directories.root, sidecar), 'utf8'), content);
 });
 
+for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries Boxes & Kitties campaigns and archives`, async t => {
+    const p = setup(t, `boxes-and-kitties-${mode}`);
+    const entries = [
+        ['settings.json', '{"name1":"Kitties"}'],
+        ['boxes-and-kitties/register.json', '{"schema":"bk.register/1","revision":3,"campaigns":{}}'],
+        ['boxes-and-kitties/campaigns/abcdefghijklmnopqrst/events.jsonl', '{"schema":"bk.event/1","seq":1}\n'],
+        ['boxes-and-kitties/campaigns/abcdefghijklmnopqrst/secret.json', '{"schema":"bk.secret/1"}'],
+        ['boxes-and-kitties/archive/bcdefghijklmnopqrsta/seal.json', '{"schema":"bk.seal/1"}'],
+        ['boxes-and-kitties/archive/bcdefghijklmnopqrsta/chronicle.json', '{"schema":"bk.chronicle/1"}'],
+    ];
+    for (const [relative, content] of entries) sourceFile(p, relative, content);
+    let input = { mode: 'folder', path: p.sourceRoot };
+    if (mode === 'zip') {
+        const filename = path.join(p.sourceRoot, 'kitties.zip');
+        await zipFile(filename, entries);
+        const retained = await retainUploadedArchive(p.base, p.f.scope, 'kitties-upload', filename);
+        input = { mode: 'zip', inputId: retained.id };
+    }
+    const accepted = await accept(p, 'kitties-import', input);
+    for (const [relative] of entries) assert.equal(accepted.record.plan.files.some(file => file.relative === relative), true, relative);
+    await runOperation(accepted.context);
+    assert.equal(readOperation(p.base, 'kitties-import').state, 'completed');
+    for (const [relative, content] of entries.slice(1)) assert.equal(fs.readFileSync(path.join(p.base.directories.root, relative), 'utf8'), content, relative);
+});
+
 test('extension sync retains manifest diagnostics and native-name shadowing with the accepted files', async t => {
     const p = setup(t);
     sourceFile(p, 'extensions/Good/manifest.json', JSON.stringify({ display_name: 'Good extension', version: '1.2', author: 'Owner', js: 'index.js' }));

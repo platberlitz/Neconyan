@@ -1,0 +1,559 @@
+{
+    "schema": "bk.genre/1",
+    "id": "cyberpunk",
+    "label": "Cyberpunk",
+    "pitch": "Neon rain, borrowed chrome and a city that sells everything, including you. Pull the job, stay off the grid and keep your name your own.",
+    "toneWords": [
+        "neon",
+        "grit",
+        "hustle",
+        "paranoia",
+        "chrome",
+        "rain"
+    ],
+    "narrationGuide": "Keep the city loud, wet and always watching. Show the cost of every shortcut in money, chrome or trust. Corporations are weather, not villains with faces. Let small kindnesses land hard because they are rare.",
+    "skills": [
+        {
+            "id": "netrun",
+            "label": "Netrunning",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "streetwise",
+            "label": "Streetwise",
+            "attribute": "presence"
+        },
+        {
+            "id": "rigging",
+            "label": "Rigging",
+            "attribute": "agility"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Cool",
+        "supplies": "Creds"
+    },
+    "clockLabels": {
+        "doom": "Heat",
+        "objective": "The Job"
+    },
+    "statusPool": [
+        "wounded",
+        "bleeding",
+        "marked",
+        "hidden",
+        "cornered",
+        "advantage",
+        "exhausted"
+    ],
+    "mechanics": {
+        "signatureRule": "heat",
+        "doomRate": 1.1,
+        "harmMix": {
+            "health": 0.5,
+            "resolve": 0.5
+        },
+        "startingSupplies": 2,
+        "heatOnExposedFailure": 1
+    },
+    "complicationDeck": [
+        {
+            "id": "glass-in-the-rain",
+            "stake": "harm",
+            "minor": true,
+            "title": "Glass in the Rain",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A shattered shopfront sign showers down and slices across your arm as you run beneath it."
+        },
+        {
+            "id": "street-samurai-blade",
+            "stake": "harm",
+            "minor": false,
+            "title": "Monoblade Pass",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "A hired blade steps out of the steam and opens a line across your ribs before you see the edge."
+        },
+        {
+            "id": "cyberware-seizure",
+            "stake": "harm",
+            "minor": false,
+            "title": "Chrome Rejection",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "Your implants lock up mid-stride and your own arm turns against you, grinding until something tears."
+        },
+        {
+            "id": "ice-feedback",
+            "stake": "nerve",
+            "minor": true,
+            "title": "Black ICE Echo",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A shriek of feedback rattles through your skull and leaves your hands shaking on the deck."
+        },
+        {
+            "id": "ghost-in-the-feed",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Ghost in the Feed",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "Your own face smiles back from every billboard on the street, speaking words you never said."
+        },
+        {
+            "id": "wallet-drained",
+            "stake": "resource",
+            "minor": true,
+            "title": "Account Frozen",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your cred stick flashes red at the noodle stall and the vendor pulls the bowl back."
+        },
+        {
+            "id": "fixer-takes-a-cut",
+            "stake": "resource",
+            "minor": false,
+            "title": "The Fixer Takes a Cut",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Your fixer slides half the payment back across the table and calls it the cost of doing business."
+        },
+        {
+            "id": "corp-trace-starts",
+            "stake": "time",
+            "minor": true,
+            "title": "Trace Running",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A small countdown blinks into the corner of your vision as a corporate trace locks on."
+        },
+        {
+            "id": "lockdown-sirens",
+            "stake": "time",
+            "minor": false,
+            "title": "District Lockdown",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "Shutters slam down across every street exit and drones hum overhead, calling out curfew."
+        },
+        {
+            "id": "face-on-the-wire",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Face on the Wire",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A street camera swivels to follow you and holds, a little too long."
+        },
+        {
+            "id": "bounty-posted",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Bounty Posted",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Every gang deck in the district pings at once with your picture and a very tempting number."
+        },
+        {
+            "id": "drone-spotlight",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Drone Spotlight",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A police drone drops out of the smog and pins you in a cone of white light."
+        },
+        {
+            "id": "contact-goes-dark",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Contact Goes Dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Your inside contact stops answering, and their last message is just your current location."
+        },
+        {
+            "id": "crew-sold-out",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Sold Out",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Someone you trusted stands beside the corp security chief, unable to meet your eyes."
+        },
+        {
+            "id": "deck-fried",
+            "stake": "gear",
+            "minor": true,
+            "title": "Deck Smoke",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your deck coughs a thin curl of smoke and the screen flickers with dead pixels."
+        },
+        {
+            "id": "gear-confiscated",
+            "stake": "gear",
+            "minor": false,
+            "title": "Confiscated",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "A checkpoint guard pulls your best kit from your bag and drops it into a sealed evidence crate."
+        },
+        {
+            "id": "virus-in-the-chrome",
+            "stake": "gear",
+            "minor": false,
+            "title": "Bricked",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                },
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A worm crawls through your gear and every readout fills with the same mocking advert."
+        },
+        {
+            "id": "elevator-stalls",
+            "stake": "position",
+            "minor": true,
+            "title": "Stalled Lift",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "The lift shudders to a halt between floors, and the panel stops answering your touch."
+        },
+        {
+            "id": "kill-box",
+            "stake": "position",
+            "minor": false,
+            "title": "Kill Box",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                },
+                {
+                    "type": "health",
+                    "value": -3
+                }
+            ],
+            "mustDepict": "Turrets fold out of the corridor walls on both sides and their barrels turn towards you."
+        },
+        {
+            "id": "flatline-scare",
+            "stake": "harm",
+            "minor": false,
+            "title": "Flatline",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -8
+                }
+            ],
+            "mustDepict": "Your heart monitor sings one long note and the world goes white until a cheap stim drags you back."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "gang-ganger",
+            "name": "Street Ganger",
+            "template": "minion",
+            "about": "Cheap chrome, loud jacket, louder gun. Fights for the crew and runs when it stops paying."
+        },
+        {
+            "id": "corp-security",
+            "name": "Corp Security Officer",
+            "template": "minion",
+            "about": "Armoured, drilled and bored, until the alarm gives them a reason not to be."
+        },
+        {
+            "id": "chrome-razor",
+            "name": "Chrome Razor",
+            "template": "skirmisher",
+            "about": "A blade-handed mercenary who moves faster than anyone has a right to."
+        },
+        {
+            "id": "netrunner-hunter",
+            "name": "Rival Netrunner",
+            "template": "skirmisher",
+            "about": "Lives in the wires and hunts other runners for sport and bounty."
+        },
+        {
+            "id": "hunter-drone",
+            "name": "Hunter Drone",
+            "template": "minion",
+            "about": "A whining little killer that never tires and always calls for friends."
+        },
+        {
+            "id": "corp-fixer-exec",
+            "name": "Corporate Executive",
+            "template": "elite",
+            "about": "Never dirties their hands, never forgets a slight, and always has a backup plan."
+        },
+        {
+            "id": "full-conversion-borg",
+            "name": "Full-Conversion Cyborg",
+            "template": "elite",
+            "about": "More machine than person now, and not sentimental about the difference."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "back-alley-doc",
+            "name": "Back-Alley Ripperdoc",
+            "about": "Patches you up, asks no questions and keeps a jar of things you do not want to see."
+        },
+        {
+            "id": "fixer",
+            "name": "Fixer",
+            "about": "Knows everyone, owes no one and always has one more job for you."
+        },
+        {
+            "id": "street-kid",
+            "name": "Street Kid",
+            "about": "Quick, clever and sees everything that happens below the second floor."
+        },
+        {
+            "id": "retired-runner",
+            "name": "Retired Runner",
+            "about": "Got out once. Still keeps the old deck under the bar, just in case."
+        }
+    ],
+    "lootTheme": [
+        "cred sticks",
+        "stim injectors",
+        "ICE breakers",
+        "burner phones",
+        "cyberware upgrades",
+        "data shards",
+        "smart ammo",
+        "fake IDs",
+        "medkits"
+    ],
+    "locationSeeds": [
+        "neon night market",
+        "corporate arcology lobby",
+        "flooded subway",
+        "rooftop noodle bar",
+        "ripperdoc clinic",
+        "server farm",
+        "capsule hotel",
+        "data haven",
+        "smuggler dock",
+        "abandoned mall",
+        "penthouse office",
+        "underground club"
+    ],
+    "namingBank": {
+        "people": [
+            "Dex Morales",
+            "Juno Vex",
+            "Ren Okafor",
+            "Static",
+            "Mika Sato",
+            "Dex Calloway",
+            "Zoya",
+            "Ivy Rojas",
+            "Zed",
+            "Lark Hollis",
+            "Tomas Reyes",
+            "Byte",
+            "Sable Ito",
+            "Wren Kovac",
+            "Quill",
+            "Hana Park",
+            "Rook",
+            "Nadia Strand",
+            "Patch",
+            "Odile Fane"
+        ],
+        "places": [
+            "Kowloon Stack",
+            "Neon Row",
+            "Kessane Spire",
+            "The Undercity",
+            "Glasswater District",
+            "Blackmarket Bazaar",
+            "Tower Nine",
+            "The Drain",
+            "Lantern Street",
+            "Chrome Alley",
+            "Dataport East",
+            "The Sprawl"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The job pays out, the trace goes cold and, for one rainy night, the city does not know your name.",
+        "victory": "You walk away with the score and a few new scars, and the neon looks almost friendly.",
+        "pyrrhic": "The job is done, but your crew is scattered and the corp has your face on file.",
+        "defeat": "The data slips away, the payment never comes and the city swallows the whole affair.",
+        "broken": "You still breathe, but you have stopped trusting your own memories, and maybe you are right not to.",
+        "death": "Your chrome is stripped and sold by morning, and the rain washes the street clean.",
+        "forfeit": "You burn your IDs, catch the last maglev out and never look back at the skyline."
+    },
+    "art": {
+        "qigStyle": "cyberpunk",
+        "promptFragments": [
+            "rain-slick neon streets",
+            "holographic advertisements",
+            "towering megastructures",
+            "glowing cybernetic implants",
+            "magenta and teal lighting",
+            "steam rising from vents"
+        ],
+        "negativeFragments": [
+            "medieval",
+            "daylight countryside",
+            "blurry",
+            "watermark",
+            "text artefacts"
+        ],
+        "backgroundSet": [
+            "bg-cp-neon-street",
+            "bg-cp-night-market",
+            "bg-cp-arcology",
+            "bg-cp-server-room",
+            "bg-cp-rooftop",
+            "bg-cp-ripperdoc",
+            "bg-cp-subway",
+            "bg-cp-club"
+        ],
+        "spriteSet": [
+            "sp-cp-netrunner",
+            "sp-cp-ganger",
+            "sp-cp-corp-guard",
+            "sp-cp-fixer",
+            "sp-cp-ripperdoc",
+            "sp-cp-cyborg",
+            "sp-cp-drone",
+            "sp-cp-executive"
+        ],
+        "atmosphere": {
+            "hue": 300,
+            "strength": 0.55
+        }
+    },
+    "content": {
+        "defaultIntensity": "dark",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

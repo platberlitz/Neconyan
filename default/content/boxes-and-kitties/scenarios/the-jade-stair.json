@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "the-jade-stair",
+        "source": "bundled",
+        "title": "The Jade Stair",
+        "cover": "bk-art/cover-the-jade-stair",
+        "genre": "wuxia",
+        "secondaryGenre": null,
+        "pitch": "Nine landings, nine masters, one stolen manual. Climb the mountain stair, win or talk your way past each guardian, and take back the book before its thief finishes reading it.",
+        "length": "standard",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "mild"
+        },
+        "premise": {
+            "setting": "The Jade Stair, ten thousand green stone steps up Mount Qinglu, broken by nine landings where nine masters of the martial world keep their halls, inns and shrines.",
+            "playerRole": "The last disciple of a small river sect, whose dying teacher entrusted you with its only manual.",
+            "objective": "Climb the stair, pass the masters and recover the Willow Current Manual before its final page is learned.",
+            "threat": "The Ninth Master stole the manual to master a forbidden technique, and when the moon is full the last secret will be his."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "the-jade-stair",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "Yan Qiu, once sworn brother to the hero's teacher, was cast out of the river sect for brewing poisons. He rose to Ninth Master of the Jade Stair and holds the eight masters below him with a slow venom hidden in their monthly tea. He poisoned the teacher and fooled Shen Lan into carrying off the Willow Current Manual. Its last page, the Returning Tide, draws poison out of a body; read backwards it drives poison in with a touch. At the full moon he will master it backwards. Taking back the manual and its true reading can free every master on the stair.",
+            "places": [
+                "The Drunken Pine Gate",
+                "The Shrine of Quiet Mercy",
+                "The Fourth Landing Forge",
+                "The Bell of the Sixth Landing",
+                "The Cloud Teahouse",
+                "The Hall of a Hundred Jars"
+            ],
+            "acts": [
+                {
+                    "title": "The Foot of the Stair",
+                    "goal": "Pass the Drunken Pine Gate and win Shen Lan's trust at the Shrine of Quiet Mercy.",
+                    "beats": [
+                        "Old Han Tie snores across the first step with a wine jar for a pillow and one eye open.",
+                        "The Ninth Master himself comes down to the gate, smiling, with tea and two disciples.",
+                        "At the shrine Shen Lan bars the stair, certain that your teacher was the thief."
+                    ]
+                },
+                {
+                    "title": "The Middle Landings",
+                    "goal": "Climb past the forge and the bell, and learn what the Returning Tide truly does.",
+                    "beats": [
+                        "Masked assassins wait in the forge smoke, and Bai Yue pretends not to know who paid them.",
+                        "The silent monk of the Sixth Landing points again and again at the scars on his bell.",
+                        "Beneath the bell, Yan Qiu offers you a place at his side if you will forget your teacher."
+                    ]
+                },
+                {
+                    "title": "The Ninth Landing",
+                    "goal": "Reach the Hall of a Hundred Jars and take back the manual before the full moon rises.",
+                    "beats": [
+                        "In the Cloud Teahouse the masters' monthly tea is brewing, and it smells of bitter almond.",
+                        "The moon swells over the clouds while the last disciples bar the final steps.",
+                        "Among a hundred jars of venom, Yan Qiu turns the manual's last page."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Shen Lan",
+                    "role": "Wandering nun of the Shrine of Quiet Mercy",
+                    "secret": "She carried the stolen manual up the stair herself, believing Yan Qiu's tale that your teacher stole it first."
+                },
+                {
+                    "name": "Su Wanru",
+                    "role": "Keeper of the Cloud Teahouse",
+                    "secret": "She serves the masters their monthly tea from the Ninth Landing, and has begun to wonder what is in it."
+                },
+                {
+                    "name": "Yan Qiu",
+                    "role": "The Smiling Physician, Ninth Master of the stair",
+                    "secret": "Once your teacher's sworn brother, he poisoned him, and means to learn the Returning Tide backwards."
+                },
+                {
+                    "name": "Han Tie",
+                    "role": "Drunken master of the First Landing gate",
+                    "secret": "He is the only master Yan Qiu never poisoned, because he was too drunk to drink the tea."
+                },
+                {
+                    "name": "Bai Yue",
+                    "role": "Swordsmith of the Fourth Landing forge",
+                    "secret": "She forges the needles Yan Qiu uses, and keeps a list of everyone who has ever bought them."
+                },
+                {
+                    "name": "Lu Jinghong",
+                    "role": "Silent monk of the Sixth Landing bell",
+                    "secret": "He took a vow of silence the night he saw the masters poisoned, so that nobody could make him deny it."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Study the fresh footprints on the first steps, where a heavy pack was carried up",
+                        "Run the first thousand steps without stopping for breath",
+                        "Pose as a pilgrim and loosen tongues at the gate's wine stall",
+                        "Climb the cold switchback path above the pines through the night",
+                        "Open the puzzle box left at the gate for travellers worthy of it"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Win Shen Lan's trust by telling her how your teacher truly died",
+                        "Read the names of fallen climbers painted on the shrine's prayer slips",
+                        "Turn the shrine's stone wheel to open the gate to the upper stair",
+                        "Challenge Shen Lan to stand aside or cross staffs with you",
+                        "Watch the mist from the shrine roof to see which paths the guards use"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Leap the swaying chain bridge between the forge and the cliff stair",
+                        "Study the needles cooling on the rack and the dark stains on their tips",
+                        "Steal past the bellows boys while the forge roars",
+                        "Temper a broken blade at the spare anvil and take what the forge leaves you",
+                        "Take the old goat track around the forge before the masked climbers catch up"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Run up the bell tower's outer wall as the great bell swings",
+                        "Read the warnings scratched into the bronze by masters who could not speak them",
+                        "Hold the narrow bell stair against a rival disciple's flashing sword",
+                        "Solve the riddle cast into the bell to learn what the Returning Tide truly does",
+                        "Sit in the bell's cool shade and slow your breathing until your strength returns"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Persuade Su Wanru to stop serving the masters their monthly tea",
+                        "Cross the teahouse's rope walk above the clouds with the wind against you",
+                        "Slip through the teahouse kitchens past the Ninth Master's disciples",
+                        "Pass yourself off as the Ninth Master's new apprentice carrying his tea",
+                        "Taste the masters' tea and catch the faint bitter almond beneath the jasmine"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Unlock the needle-trapped cabinet where the manual lies",
+                        "Name Yan Qiu your teacher's murderer before his own disciples",
+                        "Shatter the jar of venom smoke with a thrown dart before it is opened",
+                        "Turn aside the rain of poisoned needles with sleeve and staff",
+                        "Breathe the clean mountain wind at the window and steady your heart"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Teacher's bronze mirror",
+                "Straw rain cape",
+                "Bone-mending ointment",
+                "Locksmith's hairpins",
+                "Calming incense",
+                "Cloud-step sandals",
+                "Mountain guide's rope",
+                "Golden wound powder",
+                "Rice cakes in lotus leaves",
+                "Teacher's last letter",
+                "Jade seeing-stone",
+                "Willow sword of the river sect",
+                "Pill of Nine Returns",
+                "Healing pills"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "Surrounded on the Landing",
+                    "mustDepict": "Disciples close in on every side of the landing, pinning you against the cliff while the moon climbs higher."
+                },
+                {
+                    "title": "Bandits on the Mountain Road",
+                    "mustDepict": "Masked bandits rob you of food and silver on the stair, and the delay lets the moon swell closer to full."
+                },
+                {
+                    "title": "A Glancing Cut",
+                    "mustDepict": "A sword finds your shoulder in passing, a shallow cut that stings and slows you."
+                },
+                {
+                    "title": "A Notch in the Blade",
+                    "mustDepict": "Your best tool takes a hard blow and cracks, still usable but damaged."
+                },
+                {
+                    "title": "An Old Friend's Doubt",
+                    "mustDepict": "An old friend of your teacher turns away from you on the stair, and his doubt shakes your resolve."
+                },
+                {
+                    "title": "The Inn Will Not Serve You",
+                    "mustDepict": "A landing's inn bars its door to the river sect's last disciple, and you go without a meal or fresh supplies."
+                },
+                {
+                    "title": "The Basket Rope Is Cut",
+                    "mustDepict": "The rope basket that should lift you past the cliff has been cut, and the long way round costs a night of the moon."
+                },
+                {
+                    "title": "The Bamboo Gives Way",
+                    "mustDepict": "The bamboo scaffold cracks beneath you and leaves you clinging in a corner of the cliff with no easy way out."
+                },
+                {
+                    "title": "Wanted on Every Landing",
+                    "mustDepict": "Your face is painted on a notice at every landing, and every master's disciples now watch for you."
+                },
+                {
+                    "title": "A Master's Contempt",
+                    "mustDepict": "A master laughs at your river sect form in front of a crowd, and the scorn cuts deeper than any blade."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Weather the storm of needles and venom smoke until Yan Qiu's strength runs dry",
+                "Spot the false page he is reading from and slip the true one out of his hands",
+                "Duel, cow or outwit Yan Qiu at the edge of the Ninth Landing",
+                "Recite the Returning Tide aloud and call the poisoned masters to stand with you",
+                "Leap, strike from afar or vanish into the mist to snatch the manual from his hands"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "The Returning Tide",
+                    "epilogue": "You take back the manual and its last page, and draw the slow poison out of eight masters; the Jade Stair becomes a road again."
+                },
+                {
+                    "title": "Two Staffs on the Stair",
+                    "epilogue": "With Shen Lan at your side you carry the manual down ten thousand steps, and the river sect has two disciples again."
+                },
+                {
+                    "title": "The Scarred Heir",
+                    "epilogue": "The manual is yours, but the venom left its mark; your hands shake in cold weather, and you climb no more mountains."
+                },
+                {
+                    "title": "The Full Moon",
+                    "epilogue": "The moon rises full, Yan Qiu reads the last page backwards, and your teacher's art belongs to a poisoner now."
+                }
+            ]
+        },
+        "facts": [
+            "The Willow Current Manual was stolen from your dying teacher, and its thief has climbed the Jade Stair to master it by the full moon.",
+            "Every master on the stair drinks the same jasmine tea once a month, sent down from the Ninth Landing.",
+            "Shen Lan carried the stolen manual up the stair herself, believing your teacher had stolen it first.",
+            "The Fourth Landing forge makes poisoned needles to order, and Yan Qiu is its best customer.",
+            "Yan Qiu, the Ninth Master, was once your teacher's sworn brother in the river sect.",
+            "Your teacher did not die of old age; he died of a slow venom brewed on the Ninth Landing.",
+            "The silent monk of the Sixth Landing saw the masters poisoned and vowed silence so nobody could make him deny it.",
+            "Read forwards, the Returning Tide draws poison out of a body; read backwards, it drives poison in with a single touch.",
+            "Yan Qiu means to learn the Returning Tide backwards and keep every master on the stair his creature for ever."
+        ],
+        "ally": {
+            "name": "Zhao Ling",
+            "about": "A cheerful young courier who owes your teacher her life, quick with a staff and quicker to pick a fight with anyone twice her size."
+        },
+        "encounters": [
+            {
+                "title": "Tea at the Gate",
+                "prompt": "The Ninth Master comes down to the Drunken Pine Gate with two rival disciples, and offers you a cup of tea before the fight."
+            },
+            {
+                "title": "Beneath the Bell",
+                "prompt": "Under the great bronze bell Yan Qiu waits with two disciples, smiling, and asks whose teaching is finer."
+            },
+            {
+                "title": "Masks in the Smoke",
+                "prompt": "Two masked assassins burst from the forge smoke and chase you across chains, roofs and anvils."
+            }
+        ]
+    }
+}

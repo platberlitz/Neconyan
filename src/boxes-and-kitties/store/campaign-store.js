@@ -1,0 +1,222 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
+import { seedCommitFor } from '../rules/dice.js';
+import { crashPoint } from './crash-points.js';
+import { appendBatch, buildBatch, genesisHash } from './events.js';
+import { readJson, writeJsonAtomic, fsyncDirectory } from './files.js';
+import { StoreError, assertCampaignId, campaignAsset, campaignDir, campaignFile, campaignsDir, newId } from './paths.js';
+import { reduceAll } from './reducer.js';
+import { readRegister, registerRowFor, updateRow, writeRegister, emptyRegister } from './register.js';
+import { CAMPAIGN_SCHEMA, PERSONA_SCHEMA, POWERS_SCHEMA, WORLD_SCHEMA } from './schemas.js';
+import { createSecret } from './secret.js';
+import { eventsPath, loadState, writeState } from './state.js';
+
+export const CREATING_PREFIX = '.creating-';
+
+export function frozenHash(frozen) {
+    return sha256Hex(canonicalJson(frozen ?? {}));
+}
+
+export function campaignJsonPath(dir) {
+    return campaignFile(dir, 'campaign.json');
+}
+
+export function readCampaignMeta(dir) {
+    return readJson(campaignJsonPath(dir), CAMPAIGN_SCHEMA);
+}
+
+export function readWorld(dir) {
+    return readJson(campaignFile(dir, 'world.json'), WORLD_SCHEMA);
+}
+
+export function readPowers(dir) {
+    return readJson(campaignFile(dir, 'powers.json'), POWERS_SCHEMA, { optional: true });
+}
+
+export function readPersona(dir) {
+    return readJson(campaignFile(dir, 'persona.json'), PERSONA_SCHEMA, { optional: true });
+}
+
+/** Rewrites persona.json; only the player card may change after Begin. */
+export function writePersona(dir, persona) {
+    writeJsonAtomic(campaignFile(dir, 'persona.json'), { ...clone(persona), schema: PERSONA_SCHEMA });
+}
+
+/** Reads one picture copied into the campaign at Begin, or null. */
+export function readCampaignAsset(dir, name) {
+    try {
+        return fs.readFileSync(campaignAsset(dir, name));
+    } catch (error) {
+        if (error?.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+/**
+ * Writes campaign.json. Once a campaign has begun its frozen terms are fixed:
+ * any write that would change them is refused, so only voice and art move.
+ */
+export function writeCampaignMeta(dir, campaign) {
+    const file = campaignJsonPath(dir);
+    const existing = readJson(file, CAMPAIGN_SCHEMA, { optional: true });
+    if (existing && frozenHash(existing.frozen) !== frozenHash(campaign.frozen)) {
+        throw new StoreError(409, 'frozen_terms', 'The campaign terms are fixed once it begins.');
+    }
+    if (existing && existing.id !== campaign.id) {
+        throw new StoreError(409, 'frozen_terms', 'The campaign id cannot change.');
+    }
+    writeJsonAtomic(file, { ...campaign, schema: CAMPAIGN_SCHEMA });
+}
+
+export { registerRowFor };
+
+/**
+ * Brings the register row for one campaign up to date with its state.
+ * Register writes happen inside one synchronous call, so no other request
+ * on this Node thread can interleave with the read-modify-write.
+ */
+export function syncRegisterRow(root, id, state, campaign, { shadowDir } = {}) {
+    const register = readRegister(root) ?? emptyRegister();
+    const before = canonicalJson(register.campaigns[id] ?? null);
+    const row = updateRow(register, id, registerRowFor(state, campaign));
+    if (canonicalJson(row) !== before) {
+        crashPoint('register:before');
+        writeRegister(root, register, shadowDir === undefined ? {} : { shadowDir });
+        crashPoint('register:after');
+    }
+    return row;
+}
+
+/**
+ * Creates a campaign folder whole: everything is written under a hidden
+ * staging folder, then renamed into place in one step. A crash part-way
+ * leaves only the staging folder, which recovery deletes.
+ */
+export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, assets = [], initialState, at = new Date().toISOString(), shadowDir } = {}) {
+    assertCampaignId(id);
+    if (!initialState || typeof initialState !== 'object') {
+        throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
+    }
+    const finalDir = campaignDir(root, id);
+    if (fs.existsSync(finalDir)) {
+        throw new StoreError(409, 'campaign_exists', 'That campaign already exists.');
+    }
+    const parent = campaignsDir(root);
+    fs.mkdirSync(parent, { recursive: true });
+    const staging = path.join(parent, `${CREATING_PREFIX}${id}`);
+    fs.rmSync(staging, { recursive: true, force: true });
+    fs.mkdirSync(staging, { recursive: true });
+
+    const secret = createSecret(staging);
+    const fullFrozen = {
+        ...clone(frozen ?? {}),
+        seedCommit: seedCommitFor(secret.seed),
+        worldHash: sha256Hex(canonicalJson(world ?? {})),
+    };
+    const campaign = {
+        schema: CAMPAIGN_SCHEMA,
+        id,
+        title: String(title ?? world?.public?.title ?? 'Untitled campaign'),
+        createdAt: at,
+        frozen: fullFrozen,
+        voice: null,
+        art: null,
+    };
+    writeJsonAtomic(campaignJsonPath(staging), campaign);
+    writeJsonAtomic(campaignFile(staging, 'world.json'), { ...clone(world), schema: WORLD_SCHEMA });
+    if (persona) {
+        writeJsonAtomic(campaignFile(staging, 'persona.json'), { ...clone(persona), schema: PERSONA_SCHEMA });
+    }
+    if (powers) {
+        writeJsonAtomic(campaignFile(staging, 'powers.json'), { ...clone(powers), schema: POWERS_SCHEMA });
+    }
+    for (const asset of assets ?? []) {
+        const file = campaignAsset(staging, asset.name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, asset.bytes);
+    }
+    const batch = buildBatch({
+        head: { seq: 0, hash: genesisHash(id) },
+        at,
+        events: [{
+            type: 'campaign.begun',
+            turn: 0,
+            data: {
+                campaignId: id,
+                frozenHash: frozenHash(fullFrozen),
+                seedCommit: fullFrozen.seedCommit,
+                state: clone(initialState),
+            },
+        }],
+    });
+    appendBatch(eventsPath(staging), batch);
+    const state = reduceAll(batch.records, null);
+    writeState(staging, state);
+    crashPoint('create:before-rename');
+    fs.renameSync(staging, finalDir);
+    fsyncDirectory(parent);
+    syncRegisterRow(root, id, state, campaign, { shadowDir });
+    return { id, dir: finalDir, campaign, state };
+}
+
+/**
+ * Loads a live campaign, repairing a torn log tail or a stale state file.
+ * Also checks that campaign.json still carries the terms the log froze.
+ */
+export function loadCampaign(root, id, { repair = true } = {}) {
+    assertCampaignId(id);
+    const dir = campaignDir(root, id);
+    if (!fs.existsSync(dir)) {
+        throw new StoreError(404, 'not_found', 'That campaign does not exist.');
+    }
+    const campaign = readCampaignMeta(dir);
+    const loaded = loadState(dir, id, { repair });
+    const begun = loaded.log.events.find(record => record.type === 'campaign.begun');
+    if (begun && begun.data?.frozenHash && begun.data.frozenHash !== frozenHash(campaign.frozen)) {
+        throw new StoreError(500, 'frozen_altered', 'The campaign terms on disk do not match the log.');
+    }
+    return { dir, campaign, ...loaded };
+}
+
+/**
+ * Appends one batch of events and moves the state forward. Order matters for
+ * recovery: (a) log append with fsync, (b) state.json, (c) register row.
+ * Must be called while holding the campaign lock.
+ */
+export function commitEvents(root, id, state, events, { at = new Date().toISOString(), campaign = null, shadowDir } = {}) {
+    if (!Array.isArray(events) || events.length === 0) {
+        throw new StoreError(500, 'empty_batch', 'Nothing to commit.');
+    }
+    const dir = campaignDir(root, id);
+    const batch = buildBatch({
+        head: { seq: state.seq, hash: state.headHash ?? genesisHash(id) },
+        at,
+        events,
+    });
+    const next = reduceAll(batch.records, state);
+    appendBatch(eventsPath(dir), batch);
+    writeState(dir, next);
+    syncRegisterRow(root, id, next, campaign ?? readCampaignMeta(dir), { shadowDir });
+    return next;
+}
+
+/**
+ * Writes state.json for a field that is not logged (the live job id).
+ */
+export function saveVolatileState(root, id, state) {
+    writeState(campaignDir(root, id), state);
+    return state;
+}
+
+export function listLiveCampaignIds(root) {
+    const parent = campaignsDir(root);
+    if (!fs.existsSync(parent)) {
+        return [];
+    }
+    return fs.readdirSync(parent, { withFileTypes: true })
+        .filter(entry => entry.isDirectory() && /^[a-z2-7]{20}$/.test(entry.name))
+        .map(entry => entry.name)
+        .sort();
+}

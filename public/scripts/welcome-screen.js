@@ -2676,8 +2676,8 @@ function watchNeconyanRailSimpleLabels() {
 }
 
 function createNeconyanRailModeButton(mode) {
-    const label = mode === 'story' ? 'Story Mode' : mode[0].toUpperCase() + mode.slice(1);
-    const icon = { roleplay: 'fa-masks-theater', conversation: 'fa-comments', meower: 'fa-paw', story: 'fa-feather-pointed' }[mode] || 'fa-circle';
+    const label = { story: 'Story Mode', 'boxes-and-kitties': 'Boxes & Kitties' }[mode] || mode[0].toUpperCase() + mode.slice(1);
+    const icon = { roleplay: 'fa-masks-theater', conversation: 'fa-comments', meower: 'fa-paw', story: 'fa-feather-pointed', 'boxes-and-kitties': 'fa-dice-d20' }[mode] || 'fa-circle';
     const button = createNeconyanRailButton({ label, icon, onClick: () => {
         const activation = globalThis.NeconyanShell?.activateMode?.(mode);
         if (activation === undefined) {
@@ -3046,7 +3046,7 @@ function ensureNeconyanRail() {
 
     const modeNav = rail.querySelector('[data-neconyan-mode-nav]');
     if (modeNav instanceof HTMLElement) {
-        for (const mode of ['roleplay', 'conversation', 'meower', 'story']) {
+        for (const mode of ['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']) {
             modeNav.appendChild(createNeconyanRailModeButton(mode));
         }
     }

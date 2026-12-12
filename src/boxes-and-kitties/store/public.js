@@ -1,0 +1,481 @@
+import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
+import { clone } from '../rules/canonical.js';
+import { normaliseProseSettings } from '../prompts/banned-names.js';
+import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
+import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
+import { dispositionWord } from './state.js';
+import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
+
+/**
+ * The browser-facing view of a campaign. Every field is copied by name from an
+ * allow-list, so sealed tables, the seed, NPC secrets and prompt caches never
+ * leave the server even when new fields are added to state or world.
+ */
+
+function text(value, fallback = '') {
+    return typeof value === 'string' ? value : fallback;
+}
+
+function publicItem(item) {
+    return {
+        key: text(item?.key),
+        name: text(item?.name),
+        tags: Array.isArray(item?.tags) ? item.tags.map(String) : [],
+        bonus: item?.bonus ? { skill: text(item.bonus.skill), value: Number(item.bonus.value) || 0 } : null,
+        uses: Number.isInteger(item?.uses) ? item.uses : null,
+        consumable: typeof item?.consumable === 'string' ? item.consumable : null,
+        damaged: !!item?.damaged,
+    };
+}
+
+function publicSheet(sheet) {
+    if (!sheet) {
+        return null;
+    }
+    return {
+        name: text(sheet.name),
+        look: text(sheet.look),
+        archetype: sheet.archetype ?? null,
+        attributes: { ...sheet.attributes },
+        skills: Object.fromEntries(Object.keys(SKILLS).map(id => [id, Number(sheet.skills?.[id]) || 0])),
+        health: { now: sheet.health?.now ?? 0, max: sheet.health?.max ?? 0 },
+        resolve: { now: sheet.resolve?.now ?? 0, max: sheet.resolve?.max ?? 0 },
+        supplies: sheet.supplies ?? 0,
+        statuses: (sheet.statuses ?? []).map(status => ({
+            id: status.id,
+            label: STATUSES[status.id]?.label ?? status.id,
+            since: status.since ?? null,
+        })),
+        scars: (sheet.scars ?? []).map(scar => ({ group: scar.group, source: scar.source ?? null, turn: scar.turn ?? null })),
+        inventory: (sheet.inventory ?? []).map(publicItem),
+        secondWinds: sheet.secondWinds ?? 0,
+    };
+}
+
+function publicChoice(choice) {
+    const view = {
+        id: choice.id,
+        text: text(choice.text),
+        skill: choice.skill,
+        band: choice.band,
+        risk: choice.risk,
+        kind: choice.kind ?? 'act',
+        stakes: [...(choice.stakes ?? [])],
+        reward: [...(choice.reward ?? [])],
+        target: choice.target,
+        chance: choice.chance,
+        modifiers: (choice.modifiers ?? []).map(modifier => ({ source: String(modifier.source), value: Number(modifier.value) || 0 })),
+        npc: choice.npc ?? null,
+        item: choice.item ?? null,
+        source: choice.source ?? null,
+    };
+    if (choice.card) {
+        view.card = publicCard(choice.card);
+    }
+    if (choice.encounterId) {
+        view.encounterId = choice.encounterId;
+        view.frame = choice.frame ?? null;
+    }
+    return view;
+}
+
+function publicTurnSet(set) {
+    return {
+        set: set.set,
+        source: set.source ?? null,
+        burned: !!set.burned,
+        choices: (set.choices ?? []).map(choice => ({
+            id: choice.id,
+            text: text(choice.text),
+            skill: choice.skill,
+            band: choice.band,
+            risk: choice.risk,
+            kind: choice.kind ?? 'act',
+            target: choice.target,
+        })),
+    };
+}
+
+const LINE_TAGS = new Set(['narrate', 'say', 'aside', 'player']);
+
+/** Typed narration lines for the browser; null when the entry has none. */
+function publicLines(lines) {
+    if (!Array.isArray(lines)) return null;
+    return lines.filter(line => LINE_TAGS.has(line?.tag)).map(line => ({
+        tag: line.tag,
+        ...(line.tag === 'say' || line.tag === 'player' ? { speaker: text(line.speaker) || (line.tag === 'player' ? 'pc' : ''), expression: text(line.expression) || 'neutral' } : {}),
+        text: text(line.text),
+    }));
+}
+
+const LORE_SOURCES = new Set(['constant', 'keyword', 'pathfinder', 'jev']);
+
+function publicLoreHits(hits) {
+    if (!Array.isArray(hits) || !hits.length) return [];
+    return hits.slice(0, 12).map(hit => ({
+        book: text(hit?.book).slice(0, 120),
+        uid: hit?.uid ?? null,
+        title: text(hit?.title).slice(0, 120),
+        source: LORE_SOURCES.has(hit?.source) ? hit.source : 'keyword',
+        snippet: text(hit?.snippet).slice(0, 180),
+    })).filter(hit => hit.book || hit.title);
+}
+
+function publicWebSources(sources) {
+    if (!Array.isArray(sources) || !sources.length) return [];
+    return sources.slice(0, 8).map(source => ({
+        title: text(source?.title).slice(0, 140),
+        url: typeof source?.url === 'string' && /^https?:\/\//i.test(source.url) ? source.url.slice(0, 300) : '',
+        query: text(source?.query).slice(0, 140),
+    })).filter(source => source.url);
+}
+
+function publicTropeGuard(report) {
+    if (!report || typeof report !== 'object') return null;
+    const verdict = ['slipped', 'close', 'clear'].includes(report.verdict) ? report.verdict : '';
+    if (!verdict) return null;
+    const clean = (arr, limit) => (Array.isArray(arr) ? arr : [])
+        .map(item => text(item).trim().slice(0, 240))
+        .filter(Boolean)
+        .slice(0, limit);
+    return {
+        verdict,
+        caught: clean(report.caught, 8),
+        atRisk: clean(report.atRisk, 6),
+        pivots: clean(report.pivots, 4),
+        rewritten: report.rewritten === true,
+        rewriteFailed: report.rewriteFailed === true,
+    };
+}
+
+function publicTurn(turn) {
+    const view = {
+        n: turn.n,
+        act: turn.act,
+        sceneTitle: text(turn.sceneTitle),
+        location: text(turn.location),
+        choiceSets: (turn.choiceSets ?? []).map(publicTurnSet),
+        chosen: turn.chosen ?? null,
+        spoken: turn.spoken ?? null,
+        roll: turn.roll ?? null,
+        target: turn.target ?? null,
+        outcome: turn.outcome ?? null,
+        effects: clone(turn.effects ?? []),
+        narration: text(turn.narration),
+        narrationSource: turn.narrationSource ?? null,
+        writeForPlayer: turn.writeForPlayer === true,
+        lines: publicLines(turn.lines),
+    };
+    const loreHits = publicLoreHits(turn.loreHits);
+    if (loreHits.length) view.loreHits = loreHits;
+    const webSources = publicWebSources(turn.webSources);
+    if (webSources.length) view.webSources = webSources;
+    const tropeGuard = publicTropeGuard(turn.tropeGuard);
+    if (tropeGuard) view.tropeGuard = tropeGuard;
+    if (turn.battle) {
+        view.battle = publicBattleSummary(turn.battle);
+    }
+    return view;
+}
+
+function castById(world) {
+    const map = new Map();
+    for (const member of world?.sealed?.cast ?? []) {
+        map.set(member.id, member);
+    }
+    return map;
+}
+
+function locationName(world, id) {
+    const location = (world?.sealed?.locations ?? []).find(entry => entry.id === id);
+    return location ? text(location.name, id) : id;
+}
+
+function publicNpcs(state, world) {
+    const cast = castById(world);
+    const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
+    return (state.scene?.npcsPresent ?? []).map(id => {
+        const member = cast.get(id) ?? {};
+        const npc = state.npcs?.[id] ?? {};
+        const override = assigned[`cast:${id}`];
+        const entry = {
+            id,
+            name: text(member.name, id),
+            role: text(member.role),
+            sprite: (override?.url && SPRITE_PATH.test(override.url) ? override.url : null) ?? member.sprite ?? null,
+            expression: state.scene?.npcExpressions?.[id] ?? null,
+            disposition: dispositionWord(npc.disposition ?? 0),
+            alive: npc.alive !== false,
+        };
+        if (override?.focal) entry.focal = clone(override.focal);
+        return entry;
+    });
+}
+
+/**
+ * The people the hero has met: name, role, whether they live, whether they
+ * are here now and how they feel. Never a secret, a health number or anyone
+ * the hero has not met.
+ */
+function publicCast(state, world) {
+    const cast = castById(world);
+    const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
+    const present = new Set(state.scene?.npcsPresent ?? []);
+    return (state.met ?? []).filter(id => cast.has(id)).map(id => {
+        const member = cast.get(id);
+        const npc = state.npcs?.[id] ?? {};
+        const override = assigned[`cast:${id}`];
+        const entry = {
+            id,
+            name: text(member.name, id),
+            role: text(member.role),
+            alive: npc.alive !== false,
+            present: present.has(id),
+            disposition: dispositionWord(npc.disposition ?? 0),
+        };
+        if (override?.url && SPRITE_PATH.test(override.url)) {
+            entry.sprite = override.url;
+            if (override.focal) entry.focal = clone(override.focal);
+        }
+        return entry;
+    });
+}
+
+/**
+ * The map as far as the hero knows it: visited places by name, and each of
+ * their exits to somewhere unvisited as its own unnamed door. An unvisited
+ * place gets a made-up key, never its id, name, tags, people or affordances
+ * (an id can name what waits there), and two doors into the same unvisited
+ * place stay two doors, so the map never gives away how the world joins up.
+ */
+function publicMap(state, world) {
+    const places = new Map((world?.sealed?.locations ?? []).map(entry => [entry.id, entry]));
+    const visited = [...new Set(state.visited ?? [])].filter(id => places.has(id));
+    const seen = new Set(visited);
+    const nodes = visited.map(id => ({ key: id, name: text(places.get(id).name, id), visited: true, current: id === state.scene?.location }));
+    const links = [];
+    const linked = new Set();
+    let doors = 0;
+    for (const id of visited) {
+        const place = places.get(id);
+        for (const exit of [...(place.links ?? []), ...(place.exits ?? [])]) {
+            const to = typeof exit === 'string' ? exit : exit?.id;
+            if (!to || to === id || !places.has(to)) continue;
+            const pair = [id, to].sort().join('\u0000');
+            if (linked.has(pair)) continue;
+            linked.add(pair);
+            if (seen.has(to)) {
+                links.push([id, to]);
+                continue;
+            }
+            doors += 1;
+            const key = `unknown-${doors}`;
+            nodes.push({ key, name: null, visited: false, current: false });
+            links.push([id, key]);
+        }
+    }
+    return { nodes, links };
+}
+
+function publicFacts(state, world) {
+    const facts = new Map((world?.sealed?.facts ?? []).map(fact => [fact.id, fact]));
+    return (state.revealedFacts ?? []).map(id => ({ id, text: text(facts.get(id)?.text) }));
+}
+
+const SPRITE_PATH = /^img\/boxes-and-kitties\/[\w./-]{1,160}\.webp$|^api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}$|^api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]{1,64}$|^\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/assets\/[a-z0-9-]{1,40}$/;
+
+function publicSprites(sprites) {
+    if (!sprites || typeof sprites !== 'object') return {};
+    return Object.fromEntries(Object.entries(sprites)
+        .filter(([key, value]) => /^[a-z]{1,24}$/.test(key) && typeof value === 'string' && SPRITE_PATH.test(value)));
+}
+
+// The GM the campaign froze at Begin: name and faces only. The Voice Sheet,
+// pack hash and any source card details stay on the server.
+function publicGm(gm) {
+    return {
+        id: gm.id ?? null,
+        kind: gm.kind ?? null,
+        companion: gm.companion ?? null,
+        displayName: typeof gm.displayName === 'string' ? gm.displayName : null,
+        pronouns: typeof gm.pronouns === 'string' ? gm.pronouns : null,
+        tagline: typeof gm.tagline === 'string' ? gm.tagline : null,
+        sprites: publicSprites(gm.sprites),
+        frame: gm.frame === 'portrait' ? 'portrait' : 'sprite',
+    };
+}
+
+function publicFrozen(frozen = {}) {
+    return {
+        rulesVersion: frozen.rulesVersion ?? null,
+        rulesPromptVersion: frozen.rulesPromptVersion ?? null,
+        tier: frozen.tier ?? null,
+        tierLabel: TIERS[frozen.tier]?.label ?? null,
+        length: frozen.length ?? null,
+        lengthLabel: LENGTHS[frozen.length]?.label ?? null,
+        genre: frozen.genre ?? null,
+        secondaryGenre: frozen.secondaryGenre ?? null,
+        scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
+        gm: frozen.gm ? publicGm(frozen.gm) : null,
+        limits: frozen.limits ? clone(frozen.limits) : null,
+        lore: frozen.lore?.books?.length
+            ? { books: frozen.lore.books.map(String), pathfinder: Boolean(frozen.lore.pathfinder) }
+            : null,
+        webSearch: frozen.webSearch === 'auto' || frozen.webSearch === 'always'
+            ? frozen.webSearch
+            : (frozen.webSearch === true ? 'auto' : 'off'),
+        views: publicViews(frozen.views),
+        seedCommit: frozen.seedCommit ?? null,
+    };
+}
+
+// Which tracker views the player kept at setup (plan 5.8). A campaign begun
+// before the choice existed shows them all.
+function publicViews(views) {
+    return Object.fromEntries(TRACKER_VIEWS.map(id => [id, views?.[id] !== false]));
+}
+
+function publicWorld(world) {
+    const view = world?.public ?? {};
+    return {
+        title: text(view.title),
+        pitch: text(view.pitch),
+        setting: text(view.setting),
+        playerRole: text(view.playerRole),
+        objective: text(view.objective),
+        cover: view.cover ?? null,
+        genreLabel: text(view.genreLabel),
+    };
+}
+
+function rerollsLeft(state, campaign) {
+    const limit = campaign?.frozen?.limits?.rerollsPerCampaign;
+    if (limit === null || limit === undefined) {
+        return null;
+    }
+    return Math.max(0, limit - (state.choices?.campaignRerollsUsed ?? 0));
+}
+
+/**
+ * The player's persona as the table shows it: a name, a title and the frozen portrait.
+ * The portrait is served by this campaign's own route, so the browser never builds a host thumbnail URL.
+ */
+function publicPersona(campaignId, persona) {
+    return {
+        name: text(persona.name),
+        title: text(persona.title ?? ''),
+        notes: Array.isArray(persona.notes) ? persona.notes.map(note => text(note.name)) : [],
+        portraitFrom: persona.portraitFrom?.kind === 'note' ? 'note' : 'persona',
+        portraitUrl: persona.portrait
+            ? `/api/boxes-and-kitties/campaigns/${encodeURIComponent(campaignId)}/portrait?v=${encodeURIComponent(String(persona.sourceHashes?.avatar ?? '').slice(0, 12))}`
+            : null,
+    };
+}
+
+/**
+ * Builds the projection sent to the browser.
+ */
+export function publicCampaign(campaign, world, state, persona = null, assets = null) {
+    const choosing = state.phase === 'awaiting-choice';
+    const offered = choosing ? (state.choices?.offered ?? []).map(publicChoice) : [];
+    const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
+    return {
+        id: campaign.id,
+        title: text(campaign.title),
+        createdAt: campaign.createdAt ?? null,
+        frozen: publicFrozen(campaign.frozen),
+        voice: campaign.voice ?? null,
+        art: campaign.art ?? null,
+        world: publicWorld(world),
+        persona: persona ? publicPersona(campaign.id, persona) : null,
+        assets: assets ? clone(assets.public ?? {}) : null,
+        state: {
+            seq: state.seq,
+            status: state.status,
+            turn: state.turn,
+            act: state.act,
+            phase: state.phase,
+            sheet: publicSheet(state.sheet),
+            clocks: {
+                doom: { now: state.clocks?.doom?.now ?? 0, max: state.clocks?.doom?.max ?? 0 },
+                objective: { now: state.clocks?.objective?.now ?? 0, max: state.clocks?.objective?.max ?? 0 },
+            },
+            scene: {
+                title: text(state.scene?.title),
+                location: state.scene?.location ?? null,
+                locationName: locationName(world, state.scene?.location),
+                artCue: state.scene?.artCue ?? null,
+            },
+            npcs: publicNpcs(state, world),
+            cast: publicCast(state, world),
+            map: publicMap(state, world),
+            time: { day: Number.isInteger(state.day) && state.day > 0 ? state.day : 1 },
+            choices: {
+                set: state.choices?.set ?? 0,
+                source: state.choices?.source ?? null,
+                finale: !!state.choices?.finale,
+                offered,
+                encounter,
+                turnRerollsUsed: state.choices?.turnRerollsUsed ?? 0,
+                campaignRerollsUsed: state.choices?.campaignRerollsUsed ?? 0,
+                rerollsLeft: rerollsLeft(state, campaign),
+            },
+            advance: state.advance ? { act: state.advance.act, offers: clone(state.advance.offers ?? []) } : null,
+            journal: (state.journal ?? []).map(String),
+            revealedFacts: publicFacts(state, world),
+            opening: state.opening ? {
+                text: text(state.opening.text),
+                source: state.opening.source ?? null,
+                lines: publicLines(state.opening.lines),
+                ...(publicLoreHits(state.opening.loreHits).length ? { loreHits: publicLoreHits(state.opening.loreHits) } : {}),
+                ...(publicWebSources(state.opening.webSources).length ? { webSources: publicWebSources(state.opening.webSources) } : {}),
+                ...(publicTropeGuard(state.opening.tropeGuard) ? { tropeGuard: publicTropeGuard(state.opening.tropeGuard) } : {}),
+            } : null,
+            turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(publicTurn),
+            pending: state.pending ? { jobId: state.pending.jobId ?? null, kind: state.pending.kind ?? null } : null,
+            ending: state.ending ? {
+                class: state.ending.class,
+                id: state.ending.id ?? null,
+                title: text(state.ending.title),
+                cause: text(state.ending.cause),
+                turn: state.ending.turn ?? null,
+            } : null,
+            epilogue: state.epilogue ? { text: text(state.epilogue.text), source: state.epilogue.source ?? null, epitaph: text(state.epilogue.epitaph), lines: publicLines(state.epilogue.lines) } : null,
+            counters: { ...(state.counters ?? {}) },
+            table: {
+                voice: state.table?.voice ?? null,
+                art: state.table?.art ?? null,
+                customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
+                writeForPlayer: state.table?.writeForPlayer === true,
+                prose: normaliseProseSettings(state.table?.prose),
+                tropeGuard: normaliseTropeGuardSettings(state.table?.tropeGuard),
+            },
+            mode: state.mode ?? 'exploration',
+            battle: state.mode === 'battle' && state.battle ? {
+                ...publicBattle(state.battle),
+                narrationSource: state.battle.lastNarrationSource ?? 'template',
+                lines: publicLines(state.battle.lastLines),
+                ...(publicTropeGuard(state.battle.tropeGuard) ? { tropeGuard: publicTropeGuard(state.battle.tropeGuard) } : {}),
+            } : null,
+            battles: (state.battles ?? []).map(publicBattleSummary),
+            party: publicParty(state.party, { act: state.act, avatar: state.avatar }),
+            powers: publicPowers(state.powers),
+            avatar: publicAvatar(state.avatar),
+        },
+    };
+}
+
+// The GM's character as the player sees it: never its skills or what it knows.
+function publicAvatar(avatar) {
+    if (!avatar?.id) return null;
+    return {
+        id: avatar.id,
+        name: text(avatar.name),
+        role: avatar.role ?? 'companion',
+        health: { now: avatar.health?.now ?? 0, max: avatar.health?.max ?? 0 },
+        alive: avatar.alive !== false,
+        assist: { left: avatar.assist?.left ?? 0, max: avatar.assist?.max ?? 0 },
+    };
+}
+
+export { publicChoice, publicSheet, publicTurn };

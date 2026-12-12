@@ -1,0 +1,578 @@
+{
+    "schema": "bk.genre/1",
+    "id": "weird-west",
+    "label": "Weird West",
+    "pitch": "Dust, gunsmoke and things that walk out of the desert after dark. Ride hard, keep your word and count your bullets twice.",
+    "toneWords": [
+        "dusty",
+        "uncanny",
+        "lonesome",
+        "gritty",
+        "fateful",
+        "stubborn"
+    ],
+    "narrationGuide": "Wide skies, long silences, short sentences. Let the land feel old and watchful. The strange arrives quietly, and the locals treat it as real. Give every showdown a moment of stillness before it breaks.",
+    "skills": [
+        {
+            "id": "quickdraw",
+            "label": "Quickdraw",
+            "attribute": "agility"
+        },
+        {
+            "id": "horsemanship",
+            "label": "Horsemanship",
+            "attribute": "endurance"
+        },
+        {
+            "id": "hexwork",
+            "label": "Hexwork",
+            "attribute": "intelligence"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Nerve",
+        "supplies": "Provisions"
+    },
+    "clockLabels": {
+        "doom": "The Sun Goes Down",
+        "objective": "The Bounty"
+    },
+    "statusPool": [
+        "wounded",
+        "bleeding",
+        "poisoned",
+        "exhausted",
+        "frightened",
+        "marked",
+        "cornered",
+        "advantage"
+    ],
+    "mechanics": {
+        "signatureRule": "high-noon",
+        "doomRate": 1,
+        "harmMix": {
+            "health": 0.6,
+            "resolve": 0.4
+        },
+        "startingSupplies": 2
+    },
+    "complicationDeck": [
+        {
+            "id": "rattler-in-the-boot",
+            "stake": "harm",
+            "minor": true,
+            "title": "Rattler in the Boot",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "poisoned"
+                }
+            ],
+            "mustDepict": "A rattlesnake strikes from somewhere it had no business being, and the bite burns like a brand."
+        },
+        {
+            "id": "stray-bullet",
+            "stake": "harm",
+            "minor": false,
+            "title": "Stray Bullet",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "A shot from nowhere in particular finds you, and the blood comes fast and dark."
+        },
+        {
+            "id": "thrown-from-the-saddle",
+            "stake": "harm",
+            "minor": false,
+            "title": "Thrown from the Saddle",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "Your horse rears at something only it can see, and the hard ground comes up to meet you."
+        },
+        {
+            "id": "voice-in-the-wind",
+            "stake": "nerve",
+            "minor": true,
+            "title": "A Voice in the Wind",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "The wind across the flats says your name, clear as a church bell, though nobody is there."
+        },
+        {
+            "id": "the-empty-chair",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Empty Chair",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "Someone you buried sits at the saloon table, dealing a hand for you."
+        },
+        {
+            "id": "the-hanging-tree",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Hanging Tree",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The old tree on the ridge creaks under a weight that is not there, and the rope is fresh."
+        },
+        {
+            "id": "leaking-canteen",
+            "stake": "resource",
+            "minor": true,
+            "title": "Leaking Canteen",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A split seam has been quietly watering the trail behind you for miles."
+        },
+        {
+            "id": "rustled-in-the-night",
+            "stake": "resource",
+            "minor": false,
+            "title": "Rustled in the Night",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Come morning the pack mule is gone, and the tracks lead somewhere you would rather not follow."
+        },
+        {
+            "id": "bad-water",
+            "stake": "resource",
+            "minor": false,
+            "title": "Bad Water",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "poisoned"
+                }
+            ],
+            "mustDepict": "The well water tastes of copper and something older, and everyone who drank it falls quiet."
+        },
+        {
+            "id": "dust-storm",
+            "stake": "time",
+            "minor": true,
+            "title": "Dust Storm",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A brown wall rolls in off the flats and the whole world shrinks to the length of your arm."
+        },
+        {
+            "id": "clocks-stop-at-noon",
+            "stake": "time",
+            "minor": false,
+            "title": "The Clocks Stop at Noon",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "Every clock in town has stopped at noon, and the shadows have stopped moving with them."
+        },
+        {
+            "id": "face-on-a-poster",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Your Face on a Poster",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A fresh wanted poster on the post office wall carries a fair likeness of you."
+        },
+        {
+            "id": "the-crows-are-watching",
+            "stake": "exposure",
+            "minor": false,
+            "title": "The Crows Are Watching",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A line of crows follows you from post to post, and somewhere far off someone sees what they see."
+        },
+        {
+            "id": "a-broken-word",
+            "stake": "relationship",
+            "minor": false,
+            "title": "A Broken Word",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Someone who trusted you hears what you promised the other side, and the look on their face says enough."
+        },
+        {
+            "id": "the-sheriff-looks-away",
+            "stake": "relationship",
+            "minor": true,
+            "title": "The Sheriff Looks Away",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The sheriff who owed you a favour decides, loudly, that he owes you nothing at all."
+        },
+        {
+            "id": "sold-to-the-stranger",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Sold to the Stranger",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A friend takes a silver dollar from the pale stranger and points the way to where you sleep."
+        },
+        {
+            "id": "jammed-cylinder",
+            "stake": "gear",
+            "minor": true,
+            "title": "Jammed Cylinder",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "The hammer clicks on a jammed cylinder at the worst possible moment."
+        },
+        {
+            "id": "swept-downriver",
+            "stake": "gear",
+            "minor": false,
+            "title": "Swept Downriver",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                },
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "The crossing turns to a torrent, and your best tool goes tumbling away downstream."
+        },
+        {
+            "id": "box-canyon",
+            "stake": "position",
+            "minor": false,
+            "title": "Box Canyon",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The trail ends in sheer red rock, and riders appear on the rim behind you."
+        },
+        {
+            "id": "the-last-light",
+            "stake": "position",
+            "minor": false,
+            "title": "The Last Light",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "The sun drops behind the mesa, and every shadow in the canyon stands up at once."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "desperado-gang",
+            "name": "Desperado Gang",
+            "template": "minion",
+            "about": "Hired guns with more bullets than sense, and more nerve than either."
+        },
+        {
+            "id": "hollow-deputy",
+            "name": "Hollow Deputy",
+            "template": "minion",
+            "about": "A lawman who died on duty and has not yet noticed."
+        },
+        {
+            "id": "dust-wraith",
+            "name": "Dust Wraith",
+            "template": "skirmisher",
+            "about": "A rider made of grit and grievance, gone the moment the wind drops."
+        },
+        {
+            "id": "bone-coyote",
+            "name": "Bone Coyote",
+            "template": "skirmisher",
+            "about": "Runs in packs under the moon and laughs like a man."
+        },
+        {
+            "id": "railroad-enforcer",
+            "name": "Railroad Enforcer",
+            "template": "skirmisher",
+            "about": "Company muscle with a signed contract and a cold eye."
+        },
+        {
+            "id": "the-pale-stranger",
+            "name": "The Pale Stranger",
+            "template": "elite",
+            "about": "Polite, patient and always holding the better hand."
+        },
+        {
+            "id": "the-iron-preacher",
+            "name": "The Iron Preacher",
+            "template": "elite",
+            "about": "Preaches a gospel of lead from a pulpit of bone, and his congregation never leaves."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "frontier-doctor",
+            "name": "Frontier Doctor",
+            "about": "Steady hands, a black bag and no questions asked."
+        },
+        {
+            "id": "old-prospector",
+            "name": "Old Prospector",
+            "about": "Knows every canyon for fifty miles and most of what lives in them."
+        },
+        {
+            "id": "circuit-judge",
+            "name": "Circuit Judge",
+            "about": "Still believes in the law, even out here."
+        },
+        {
+            "id": "stagecoach-driver",
+            "name": "Stagecoach Driver",
+            "about": "Has outrun bandits, floods and worse, and will tell you about all of it."
+        },
+        {
+            "id": "saloon-keeper",
+            "name": "Saloon Keeper",
+            "about": "Hears everything said over the bar and sells most of it."
+        }
+    ],
+    "lootTheme": [
+        "silver bullets",
+        "revolvers and rifles",
+        "jerky and hardtack",
+        "tins of beans",
+        "snake oil tonics",
+        "lucky charms",
+        "maps of mining claims",
+        "gold nuggets",
+        "tobacco tins",
+        "a good hat"
+    ],
+    "locationSeeds": [
+        "dusty boom town",
+        "abandoned silver mine",
+        "railroad camp",
+        "red rock canyon",
+        "ghost town at the crossroads",
+        "river ford",
+        "frontier fort",
+        "salt flats",
+        "travelling medicine show",
+        "lonely homestead",
+        "mission ruins",
+        "stagecoach waystation"
+    ],
+    "namingBank": {
+        "people": [
+            "Arthur Crane",
+            "Delia Mayhew",
+            "Jebediah Rourke",
+            "Clementine Boone",
+            "Abner Pike",
+            "Ruth Calloway",
+            "Otis Bridger",
+            "Hattie Bell",
+            "Wyatt Ames",
+            "Josephine Marsh",
+            "Cyrus Maddox",
+            "Mae Whitlock",
+            "Harlan Dunn",
+            "Tobias Reed"
+        ],
+        "places": [
+            "Perdition Gulch",
+            "Coffin Creek",
+            "Saint Agnes Wells",
+            "Bitterroot",
+            "Hollow Mesa",
+            "Last Chance",
+            "Red Ash Junction",
+            "Widow Springs",
+            "Brimstone Flats"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The stranger rides out of town for good, and every clock starts ticking again.",
+        "victory": "The bounty is paid and the town sleeps easy, though you keep your gun close.",
+        "pyrrhic": "You win the showdown, but the desert keeps something of yours as its fee.",
+        "defeat": "The sun sets on the wrong side of the law, and the town forgets your name.",
+        "broken": "You ride on, but you no longer sleep, and you never again face west.",
+        "death": "They bury you on the hill with your boots on, and the wind keeps your secret.",
+        "forfeit": "You sell your horse, buy a ticket on the eastbound train and never speak of the territory again."
+    },
+    "art": {
+        "qigStyle": "cinematic",
+        "promptFragments": [
+            "weird west frontier",
+            "sun-bleached desert town",
+            "long shadows at dusk",
+            "dust hanging in the air",
+            "eerie supernatural glow"
+        ],
+        "negativeFragments": [
+            "modern cars",
+            "neon lights",
+            "gore"
+        ],
+        "backgroundSet": [
+            "bg-ww-main-street",
+            "bg-ww-saloon",
+            "bg-ww-canyon",
+            "bg-ww-ghost-town",
+            "bg-ww-silver-mine",
+            "bg-ww-railroad-camp"
+        ],
+        "spriteSet": [
+            "sp-ww-gunslinger",
+            "sp-ww-sheriff",
+            "sp-ww-desperado",
+            "sp-ww-pale-stranger",
+            "sp-ww-dust-wraith",
+            "sp-ww-doctor"
+        ],
+        "atmosphere": {
+            "hue": 25,
+            "strength": 0.5
+        }
+    },
+    "content": {
+        "defaultIntensity": "dark",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

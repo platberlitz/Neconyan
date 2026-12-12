@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "blackwater-manor",
+        "source": "bundled",
+        "title": "Blackwater Manor",
+        "cover": "bk-art/cover-blackwater-manor",
+        "genre": "gothic-horror",
+        "secondaryGenre": null,
+        "pitch": "You inherit a house that has already chosen its next owner. The lawyers call it luck; the servants lay a place for you at dinner before you have even arrived.",
+        "length": "standard",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "dark"
+        },
+        "premise": {
+            "setting": "Blackwater Manor, a damp grey house above a drowned mere on the edge of the fens, with a village that will not look at it and a family crypt that floods every autumn.",
+            "playerRole": "A distant cousin of the late Lady Blackwater, named sole heir in a will nobody remembers her writing.",
+            "objective": "Learn what the house wants from its heirs and break its hold before the night of the autumn flood.",
+            "threat": "The first Lady Blackwater still walks the house, and she means to wear her newest heir like a winter coat."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "blackwater-manor",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "In 1741 Lady Morwenna Blackwater drowned herself in the mere to strike a bargain: the black water keeps her, and each generation she steps into the body of a new heir on the night of the autumn flood. Her thralled servants keep house, and the ghosts of the heirs she wore wail in the orchard. Lady Agatha, her last vessel, wrote a true will to end the line; the governess burned it and the house forged one naming the hero. Morwenna's bones lie chained in the flooded crypt. Breaking that chain before the flood sends her, and her house, down into the mere.",
+            "places": [
+                "The Lychgate at Fenwick",
+                "The Nursery Wing",
+                "The Drowned Orchard",
+                "The Long Gallery",
+                "The Boathouse on the Mere",
+                "The Flooded Crypt"
+            ],
+            "acts": [
+                {
+                    "title": "The Heir Arrives",
+                    "goal": "Reach the manor, live through your first night and learn from Miss Cecily Aldridge what the house wants.",
+                    "beats": [
+                        "The village falls silent as you pass, and the vicar presses a sprig of rowan into your hand.",
+                        "At the lychgate a pale lady and two blank-eyed servants come to welcome you home.",
+                        "In the cold nursery the governess admits the will was never Lady Agatha's."
+                    ]
+                },
+                {
+                    "title": "The House Remembers",
+                    "goal": "Cross the drowned orchard and uncover the first lady's bargain in the Long Gallery.",
+                    "beats": [
+                        "The wailing heirs rise from the orchard mist and drive you towards the house.",
+                        "Ezekiel Marsh shows you the stakes that mark each drowned heir's grave in the bog.",
+                        "Behind Morwenna's portrait lies the bargain she made with the black water."
+                    ]
+                },
+                {
+                    "title": "The Autumn Flood",
+                    "goal": "Cross the mere on flood night and break Morwenna's chain in the crypt before she takes you.",
+                    "beats": [
+                        "The mere rises over the jetty and the thralls carry candles down to the water.",
+                        "Major Arthur Crane finally sees what moves beneath the boathouse.",
+                        "In the flooded crypt Lady Morwenna waits, smiling, already wearing half of your face."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Miss Cecily Aldridge",
+                    "role": "Governess of the empty nursery",
+                    "secret": "She burned Lady Agatha's true will on the house's orders, but copied it first and hid the copy in a music box."
+                },
+                {
+                    "name": "Major Arthur Crane",
+                    "role": "Retired hunter renting the boathouse",
+                    "secret": "He came to shoot the thing in the mere years ago, missed, and has told himself ever since that it was fen gas."
+                },
+                {
+                    "name": "Lady Morwenna Blackwater",
+                    "role": "The first lady of the house",
+                    "secret": "She drowned herself in 1741 to strike a bargain with the mere, and has worn every heir since like a borrowed coat."
+                },
+                {
+                    "name": "Father Ambrose Bellamy",
+                    "role": "Vicar of Fenwick",
+                    "secret": "He has buried four Blackwater heirs and rings the church bell each autumn so the village stays indoors."
+                },
+                {
+                    "name": "Ezekiel Marsh",
+                    "role": "Eel-catcher and old hunter of the fen",
+                    "secret": "He marks each drowned heir's grave in the bog with a stake, and knows where the oldest one lies."
+                },
+                {
+                    "name": "Mrs Prudence Finch",
+                    "role": "Housekeeper of Blackwater Manor",
+                    "secret": "She has not aged since 1888, and she is the only servant who still remembers wanting to leave."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Read the names on the newer gravestones, every one a Blackwater heir",
+                        "Vault the flooded ditch onto the causeway as the fen water rises",
+                        "Pose as a grieving relation to coax gossip from the villagers at the inn door",
+                        "Cross the fog-bound causeway to the manor on foot before nightfall",
+                        "Pick the lock of the lawyer's abandoned strongbox in the lychgate shelter"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Earn Miss Cecily Aldridge's trust over weak tea in the cold nursery",
+                        "Read the children's lesson books, where one small hand writes 'she is coming'",
+                        "Mend the nursery's broken music box, whose tune opens the hidden stair",
+                        "Press Miss Cecily Aldridge on what she burned in the nursery grate",
+                        "Watch the corridor through the nursery keyhole to learn when the servants pass"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Wade the half-flooded orchard where roots grab at your ankles",
+                        "Puzzle out the charms of hair and twine knotted into every apple tree",
+                        "Slip between the crooked trees while pale shapes drift through the mist",
+                        "Dig open the old ice house beneath the orchard wall",
+                        "Follow the eel-catcher's stakes through the bog to the west door"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Climb the rotten gallery balustrade to the locked upper landing",
+                        "Study the portraits whose eyes all turn towards the same door",
+                        "Fight off the thrall footman who bars the gallery doors",
+                        "Read Lady Morwenna's bargain, hidden behind her own portrait",
+                        "Rest by the gallery hearth with a candle burning against the dark"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Convince Major Arthur Crane that the thing in the mere is no trick of the gas",
+                        "Row the leaking punt across the black mere through the reeds",
+                        "Creep past the thralls dragging nets along the boathouse jetty",
+                        "Wear the Blackwater signet and play the willing heir to pass the thralls",
+                        "Search the boathouse logbook for the dates the mere rose"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Break open the founder's sunken coffin before the flood fills the crypt",
+                        "Stand before Lady Morwenna Blackwater and refuse her claim to your name",
+                        "Shoot a silver bolt through the chain that binds her coffin to the mere",
+                        "Brace the crypt door as the drowned heirs push from the other side",
+                        "Hold your breath and your nerve in the last dry alcove as the water rises"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Silver-backed hand mirror",
+                "Oilskin coat",
+                "Lint and carbolic",
+                "Ring of skeleton keys",
+                "Sprig of rowan",
+                "Hobnailed fen boots",
+                "Eel-catcher's lantern",
+                "Linen bandages",
+                "Pantry candles and bread",
+                "Lady Agatha's prayer book",
+                "Hunter's brass spyglass",
+                "Silver hunting knife",
+                "Lady Agatha's true will",
+                "Surgeon's field kit"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "Lost in the Hedge Maze",
+                    "mustDepict": "The yew maze closes behind you, trapping you between black hedges with no way out while the flood creeps an hour nearer."
+                },
+                {
+                    "title": "Teeth in the Dark",
+                    "mustDepict": "Something in the dark bites deep into your arm, and the wound bleeds and will not stop."
+                },
+                {
+                    "title": "The Holy Water Spilt",
+                    "mustDepict": "Your satchel tears on the stair, spilling holy water, candles and bread across the wet flagstones beyond use."
+                },
+                {
+                    "title": "Invited In",
+                    "mustDepict": "You answer a soft voice at the door and bid it enter; now the house knows your scent, and the flood draws closer."
+                },
+                {
+                    "title": "The Sun Sets Too Soon",
+                    "mustDepict": "The clocks leap forward and night falls hours early, bringing the autumn flood much closer."
+                },
+                {
+                    "title": "Tarnished Silver",
+                    "mustDepict": "Your best tool blackens and cracks in a cold breath from the walls, damaged but still in hand."
+                },
+                {
+                    "title": "The Candle Gutters",
+                    "mustDepict": "A draught snuffs your candle and the spare stub drops into the water, leaving you less to carry."
+                },
+                {
+                    "title": "A Cold Reception",
+                    "mustDepict": "A villager you trusted bolts the door in your face, and the rejection chips away at your nerve."
+                },
+                {
+                    "title": "Thorns in the Garden",
+                    "mustDepict": "Rose thorns tear at your hands and face as you push through the overgrown garden."
+                },
+                {
+                    "title": "The Clock Strikes Early",
+                    "mustDepict": "The hall clock strikes an hour that has not yet come, and the flood rises a little closer."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Endure the rising water and her thralls on the crypt steps until the dawn bell rings",
+                "Find the weak link in the chain that binds her bones and break it before the water covers it",
+                "Strike, cow or trick Lady Morwenna away from your body and back into her coffin",
+                "Speak the drowned heirs' names aloud and turn them against the lady who wore them",
+                "Climb, shoot or slip past her to the bier and cast her bones into the mere"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "The Bargain Broken",
+                    "epilogue": "The chain snaps and the house slides into the mere. You leave knowing every name she wore, and say them over the water each autumn."
+                },
+                {
+                    "title": "Two Lanterns on the Causeway",
+                    "epilogue": "With Miss Cecily Aldridge beside you, you walk out at dawn as the manor sinks, and Fenwick opens its doors to you at last."
+                },
+                {
+                    "title": "The Heir Who Stayed",
+                    "epilogue": "You break her hold, but something came out of the water with you; on flood nights your reflection is slow to follow."
+                },
+                {
+                    "title": "Welcome Home, My Lady",
+                    "epilogue": "The flood rises, the clocks stop, and the next morning the new Lady Blackwater rings for tea in your voice."
+                }
+            ]
+        },
+        "facts": [
+            "You have inherited Blackwater Manor from a cousin you never met, and the house expected you before the letter did.",
+            "Every Blackwater heir for two hundred years has died on the night of an autumn flood.",
+            "Miss Cecily Aldridge burned the late lady's true will, but copied it first.",
+            "The will that named you was signed a week after Lady Agatha was buried.",
+            "The servants have not eaten, slept or aged since the last flood.",
+            "Lady Morwenna Blackwater drowned in the mere in 1741 and walked back out of it.",
+            "Father Ambrose Bellamy has buried four heirs and rings the warning bell every autumn.",
+            "Morwenna's bones lie chained to the mere in the crypt; break the chain and she falls, but the house goes down with her.",
+            "On flood night she steps into the heir's body for her own, and lays the old one in the crypt among the others."
+        ],
+        "ally": {
+            "name": "Isadora Wilde",
+            "about": "A London stage medium who followed the will to Blackwater hoping for a scandal, turns out to be the real thing, and fights with a fire poker and a very sharp tongue."
+        },
+        "encounters": [
+            {
+                "title": "Welcome at the Lychgate",
+                "prompt": "At dusk a pale lady and two glassy-eyed servants come to fetch the new heir home, and they will not take no for an answer."
+            },
+            {
+                "title": "Portrait and Mistress",
+                "prompt": "In the Long Gallery Lady Morwenna steps down beside her own portrait, her thralls at the doors, and asks you to stay for ever."
+            },
+            {
+                "title": "The Wailing in the Orchard",
+                "prompt": "Two drowned heirs rise wailing from the flooded orchard and chase you through the crooked trees."
+            }
+        ]
+    }
+}

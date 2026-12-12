@@ -1,0 +1,669 @@
+// Model narration for the turn, opening and epilogue jobs. The turn machine
+// has already sealed every ruling and built template events; this module only
+// swaps the template prose for the Game Master's narration. Rulings, effects,
+// phases and outcomes pass through untouched (INV-13). When the turn goes on
+// to an ordinary choice set, the model may also update the soft scene state
+// and write that set's cards; both are bounded and sealed by code.
+
+import { clone } from './rules/canonical.js';
+import { applyPreview, event } from './rules/preview.js';
+import { battleSummaryLine } from './rules/battle-flow.js';
+import { choiceCtx, turnRuling } from './rules/turn-machine.js';
+import { resolveConcurrency, runParallelSteps } from './concurrency.js';
+import battleNarrationModule from './modules/battle-narration.js';
+import choicesModule, { composeSet } from './modules/choices.js';
+import epilogueModule from './modules/epilogue.js';
+import narrationModule from './modules/narration.js';
+import openingModule from './modules/opening.js';
+import { polishArtifact } from './modules/prose-polish.js';
+import { applyTropeGuard } from './modules/trope-guard.js';
+import sceneExtractModule from './modules/scene-extract.js';
+import scenePlanModule from './modules/scene-plan.js';
+import { readBattleBlock } from './prompts/battle-block.js';
+import { baseContext, battleContext, epilogueContext, loreScanText, openingContext, sheetSummary, turnContext } from './prompts/context.js';
+import { battleTemplate } from './templates/battle-narration.js';
+import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
+import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
+import { createStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
+import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
+import { sealChoices } from './rules/fallback-choices.js';
+
+export const ORCHESTRATION_MODES = Object.freeze(['auto', 'swift', 'careful']);
+
+/**
+ * Swift: narration, then a scene report and the choices. Careful: a scene
+ * plan (which also carries the scene report), the narration, then the choices.
+ */
+export const PROFILES = Object.freeze({
+    swift: Object.freeze({ id: 'swift', plan: false }),
+    careful: Object.freeze({ id: 'careful', plan: true }),
+});
+
+export function resolveProfile(setting) {
+    return setting === 'careful' ? PROFILES.careful : PROFILES.swift;
+}
+
+const SOURCE_NAMES = Object.freeze({ model: 'model', repair: 'repaired', fallback: 'template' });
+
+/** The Voice Sheet frozen at Begin; a plain voice for campaigns that never chose a GM. */
+export function gmVoiceFor(campaign, packs = null) {
+    const frozen = campaign?.frozen?.gm;
+    const gmId = frozen?.id;
+    if (frozen?.voiceSheet?.schema === VOICE_SCHEMA) {
+        return { id: gmId, displayName: frozen.displayName ?? null, voiceSheet: clampVoiceSheet(frozen.voiceSheet) };
+    }
+    const pack = typeof packs === 'function' ? packs(gmId, campaign) : null;
+    return pack?.voiceSheet ? { id: gmId, voiceSheet: pack.voiceSheet } : { id: gmId ?? 'house-gm', voiceSheet: PLAIN_VOICE };
+}
+
+function narratable(state, data) {
+    const current = state.current;
+    if (!current || current.battle || !current.choiceId) return false;
+    return current.turn === data.turn;
+}
+
+function report(artifact) {
+    return { errors: artifact.errors ?? [], advisories: artifact.advisories ?? [] };
+}
+
+function taggedText(lines) {
+    return (lines ?? []).map(line => (line.tag === 'say'
+        ? `@say ${line.speaker} (${line.expression || 'neutral'}): ${line.text}`
+        : `@${line.tag}: ${line.text}`)).join('\n');
+}
+
+function templateArtifact(jobContext, module, ctx, errors) {
+    jobContext.usage.fallbacks += 1;
+    return { value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [] };
+}
+
+/**
+ * J3 (plan 6.8.2 and 6.9 Layer B): the decision model checks narration that
+ * passed the code checks across opening, turn, battle and epilogue steps.
+ * A failed hard question earns at most one targeted repair across Layer A + B;
+ * if Layer A already spent the repair or the J3 rewrite fails again, the step
+ * falls back cleanly to the deterministic template. A model that is off, slow
+ * or unsure leaves the Layer A verified narration in place.
+ */
+async function checkedNarration(jobContext, options, ctx, namespace, artifact, { module = narrationModule } = {}) {
+    const { decision, binding, generate } = options;
+    if (!decision || artifact.source === 'fallback') return artifact;
+    const memo = `bk-j3:${namespace}:${module.id}`;
+    if (jobContext.artifacts?.has(memo)) return jobContext.artifacts.get(memo);
+    const save = value => {
+        jobContext.artifacts?.set(memo, value);
+        return value;
+    };
+    const signal = jobContext.signal;
+    const plain = value => module.toDiff(value, ctx).narration;
+    const first = await checkNarration(decision, ctx, plain(artifact.value), { signal });
+    if (!first.ok) return save(artifact);
+    if (!first.failed.length) return save({ ...artifact, advisories: [...(artifact.advisories ?? []), ...first.advisories] });
+    const errors = first.failed.map(key => `j3:${key}`);
+    // Enforce at most 1 targeted repair call across Layer A + Layer B.
+    if (artifact.source === 'repair') {
+        return save(templateArtifact(jobContext, module, ctx, [...(artifact.errors ?? []), ...errors]));
+    }
+    const rewrite = await runBkRewrite(jobContext, {
+        module,
+        ctx,
+        binding,
+        generate,
+        namespace,
+        previous: taggedText(artifact.value.lines),
+        hint: narrationHint(first.failed, ctx),
+        tag: 'j3',
+    });
+    if (rewrite.source === 'fallback') return save({ ...rewrite, errors: [...errors, ...rewrite.errors] });
+    const second = await checkNarration(decision, ctx, plain(rewrite.value), { signal });
+    if (second.ok && second.failed.length) {
+        return save(templateArtifact(jobContext, module, ctx, [...errors, ...second.failed.map(key => `j3:${key}`)]));
+    }
+    return save({ ...rewrite, errors, advisories: [...(rewrite.advisories ?? []), ...(second.ok ? second.advisories : [])] });
+}
+
+/**
+ * J4: the decision model reads the model-written cards of a set that already
+ * passed code validation. A card that cannot be attempted, or a second card
+ * for the same action, is dropped and the set is topped up and sealed again
+ * by code. Null keeps the set as it is.
+ */
+async function reviewedChoices(jobContext, options, ctx, namespace, artifact) {
+    const { decision } = options;
+    const value = artifact.value ?? {};
+    if (!decision || artifact.source === 'fallback' || !(value.modelCount > 0) || !Array.isArray(value.proposals)) return null;
+    const memo = `bk-j4:${namespace}`;
+    if (jobContext.artifacts?.has(memo)) return jobContext.artifacts.get(memo);
+    const save = result => {
+        jobContext.artifacts?.set(memo, result);
+        return result;
+    };
+    const written = value.proposals.slice(0, value.modelCount);
+    const verdict = await reviewChoices(decision, { scene: ctx.history?.scene ?? '', proposals: written }, { signal: jobContext.signal });
+    if (!verdict.ok || !verdict.drop.size) return save(null);
+    const offer = ctx.offer;
+    const kept = written.filter((_proposal, index) => !verdict.drop.has(index));
+    const set = kept.length ? composeSet(kept, offer) : null;
+    if (!set) return save(choicesModule.toDiff(choicesModule.fallback(ctx), ctx));
+    const choices = sealChoices(set.proposals, offer.state, offer.world, offer.seal);
+    return save(choicesModule.toDiff({ choices, source: 'model', modelCount: set.modelCount }, ctx));
+}
+
+function throwIfAborted(signal) {
+    if (!signal?.aborted) return;
+    const error = new Error('aborted');
+    error.name = 'AbortError';
+    throw error;
+}
+
+function findPendingOffer(events, turnIndex) {
+    const turnData = events[turnIndex]?.data;
+    if (turnData?.nextPhase && turnData.nextPhase !== 'awaiting-choice') return null;
+    let hasCodeSceneUpdate = false;
+    for (let i = turnIndex + 1; i < events.length; i += 1) {
+        const entry = events[i];
+        if (entry.type === 'turn.narrated' || entry.type === 'battle.narrated') break;
+        if (entry.type === 'scene.updated') hasCodeSceneUpdate = true;
+        if (entry.type === 'choices.offered' && modelOffer(entry.data)) {
+            return { offerIndex: i, offerEvent: entry, hasCodeSceneUpdate };
+        }
+    }
+    return null;
+}
+
+function previewOfferState({ state, events, turnIndex, offerIndex, narratedEvent, soft, world, at }) {
+    let preview = applyPreview(state, [narratedEvent], at);
+    let pendingSoft = soft && Object.keys(soft).length > 1 ? soft : null;
+    for (let i = turnIndex + 1; i < offerIndex; i += 1) {
+        let entry = events[i];
+        if (entry.type === 'scene.updated' && pendingSoft) {
+            entry = { ...entry, data: { ...entry.data, scene: mergeSoftIntoScene(entry.data.scene ?? {}, pendingSoft, preview) } };
+            pendingSoft = null;
+        }
+        preview = applyPreview(preview, [entry], at);
+    }
+    if (pendingSoft) {
+        const patch = softScenePatch(pendingSoft, preview, world);
+        if (patch) {
+            const scene = event('scene.updated', events[offerIndex].turn, { scene: patch, source: 'model' });
+            preview = applyPreview(preview, [scene], at);
+        }
+    }
+    return preview;
+}
+
+async function attachEvidence(jobContext, options, step, state, ctx, scanText) {
+    if (typeof options.resolveEvidence !== 'function') return { loreHits: [], webSources: [] };
+    jobContext.onStep?.({ step: `${step}:evidence`, phase: 'evidence', label: 'Checking lore and references' });
+    try {
+        const resolved = await options.resolveEvidence({
+            step,
+            state,
+            ctx,
+            scanText: String(scanText ?? ''),
+            signal: jobContext.signal,
+            decision: options.decision ?? null,
+        });
+        if (!resolved || typeof resolved !== 'object') return { loreHits: [], webSources: [] };
+        const lore = Array.isArray(resolved.evidence?.lore) ? resolved.evidence.lore : [];
+        const web = Array.isArray(resolved.evidence?.web) ? resolved.evidence.web : [];
+        if (lore.length || web.length) {
+            ctx.evidence = {
+                ...(ctx.evidence ?? {}),
+                ...(lore.length ? { lore } : {}),
+                ...(web.length ? { web } : {}),
+            };
+        }
+        return {
+            loreHits: Array.isArray(resolved.loreHits) ? resolved.loreHits : [],
+            webSources: Array.isArray(resolved.webSources) ? resolved.webSources : [],
+        };
+    } catch {
+        return { loreHits: [], webSources: [] };
+    }
+}
+
+/**
+ * Narrates one resolved turn. With `offers`, the turn also yields a soft
+ * scene diff: from the plan on Careful, from a scene report on Swift.
+ * When concurrency > 1 and dependencies are already satisfied, independent
+ * post-plan / post-draft steps run in parallel via runParallelSteps.
+ * @returns {Promise<{data: object, soft: object|null, prefetchedOffer?: object|null}>}
+ */
+async function narrateTurn(jobContext, options, state, data, { offers = false, upcomingOffer = null, events = null, turnIndex = -1, at = null } = {}) {
+    const { loaded, gm, binding, generate, profile, game, decision } = options;
+    const ruling = turnRuling(state);
+    const ctx = {
+        ...turnContext({ ...loaded, state, gm }, ruling, { text: data.narration }),
+        limits: jobContext.limits ?? null,
+        orchestration: profile?.id ?? 'swift',
+    };
+    const attached = await attachEvidence(jobContext, options, 'turn', state, ctx, ctx.loreScan);
+    jobContext.onStep?.({ step: 'turn', phase: 'narrating', label: 'Writing what happens' });
+    const namespace = `bk:${loaded.campaign.id}:turn-${data.turn}`;
+    const bounds = { state, world: loaded.world };
+    const concurrency = resolveConcurrency(jobContext.concurrency, { scope: 'turn' });
+    let soft = null;
+    let artifact = null;
+    let prefetchedOffer = null;
+
+    if (profile.plan) {
+        const plan = await runBkModelStep(jobContext, { module: scenePlanModule, ctx: offers ? { ...ctx, bounds } : ctx, binding, namespace, generate });
+        ctx.plan = plan.value;
+        if (offers) soft = scenePlanModule.toDiff(plan.value).soft;
+
+        const canParallelOffer = Boolean(
+            concurrency.parallel
+            && offers
+            && upcomingOffer
+            && game
+            && events
+            && turnIndex >= 0,
+        );
+        if (canParallelOffer) {
+            const previewJournal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
+            const previewNarrated = {
+                ...events[turnIndex],
+                data: { ...data, journal: previewJournal },
+            };
+            const offerPreviewState = previewOfferState({
+                state,
+                events,
+                turnIndex,
+                offerIndex: upcomingOffer.offerIndex,
+                narratedEvent: previewNarrated,
+                soft,
+                world: loaded.world,
+                at,
+            });
+            const offerData = clone(upcomingOffer.offerEvent.data);
+            const offerNamespace = `bk:${loaded.campaign.id}:offer-${offerData.turn}-${offerData.set}:choices`;
+            const batch = await runParallelSteps(jobContext, [
+                {
+                    key: 'narration',
+                    stepNamespace: `${namespace}:narration`,
+                    run: async stepCtx => {
+                        const drafted = await runBkModelStep(stepCtx, { module: narrationModule, ctx, binding, namespace, generate });
+                        return checkedNarration(stepCtx, options, ctx, namespace, drafted);
+                    },
+                },
+                {
+                    key: 'choices',
+                    stepNamespace: offerNamespace,
+                    run: stepCtx => offerChoices(stepCtx, options, offerPreviewState, offerData),
+                },
+            ], { scope: 'turn' });
+            throwIfAborted(jobContext.signal);
+            artifact = batch.byKey.narration?.ok
+                ? batch.byKey.narration.value
+                : templateArtifact(jobContext, narrationModule, ctx, ['step-error']);
+            if (batch.byKey.choices?.ok) {
+                prefetchedOffer = batch.byKey.choices.value;
+            }
+        } else {
+            const drafted = await runBkModelStep(jobContext, { module: narrationModule, ctx, binding, namespace, generate });
+            artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted);
+        }
+    } else {
+        const drafted = await runBkModelStep(jobContext, { module: narrationModule, ctx, binding, namespace, generate });
+        const draftedDiff = narrationModule.toDiff(drafted.value, ctx);
+        const canParallelCodeOffer = Boolean(
+            concurrency.parallel
+            && offers
+            && upcomingOffer?.hasCodeSceneUpdate
+            && game
+            && events
+            && turnIndex >= 0,
+        );
+        const canParallelJ3 = Boolean(
+            concurrency.parallel
+            && offers
+            && decision
+            && drafted.source !== 'fallback',
+        );
+
+        if (offers && (canParallelJ3 || canParallelCodeOffer)) {
+            const tasks = [];
+            if (decision && drafted.source !== 'fallback') {
+                tasks.push({
+                    key: 'j3',
+                    stepNamespace: `${namespace}:narration:j3`,
+                    run: stepCtx => checkedNarration(stepCtx, options, ctx, namespace, drafted),
+                });
+            }
+            const extractCtx = { ...ctx, narration: draftedDiff.narration, bounds };
+            tasks.push({
+                key: 'extract',
+                stepNamespace: `${namespace}:scene-extract`,
+                run: stepCtx => runBkModelStep(stepCtx, { module: sceneExtractModule, ctx: extractCtx, binding, namespace, generate }),
+            });
+            if (canParallelCodeOffer) {
+                const previewNarrated = {
+                    ...events[turnIndex],
+                    data: { ...data, narration: draftedDiff.narration, lines: draftedDiff.lines, source: SOURCE_NAMES[drafted.source] },
+                };
+                const offerPreviewState = previewOfferState({
+                    state,
+                    events,
+                    turnIndex,
+                    offerIndex: upcomingOffer.offerIndex,
+                    narratedEvent: previewNarrated,
+                    soft: null,
+                    world: loaded.world,
+                    at,
+                });
+                const offerData = clone(upcomingOffer.offerEvent.data);
+                tasks.push({
+                    key: 'choices',
+                    stepNamespace: `bk:${loaded.campaign.id}:offer-${offerData.turn}-${offerData.set}:choices`,
+                    run: stepCtx => offerChoices(stepCtx, options, offerPreviewState, offerData),
+                });
+            }
+            const batch = await runParallelSteps(jobContext, tasks, { scope: 'turn' });
+            throwIfAborted(jobContext.signal);
+            artifact = tasks.some(t => t.key === 'j3')
+                ? (batch.byKey.j3?.ok ? batch.byKey.j3.value : drafted)
+                : drafted;
+            const finalDiff = narrationModule.toDiff(artifact.value, ctx);
+            if (finalDiff.narration !== draftedDiff.narration) {
+                const retryExtractCtx = { ...ctx, narration: finalDiff.narration, bounds };
+                const extract = await runBkModelStep(jobContext, { module: sceneExtractModule, ctx: retryExtractCtx, binding, namespace: `${namespace}:final`, generate });
+                soft = sceneExtractModule.toDiff(extract.value, retryExtractCtx).soft;
+            } else if (batch.byKey.extract?.ok) {
+                soft = sceneExtractModule.toDiff(batch.byKey.extract.value.value, extractCtx).soft;
+            }
+            if (batch.byKey.choices?.ok) {
+                prefetchedOffer = batch.byKey.choices.value;
+            }
+        } else {
+            artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted);
+            const diff = narrationModule.toDiff(artifact.value, ctx);
+            if (offers) {
+                const extractCtx = { ...ctx, narration: diff.narration, bounds };
+                const extract = await runBkModelStep(jobContext, { module: sceneExtractModule, ctx: extractCtx, binding, namespace, generate });
+                soft = sceneExtractModule.toDiff(extract.value, extractCtx).soft;
+            }
+        }
+    }
+
+    if (artifact && artifact.source !== 'fallback') {
+        artifact = await polishArtifact(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            orchestration: profile?.id ?? 'swift',
+        });
+        artifact = await applyTropeGuard(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+        });
+    }
+    const diff = narrationModule.toDiff(artifact.value, ctx);
+    const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
+    const told = {
+        ...data,
+        narration: diff.narration,
+        lines: diff.lines,
+        source: SOURCE_NAMES[artifact.source],
+        verify: report(artifact),
+        journal,
+        ...(artifact.tropeGuard ? { tropeGuard: artifact.tropeGuard } : {}),
+        ...(attached.loreHits.length ? { loreHits: attached.loreHits } : {}),
+        ...(attached.webSources.length ? { webSources: attached.webSources } : {}),
+    };
+    return { data: told, soft: soft && Object.keys(soft).length > 1 ? soft : null, prefetchedOffer };
+}
+
+/** The model writes the cards of an ordinary set; the code-made set stays when it cannot. */
+async function offerChoices(jobContext, options, state, data) {
+    const { loaded, gm, binding, generate, game } = options;
+    jobContext.onStep?.({ step: 'choices', phase: 'choices', label: 'Weighing your next moves' });
+    const seal = choiceCtx(state, { ...game, world: loaded.world }, data.set);
+    const ctx = {
+        ...baseContext({ ...loaded, state, gm }),
+        ruling: { sheet: sheetSummary(state) },
+        offer: { state, world: loaded.world, seal, fallback: data.choices, source: data.source ?? 'template' },
+    };
+    const namespace = `bk:${loaded.campaign.id}:offer-${data.turn}-${data.set}`;
+    const artifact = await runBkModelStep(jobContext, { module: choicesModule, ctx, binding, namespace, generate });
+    const diff = await reviewedChoices(jobContext, options, ctx, namespace, artifact) ?? choicesModule.toDiff(artifact.value, ctx);
+    return { ...data, choices: diff.choices, source: diff.source };
+}
+
+// An ordinary set: not a battle deck and not the finale, which stay code-made.
+function modelOffer(data) {
+    return Boolean(data) && !data.finale && data.source !== 'battle' && !data.battleDeck;
+}
+
+function offersFollow(events, index) {
+    const data = events[index].data;
+    if (data?.nextPhase && data.nextPhase !== 'awaiting-choice') return false;
+    return events.slice(index + 1).some(item => item.type === 'choices.offered' && item.data?.source !== 'battle' && !item.data?.battleDeck);
+}
+
+function battleRoundOf(state) {
+    const battle = state.battle;
+    if (!battle?.lastReport) return null;
+    return { report: battle.lastReport, previous: battle.previousReport ?? null, actors: Object.values(battle.actors ?? {}), name: battle.name ?? '' };
+}
+
+/** One model call per round: the saved block in, narration out; the template when the checks fail. */
+async function narrateBattleRound(jobContext, options, state, close, step) {
+    const { loaded, gm, binding, generate } = options;
+    jobContext.onStep?.({ step: 'battle', phase: 'battle', label: 'Describing the battle round' });
+    const block = readBattleBlock(close.report);
+    if (!block) return null;
+    const pcName = state.sheet?.name ?? loaded.persona?.name ?? '';
+    const template = battleTemplate(close.report, { pcName, battleName: close.name });
+    const round = { report: close.report, block, actors: close.actors, previous: close.previous, battleName: close.name };
+    const ctx = {
+        ...battleContext({ ...loaded, state, gm }, round, template),
+        limits: jobContext.limits ?? null,
+        orchestration: options.profile?.id ?? 'swift',
+    };
+    const namespace = `bk:${loaded.campaign.id}:battle-${state.turn}-${step}`;
+    const drafted = await runBkModelStep(jobContext, { module: battleNarrationModule, ctx, binding, namespace, generate });
+    let artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: battleNarrationModule });
+    if (artifact && artifact.source !== 'fallback') {
+        artifact = await polishArtifact(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            orchestration: options.profile?.id ?? 'swift',
+        });
+        artifact = await applyTropeGuard(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+        });
+    }
+    const diff = battleNarrationModule.toDiff(artifact.value, ctx);
+    return {
+        narration: diff.narration,
+        lines: diff.lines,
+        source: SOURCE_NAMES[artifact.source],
+        verify: report(artifact),
+        ...(artifact.tropeGuard ? { tropeGuard: artifact.tropeGuard } : {}),
+    };
+}
+
+async function narrateBattle(jobContext, options, state, data) {
+    const close = battleRoundOf(state);
+    const told = close ? await narrateBattleRound(jobContext, options, state, close, `r${data.round}`) : null;
+    return told ? { ...data, ...told } : data;
+}
+
+/** The turn that closes a battle: the summary line, then the last round in the GM's words. */
+async function narrateBattleClose(jobContext, options, state, data) {
+    const close = state.current.battleClose;
+    const told = await narrateBattleRound(jobContext, options, state, close, 'end');
+    if (!told) return data;
+    const summary = battleSummaryLine(state.current.battle);
+    const lines = summary ? [{ tag: 'narrate', text: summary }, ...told.lines] : told.lines;
+    return { ...data, ...told, narration: [summary, told.narration].filter(Boolean).join(' '), lines };
+}
+
+async function narrateEpilogue(jobContext, options, state, data) {
+    const { loaded, gm, binding, generate } = options;
+    const ctx = {
+        ...epilogueContext({ ...loaded, state, gm }, { text: data.text, epitaph: data.epitaph }),
+        limits: jobContext.limits ?? null,
+        orchestration: options.profile?.id ?? 'swift',
+    };
+    const scanText = [loreScanText(state, loaded.world, loaded.lore), data.title, data.cause].filter(Boolean).join('\n');
+    await attachEvidence(jobContext, options, 'epilogue', state, ctx, scanText);
+    jobContext.onStep?.({ step: 'ending', phase: 'ending', label: 'Writing the ending' });
+    const namespace = `bk:${loaded.campaign.id}:epilogue`;
+    const drafted = await runBkModelStep(jobContext, { module: epilogueModule, ctx, binding, namespace, generate });
+    let artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: epilogueModule });
+    if (artifact && artifact.source !== 'fallback') {
+        artifact = await polishArtifact(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            orchestration: options.profile?.id ?? 'swift',
+            epilogue: true,
+        });
+    }
+    const diff = epilogueModule.toDiff(artifact.value, ctx);
+    return { ...data, text: diff.narration, lines: diff.lines, epitaph: diff.epitaph || data.epitaph, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
+}
+
+async function narrateOpening(jobContext, options, state, data) {
+    const { loaded, gm, binding, generate } = options;
+    const ctx = {
+        ...openingContext({ ...loaded, state, gm }, { text: data.narration }),
+        limits: jobContext.limits ?? null,
+        orchestration: options.profile?.id ?? 'swift',
+    };
+    const worldPublic = loaded.world?.public ?? {};
+    const scanText = [
+        loreScanText(state, loaded.world, loaded.lore),
+        worldPublic.title,
+        worldPublic.setting,
+        worldPublic.pitch,
+        worldPublic.objective,
+    ].filter(Boolean).join('\n');
+    const attached = await attachEvidence(jobContext, options, 'opening', state, ctx, scanText);
+    jobContext.onStep?.({ step: 'opening', phase: 'opening', label: 'Writing the opening scene' });
+    const namespace = `bk:${loaded.campaign.id}:opening`;
+    const drafted = await runBkModelStep(jobContext, { module: openingModule, ctx, binding, namespace, generate });
+    let artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: openingModule });
+    if (artifact && artifact.source !== 'fallback') {
+        artifact = await polishArtifact(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            orchestration: options.profile?.id ?? 'swift',
+        });
+        artifact = await applyTropeGuard(jobContext, {
+            artifact,
+            ctx,
+            binding,
+            generate,
+            namespace,
+        });
+    }
+    const diff = openingModule.toDiff(artifact.value, ctx);
+    return {
+        ...data,
+        narration: diff.narration,
+        lines: diff.lines,
+        source: SOURCE_NAMES[artifact.source],
+        verify: report(artifact),
+        ...(artifact.tropeGuard ? { tropeGuard: artifact.tropeGuard } : {}),
+        ...(attached.loreHits.length ? { loreHits: attached.loreHits } : {}),
+        ...(attached.webSources.length ? { webSources: attached.webSources } : {}),
+    };
+}
+
+/**
+ * Replaces template narration in a job's events with model narration.
+ * Without a binding every step takes its fallback, which keeps the template prose.
+ * After a narrated turn the soft scene diff is merged into the turn's scene
+ * update (or added as one before the offer), and with `game` the model writes
+ * the next ordinary set's cards, sealed exactly as the code-made set would be.
+ * @param {{loaded: {campaign: object, world: object, state: object, persona?: object},
+ *   events: object[], gm?: object, binding?: object|null, generate?: Function|null,
+ *   orchestration?: string, jobContext?: object, at?: string, game?: object|null, decision?: object|null,
+ *   resolveEvidence?: Function|null}} options
+ *   decision: the Decision role (J3 narration check, J4 choice quality); null keeps the code checks alone
+ * @returns {Promise<{events: object[], usage: object}>}
+ */
+export async function narrateJobEvents(options) {
+    const { loaded, events, at = null } = options;
+    const jobContext = options.jobContext ?? createStepContext({ concurrency: options.concurrency });
+    const settings = {
+        loaded,
+        gm: options.gm ?? gmVoiceFor(loaded.campaign),
+        binding: options.binding ?? null,
+        generate: options.generate ?? null,
+        profile: resolveProfile(options.orchestration),
+        game: options.game ?? null,
+        decision: options.decision ?? jobContext.decision ?? null,
+        resolveEvidence: typeof options.resolveEvidence === 'function' ? options.resolveEvidence : null,
+    };
+    if (!settings.binding || typeof settings.generate !== 'function') return { events, usage: jobContext.usage };
+    let state = loaded.state;
+    const out = [];
+    // Set by a narrated turn that goes on to a choice set in this job.
+    let pending = null;
+    for (const [index, item] of events.entries()) {
+        let next = item;
+        if (item.type === 'turn.narrated' && narratable(state, item.data)) {
+            const offers = offersFollow(events, index);
+            const upcomingOffer = offers ? findPendingOffer(events, index) : null;
+            const told = await narrateTurn(jobContext, settings, state, clone(item.data), {
+                offers,
+                upcomingOffer,
+                events,
+                turnIndex: index,
+                at,
+            });
+            next = { ...item, data: told.data };
+            pending = offers ? { soft: told.soft, prefetchedOffer: told.prefetchedOffer ?? null } : null;
+        } else if (item.type === 'scene.updated' && pending?.soft) {
+            // A code-made move decides place, title and cast; the report adds mood, time and faces.
+            next = { ...item, data: { ...item.data, scene: mergeSoftIntoScene(item.data.scene ?? {}, pending.soft, state) } };
+            pending.soft = null;
+        } else if (item.type === 'choices.offered' && pending) {
+            const patch = pending.soft ? softScenePatch(pending.soft, state, loaded.world) : null;
+            if (patch) {
+                const scene = event('scene.updated', item.turn, { scene: patch, source: 'model' });
+                out.push(scene);
+                state = applyPreview(state, [scene], at);
+            }
+            if (settings.game && modelOffer(item.data)) {
+                next = {
+                    ...item,
+                    data: pending.prefetchedOffer ?? await offerChoices(jobContext, settings, state, clone(item.data)),
+                };
+            }
+            pending = null;
+        } else if (item.type === 'turn.narrated' && state.current?.battleClose && state.current.turn === item.data.turn) {
+            next = { ...item, data: await narrateBattleClose(jobContext, settings, state, clone(item.data)) };
+        } else if (item.type === 'battle.narrated') {
+            next = { ...item, data: await narrateBattle(jobContext, settings, state, clone(item.data)) };
+        } else if (item.type === 'epilogue.narrated') {
+            next = { ...item, data: await narrateEpilogue(jobContext, settings, state, clone(item.data)) };
+        } else if (item.type === 'opening.narrated') {
+            next = { ...item, data: await narrateOpening(jobContext, settings, state, clone(item.data)) };
+        }
+        out.push(next);
+        state = applyPreview(state, [next], at);
+    }
+    return { events: out, usage: jobContext.usage };
+}

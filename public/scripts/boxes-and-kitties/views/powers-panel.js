@@ -1,0 +1,338 @@
+import { button, h, icon, sectionTitle } from '../ui.js';
+import { skillLabel, tierLabel } from '../shared/labels.js';
+import { reasonClause, storytellerNotice } from '../components/storyteller.js';
+import { createWorkingCard } from '../components/working.js';
+
+const TEXT_MAX = 600;
+const POLL_MS = 400;
+const POLL_LIMIT = 150;
+
+// Shown before the server has answered; the server's budget wins once known.
+const BUDGETS = Object.freeze({
+    housecat: { count: 3, points: 8 },
+    'alley-cat': { count: 3, points: 7 },
+    feral: { count: 3, points: 6 },
+    ironcat: { count: 2, points: 5 },
+});
+
+const KIND_LABELS = Object.freeze({
+    attack: 'Attack',
+    guard: 'Guard',
+    heal: 'Heal',
+    control: 'Control',
+    support: 'Support',
+    mobility: 'Move',
+    utility: 'Knack',
+});
+const BAND_LABELS = Object.freeze({ light: 'Light', solid: 'Solid', heavy: 'Heavy' });
+const TARGET_LABELS = Object.freeze({ single: 'one target', area: 'an area', self: 'yourself', ally: 'an ally' });
+const RANGE_LABELS = Object.freeze({ close: 'close range', mid: 'middle range', far: 'long range', any: 'any range' });
+const SOURCE_NOTES = Object.freeze({
+    fit: 'Picked to fit the setting.',
+    code: 'Read from your description.',
+    model: 'Compiled from your description.',
+});
+
+function budgetLine(budget, tier, kittyless) {
+    const count = Number(budget?.count) || 0;
+    const points = Number(budget?.points) || 0;
+    const powers = count === 1 ? '1 power' : `${count} powers`;
+    return `Starting budget: ${powers}, ${points} points (${tierLabel(tier, { kittyless })})`;
+}
+
+function cardMeta(card) {
+    return [
+        KIND_LABELS[card.kind] || 'Power',
+        skillLabel(card.skill),
+        TARGET_LABELS[card.target],
+        RANGE_LABELS[card.range],
+    ].filter(Boolean).join(', ');
+}
+
+function seal(className, iconName, text, label) {
+    return h('span', { class: `bk-power-seal ${className}`, title: label, 'aria-label': label }, [
+        iconName ? icon(iconName) : null,
+        h('span', { text }),
+    ]);
+}
+
+function powerSeals(card, fits = false) {
+    const cost = Number(card.cost) || 0;
+    const cooldown = Number(card.cooldown) || 0;
+    return h('div', { class: 'bk-power-seals' }, [
+        seal('bk-power-cost', 'fa-bolt', String(cost), `Costs ${cost}`),
+        seal('bk-power-cooldown', 'fa-hourglass-half', String(cooldown), cooldown === 1 ? 'Rests for 1 round' : `Rests for ${cooldown} rounds`),
+        seal('bk-power-band', null, BAND_LABELS[card.band] || 'Solid', `Strength: ${BAND_LABELS[card.band] || 'Solid'}`),
+        card.drawback?.kind ? seal('bk-power-drawback', 'fa-triangle-exclamation', card.drawback.kind, `Drawback: ${card.drawback.kind}`) : null,
+        fits ? seal('bk-power-fits', 'fa-check', 'Fits the setting', 'The decision model found this power fits the setting and its lore') : null,
+    ]);
+}
+
+export function createPowersPanel({ api, kittyless = false, context, onSettings = null }) {
+    const drafts = new Map();
+    let scenarioKey = '';
+    let view = null;
+    let busy = false;
+    let openSwap = '';
+    let token = 0;
+
+    const budget = h('p', { class: 'bk-quiet bk-powers-budget' });
+    const counter = h('span', { class: 'bk-quiet bk-powers-count', text: `${TEXT_MAX} left` });
+    const textarea = h('textarea', {
+        class: 'text_pole bk-input bk-powers-text',
+        id: 'bk-powers-text',
+        rows: '3',
+        maxlength: String(TEXT_MAX),
+        placeholder: 'A harpoon I never miss with, and a lantern that scares the dark',
+        'data-i18n-ignore': 'true',
+        oninput: () => refreshControls(),
+    });
+    const compile = button('Compile my powers', { variant: 'menu', iconName: 'fa-wand-magic-sparkles', className: 'bk-powers-compile', onclick: () => void run(false) });
+    const fit = button('Surprise me / Fit the setting', { variant: 'menu', iconName: 'fa-shuffle', className: 'bk-powers-fit', onclick: () => void run(true) });
+    const status = h('p', { class: 'bk-quiet bk-powers-status', role: 'status', 'aria-live': 'polite' });
+    const workingCard = createWorkingCard({ label: 'Compiling your powers...', compact: true });
+    workingCard.setActive(false);
+    const error = h('p', { class: 'bk-error bk-powers-error', role: 'alert', hidden: true });
+    const list = h('ul', { class: 'bk-power-list', 'aria-label': 'Your power sheet' });
+    const usage = h('p', { class: 'bk-quiet bk-powers-usage' });
+    const noticeHost = h('div', { class: 'bk-powers-notice' });
+
+    const element = h('section', { class: 'bk-powers', 'aria-labelledby': 'bk-powers-title' }, [
+        h('div', { class: 'bk-powers-head', id: 'bk-powers-title' }, [sectionTitle('Your powers')]),
+        budget,
+        h('label', { class: 'bk-field', for: 'bk-powers-text' }, [
+            h('span', { class: 'bk-field-label', text: 'Describe your powers, fighting style, magic, cyberware, gadgets or gifts' }),
+            textarea,
+            counter,
+        ]),
+        h('div', { class: 'bk-powers-actions' }, [compile, fit]),
+        workingCard.element,
+        status,
+        noticeHost,
+        error,
+        list,
+        usage,
+    ]);
+
+    // Typed powers read by the house rules because no model answered.
+    function drawNotice() {
+        const reason = view?.status === 'ready' && view.source === 'code' ? view.reason : null;
+        noticeHost.replaceChildren(...[reason ? storytellerNotice({ step: 'powers', reason }, {
+            onSettings,
+            text: `The house rules read your powers, because ${reasonClause(reason)}.`,
+        }) : null].filter(Boolean));
+    }
+
+    function current() {
+        return context?.() || {};
+    }
+
+    function showError(message) {
+        error.textContent = message || '';
+        error.hidden = !message;
+    }
+
+    function refreshBudget() {
+        const { tier } = current();
+        const known = view?.status === 'ready' && view.tier === tier ? view.budget : null;
+        budget.textContent = budgetLine(known || BUDGETS[tier] || BUDGETS['alley-cat'], tier || 'alley-cat', kittyless);
+    }
+
+    function compilesLeft() {
+        if (!view) return 8;
+        return Math.max(0, (Number(view.compileLimit) || 8) - (Number(view.compiles) || 0));
+    }
+
+    function refreshControls() {
+        const typed = String(textarea.value ?? '');
+        const left = TEXT_MAX - typed.length;
+        counter.textContent = `${left} left`;
+        const { card } = current();
+        const blocked = busy || !card || compilesLeft() === 0;
+        compile.disabled = blocked || !typed.trim();
+        fit.disabled = blocked;
+        textarea.disabled = busy;
+        const used = Number(view?.compiles) || 0;
+        usage.textContent = view && used
+            ? `${used} of ${Number(view.compileLimit) || 8} compiles used. These powers are frozen when the campaign begins.`
+            : 'These powers are frozen when the campaign begins.';
+    }
+
+    async function draftId() {
+        const { card } = current();
+        if (!card) return '';
+        if (card.source === 'surprise' && card.draftId) return card.draftId;
+        const known = drafts.get(card.id);
+        if (known) return known;
+        const made = await api.createDraft({ scenarioId: card.id });
+        const id = made?.draft?.id || '';
+        if (id) drafts.set(card.id, id);
+        return id;
+    }
+
+    function stockFor(card) {
+        const taken = new Set((view?.cards || []).map(item => item.name));
+        return (view?.stock || []).filter(option => !taken.has(option.name) && option.name !== card.name);
+    }
+
+    async function swap(card, option) {
+        if (!view || busy) return;
+        busy = true;
+        showError('');
+        refreshControls();
+        try {
+            const next = await api.putPowers(view.draftId, { revision: view.revision, swap: { out: card.id, in: option.id } });
+            view = next;
+            openSwap = '';
+            status.textContent = `${option.name} took the place of ${card.name}.`;
+        } catch (failure) {
+            showError(failure?.message || 'That swap did not work. Try another power.');
+        } finally {
+            busy = false;
+            renderSheet();
+        }
+    }
+
+    function powerItem(card) {
+        const options = openSwap === card.id ? stockFor(card) : [];
+        const notes = Array.isArray(card.clampNotes) ? card.clampNotes : [];
+        return h('li', { class: 'bk-power', dataset: { bkKind: card.kind || 'attack', bkPower: card.id } }, [
+            h('div', { class: 'bk-power-top' }, [
+                h('div', { class: 'bk-power-name', role: 'heading', 'aria-level': '3', text: card.name, 'data-i18n-ignore': card.source === 'stock' ? null : 'true' }),
+                powerSeals(card, Array.isArray(view?.fits) && view.fits.includes(card.id)),
+            ]),
+            h('p', { class: 'bk-power-meta', text: cardMeta(card) }),
+            card.description ? h('p', { class: 'bk-power-text', text: card.description, 'data-i18n-ignore': 'true' }) : null,
+            notes.length ? h('ul', { class: 'bk-power-notes', 'aria-label': 'What changed' }, notes.map(note => h('li', { text: note }))) : null,
+            button(openSwap === card.id ? 'Keep this power' : 'Swap', {
+                variant: 'quiet',
+                iconName: 'fa-right-left',
+                className: 'bk-power-swap',
+                disabled: busy || !(view?.stock || []).length,
+                'aria-expanded': String(openSwap === card.id),
+                onclick: () => {
+                    openSwap = openSwap === card.id ? '' : card.id;
+                    renderSheet();
+                },
+            }),
+            openSwap === card.id
+                ? h('div', { class: 'bk-power-swap-list', role: 'group', 'aria-label': `Swap ${card.name} for` }, options.length
+                    ? options.map(option => h('button', {
+                        type: 'button',
+                        class: 'bk-power-option',
+                        dataset: { bkStock: option.id },
+                        disabled: busy,
+                        onclick: () => void swap(card, option),
+                    }, [
+                        h('strong', { text: option.name }),
+                        h('span', { class: 'bk-quiet', text: `${BAND_LABELS[option.band] || 'Solid'} ${(KIND_LABELS[option.kind] || 'power').toLowerCase()}, costs ${Number(option.cost) || 0}` }),
+                    ]))
+                    : [h('p', { class: 'bk-quiet', text: 'Every power for this setting is already on your sheet.' })])
+                : null,
+        ]);
+    }
+
+    function renderSheet() {
+        refreshBudget();
+        refreshControls();
+        const cards = view?.status === 'ready' ? view.cards || [] : [];
+        list.replaceChildren(...cards.map(powerItem));
+        list.hidden = cards.length === 0;
+    }
+
+    async function waitForSheet(id, mine) {
+        for (let tries = 0; tries < POLL_LIMIT; tries += 1) {
+            await new Promise(resolve => setTimeout(resolve, POLL_MS));
+            if (mine !== token) return null;
+            const next = await api.powers(id);
+            if (next?.status !== 'compiling') return next;
+        }
+        throw new Error('Your powers are taking a while. Try again in a moment.');
+    }
+
+    async function run(useFit) {
+        const { tier, persona } = current();
+        const typed = String(textarea.value ?? '').trim();
+        if (busy || (!useFit && !typed)) return;
+        busy = true;
+        const mine = ++token;
+        showError('');
+        status.textContent = '';
+        workingCard.setActive(true);
+        workingCard.setLabel(useFit ? 'Picking powers that fit the setting...' : 'Compiling your powers...');
+        refreshControls();
+        try {
+            const id = await draftId();
+            if (!id) throw new Error('Pick a scenario first.');
+            const body = {
+                revision: view?.draftId === id ? Number(view.revision) || 0 : 0,
+                tier,
+                ...(useFit ? { fit: true } : { typed }),
+                ...(persona ? { persona } : {}),
+            };
+            const sent = await api.compilePowers(id, body);
+            view = sent?.powers || null;
+            const done = await waitForSheet(id, mine);
+            if (mine !== token) return;
+            view = done;
+            const notes = (done?.cards || []).reduce((total, card) => total + (card.clampNotes?.length || 0), 0);
+            status.textContent = [SOURCE_NOTES[done?.source], notes ? 'Notes under each card say what changed.' : ''].filter(Boolean).join(' ');
+        } catch (failure) {
+            if (mine !== token) return;
+            if (failure?.code === 'unknown_draft' && current().card) drafts.delete(current().card.id);
+            status.textContent = '';
+            showError(failure?.message || 'Your powers could not be compiled. Try again.');
+        } finally {
+            if (mine === token) {
+                busy = false;
+                workingCard.setActive(false);
+                renderSheet();
+                drawNotice();
+            }
+        }
+    }
+
+    function reset() {
+        const key = current().card?.id || '';
+        if (key === scenarioKey) {
+            refreshBudget();
+            refreshControls();
+            return;
+        }
+        scenarioKey = key;
+        token += 1;
+        busy = false;
+        workingCard.setActive(false);
+        view = null;
+        openSwap = '';
+        status.textContent = '';
+        showError('');
+        renderSheet();
+        drawNotice();
+    }
+
+    async function setTier(tier) {
+        refreshBudget();
+        if (!view || view.status !== 'ready' || view.tier === tier || busy) return;
+        busy = true;
+        refreshControls();
+        try {
+            view = await api.putPowers(view.draftId, { revision: view.revision, tier });
+        } catch (failure) {
+            showError(failure?.message || 'Your powers could not follow the new difficulty.');
+        } finally {
+            busy = false;
+            renderSheet();
+        }
+    }
+
+    renderSheet();
+
+    return {
+        element,
+        reset,
+        setTier: tier => void setTier(tier),
+        // The draft that holds an accepted sheet, for Begin to freeze.
+        draftId: () => (view?.status === 'ready' && (view.cards || []).length ? view.draftId : ''),
+    };
+}

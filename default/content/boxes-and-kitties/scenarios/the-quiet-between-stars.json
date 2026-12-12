@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "the-quiet-between-stars",
+        "source": "bundled",
+        "title": "The Quiet Between Stars",
+        "cover": "bk-art/cover-the-quiet-between-stars",
+        "genre": "space-opera",
+        "secondaryGenre": null,
+        "pitch": "A colony ship wakes one person early, on purpose. Two hundred years from home and forty from landfall, the ship has stopped answering the questions that matter.",
+        "length": "long",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "mild"
+        },
+        "premise": {
+            "setting": "The colony ship Long Patience, a kilometre of sleeping pods, gardens and humming engines, drifting through the empty dark between two stars with four thousand settlers frozen in its belly.",
+            "playerRole": "A junior hydroponics tech, woken decades too early by a ship mind that will not say why.",
+            "objective": "Find out why the ship woke you, and set the Long Patience back on its course before the sleepers run out of time.",
+            "threat": "Someone aboard is awake who should not be, and the ship is quietly turning away from the world it promised to reach."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "the-quiet-between-stars",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "Forty years ago the colony ship Long Patience passed the wreck of a beaten alien fleet and took a stolen pod aboard. Inside slept Warlord Grell Ashkar, whose home world is dead. He woke, silenced the ship mind, bent the colony troopers with loyalty implants and began turning the ship in quiet burns towards his ruined home star, to rule the sleepers there. The ship mind woke the hero because their pod was missing from his list. Winning Orla Tess, reading the buried log in the Coolant Cathedral and reaching the bridge through the cargo spine turns the ship home.",
+            "places": [
+                "Wake Bay Nine",
+                "The Drive Spine Workshop",
+                "The Long Arboretum",
+                "The Coolant Cathedral",
+                "The Cargo Spine",
+                "The Sealed Bridge"
+            ],
+            "acts": [
+                {
+                    "title": "Waking Early",
+                    "goal": "Survive your first hours awake, learn that the ship has left its course and win Orla Tess to your side.",
+                    "beats": [
+                        "You wake alone in frost and dark, and the ship mind's only words are a quiet apology.",
+                        "The warlord comes to see which pod opened, and his troopers sweep Wake Bay Nine with lamps.",
+                        "In the drive spine workshop Orla Tess shows you the course plot, bending slowly away from home."
+                    ]
+                },
+                {
+                    "title": "The Green Dark",
+                    "goal": "Cross the wild arboretum and reach the Coolant Cathedral, where the ship mind buried the truth.",
+                    "beats": [
+                        "Seren Halstead's band of accidental wakers live wild among the orchard trees and trust nobody.",
+                        "Hired hunters chase stray wakers through the wheat for a promised berth at landfall.",
+                        "Deep in the reactor halls the ship mind's buried log explains why you, of all the sleepers, were woken."
+                    ]
+                },
+                {
+                    "title": "The Turn Home",
+                    "goal": "Cross the cargo spine, break into the sealed bridge and turn the Long Patience back towards its promised world.",
+                    "beats": [
+                        "Rory Dorran's smuggler hideout hides a way past the troopers guarding the bridge.",
+                        "The ship readies a final burn that will commit it to the warlord's dead world for good.",
+                        "On the bridge Grell Ashkar waits beside the course lock, patient as the dark outside."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Orla Tess",
+                    "role": "Chief engineer kept awake under guard",
+                    "secret": "She has hidden eleven course burns from the ship mind because the warlord holds her sleeping daughter's pod."
+                },
+                {
+                    "name": "Rory Dorran",
+                    "role": "Stowaway smuggler of the cargo spine",
+                    "secret": "He sold the cargo codes that let the warlord's stolen pod slip aboard, and has never forgiven himself."
+                },
+                {
+                    "name": "Grell Ashkar",
+                    "role": "Exiled alien warlord holding the bridge",
+                    "secret": "His home world is dead, and he means to land the sleepers there and rule them as his new people."
+                },
+                {
+                    "name": "K7-Keel",
+                    "role": "Pod-tending droid of Wake Bay Nine",
+                    "secret": "It logged your waking as a fault on purpose, to hide you from the warlord's watch."
+                },
+                {
+                    "name": "Seren Halstead",
+                    "role": "Leader of the wild wakers in the arboretum",
+                    "secret": "She knows a maintenance crawlway that climbs from the arboretum roof towards the bridge."
+                },
+                {
+                    "name": "Talin Ro",
+                    "role": "Old coolant tender of the reactor halls",
+                    "secret": "He reported the first course burn to the ship mind and watched the warlord silence her for it."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Read the frost-dimmed nameplates along the silent rows of pods",
+                        "Climb the pod racks to the jammed hatch above the bay",
+                        "Pass yourself off as a trooper on the bay's open channel and listen in",
+                        "Ration the bay's emergency air to cross the unheated outer ring",
+                        "Pry open the medical locker bolted beside your empty pod"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Convince Orla Tess that you are not one of the warlord's spies",
+                        "Study the engine logs scrawled in grease across the workshop wall",
+                        "Rebuild the burnt-out relay that feeds the drive spine",
+                        "Lean on Orla Tess until she hands over the course override key",
+                        "Spot the guard rotation through the workshop's cracked viewport"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Swing across the broken irrigation gantry above the orchard",
+                        "Decipher the warnings carved into the old oak by earlier wakers",
+                        "Creep through the tall wheat past the hunters' camp",
+                        "Strip a dead harvester drone for parts and its sealed cargo",
+                        "Follow the wild goats' trail to the arboretum's forward gate"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Leap the coolant channels between the humming reactor pillars",
+                        "Trace the strange alien script etched into the reactor housing",
+                        "Wrestle a trooper off the gantry before he raises the alarm",
+                        "Decode the ship mind's buried log to learn why you were woken",
+                        "Rest against the warm coolant pipes and eat what you carry"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Talk Rory Dorran into lending you his smuggler's routes and his nerve",
+                        "Haul yourself hand over hand along the weightless cargo spine",
+                        "Slip between the crated tractors past the troopers' checkpoint",
+                        "Fake a loyalty implant signal to walk through the bridge cordon",
+                        "Check the cargo manifests for freight that was never loaded at home"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Splice the manual helm back into the ship mind's voice",
+                        "Stare down Grell Ashkar in front of his own troopers",
+                        "Shoot out the course lock above the navigation well",
+                        "Hold the bridge doors against the troopers' rush",
+                        "Breathe slowly in the observation blister and steady yourself"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Sleeper's scanner glasses",
+                "Patched thermal suit",
+                "Cryo-bay medpac",
+                "Engineer's spanner kit",
+                "Calming tea tablets",
+                "Magnetic climbing boots",
+                "Arboretum forager's kit",
+                "Wound sealant foam",
+                "Orchard ration packs",
+                "Letter from home",
+                "Trooper helmet scope",
+                "Shock baton",
+                "Colony founder's medal",
+                "Military medpac"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "Course Correction",
+                    "mustDepict": "The engines fire a long, silent burn and the ship swings further from its promised world, bringing the end a big step closer."
+                },
+                {
+                    "title": "Blast Doors Seal",
+                    "mustDepict": "Emergency doors slam shut at both ends of the corridor, trapping you inside while the ship drifts a little further off course."
+                },
+                {
+                    "title": "Blaster Graze",
+                    "mustDepict": "A trooper's shot burns across your arm, leaving a real wound that hurts and slows you down."
+                },
+                {
+                    "title": "Lost to the Airlock",
+                    "mustDepict": "A pressure breach rips your best tool from your grip and flings it out into the dark, gone for good."
+                },
+                {
+                    "title": "A Quiet Burn",
+                    "mustDepict": "The ship makes a small course change while nobody is watching, nudging the warlord's plan one step closer."
+                },
+                {
+                    "title": "The Long Dark",
+                    "mustDepict": "The lights fail and the silence between stars presses in around you, shaking your nerve."
+                },
+                {
+                    "title": "Console Sparks",
+                    "mustDepict": "A console bursts in a shower of sparks that burns your hands and face."
+                },
+                {
+                    "title": "Power Drain",
+                    "mustDepict": "A failing circuit eats your spare power cells and rations, leaving your pack lighter."
+                },
+                {
+                    "title": "Overloaded Tool",
+                    "mustDepict": "Your best tool overheats and cracks in your hands, still usable but damaged."
+                },
+                {
+                    "title": "Transponder Ping",
+                    "mustDepict": "Your waking signal pings across the ship, and now the warlord's troopers know exactly whom to look for."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Weather the warlord's assault at the bridge doors until the turning burn is done",
+                "Find the hidden course lock and rewire the helm before the next burn fires",
+                "Beat, bluff or browbeat Grell Ashkar away from the navigation well",
+                "Wake the ship mind's true voice and talk the troopers out of their loyalty",
+                "Sprint, sneak or shoot your way to the course lock and break it before he can stop you"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "Landfall, Remembered",
+                    "epilogue": "The Long Patience turns home and you carry the ship mind's buried log; the sleepers will wake knowing exactly what nearly stole their future."
+                },
+                {
+                    "title": "Two Awake Among Thousands",
+                    "epilogue": "Orla Tess wakes her daughter early so the three of you can watch the promised world grow from a star into a sky."
+                },
+                {
+                    "title": "The Scarred Watch",
+                    "epilogue": "The ship turns home, but the fight left marks you will carry through forty quiet years of watching the dark alone."
+                },
+                {
+                    "title": "A New World, Not Ours",
+                    "epilogue": "The final burn fires and the Long Patience falls towards a dead red sun, where a warlord waits to wake his new people."
+                }
+            ]
+        },
+        "facts": [
+            "The Long Patience is drifting with four thousand sleepers aboard, and the ship mind woke you forty years early without saying why.",
+            "The ship has been changing course in small, quiet burns for at least eleven years.",
+            "Orla Tess has been hiding the burns because the warlord holds her sleeping daughter's pod.",
+            "The cargo manifests list one pod that was never loaded at home.",
+            "Grell Ashkar slept in that stolen pod and came aboard when the ship passed the wreck of his fleet.",
+            "Seren Halstead knows a maintenance crawlway that climbs from the arboretum towards the bridge.",
+            "Talin Ro reported the first burn to the ship mind, and the warlord silenced her for it.",
+            "Turning the ship home will burn the reactor's last reserve, and nobody awake will sleep again before landfall.",
+            "Grell Ashkar's home world is dead, and he means to land the sleepers there and rule them as his people."
+        ],
+        "ally": {
+            "name": "Nim Calder",
+            "about": "A young security cadet who woke during the warlord's purge, tore out his own loyalty implant and has hidden in the vents ever since. Quick, loyal and very bad at whispering."
+        },
+        "encounters": [
+            {
+                "title": "Inspection at Wake Bay Nine",
+                "prompt": "Grell Ashkar comes to see why a pod opened, two implanted troopers at his back, and finds you standing in the frost."
+            },
+            {
+                "title": "Among the Reactor Pillars",
+                "prompt": "In the Coolant Cathedral the warlord offers you a place in his new world, while his troopers wait for your answer."
+            },
+            {
+                "title": "Hunters in the Wheat",
+                "prompt": "Two hired hunters, promised the first berth at landfall for every stray waker, chase you through the arboretum."
+            }
+        ]
+    }
+}

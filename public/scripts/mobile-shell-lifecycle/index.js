@@ -939,6 +939,7 @@ const MOBILE_DOCUMENT_PAN_BACKGROUND_SELECTOR = [
 
 const MOBILE_DOCUMENT_PAN_GUARD_SELECTOR = [
     '#sheld',
+    '#bk-root',
     '#sbstory-inspector',
     '#sbstory-binder',
     '#chat',
@@ -1020,6 +1021,9 @@ const MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR = [
     '#completion_prompt_manager .completion_prompt_manager_prompt > span:nth-child(3)',
     '.popup.horizontal_scrolling_dialogue_popup .popup-content',
     '.mes_text pre code',
+    '#bk-root .bk-rail',
+    '#bk-root .bk-party-strip',
+    '#bk-root .bk-pages',
     '.mes_reasoning pre code',
     '.img_enlarged_holder',
     '.img_enlarged_container pre code',

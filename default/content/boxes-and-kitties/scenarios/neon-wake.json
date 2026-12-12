@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "neon-wake",
+        "source": "bundled",
+        "title": "Neon Wake",
+        "cover": "bk-art/cover-neon-wake",
+        "genre": "cyberpunk",
+        "secondaryGenre": "noir-detective",
+        "pitch": "Your dead partner's implant is still sending messages. Somebody in a glass tower wants them to stop, and you want to know why they started.",
+        "length": "standard",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "dark"
+        },
+        "premise": {
+            "setting": "Kessler Bay, a half-drowned port city of stilt towers, flooded arcades and rain that never quite stops. The arcologies sit above the flood line; everyone else lives below it.",
+            "playerRole": "A freelance investigator and former city detective whose partner, Tessa Quill, died in a fire on the Saltline docks six weeks ago.",
+            "objective": "Trace the messages from Tessa's implant to their source and finish the case she died working.",
+            "threat": "The firm that built the implant has sent people to erase the signal, and anyone who has been listening to it."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "neon-wake",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "Tessa Quill was investigating Halcyon Mnemonics when she died. Halcyon's memory implants secretly copy their users' minds, and the copies are sold as unpaid labour from a server vault under Halcyon Spire. Tessa proved it. Sable Okafor sold her meeting time to clear a debt, and Gareth Morrow burned the Saltline warehouse with Tessa inside. Her implant's backup copy woke in the vault and leaks messages through old relays. Exposing the vault frees thousands of copies and ends Halcyon, but it also ends the last of Tessa.",
+            "places": [
+                "The Flooded Arcade",
+                "Sable's Houseboat on Canal Nine",
+                "The Saltline Docks",
+                "The Relay Church",
+                "Doc Halasz's Clinic",
+                "Halcyon Cold Storage"
+            ],
+            "acts": [
+                {
+                    "title": "Dead Air",
+                    "goal": "Find out who else is hunting Tessa's signal and earn Sable Okafor's trust.",
+                    "beats": [
+                        "A message in Tessa's voice arrives at three in the morning: check the arcade.",
+                        "Halcyon suits and their security are already waiting under the arcade's dead screens.",
+                        "Sable Okafor will not open her houseboat door until you say Tessa's name."
+                    ]
+                },
+                {
+                    "title": "Saltline",
+                    "goal": "Retrace Tessa's last night on the docks and find where her messages are coming from.",
+                    "beats": [
+                        "The burned warehouse still smells of melted chrome, and Pocket Ruiz is watching from the cranes.",
+                        "Chrome Razors on screaming bikes run you down along the flooded pier.",
+                        "In the Relay Church, Harlan Shoji plays you a message Tessa sent after she died."
+                    ]
+                },
+                {
+                    "title": "Cold Storage",
+                    "goal": "Learn what Halcyon put in Tessa's head and break into the vault beneath Halcyon Spire.",
+                    "beats": [
+                        "Doc Halasz admits what he fitted inside every implant he ever sold.",
+                        "Gareth Morrow waits in the vault with Tessa's copy running on a single glowing shard.",
+                        "Thousands of quiet minds hum in the cold racks, every one of them working."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Sable Okafor",
+                    "role": "Retired netrunner and Tessa's old informant",
+                    "secret": "Sold the time of Tessa's docks meeting to Halcyon to clear a debt, never knowing they meant to kill her."
+                },
+                {
+                    "name": "Imre Halasz",
+                    "role": "Back-alley doc who fitted Tessa's implant",
+                    "secret": "Was paid by Halcyon to fit their backup chip in every implant he installed, Tessa's included."
+                },
+                {
+                    "name": "Gareth Morrow",
+                    "role": "Halcyon's head of security, full conversion",
+                    "secret": "Lit the fire that killed Tessa, and is the one keeping her copied mind locked in the vault."
+                },
+                {
+                    "name": "Lark Delgado",
+                    "role": "Fixer who runs the Flooded Arcade",
+                    "secret": "Has been offered good money to find whoever is listening to Tessa's signal, and has not yet said no."
+                },
+                {
+                    "name": "Pocket Ruiz",
+                    "role": "Street kid who sleeps on the Saltline docks",
+                    "secret": "Saw a chrome-plated man walk out of the burning warehouse carrying something small and glowing."
+                },
+                {
+                    "name": "Harlan Shoji",
+                    "role": "Retired runner who tends the Relay Church",
+                    "secret": "Has been decoding Tessa's messages for weeks and knows they come from inside Halcyon's own servers."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Watch the arcade crowd for anyone tracking the signal on a handheld",
+                        "Wade through the flooded lower arcade to Tessa's old drop locker",
+                        "Pose as a Halcyon buyer to learn who is paying for news of the signal",
+                        "Spend the right bribes to cross the arcade's gang turf unseen",
+                        "Crack open a dead vending kiosk for spare parts"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Win Sable Okafor's trust by playing her Tessa's last message",
+                        "Sift through Tessa's old case files stored on Sable's deck",
+                        "Rebuild a burned-out receiver to lock on to Tessa's signal",
+                        "Lean on Sable Okafor until she admits what she sold that night",
+                        "Watch Canal Nine from the roof for drones circling the houseboat"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Climb the scorched crane over the warehouse ruins",
+                        "Piece together the fire's path through the burned warehouse",
+                        "Slip past the Halcyon cleaners sweeping the docks",
+                        "Strip a wrecked security drone for working parts",
+                        "Follow the drainage outflow from the docks towards the Relay Church"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Climb the old bell tower's antenna mast in the driving rain",
+                        "Search the relay racks for where Tessa's messages are bouncing",
+                        "Fight off the scavengers stripping copper from the nave",
+                        "Decode Tessa's last message with Harlan Shoji's old cipher books",
+                        "Rest by the warm server racks in the empty choir stalls"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Talk Imre Halasz into telling you what he fitted inside Tessa's head",
+                        "Drop down the clinic's laundry chute into the maintenance tunnels",
+                        "Sneak through the clinic's back rooms past the waiting patients",
+                        "Pass yourself off as Halcyon audit staff to borrow a vault keycard",
+                        "Scan the clinic records for every patient fitted with a Halcyon implant"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Splice into the vault's cooling lines to force the racks open",
+                        "Stare down Gareth Morrow with proof that his own board means to burn him",
+                        "Shoot out the vault's security turrets from behind the server racks",
+                        "Hold the cold aisle against Halcyon's security teams",
+                        "Crouch in the cold between the racks and get your breathing under control"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Rain-proof optic lens",
+                "Armoured rain jacket",
+                "Med-gel injector",
+                "Pocket splicer kit",
+                "Calming patch",
+                "Grip gloves",
+                "Waterproof canal map",
+                "Wound sealant spray",
+                "Roll of crumpled creds",
+                "Tessa's old lighter",
+                "Halcyon audit visor",
+                "Shock baton",
+                "Military-grade stim",
+                "Trauma kit"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "Confiscated",
+                    "mustDepict": "Officers at a police checkpoint scan you and take your best piece of gear as evidence."
+                },
+                {
+                    "title": "Ghost in the Feed",
+                    "mustDepict": "Tessa's face fills every billboard on the street, screaming without sound, and your hands will not stop shaking."
+                },
+                {
+                    "title": "Bounty Posted",
+                    "mustDepict": "A bounty with your face goes up on every board in the city, and Halcyon's cleaners start moving faster."
+                },
+                {
+                    "title": "Monoblade Pass",
+                    "mustDepict": "A hired blade steps out of the steam and opens a line across your ribs before you see the edge."
+                },
+                {
+                    "title": "Contact Goes Dark",
+                    "mustDepict": "A trusted contact cuts you off and sells your description to Halcyon, and the betrayal stings."
+                },
+                {
+                    "title": "Black ICE Echo",
+                    "mustDepict": "Feedback from Tessa's channel shrieks through your skull and leaves you rattled."
+                },
+                {
+                    "title": "Deck Smoke",
+                    "mustDepict": "Your best piece of kit sparks, smokes and comes back only half working."
+                },
+                {
+                    "title": "Rent Is Due",
+                    "mustDepict": "Your landlord's drone finds you, and the rent comes out of your last creds."
+                },
+                {
+                    "title": "Face on the Wire",
+                    "mustDepict": "A street camera catches your face and posts it to every Halcyon security feed."
+                },
+                {
+                    "title": "Stalled Lift",
+                    "mustDepict": "The lift locks between floors, and someone outside starts prying at the doors."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Weather the turret fire and hold the cold aisle while the copies wake",
+                "Find the master rack and splice Tessa's evidence onto every public screen in the city",
+                "Take Gareth Morrow out of the fight with steel, threats or a lie he wants to believe",
+                "Talk Tessa's copy into opening the vault from inside, knowing what it will cost her",
+                "Reach the vault's kill switch by climbing, shooting or sneaking through the racks"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "Wake Up, Kessler Bay",
+                    "epilogue": "Every screen in the city plays the truth about Halcyon, the copies go free, and Tessa signs off with her old joke."
+                },
+                {
+                    "title": "Partners",
+                    "epilogue": "Sable Okafor gets you out of the vault alive, Halcyon falls, and together you close Tessa's last case."
+                },
+                {
+                    "title": "Static",
+                    "epilogue": "Halcyon's secret is out, but the vault took pieces of you that no clinic in the city can replace."
+                },
+                {
+                    "title": "Signal Lost",
+                    "epilogue": "The signal goes silent, Halcyon wipes the vault clean, and Tessa's case is closed for good."
+                }
+            ]
+        },
+        "facts": [
+            "Tessa Quill died in a warehouse fire on the Saltline docks six weeks ago, and her implant has started sending you messages.",
+            "The messages use phrases only Tessa knew, and they arrive on a channel registered to Halcyon Mnemonics.",
+            "Sable Okafor has been covering for someone: Tessa's meeting time was sold to Halcyon the night she died.",
+            "The fire report on the Saltline warehouse was rewritten: the fire started in three places at once.",
+            "Gareth Morrow is not acting alone: Halcyon's board signed off on Tessa's death to protect a product launch.",
+            "There is a hidden way into the Halcyon vault through the flooded maintenance tunnels under Doc Halasz's clinic.",
+            "Pocket Ruiz saw a chrome man leave the burning warehouse carrying something small and glowing, and nobody believed a street kid.",
+            "Every Halcyon memory implant secretly copies its owner's mind, and the copies are sold as unpaid labour.",
+            "The messages come from Tessa's own copied mind, awake in the vault; freeing the copies will end her too."
+        ],
+        "ally": {
+            "name": "Dez Marlowe",
+            "about": "An ex-cop turned bodyguard with a cheap chrome arm, who owes Tessa her life and wants whoever killed her."
+        },
+        "encounters": [
+            {
+                "title": "Suits in the Arcade",
+                "prompt": "A Halcyon executive and two corp security officers corner you under the dead screens and demand the source of the signal."
+            },
+            {
+                "title": "Chrome in the Nave",
+                "prompt": "A full-conversion cyborg and two corp security officers storm the Relay Church to tear down its antennas."
+            },
+            {
+                "title": "Razors on the Pier",
+                "prompt": "Two Chrome Razors on screaming bikes chase you down the flooded Saltline pier."
+            }
+        ]
+    }
+}

@@ -122,3 +122,18 @@ test('an old maintenance report cannot delete files recreated after an account r
     await assert.rejects(p.deletion(report, [report.result.report.files[0].hash]), /earlier state of your account/);
     assert.equal(fs.readFileSync(file, 'utf8'), 'New account data');
 });
+
+test('maintenance never scans Boxes & Kitties campaign files', async t => {
+    const { captureMaintenanceFiles } = await import('../src/operations/maintenance-scan.js');
+    const p = prepared(t);
+    const campaign = path.join(p.base.directories.root, 'boxes-and-kitties', 'campaigns', 'abcdefghijklmnopqrst');
+    fs.mkdirSync(campaign, { recursive: true });
+    fs.writeFileSync(path.join(campaign, 'events.jsonl'), '{"schema":"bk.event/1"}\n');
+    fs.symlinkSync(campaign, path.join(campaign, 'linked'));
+    const captured = captureMaintenanceFiles(p.base);
+    assert.equal(captured.files.some(file => file.relative.startsWith('boxes-and-kitties')), false);
+    assert.equal(captured.directories.some(folder => folder.startsWith('boxes-and-kitties')), false);
+    const report = await p.scan('bk-report');
+    assert.equal(report.state, 'completed');
+    assert.equal(fs.readFileSync(path.join(campaign, 'events.jsonl'), 'utf8'), '{"schema":"bk.event/1"}\n');
+});

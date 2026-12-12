@@ -1,0 +1,329 @@
+import '../../fetch-patch.js';
+import crypto from 'node:crypto';
+import { readBoundedJimp } from '../../jimp-safe.js';
+
+import {
+    cleanSpriteBitmap,
+    removeSpriteBackground,
+} from '../../../public/scripts/extensions/expressions/sprite-pixels.js';
+import { StoreError } from '../store/paths.js';
+
+export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+export const MAX_IMAGE_DIMENSION = 4096;
+export const MAX_IMAGE_PIXELS = 16_777_216;
+export const DEFAULT_BG_MAX_WIDTH = 1600;
+export const DEFAULT_BG_MAX_HEIGHT = 900;
+export const DEFAULT_SPRITE_MAX_DIM = 1024;
+
+export const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+/**
+ * Inspects file magic bytes to verify PNG, JPEG or WebP without trusting
+ * client-supplied Content-Type headers or extensions.
+ * @param {Buffer|Uint8Array} input
+ * @returns {'image/png'|'image/jpeg'|'image/webp'|null}
+ */
+export function sniffImageMime(input) {
+    if (!input || input.length < 12) return null;
+    const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+        buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+        && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
+    ) {
+        return 'image/png';
+    }
+    // JPEG: FF D8 FF
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+        return 'image/jpeg';
+    }
+    // WebP: RIFF .... WEBP
+    if (
+        buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46
+        && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
+    ) {
+        return 'image/webp';
+    }
+    return null;
+}
+
+export function validateImageBuffer(input, { maxBytes = MAX_IMAGE_BYTES, declaredMime = null } = {}) {
+    if (!Buffer.isBuffer(input) && !(input instanceof Uint8Array)) {
+        throw new StoreError(400, 'bad_image', 'Upload a PNG, JPEG or WebP picture.');
+    }
+    const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
+    if (buf.length === 0) {
+        throw new StoreError(400, 'bad_image', 'That image file is empty.');
+    }
+    if (buf.length > maxBytes) {
+        throw new StoreError(413, 'image_too_large', `Pictures must be ${Math.round(maxBytes / (1024 * 1024))} MiB or smaller.`);
+    }
+    const detected = sniffImageMime(buf);
+    if (!detected || !ALLOWED_IMAGE_MIMES.has(detected)) {
+        throw new StoreError(415, 'unsupported_media_type', 'Only PNG, JPEG and WebP pictures are accepted.');
+    }
+    if (declaredMime) {
+        const clean = String(declaredMime).trim().toLowerCase().replace('image/jpg', 'image/jpeg');
+        if (!ALLOWED_IMAGE_MIMES.has(clean)) {
+            throw new StoreError(415, 'unsupported_media_type', 'Only PNG, JPEG and WebP pictures are accepted.');
+        }
+    }
+    return { buffer: buf, mime: detected };
+}
+
+function sha256(bytes) {
+    return crypto.createHash('sha256').update(bytes).digest('hex');
+}
+
+function chromaStrength(r, g, b, kind) {
+    if (kind === 'green') return g - Math.max(r, b);
+    if (kind === 'magenta') return Math.min(r, b) - g;
+    return 0;
+}
+
+/**
+ * Checks whether the bitmap already carries meaningful native alpha
+ * (for instance an uploaded transparent PNG or WebP cut-out).
+ */
+export function hasMeaningfulAlpha(bitmap) {
+    const { data, width, height } = bitmap;
+    const total = width * height;
+    if (!total) return false;
+    let transparent = 0;
+    let borderTotal = 0;
+    let borderTransparent = 0;
+    for (let y = 0; y < height; y++) {
+        const onEdgeY = y === 0 || y === height - 1;
+        for (let x = 0; x < width; x++) {
+            const a = data[(y * width + x) * 4 + 3];
+            if (a < 24) transparent += 1;
+            if (onEdgeY || x === 0 || x === width - 1) {
+                borderTotal += 1;
+                if (a < 24) borderTransparent += 1;
+            }
+        }
+    }
+    return (borderTotal > 0 && borderTransparent / borderTotal >= 0.08)
+        || (transparent / total >= 0.03);
+}
+
+/**
+ * Detects a flat green or magenta chroma-key backdrop from the outer border.
+ * @returns {'green'|'magenta'|null}
+ */
+export function detectBorderChromaKey(bitmap) {
+    const { data, width, height } = bitmap;
+    if (!width || !height) return null;
+    let total = 0;
+    let green = 0;
+    let magenta = 0;
+    const sample = (x, y) => {
+        const i = (y * width + x) * 4;
+        if (data[i + 3] < 200) return;
+        total += 1;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        if (g - Math.max(r, b) >= 88) green += 1;
+        if (Math.min(r, b) - g >= 88) magenta += 1;
+    };
+    const topBand = Math.min(height, 4);
+    const sideBand = Math.min(width, 4);
+    for (let y = 0; y < topBand; y++) {
+        for (let x = 0; x < width; x++) {
+            sample(x, y);
+            if (height - 1 - y >= topBand) sample(x, height - 1 - y);
+        }
+    }
+    for (let y = topBand; y < height - topBand; y++) {
+        for (let x = 0; x < sideBand; x++) {
+            sample(x, y);
+            if (width - 1 - x >= sideBand) sample(width - 1 - x, y);
+        }
+    }
+    if (!total) return null;
+    if (green / total >= 0.35 && green >= magenta) return 'green';
+    if (magenta / total >= 0.35 && magenta > green) return 'magenta';
+    return null;
+}
+
+/**
+ * Builds an interior-pocket backdrop mask for opaque chroma-key regions trapped
+ * inside closed foreground contours (such as between arm and torso), then runs
+ * `removeSpriteBackground` with that combined mask so interior rims also get
+ * edge-softening and key-spill cleanup.
+ */
+function stripInteriorChromaPockets(bitmap, keyKind) {
+    if (!keyKind) return false;
+    const { data, width, height } = bitmap;
+    const total = width * height;
+    const removed = new Uint8Array(total);
+    const seedQueue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+    let pocketSeeds = 0;
+
+    for (let p = 0; p < total; p++) {
+        const i = p * 4;
+        const a = data[i + 3];
+        if (a === 0) {
+            removed[p] = 1;
+            continue;
+        }
+        if (chromaStrength(data[i], data[i + 1], data[i + 2], keyKind) >= 104) {
+            removed[p] = 1;
+            seedQueue[tail++] = p;
+            pocketSeeds += 1;
+        }
+    }
+
+    if (pocketSeeds === 0) return false;
+
+    // Grow seeds slightly into anti-aliased chroma pixels right beside the pocket.
+    while (head < tail) {
+        const p = seedQueue[head++];
+        const x = p % width;
+        const y = (p - x) / width;
+        const neighbours = [
+            x > 0 ? p - 1 : -1,
+            x + 1 < width ? p + 1 : -1,
+            y > 0 ? p - width : -1,
+            y + 1 < height ? p + width : -1,
+        ];
+        for (const n of neighbours) {
+            if (n < 0 || removed[n]) continue;
+            const i = n * 4;
+            if (data[i + 3] === 0) {
+                removed[n] = 1;
+                continue;
+            }
+            if (chromaStrength(data[i], data[i + 1], data[i + 2], keyKind) >= 68) {
+                removed[n] = 1;
+                seedQueue[tail++] = n;
+            }
+        }
+    }
+
+    // removeSpriteBackground expects a 0..255 foreground alpha mask (0 = background, 255 = keep).
+    const foregroundMask = new Uint8Array(total);
+    for (let p = 0; p < total; p++) {
+        foregroundMask[p] = removed[p] ? 0 : 255;
+    }
+
+    removeSpriteBackground(bitmap, () => {}, { mask: foregroundMask });
+    return true;
+}
+
+export function transparentPixelRatio(bitmap) {
+    const { data, width, height } = bitmap;
+    const total = width * height;
+    if (!total) return 0;
+    let transparent = 0;
+    for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 24) transparent += 1;
+    }
+    return transparent / total;
+}
+
+async function decodeJimp(buffer) {
+    let image;
+    try {
+        image = await readBoundedJimp(buffer, { maxDimension: MAX_IMAGE_DIMENSION, maxPixels: MAX_IMAGE_PIXELS });
+    } catch {
+        throw new StoreError(400, 'bad_image', 'Could not read that picture. Use a valid PNG, JPEG or WebP file.');
+    }
+    const { width, height } = image.bitmap;
+    if (!width || !height) {
+        throw new StoreError(400, 'bad_image', 'That picture has empty dimensions.');
+    }
+    if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || width * height > MAX_IMAGE_PIXELS) {
+        throw new StoreError(400, 'image_too_large', `Pictures must be at most ${MAX_IMAGE_DIMENSION}px on each side.`);
+    }
+    return image;
+}
+
+function fitDimensions(image, maxWidth, maxHeight) {
+    const { width, height } = image.bitmap;
+    if (width <= maxWidth && height <= maxHeight) return image;
+    const scale = Math.min(maxWidth / width, maxHeight / height);
+    const nextW = Math.max(1, Math.round(width * scale));
+    const nextH = Math.max(1, Math.round(height * scale));
+    image.resize({ w: nextW, h: nextH });
+    return image;
+}
+
+/**
+ * Decodes, validates, scales and encodes a scene background as crisp WebP.
+ */
+export async function encodeBackgroundWebp(inputBuffer, {
+    maxWidth = DEFAULT_BG_MAX_WIDTH,
+    maxHeight = DEFAULT_BG_MAX_HEIGHT,
+    quality = 86,
+    declaredMime = null,
+} = {}) {
+    const { buffer } = validateImageBuffer(inputBuffer, { declaredMime });
+    const image = await decodeJimp(buffer);
+    fitDimensions(image, maxWidth, maxHeight);
+    const bytes = Buffer.from(await image.getBuffer('image/webp', { quality }));
+    return {
+        bytes,
+        mime: 'image/webp',
+        width: image.bitmap.width,
+        height: image.bitmap.height,
+        sha256: sha256(bytes),
+        cutoutApplied: false,
+        hasAlpha: hasMeaningfulAlpha(image.bitmap),
+        transparentRatio: transparentPixelRatio(image.bitmap),
+    };
+}
+
+/**
+ * Decodes a character/GM/NPC sprite, optionally strips flat chroma-key or plain
+ * backdrops (including enclosed interior chroma-key pockets when the source has
+ * no native alpha), and encodes as crisp WebP with alpha preserved.
+ */
+export async function cleanAndEncodeSpriteWebp(inputBuffer, {
+    removeBackground = true,
+    forceCutout = false,
+    maxWidth = DEFAULT_SPRITE_MAX_DIM,
+    maxHeight = DEFAULT_SPRITE_MAX_DIM,
+    quality = 90,
+    declaredMime = null,
+} = {}) {
+    const { buffer } = validateImageBuffer(inputBuffer, { declaredMime });
+    const image = await decodeJimp(buffer);
+    fitDimensions(image, maxWidth, maxHeight);
+
+    let cutoutApplied = false;
+    let interiorPocketsCleaned = false;
+    if (removeBackground && (forceCutout || !hasMeaningfulAlpha(image.bitmap))) {
+        // Jimp stores pixels in a Node Buffer whose .slice() aliases memory;
+        // sprite-pixels.js expects a browser-style Uint8ClampedArray whose .slice() copies.
+        const rgba = new Uint8ClampedArray(
+            image.bitmap.data.buffer,
+            image.bitmap.data.byteOffset,
+            image.bitmap.data.byteLength,
+        );
+        const spriteBitmap = { data: rgba, width: image.bitmap.width, height: image.bitmap.height };
+        const keyKind = detectBorderChromaKey(spriteBitmap);
+        cleanSpriteBitmap(spriteBitmap, { removeBackground: true });
+        cutoutApplied = true;
+        if (keyKind) {
+            interiorPocketsCleaned = stripInteriorChromaPockets(spriteBitmap, keyKind);
+        }
+    }
+
+    const bytes = Buffer.from(await image.getBuffer('image/webp', { quality }));
+    return {
+        bytes,
+        mime: 'image/webp',
+        width: image.bitmap.width,
+        height: image.bitmap.height,
+        sha256: sha256(bytes),
+        cutoutApplied,
+        interiorPocketsCleaned,
+        interiorPocketsCleared: interiorPocketsCleaned ? 1 : 0,
+        hasAlpha: hasMeaningfulAlpha(image.bitmap),
+        transparentRatio: transparentPixelRatio(image.bitmap),
+    };
+}

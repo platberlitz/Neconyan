@@ -327,8 +327,8 @@ describe('Neconyan Custom CSS AI helper', () => {
         const definitions = tabsSource.match(/const NECONYAN_MODE_DEFINITIONS = Object\.freeze\(\[([\s\S]*?)\]\);/)[1];
         const modeIds = [...definitions.matchAll(/id:\s*'([^']+)'/g)].map(match => match[1]);
 
-        expect(modeIds).toEqual(['roleplay', 'conversation', 'meower', 'story']);
-        expect(system.content).toContain('with the value "roleplay", "conversation", "meower" or "story"');
+        expect(modeIds).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']);
+        expect(system.content).toContain('with the value "roleplay", "conversation", "meower", "story" or "boxes-and-kitties"');
         for (const modeId of modeIds) {
             expect(tabsSource).toContain(`return '${modeId}'`);
         }
@@ -339,6 +339,30 @@ describe('Neconyan Custom CSS AI helper', () => {
         expect(system.content).toContain('#structured-prefill-settings');
         expect(system.content).toContain('var(--sb-shell-viewport-height, 100dvh)');
         expect(system.content).toContain('var(--sb-mobile-touch-target, 44px)');
+    });
+
+    test('documents Boxes & Kitties container, Table Studio presets and --bk-* custom properties', async () => {
+        const { helper } = await importHelper();
+        const { CUSTOM_CSS_AI_PALETTE_VARIABLES } = await import('../public/scripts/neconyan-custom-css-core.js');
+        const [system] = helper.buildCustomCssAIMessages({ instruction: 'Restyle the Boxes & Kitties table plaques', mode: 'append' });
+        const bkCss = fs.readFileSync(new URL('../public/css/neconyan-boxes-and-kitties.css', import.meta.url), 'utf8');
+        const bkLayoutsCss = fs.readFileSync(new URL('../public/css/neconyan-boxes-and-kitties-layouts.css', import.meta.url), 'utf8');
+        const uiSchema = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/shared/ui-schema.js', import.meta.url), 'utf8');
+
+        expect(system.content).toContain('#bk-root');
+        expect(system.content).toContain('body.bk-open');
+        expect(system.content).toContain('Table Studio');
+        expect(system.content).toContain('data-bk-layout="phantom-stage"|"cinema-dock"|"standing-stage"|"casebook-column"|"pantheon-plaque"|"classic-adv"|"nvl-overlay"|"storybook-folio"|"tactical-minimal"');
+        expect(system.content).toContain('data-bk-perf="lite"|"balanced"|"rich"');
+        for (const preset of ['phantom-stage', 'cinema-dock', 'standing-stage', 'casebook-column', 'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'storybook-folio', 'tactical-minimal']) {
+            expect(uiSchema).toContain(`'${preset}'`);
+            expect(system.content).toContain(preset);
+        }
+        for (const token of ['--bk-table', '--bk-page', '--bk-plaque', '--bk-tray', '--bk-ink', '--bk-accent', '--bk-on-accent', '--bk-radius-plaque', '--bk-narration-size', '--bk-stage-height', '--bk-stage-dark', '--bk-actor-scale']) {
+            expect(`${bkCss}\n${bkLayoutsCss}`).toContain(token);
+            expect(CUSTOM_CSS_AI_PALETTE_VARIABLES).toContain(token);
+            expect(system.content).toContain(token);
+        }
     });
 
     test('documents the JS rail allowlist behind horizontal phone scrolling', async () => {

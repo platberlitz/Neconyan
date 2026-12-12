@@ -1,0 +1,645 @@
+import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { lengthLabel, tierLabel, tierNote } from '../shared/labels.js';
+import { createGmPicker } from './gm-picker.js';
+import { createPersonaPicker } from './persona-picker.js';
+import { createPowersPanel } from './powers-panel.js';
+import { createScenarioGallery } from './scenario-gallery.js';
+import { storytellerField } from '../components/storyteller.js';
+import { createPerfControl } from '../components/perf-control.js';
+import { createPromptPanel } from '../components/prompt-panel.js';
+import { createProseControls, normaliseProseUi } from '../components/prose-controls.js';
+import { createTropeGuardControls, normaliseTropeGuardUi } from '../components/trope-guard-controls.js';
+import { createPager } from '../components/pager.js';
+import { createWorkingCard } from '../components/working.js';
+
+const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
+const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
+const ARCHETYPE_ORDER = ['bruiser', 'scout', 'scholar', 'face', 'tinkerer', 'survivor', 'trickster', 'guardian'];
+const INTENSITY_ORDER = ['mild', 'dark', 'grim'];
+// Plan 5.8: tracker views the player can switch off. They change what is drawn, never the rules.
+const TRACKER_VIEWS = Object.freeze([
+    { id: 'journal', label: 'Journal' },
+    { id: 'clues', label: 'Clues' },
+    { id: 'cast', label: 'Cast and relationships' },
+    { id: 'map', label: 'Map' },
+    { id: 'clock', label: 'In-world clock' },
+]);
+const INTENSITIES = Object.freeze({
+    mild: { label: 'Mild', note: 'Peril and loss, kept off the page' },
+    dark: { label: 'Dark', note: 'Death and cruelty, shown with care' },
+    grim: { label: 'Grim', note: 'Nothing held back' },
+});
+
+function choiceGroup(name, label, options, selected, onPick, control = null, noteNode = null) {
+    const group = h('div', { class: 'bk-options', role: 'radiogroup', 'aria-label': label, dataset: { bkGroup: name } });
+    const buttons = options.map(option => h('button', {
+        type: 'button',
+        class: 'bk-option',
+        role: 'radio',
+        dataset: { bkOption: option.id, bkGroup: name },
+        'aria-checked': String(option.id === selected),
+        onclick: () => {
+            for (const other of buttons) other.setAttribute('aria-checked', String(other === buttonFor(option.id)));
+            onPick(option.id);
+        },
+    }, [
+        h('span', { class: 'bk-option-label', text: option.label }),
+        option.note ? h('span', { class: 'bk-option-note', text: option.note }) : null,
+    ]));
+    function buttonFor(id) {
+        return buttons.find(item => item.dataset.bkOption === id);
+    }
+    group.append(...buttons);
+    if (control) {
+        control.select = id => {
+            const target = buttonFor(id);
+            if (!target) return false;
+            for (const other of buttons) other.setAttribute('aria-checked', String(other === target));
+            onPick(id);
+            return true;
+        };
+    }
+    return h('div', { class: 'bk-field' }, [sectionTitle(label), noteNode, group]);
+}
+
+function ordered(table, order) {
+    const ids = Object.keys(table || {});
+    return [...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))];
+}
+
+function progressText(progress) {
+    if (!progress || progress.stage === 'queued') return 'Writing the world for this scenario...';
+    if (progress.stage === 'done') return 'The world is ready. Setting the table...';
+    const total = Number(progress.total) || 0;
+    const done = Math.min(total, Number(progress.completed) || 0);
+    return total ? `Writing the world: ${done} of ${total} parts done` : 'Writing the world for this scenario...';
+}
+
+const WEB_SEARCH_MODES = Object.freeze([
+    { id: 'off', label: 'Off', note: 'No outbound web lookups' },
+    { id: 'auto', label: 'Auto', note: 'Only when a scene calls for real-world detail' },
+    { id: 'always', label: 'Always', note: 'Run a bounded lookup before each scene' },
+]);
+
+const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
+
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, signal = null, actions }) {
+    const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
+    const genreById = new Map(genres.map(genre => [genre.id, genre]));
+    const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
+    const maxLorebooks = Number(lorebooks?.maxAttached) || 6;
+    const webStatus = overview?.webSearch || null;
+    const savedWebMode = settings?.webSearch === 'auto' || settings?.webSearch === 'always' ? settings.webSearch : 'off';
+    const draft = {
+        scenarioId: '',
+        tier: settings?.defaultTier || 'alley-cat',
+        length: settings?.defaultLength || 'standard',
+        intensity: '',
+        archetype: 'scout',
+        name: '',
+        accepted: false,
+        gmInStory: false,
+        writeForPlayer: Boolean(settings?.writeForPlayer),
+        loreBooks: [],
+        lorePathfinder: true,
+        webSearch: savedWebMode,
+        customPrompt: String(settings?.customPrompt || '').slice(0, Number(rules?.customPromptMaxChars) || 1200),
+        prose: normaliseProseUi(settings?.prose),
+        tropeGuard: normaliseTropeGuardUi(settings?.tropeGuard),
+        views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
+    };
+    let card = null;
+    let beginning = false;
+
+    const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
+    const progressCard = createWorkingCard({
+        label: 'Writing the world for this scenario...',
+        compact: true,
+        className: 'bk-world-progress',
+    });
+    progressCard.setActive(false);
+    const progress = progressCard.element;
+    const artPrompt = h('div', { class: 'bk-art-hint', hidden: true });
+    const terms = h('ul', { class: 'bk-terms' });
+    const rulesHost = h('div', { class: 'bk-setup-rules' });
+    let savedSettings = storyteller;
+    const storytellerStatus = h('p', { class: 'bk-quiet bk-storyteller-status', role: 'status', 'aria-live': 'polite' });
+    const narratorField = api ? storytellerField({
+        api,
+        read: () => savedSettings,
+        adopt: next => { savedSettings = next; },
+        say: text => { storytellerStatus.textContent = text; },
+        id: 'bk-setup-storyteller',
+    }) : null;
+    const openStoryteller = narratorField ? () => {
+        narratorField.element.scrollIntoView({ block: 'center' });
+        narratorField.focus();
+    } : null;
+    const picker = createGmPicker({ gms: overview?.gms, api, onPick: () => refreshTerms(), onSettings: openStoryteller });
+    const begin = button('Begin', { variant: 'menu', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
+    const gallery = createScenarioGallery({ scenarios: listed, genres, api, onPick: picked => pickScenario(picked), onEdit: scenario => void openEditor(scenario) });
+
+    const tiers = ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id, { kittyless }), note: tierNote(id) }));
+    const lengths = ordered(rules?.lengths, LENGTH_ORDER).map(id => ({ id, label: lengthLabel(id) }));
+    const archetypes = ordered(rules?.archetypes, ARCHETYPE_ORDER).map(id => ({ id, label: rules.archetypes[id]?.label || id }));
+
+    function allowedIntensities() {
+        const allowed = genreById.get(card?.genre)?.content?.allowed;
+        const list = Array.isArray(allowed) && allowed.length ? allowed : INTENSITY_ORDER;
+        return INTENSITY_ORDER.filter(id => list.includes(id));
+    }
+
+    function pickScenario(picked) {
+        card = picked || null;
+        draft.scenarioId = card?.id || '';
+        const locks = card?.locks || {};
+        if (card && locks.tier && card.recommendedTier) draft.tier = card.recommendedTier;
+        if (card && (locks.length || card.source === 'surprise') && card.length) draft.length = card.length;
+        const allowed = allowedIntensities();
+        const preferred = card?.content?.intensity || genreById.get(card?.genre)?.content?.defaultIntensity;
+        draft.intensity = allowed.includes(preferred) ? preferred : allowed[0];
+        powersPanel.reset();
+        renderArtPrompt();
+        renderRules();
+        refreshTerms();
+        refreshBegin();
+    }
+
+    function renderArtPrompt() {
+        const chapter = card?.art?.chapter || '';
+        const installed = Boolean(card?.art?.chapterInstalled);
+        if (!actions.artPacks || !chapter || installed) {
+            artPrompt.hidden = true;
+            artPrompt.replaceChildren();
+            return;
+        }
+        const genreLabel = genreById.get(card?.genre)?.label || card?.genre || 'this genre';
+        artPrompt.hidden = false;
+        artPrompt.replaceChildren(
+            h('span', { class: 'bk-quiet', text: `Extra scenes and portraits are available for ${genreLabel}.` }),
+            button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks(chapter) }),
+        );
+    }
+
+    function renderRules() {
+        const locks = card?.locks || {};
+        const tierOptions = locks.tier ? tiers.filter(item => item.id === draft.tier) : tiers;
+        const lengthOptions = locks.length ? lengths.filter(item => item.id === draft.length) : lengths;
+        const intensityOptions = allowedIntensities().map(id => ({ id, label: INTENSITIES[id].label, note: INTENSITIES[id].note }));
+        rulesHost.replaceChildren(
+            choiceGroup('tier', 'Choose a difficulty', tierOptions, draft.tier, id => { draft.tier = id; refreshTerms(); powersPanel.setTier(id); }),
+            choiceGroup('length', 'Length', lengthOptions, draft.length, id => { draft.length = id; refreshTerms(); }),
+            choiceGroup('intensity', 'Content level', intensityOptions, draft.intensity, id => { draft.intensity = id; refreshTerms(); }),
+        );
+    }
+
+    function refreshTerms() {
+        terms.replaceChildren(...[
+            h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
+            h('li', { text: `Difficulty: ${tierLabel(draft.tier, { kittyless })}` }),
+            h('li', { text: `Length: ${lengthLabel(draft.length)}` }),
+            h('li', { text: `Content level: ${INTENSITIES[draft.intensity]?.label || 'Mild'}` }),
+            h('li', { text: card?.picks?.gm
+                ? 'Game Master: chosen by the surprise'
+                : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
+            draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
+            draft.writeForPlayer ? h('li', { text: 'Persona voice: on. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
+            draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
+            draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
+            h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
+        ].filter(Boolean));
+    }
+
+    function refreshBegin() {
+        const named = Boolean(personaPicker.current() || draft.name.trim());
+        const ready = Boolean(!beginning && draft.scenarioId && named && draft.accepted);
+        begin.disabled = !ready;
+        begin.setAttribute('aria-disabled', String(!ready));
+    }
+
+    const nameInput = h('input', {
+        type: 'text',
+        class: 'text_pole bk-input',
+        id: 'bk-setup-name',
+        maxlength: '200',
+        autocomplete: 'off',
+        placeholder: 'A name for your character',
+        oninput: event => {
+            draft.name = event.target.value;
+            refreshBegin();
+        },
+    });
+
+    const archetypeControl = {};
+    const personaPicker = createPersonaPicker({
+        personas,
+        notes,
+        api,
+        onChange: chosen => {
+            nameField.hidden = Boolean(chosen);
+            refreshBegin();
+        },
+        onSuggest: id => archetypeControl.select?.(id),
+    });
+    const powersPanel = createPowersPanel({
+        api,
+        kittyless,
+        onSettings: openStoryteller,
+        context: () => {
+            const chosen = personaPicker.current();
+            return {
+                card,
+                tier: draft.tier,
+                persona: chosen ? { id: chosen.id, noteIds: chosen.noteIds, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } : null,
+            };
+        },
+    });
+    const nameField = h('label', { class: 'bk-field', for: 'bk-setup-name', hidden: Boolean(personaPicker.current()) }, [
+        h('span', { class: 'bk-field-label', text: 'Name' }),
+        nameInput,
+    ]);
+
+    const tick = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-accept',
+        class: 'bk-accept-box',
+        onchange: event => {
+            draft.accepted = event.target.checked;
+            refreshBegin();
+        },
+    });
+
+    const inStory = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-gm-story',
+        class: 'bk-accept-box',
+        onchange: event => {
+            draft.gmInStory = event.target.checked;
+            refreshTerms();
+        },
+    });
+    const loreStatus = h('p', { class: 'bk-quiet bk-lore-status' });
+    const lorePathfinderBox = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-lore-pathfinder',
+        class: 'bk-accept-box',
+        checked: draft.lorePathfinder,
+        onchange: () => { draft.lorePathfinder = lorePathfinderBox.checked; },
+    });
+    const lorePathfinderRow = h('label', { class: 'bk-accept bk-lore-pathfinder', for: 'bk-setup-lore-pathfinder', hidden: true }, [
+        lorePathfinderBox,
+        h('span', { text: lorebooks?.pathfinderAvailable ? 'Use Pawthfinder smart lore retrieval' : 'Use Pawthfinder when available (falls back to keyword scan)' }),
+    ]);
+    const loreInputs = [];
+    function refreshLoreStatus() {
+        const count = draft.loreBooks.length;
+        lorePathfinderRow.hidden = count === 0;
+        for (const box of loreInputs) {
+            box.disabled = !box.checked && count >= maxLorebooks;
+        }
+        loreStatus.textContent = count
+            ? `${count} of ${maxLorebooks} lorebooks attached. Read-only: Roleplay World Info stays untouched.`
+            : 'Read-only attachment. Never changes your Roleplay World Info settings.';
+    }
+    const loreField = availableBooks.length
+        ? h('div', { class: 'bk-field bk-lore-picker', dataset: { bkLorePicker: 'true' } }, [
+            sectionTitle('Lorebooks (optional)'),
+            loreStatus,
+            h('div', { class: 'bk-lore-list', role: 'group', 'aria-label': 'Attach lorebooks' }, availableBooks.map((book, index) => {
+                const inputId = `bk-setup-lore-${index}`;
+                const box = h('input', {
+                    type: 'checkbox',
+                    id: inputId,
+                    class: 'bk-accept-box',
+                    dataset: { bkLoreBook: book.name },
+                    onchange: () => {
+                        if (box.checked) {
+                            if (draft.loreBooks.length >= maxLorebooks) {
+                                box.checked = false;
+                                return;
+                            }
+                            if (!draft.loreBooks.includes(book.name)) draft.loreBooks.push(book.name);
+                        } else {
+                            draft.loreBooks = draft.loreBooks.filter(name => name !== book.name);
+                        }
+                        refreshLoreStatus();
+                        refreshTerms();
+                    },
+                });
+                loreInputs.push(box);
+                return h('label', { class: 'bk-accept bk-lore-item', for: inputId }, [
+                    box,
+                    h('span', { class: 'bk-lore-name', text: book.name, 'data-i18n-ignore': 'true' }),
+                    h('span', { class: 'bk-quiet bk-lore-count', text: book.entryCount === 1 ? '1 entry' : `${book.entryCount} entries` }),
+                ]);
+            })),
+            lorePathfinderRow,
+        ])
+        : null;
+    if (loreField) refreshLoreStatus();
+
+    const webSearchNote = webStatus?.ready
+        ? `Neconyan Web Search is ready (${webStatus.provider}). Persona details and private notes are never searched.`
+        : 'Neconyan Web Search is currently off. Turn on a search provider in Neconyan settings to run live web lookups.';
+    const webSearchField = h('div', {
+        class: 'bk-field bk-web-search-picker',
+        dataset: { bkWebSearchPicker: 'true', bkWebReady: webStatus?.ready ? 'true' : 'false' },
+    }, [
+        choiceGroup('webSearch', 'Web Search (optional)', WEB_SEARCH_MODES, draft.webSearch, id => {
+            draft.webSearch = id;
+            refreshTerms();
+        }, null, h('p', { class: 'bk-quiet bk-web-status', text: webSearchNote })),
+    ]);
+
+    const viewsField = h('div', { class: 'bk-field bk-view-toggles' }, [
+        sectionTitle('What the table shows'),
+        h('p', { class: 'bk-quiet', text: 'Switch off any view you would rather not see. The rules stay the same.' }),
+        h('div', { class: 'bk-view-toggle-list', role: 'group', 'aria-label': 'What the table shows' }, TRACKER_VIEWS.map(view => h('label', { class: 'bk-accept', for: `bk-setup-view-${view.id}` }, [
+            h('input', {
+                type: 'checkbox',
+                id: `bk-setup-view-${view.id}`,
+                class: 'bk-accept-box',
+                checked: true,
+                dataset: { bkView: view.id },
+                onchange: event => { draft.views[view.id] = event.target.checked; },
+            }),
+            h('span', { text: view.label }),
+        ]))),
+    ]);
+
+    const inStoryField = h('div', { class: 'bk-gm-story' }, [
+        h('label', { class: 'bk-accept', for: 'bk-setup-gm-story' }, [
+            inStory,
+            h('span', { text: 'Put your Game Master in the story' }),
+        ]),
+        h('p', { class: 'bk-quiet bk-gm-story-note', text: 'They walk beside you and can lend a hand a few times. They get hurt, and they can die. They know only what you know.' }),
+    ]);
+
+    const writeForPlayerInput = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-write-for-player',
+        class: 'bk-accept-box',
+        checked: draft.writeForPlayer,
+        onchange: event => {
+            draft.writeForPlayer = Boolean(event.target.checked);
+            refreshTerms();
+        },
+    });
+    const writeForPlayerField = h('div', { class: 'bk-setup-persona-voice' }, [
+        h('label', { class: 'bk-accept', for: 'bk-setup-write-for-player' }, [
+            writeForPlayerInput,
+            h('span', { text: 'Game Master writes for your persona' }),
+        ]),
+        h('p', {
+            class: 'bk-quiet bk-setup-persona-note',
+            text: 'Off by default. Lets the Game Master write short spoken lines and small reactions for your character. Choices, rolls, damage and deaths stay locked to the rules. You can switch this in Table Studio later.',
+        }),
+    ]);
+
+    begin.addEventListener('click', async () => {
+        if (begin.disabled || !card) return;
+        error.hidden = true;
+        beginning = true;
+        refreshBegin();
+        const chosen = personaPicker.current();
+        const body = {
+            tier: draft.tier,
+            length: draft.length,
+            ...(draft.intensity ? { intensity: draft.intensity } : {}),
+            character: { name: (chosen?.name || draft.name).trim().slice(0, 200), archetype: draft.archetype },
+            ...(chosen ? { persona: { id: chosen.id, noteIds: chosen.noteIds, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } } : {}),
+            accept: true,
+            ...(picker.current() ? { gm: picker.current().id } : {}),
+            ...(draft.gmInStory ? { gmInStory: true } : {}),
+            writeForPlayer: Boolean(draft.writeForPlayer),
+            ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
+            ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
+            webSearch: draft.webSearch,
+            customPrompt: draft.customPrompt,
+            prose: draft.prose,
+            tropeGuard: draft.tropeGuard,
+            views: { ...draft.views },
+        };
+        try {
+            if (card.source === 'bundled' || card.prebuilt) {
+                progressCard.setActive(true);
+                progressCard.setLabel('Setting the table...');
+                await actions.begin({ scenarioId: draft.scenarioId, ...body });
+            } else if (card.source === 'surprise') {
+                progressCard.setActive(true);
+                progressCard.setLabel(progressText(null));
+                await actions.beginSurprise(card.draftId, body, step => { progressCard.setLabel(progressText(step)); });
+            } else {
+                progressCard.setActive(true);
+                progressCard.setLabel(progressText(null));
+                await actions.beginDraft(draft.scenarioId, body, step => { progressCard.setLabel(progressText(step)); });
+            }
+            progressCard.setActive(false);
+        } catch (failure) {
+            progressCard.setActive(false);
+            error.textContent = failure?.message || 'The campaign could not begin. Try again.';
+            error.hidden = false;
+        } finally {
+            beginning = false;
+            refreshBegin();
+        }
+    });
+
+    const promptPanel = createPromptPanel({
+        hardRules: rules?.hardRules,
+        initialValue: draft.customPrompt,
+        maxChars: rules?.customPromptMaxChars,
+        inputId: 'bk-setup-custom-prompt',
+        label: 'Custom narrator notes (optional)',
+        description: 'Optional tone, wording and pacing notes for this campaign. Frozen hard rules always take priority.',
+        onChange: value => {
+            draft.customPrompt = value;
+            refreshTerms();
+        },
+    });
+    const promptField = h('div', { class: 'bk-field bk-setup-prompt' }, [
+        sectionTitle('Rules & narrator notes'),
+        promptPanel.element,
+    ]);
+
+    const prosePanel = createProseControls({
+        initial: draft.prose,
+        orchestration: settings?.orchestration || 'swift',
+        compact: true,
+        idPrefix: 'bk-setup-prose',
+        onChange: next => {
+            draft.prose = next;
+        },
+    });
+    const proseField = h('div', { class: 'bk-field bk-setup-prose' }, [
+        sectionTitle('Prose, polish and banned names'),
+        prosePanel.element,
+    ]);
+
+    const tropeGuardPanel = createTropeGuardControls({
+        value: draft.tropeGuard,
+        onChange: next => {
+            draft.tropeGuard = next;
+        },
+    });
+    const tropeGuardField = h('div', { class: 'bk-field bk-setup-trope-guard' }, [
+        sectionTitle('Trope Guard (optional)'),
+        tropeGuardPanel.node,
+    ]);
+
+    const perfField = h('div', { class: 'bk-field bk-setup-perf' }, [
+        sectionTitle('Performance'),
+        createPerfControl({ signal }).element,
+    ]);
+
+    function extraDrawer(title, key, content) {
+        if (!content) return null;
+        return h('details', { class: 'bk-setup-extra', dataset: { bkSetupExtra: key } }, [
+            h('summary', { class: 'bk-setup-extra-summary' }, [
+                h('span', { text: title }),
+                icon('fa-chevron-down'),
+            ]),
+            h('div', { class: 'bk-setup-extra-body' }, [content]),
+        ]);
+    }
+
+    const stepDefs = [
+        {
+            id: 'story',
+            label: 'Story',
+            nodes: [sectionTitle('Scenario'), gallery.element, artPrompt],
+        },
+        {
+            id: 'gm',
+            label: 'Game Master',
+            nodes: [
+                picker.element,
+                inStoryField,
+                writeForPlayerField,
+                narratorField ? h('div', { class: 'bk-setup-storyteller' }, [narratorField.element, storytellerStatus]) : null,
+            ].filter(Boolean),
+        },
+        {
+            id: 'character',
+            label: 'Character',
+            nodes: [
+                sectionTitle('Who are you playing?'),
+                personaPicker.element,
+                nameField,
+                choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }, archetypeControl),
+                powersPanel.element,
+            ],
+        },
+        {
+            id: 'rules',
+            label: 'Rules',
+            nodes: [
+                rulesHost,
+                h('div', { class: 'bk-setup-extras' }, [
+                    extraDrawer('Prose, polish & banned names', 'prose', proseField),
+                    extraDrawer('Trope Guard (optional)', 'trope-guard', tropeGuardField),
+                    extraDrawer('Lorebooks (optional)', 'lore', loreField),
+                    extraDrawer('Web Search (optional)', 'web', webSearchField),
+                    extraDrawer('What the table shows', 'views', viewsField),
+                    extraDrawer('Rules & narrator notes', 'prompt', promptField),
+                    extraDrawer('Performance', 'perf', perfField),
+                ].filter(Boolean)),
+            ],
+        },
+        {
+            id: 'terms',
+            label: 'Begin',
+            nodes: [
+                sectionTitle('The terms'),
+                terms,
+                h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [
+                    tick,
+                    h('span', { text: 'I understand this campaign cannot be rewound, edited or restarted' }),
+                ]),
+                error,
+                progress,
+                h('div', { class: 'bk-setup-actions' }, [begin]),
+            ],
+        },
+    ];
+
+    const stepButtons = stepDefs.map((step, index) => h('button', {
+        type: 'button',
+        class: 'bk-wizard-step',
+        dataset: { bkSetupStep: step.id, bkStepIndex: String(index) },
+        'aria-current': index === 0 ? 'step' : 'false',
+        onclick: () => wizardPager.go(index),
+    }, [
+        h('span', { class: 'bk-wizard-num', text: String(index + 1) }),
+        h('span', { class: 'bk-wizard-label', text: step.label }),
+    ]));
+
+    const wizardSteps = h('nav', { class: 'bk-wizard-steps', 'aria-label': 'Setup steps' }, stepButtons);
+    const wizardPager = createPager({
+        label: 'Setup steps',
+        className: 'bk-setup-pager',
+        lazy: false,
+        showDots: false,
+        prevLabel: 'Back',
+        nextLabel: 'Next',
+        bindKeys: false,
+        items: stepDefs.map(step => ({
+            key: step.id,
+            kind: step.id,
+            label: step.label,
+            render: () => h('div', { class: 'bk-setup-step', dataset: { bkSetupStepPanel: step.id } }, step.nodes),
+        })),
+        onChange: index => {
+            stepButtons.forEach((btn, idx) => btn.setAttribute('aria-current', idx === index ? 'step' : 'false'));
+        },
+    });
+
+    const setupBody = h('div', { class: 'bk-setup-body' }, [
+        wizardSteps,
+        wizardPager.element,
+    ]);
+    const editorHost = h('div', { class: 'bk-setup-body', hidden: true });
+
+    function closeEditor() {
+        editorHost.hidden = true;
+        editorHost.replaceChildren();
+        setupBody.hidden = false;
+        gallery.element.scrollIntoView?.({ block: 'start' });
+    }
+
+    async function openEditor(scenario) {
+        if (!api) return;
+        const { renderScenarioEditor } = await import('./scenario-editor.js');
+        const editor = renderScenarioEditor({
+            scenario,
+            genres,
+            rules,
+            api,
+            onCancel: closeEditor,
+            onSaved: async detail => {
+                closeEditor();
+                const saved = detail?.scenario;
+                if (!saved?.id) return;
+                await gallery.showMine(saved.id);
+                gallery.setStatus(`${saved.title} was saved.`);
+            },
+        });
+        editorHost.replaceChildren(editor);
+        setupBody.hidden = true;
+        editorHost.hidden = false;
+        editorHost.scrollIntoView?.({ block: 'start' });
+        editor.querySelector('[data-bk-scn-field="title"]')?.focus({ preventScroll: true });
+    }
+
+    pickScenario(gallery.current());
+
+    return h('section', { class: 'bk-setup', 'aria-label': 'New game' }, [
+        h('header', { class: 'bk-page-head' }, [
+            button('Back', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
+            heading('New game', 2, 'bk-heading bk-page-title'),
+            actions.assetStudio ? button('Sprite & Background Studio', { iconName: 'fa-wand-magic-sparkles', className: 'bk-asset-studio-open', onclick: () => actions.assetStudio() }) : null,
+        ]),
+        setupBody,
+        editorHost,
+    ]);
+}

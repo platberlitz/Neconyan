@@ -1,0 +1,3436 @@
+// Server-side play service for Boxes & Kitties. Express-free, so the routes stay
+// thin and the tests can drive the same code paths.
+
+import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { GENRES, genreFor } from './content/genres.js';
+import { genreSummaries, hasGenre } from './genres.js';
+import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack } from './content/gm-packs.js';
+import {
+    campaignArt,
+    downloadChapter as downloadArtChapter,
+    endingPlateArt,
+    hallArt,
+    houseGmArtSprites,
+    listArtPacks as listArtPackCatalogue,
+    removeChapter as removeArtChapter,
+    resolveArtAsset,
+    resolveArtDataRoot,
+    scenarioArt,
+} from './art/packs.js';
+import {
+    applyCampaignAssetOverrides,
+    assertWritableCampaign,
+    listCampaignAssets,
+    readCampaignAssetById,
+    resolveCampaignOrArchiveDir,
+    validateSlot,
+} from './art/store.js';
+import {
+    generateCampaignQigAsset,
+    getQigStatus,
+} from './art/qig.js';
+import {
+    assignCampaignSlot,
+    cutoutCampaignAsset,
+    removeCampaignAsset,
+    uploadCampaignAsset,
+} from './art/uploads.js';
+import {
+    MAX_ATTACHED_BOOKS,
+    hasPathfinderSupport,
+    listAvailableLorebooks,
+    loadLorebookEntries,
+    normalizeLoreConfig,
+    retrieveLoreForScene,
+} from './lore.js';
+import {
+    WEB_SEARCH_MODES,
+    getWebSearchStatus,
+    normalizeWebSearchMode,
+    searchForScene,
+} from './web-search.js';
+import { createJobRunner } from './jobs.js';
+import { rulesPromptTerms } from './prompts/rules-core.js';
+import { normaliseCustomPrompt, sanitiseText } from './prompts/sanitise.js';
+import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
+import { createAvatar } from './rules/gm-avatar.js';
+import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
+import { newSeedHex } from './rules/dice.js';
+import { buildCharacter, CharacterError } from './rules/character.js';
+import { CUSTOM_PROMPT_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
+import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
+import { PlayError } from './rules/play-error.js';
+import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
+import { POWER_COMPILE_LIMIT, POWER_TEXT_MAX, cleanTyped, compilePowerSheet } from './jobs/power-compile.js';
+import { checkSay } from './rules/speech.js';
+import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
+import * as tm from './rules/turn-machine.js';
+import { battleTerms, rulesTerms } from './rules/version.js';
+import {
+    commitEvents,
+    createCampaign,
+    loadCampaign,
+    readCampaignAsset,
+    readPersona,
+    readWorld,
+    saveVolatileState,
+    writePersona,
+} from './store/campaign-store.js';
+import { crashPoint } from './store/crash-points.js';
+import {
+    MAX_DRAFTS,
+    dropDraftWorld,
+    listDraftIds,
+    readDraft,
+    readDraftPowers,
+    readDraftWorld,
+    removeDraft,
+    requireDraft,
+    writeDraft,
+    writeDraftPowers,
+    writeDraftWorld,
+} from './store/drafts.js';
+import { readJson, writeJsonAtomic } from './store/files.js';
+import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
+import {
+    StoreError,
+    archiveDir,
+    assertCampaignId,
+    campaignDir,
+    featureRoot,
+    newId,
+    settingsPath,
+    uiProfilePath,
+    uiProfilesDir,
+} from './store/paths.js';
+import {
+    UI_GROUPS,
+    UI_PROFILE_IMPORT_MAX_BYTES,
+    UI_PROFILE_LIMIT,
+    UI_PROFILE_SCHEMA,
+    UiSchemaError,
+    checkProfileName,
+    checkUi,
+    checkUiProfileFile,
+    resetGroup,
+    safeUi,
+} from '../../public/scripts/boxes-and-kitties/shared/ui-schema.js';
+import { publicCampaign, publicTurn } from './store/public.js';
+import { ensureRecovered, resetRecoveryMemo } from './store/recover.js';
+import { reduce } from './store/reducer.js';
+import { countActive, emptyRegister, readRegister, tombstone, writeRegister } from './store/register.js';
+import { SETTINGS_SCHEMA } from './store/schemas.js';
+import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
+import { campaignSeed } from './store/secret.js';
+import { createInitialState } from './store/state.js';
+import { normaliseProseSettings, PROSE_DEFAULTS } from './prompts/banned-names.js';
+import { normaliseTropeGuardSettings, TROPE_GUARD_DEFAULTS } from './prompts/trope-guard.js';
+import {
+    CUSTOM_GM_COPY,
+    CUSTOM_GM_PATTERN,
+    cardEvidence,
+    gmFilePath,
+    importCardGm,
+    listCharacterSprites,
+    listCustomGms,
+    readGmPack,
+    readGmSource,
+    writeGmPack,
+} from './gms.js';
+import gmVoiceModule from './modules/gm-voice.js';
+import surpriseModule from './modules/surprise.js';
+import pcCardModule from './modules/pc-card.js';
+import pcSuggestModule from './modules/pc-suggest.js';
+import { MAX_NOTES, PERSONA_CAPS, listPersonas, notePortrait, personaDetail, snapshotPersona } from './personas.js';
+import {
+    MAX_NOTE_PRESETS,
+    listNotePresets,
+    readRecentPersona,
+    removeNotePreset,
+    writeNotePreset,
+    writeRecentPersona,
+} from './store/note-presets.js';
+import { publicDraftView } from './draft-view.js';
+import {
+    CONCURRENCY_PROFILES,
+    DEFAULT_CONCURRENCY_PROFILE,
+    normaliseConcurrency,
+    runParallelSteps,
+} from './concurrency.js';
+import { createStepContext, fallbackReason, runBkModelStep } from './run-step.js';
+import {
+    DECISION_DEFAULTS,
+    DECISION_SOURCES,
+    decisionPresetOptions,
+    decisionSettingProblem,
+    normaliseDecisionSetting,
+    resolveDecision,
+} from './decision.js';
+import { askTactics, checkVoiceSheet, guardSpeech, selectSceneBackground, selectSpriteVisual, speechNudge } from './decision-sites.js';
+import {
+    IMPORT_MAX_BYTES,
+    MAX_USER_SCENARIOS,
+    bundledEntry,
+    bundledScenarios,
+    exportScenario as exportedScenario,
+    fitIntensity,
+    sanitiseScenario,
+    scenarioCard,
+    worldShape,
+} from './scenarios.js';
+import { drawSurprise, surpriseOptions, surpriseScenario, templateSurprise } from './surprise.js';
+import { listUserScenarios, readUserScenario, removeUserScenario, requireUserScenario, writeUserScenario } from './store/user-scenarios.js';
+import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
+import { WORLDGEN_TOTAL, runWorldgen, worldgenInput } from './worldgen/run.js';
+import { stockWorld } from './worldgen/stock.js';
+
+const JOB_PHASES = new Set(['narrating', 'rerolling']);
+const bus = new EventEmitter();
+bus.setMaxListeners(0);
+
+const jobFaults = new Map();
+const processedReports = new WeakSet();
+const accountDirectories = new Map();
+const NARRATION_PASSES = 3;
+// J15 answers asked while the player thinks, one battle round per campaign.
+const tacticJobs = new Map();
+const NO_OVERRIDE = Symbol('no-override');
+let narratorOverride = null;
+let generationOverride = null;
+let decisionOverride = NO_OVERRIDE;
+let spriteListerOverride = null;
+
+const runner = createJobRunner({ execute: executeJob, onFailure: handleJobFailure });
+
+function now() {
+    return new Date().toISOString();
+}
+
+function streamKey(root, id) {
+    return `${root}:${id}`;
+}
+
+function rootFor(accountRoot) {
+    return featureRoot(accountRoot);
+}
+
+function publish(root, id, payload) {
+    bus.emit(streamKey(root, id), payload);
+}
+
+export function subscribe(accountRoot, id, listener) {
+    const key = streamKey(rootFor(accountRoot), assertCampaignId(id));
+    bus.on(key, listener);
+    return () => bus.off(key, listener);
+}
+
+function signatureIdFor(campaign) {
+    return campaign.frozen?.signature ?? GENRES[campaign.frozen?.genre]?.mechanics?.signatureRule ?? 'none';
+}
+
+function gameFor(loaded, world, at = now()) {
+    const { campaign, dir } = loaded;
+    return {
+        campaignId: campaign.id,
+        seed: campaignSeed(dir),
+        tierId: campaign.frozen.tier,
+        lengthId: campaign.frozen.length,
+        signatureId: signatureIdFor(campaign),
+        genreId: campaign.frozen.genre,
+        world,
+        at,
+    };
+}
+
+function housePackView(pack, dataRoot) {
+    const view = publicPack(pack);
+    const upgraded = houseGmArtSprites(pack.id, { dataRoot });
+    if (upgraded) {
+        return { ...view, sprites: upgraded };
+    }
+    return view;
+}
+
+function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
+    const dataRoot = resolveArtDataRoot(root);
+    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot });
+    const campaignForView = { ...loaded.campaign, art };
+    const gm = loaded.campaign?.frozen?.gm;
+    if (gm?.kind === 'house') {
+        const upgraded = houseGmArtSprites(gm.id, { dataRoot });
+        if (upgraded) {
+            campaignForView.frozen = { ...loaded.campaign.frozen, gm: { ...gm, sprites: upgraded } };
+        }
+    }
+    const overridden = applyCampaignAssetOverrides({
+        state: loaded.state,
+        art,
+        gmSprites: campaignForView.frozen?.gm?.sprites ?? {},
+    });
+    campaignForView.art = overridden.art;
+    if (campaignForView.frozen?.gm) {
+        campaignForView.frozen = {
+            ...campaignForView.frozen,
+            gm: { ...campaignForView.frozen.gm, sprites: overridden.gmSprites },
+        };
+    }
+    const view = publicCampaign(
+        campaignForView,
+        world,
+        loaded.state,
+        readPersona(loaded.dir),
+        { public: { slots: loaded.state?.assets ?? {}, sprites: overridden.gmSprites } },
+    );
+    const job = runner.liveFor(streamKey(root, id));
+    if (job) view.state.pending = { jobId: job.id, kind: job.kind };
+    const openingPending = isOpeningPending(root, id, loaded.state);
+    const progress = progressFor(root, id);
+    view.storyteller = { notice: storytellerNotice(root, id, loaded.state, openingPending), openingPending, progress };
+    return view;
+}
+
+function registerRow(root, id) {
+    return readRegister(root)?.campaigns?.[id] ?? null;
+}
+
+// Opens a live campaign or explains why it cannot be played.
+function openLive(root, id) {
+    if (registerRow(root, id)?.status === 'removed') {
+        throw new StoreError(410, 'campaign_removed', 'That campaign was removed from this device.');
+    }
+    if (!fs.existsSync(campaignDir(root, id))) {
+        if (fs.existsSync(archiveDir(root, id))) {
+            throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        }
+        throw new StoreError(404, 'not_found', 'No campaign has that id.');
+    }
+    return loadCampaign(root, id);
+}
+
+async function ready(accountRoot) {
+    const root = rootFor(accountRoot);
+    const report = await ensureRecovered(root, { isJobLive: jobId => runner.isLive(jobId) });
+    if (report && !processedReports.has(report)) {
+        processedReports.add(report);
+        for (const need of report.needsJob ?? []) {
+            await withLock(campaignLockKey(root, need.id), () => {
+                try {
+                    const loaded = loadCampaign(root, need.id);
+                    ensureJob(root, need.id, loaded.state);
+                } catch {
+                    // A campaign that cannot load is left for the register to report.
+                }
+            });
+        }
+    }
+    return root;
+}
+
+function needsJob(state) {
+    if (state.status === 'ending') return true;
+    return state.status === 'active' && JOB_PHASES.has(state.phase);
+}
+
+// Accepts the job a campaign is waiting for, unless one is already running.
+function ensureJob(root, id, state) {
+    if (!needsJob(state)) return null;
+    const key = streamKey(root, id);
+    const live = runner.liveFor(key);
+    if (live) return live.id;
+    const kind = state.status === 'ending' ? 'epilogue' : (state.pending?.kind ?? (state.phase === 'rerolling' ? 'reroll' : 'turn'));
+    crashPoint('job:before-accept');
+    const job = runner.accept({ key, kind, root, id, attempt: state.pending?.attempt ?? 1 });
+    if (state.pending) {
+        state.pending.jobId = job.id;
+        saveVolatileState(root, id, state);
+    }
+    crashPoint('job:after-accept');
+    return job.id;
+}
+
+function jobEvents(state, game) {
+    if (state.status === 'ending') return tm.epilogueJob(state, game).events;
+    if (state.status !== 'active') return null;
+    if (state.phase === 'narrating') return tm.turnJob(state, game).events;
+    if (state.phase === 'rerolling') return tm.rerollJob(state, game).events;
+    return null;
+}
+
+/** Remembers an account's folders so background jobs can reach its saved connection profiles. */
+export function rememberDirectories(accountRoot, directories) {
+    if (typeof accountRoot !== 'string' || !directories || typeof directories !== 'object') return;
+    accountDirectories.set(rootFor(accountRoot), directories);
+}
+
+const NARRATOR_PROFILE_ID = /^[\w-]{1,128}$/;
+// The latest step that fell back to template words, per campaign: { step, reason }.
+const storytellerNotices = new Map();
+// Live progress of an active narration job, per campaign: { kind, step, phase, label, attempt, startedAt, updatedAt }.
+const jobProgress = new Map();
+
+const INITIAL_PROGRESS_LABELS = Object.freeze({
+    opening: 'Writing the opening scene',
+    turn: 'Writing what happens',
+    reroll: 'Rewriting with the new roll',
+    epilogue: 'Writing the ending',
+});
+
+const STEP_LABELS = Object.freeze({
+    opening: 'Writing the opening scene',
+    narration: 'Writing what happens',
+    'battle-narration': 'Describing the battle round',
+    epilogue: 'Writing the ending',
+    choices: 'Weighing your next moves',
+    'scene-plan': 'Planning the scene',
+    'scene-extract': 'Updating the scene notes',
+    'pc-card': 'Reading your character sheet',
+    proofread: 'Tightening the prose...',
+    humanise: 'Sharpening the dialogue...',
+    'trope-check': 'Checking for stale tropes...',
+    'trope-rewrite': 'Steering past a trope...',
+});
+
+function progressFor(root, id) {
+    const entry = jobProgress.get(streamKey(root, id));
+    return entry ? { ...entry } : null;
+}
+
+function reportProgress(root, id, patch = {}) {
+    const key = streamKey(root, id);
+    const prev = jobProgress.get(key) ?? null;
+    const nowMs = Date.now();
+    const step = String(patch.step || prev?.step || 'working');
+    const baseStep = step.replace(/:rewrite$/, '');
+    const phase = String(patch.phase || prev?.phase || 'working');
+    const attempt = Number.isInteger(patch.attempt) && patch.attempt > 0 ? patch.attempt : (prev?.attempt ?? 1);
+    const label = patch.label
+        || (STEP_LABELS[baseStep]
+            || (phase === 'polishing'
+                ? 'Polishing the scene'
+                : (phase === 'retrying'
+                    ? 'Taking a second pass'
+                    : (prev?.label || 'The Game Master is writing'))));
+    const next = {
+        kind: String(patch.kind || prev?.kind || 'turn'),
+        step,
+        phase,
+        label,
+        attempt,
+        startedAt: Number.isFinite(patch.startedAt) ? patch.startedAt : (prev?.startedAt ?? nowMs),
+        updatedAt: nowMs,
+    };
+    jobProgress.set(key, next);
+    publish(root, id, { type: 'progress', progress: { ...next } });
+}
+
+function clearProgress(root, id) {
+    jobProgress.delete(streamKey(root, id));
+}
+
+/**
+ * The saved Storyteller model choice. A missing or unreadable choice (older
+ * saves stored null) means the account's current chat connection.
+ */
+export function narratorChoice(value) {
+    if (value?.kind === 'none') return { kind: 'none' };
+    if (value?.kind === 'profile' && typeof value.profileId === 'string' && NARRATOR_PROFILE_ID.test(value.profileId)) {
+        return { kind: 'profile', profileId: value.profileId };
+    }
+    return { kind: 'active' };
+}
+
+function narratorSetting(root) {
+    const values = readSettings(root).values ?? {};
+    return {
+        ...narratorChoice(values.narrator),
+        orchestration: values.orchestration ?? 'auto',
+        concurrency: normaliseConcurrency(values.concurrency),
+    };
+}
+
+// Loaded only when a connection is configured: the generation layer pulls in
+// the secrets store and server config.
+function generationModules() {
+    if (generationOverride) return Promise.resolve(generationOverride);
+    return Promise.all([
+        import('../generation/profiles.js'),
+        import('../generation/service.js'),
+        import('../settings-version.js'),
+    ]).then(([profiles, service, version]) => ({ profiles, service, version }));
+}
+
+// The account's main settings, read-only.
+function accountSettings(directories) {
+    try {
+        const settings = JSON.parse(fs.readFileSync(path.join(directories.root, 'settings.json'), 'utf8'));
+        return settings && typeof settings === 'object' ? settings : {};
+    } catch {
+        return {};
+    }
+}
+
+function savedProfiles(settings) {
+    const saved = settings.extension_settings?.connectionManager?.profiles;
+    return (Array.isArray(saved) ? saved : [])
+        .filter(profile => typeof profile?.id === 'string' && NARRATOR_PROFILE_ID.test(profile.id));
+}
+
+// Whether the account has anything to connect to, checked before loading the generation layer.
+function connectionConfigured(settings, choice) {
+    if (choice.kind === 'profile') return savedProfiles(settings).some(profile => profile.id === choice.profileId);
+    const selected = settings.active_generation;
+    return Boolean(selected && typeof selected === 'object' && selected.api && selected.api === settings.main_api);
+}
+
+function positiveNumber(value) {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? Math.floor(number) : null;
+}
+
+// The connection's own output limit and context window. Read-only: the
+// roleplay chat's settings are never written.
+function connectionLimits(profiles, directories, binding) {
+    try {
+        const material = profiles.resolveGenerationProfile(directories, binding);
+        const configured = material.backend === 'text'
+            ? material.preset?.genamt ?? material.active?.amount_gen
+            : material.preset?.openai_max_tokens ?? material.active?.openai_max_tokens;
+        return {
+            configured: positiveNumber(configured),
+            context: positiveNumber(profiles.getChatProfileContextLimit(directories, binding)),
+        };
+    } catch {
+        return null;
+    }
+}
+
+// Reads the chosen connection without changing it. API keys stay in the
+// generation layer; only the binding reference reaches Boxes & Kitties.
+function captureNarrator(modules, directories, choice, settings) {
+    const { profiles, version } = modules;
+    if (choice.kind === 'profile') {
+        return profiles.captureGenerationBinding(directories, { kind: 'profile', profileId: choice.profileId });
+    }
+    return profiles.captureGenerationBinding(directories, { kind: 'active' }, { settingsRevision: version.getSettingsRevision(settings) });
+}
+
+/**
+ * The model connection a job narrates with, and why there is none.
+ * @returns {Promise<{narrator: object|null, reason: 'offline_mode'|'no_connection'|null}>}
+ */
+async function resolveNarrator(root) {
+    const setting = narratorSetting(root);
+    if (narratorOverride) {
+        return {
+            narrator: { ...narratorOverride, concurrency: normaliseConcurrency(narratorOverride.concurrency ?? setting.concurrency) },
+            reason: null,
+        };
+    }
+    if (setting.kind === 'none') return { narrator: null, reason: 'offline_mode' };
+    const directories = accountDirectories.get(root);
+    if (!directories) return { narrator: null, reason: 'no_connection' };
+    const settings = accountSettings(directories);
+    if (!connectionConfigured(settings, setting)) return { narrator: null, reason: 'no_connection' };
+    try {
+        const modules = await generationModules();
+        const binding = captureNarrator(modules, directories, setting, settings);
+        const limits = connectionLimits(modules.profiles, directories, binding);
+        return {
+            narrator: {
+                binding,
+                generate: modules.service.runChatProfile,
+                directories,
+                orchestration: setting.orchestration,
+                concurrency: setting.concurrency,
+                limits,
+            },
+            reason: null,
+        };
+    } catch {
+        return { narrator: null, reason: 'no_connection' };
+    }
+}
+
+// The model connection a job narrates with, or null for template narration.
+async function narratorFor(root) {
+    return (await resolveNarrator(root)).narrator;
+}
+
+const NOTICE_STEPS = Object.freeze({
+    'opening.narrated': 'opening',
+    'turn.narrated': 'turn',
+    'battle.narrated': 'battle',
+    'epilogue.narrated': 'ending',
+});
+
+/** The step that fell back to template words in a narrated batch, or null. */
+export function templateNotice(events) {
+    for (const event of events ?? []) {
+        const step = NOTICE_STEPS[event?.type];
+        if (!step) continue;
+        if (event.data?.source !== 'template') return null;
+        return { step, reason: fallbackReason(event.data?.verify?.errors) };
+    }
+    return null;
+}
+
+function openingJobKey(root, id) {
+    return `${streamKey(root, id)}:opening`;
+}
+
+function isInitialTemplateOpening(state) {
+    return Boolean(
+        state
+        && state.status === 'active'
+        && state.phase === 'awaiting-choice'
+        && !(state.turns?.length)
+        && state.opening?.source === 'template',
+    );
+}
+
+function isOpeningPending(root, id, state) {
+    if (!isInitialTemplateOpening(state)) return false;
+    const job = runner.liveFor(openingJobKey(root, id));
+    return Boolean(job && !job.openingDone);
+}
+
+const KNOWN_STORYTELLER_REASONS = new Set([
+    'no_connection',
+    'model_error',
+    'provider_error',
+    'empty_reply',
+    'offline_mode',
+    'opening_fallback',
+    'timeout',
+    'skipped',
+]);
+
+function safeFailureDetail(error) {
+    const raw = String(error?.message ?? '').replace(/\s+/g, ' ').trim();
+    if (!raw) return '';
+    return raw
+        .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+        .replace(/\bsk-[A-Za-z0-9_-]+/g, '[redacted]')
+        .replace(/\b(api[_-]?key|token|secret|password)\s*[:=]\s*\S+/gi, '$1=[redacted]')
+        .slice(0, 140);
+}
+
+function openingFailureNotice(error) {
+    const hint = String(error?.reason || error?.code || '').trim();
+    let reason = 'model_error';
+    if (KNOWN_STORYTELLER_REASONS.has(hint)) reason = hint;
+    else if (hint === 'no-model') reason = 'no_connection';
+    else if (hint === 'provider') reason = 'provider_error';
+    const detail = safeFailureDetail(error);
+    return detail ? { step: 'opening', reason, detail } : { step: 'opening', reason };
+}
+
+function noteStoryteller(root, id, notice) {
+    const key = streamKey(root, id);
+    if (notice) storytellerNotices.set(key, notice);
+    else storytellerNotices.delete(key);
+}
+
+// The calm 'told from templates' notice for the table, or null.
+function storytellerNotice(root, id, state = null, openingPending = false) {
+    if (openingPending) return null;
+    const notice = storytellerNotices.get(streamKey(root, id));
+    if (notice) return { ...notice };
+    if (isInitialTemplateOpening(state)) {
+        if (!narratorOverride) {
+            const setting = narratorSetting(root);
+            if (setting.kind === 'none') return { step: 'opening', reason: 'offline_mode' };
+            if (!accountDirectories.has(root)) return { step: 'opening', reason: 'no_connection' };
+        }
+        return { step: 'opening', reason: 'opening_fallback' };
+    }
+    if (!narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
+    return null;
+}
+
+/**
+ * The Decision role connection for a job or a check, or null when it is off,
+ * unconfigured or unreadable. Keys are read now and never saved in a job.
+ */
+async function decisionFor(root) {
+    if (decisionOverride !== NO_OVERRIDE) return decisionOverride;
+    const setting = readSettings(root).values?.decision;
+    if (normaliseDecisionSetting(setting).source === 'off') return null;
+    const { decision } = await resolveDecision(accountDirectories.get(root), setting);
+    return decision;
+}
+
+async function stepContext(root, narrator, { signal = null, onStep = null } = {}) {
+    return createStepContext({
+        directories: narrator?.directories ?? null,
+        signal,
+        onStep,
+        decision: await decisionFor(root),
+        limits: narrator?.limits ?? null,
+        concurrency: normaliseConcurrency(narrator?.concurrency ?? readSettings(root).values?.concurrency),
+    });
+}
+
+function finishJob(root, id, loaded, world, events, at) {
+    let state = loaded.state;
+    if (events.length) {
+        crashPoint('job:before-commit');
+        state = commitEvents(root, id, state, events, { at, campaign: loaded.campaign });
+        crashPoint('job:after-commit');
+        publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
+    }
+    if (state.status === 'ending') {
+        sealCampaign(root, id, { at });
+        publish(root, id, { type: 'sealed', id });
+    }
+}
+
+function narrationInput(root, loaded, world) {
+    const lore = { spokenLinesWakeLore: readSettings(root).values?.spokenLinesWakeLore !== false };
+    return { campaign: loaded.campaign, world, state: loaded.state, persona: readPersona(loaded.dir), lore };
+}
+
+function resolveEvidenceFor(root, loaded, world) {
+    const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore);
+    const webSearchMode = normalizeWebSearchMode(loaded.campaign.frozen?.webSearch);
+    if (!loreConfig && webSearchMode === 'off') return null;
+    const directories = accountDirectories.get(root) ?? null;
+    if (!directories) return null;
+    const persona = readPersona(loaded.dir);
+    const genreLabel = genreFor(loaded.campaign.frozen?.genre)?.label ?? '';
+    return async ({ step, state, ctx, scanText, decision, signal }) => {
+        const evidence = {};
+        let loreHits = [];
+        let webSources = [];
+
+        if (loreConfig) {
+            const loreResult = await retrieveLoreForScene({
+                directories,
+                loreConfig,
+                scanText,
+                personaDescription: persona?.card?.identity ?? '',
+                decision,
+                signal,
+            });
+            if (loreResult.entries.length) evidence.lore = loreResult.entries;
+            loreHits = loreResult.hits;
+        }
+
+        if (webSearchMode !== 'off') {
+            const currentTurn = state?.turns?.at(-1) ?? null;
+            const privateTexts = [
+                persona?.card?.identity,
+                persona?.card?.voice,
+                ...(persona?.notes ?? []).map(note => note?.text),
+                ...(persona?.notes ?? []).map(note => note?.name),
+                persona?.campaignNotes,
+            ].filter(Boolean);
+            const webResult = await searchForScene({
+                mode: webSearchMode,
+                step,
+                directories,
+                genre: genreLabel,
+                sceneTitle: ctx?.scene?.title ?? state?.scene?.title ?? '',
+                location: ctx?.scene?.location ?? state?.scene?.location ?? '',
+                chosenLabel: ctx?.turn?.chosenLabel ?? currentTurn?.chosen?.label ?? '',
+                spoken: ctx?.spoken?.text ?? currentTurn?.spoken?.text ?? '',
+                world: world?.public ?? null,
+                persona: persona ? { name: persona.name, title: persona.title, description: persona.description } : null,
+                privateTexts,
+                decision,
+                signal,
+            });
+            if (webResult.entries.length) evidence.web = webResult.entries;
+            webSources = webResult.sources;
+        }
+
+        return {
+            evidence: Object.keys(evidence).length ? evidence : null,
+            loreHits,
+            webSources,
+        };
+    };
+}
+
+// Rulings are sealed under the lock; the model narrates outside it, and the
+// narrated events commit only when nothing moved the campaign meanwhile.
+async function executeJob(job) {
+    if (job.kind === 'opening') return executeOpening(job);
+    if (job.kind === 'gm-adapt') return executeGmAdapt(job);
+    if (job.kind === 'worldgen') return executeWorldgen(job);
+    if (job.kind === 'scenario-surprise') return executeSurprise(job);
+    if (job.kind === 'power-compile') return executePowerCompile(job);
+    const { root, id } = job;
+    const { narrator, reason } = await resolveNarrator(root);
+    const onStep = patch => {
+        if (job.abandoned) return;
+        reportProgress(root, id, { ...patch, kind: job.kind, startedAt: job.startedAt });
+    };
+    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep });
+    reportProgress(root, id, {
+        kind: job.kind,
+        step: job.kind,
+        phase: 'starting',
+        label: INITIAL_PROGRESS_LABELS[job.kind] || 'The Game Master is writing',
+        startedAt: job.startedAt,
+    });
+    try {
+        for (let pass = 0; pass < NARRATION_PASSES; pass += 1) {
+            const prepared = await withLock(campaignLockKey(root, id), () => {
+                if (job.abandoned) return null;
+                if (pass === 0) crashPoint('job:start');
+                if (!fs.existsSync(campaignDir(root, id))) return null;
+                const loaded = loadCampaign(root, id);
+                const world = readWorld(loaded.dir);
+                const game = gameFor(loaded, world);
+                const events = jobEvents(loaded.state, game);
+                if (events === null) return null;
+                const fault = jobFaults.get(job.kind);
+                if (fault && fault.remaining > 0 && loaded.state.status === 'active') {
+                    fault.remaining -= 1;
+                    throw new Error(fault.code);
+                }
+                if (!narrator || !events.length || pass === NARRATION_PASSES - 1) {
+                    clearProgress(root, id);
+                    const step = templateNotice(events);
+                    if (step) noteStoryteller(root, id, { step: step.step, reason: reason ?? 'model_error' });
+                    finishJob(root, id, loaded, world, events, game.at);
+                    return null;
+                }
+                return { loaded, world, game, events };
+            });
+            if (!prepared) return;
+            const { loaded, world, game } = prepared;
+            let narrated;
+            try {
+                narrated = await narrateJobEvents({
+                    loaded: narrationInput(root, loaded, world),
+                    events: prepared.events,
+                    gm: gmVoiceFor(loaded.campaign),
+                    binding: narrator.binding,
+                    generate: narrator.generate,
+                    orchestration: narrator.orchestration,
+                    jobContext,
+                    at: game.at,
+                    game,
+                    resolveEvidence: resolveEvidenceFor(root, loaded, world),
+                });
+            } catch (error) {
+                if (job.abandoned && !job.timedOut) return;
+                if (job.timedOut || error?.name === 'AbortError') {
+                    await withLock(campaignLockKey(root, id), () => {
+                        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
+                        const fresh = loadCampaign(root, id);
+                        if (fresh.state.seq !== loaded.state.seq) return;
+                        clearProgress(root, id);
+                        const step = templateNotice(prepared.events);
+                        noteStoryteller(root, id, { step: step?.step || (job.kind === 'epilogue' ? 'ending' : 'turn'), reason: 'timeout' });
+                        finishJob(root, id, fresh, world, prepared.events, game.at);
+                    });
+                    return;
+                }
+                throw error;
+            }
+            const done = await withLock(campaignLockKey(root, id), () => {
+                if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return true;
+                const fresh = loadCampaign(root, id);
+                if (fresh.state.seq !== loaded.state.seq) return false;
+                clearProgress(root, id);
+                if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, templateNotice(narrated.events));
+                finishJob(root, id, fresh, world, narrated.events, game.at);
+                return true;
+            });
+            if (done) return;
+        }
+    } finally {
+        if (!job.abandoned || job.timedOut) clearProgress(root, id);
+    }
+}
+
+function ensureOpeningJob(root, id) {
+    if (!narratorOverride) {
+        const setting = narratorSetting(root);
+        if (setting.kind === 'none' || !accountDirectories.has(root)) {
+            noteStoryteller(root, id, { step: 'opening', reason: setting.kind === 'none' ? 'offline_mode' : 'no_connection' });
+            return;
+        }
+    }
+    const key = openingJobKey(root, id);
+    if (runner.liveFor(key)) return;
+    runner.accept({ key, kind: 'opening', root, id, attempt: 1 });
+}
+
+// Swaps the template opening for the GM's, unless play has already moved on.
+async function executeOpening(job) {
+    const { root, id } = job;
+    const fault = jobFaults.get('opening');
+    if (fault && fault.remaining > 0) {
+        fault.remaining -= 1;
+        const err = new Error(fault.message || fault.code);
+        err.code = fault.code;
+        throw err;
+    }
+    const { narrator, reason } = await resolveNarrator(root);
+    if (!narrator) {
+        job.openingDone = true;
+        noteStoryteller(root, id, { step: 'opening', reason });
+        publishFresh(root, id);
+        return;
+    }
+    const prepared = await withLock(campaignLockKey(root, id), () => {
+        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return null;
+        const loaded = loadCampaign(root, id);
+        const { state } = loaded;
+        if (state.status !== 'active' || state.turns?.length || state.opening?.source !== 'template') return null;
+        const world = readWorld(loaded.dir);
+        const events = [{ type: 'opening.narrated', turn: state.turn, data: { narration: state.opening.text, source: 'template' } }];
+        return { loaded, world, game: gameFor(loaded, world), events };
+    });
+    if (!prepared) {
+        job.openingDone = true;
+        return;
+    }
+    const { loaded, world, game } = prepared;
+    const onStep = patch => {
+        if (job.abandoned) return;
+        reportProgress(root, id, { ...patch, kind: 'opening', startedAt: job.startedAt });
+    };
+    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep });
+    reportProgress(root, id, {
+        kind: 'opening',
+        step: 'opening',
+        phase: 'starting',
+        label: INITIAL_PROGRESS_LABELS.opening,
+        startedAt: job.startedAt,
+    });
+    try {
+        const openingBatch = await runParallelSteps(jobContext, [
+            {
+                key: 'pc-card',
+                stepNamespace: `bk-pc-card:${id}`,
+                run: stepCtx => refinePlayerCard(job, narrator, stepCtx),
+            },
+            {
+                key: 'opening',
+                stepNamespace: `bk:${loaded.campaign.id}:opening`,
+                run: stepCtx => narrateJobEvents({
+                    loaded: narrationInput(root, loaded, world),
+                    events: prepared.events,
+                    gm: gmVoiceFor(loaded.campaign),
+                    binding: narrator.binding,
+                    generate: narrator.generate,
+                    orchestration: narrator.orchestration,
+                    jobContext: stepCtx,
+                    at: game.at,
+                    game,
+                    resolveEvidence: resolveEvidenceFor(root, loaded, world),
+                }),
+            },
+        ], { scope: 'turn' });
+        if (job.abandoned && !job.timedOut) return;
+        const openingStep = openingBatch.byKey.opening;
+        const narrated = openingStep?.ok
+            ? openingStep.value
+            : { events: prepared.events, usage: jobContext.usage };
+        const notice = job.timedOut
+            ? { step: 'opening', reason: 'timeout' }
+            : (openingStep?.ok === false
+                ? openingFailureNotice(openingStep.error)
+                : templateNotice(narrated.events));
+        noteStoryteller(root, id, notice);
+        if (notice) {
+            clearProgress(root, id);
+            job.openingDone = true;
+            publishFresh(root, id);
+            return;
+        }
+        await withLock(campaignLockKey(root, id), () => {
+            clearProgress(root, id);
+            job.openingDone = true;
+            if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
+            const fresh = loadCampaign(root, id);
+            if (fresh.state.seq !== loaded.state.seq) {
+                publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
+                return;
+            }
+            const state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
+            publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, world) });
+        });
+    } finally {
+        if (!job.abandoned || job.timedOut) clearProgress(root, id);
+    }
+}
+
+// The player card starts as a code-made summary at Begin; with a model, the
+// opening job distils a better one. Only the card changes after Begin (D-16).
+async function refinePlayerCard(job, narrator, jobContext) {
+    const { root, id } = job;
+    const persona = readPersona(campaignDir(root, id));
+    if (!persona || persona.card?.madeBy !== 'code') return;
+    const step = await runBkModelStep(jobContext, {
+        module: pcCardModule,
+        ctx: { persona },
+        binding: narrator.binding,
+        generate: narrator.generate,
+        namespace: `bk-pc-card:${id}`,
+    });
+    if (step.source === 'fallback' || !step.value?.card) return;
+    await withLock(campaignLockKey(root, id), () => {
+        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
+        const dir = campaignDir(root, id);
+        const fresh = readPersona(dir);
+        if (!fresh || fresh.card?.madeBy !== 'code') return;
+        writePersona(dir, { ...fresh, card: { text: step.value.card, madeBy: 'model', chars: step.value.card.length } });
+    });
+}
+
+// Sends the current view after a notice changes without a new event.
+function publishFresh(root, id) {
+    try {
+        if (!fs.existsSync(campaignDir(root, id))) return;
+        const loaded = loadCampaign(root, id);
+        publish(root, id, { type: 'state', view: viewOf(root, id, loaded) });
+    } catch {
+        // The next state change carries the notice instead.
+    }
+}
+
+function gmLockKey(root) {
+    return `${root}:bk-gms`;
+}
+
+// Reads the copied card fields as data and replaces the fallback Voice Sheet.
+// Without a model, or when both attempts fail, the fallback sheet stays. With
+// a Decision role, J9 sends a sheet that talks rules or overrides back to the
+// fallback; string checks alone decide when it cannot answer.
+async function executeGmAdapt(job) {
+    const { root, gmId } = job;
+    const pack = readGmPack(root, gmId);
+    if (!pack || pack.status !== 'adapting') return;
+    const source = readGmSource(root, gmId);
+    const { narrator, reason } = await resolveNarrator(root);
+    let result = { voiceSource: 'fallback', voiceReason: source ? reason : null };
+    if (source && narrator) {
+        const jobContext = await stepContext(root, narrator);
+        const artifact = await runBkModelStep(jobContext, {
+            module: gmVoiceModule,
+            ctx: { card: cardEvidence(source.fields ?? {}), fallback: pack.voiceSheet, name: pack.displayName },
+            binding: narrator.binding,
+            generate: narrator.generate,
+            namespace: `bk-gm:${gmId}`,
+        });
+        const voiceSheet = gmVoiceModule.toDiff(artifact.value).voiceSheet;
+        const safety = artifact.source === 'fallback' ? null : await checkVoiceSheet(jobContext.decision, voiceSheet);
+        result = safety?.ok && safety.unsafe
+            ? { voiceSource: 'fallback', voiceReason: null }
+            : { voiceSheet, voiceSource: artifact.source, voiceReason: artifact.source === 'fallback' ? fallbackReason(artifact.errors) : null };
+    }
+    await settleGm(root, gmId, result);
+}
+
+function settleGm(root, gmId, result) {
+    return withLock(gmLockKey(root), () => {
+        const pack = readGmPack(root, gmId);
+        if (!pack || pack.status !== 'adapting') return;
+        writeGmPack(root, { ...pack, ...result, status: 'ready' });
+    });
+}
+
+function draftLockKey(root) {
+    return `${root}:bk-drafts`;
+}
+
+function draftJobKey(root, draftId) {
+    return `${root}:bk-draft:${draftId}`;
+}
+
+// Powers compile beside the world, so the two jobs never cancel each other.
+function powersJobKey(root, draftId) {
+    return `${draftJobKey(root, draftId)}:powers`;
+}
+
+function draftWorldInput(draft) {
+    const scenario = draft.scenario;
+    return worldgenInput({
+        genreId: scenario.genre,
+        secondaryId: scenario.secondaryGenre ?? null,
+        premise: scenario.premise,
+        title: scenario.title,
+        pitch: scenario.pitch,
+        seed: draft.seed,
+        intensity: scenario.content?.intensity ?? null,
+        cover: scenario.cover ?? null,
+        seeds: scenario.seeds ? {
+            locations: scenario.seeds.locations ?? [],
+            cast: (scenario.seeds.cast ?? []).map(entry => (typeof entry === 'string' ? entry : entry?.name)).filter(Boolean),
+        } : null,
+    });
+}
+
+// Builds the world for a draft in stages; any part the model cannot write
+// comes from the genre's stock parts, so a draft always ends with a world.
+async function executeWorldgen(job) {
+    if (job.abandoned) return;
+    const fault = jobFaults.get(job.kind);
+    if (fault && fault.remaining > 0) {
+        fault.remaining -= 1;
+        throw new Error(fault.code);
+    }
+    const narrator = await narratorFor(job.root);
+    const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
+    const result = await runWorldgen(await stepContext(job.root, narrator), {
+        input: job.input,
+        binding: narrator?.binding ?? null,
+        generate: narrator?.generate ?? null,
+        namespace: `bk-world:${job.draftId}`,
+        prose,
+        progress: progress => {
+            job.progress = progress;
+        },
+    });
+    await settleWorld(job, job.input, result.world, result.stockUsed);
+}
+
+function settleWorld(job, input, world, stockUsed) {
+    return withLock(draftLockKey(job.root), () => {
+        const draft = readDraft(job.root, job.draftId);
+        if (!draft || draftWorldInput(draft).hash !== input.hash) return;
+        writeDraftWorld(job.root, draft.id, world);
+        writeDraft(job.root, { ...draft, worldReady: true, worldInputHash: input.hash, stockUsed: [...stockUsed], updatedAt: now() });
+        job.progress = { stage: 'done', completed: WORLDGEN_TOTAL, total: WORLDGEN_TOTAL };
+    });
+}
+
+// Game Masters a surprise may pick: the house GMs and every ready custom one.
+function surpriseGmIds(root) {
+    const custom = listCustomGms(root).filter(pack => pack.status === 'ready').map(pack => pack.id);
+    return [...Object.keys(HOUSE_GMS), ...custom];
+}
+
+// A fresh draw on the same draft: new ingredients, template words until the
+// Architect call settles, and no world until the new premise is written.
+function drawnDraft(draft, roll, options, gmIds) {
+    const draws = drawSurprise({ seed: draft.seed, draftId: draft.id, roll, options, gmIds });
+    return {
+        ...draft,
+        scenarioId: null,
+        scenario: surpriseScenario(draws, templateSurprise(draws)),
+        surprise: { roll, options, draws, ready: false, source: 'template' },
+        prebuilt: false,
+        worldReady: false,
+        worldInputHash: null,
+        stockUsed: [],
+    };
+}
+
+function startSurpriseJob(root, draft) {
+    const key = draftJobKey(root, draft.id);
+    const live = runner.liveFor(key);
+    if (live) live.abandoned = true;
+    return runner.accept({
+        key,
+        kind: 'scenario-surprise',
+        root,
+        draftId: draft.id,
+        roll: draft.surprise.roll,
+        draws: draft.surprise.draws,
+        input: null,
+        progress: { stage: 'surprise', completed: 0, total: WORLDGEN_TOTAL },
+    });
+}
+
+// Writes the words for one draw, unless the player has drawn again since.
+// Returns the world input for the settled premise, or null when stale.
+function settleSurprise(job, words, source) {
+    return withLock(draftLockKey(job.root), () => {
+        const draft = readDraft(job.root, job.draftId);
+        if (!draft?.surprise || draft.surprise.roll !== job.roll) return null;
+        const next = writeDraft(job.root, {
+            ...draft,
+            scenario: surpriseScenario(draft.surprise.draws, words),
+            surprise: { ...draft.surprise, ready: true, source },
+            updatedAt: now(),
+        });
+        return draftWorldInput(next);
+    });
+}
+
+// One Architect call names the surprise; the world is then written in the
+// same job, so the sealed premise never has to wait on a second request.
+async function executeSurprise(job) {
+    if (job.abandoned) return;
+    const fault = jobFaults.get(job.kind);
+    if (fault && fault.remaining > 0) {
+        fault.remaining -= 1;
+        throw new Error(fault.code);
+    }
+    const narrator = await narratorFor(job.root);
+    const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
+    const jobContext = await stepContext(job.root, narrator);
+    const step = await runBkModelStep(jobContext, {
+        module: surpriseModule,
+        ctx: { draws: job.draws, prose, limits: narrator?.limits ?? null },
+        binding: narrator?.binding ?? null,
+        generate: narrator?.generate ?? null,
+        namespace: `bk-surprise:${job.draftId}:${job.roll}`,
+    });
+    const input = await settleSurprise(job, step.value, step.source === 'fallback' ? 'template' : 'model');
+    if (!input || job.abandoned) return;
+    job.input = input;
+    job.progress = { stage: 'core', completed: 0, total: WORLDGEN_TOTAL };
+    const result = await runWorldgen(jobContext, {
+        input,
+        binding: narrator?.binding ?? null,
+        generate: narrator?.generate ?? null,
+        namespace: `bk-world:${job.draftId}:${job.roll}`,
+        prose,
+        progress: progress => {
+            job.progress = progress;
+        },
+    });
+    await settleWorld(job, input, result.world, result.stockUsed);
+}
+
+async function executePowerCompile(job) {
+    if (job.abandoned) return;
+    const fault = jobFaults.get(job.kind);
+    if (fault && fault.remaining > 0) {
+        fault.remaining -= 1;
+        throw new Error(fault.code);
+    }
+    const draft = readDraft(job.root, job.draftId);
+    if (!draft?.scenario) return;
+    const { narrator, reason } = await resolveNarrator(job.root);
+    const attachedBooks = job.lore?.books ?? draft.lore?.books ?? [];
+    const directories = accountDirectories.get(job.root) ?? null;
+    const loadedLore = attachedBooks.length && directories
+        ? loadLorebookEntries(directories, attachedBooks).entries
+        : [];
+    const loreEntries = [...(draft.lore?.entries ?? []), ...loadedLore];
+    const out = await compilePowerSheet({
+        typed: job.typed,
+        fit: job.fit,
+        persona: job.persona,
+        scenario: draft.scenario,
+        genreId: draft.scenario.genre,
+        tierId: job.tierId,
+        seed: `${draft.seed}:${job.compile}`,
+        loreEntries,
+        narrator,
+        narratorReason: reason,
+        namespace: `bk-powers:${job.draftId}:${job.compile}`,
+        decision: await decisionFor(job.root),
+        prose: normaliseProseSettings(readSettings(job.root).values?.prose),
+    });
+    await settlePowers(job, out);
+}
+
+async function settlePowers(job, out) {
+    if (job.abandoned) return;
+    await withLock(draftLockKey(job.root), () => {
+        const draft = readDraft(job.root, job.draftId);
+        const powers = draft ? readDraftPowers(job.root, job.draftId) : null;
+        if (!powers || powers.jobId !== job.id) return;
+        const kept = { ...powers };
+        delete kept.fits;
+        delete kept.reason;
+        writeDraftPowers(job.root, job.draftId, {
+            ...kept,
+            status: 'ready',
+            jobId: null,
+            cards: out.result.cards,
+            notes: out.result.notes,
+            points: out.result.points,
+            budget: out.result.budget,
+            source: out.source,
+            sources: out.sources,
+            // J14's 'Fits the setting' marks, only when the decision model answered.
+            ...(out.fits ? { fits: [...out.fits] } : {}),
+            ...(out.reason ? { reason: out.reason } : {}),
+            updatedAt: now(),
+        });
+    });
+}
+
+async function handleJobFailure(job, error) {
+    if (job.kind === 'opening') {
+        job.openingDone = true;
+        noteStoryteller(job.root, job.id, openingFailureNotice(error));
+        publishFresh(job.root, job.id);
+        return;
+    }
+    if (job.kind === 'gm-adapt') {
+        await settleGm(job.root, job.gmId, { voiceSource: 'fallback', voiceReason: 'model_error' });
+        return;
+    }
+    if (job.kind === 'worldgen') {
+        // A crashed pipeline still leaves a playable world: the genre's stock one.
+        await settleWorld(job, job.input, stockWorld(job.input), ['all']);
+        return;
+    }
+    if (job.kind === 'scenario-surprise') {
+        // Template words and the stock world: the surprise still arrives.
+        const input = job.input ?? await settleSurprise(job, templateSurprise(job.draws), 'template');
+        if (input) await settleWorld(job, input, stockWorld(input), ['all']);
+        return;
+    }
+    if (job.kind === 'power-compile') {
+        // A failed compile still leaves a legal sheet: the setting's own powers.
+        const draft = readDraft(job.root, job.draftId);
+        if (!draft?.scenario) return;
+        const out = await compilePowerSheet({
+            fit: true,
+            persona: job.persona,
+            scenario: draft.scenario,
+            genreId: draft.scenario.genre,
+            tierId: job.tierId,
+            seed: `${draft.seed}:${job.compile}`,
+        });
+        await settlePowers(job, out);
+        return;
+    }
+    const { root, id } = job;
+    await withLock(campaignLockKey(root, id), () => {
+        if (!fs.existsSync(campaignDir(root, id))) return;
+        const loaded = loadCampaign(root, id);
+        const { state } = loaded;
+        if (!needsJob(state)) return;
+        if (state.status === 'active') {
+            const world = readWorld(loaded.dir);
+            const game = gameFor(loaded, world);
+            const code = typeof error?.message === 'string' && /^[a-z_]{1,40}$/.test(error.message) ? error.message : 'job_failed';
+            const events = tm.jobFailed(state, game, job.kind, code).events;
+            const next = commitEvents(root, id, state, events, { at: game.at, campaign: loaded.campaign });
+            publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state: next }, world) });
+            if (next.phase === 'paused-error') return;
+            ensureJob(root, id, next);
+            return;
+        }
+        ensureJob(root, id, state);
+    });
+}
+
+function staleState(error, root, id, loaded) {
+    if (error instanceof PlayError && error.code === 'stale_seq') {
+        error.state = viewOf(root, id, loaded).state;
+    }
+    return error;
+}
+
+// Runs one play command under the campaign lock: check, commit, then accept the job.
+async function play(accountRoot, id, command, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        const world = readWorld(loaded.dir);
+        const game = gameFor(loaded, world);
+        let result;
+        try {
+            result = command(loaded.state, game, body);
+        } catch (error) {
+            throw staleState(error, root, id, loaded);
+        }
+        let state = loaded.state;
+        if (result.events?.length) {
+            state = commitEvents(root, id, state, result.events, { at: game.at, campaign: loaded.campaign });
+        }
+        const jobId = ensureJob(root, id, state) ?? runner.liveFor(streamKey(root, id))?.id ?? null;
+        const view = viewOf(root, id, { ...loaded, state }, world);
+        if (result.events?.length) publish(root, id, { type: 'state', view });
+        prefetchTactics(root, id, state, game.tierId);
+        return { result, view, jobId };
+    });
+}
+
+/**
+ * J15 while the player thinks: once a battle round is waiting, the decision
+ * model is asked about each member's top three moves for that round. The
+ * answer waits here, capped at its 2 s limit, and counts only for that round.
+ */
+function prefetchTactics(root, id, state, tierId) {
+    const key = streamKey(root, id);
+    const battle = state.mode === 'battle' && state.status === 'active' ? state.battle : null;
+    if (!battle || battle.result) {
+        tacticJobs.delete(key);
+        return;
+    }
+    const current = tacticJobs.get(key);
+    if (current && current.encounterId === battle.encounterId && current.round === battle.round) return;
+    const snapshot = clone(battle);
+    const entry = { encounterId: battle.encounterId, round: battle.round, promise: null };
+    entry.promise = decisionFor(root)
+        .then(decision => (decision ? askTactics(decision, snapshot, { tierId }) : null))
+        .catch(() => null);
+    tacticJobs.set(key, entry);
+}
+
+async function waitForTactics(root, id) {
+    const entry = tacticJobs.get(streamKey(root, id));
+    return entry ? entry.promise : null;
+}
+
+// The spoken line's choice text and scene title for J13, read without a lock.
+function speechContext(root, id, choiceId) {
+    try {
+        const loaded = loadCampaign(root, id);
+        const state = loaded.state;
+        const choice = (state.choices?.offered ?? []).find(entry => entry.id === choiceId)
+            ?? (state.choices?.encounter?.id === choiceId ? state.choices.encounter : null);
+        return { choiceText: choice?.text ?? '', sceneTitle: state.scene?.title ?? '', campaign: loaded.campaign };
+    } catch {
+        return null;
+    }
+}
+
+function guardedLine(say) {
+    try {
+        return checkSay(say).spoken;
+    } catch {
+        // The command refuses a bad line itself, under the lock.
+        return null;
+    }
+}
+
+export async function getCampaign(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        ensureJob(root, id, loaded.state);
+        prefetchTactics(root, id, loaded.state, loaded.campaign.frozen?.tier);
+        return viewOf(root, id, loaded);
+    });
+}
+
+/**
+ * Locks a choice. With a Decision role, two answers are gathered first, outside
+ * the lock: J13 for the spoken line (the say-check answer when cached, else a
+ * 2.5 s call) and the J15 tactics prefetched for this battle round. Neither can
+ * refuse the choice, and neither reaches a roll, a target or an effect: J13
+ * only labels the line, and J15 only reorders the code's own top three moves.
+ */
+export async function choose(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const decision = await decisionFor(root);
+    let speechVerdict = null;
+    let tactics = null;
+    let speechVoice = null;
+    if (decision) {
+        const spoken = guardedLine(body.say);
+        const context = spoken ? speechContext(root, id, body.choiceId) : null;
+        speechVoice = context ? gmVoiceFor(context.campaign).voiceSheet : null;
+        const concurrency = normaliseConcurrency(readSettings(root).values?.concurrency);
+        if (concurrency === 'single-slot') {
+            speechVerdict = context
+                ? await guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, limit: 'choose' })
+                : null;
+            tactics = await waitForTactics(root, id);
+        } else {
+            [speechVerdict, tactics] = await Promise.all([
+                context ? guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, limit: 'choose' }) : null,
+                waitForTactics(root, id),
+            ]);
+        }
+    }
+    const command = (state, game, input) => tm.choose(state, { ...game, speechVerdict, tactics }, input);
+    const { result, view, jobId } = await play(accountRoot, id, command, body);
+    const extra = result.battle ? { battle: result.battle } : {};
+    if (!result.duplicate && speechVerdict?.status === 'flagged') {
+        extra.speechWarning = { code: 'say_flagged', flags: [...speechVerdict.flags], nudge: speechNudge(speechVoice, speechVerdict.spoken) };
+    }
+    return { status: 202, body: { seq: view.state.seq, ruling: result.ruling, duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
+}
+
+function partyCommand(state, game, body) {
+    if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+    if (body.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+    if (state.mode === 'battle' || state.phase !== 'awaiting-advance') {
+        throw new PlayError(409, 'wrong_phase', 'The party can only change at an act break.');
+    }
+    const problem = partyChangeError(state.party, body.active);
+    if (problem) throw new PlayError(problem.status, problem.code, problem.message);
+    const same = canonicalJson(body.active) === canonicalJson(state.party.active);
+    return { events: same ? [] : [{ type: 'party.changed', turn: state.turn, data: { active: [...body.active] } }] };
+}
+
+export async function setParty(accountRoot, id, body) {
+    const { view } = await play(accountRoot, id, partyCommand, body);
+    return { status: 200, body: { seq: view.state.seq, state: view.state } };
+}
+
+export async function getBattle(accountRoot, id) {
+    const view = await getCampaign(accountRoot, id);
+    if (view.state.mode !== 'battle' || !view.state.battle) {
+        throw new PlayError(409, 'not_in_battle', 'There is no battle under way.');
+    }
+    return { seq: view.state.seq, battle: view.state.battle, choices: view.state.choices };
+}
+
+export async function reroll(accountRoot, id, body) {
+    const { result, view, jobId } = await play(accountRoot, id, tm.reroll, body);
+    return { status: 202, body: { seq: view.state.seq, duplicate: Boolean(result.duplicate), state: view.state, jobId } };
+}
+
+export async function advance(accountRoot, id, body) {
+    const { view, jobId } = await play(accountRoot, id, tm.advance, body);
+    return { status: 200, body: { seq: view.state.seq, state: view.state, jobId } };
+}
+
+export async function forfeit(accountRoot, id, body) {
+    const { view, jobId } = await play(accountRoot, id, tm.forfeit, body);
+    return { status: 202, body: { seq: view.state.seq, state: view.state, jobId } };
+}
+
+export async function resume(accountRoot, id, body) {
+    const { view, jobId } = await play(accountRoot, id, tm.resume, body);
+    return { status: 202, body: { seq: view.state.seq, state: view.state, jobId } };
+}
+
+export async function retryOpening(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        const { state } = loaded;
+        if (state.status !== 'active') {
+            throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        }
+        if (!isInitialTemplateOpening(state)) {
+            throw new StoreError(409, 'opening_already_narrated', 'This campaign already has its opening.');
+        }
+        if (isOpeningPending(root, id, state)) {
+            throw new StoreError(409, 'opening_pending', 'The opening is already being written.');
+        }
+        noteStoryteller(root, id, null);
+        ensureOpeningJob(root, id);
+        const world = readWorld(loaded.dir);
+        const view = viewOf(root, id, loaded, world);
+        publish(root, id, { type: 'state', view });
+        return { status: 202, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
+    });
+}
+
+export async function skipNarration(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        const { state } = loaded;
+        if (state.status !== 'active' && state.status !== 'ending') {
+            throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        }
+        const world = readWorld(loaded.dir);
+        if (isOpeningPending(root, id, state)) {
+            const aborted = runner.abort(openingJobKey(root, id), 'skipped');
+            if (aborted) aborted.openingDone = true;
+            clearProgress(root, id);
+            noteStoryteller(root, id, { step: 'opening', reason: 'skipped' });
+            const view = viewOf(root, id, loaded, world);
+            publish(root, id, { type: 'state', view });
+            return { status: 200, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
+        }
+        if (needsJob(state)) {
+            runner.abort(streamKey(root, id), 'skipped');
+            clearProgress(root, id);
+            const game = gameFor(loaded, world);
+            const events = jobEvents(state, game) ?? [];
+            const noticeStep = templateNotice(events)?.step || (state.status === 'ending' ? 'ending' : 'turn');
+            noteStoryteller(root, id, { step: noticeStep, reason: 'skipped' });
+            finishJob(root, id, loaded, world, events, game.at);
+            if (!fs.existsSync(campaignDir(root, id))) {
+                return { status: 200, body: { sealed: true, id, storyteller: { notice: null, openingPending: false, progress: null } } };
+            }
+            const fresh = loadCampaign(root, id);
+            const view = viewOf(root, id, fresh, world);
+            return { status: 200, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
+        }
+        const view = viewOf(root, id, loaded, world);
+        return { status: 200, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
+    });
+}
+
+function tableCommand(state, game, body) {
+    if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+    if (body.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+    const table = { ...(state.table ?? {}) };
+    for (const field of ['voice', 'art']) {
+        if (body[field] !== undefined) table[field] = body[field];
+    }
+    if (body.customPrompt !== undefined) {
+        table.customPrompt = body.customPrompt === null ? '' : normaliseCustomPrompt(body.customPrompt, CUSTOM_PROMPT_MAX_CHARS);
+    }
+    if (body.writeForPlayer !== undefined) {
+        table.writeForPlayer = Boolean(body.writeForPlayer);
+    }
+    if (body.prose !== undefined) {
+        table.prose = normaliseProseSettings(body.prose, table.prose);
+    }
+    if (body.tropeGuard !== undefined) {
+        table.tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, table.tropeGuard);
+    }
+    const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
+    return { events: changed ? [{ type: 'table.changed', turn: state.turn, data: { table } }] : [] };
+}
+
+export async function setTable(accountRoot, id, body) {
+    const { view } = await play(accountRoot, id, tableCommand, body);
+    return { status: 200, body: { seq: view.state.seq, state: view.state } };
+}
+
+// Checks a spoken line before the player taps a card. Writes nothing and locks
+// nothing. With a Decision role, J13 (3 s limit) may flag the line: the reply
+// then carries a warning and the GM's nudge, and the line can still be sent.
+export async function sayCheck(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const checked = await withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        const state = loaded.state;
+        try {
+            if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+            if (body.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+            if (state.phase !== 'awaiting-choice') throw new PlayError(409, 'wrong_phase', 'A spoken line goes with a choice.');
+        } catch (error) {
+            throw staleState(error, root, id, loaded);
+        }
+        const choice = body.choiceId ? (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId)
+            ?? (state.choices?.encounter?.id === body.choiceId ? state.choices.encounter : null) : null;
+        return { ...checkSay(body.say), choiceText: choice?.text ?? '', sceneTitle: state.scene?.title ?? '', campaign: loaded.campaign };
+    });
+    const { spoken } = checked;
+    let speechGuard = checked.speechGuard;
+    let nudge = null;
+    if (spoken) {
+        const verdict = await guardSpeech(await decisionFor(root), { spoken, choiceText: checked.choiceText, sceneTitle: checked.sceneTitle, limit: 'sayCheck' });
+        speechGuard = { status: verdict.status, flags: verdict.flags };
+        if (verdict.status === 'flagged') nudge = speechNudge(gmVoiceFor(checked.campaign).voiceSheet, spoken);
+    }
+    const warning = speechGuard?.status === 'flagged' ? 'say_flagged' : null;
+    return {
+        status: 200,
+        body: { ok: true, flags: speechGuard?.flags ?? [], nudge, warning, spoken, speechGuard, maxChars: SPEECH_MAX_CHARS },
+    };
+}
+
+export async function campaignTurns(accountRoot, id, { before = null, limit = 20 } = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        const turns = [];
+        let state = null;
+        for (const record of loaded.log.events) {
+            state = reduce(state, record);
+            if (record.type === 'turn.narrated' && state.turns?.length) turns.push(publicTurn(state.turns[state.turns.length - 1]));
+        }
+        const eligible = before === null ? turns : turns.filter(turn => turn.n < before);
+        const page = eligible.slice(-limit);
+        return { turns: page, more: eligible.length > page.length };
+    });
+}
+
+function scenarioHash(scenario) {
+    return sha256Hex(canonicalJson(scenario));
+}
+
+function campaignBudget(tier, lengthId) {
+    const budget = tier.rerollsPerCampaign;
+    if (budget === null || budget === undefined) return null;
+    if (typeof budget === 'number') return budget;
+    return budget[lengthId] ?? 0;
+}
+
+// Resolves a GM id to its pack: a house GM or an adapted character card.
+async function gmPackFor(root, id) {
+    const pack = housePackFor(id) ?? (CUSTOM_GM_PATTERN.test(id) ? readGmPack(root, id) : null);
+    if (pack) return pack;
+    throw new StoreError(400, 'unknown_gm', 'Choose a Game Master from the list.');
+}
+
+function gmJobKey(root, gmId) {
+    return `${root}:bk-gm:${gmId}`;
+}
+
+function ensureGmJob(root, pack) {
+    if (pack.status !== 'adapting') return null;
+    const key = gmJobKey(root, pack.id);
+    const live = runner.liveFor(key);
+    if (live) return live.id;
+    return runner.accept({ key, kind: 'gm-adapt', root, gmId: pack.id, attempt: 1 }).id;
+}
+
+// Restarts an interrupted adaptation whenever the pack is listed.
+function gmView(root, pack) {
+    return { ...publicPack(pack), jobId: ensureGmJob(root, pack) };
+}
+
+// Copies a character card into a custom GM and starts adapting its voice.
+// The card is read once, server-side; only a short list of fields is kept.
+export async function adaptGm(accountRoot, body, directories) {
+    const root = await ready(accountRoot);
+    if (!directories?.root) throw new StoreError(400, 'no_characters', 'This account has no characters to read.');
+    rememberDirectories(accountRoot, directories);
+    return withLock(gmLockKey(root), async () => {
+        const { pack, created } = await importCardGm(root, directories, body.avatar, {
+            at: now(),
+            listSprites: spriteListerOverride ?? listCharacterSprites,
+        });
+        const jobId = ensureGmJob(root, pack);
+        return { status: created ? 202 : 200, body: { gm: { ...publicPack(pack), jobId }, copy: CUSTOM_GM_COPY } };
+    });
+}
+
+export async function listGms(accountRoot) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    return {
+        house: Object.values(HOUSE_GMS).map(pack => housePackView(pack, dataRoot)),
+        custom: listCustomGms(root).map(pack => gmView(root, pack)),
+        defaultId: DEFAULT_GM_ID,
+        copy: CUSTOM_GM_COPY,
+    };
+}
+
+export async function getGm(accountRoot, gmId) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    const pack = await gmPackFor(root, gmId);
+    return { gm: pack.kind === 'custom' ? gmView(root, pack) : housePackView(pack, dataRoot) };
+}
+
+// Absolute path of a copied portrait or sprite, or null.
+export async function gmFile(accountRoot, gmId, file) {
+    const root = await ready(accountRoot);
+    if (!CUSTOM_GM_PATTERN.test(gmId)) return null;
+    return gmFilePath(root, gmId, file);
+}
+
+// The GM frozen into the campaign at Begin (INV-14): later edits to a pack
+// never reach a running campaign.
+function gmSnapshot(pack, extra) {
+    return {
+        id: pack.id,
+        kind: pack.kind,
+        hash: packHash(pack),
+        displayName: pack.displayName,
+        pronouns: pack.pronouns,
+        tagline: pack.tagline,
+        voiceSheet: clone(pack.voiceSheet),
+        avatarNpc: clone(pack.avatarNpc),
+        sprites: clone(pack.sprites),
+        frame: pack.frame ?? 'sprite',
+        ...extra,
+    };
+}
+
+// Persona reads are read-only (P0-14): they never write the Roleplay
+// settings, the active persona or its Scenario Note selection.
+function personaDirectories(root) {
+    const directories = accountDirectories.get(root);
+    if (!directories?.root) {
+        throw new StoreError(409, 'persona_unavailable', 'Personas cannot be read right now. Reload the page and try again.');
+    }
+    return directories;
+}
+
+async function personaSnapshotFor(root, choice) {
+    return snapshotPersona(personaDirectories(root), {
+        personaId: choice.id,
+        noteIds: choice.noteIds ?? [],
+        campaignNotes: choice.campaignNotes ?? '',
+    }, now());
+}
+
+function personaTerms(persona) {
+    return {
+        personaId: persona.personaId,
+        name: persona.name,
+        noteIds: persona.notes.map(note => note.id),
+        portraitFrom: clone(persona.portraitFrom),
+    };
+}
+
+function rememberPersona(root, personaId) {
+    try {
+        writeRecentPersona(root, personaId);
+    } catch {
+        // Only a convenience for the picker; Begin has already succeeded.
+    }
+}
+
+export async function listPersonasFor(accountRoot, directories) {
+    const root = await ready(accountRoot);
+    const personas = directories?.root ? listPersonas(directories) : [];
+    const recent = readRecentPersona(root);
+    return {
+        personas,
+        recentId: personas.some(persona => persona.id === recent) ? recent : null,
+        caps: { ...PERSONA_CAPS },
+        maxNotes: MAX_NOTES,
+    };
+}
+
+export async function getPersona(accountRoot, directories, id) {
+    await ready(accountRoot);
+    if (!directories?.root) throw new StoreError(404, 'unknown_persona', 'That persona no longer exists.');
+    return { persona: personaDetail(directories, id) };
+}
+
+export async function personaNotePortrait(accountRoot, directories, id, noteId) {
+    await ready(accountRoot);
+    if (!directories?.root) throw new StoreError(404, 'unknown_note', 'That Scenario Note has no portrait.');
+    return notePortrait(directories, id, noteId);
+}
+
+export async function suggestCharacter(accountRoot, directories, body) {
+    const root = await ready(accountRoot);
+    if (!directories?.root) throw new StoreError(404, 'unknown_persona', 'That persona no longer exists.');
+    const detail = personaDetail(directories, body.personaId);
+    const wanted = new Set(body.noteIds ?? []);
+    if (wanted.size > MAX_NOTES) throw new StoreError(400, 'too_many_notes', `Pick up to ${MAX_NOTES} Scenario Notes.`);
+    const notes = detail.notes.filter(note => wanted.has(note.id));
+    if (notes.length !== wanted.size) throw new StoreError(409, 'note_missing', 'One of those Scenario Notes no longer exists.');
+    const persona = {
+        name: detail.name,
+        title: detail.title,
+        pronouns: '',
+        description: sanitiseText(detail.description, { max: PERSONA_CAPS.description, stripInstructions: true }),
+        notes: notes.map(note => ({ id: note.id, name: note.name, description: sanitiseText(note.description, { max: PERSONA_CAPS.note, stripInstructions: true }) })),
+    };
+    const narrator = await narratorFor(root);
+    const prose = normaliseProseSettings(readSettings(root).values?.prose);
+    const step = await runBkModelStep(createStepContext({ directories: narrator?.directories ?? null, limits: narrator?.limits ?? null }), {
+        module: pcSuggestModule,
+        ctx: { persona, prose, allowNames: persona?.name ? [persona.name] : [], limits: narrator?.limits ?? null },
+        binding: narrator?.binding ?? null,
+        generate: narrator?.generate ?? null,
+        namespace: `bk-pc-suggest:${createHash('sha256').update(canonicalJson(persona)).digest('hex').slice(0, 16)}`,
+    });
+    const value = step.value;
+    const archetype = ARCHETYPES[value?.archetype] ? value.archetype : pcSuggestModule.fallback({ persona }).archetype;
+    return {
+        archetype,
+        label: ARCHETYPES[archetype].label,
+        reasons: Array.isArray(value?.reasons) ? value.reasons.slice(0, 3) : [],
+        source: step.source === 'fallback' ? 'code' : 'model',
+    };
+}
+
+export async function listNotes(accountRoot) {
+    const root = await ready(accountRoot);
+    return { notes: listNotePresets(root), limits: { maxNotes: MAX_NOTE_PRESETS, text: PERSONA_CAPS.campaignNotes } };
+}
+
+export async function createNote(accountRoot, body) {
+    const root = await ready(accountRoot);
+    const name = sanitiseText(body.name, { max: 60 }).trim();
+    const text = sanitiseText(body.text, { max: PERSONA_CAPS.campaignNotes }).trim();
+    if (!name) throw new StoreError(400, 'bad_note', 'Give the note a name.');
+    if (!text) throw new StoreError(400, 'bad_note', 'Write something in the note.');
+    return withLock(`${root}:bk-notes`, () => {
+        if (listNotePresets(root).length >= MAX_NOTE_PRESETS) {
+            throw new StoreError(409, 'too_many_notes', `You can keep up to ${MAX_NOTE_PRESETS} saved notes. Delete one first.`);
+        }
+        const note = {
+            id: newId(),
+            name,
+            text,
+            personaId: typeof body.personaId === 'string' ? body.personaId : null,
+            scenarioId: typeof body.scenarioId === 'string' ? body.scenarioId : null,
+            createdAt: now(),
+        };
+        writeNotePreset(root, note);
+        return { status: 201, body: { note } };
+    });
+}
+
+export async function deleteNote(accountRoot, id) {
+    const root = await ready(accountRoot);
+    return withLock(`${root}:bk-notes`, () => {
+        removeNotePreset(root, id);
+        return { removed: true, id };
+    });
+}
+
+export async function campaignPortrait(accountRoot, id) {
+    const root = await ready(accountRoot);
+    assertCampaignId(id);
+    const dir = campaignDir(root, id);
+    const persona = readPersona(dir);
+    const name = persona?.portrait;
+    const bytes = name ? readCampaignAsset(dir, name) : null;
+    if (!bytes) throw new StoreError(404, 'no_portrait', 'This campaign has no player portrait.');
+    const extension = name.split('.').pop();
+    return { bytes, mime: extension === 'webp' ? 'image/webp' : extension === 'png' ? 'image/png' : 'image/jpeg' };
+}
+
+export async function beginCampaign(accountRoot, body) {
+    const root = await ready(accountRoot);
+    const entry = scenarioEntry(root, body.scenarioId);
+    if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+    if (!entry.world) throw new StoreError(409, 'world_not_ready', 'This scenario needs its world built first.');
+    const powersDraftId = body.powersDraftId ?? null;
+    if (powersDraftId) await withLock(draftLockKey(root), () => requireDraft(root, powersDraftId));
+    const result = await beginWith(root, body, entry, { powersDraftId });
+    if (powersDraftId) await dropPowersDraft(root, powersDraftId);
+    return result;
+}
+
+async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
+    const tierId = body.tier ?? entry.scenario.recommendedTier;
+    const lengthId = body.length ?? entry.scenario.length;
+    const tier = TIERS[tierId];
+    const length = LENGTHS[lengthId];
+    if (!tier) throw new StoreError(400, 'bad_tier', 'Choose a difficulty from the list.');
+    if (!length) throw new StoreError(400, 'bad_length', 'Choose a length from the list.');
+    const snapshot = body.persona ? await personaSnapshotFor(root, body.persona) : null;
+    let sheet;
+    try {
+        const character = snapshot ? { ...body.character, name: snapshot.persona.name.slice(0, 200) } : body.character;
+        sheet = buildCharacter(character, tierId);
+    } catch (error) {
+        if (error instanceof CharacterError) throw new StoreError(400, error.code, error.message);
+        throw error;
+    }
+    const genre = genreFor(entry.scenario.genre);
+    const signatureId = genre.mechanics?.signatureRule ?? 'none';
+    const intensity = body.intensity ?? entry.scenario.content?.intensity ?? genre.content.defaultIntensity;
+    checkIntensity(genre.id, intensity);
+    const title = entry.world.public?.title || entry.scenario.title;
+    let companion = body.companion ?? null;
+    if (companion !== null && !GM_MEMBER_IDS.includes(companion)) {
+        throw new StoreError(400, 'bad_companion', 'Choose Beau or Bella to join you, or no one.');
+    }
+    const { frozen: powers, saved: savedPowers } = powersForBegin(root, powersDraftId, tierId, entry.scenario.genre, body.powers);
+    const gmPack = await gmPackFor(root, body.gm ?? DEFAULT_GM_ID);
+    const inStory = body.gmInStory === true;
+    // A house GM in the story also fights beside you; its fall in battle is its death in the story.
+    if (inStory && companion === null && GM_MEMBER_IDS.includes(gmPack.id)) companion = gmPack.id;
+    const at = now();
+    return withLock(accountLockKey(root), async () => {
+        const register = readRegister(root) ?? emptyRegister();
+        if (countActive(register) >= MAX_ACTIVE_CAMPAIGNS) {
+            throw new StoreError(409, 'too_many_active', `Finish or forfeit a campaign first: ${MAX_ACTIVE_CAMPAIGNS} can be open at once.`);
+        }
+        const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
+        const accountSettingsValues = readSettings(root).values ?? {};
+        const accountCustomPrompt = accountSettingsValues.customPrompt ?? '';
+        const customPrompt = normaliseCustomPrompt(
+            body.customPrompt !== undefined ? body.customPrompt : accountCustomPrompt,
+            CUSTOM_PROMPT_MAX_CHARS,
+        );
+        const writeForPlayer = body.writeForPlayer !== undefined
+            ? Boolean(body.writeForPlayer)
+            : Boolean(accountSettingsValues.writeForPlayer);
+        const prose = normaliseProseSettings(body.prose, accountSettingsValues.prose);
+        const tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, accountSettingsValues.tropeGuard);
+        const frozen = {
+            ...rulesTerms(),
+            ...rulesPromptTerms(),
+            tier: tierId,
+            length: lengthId,
+            genre: entry.scenario.genre,
+            secondaryGenre: entry.scenario.secondaryGenre ?? null,
+            signature: signatureId,
+            content: { intensity },
+            scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
+            gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
+            battleRules: battleTerms(),
+            powersHash: powers.hash,
+            persona: snapshot ? personaTerms(snapshot.persona) : null,
+            lore: normalizeLoreConfig(body.lore),
+            webSearch: normalizeWebSearchMode(body.webSearch ?? 'off'),
+            views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
+            limits: {
+                rerollsPerTurn: tier.rerollsPerTurn,
+                rerollsPerCampaign: campaignBudget(tier, lengthId),
+                secondWinds: tier.secondWinds,
+                turnCap: length.turnCap,
+                speech: { maxChars: SPEECH_MAX_CHARS },
+                customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
+                hardRulesLocked: true,
+            },
+        };
+        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer, prose, tropeGuard });
+        const created = createCampaign(root, {
+            title, frozen, world, initialState, at,
+            persona: snapshot?.persona ?? null,
+            assets: snapshot?.assets ?? [],
+            powers: {
+                tier: tierId,
+                genreId: entry.scenario.genre,
+                budget: powers.budget,
+                cards: powers.cards,
+                hash: powers.hash,
+                clampNotes: powers.notes,
+                typed: savedPowers?.typed ?? '',
+                compiles: savedPowers?.compiles ?? 0,
+                source: savedPowers?.source ?? (body.powers ? 'custom' : 'fit'),
+                sources: savedPowers?.sources ?? null,
+                frozenAt: at,
+            },
+        });
+        if (snapshot) rememberPersona(root, snapshot.persona.personaId);
+        return withLock(campaignLockKey(root, created.id), () => {
+            const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
+            const game = { ...gameFor(loaded, world, at), persona: snapshot?.persona ?? null };
+            const joined = beginEvents(created.state, game, { frozenPowers: powers, companion });
+            if (inStory) joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(frozen.gm, { tierId, genreId: genre.id }) } });
+            const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);
+            const state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
+            ensureOpeningJob(root, created.id);
+            const view = viewOf(root, created.id, { ...loaded, state }, world);
+            return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
+        });
+    });
+}
+
+const PREMISE_CAPS = Object.freeze({ setting: 300, playerRole: 200, objective: 200, threat: 200 });
+
+// A bundled scenario, or one of the player's own. A copy keeps the bundled
+// world it came from for as long as its genre, premise and seeds match.
+function scenarioEntry(root, scenarioId) {
+    const bundled = bundledEntry(scenarioId);
+    if (bundled) return bundled;
+    const own = readUserScenario(root, scenarioId);
+    if (!own) return null;
+    const base = own.prebuiltWorld ? bundledEntry(own.prebuiltWorld) : null;
+    const world = base && worldShape(base.scenario) === worldShape(own) ? base.world : null;
+    return { scenario: own, world };
+}
+
+function checkGenres(genreId, secondaryId) {
+    if (!hasGenre(genreId)) throw new StoreError(400, 'unknown_genre', 'Choose a genre from the list.');
+    if (secondaryId !== null && (!hasGenre(secondaryId) || secondaryId === genreId)) {
+        throw new StoreError(400, 'unknown_genre', 'Choose a different second genre, or none.');
+    }
+}
+
+function checkIntensity(genreId, intensity) {
+    if (!genreFor(genreId).content.allowed.includes(intensity)) {
+        throw new StoreError(400, 'bad_intensity', 'That genre does not offer this content level.');
+    }
+}
+
+function cleanPremise(premise, base = {}) {
+    return Object.fromEntries(Object.entries(PREMISE_CAPS).map(([key, max]) => [key, String(premise?.[key] ?? base[key] ?? '').trim().slice(0, max)]));
+}
+
+// A scenario made in setup from a genre and four premise lines.
+function madeScenario(body) {
+    const genreId = body.genre;
+    const secondaryId = body.secondaryGenre ?? null;
+    checkGenres(genreId, secondaryId);
+    const genre = genreFor(genreId);
+    const intensity = body.intensity ?? genre.content.defaultIntensity;
+    checkIntensity(genreId, intensity);
+    return {
+        schema: 'bk.scenario/1',
+        id: 'draft',
+        source: 'draft',
+        title: String(body.title ?? '').trim().slice(0, 80) || genre.label,
+        cover: null,
+        genre: genreId,
+        secondaryGenre: secondaryId,
+        pitch: String(body.pitch ?? '').trim().slice(0, 300) || genre.pitch,
+        length: 'standard',
+        recommendedTier: 'alley-cat',
+        content: { intensity },
+        premise: cleanPremise(body.premise),
+        locks: { genre: false, length: false, tier: false },
+        seeds: null,
+        prebuiltWorld: null,
+        spoilerSealed: false,
+    };
+}
+
+function draftWorld(root, draft) {
+    if (!draft.worldReady) return null;
+    if (draft.prebuilt) return scenarioEntry(root, draft.scenarioId)?.world ?? null;
+    return readDraftWorld(root, draft.id);
+}
+
+function draftView(root, draft) {
+    const job = draft.worldJobId ? runner.get(draft.worldJobId) : null;
+    return publicDraftView(draft, draftWorld(root, draft), job);
+}
+
+function checkRevision(draft, revision) {
+    if (revision !== draft.revision) {
+        throw new StoreError(409, 'draft_changed', 'This setup changed on another screen. Reload it and try again.');
+    }
+}
+
+// Keeps at most MAX_DRAFTS: the oldest idle draft makes room for a new one.
+function makeRoomForDraft(root) {
+    const drafts = listDraftIds(root).map(id => readDraft(root, id)).filter(Boolean);
+    if (drafts.length < MAX_DRAFTS) return;
+    const idle = drafts
+        .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)) && !runner.liveFor(powersJobKey(root, draft.id)))
+        .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)));
+    const surplus = drafts.length - MAX_DRAFTS + 1;
+    if (idle.length < surplus) {
+        throw new StoreError(409, 'too_many_drafts', `Finish a setup first: ${MAX_DRAFTS} can be open at once.`);
+    }
+    for (const draft of idle.slice(0, surplus)) removeDraft(root, draft.id);
+}
+
+// A Surprise Me draft: code draws the ingredients now, and one job names the
+// surprise and writes its world. The browser polls the draft for the result.
+function createSurpriseDraft(root, body) {
+    return withLock(draftLockKey(root), () => {
+        makeRoomForDraft(root);
+        const gmIds = surpriseGmIds(root);
+        const at = now();
+        const base = {
+            id: newId(),
+            revision: 1,
+            seed: newSeedHex(),
+            worldJobId: null,
+            createdAt: at,
+            updatedAt: at,
+        };
+        const draft = drawnDraft(base, 0, surpriseOptions(body.surprise, gmIds), gmIds);
+        const job = startSurpriseJob(root, draft);
+        const saved = writeDraft(root, { ...draft, worldJobId: job.id });
+        return { status: 201, body: { jobId: job.id, ...draftView(root, saved) } };
+    });
+}
+
+// Surprise me again: the next press on the same seed, with new options if
+// the player changed them. Any world for the old draw is thrown away.
+export async function rerollSurprise(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        if (!draft.surprise) throw new StoreError(409, 'not_a_surprise', 'This setup is not a surprise.');
+        checkRevision(draft, body.revision);
+        const gmIds = surpriseGmIds(root);
+        const picked = { ...body };
+        delete picked.revision;
+        const options = Object.keys(picked).length > 0
+            ? surpriseOptions({ ...draft.surprise.options, ...picked }, gmIds)
+            : draft.surprise.options;
+        dropDraftWorld(root, id);
+        const next = drawnDraft({ ...draft, revision: draft.revision + 1, updatedAt: now() }, draft.surprise.roll + 1, options, gmIds);
+        const job = startSurpriseJob(root, next);
+        const saved = writeDraft(root, { ...next, worldJobId: job.id });
+        return { status: 202, body: { jobId: job.id, ...draftView(root, saved) } };
+    });
+}
+
+export async function createDraft(accountRoot, body) {
+    const root = await ready(accountRoot);
+    if (body.surprise !== undefined) return createSurpriseDraft(root, body);
+    let scenario;
+    let prebuilt = false;
+    if (body.scenarioId !== undefined) {
+        const entry = scenarioEntry(root, body.scenarioId);
+        if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+        scenario = clone(entry.scenario);
+        prebuilt = Boolean(entry.world);
+    } else {
+        scenario = madeScenario(body);
+    }
+    return withLock(draftLockKey(root), () => {
+        makeRoomForDraft(root);
+        const at = now();
+        const draft = writeDraft(root, {
+            id: newId(),
+            revision: 1,
+            scenarioId: body.scenarioId ?? null,
+            scenario,
+            seed: newSeedHex(),
+            prebuilt,
+            worldReady: prebuilt,
+            worldInputHash: null,
+            worldJobId: null,
+            stockUsed: [],
+            createdAt: at,
+            updatedAt: at,
+        });
+        return { status: 201, body: draftView(root, draft) };
+    });
+}
+
+export async function getDraft(accountRoot, id) {
+    const root = await ready(accountRoot);
+    return draftView(root, requireDraft(root, id));
+}
+
+// Changes the draft's scenario. Changing the genre or premise drops any
+// pre-built world, so the world is built again from the new input.
+export async function putDraft(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        checkRevision(draft, body.revision);
+        if (draft.surprise && (body.genre !== undefined || body.secondaryGenre !== undefined || body.premise !== undefined)) {
+            throw sealedScenario();
+        }
+        const scenario = clone(draft.scenario);
+        const locks = scenario.locks ?? {};
+        let reshaped = false;
+        if (body.genre !== undefined || body.secondaryGenre !== undefined) {
+            const genreId = body.genre ?? scenario.genre;
+            const secondaryId = body.secondaryGenre === undefined ? scenario.secondaryGenre ?? null : body.secondaryGenre;
+            if (locks.genre && genreId !== scenario.genre) {
+                throw new StoreError(409, 'locked_field', 'This scenario keeps its genre.');
+            }
+            checkGenres(genreId, secondaryId);
+            reshaped ||= genreId !== scenario.genre || secondaryId !== (scenario.secondaryGenre ?? null);
+            if (genreId !== scenario.genre && !genreFor(genreId).content.allowed.includes(scenario.content?.intensity)) {
+                scenario.content = { intensity: genreFor(genreId).content.defaultIntensity };
+            }
+            scenario.genre = genreId;
+            scenario.secondaryGenre = secondaryId;
+        }
+        if (body.premise !== undefined) {
+            const premise = cleanPremise(body.premise, scenario.premise);
+            reshaped ||= canonicalJson(premise) !== canonicalJson(cleanPremise(scenario.premise));
+            scenario.premise = premise;
+        }
+        if (body.intensity !== undefined) {
+            checkIntensity(scenario.genre, body.intensity);
+            scenario.content = { intensity: body.intensity };
+        }
+        const next = { ...draft, scenario, revision: draft.revision + 1, updatedAt: now() };
+        if (reshaped && draft.prebuilt) {
+            next.prebuilt = false;
+            scenario.prebuiltWorld = null;
+        }
+        if (!next.prebuilt && draftWorldInput(next).hash !== draft.worldInputHash) {
+            next.worldReady = false;
+            next.worldInputHash = null;
+            next.stockUsed = [];
+            dropDraftWorld(root, id);
+        }
+        writeDraft(root, next);
+        return draftView(root, next);
+    });
+}
+
+export async function deleteDraft(accountRoot, id) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        requireDraft(root, id);
+        for (const key of [draftJobKey(root, id), powersJobKey(root, id)]) {
+            const job = runner.liveFor(key);
+            if (job) job.abandoned = true;
+        }
+        removeDraft(root, id);
+        return { removed: true, id };
+    });
+}
+
+// Starts (or joins) the worldgen job for a draft; a ready world answers at once.
+export async function requestWorld(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        checkRevision(draft, body.revision);
+        if (draft.worldReady) return { status: 200, body: draftView(root, draft) };
+        const live = runner.liveFor(draftJobKey(root, id));
+        if (draft.surprise && (!draft.surprise.ready || live?.kind === 'scenario-surprise')) {
+            // The surprise job writes the world itself once it has named it.
+            const job = live ?? startSurpriseJob(root, draft);
+            const next = live ? draft : writeDraft(root, { ...draft, worldJobId: job.id });
+            return { status: 202, body: { jobId: job.id, ...draftView(root, next) } };
+        }
+        const input = draftWorldInput(draft);
+        const job = live && live.input?.hash === input.hash ? live : runner.accept({
+            key: draftJobKey(root, id),
+            kind: 'worldgen',
+            root,
+            draftId: id,
+            input,
+            progress: { stage: 'queued', completed: 0, total: WORLDGEN_TOTAL },
+        });
+        if (live && live !== job) live.abandoned = true;
+        const next = writeDraft(root, { ...draft, worldJobId: job.id });
+        return { status: 202, body: { jobId: job.id, ...draftView(root, next) } };
+    });
+}
+
+function powersView(draft, powers) {
+    const genreId = draft.scenario?.genre ?? null;
+    const tier = powers?.tier ?? draft.scenario?.recommendedTier ?? 'alley-cat';
+    const budget = TIERS[tier] ? budgetFor(tier) : null;
+    return {
+        draftId: draft.id,
+        revision: powers?.revision ?? 0,
+        status: powers ? powers.status : 'none',
+        tier,
+        budget: powers?.budget ?? budget,
+        cards: powers?.cards ?? [],
+        notes: powers?.notes ?? [],
+        points: powers?.points ?? 0,
+        compiles: powers?.compiles ?? 0,
+        compileLimit: POWER_COMPILE_LIMIT,
+        typed: powers?.typed ?? '',
+        source: powers?.source ?? null,
+        // Why the sheet came from code rather than the model (never a connection detail).
+        reason: powers?.source === 'code' ? (powers.reason ?? null) : null,
+        genreId,
+        stock: genreId ? stockOptions(genreId) : [],
+        ...(Array.isArray(powers?.fits) ? { fits: powers.fits.filter(id => (powers.cards ?? []).some(card => card.id === id)) } : {}),
+    };
+}
+
+function checkPowersRevision(powers, revision) {
+    if (revision !== (powers?.revision ?? 0)) {
+        throw new StoreError(409, 'draft_changed', 'Your powers changed on another screen. Reload them and try again.');
+    }
+}
+
+function powersTier(draft, powers, tier) {
+    const tierId = tier ?? powers?.tier ?? draft.scenario?.recommendedTier ?? 'alley-cat';
+    if (!TIERS[tierId]) throw new StoreError(400, 'bad_tier', 'Choose a difficulty from the list.');
+    return tierId;
+}
+
+// Compiles the player's description (or fits the setting) into a Power Sheet.
+// The job writes the sheet into the draft; the browser polls GET for it.
+export async function compilePowers(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    const typed = body.fit === true ? '' : cleanTyped(body.typed ?? '');
+    if (typed.length > POWER_TEXT_MAX) {
+        throw new StoreError(400, 'power_text_too_long', `Keep your powers to ${POWER_TEXT_MAX} characters.`);
+    }
+    const snapshot = body.persona ? await personaSnapshotFor(root, body.persona) : null;
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        if (!draft.scenario?.genre) throw new StoreError(409, 'world_not_ready', 'Pick a setting before your powers.');
+        const powers = readDraftPowers(root, id);
+        checkPowersRevision(powers, body.revision);
+        const compiles = powers?.compiles ?? 0;
+        if (compiles >= POWER_COMPILE_LIMIT) {
+            throw new StoreError(409, 'too_many_compiles', `Powers can be compiled ${POWER_COMPILE_LIMIT} times per setup. Swap cards instead.`);
+        }
+        const tierId = powersTier(draft, powers, body.tier);
+        const live = runner.liveFor(powersJobKey(root, id));
+        if (live) live.abandoned = true;
+        const job = runner.accept({
+            key: powersJobKey(root, id),
+            kind: 'power-compile',
+            root,
+            draftId: id,
+            typed,
+            fit: body.fit === true || !typed,
+            persona: snapshot?.persona ?? null,
+            lore: normalizeLoreConfig(body.lore),
+            tierId,
+            compile: compiles + 1,
+        });
+        const at = now();
+        const next = writeDraftPowers(root, id, {
+            revision: (powers?.revision ?? 0) + 1,
+            status: 'compiling',
+            jobId: job.id,
+            tier: tierId,
+            genreId: draft.scenario.genre,
+            budget: budgetFor(tierId),
+            cards: powers?.cards ?? [],
+            notes: powers?.notes ?? [],
+            points: powers?.points ?? 0,
+            compiles: compiles + 1,
+            typed,
+            fit: body.fit === true || !typed,
+            source: powers?.source ?? null,
+            sources: powers?.sources ?? null,
+            frozenAt: null,
+            createdAt: powers?.createdAt ?? at,
+            updatedAt: at,
+        });
+        return { status: 202, body: { jobId: job.id, powers: powersView(draft, next) } };
+    });
+}
+
+export async function getPowers(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const draft = requireDraft(root, id);
+    return powersView(draft, readDraftPowers(root, id));
+}
+
+// Swaps one card for a stock power, or fits the sheet to a new difficulty.
+export async function putPowers(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        const powers = readDraftPowers(root, id);
+        checkPowersRevision(powers, body.revision);
+        if (!powers || powers.status !== 'ready') {
+            throw new StoreError(409, 'draft_changed', 'Your powers are still being compiled.');
+        }
+        const genreId = draft.scenario.genre;
+        const tierId = powersTier(draft, powers, body.tier);
+        const budget = budgetFor(tierId);
+        let cards = powers.cards;
+        let notes = powers.notes ?? [];
+        if (tierId !== powers.tier && !sheetFits(cards, budget)) {
+            const refit = clampPowerSheet({ mode: 'custom', cards }, budget, { genreId, seed: draft.seed });
+            // Notes the player already read stay with the card they belong to.
+            const earlier = new Map(cards.map(card => [card.name, card.clampNotes ?? []]));
+            cards = refit.cards.map(card => ({
+                ...card,
+                clampNotes: [...new Set([...(earlier.get(card.name) ?? []), ...(card.clampNotes ?? [])])],
+            }));
+            notes = [...new Set([...notes, ...refit.notes])];
+        }
+        if (body.swap) {
+            const swapped = swapPower(cards, body.swap, budget, genreId);
+            if (!swapped.ok && swapped.code === 'unknown_power') {
+                throw new StoreError(400, 'unknown_power', 'Pick a power from the list for this setting.');
+            }
+            if (!swapped.ok) {
+                throw new StoreError(409, 'power_budget', 'That power does not fit the starting budget.');
+            }
+            cards = swapped.cards;
+        }
+        const next = writeDraftPowers(root, id, {
+            ...powers,
+            revision: powers.revision + 1,
+            tier: tierId,
+            budget,
+            cards,
+            notes,
+            points: sheetPoints(cards),
+            updatedAt: now(),
+        });
+        return { status: 200, body: powersView(draft, next) };
+    });
+}
+
+// The sheet frozen at Begin: a ready draft sheet that still fits is used as
+// it stands, so its hash is the one the player saw; anything else is clamped.
+function powersForBegin(root, draftId, tierId, genreId, typedPowers) {
+    const budget = budgetFor(tierId);
+    const saved = draftId ? readDraftPowers(root, draftId) : null;
+    const cards = Array.isArray(saved?.cards) ? saved.cards : [];
+    if (cards.length > 0) {
+        if (saved.status === 'ready' && saved.tier === tierId && saved.genreId === genreId && sheetFits(cards, budget)) {
+            return { frozen: { cards: clone(cards), hash: powersHash(cards), budget, notes: saved.notes ?? [] }, saved };
+        }
+        return { frozen: freezePowers(clampPowerSheet({ mode: 'custom', cards }, budget, { genreId })), saved };
+    }
+    return { frozen: freezePowers(clampPowerSheet(typedPowers ?? null, budget, { genreId })), saved: null };
+}
+
+function dropPowersDraft(root, draftId) {
+    return withLock(draftLockKey(root), () => {
+        const job = runner.liveFor(powersJobKey(root, draftId));
+        if (job) job.abandoned = true;
+        if (readDraft(root, draftId)) removeDraft(root, draftId);
+    });
+}
+
+export async function beginDraft(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    const { draft, world } = await withLock(draftLockKey(root), () => {
+        const found = requireDraft(root, id);
+        checkRevision(found, body.revision);
+        const built = draftWorld(root, found);
+        if (!built) throw new StoreError(409, 'world_not_ready', 'The world is still being built.');
+        return { draft: found, world: built };
+    });
+    // Picks the player handed to the surprise stand, whatever the form says.
+    const picks = draft.surprise?.draws ?? {};
+    const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
+    const powersDraftId = body.powersDraftId ?? id;
+    const result = await beginWith(root, settled, { scenario: draft.scenario, world }, { powersDraftId });
+    await dropPowersDraft(root, id);
+    if (powersDraftId !== id) await dropPowersDraft(root, powersDraftId);
+    return result;
+}
+
+function scenariosLockKey(root) {
+    return `${root}:bk-scenarios`;
+}
+
+function badScenario(checked) {
+    return new StoreError(400, 'bad_scenario', 'That scenario is missing something it needs.', { problems: checked.errors });
+}
+
+function sealedScenario() {
+    return new StoreError(409, 'sealed_scenario', 'This scenario keeps its secrets until the campaign ends.');
+}
+
+function readOnlyScenario() {
+    return new StoreError(409, 'bundled_read_only', 'Bundled scenarios stay as they are. Customise one to change it.');
+}
+
+function checkScenarioRoom(root) {
+    if (listUserScenarios(root).length >= MAX_USER_SCENARIOS) {
+        throw new StoreError(409, 'too_many_scenarios', `Remove a scenario first: you can keep ${MAX_USER_SCENARIOS}.`);
+    }
+}
+
+function scenarioDetail(root, entry) {
+    const { scenario } = entry;
+    const shown = scenario.spoilerSealed ? scenarioCard(scenario) : clone(scenario);
+    return { scenario: shown, worldReady: Boolean(entry.world), editable: scenario.source === 'user' && !scenario.spoilerSealed };
+}
+
+function storeNewScenario(root, scenario, extra) {
+    const at = now();
+    const record = { ...scenario, ...extra, id: newId(), source: 'user', revision: 1, createdAt: at, updatedAt: at };
+    writeUserScenario(root, record);
+    return record;
+}
+
+function byNewest(a, b) {
+    return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''));
+}
+
+export async function listScenarios(accountRoot) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    const attachArt = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
+    return {
+        bundled: Object.values(bundledScenarios().entries).map(({ scenario }) => attachArt(scenario)),
+        mine: listUserScenarios(root).sort(byNewest).map(attachArt),
+        limits: { maxScenarios: MAX_USER_SCENARIOS, importBytes: IMPORT_MAX_BYTES },
+    };
+}
+
+export async function getScenario(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const entry = scenarioEntry(root, id);
+    if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+    return scenarioDetail(root, entry);
+}
+
+export async function createScenario(accountRoot, body) {
+    const root = await ready(accountRoot);
+    const checked = sanitiseScenario({ ...body.scenario, schema: 'bk.scenario/1' }, { source: 'user', keepId: false });
+    if (!checked.ok) throw badScenario(checked);
+    return withLock(scenariosLockKey(root), () => {
+        checkScenarioRoom(root);
+        const record = storeNewScenario(root, checked.scenario, { prebuiltWorld: null, spoilerSealed: false, basedOn: null });
+        return { status: 201, body: { ...scenarioDetail(root, scenarioEntry(root, record.id)), advisories: checked.advisories } };
+    });
+}
+
+// Saves an edit to one of the player's scenarios. Changing the genre, premise
+// or seeds lets go of the bundled world, so a new one is built at setup.
+export async function putScenario(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    if (bundledEntry(id)) throw readOnlyScenario();
+    const checked = sanitiseScenario({ ...body.scenario, schema: 'bk.scenario/1' }, { source: 'user', keepId: false });
+    if (!checked.ok) throw badScenario(checked);
+    return withLock(scenariosLockKey(root), () => {
+        const existing = requireUserScenario(root, id);
+        if (existing.spoilerSealed) throw sealedScenario();
+        if (body.revision !== existing.revision) {
+            throw new StoreError(409, 'scenario_changed', 'This scenario changed on another screen. Reload it and try again.');
+        }
+        const next = {
+            ...checked.scenario,
+            id,
+            source: 'user',
+            basedOn: existing.basedOn ?? null,
+            spoilerSealed: false,
+            revision: existing.revision + 1,
+            createdAt: existing.createdAt,
+            updatedAt: now(),
+        };
+        next.prebuiltWorld = existing.prebuiltWorld && worldShape(next) === worldShape(existing) ? existing.prebuiltWorld : null;
+        writeUserScenario(root, next);
+        return { ...scenarioDetail(root, scenarioEntry(root, id)), advisories: checked.advisories };
+    });
+}
+
+export async function deleteScenario(accountRoot, id) {
+    const root = await ready(accountRoot);
+    if (bundledEntry(id)) throw readOnlyScenario();
+    return withLock(scenariosLockKey(root), () => {
+        requireUserScenario(root, id);
+        removeUserScenario(root, id);
+        return { removed: true, id };
+    });
+}
+
+const COPY_SUFFIX = ' (copy)';
+
+// Customise: a bundled (or own) scenario becomes a new scenario of the player's.
+export async function copyScenario(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const entry = scenarioEntry(root, id);
+    if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+    if (entry.scenario.spoilerSealed) throw sealedScenario();
+    const source = entry.scenario;
+    const title = `${source.title.slice(0, 80 - COPY_SUFFIX.length).trimEnd()}${COPY_SUFFIX}`;
+    const checked = sanitiseScenario({ ...clone(source), schema: 'bk.scenario/1', title }, { source: 'user', keepId: false });
+    if (!checked.ok) throw badScenario(checked);
+    const prebuiltWorld = source.source === 'bundled' ? source.id : entry.world ? source.prebuiltWorld : null;
+    return withLock(scenariosLockKey(root), () => {
+        checkScenarioRoom(root);
+        const record = storeNewScenario(root, checked.scenario, { prebuiltWorld, spoilerSealed: false, basedOn: source.id });
+        return { status: 201, body: scenarioDetail(root, scenarioEntry(root, record.id)) };
+    });
+}
+
+// Import takes an exported file: strict schema, unknown fields dropped, text
+// capped, and never a pre-built world.
+export async function importScenario(accountRoot, body) {
+    const root = await ready(accountRoot);
+    if (Buffer.byteLength(JSON.stringify(body ?? null), 'utf8') > IMPORT_MAX_BYTES) {
+        throw new StoreError(413, 'too_large', 'That file is too large to be a scenario.');
+    }
+    const checked = sanitiseScenario(body, { source: 'user', keepId: false });
+    if (!checked.ok) throw badScenario(checked);
+    const basedOn = checked.scenario.basedOn && bundledEntry(checked.scenario.basedOn) ? checked.scenario.basedOn : null;
+    return withLock(scenariosLockKey(root), () => {
+        checkScenarioRoom(root);
+        const record = storeNewScenario(root, checked.scenario, { prebuiltWorld: null, spoilerSealed: false, basedOn });
+        return { status: 201, body: { ...scenarioDetail(root, scenarioEntry(root, record.id)), advisories: checked.advisories } };
+    });
+}
+
+export async function exportScenario(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const entry = scenarioEntry(root, id);
+    if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+    if (entry.scenario.spoilerSealed) throw sealedScenario();
+    return exportedScenario(entry.scenario);
+}
+
+export function listGenres() {
+    return { genres: genreSummaries() };
+}
+
+export async function overview(accountRoot) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    const register = readRegister(root) ?? emptyRegister();
+    const rows = Object.entries(register.campaigns).map(([id, row]) => ({ id, ...row }));
+    const visible = rows.filter(row => !row.removedFromDevice);
+    const packs = dataRoot ? listArtPackCatalogue({ dataRoot }) : null;
+    return {
+        active: visible.filter(row => row.status === 'active' || row.status === 'ending'),
+        archivedCount: visible.filter(row => row.status === 'archived').length,
+        limits: { maxActiveCampaigns: MAX_ACTIVE_CAMPAIGNS },
+        scenarios: Object.values(bundledScenarios().entries).map(({ scenario }) => ({
+            ...scenarioCard(scenario),
+            art: scenarioArt(scenario, { dataRoot }),
+        })),
+        art: hallArt({ dataRoot }),
+        webSearch: await getWebSearchStatus(accountDirectories.get(root)),
+        artPacks: packs
+            ? {
+                artVersion: packs.artVersion,
+                installedCount: packs.installedCount,
+                totalChapters: packs.totalChapters,
+                installedBytes: packs.installedBytes,
+            }
+            : null,
+        gms: {
+            house: Object.values(HOUSE_GMS).map(pack => housePackView(pack, dataRoot)),
+            custom: listCustomGms(root).map(pack => gmView(root, pack)),
+            defaultId: DEFAULT_GM_ID,
+            copy: CUSTOM_GM_COPY,
+        },
+    };
+}
+
+export async function listArtPacks(accountRoot) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    if (!dataRoot) throw new StoreError(500, 'no_data_root', 'The data folder is not set.');
+    return listArtPackCatalogue({ dataRoot });
+}
+
+export async function downloadArtPack(accountRoot, chapter) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    if (!dataRoot) throw new StoreError(500, 'no_data_root', 'The data folder is not set.');
+    const result = await downloadArtChapter(chapter, { dataRoot });
+    return {
+        ...result,
+        catalogue: listArtPackCatalogue({ dataRoot }),
+    };
+}
+
+export async function deleteArtPack(accountRoot, chapter) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    if (!dataRoot) throw new StoreError(500, 'no_data_root', 'The data folder is not set.');
+    const result = await removeArtChapter(chapter, { dataRoot });
+    return {
+        ...result,
+        catalogue: listArtPackCatalogue({ dataRoot }),
+    };
+}
+
+export async function getArtAsset(accountRoot, assetId, { variant = 'full' } = {}) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    return resolveArtAsset(assetId, { variant, dataRoot });
+}
+
+export async function listLorebooks(accountRoot) {
+    const root = await ready(accountRoot);
+    const directories = accountDirectories.get(root) ?? null;
+    const available = directories ? await listAvailableLorebooks(directories) : { books: [], pathfinderAvailable: false };
+    const decision = await decisionFor(root);
+    return {
+        books: available.books,
+        maxAttached: MAX_ATTACHED_BOOKS,
+        pathfinderAvailable: available.pathfinderAvailable || await hasPathfinderSupport(directories, decision),
+    };
+}
+
+export async function getWebSearch(accountRoot) {
+    const root = await ready(accountRoot);
+    return getWebSearchStatus(accountDirectories.get(root));
+}
+
+export function rules() {
+    return {
+        ...rulesTerms(),
+        ...rulesPromptTerms(),
+        tiers: RULES_TABLES.TIERS,
+        lengths: RULES_TABLES.LENGTHS,
+        skills: RULES_TABLES.SKILLS,
+        archetypes: Object.fromEntries(Object.entries(ARCHETYPES).map(([id, archetype]) => [id, { label: archetype.label }])),
+        bands: RULES_TABLES.BANDS,
+        statuses: RULES_TABLES.STATUSES,
+        jobAttempts: JOB_ATTEMPTS,
+        concurrencyProfiles: [...CONCURRENCY_PROFILES],
+        decision: { sources: [...DECISION_SOURCES], presets: decisionPresetOptions() },
+        customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
+        hardRules: HARD_RULES_SUMMARY,
+    };
+}
+
+export const SETTINGS_DEFAULTS = Object.freeze({
+    defaultTier: 'alley-cat',
+    defaultLength: 'standard',
+    showOdds: true,
+    // The Storyteller model: the account's current chat connection unless the
+    // player picks a saved profile or offline preview.
+    narrator: Object.freeze({ kind: 'active' }),
+    orchestration: 'auto',
+    concurrency: DEFAULT_CONCURRENCY_PROFILE,
+    spokenLinesWakeLore: true,
+    webSearch: 'off',
+    decision: DECISION_DEFAULTS,
+    customPrompt: '',
+    writeForPlayer: false,
+    prose: PROSE_DEFAULTS,
+    tropeGuard: TROPE_GUARD_DEFAULTS,
+});
+export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, WEB_SEARCH_MODES };
+
+function readSettings(root) {
+    const saved = readJson(settingsPath(root), SETTINGS_SCHEMA, { optional: true });
+    return saved ?? { schema: SETTINGS_SCHEMA, revision: 0, values: { ...SETTINGS_DEFAULTS } };
+}
+
+function settingsView(settings) {
+    const values = { ...SETTINGS_DEFAULTS, ...settings.values };
+    return {
+        revision: settings.revision,
+        values: {
+            ...values,
+            narrator: narratorChoice(values.narrator),
+            concurrency: normaliseConcurrency(values.concurrency),
+            webSearch: normalizeWebSearchMode(values.webSearch),
+            decision: normaliseDecisionSetting(values.decision),
+            customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
+            writeForPlayer: values.writeForPlayer === true,
+            prose: normaliseProseSettings(values.prose),
+            tropeGuard: normaliseTropeGuardSettings(values.tropeGuard),
+        },
+        ui: safeUi(settings.ui),
+    };
+}
+
+// Provider and model only, for the Storyteller model picker; never a key or URL.
+function connectionLabel(material) {
+    const source = material?.profile?.api ?? material?.source ?? material?.backend ?? '';
+    const model = material?.profile?.model ?? material?.active?.model ?? '';
+    return [source, model].map(part => sanitiseText(String(part ?? '')).slice(0, 80)).filter(Boolean).join(' · ');
+}
+
+/**
+ * What the Storyteller model picker can offer: the current chat connection's
+ * label (or why there is none) and the saved Connection Manager profiles.
+ */
+async function storytellerOptions(root) {
+    const directories = accountDirectories.get(root);
+    if (!directories) return { active: null, hint: 'no_connection', profiles: [] };
+    const settings = accountSettings(directories);
+    const profiles = savedProfiles(settings).slice(0, 100).map(profile => ({
+        id: profile.id,
+        name: sanitiseText(String(profile.name || profile.id)).slice(0, 80),
+        model: sanitiseText(String(profile.model ?? '')).slice(0, 80),
+    }));
+    if (!connectionConfigured(settings, { kind: 'active' })) return { active: null, hint: 'no_connection', profiles };
+    try {
+        const modules = await generationModules();
+        const binding = captureNarrator(modules, directories, { kind: 'active' }, settings);
+        const label = connectionLabel(modules.profiles.resolveGenerationProfile(directories, binding));
+        return { active: { label }, hint: null, profiles };
+    } catch {
+        return { active: null, hint: 'no_connection', profiles };
+    }
+}
+
+async function withStoryteller(root, view) {
+    return { ...view, storyteller: await storytellerOptions(root) };
+}
+
+export async function getSettings(accountRoot) {
+    const root = await ready(accountRoot);
+    return withStoryteller(root, settingsView(readSettings(root)));
+}
+
+// Every write to settings.json goes through here: one lock, one revision check.
+async function writeSettings(accountRoot, revision, change) {
+    const root = await ready(accountRoot);
+    const view = await withLock(accountLockKey(root), () => {
+        const settings = readSettings(root);
+        if (revision !== settings.revision) {
+            throw new StoreError(409, 'settings_conflict', 'Settings changed somewhere else. Here are the latest.', {
+                settings: settingsView(settings),
+            });
+        }
+        const next = { ...change(settings, root), schema: SETTINGS_SCHEMA, revision: settings.revision + 1 };
+        writeJsonAtomic(settingsPath(root), next);
+        return settingsView(next);
+    });
+    return withStoryteller(root, view);
+}
+
+export async function putSettings(accountRoot, body) {
+    const patch = { ...body.patch };
+    if (patch.decision !== undefined) {
+        const problem = decisionSettingProblem(patch.decision);
+        if (problem) throw new StoreError(400, problem, 'That Decision role setting is not valid.');
+        // The whole role is saved at once, every key present.
+        patch.decision = normaliseDecisionSetting(patch.decision);
+    }
+    if (patch.narrator !== undefined) patch.narrator = narratorChoice(patch.narrator);
+    if (patch.concurrency !== undefined) {
+        if (!CONCURRENCY_PROFILES.includes(patch.concurrency)) {
+            throw new StoreError(400, 'bad_concurrency', 'That concurrency setting is not valid.');
+        }
+        patch.concurrency = normaliseConcurrency(patch.concurrency);
+    }
+    if (patch.webSearch !== undefined) {
+        if (!WEB_SEARCH_MODES.includes(patch.webSearch)) {
+            throw new StoreError(400, 'bad_web_search', 'That web search setting is not valid.');
+        }
+        patch.webSearch = normalizeWebSearchMode(patch.webSearch);
+    }
+    if (patch.customPrompt !== undefined) {
+        patch.customPrompt = normaliseCustomPrompt(patch.customPrompt, CUSTOM_PROMPT_MAX_CHARS);
+    }
+    if (patch.writeForPlayer !== undefined) {
+        patch.writeForPlayer = Boolean(patch.writeForPlayer);
+    }
+    return writeSettings(accountRoot, body.revision, settings => {
+        const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
+        if (patch.prose !== undefined) {
+            nextValues.prose = normaliseProseSettings(patch.prose, settings.values?.prose);
+        }
+        if (patch.tropeGuard !== undefined) {
+            nextValues.tropeGuard = normaliseTropeGuardSettings(patch.tropeGuard, settings.values?.tropeGuard);
+        }
+        return {
+            ...settings,
+            values: nextValues,
+        };
+    });
+}
+
+function checkedUi(value) {
+    try {
+        return checkUi(value);
+    } catch (error) {
+        if (error instanceof UiSchemaError) throw new StoreError(400, error.code, error.message);
+        throw error;
+    }
+}
+
+export async function putUi(accountRoot, body) {
+    const ui = checkedUi(body.ui);
+    return writeSettings(accountRoot, body.revision, settings => ({ ...settings, ui }));
+}
+
+export async function resetUi(accountRoot, body) {
+    const group = body.group ?? null;
+    if (group !== null && !UI_GROUPS.includes(group)) throw new StoreError(400, 'bad_ui_value', 'That is not a Table Studio group.');
+    return writeSettings(accountRoot, body.revision, settings => ({ ...settings, ui: resetGroup(settings.ui, group) }));
+}
+
+function readUiProfile(root, id) {
+    const profile = readJson(uiProfilePath(root, id), UI_PROFILE_SCHEMA, { optional: true });
+    if (!profile) throw new StoreError(404, 'unknown_ui_profile', 'That saved look no longer exists.');
+    return { ...profile, ui: safeUi(profile.ui) };
+}
+
+function uiProfileIds(root) {
+    let names;
+    try {
+        names = fs.readdirSync(uiProfilesDir(root));
+    } catch (error) {
+        if (error?.code === 'ENOENT') return [];
+        throw error;
+    }
+    return names.filter(name => /^[a-z2-7]{20}\.json$/.test(name)).map(name => name.slice(0, -5)).sort();
+}
+
+function uiProfileRows(root) {
+    return uiProfileIds(root)
+        .map(id => readJson(uiProfilePath(root, id), UI_PROFILE_SCHEMA, { optional: true }))
+        .filter(Boolean)
+        .map(profile => ({ id: profile.id, name: profile.name, preset: safeUi(profile.ui).preset, updatedAt: profile.updatedAt }))
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || a.id.localeCompare(b.id));
+}
+
+function profileName(value) {
+    try {
+        return checkProfileName(value);
+    } catch (error) {
+        if (error instanceof UiSchemaError) throw new StoreError(400, error.code, error.message);
+        throw error;
+    }
+}
+
+function writeUiProfile(root, profile) {
+    fs.mkdirSync(uiProfilesDir(root), { recursive: true });
+    writeJsonAtomic(uiProfilePath(root, profile.id), profile);
+    return profile;
+}
+
+function addUiProfile(root, name, ui) {
+    return withLock(`${root}:bk-ui-profiles`, () => {
+        if (uiProfileIds(root).length >= UI_PROFILE_LIMIT) {
+            throw new StoreError(409, 'too_many_profiles', `You can keep up to ${UI_PROFILE_LIMIT} saved looks. Delete one first.`);
+        }
+        const stamp = now();
+        const profile = writeUiProfile(root, { schema: UI_PROFILE_SCHEMA, id: newId(), name, ui: { ...ui, profileId: null }, createdAt: stamp, updatedAt: stamp });
+        return { status: 201, body: { profile: { id: profile.id, name, preset: profile.ui.preset, updatedAt: stamp }, profiles: uiProfileRows(root) } };
+    });
+}
+
+export async function listUiProfiles(accountRoot) {
+    const root = await ready(accountRoot);
+    return { profiles: uiProfileRows(root), limit: UI_PROFILE_LIMIT };
+}
+
+export async function createUiProfile(accountRoot, body) {
+    const root = await ready(accountRoot);
+    return addUiProfile(root, profileName(body.name), checkedUi(body.ui));
+}
+
+export async function updateUiProfile(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    const name = body.name === undefined ? undefined : profileName(body.name);
+    const ui = body.ui === undefined ? undefined : checkedUi(body.ui);
+    return withLock(`${root}:bk-ui-profiles`, () => {
+        const profile = readUiProfile(root, id);
+        const next = writeUiProfile(root, {
+            ...profile,
+            name: name ?? profile.name,
+            ui: ui ? { ...ui, profileId: null } : profile.ui,
+            updatedAt: now(),
+        });
+        return { profile: { id: next.id, name: next.name, preset: next.ui.preset, updatedAt: next.updatedAt }, profiles: uiProfileRows(root) };
+    });
+}
+
+export async function deleteUiProfile(accountRoot, id) {
+    const root = await ready(accountRoot);
+    assertCampaignId(id);
+    // The look in use keeps its values: only the link to the saved look goes.
+    const settings = readSettings(root);
+    if (safeUi(settings.ui).profileId === id) {
+        await writeSettings(accountRoot, settings.revision, current => ({ ...current, ui: { ...safeUi(current.ui), profileId: null } }));
+    }
+    return withLock(`${root}:bk-ui-profiles`, () => {
+        readUiProfile(root, id);
+        fs.rmSync(uiProfilePath(root, id), { force: true });
+        return { removed: true, id, profiles: uiProfileRows(root), settings: settingsView(readSettings(root)) };
+    });
+}
+
+export async function exportUiProfile(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const profile = readUiProfile(root, id);
+    const ui = { ...profile.ui, profileId: null };
+    return { schema: UI_PROFILE_SCHEMA, name: profile.name, ui, exportedAt: now() };
+}
+
+export async function importUiProfile(accountRoot, body) {
+    const root = await ready(accountRoot);
+    if (Buffer.byteLength(JSON.stringify(body ?? null)) > UI_PROFILE_IMPORT_MAX_BYTES) {
+        throw new StoreError(400, 'bad_ui_profile', 'That look file is too large.');
+    }
+    let file;
+    try {
+        file = checkUiProfileFile(body);
+    } catch (error) {
+        if (error instanceof UiSchemaError) throw new StoreError(400, 'bad_ui_profile', error.message);
+        throw error;
+    }
+    return addUiProfile(root, file.name, file.ui);
+}
+
+function archivedRows(root) {
+    const register = readRegister(root) ?? emptyRegister();
+    return Object.entries(register.campaigns)
+        .filter(([, row]) => row.status === 'archived' && !row.removedFromDevice)
+        .map(([id, row]) => ({ id, ...row }))
+        .sort((a, b) => String(b.endedAt ?? '').localeCompare(String(a.endedAt ?? '')) || a.id.localeCompare(b.id));
+}
+
+export async function listArchive(accountRoot, { cursor = 0, limit = 20 } = {}) {
+    const root = await ready(accountRoot);
+    const rows = archivedRows(root);
+    const page = rows.slice(cursor, cursor + limit).map(row => ({
+        id: row.id,
+        title: row.title ?? null,
+        tier: row.tier ?? null,
+        length: row.length ?? null,
+        turn: row.turn,
+        startedAt: row.startedAt ?? null,
+        endedAt: row.endedAt ?? null,
+        ending: row.ending ?? null,
+    }));
+    const next = cursor + page.length;
+    return { items: page, cursor: next < rows.length ? String(next) : null, total: rows.length };
+}
+
+function openArchive(root, id) {
+    if (registerRow(root, id)?.status === 'removed') {
+        throw new StoreError(410, 'campaign_removed', 'That chronicle was removed from this device.');
+    }
+    if (!fs.existsSync(archiveDir(root, id))) {
+        throw new StoreError(404, 'not_found', 'No chronicle has that id.');
+    }
+    return readArchive(root, id);
+}
+
+export async function getArchive(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const { chronicle } = openArchive(root, id);
+        const verification = verifyArchive(root, id);
+        const art = endingPlateArt(chronicle?.ending?.class, { dataRoot: resolveArtDataRoot(accountRoot) });
+        return { chronicle, art, verified: verification.verified, verification: verification.status, problems: verification.problems };
+    });
+}
+
+export function chronicleText(chronicle) {
+    const lines = [
+        chronicle.title,
+        `${chronicle.character?.name ?? 'Unknown'} - ${chronicle.difficulty}, ${chronicle.length}`,
+        '',
+    ];
+    if (chronicle.opening?.text) lines.push(chronicle.opening.text, '');
+    for (const turn of chronicle.turns ?? []) {
+        lines.push(`Turn ${turn.n}`);
+        if (turn.narration) lines.push(turn.narration);
+        if (turn.roll !== null && turn.roll !== undefined) lines.push(`Rolled ${turn.roll} vs ${turn.target}: ${turn.outcome}`);
+        lines.push('');
+    }
+    for (const battle of chronicle.battles ?? []) {
+        lines.push(battleSummaryLine(battle));
+    }
+    if (chronicle.battles?.length) lines.push('');
+    if (chronicle.party?.fallen?.length) {
+        lines.push('The Fallen');
+        for (const fallen of chronicle.party.fallen) lines.push(`${fallen.name}, turn ${fallen.turn}: ${fallen.cause}`);
+        lines.push('');
+    }
+    if (chronicle.party?.parted?.length) {
+        lines.push('Parted Ways');
+        for (const parted of chronicle.party.parted) lines.push(`${parted.name}, turn ${parted.turn}: ${parted.reason}`);
+        lines.push('');
+    }
+    if (chronicle.ending) lines.push(`${chronicle.ending.title}: ${chronicle.ending.cause ?? ''}`.trim());
+    if (chronicle.epilogue?.text) lines.push('', chronicle.epilogue.text);
+    if (chronicle.epitaph) lines.push('', chronicle.epitaph);
+    return `${lines.join('\n').trim()}\n`;
+}
+
+export async function exportArchive(accountRoot, id, format = 'json') {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const { chronicle, seal } = openArchive(root, id);
+        if (format === 'text') return { type: 'text/plain; charset=utf-8', filename: `${id}.txt`, body: chronicleText(chronicle) };
+        return { type: 'application/json; charset=utf-8', filename: `${id}.json`, body: `${JSON.stringify({ chronicle, seal }, null, 2)}\n` };
+    });
+}
+
+// The one way to delete a chronicle: the player types its title, and a tombstone stays.
+export async function removeArchive(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => withLock(accountLockKey(root), () => {
+        const { chronicle } = openArchive(root, id);
+        if (body.confirm !== chronicle.title) {
+            throw new StoreError(400, 'confirm_mismatch', 'Type the chronicle title exactly to remove it.');
+        }
+        fs.rmSync(archiveDir(root, id), { recursive: true, force: true });
+        const register = readRegister(root) ?? emptyRegister();
+        const row = tombstone(register, id, { at: now() });
+        writeRegister(root, register);
+        return { removed: true, id, tombstone: row };
+    }));
+}
+
+let qigOverride = null;
+
+function directoriesFor(root, accountRoot) {
+    return accountDirectories.get(root) ?? (accountRoot ? { root: accountRoot } : null);
+}
+
+export async function getQigArtStatus(accountRoot, options = {}) {
+    const root = await ready(accountRoot);
+    const directories = options.directories ?? directoriesFor(root, accountRoot);
+    const settingsOverride = options.settingsOverride ?? qigOverride?.settings ?? null;
+    return getQigStatus({ directories, settingsOverride });
+}
+
+export async function listCampaignArtAssets(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const { archived } = resolveCampaignOrArchiveDir(root, id);
+    const listed = listCampaignAssets(root, id);
+    let slots = {};
+    let packDefaults = { sceneBg: null, gmSprites: {} };
+    if (archived) {
+        const { chronicle } = openArchive(root, id);
+        slots = clone(chronicle?.assets ?? {});
+    } else {
+        const loaded = loadCampaign(root, id);
+        slots = clone(loaded.state?.assets ?? {});
+        const dataRoot = resolveArtDataRoot(root);
+        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot });
+        const gm = loaded.campaign?.frozen?.gm;
+        const baseGmSprites = gm?.kind === 'house'
+            ? { ...(gm.sprites ?? {}), ...houseGmArtSprites(gm.id, { dataRoot }) }
+            : { ...(gm?.sprites ?? {}) };
+        packDefaults = {
+            sceneBg: baseArt?.sceneBg ?? null,
+            sceneBgChapter: baseArt?.sceneBgChapter ?? null,
+            sceneBgInstalled: Boolean(baseArt?.sceneBgInstalled),
+            gmSprites: baseGmSprites,
+        };
+    }
+    const qig = await getQigArtStatus(accountRoot);
+    return {
+        campaignId: id,
+        archived,
+        readOnly: archived,
+        assets: listed.assets,
+        slots,
+        availableSlots: listed.availableSlots,
+        packDefaults,
+        qig,
+    };
+}
+
+export async function uploadCampaignArtAsset(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        const result = await uploadCampaignAsset(root, id, body);
+        const fresh = loadCampaign(root, id);
+        const world = readWorld(fresh.dir);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            asset: result.asset,
+            assigned: result.assigned,
+            cutout: result.cutout,
+            slots: clone(fresh.state?.assets ?? {}),
+            campaign: view,
+        };
+    });
+}
+
+export async function cutoutCampaignArtAsset(accountRoot, id, assetId) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        const result = await cutoutCampaignAsset(root, id, assetId);
+        const fresh = loadCampaign(root, id);
+        const world = readWorld(fresh.dir);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            asset: result.asset,
+            refreshedSlots: result.refreshedSlots,
+            cutout: result.cutout,
+            slots: clone(fresh.state?.assets ?? {}),
+            campaign: view,
+        };
+    });
+}
+
+export async function assignCampaignArtSlot(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        const result = assignCampaignSlot(root, id, body);
+        const fresh = loadCampaign(root, id);
+        const world = readWorld(fresh.dir);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            slot: result.slot,
+            asset: result.asset,
+            slots: result.slots,
+            campaign: view,
+        };
+    });
+}
+
+export async function deleteCampaignArtAsset(accountRoot, id, assetId) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        const result = removeCampaignAsset(root, id, assetId);
+        const fresh = loadCampaign(root, id);
+        const world = readWorld(fresh.dir);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            deleted: result.deleted,
+            clearedSlots: result.clearedSlots,
+            slots: result.slots,
+            campaign: view,
+        };
+    });
+}
+
+export async function readCampaignArtAsset(accountRoot, id, assetId) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return readCampaignAssetById(root, id, assetId);
+}
+
+export async function generateCampaignArtAsset(accountRoot, id, body, options = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        assertWritableCampaign(root, id);
+        const loaded = loadCampaign(root, id);
+        const world = readWorld(loaded.dir);
+        const slotInfo = body?.slot ? validateSlot(body.slot) : null;
+        const kind = body?.kind === 'sprite' || slotInfo?.kind === 'sprite' ? 'sprite' : 'background';
+        const slot = slotInfo ? slotInfo.slot : (kind === 'background' ? 'scene' : 'gm:neutral');
+        const directories = options.directories ?? directoriesFor(root, accountRoot);
+        const locationId = loaded.state?.scene?.location;
+        const locationObj = (world?.sealed?.locations ?? []).find(entry => entry.id === locationId);
+        const gmName = loaded.campaign?.frozen?.gm?.displayName || 'Narrator';
+        const actorName = body?.actorName || (slot.startsWith('gm:') ? gmName : (body?.label || 'Companion'));
+        const expression = body?.expression || (slot.startsWith('gm:') ? slot.slice(3) : 'neutral');
+
+        const generated = await generateCampaignQigAsset({
+            root,
+            campaignId: id,
+            directories,
+            kind,
+            slot,
+            label: body?.label ?? '',
+            subject: body?.subject ?? '',
+            styleNote: body?.styleNote ?? '',
+            genre: loaded.campaign?.frozen?.genre ?? '',
+            locationName: body?.locationName || locationObj?.name || '',
+            sceneTitle: loaded.state?.scene?.title || '',
+            sceneSummary: body?.sceneSummary || loaded.state?.opening?.text || '',
+            actorName,
+            actorRole: body?.actorRole || '',
+            expression,
+            chromaKey: body?.chromaKey === 'green' ? 'green' : 'magenta',
+            useReference: Boolean(body?.useReference || body?.referenceAssetId),
+            referenceAssetId: body?.referenceAssetId ?? null,
+            focal: body?.focal,
+            signal: options.signal ?? null,
+            qigRunner: options.qigRunner ?? qigOverride?.runner ?? null,
+            settingsOverride: options.settingsOverride ?? qigOverride?.settings ?? null,
+        });
+
+        const fresh = loadCampaign(root, id);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            asset: generated.asset,
+            slot: generated.slot,
+            usedEditMode: generated.usedEditMode,
+            cutoutApplied: generated.cutoutApplied,
+            view,
+        };
+    });
+}
+
+/**
+ * Runs J10 (sprite expression/actor shortlist) and J11 (scene background shortlist)
+ * for the live campaign, falling back cleanly when Jev is off or slow.
+ */
+export async function selectCampaignVisuals(accountRoot, id, {
+    sceneText = '',
+    tone = '',
+    inBattle = false,
+    signal = null,
+    timeoutMs,
+} = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const loaded = openLive(root, id);
+    const world = readWorld(loaded.dir);
+    const view = viewOf(root, id, loaded, world);
+    const decision = await decisionFor(root);
+
+    const gm = view.frozen?.gm;
+    const gmName = gm?.displayName || 'Narrator';
+    const spriteCandidates = [];
+    for (const expr of ['neutral', 'pleased', 'dramatic', 'worried', 'mischievous', 'battle']) {
+        if (gm?.sprites?.[expr]) {
+            spriteCandidates.push({
+                id: `gm:${expr}`,
+                actorId: 'gm',
+                slot: `gm:${expr}`,
+                label: `${gmName} (${expr})`,
+                expression: expr,
+                summary: `${gmName} showing a ${expr} expression`,
+            });
+        }
+    }
+    for (const npc of view.state?.npcs ?? []) {
+        if (npc.sprite) {
+            spriteCandidates.push({
+                id: `cast:${npc.id}`,
+                actorId: npc.id,
+                slot: `cast:${npc.id}`,
+                label: npc.name,
+                expression: npc.expression || 'neutral',
+                summary: npc.role || npc.name,
+            });
+        }
+    }
+
+    const bgCandidates = [];
+    const locId = view.state?.scene?.location;
+    const locName = view.state?.scene?.locationName || '';
+    const assignedSlots = loaded.state?.assets ?? {};
+    if (locId && assignedSlots[`location:${locId}`]?.url) {
+        bgCandidates.push({
+            id: assignedSlots[`location:${locId}`].assetId || `location:${locId}`,
+            slot: `location:${locId}`,
+            label: assignedSlots[`location:${locId}`].label || locName || 'Location backdrop',
+            url: assignedSlots[`location:${locId}`].url,
+            source: assignedSlots[`location:${locId}`].source || 'custom',
+            priority: 30,
+        });
+    }
+    if (assignedSlots.scene?.url) {
+        bgCandidates.push({
+            id: assignedSlots.scene.assetId || 'scene',
+            slot: 'scene',
+            label: assignedSlots.scene.label || 'Scene backdrop',
+            url: assignedSlots.scene.url,
+            source: assignedSlots.scene.source || 'custom',
+            priority: 20,
+        });
+    }
+    if (view.art?.sceneBg) {
+        bgCandidates.push({
+            id: 'pack-scene',
+            slot: 'pack',
+            label: locName || view.state?.scene?.title || 'Pack backdrop',
+            url: view.art.sceneBg,
+            source: 'pack',
+            priority: 10,
+        });
+    }
+
+    const text = sceneText || loaded.state?.turns?.at(-1)?.narration || loaded.state?.opening?.text || '';
+    const [sprite, background] = await Promise.all([
+        selectSpriteVisual(decision, {
+            sceneText: text,
+            candidates: spriteCandidates,
+            inBattle: inBattle || loaded.state?.mode === 'battle',
+            tone,
+            signal,
+            timeoutMs,
+        }),
+        selectSceneBackground(decision, {
+            sceneText: text,
+            locationName: locName,
+            candidates: bgCandidates,
+            signal,
+            timeoutMs,
+        }),
+    ]);
+    return { sprite, background };
+}
+
+// Test hooks: these never run in normal play.
+export const testing = Object.freeze({
+    runner,
+    failJobs(kind, count, code = 'job_failed', message = null) {
+        jobFaults.set(kind, { remaining: count, code, message });
+    },
+    clearFaults() {
+        jobFaults.clear();
+    },
+    setQig(override) {
+        qigOverride = override ?? null;
+    },
+    // Narrates with a scripted provider: { binding, generate, orchestration }; null restores settings.
+    setNarrator(narrator) {
+        narratorOverride = narrator ? { directories: null, orchestration: 'auto', ...narrator } : null;
+    },
+    // Stands in for the generation layer ({ profiles, service, version }), so the
+    // saved Storyteller choice resolves without real secrets; null restores it.
+    setGenerationModules(modules) {
+        generationOverride = modules ?? null;
+    },
+    // Lists a card's expression sprites without the protected media store.
+    setSpriteLister(lister) {
+        spriteListerOverride = lister;
+    },
+    // Uses this Decision role connection (createDecision) or null for off; undefined restores settings.
+    setDecision(decision) {
+        decisionOverride = decision === undefined ? NO_OVERRIDE : decision;
+    },
+    // The J15 answer waiting for a campaign's current battle round, if any.
+    tactics(accountRoot, id) {
+        return waitForTactics(rootFor(accountRoot), id);
+    },
+    idle() {
+        return runner.idle();
+    },
+    // Sets the stall timeout (ms) used to abort hung jobs; null restores the 300 s default.
+    setStallTimeoutMs(ms) {
+        runner.setStallTimeoutMs(ms);
+    },
+    getStallTimeoutMs() {
+        return runner.getStallTimeoutMs();
+    },
+    // Forgets in-memory jobs and recovery, as a restarted server would.
+    restart() {
+        runner.reset();
+        runner.setStallTimeoutMs(null);
+        resetRecoveryMemo();
+        jobFaults.clear();
+        tacticJobs.clear();
+        storytellerNotices.clear();
+        jobProgress.clear();
+    },
+});

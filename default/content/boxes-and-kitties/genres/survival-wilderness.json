@@ -1,0 +1,537 @@
+{
+    "schema": "bk.genre/1",
+    "id": "survival-wilderness",
+    "label": "Wilderness Survival",
+    "pitch": "Lost beyond the last road with a half-full pack, a soggy map and a long, wild way home.",
+    "toneWords": [
+        "endurance",
+        "solitude",
+        "wonder",
+        "cold",
+        "resourceful",
+        "quiet"
+    ],
+    "narrationGuide": "Weather and terrain are the main characters. Track the body closely: hunger, cold, sore feet and tired hands. Let small wins, a dry match or a clear stream, feel enormous. The wild is not cruel, only indifferent and beautiful.",
+    "skills": [
+        {
+            "id": "foraging",
+            "label": "Foraging",
+            "attribute": "perception"
+        },
+        {
+            "id": "navigation",
+            "label": "Navigation",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "climbing",
+            "label": "Climbing",
+            "attribute": "strength"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Will",
+        "supplies": "Supplies"
+    },
+    "clockLabels": {
+        "doom": "Winter Closes In",
+        "objective": "The Way Home"
+    },
+    "statusPool": [
+        "wounded",
+        "bleeding",
+        "poisoned",
+        "exhausted",
+        "frightened",
+        "inspired",
+        "hidden"
+    ],
+    "mechanics": {
+        "signatureRule": "exposure-clock",
+        "doomRate": 0.9,
+        "harmMix": {
+            "health": 0.6,
+            "resolve": 0.4
+        },
+        "startingSupplies": 2,
+        "suppliesTickEvery": 3
+    },
+    "complicationDeck": [
+        {
+            "id": "twisted-ankle",
+            "stake": "harm",
+            "minor": true,
+            "title": "Twisted Ankle",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A loose stone rolls underfoot and your ankle folds with a hot jolt of pain."
+        },
+        {
+            "id": "fall-among-scree",
+            "stake": "harm",
+            "minor": false,
+            "title": "A Fall Among the Scree",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "The slope slides out from under you and you tumble, grasping, down a river of broken rock."
+        },
+        {
+            "id": "bear-in-the-clearing",
+            "stake": "harm",
+            "minor": false,
+            "title": "Bear in the Clearing",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "A bear rises from the berry bushes, and its swipe tears through your jacket before you can scramble away."
+        },
+        {
+            "id": "bad-berries",
+            "stake": "harm",
+            "minor": true,
+            "title": "Bad Berries",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "poisoned"
+                }
+            ],
+            "mustDepict": "The berries tasted fine, but an hour later your stomach knots and the trees start to sway."
+        },
+        {
+            "id": "howls-after-dark",
+            "stake": "nerve",
+            "minor": true,
+            "title": "Howls After Dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Somewhere beyond the firelight, the howling starts again, closer this time."
+        },
+        {
+            "id": "whiteout",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Whiteout",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Snow swallows the world until you cannot tell the ground from the sky or your own tracks from nothing."
+        },
+        {
+            "id": "damp-matches",
+            "stake": "resource",
+            "minor": true,
+            "title": "Damp Matches",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "You strike match after match and each one fizzles in your cold fingers."
+        },
+        {
+            "id": "raided-pack",
+            "stake": "resource",
+            "minor": false,
+            "title": "The Pack Is Raided",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -3
+                }
+            ],
+            "mustDepict": "You wake to find your pack torn open and your food scattered among the paw prints."
+        },
+        {
+            "id": "cache-is-empty",
+            "stake": "resource",
+            "minor": false,
+            "title": "The Cache Is Empty",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                },
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "You dig out the supply cache you walked three days to reach, and find only rust and rot."
+        },
+        {
+            "id": "river-has-risen",
+            "stake": "time",
+            "minor": true,
+            "title": "The River Has Risen",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Overnight rain has turned the easy ford into brown, roaring water."
+        },
+        {
+            "id": "storm-front",
+            "stake": "time",
+            "minor": false,
+            "title": "Storm Front",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "The sky to the west turns the colour of a bruise, and you must dig in and wait it out."
+        },
+        {
+            "id": "predator-has-your-scent",
+            "stake": "exposure",
+            "minor": true,
+            "title": "A Predator Has Your Scent",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Fresh tracks circle your camp, and they were not there when you went to sleep."
+        },
+        {
+            "id": "caught-in-the-open",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Caught in the Open",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                },
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Wind and sleet hammer you on a bare ridge with no tree or rock to shelter behind."
+        },
+        {
+            "id": "quarrel-by-the-fire",
+            "stake": "relationship",
+            "minor": true,
+            "title": "A Quarrel by the Fire",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Tired and hungry, you and your companion snap at each other over the last of the tea."
+        },
+        {
+            "id": "companion-turns-back",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Your Companion Turns Back",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                }
+            ],
+            "mustDepict": "Your companion shoulders their pack, says they are done, and heads back the way you came."
+        },
+        {
+            "id": "torn-boot",
+            "stake": "gear",
+            "minor": true,
+            "title": "A Torn Boot",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "The sole of your boot peels away with a wet rip, and every step now lets the cold in."
+        },
+        {
+            "id": "compass-in-the-rapids",
+            "stake": "gear",
+            "minor": false,
+            "title": "Lost in the Rapids",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your best tool slips from your grip mid-crossing and vanishes into the white water."
+        },
+        {
+            "id": "dead-end-ravine",
+            "stake": "position",
+            "minor": true,
+            "title": "Dead-End Ravine",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "The ravine narrows and ends in a sheer wall of dripping rock."
+        },
+        {
+            "id": "ice-gives-way",
+            "stake": "position",
+            "minor": false,
+            "title": "The Ice Gives Way",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "health",
+                    "value": -3
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The frozen lake cracks like a gunshot and you plunge to the waist in black water."
+        },
+        {
+            "id": "lost-in-the-dark-woods",
+            "stake": "position",
+            "minor": false,
+            "title": "Lost in the Dark Woods",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "Night falls fast among the pines, and every direction looks exactly the same."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "hornet-swarm",
+            "name": "Hornet Swarm",
+            "template": "minion",
+            "about": "Disturb the nest and the whole hillside seems to hum."
+        },
+        {
+            "id": "grey-wolves",
+            "name": "Grey Wolf Pack",
+            "template": "minion",
+            "about": "Patient, clever and happy to follow you for days."
+        },
+        {
+            "id": "wild-boar",
+            "name": "Wild Boar",
+            "template": "skirmisher",
+            "about": "Bad-tempered, low to the ground and surprisingly fast."
+        },
+        {
+            "id": "poachers",
+            "name": "Desperate Poachers",
+            "template": "skirmisher",
+            "about": "Armed, hungry and very keen that no one learns where they set their traps."
+        },
+        {
+            "id": "mountain-lion",
+            "name": "Mountain Lion",
+            "template": "elite",
+            "about": "You never see it until it has already chosen you."
+        },
+        {
+            "id": "black-bear",
+            "name": "Black Bear",
+            "template": "elite",
+            "about": "Huge, hungry after the long sleep, and not at all afraid of you."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "forest-ranger",
+            "name": "Forest Ranger",
+            "about": "Knows every trail and fire lookout, and carries a radio that sometimes works."
+        },
+        {
+            "id": "old-trapper",
+            "name": "Old Trapper",
+            "about": "Gruff, generous with stew, and full of stories that turn out to be useful."
+        },
+        {
+            "id": "lost-hiker",
+            "name": "Lost Hiker",
+            "about": "Underprepared, frightened, and braver than either of you expected."
+        },
+        {
+            "id": "loyal-hound",
+            "name": "Loyal Hound",
+            "about": "Follows your scent, finds the path and warns you before you hear the danger."
+        }
+    ],
+    "lootTheme": [
+        "flint and steel",
+        "dried trout",
+        "coils of rope",
+        "wool socks",
+        "water purifying tablets",
+        "trail mix",
+        "signal flares",
+        "medicinal moss",
+        "birch bark tinder",
+        "snare wire"
+    ],
+    "locationSeeds": [
+        "pine forest",
+        "glacial lake",
+        "abandoned fire lookout",
+        "granite pass",
+        "beaver marsh",
+        "collapsed mine",
+        "river canyon",
+        "alpine meadow",
+        "trapper's cabin"
+    ],
+    "namingBank": {
+        "people": [
+            "Maren Holt",
+            "Oskar Brandt",
+            "June Okafor",
+            "Tom Vasquez",
+            "Ruth Lindqvist",
+            "Sam Achterberg",
+            "Nell Carver",
+            "Joe Whitlock",
+            "Ada Fenwick",
+            "Callum Reid"
+        ],
+        "places": [
+            "Bitterroot Pass",
+            "Kettle Lake",
+            "Hollow Pine Ridge",
+            "Gravel Fork",
+            "Lantern Peak",
+            "Starve Creek",
+            "Owl Hollow"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "You walk out of the trees on your own two feet, stronger and stranger than the person who walked in.",
+        "victory": "Headlights on the logging road, a blanket round your shoulders, and the long way home is behind you.",
+        "pyrrhic": "You make it out, thinner and scarred, and you leave something of yourself up on the mountain.",
+        "defeat": "A rescue helicopter finds you huddled by a dying fire, alive but beaten by the wild.",
+        "broken": "You are found safe, but you never again sleep easily with the window open to the trees.",
+        "death": "The snow falls softly over your last camp, and the forest keeps your story.",
+        "forfeit": "You light the flare and wait for someone else to carry you home."
+    },
+    "art": {
+        "qigStyle": "landscape",
+        "promptFragments": [
+            "vast untouched wilderness",
+            "lone hiker with a heavy pack",
+            "pine forests and snowy peaks",
+            "dramatic natural light and weather"
+        ],
+        "negativeFragments": [
+            "cities",
+            "paved roads",
+            "crowds"
+        ],
+        "backgroundSet": [
+            "bg-sw-pine-forest",
+            "bg-sw-glacial-lake",
+            "bg-sw-fire-lookout",
+            "bg-sw-granite-pass",
+            "bg-sw-river-canyon",
+            "bg-sw-alpine-meadow"
+        ],
+        "spriteSet": [
+            "sp-sw-hiker",
+            "sp-sw-ranger",
+            "sp-sw-trapper",
+            "sp-sw-wolf",
+            "sp-sw-bear",
+            "sp-sw-hound"
+        ],
+        "atmosphere": {
+            "hue": 100,
+            "strength": 0.35
+        }
+    },
+    "content": {
+        "defaultIntensity": "mild",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

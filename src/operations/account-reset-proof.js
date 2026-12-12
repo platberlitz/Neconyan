@@ -3,7 +3,7 @@ import { readRoleplayAccountResetLocked, roleplayHash, roleplayLease } from '../
 export const accountResetOperationKey = value => `application:${roleplayHash([value.account.accountId, value.key])}`;
 export const accountResetResult = receipt => ({ reset: true, account: receipt.result });
 
-/** A lost job ledger after reset is reconciled from the permanent reset receipt, never by resetting again. */
+/** A lost job store after reset is reconciled from the permanent reset receipt, never by resetting again. */
 export function reconcileAccountReset(value, lease) {
     if (value.kind !== 'account-reset' || value.state !== 'accepted') return false;
     const receipt = readRoleplayAccountResetLocked(lease, value.account, accountResetOperationKey(value));
