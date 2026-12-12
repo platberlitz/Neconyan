@@ -30,7 +30,7 @@ async function playTurns(page, count, phone) {
     }
 }
 
-const PRESETS = ['visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal'];
+const PRESETS = ['phantom-stage', 'cinema-dock', 'standing-stage', 'casebook-column', 'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'tactical-minimal'];
 
 // Picks a Table Studio preset from the table menu and returns to the table.
 async function usePreset(page, phone, preset) {
@@ -92,7 +92,7 @@ for (const device of ['desktop', 'phone']) {
                 await screenshot(page, info, `${device}-table-${preset}-plum-dark`);
             }
         } finally {
-            await usePreset(page, phone, 'storybook-folio');
+            await usePreset(page, phone, phone ? 'phantom-stage' : 'storybook-folio');
             await useTheme(page, 'Neconyan Calico');
         }
         expect(failures).toEqual([]);

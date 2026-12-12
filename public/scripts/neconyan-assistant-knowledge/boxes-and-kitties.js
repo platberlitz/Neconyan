@@ -53,16 +53,16 @@ export default [
     },
     {
         id: 'bk.studio-prompts-perf',
-        title: 'Boxes & Kitties: Table Studio, reading flow, custom notes and performance',
-        keys: ['Table Studio', 'Storybook Folio', 'Cinematic Stage', 'Visual Novel Stage', 'Atmospheric Full-Bleed', 'Chronicle Book', 'Tactical Minimal', 'Reading flow', 'Book pages', 'Classic scroll', 'Rules & narrator notes', 'Immutable hard rules', 'Custom narrator notes', 'Device performance', 'Boxes & Kitties performance'],
+        title: 'Boxes & Kitties: Table Studio, mobile layouts, reading flow, notes and performance',
+        keys: ['Table Studio', 'Phantom Stage', 'Cinema Dock', 'Standing Stage', 'Casebook Column', 'Pantheon Plaque', 'Classic VN', 'NVL Overlay', 'Storybook Folio', 'Tactical Minimal', 'Cinematic Stage', 'Visual Novel Stage', 'Atmospheric Full-Bleed', 'Chronicle Book', 'Reading flow', 'Book pages', 'Classic scroll', 'Rules & narrator notes', 'Immutable hard rules', 'Custom narrator notes', 'Device performance', 'Boxes & Kitties performance', 'mobile layout', 'phone layout', 'Edit layout for'],
         sources: [
             bk + 'views/table-studio.js',
             bk + 'shared/ui-schema.js',
             bk + 'components/prompt-panel.js',
             bk + 'components/perf-control.js',
         ],
-        anchors: ['Storybook Folio', 'Cinematic Stage', 'Atmospheric Full-Bleed', 'Chronicle Book', 'Tactical Minimal', 'Reading flow', 'Book pages', 'Classic scroll', 'Rules & narrator notes', 'Immutable hard rules', 'Custom narrator notes (optional)', 'Device performance'],
-        content: 'Table Studio styles the Boxes & Kitties table across tabbed panels with five presets: Storybook Folio, Cinematic Stage, Atmospheric Full-Bleed, Chronicle Book and Tactical Minimal, plus per-device looks. Reading flow switches between Book pages (the default one-beat-per-page view) and Classic scroll. Under Rules & narrator notes, Immutable hard rules shows the locked server rules, while Custom narrator notes (optional) accepts up to 1,200 characters of lower-priority tone and pacing guidance before Begin or during play without altering frozen rules. Device performance offers Auto, Lite, Balanced and Rich tiers: Auto follows Low-memory mode and Reduced Motion, and Lite trims transitions and releases off-screen stage art in the background.',
+        anchors: ['Phantom Stage', 'Cinema Dock', 'Standing Stage', 'Casebook Column', 'Pantheon Plaque', 'Classic VN', 'NVL Overlay', 'Storybook Folio', 'Tactical Minimal', 'Edit layout for', 'Reading flow', 'Book pages', 'Classic scroll', 'Rules & narrator notes', 'Immutable hard rules', 'Custom narrator notes (optional)', 'Device performance'],
+        content: 'Table Studio styles the Boxes & Kitties table across tabbed panels with nine presets: Phantom Stage (default on phones), Cinema Dock, Standing Stage, Casebook Column, Pantheon Plaque, Classic VN, NVL Overlay, Storybook Folio (default on desktop) and Tactical Minimal, with an Edit layout for Phone or Desktop switch and miniature wireframes. On phones the main play stage locks to one screen with visible stage sprites and slide-up drawers. Reading flow switches between Book pages (the default one-beat-per-page view) and Classic scroll. Under Rules & narrator notes, Immutable hard rules shows the locked server rules, while Custom narrator notes (optional) accepts up to 1,200 characters of lower-priority tone and pacing guidance before Begin or during play without altering frozen rules. Device performance offers Auto, Lite, Balanced and Rich tiers: Auto follows Low-memory mode and Reduced Motion, and Lite trims transitions and releases off-screen stage art in the background.',
     },
     {
         id: 'bk.prose-trope-panels',

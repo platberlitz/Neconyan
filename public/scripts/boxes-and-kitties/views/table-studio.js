@@ -158,6 +158,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     let previewMode = 'dialogue';
     let profiles = [];
     let saveTimer = 0;
+    let dirty = false;
     let saving = Promise.resolve();
     let decisionRules = null;
     let rulesMeta = null;
@@ -300,6 +301,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         activeTab = id;
         for (const btn of studioTabButtons) btn.setAttribute('aria-selected', String(btn.dataset.bkStudioTab === id));
         for (const [key, panel] of Object.entries(studioPanels)) panel.hidden = key !== id;
+        if (id === 'choices-widgets' && previewMode !== 'choices') {
+            previewMode = 'choices';
+            if (previewBox.childElementCount) drawPreview();
+        }
     }
     setStudioTab(activeTab);
 
@@ -347,6 +352,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function change(group, key, value) {
+        if (group === 'plaques') previewMode = 'choices';
         const preset = activePresetFor(editDevice);
         const values = resolveUi(ui, { device: editDevice });
         values[group] = { ...values[group], [key]: value };
@@ -430,14 +436,18 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
 
     function queueSave() {
         window.clearTimeout(saveTimer);
+        dirty = true;
         say('Saving...');
         saveTimer = window.setTimeout(() => {
+            saveTimer = 0;
+            dirty = false;
             saving = saving.then(() => save()).catch(() => undefined);
         }, SAVE_DELAY_MS);
     }
 
     async function save() {
         const state = look.get();
+        dirty = false;
         try {
             const settings = await api.putUi(state.revision, ui);
             look.adopt(settings);
@@ -456,10 +466,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     async function flush() {
-        if (saveTimer) {
+        if (saveTimer || dirty) {
             window.clearTimeout(saveTimer);
             saveTimer = 0;
-            if (!deviceOwn && status.textContent === 'Saving...') saving = saving.then(() => save()).catch(() => undefined);
+            dirty = false;
+            if (!deviceOwn) saving = saving.then(() => save()).catch(() => undefined);
         }
         await saving;
     }

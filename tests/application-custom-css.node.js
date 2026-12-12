@@ -111,10 +111,10 @@ authoringRenameTest('a lost acknowledgement after saving finishes without overwr
 test('Custom CSS AI prompt and palette snapshot expose Boxes & Kitties hooks and tokens', () => {
     assert.ok(CUSTOM_CSS_AI_SYSTEM_PROMPT.includes('#bk-root'));
     assert.ok(CUSTOM_CSS_AI_SYSTEM_PROMPT.includes('Table Studio'));
-    for (const preset of ['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal']) {
+    for (const preset of ['phantom-stage', 'cinema-dock', 'standing-stage', 'casebook-column', 'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'storybook-folio', 'tactical-minimal']) {
         assert.ok(CUSTOM_CSS_AI_SYSTEM_PROMPT.includes(preset), `Missing preset ${preset}`);
     }
-    for (const token of ['--bk-table', '--bk-page', '--bk-plaque', '--bk-accent', '--bk-on-accent', '--bk-stage-height']) {
+    for (const token of ['--bk-table', '--bk-page', '--bk-plaque', '--bk-accent', '--bk-on-accent', '--bk-stage-height', '--bk-stage-dark', '--bk-actor-scale']) {
         assert.ok(CUSTOM_CSS_AI_PALETTE_VARIABLES.includes(token), `Missing palette variable ${token}`);
         assert.ok(CUSTOM_CSS_AI_SYSTEM_PROMPT.includes(token), `Missing prompt token ${token}`);
     }

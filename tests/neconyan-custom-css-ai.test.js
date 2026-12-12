@@ -346,19 +346,20 @@ describe('Neconyan Custom CSS AI helper', () => {
         const { CUSTOM_CSS_AI_PALETTE_VARIABLES } = await import('../public/scripts/neconyan-custom-css-core.js');
         const [system] = helper.buildCustomCssAIMessages({ instruction: 'Restyle the Boxes & Kitties table plaques', mode: 'append' });
         const bkCss = fs.readFileSync(new URL('../public/css/neconyan-boxes-and-kitties.css', import.meta.url), 'utf8');
+        const bkLayoutsCss = fs.readFileSync(new URL('../public/css/neconyan-boxes-and-kitties-layouts.css', import.meta.url), 'utf8');
         const uiSchema = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/shared/ui-schema.js', import.meta.url), 'utf8');
 
         expect(system.content).toContain('#bk-root');
         expect(system.content).toContain('body.bk-open');
         expect(system.content).toContain('Table Studio');
-        expect(system.content).toContain('data-bk-layout="storybook-folio"|"visual-novel"|"full-bleed"|"chronicle-book"|"tactical-minimal"');
+        expect(system.content).toContain('data-bk-layout="phantom-stage"|"cinema-dock"|"standing-stage"|"casebook-column"|"pantheon-plaque"|"classic-adv"|"nvl-overlay"|"storybook-folio"|"tactical-minimal"');
         expect(system.content).toContain('data-bk-perf="lite"|"balanced"|"rich"');
-        for (const preset of ['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal']) {
+        for (const preset of ['phantom-stage', 'cinema-dock', 'standing-stage', 'casebook-column', 'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'storybook-folio', 'tactical-minimal']) {
             expect(uiSchema).toContain(`'${preset}'`);
             expect(system.content).toContain(preset);
         }
-        for (const token of ['--bk-table', '--bk-page', '--bk-plaque', '--bk-tray', '--bk-ink', '--bk-accent', '--bk-on-accent', '--bk-radius-plaque', '--bk-narration-size', '--bk-stage-height']) {
-            expect(bkCss).toContain(token);
+        for (const token of ['--bk-table', '--bk-page', '--bk-plaque', '--bk-tray', '--bk-ink', '--bk-accent', '--bk-on-accent', '--bk-radius-plaque', '--bk-narration-size', '--bk-stage-height', '--bk-stage-dark', '--bk-actor-scale']) {
+            expect(`${bkCss}\n${bkLayoutsCss}`).toContain(token);
             expect(CUSTOM_CSS_AI_PALETTE_VARIABLES).toContain(token);
             expect(system.content).toContain(token);
         }

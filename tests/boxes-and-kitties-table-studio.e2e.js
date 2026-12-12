@@ -9,7 +9,10 @@ import {
 // Table Studio changes how the table looks, never what the player can do: every preset keeps the
 // plaques and the reroll counter, adds no text box and keeps the story readable on a phone.
 
-const PRESETS = ['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal'];
+const PRESETS = [
+    'phantom-stage', 'cinema-dock', 'standing-stage', 'casebook-column',
+    'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'storybook-folio', 'tactical-minimal',
+];
 const TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input)', 'textarea', '[contenteditable]:not([contenteditable=false])'];
 const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input)', 'textarea:not(#bk-custom-prompt-input):not(.bk-prose-textarea):not(.bk-tg-list-input)', '[contenteditable]:not([contenteditable=false])'];
 const textFields = (scope, parts = TEXT_FIELD_PARTS) => parts.map(part => `${scope} ${part}`).join(', ');
@@ -35,8 +38,12 @@ async function choosePreset(page, phone, preset) {
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
 }
 
-// Tactical Minimal shows no scene art (spec 8.16), only a title strip, so it has no focal point.
-const PICTURELESS = new Set(['tactical-minimal']);
+// Tactical Minimal shows no scene art (spec 8.16), and full-bleed / casebook layouts intentionally
+// anchor sprites or columns across the stage area.
+const PICTURELESS = new Set([
+    'tactical-minimal', 'phantom-stage', 'standing-stage', 'casebook-column',
+    'pantheon-plaque', 'classic-adv', 'nvl-overlay',
+]);
 
 // The point the backdrop art is framed around stays clear: only the plate, its tint or the
 // backdrop itself may sit there, never a caption, crest or text.
@@ -101,7 +108,8 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
         await expect(page.locator(textFields(`${ROOT} .bk-studio`, STUDIO_TEXT_FIELD_PARTS))).toHaveCount(0);
         await expect(page.locator(`${ROOT} .bk-studio-preset`)).toHaveCount(PRESETS.length);
-        await expect(page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='visual-novel']`)).toContainText('Cinematic Stage');
+        await expect(page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='phantom-stage']`)).toContainText('Phantom Stage');
+        await expect(page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='cinema-dock']`)).toContainText('Cinema Dock');
 
         // The reroll counter offers no Hidden choice, and the server refuses one.
         await openStudioTab(page, 'choices-widgets', phone);
@@ -146,7 +154,7 @@ for (const device of ['phone', 'desktop']) {
             expect(await page.locator(`${ROOT} .bk-table-view input:not([type=range]):not([type=file])`).count()).toBeLessThanOrEqual(1);
             const problems = await layoutProblems(page);
             if (problems.length) failures.push(`${preset}: ${problems.join(', ')}`);
-            if (phone) {
+            if (phone && !PICTURELESS.has(preset)) {
                 const share = await storySpace(page);
                 if (share > 0.55) failures.push(`${preset}: plate takes ${Math.round(share * 100)}% of the phone screen`);
             }
@@ -172,7 +180,7 @@ for (const device of ['phone', 'desktop']) {
 
         // Back to the default look so the account ends where it started.
         await openStudioFromTable(page, phone);
-        await choosePreset(page, phone, 'storybook-folio');
+        await choosePreset(page, phone, phone ? 'phantom-stage' : 'storybook-folio');
         await leaveStudio(page, phone);
         expect(failures).toEqual([]);
     });

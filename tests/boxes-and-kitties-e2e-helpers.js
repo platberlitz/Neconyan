@@ -30,7 +30,7 @@ export async function openAccount(app, { phone = false, activeConnection = false
 export async function openMode(page) {
     await page.evaluate(() => window.NeconyanShell.activateMode('boxes-and-kitties'));
     await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
-    await page.waitForFunction(() => Boolean(document.querySelector('#bk-stylesheet')?.sheet));
+    await page.waitForFunction(() => Boolean(document.querySelector('#bk-stylesheet')?.sheet && document.querySelector('#bk-layouts-stylesheet')?.sheet));
 }
 
 export async function press(page, locator, phone) {

@@ -184,7 +184,7 @@ for (const device of ['phone', 'desktop']) {
             await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
             await press(page, page.locator(`${ROOT} .bk-menu-item`, { hasText: 'Table Studio' }), phone);
             await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible();
-            await expect(page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='visual-novel']`)).toContainText('Cinematic Stage');
+            await expect(page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='cinema-dock']`)).toContainText('Cinema Dock');
             await screenshot(page, info, `${device}-pages-studio-layout`);
 
             // Toggle writeForPlayer OFF mid-campaign so Chronicle records 'mixed' (Q1).
