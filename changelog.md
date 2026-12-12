@@ -83,6 +83,8 @@
 - In a translated Neconyan, your tags, folders, lorebooks, expressions and **Quick Image Gen** setups now keep the names you gave them. Lorebook and Quick Image Gen counts are worded more clearly.
 - Aligned help buttons, framed groups and resized count fields in **What the chat model sees** on companion cards and in the **Companion** panel for phones and desktops.
 - Saving a chat no longer stops with "Chat integrity check failed" just because **Mewmory** showed hidden messages again or a new server reply was saved a moment earlier. Your change and Neconyan's are both kept.
+- **World Info Lab** now lets you attach any saved lorebooks directly on the Scan tab to test them without activating them on a character, persona, chat or globally, with an option to include Neconyan's active lorebooks alongside them.
+- In **Lorebooks**, clicking a lower entry on desktop no longer jumps the entry list back towards the top, and the entry editor now stays in view beside the list while you scroll.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -180,6 +182,8 @@
 - PR #1209 (2026-12-11) `fix(i18n): keep names as typed and prepare image errors for translation`
 - PR #1210 (2026-12-12) `fix(agents): align and tidy What the chat model sees controls`
 - PR #1211 (2026-12-12) `fix(chats): keep both changes when the server saved the chat first`
+- PR #1212 (2026-12-12) `fix(lorebooks): keep scroll position when opening lower entries on desktop`
+- PR #1213 (2026-12-12) `feat(world-info-lab): attach saved lorebooks directly on the Scan tab`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

@@ -1,1 +1,0 @@
-**World Info Lab** now lets you attach any saved lorebooks directly on the Scan tab to test them without activating them on a character, persona, chat or globally, with an option to include Neconyan's active lorebooks alongside them.
