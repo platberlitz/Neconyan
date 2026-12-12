@@ -1,6 +1,6 @@
 import { getContext, loadHost } from './src/host.js';
 import { SETTINGS_KEY } from './src/constants.js';
-import { getSettings } from './src/settings.js';
+import { getSettings, updateSettings } from './src/settings.js';
 import { clearExtensionData } from './src/ui/data.js';
 import { mountRuntimeUi, unmountRuntimeUi } from './src/ui/runtime.js';
 
@@ -40,17 +40,19 @@ function subscribe(source, eventType, handler) {
     subscriptions.push({ source, eventType, handler });
 }
 
-async function mountOnReady(epoch, signal) {
+async function mountOnReady(epoch, signal, syncSnapshot = () => {}) {
     if (signal.aborted || epoch !== activationEpoch) {
         return;
     }
-    runtimeUi = mountRuntimeUi({ signal });
+    syncSnapshot();
+    runtimeUi = mountRuntimeUi({ signal, onBeforeScan: syncSnapshot });
     runtimeUi.refresh('app-ready');
 
     const host = await loadHost();
     if (signal.aborted || epoch !== activationEpoch) {
         return;
     }
+    syncSnapshot();
     runtimeUi?.setAvailability(host);
 }
 
@@ -76,8 +78,13 @@ export function init() {
         return;
     }
 
+    let settingsSnapshot = scanSettingsSnapshot(context);
+    const syncSnapshot = () => {
+        settingsSnapshot = scanSettingsSnapshot();
+    };
+
     subscribe(source, events.APP_READY, () => {
-        void mountOnReady(epoch, signal).catch((error) => {
+        void mountOnReady(epoch, signal, syncSnapshot).catch((error) => {
             if (!signal.aborted && epoch === activationEpoch) {
                 console.error('World Info Lab could not mount.', error);
             }
@@ -90,9 +97,43 @@ export function init() {
         }
     };
     subscribe(source, events.WORLDINFO_UPDATED, refresh('worldinfo-updated'));
+    subscribe(source, events.WORLDINFO_RENAMED, (oldName, newName) => {
+        if (signal.aborted || epoch !== activationEpoch) {
+            return;
+        }
+        if (typeof oldName === 'string' && typeof newName === 'string' && newName.trim()) {
+            const current = getSettings();
+            const hasAttached = current.attachedBooks.includes(oldName);
+            const hasSelected = current.selectedBook === oldName;
+            if (hasAttached || hasSelected) {
+                updateSettings({
+                    ...(hasAttached ? { attachedBooks: current.attachedBooks.map(name => (name === oldName ? newName : name)) } : {}),
+                    ...(hasSelected ? { selectedBook: newName } : {}),
+                });
+            }
+        }
+        runtimeUi?.refresh('worldinfo-updated');
+    });
+    subscribe(source, events.WORLDINFO_DELETED, (worldInfoName) => {
+        if (signal.aborted || epoch !== activationEpoch) {
+            return;
+        }
+        if (typeof worldInfoName === 'string') {
+            const current = getSettings();
+            const hasAttached = current.attachedBooks.includes(worldInfoName);
+            const hasSelected = current.selectedBook === worldInfoName;
+            if (hasAttached || hasSelected) {
+                updateSettings({
+                    ...(hasAttached ? { attachedBooks: current.attachedBooks.filter(name => name !== worldInfoName) } : {}),
+                    ...(hasSelected ? { selectedBook: '' } : {}),
+                });
+            }
+        }
+        runtimeUi?.refresh('worldinfo-updated');
+    });
     subscribe(source, events.WORLDINFO_SETTINGS_UPDATED, refresh('worldinfo-settings-updated'));
     subscribe(source, events.CHAT_CHANGED, refresh('chat-changed'));
-    let settingsSnapshot = scanSettingsSnapshot(context);
+    globalThis.addEventListener?.('neconyan:lorebooks-updated', refresh('lorebook-list-updated'), { signal });
     subscribe(source, events.SETTINGS_UPDATED, () => {
         const nextSettingsSnapshot = scanSettingsSnapshot();
         if (nextSettingsSnapshot !== settingsSnapshot) {

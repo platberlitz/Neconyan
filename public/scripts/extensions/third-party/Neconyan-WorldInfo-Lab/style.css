@@ -524,8 +524,109 @@
 
 .sbwil-mode-option input,
 .sbwil-approval input {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    min-height: 18px;
     margin: 0;
+    align-self: center;
     accent-color: var(--sbwil-accent);
+}
+
+.sbwil-books-section {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.sbwil-books-section legend {
+    margin-bottom: 4px;
+    color: var(--sbwil-text);
+    font-size: 0.78rem;
+    font-weight: 650;
+}
+
+#sbwil-book-picker {
+    width: 100%;
+}
+
+.sbwil-books-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+}
+
+#sbwil-workbench .sbwil-books-actions .sbwil-button {
+    width: 100%;
+    justify-content: center;
+}
+
+.sbwil-attached-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.sbwil-attached-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 4px 6px 4px 10px;
+    border: 1px solid var(--sbwil-accent);
+    border-radius: var(--sbwil-radius-sm);
+    background: color-mix(in srgb, var(--sbwil-accent) 14%, var(--sbwil-bg));
+    color: var(--sbwil-text);
+    font-size: 0.8rem;
+}
+
+.sbwil-attached-name {
+    overflow-wrap: anywhere;
+}
+
+.sbwil-attached-missing {
+    color: var(--sbwil-text);
+    font-size: 0.72rem;
+    font-style: italic;
+    font-weight: 600;
+}
+
+.sbwil-attached-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--sbwil-radius-sm);
+    --neconyan-control-radius: var(--sbwil-radius-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.sbwil-books-hint {
+    margin: 0;
+}
+
+.sbwil-scanned-books {
+    margin: 0;
+    color: var(--sbwil-text);
+    font-size: 0.82rem;
+}
+
+.sbwil-scanned-books-label {
+    color: var(--sbwil-text);
 }
 
 .sbwil-field {
@@ -1256,6 +1357,10 @@
     cursor: pointer;
 }
 
+.sbwil-approval.sbwil-include-active {
+    margin: 0;
+}
+
 .sbwil-settings-container {
     margin: 8px 0;
 }
@@ -1336,6 +1441,10 @@
     #sbwil-page > .sbwil-page-header .sbwil-button:hover:not(:disabled) {
         border-color: var(--sbwil-accent, var(--SmartThemeQuoteColor, #91b9a8));
         color: var(--sbwil-text, var(--SmartThemeBodyColor, #e4e9e7));
+    }
+
+    .sbwil-attached-remove:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--sbwil-accent) 18%, transparent);
     }
 }
 
@@ -1562,14 +1671,23 @@
     }
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 768px) {
     #sbwil-settings summary,
     #sbwil-settings button,
-    #sbwil-settings input,
+    #sbwil-settings .sbwil-button,
+    #sbwil-settings input:not([type='checkbox']):not([type='radio']),
+    #sbwil-settings select,
+    #sbwil-workbench .sbwil-button,
+    #sbwil-workbench .sbwil-select,
     #sbwil-page button,
-    #sbwil-page input,
+    #sbwil-page input:not([type='checkbox']):not([type='radio']),
     #sbwil-page select,
     .sbwil-mode-option {
+        min-height: 44px;
+    }
+
+    #sbwil-workbench .sbwil-attached-remove {
+        min-width: 44px;
         min-height: 44px;
     }
 }

@@ -192,6 +192,11 @@ export function cancelDebouncedMetadataSave() {
     }
 }
 
+/** Whether a debounced metadata save is waiting to run. It is false once it has run or been cancelled. */
+export function hasPendingMetadataSave() {
+    return pendingMetadataSave !== null;
+}
+
 /** Run only the metadata write already scheduled for its original chat and generation. */
 export function flushDebouncedMetadataSave() {
     const save = pendingMetadataSave;

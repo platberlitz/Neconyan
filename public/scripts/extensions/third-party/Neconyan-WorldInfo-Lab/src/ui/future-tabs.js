@@ -110,6 +110,7 @@ export function createTestsTab({
     let refreshHistoryView = async () => {};
     let invalidateCaseRun = () => {};
     let refreshSaveState = () => {};
+    let syncSavedBookOptions = () => {};
 
     async function activate() {
         if (activated || disposed) {
@@ -445,8 +446,12 @@ export function createTestsTab({
         function syncBookOptions() {
             const selected = bookSelect.value || getSettings().selectedBook;
             const sourceBooks = getLatestResult()?.replay?.sourcePlan?.all ?? [];
+            const validAttached = knownBooks.length
+                ? getSettings().attachedBooks.filter(name => knownBooks.includes(name))
+                : [];
             const names = [...new Set([
                 ...sourceBooks,
+                ...validAttached,
                 ...knownBooks,
                 ...cases.map(item => item?.bookName).filter(Boolean),
                 ...(selected ? [selected] : []),
@@ -455,7 +460,7 @@ export function createTestsTab({
             names.forEach((name) => {
                 bookSelect.append(element('option', {
                     text: name,
-                    attributes: { value: name },
+                    attributes: { value: name, 'data-i18n-ignore': '' },
                 }));
             });
             if (names.includes(selected)) {
@@ -464,6 +469,7 @@ export function createTestsTab({
             updateConsentText();
             updateDisabled();
         }
+        syncSavedBookOptions = syncBookOptions;
 
         refreshCases = async (message = 'Saved tests loaded.') => {
             const sequence = ++refreshSequence;
@@ -722,6 +728,7 @@ export function createTestsTab({
             invalidateCaseRun(message);
         },
         syncResultState() {
+            syncSavedBookOptions();
             refreshSaveState();
         },
         refreshHistory() {
@@ -1194,6 +1201,7 @@ export function createBatchTab({ panel }) {
                 if (known === null && saved) {
                     names = [...new Set([...names, saved])];
                 }
+                const attachedFallback = getSettings().attachedBooks.find(name => names.includes(name)) ?? '';
                 bookSelect.replaceChildren();
                 if (!names.length) {
                     bookSelect.append(element('option', {
@@ -1204,10 +1212,10 @@ export function createBatchTab({ panel }) {
                     names.forEach((name) => {
                         bookSelect.append(element('option', {
                             text: name,
-                            attributes: { value: name },
+                            attributes: { value: name, 'data-i18n-ignore': '' },
                         }));
                     });
-                    bookSelect.value = names.includes(saved) ? saved : names[0];
+                    bookSelect.value = names.includes(saved) ? saved : (attachedFallback || names[0]);
                 }
                 const preloaded = activeSnapshot?.books?.has(bookSelect.value) ? activeSnapshot : null;
                 updateApprovalText();
@@ -1558,10 +1566,13 @@ export function createHealthTab({ panel }) {
                 return;
             }
             const selected = bookSelect.value;
+            const attachedFallback = (names ?? []).length
+                ? (getSettings().attachedBooks.find(name => names.includes(name)) ?? '')
+                : '';
             bookSelect.replaceChildren();
             (names ?? []).forEach(name => bookSelect.append(element('option', {
                 text: name,
-                attributes: { value: name },
+                attributes: { value: name, 'data-i18n-ignore': '' },
             })));
             if (names === null) {
                 status.textContent = 'The lorebook list could not be loaded. Reload Neconyan and try again.';
@@ -1569,6 +1580,8 @@ export function createHealthTab({ panel }) {
                 status.textContent = 'No lorebooks were found. Create one, then reload the list.';
             } else if (names.includes(selected)) {
                 bookSelect.value = selected;
+            } else if (attachedFallback) {
+                bookSelect.value = attachedFallback;
             }
             runButton.disabled = !bookSelect.value;
         };

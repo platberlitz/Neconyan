@@ -50,17 +50,17 @@ This ledger tracks intentional Neconyan divergence in upstream-origin files. Its
 | Last reviewed | 2026-06-06 in-chat agent stop-button wiring. |
 | Owner | Refactor integrator. |
 
-### `src/endpoints/chats.js`, `public/script.js`, `public/scripts/group-chats.js`, and `public/scripts/extensions.js` - chat save integrity
+### `src/endpoints/chats.js`, `public/script.js`, `public/scripts/group-chats.js`, `public/scripts/extensions.js`, and `public/scripts/st-context.js` - chat save integrity
 | Field | Value |
 | --- | --- |
 | Area | Chat persistence and data-loss prevention. |
-| Divergence reason | Neconyan must reject stale cross-device chat saves instead of allowing last-write-wins overwrites that destroy newer messages. |
-| Target seam | None yet; keep the save-contract adapter minimal until chat persistence has a dedicated fork seam. |
-| Adapter shape | Rotate chat metadata integrity in `trySaveChat()`, return the new token from normal and group save routes, store the returned token in the active client metadata after successful saves, and bind debounced metadata saves to the active chat generation. |
-| Protecting tests | `tests/chat-integrity-rotation.test.js`; manual two-instance stale-save smoke before release. |
-| Validation | `npm run test:unit --prefix tests -- chat-integrity-rotation.test.js chat-save-guard.test.js`, `node --check src/endpoints/chats.js`, `node --check public/script.js`, `node --check public/scripts/group-chats.js`, `node --check public/scripts/extensions.js`, `npm run lint`, Node/Bun server smoke. |
-| Rollback path | Revert the integrity rotation response contract and client adoption to the prior per-load integrity behavior. |
-| Last reviewed | 2026-08-11 PR #754 remote-save integrity fix. |
+| Divergence reason | Neconyan must reject stale cross-device chat saves instead of allowing last-write-wins overwrites that destroy newer messages. A save refused only because Neconyan's own server wrote to the chat first (Mewmory showing messages again, a reply written on the server) carries those writes and is sent again instead of showing the popup (M162). |
+| Target seam | `public/scripts/chat-server-writes.js` (what a page may carry, and the rule for new server writes), `src/roleplay-server-writes.js` (the server's record of its own writes) and `public/scripts/roleplay-save-chain.js` (refusal, catch-up and resend). |
+| Adapter shape | Rotate chat metadata integrity in `trySaveChat()`, return the new token from normal and group save routes, store the returned token in the active client metadata after successful saves, and bind debounced metadata saves to the active chat generation. For M162: `public/script.js` keeps `carryServerWrites`, `holdServerWrites`, `isBrowserReplyRunning` and `drawCaughtUpMessages` and passes `catchUp` from `saveChatImmediately`; `group-chats.js` passes the same `catchUp`; `extensions.js` exports `hasPendingMetadataSave`; `chats.js` adds `serverWrites` to a refusal and logs one line per catch-up; `st-context.js` offers `holdServerWrites` to extensions. |
+| Protecting tests | `tests/chat-integrity-rotation.test.js`, `tests/chat-server-writes.node.js`, `tests/chat-catch-up.e2e.js`, `tests/saved-chat-refresh.test.js`, `tests/roleplay-save-chain.test.js`, `tests/deep-swipe-chat-hold.test.js`, `tests/guided-generations-correction.test.js`; manual two-instance stale-save smoke before release. |
+| Validation | `npm run test:unit --prefix tests -- chat-integrity-rotation.test.js chat-save-guard.test.js`, `node --check src/endpoints/chats.js`, `node --check public/script.js`, `node --check public/scripts/group-chats.js`, `node --check public/scripts/extensions.js`, `npm run lint`, Node/Bun server smoke. For M162: `node --test tests/chat-server-writes.node.js`, `npm run test:unit --prefix tests -- --runTestsByPath saved-chat-refresh.test.js roleplay-save-chain.test.js guided-generations-correction.test.js deep-swipe-chat-hold.test.js`, and `npx playwright test chat-catch-up.e2e.js --workers=1 --reporter=line` from `tests/` with `NECONYAN_CONVERSATION_TEST_DISPOSABLE=1`. |
+| Rollback path | Revert the integrity rotation response contract and client adoption to the prior per-load integrity behavior. To remove only the M162 catch-up, stop adding `serverWrites` to refusals in `saveProtectedChat`: without it every page shows the popup as before. |
+| Last reviewed | 2026-12-11 M162. |
 | Owner | Bugfix integrator. |
 
 ### `public/index.html`, `public/style.css`, `public/css/mobile-styles.css`, `public/script.js`, and `public/scripts/group-chats.js` - group chat branch creation

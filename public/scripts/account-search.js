@@ -34,7 +34,7 @@ export async function openSavedSearchResult(result, { openCharacters, openPerson
             const select = document.getElementById('world_editor_select');
             if (select) select.value = String(world.world_names.indexOf(target.name));
             await world.showWorldEditor(target.name);
-            if (target.uid !== undefined) await world.selectWorldInfoEntry(target.uid);
+            if (target.uid !== undefined) await world.selectWorldInfoEntry(target.uid, { scrollList: true });
             return;
         }
         case 'chat':

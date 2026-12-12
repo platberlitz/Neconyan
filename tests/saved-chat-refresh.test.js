@@ -4,12 +4,15 @@ import { parse } from 'acorn';
 import { expect, jest, test } from '@jest/globals';
 import { beginRoleplaySave, bindRoleplayAccount, finishRoleplaySave, rememberRoleplayRead, sendRoleplaySave } from '../public/scripts/roleplay-save-chain.js';
 import { fingerprintMessages, rememberChatPatchBase } from '../public/scripts/chat-patch-save.js';
+import { applySettings, mergeServerWrites, setVisibility } from '../public/scripts/chat-server-writes.js';
 
 const source = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
-const functions = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body
+const groupSource = fs.readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
+const pick = (names, from = source) => parse(from, { ecmaVersion: 'latest', sourceType: 'module' }).body
     .map(row => row.declaration ?? row)
-    .filter(row => ['refreshCurrentChatFromSaved', 'adoptSavedChatTail', 'SAME_CHAT_REFRESH'].includes(row.id?.name ?? row.declarations?.[0]?.id?.name))
-    .map(row => source.slice(row.start, row.end)).join('\n');
+    .filter(row => names.includes(row.id?.name ?? row.declarations?.[0]?.id?.name))
+    .map(row => from.slice(row.start, row.end)).join('\n');
+const functions = pick(['refreshCurrentChatFromSaved', 'adoptSavedChatTail', 'SAME_CHAT_REFRESH']);
 
 function fixture() {
     const no = () => {};
@@ -21,7 +24,7 @@ function fixture() {
     const runtime = vm.createContext({
         console, chat, chat_metadata: { stylePins: ['kept'] }, chatGeneration: 1, chatScrollVersion: 0, savedChatRedraw: null,
         this_chid: 0, selected_group: null, characters: [{ avatar: 'nova.png' }], is_delete_mode: false,
-        isChatSaving: false, this_edit_mes_id: undefined, hasPendingChatSave: () => false,
+        isChatSaving: false, this_edit_mes_id: undefined, hasPendingChatSave: () => false, hasPendingMetadataSave: () => false,
         getCurrentChatId: () => 'chat', captureChatRenderValidity: () => () => runtime.chatGeneration === 1,
         loadRoleplayChat: read, rememberRoleplayRead: () => true, rememberChatPatchBase, fingerprintMessages,
         prepareSavedRoleplayRegexDisplay: () => null,
@@ -271,6 +274,51 @@ test('a deleted row after a failed redraw cannot leave the completed reply outsi
     expect(redraw).toHaveBeenCalledTimes(2);
     expect(redraw).toHaveBeenLastCalledWith(expect.objectContaining({ startIndex: 0, replaceRenderedWindow: true }));
     expect(chat.at(-1).mes).toBe('Completed reply.');
+});
+
+// A note or other chat setting is saved a second after the last key. Replacing the settings with the saved copy cancels that save.
+test.each([
+    ['before the read', runtime => { runtime.hasPendingMetadataSave = () => true; }],
+    ['while the saved chat is read', (runtime, read) => { const load = read.getMockImplementation(); read.mockImplementationOnce(async () => { runtime.hasPendingMetadataSave = () => true; return load(); }); }],
+    ['while the prompts are stored', runtime => { runtime.loadItemizedPrompts = async () => { runtime.hasPendingMetadataSave = () => true; }; }],
+])('a settings save that is waiting %s keeps the typed settings, and the refresh can be tried again', async (_name, arrange) => {
+    const { runtime, read, redraw, chat } = fixture();
+    runtime.chat_metadata = { note: 'Typed so f' };
+    runtime.cancelDebouncedMetadataSave = jest.fn();
+    runtime.saveItemizedPrompts = jest.fn(async () => {});
+    runtime.rememberRoleplayRead = jest.fn(() => true);
+    read.mockImplementation(async () => ({ records: [{ chat_metadata: { note: 'Saved.' } }, ...chat, { mes: 'Saved reply.', extra: {} }], evidence: {} }));
+    arrange(runtime, read);
+    await expect(runtime.refreshCurrentChatFromSaved()).rejects.toThrow();
+    expect(runtime.chat_metadata).toEqual({ note: 'Typed so f' });
+    expect(runtime.cancelDebouncedMetadataSave).not.toHaveBeenCalled();
+    expect(runtime.rememberRoleplayRead).not.toHaveBeenCalled();
+    expect(chat).toHaveLength(1);
+    expect(redraw).not.toHaveBeenCalled();
+    // Once that save has run, the same refresh goes through.
+    runtime.hasPendingMetadataSave = () => false;
+    runtime.loadItemizedPrompts = async () => {};
+    await runtime.refreshCurrentChatFromSaved();
+    expect(chat).toHaveLength(2);
+    expect(runtime.chat_metadata).toEqual({ note: 'Saved.' });
+    expect(runtime.cancelDebouncedMetadataSave).toHaveBeenCalledTimes(1);
+});
+
+test('a settings save that is waiting before the refresh stops it before anything is read or stored', async () => {
+    const { runtime, read } = fixture();
+    runtime.hasPendingMetadataSave = () => true;
+    runtime.saveItemizedPrompts = jest.fn(async () => {});
+    await expect(runtime.refreshCurrentChatFromSaved()).rejects.toThrow();
+    expect(read).not.toHaveBeenCalled();
+    expect(runtime.saveItemizedPrompts).not.toHaveBeenCalled();
+});
+
+test('a settings save that starts waiting while the saved chat is read stops it before anything is stored', async () => {
+    const { runtime, read } = fixture();
+    read.mockImplementation(async () => { runtime.hasPendingMetadataSave = () => true; return { records: [{ chat_metadata: {} }, { mes: 'Keep this reply.', extra: {} }, { mes: 'Saved reply.', extra: {} }], evidence: {} }; });
+    runtime.saveItemizedPrompts = jest.fn(async () => {});
+    await expect(runtime.refreshCurrentChatFromSaved()).rejects.toThrow();
+    expect(runtime.saveItemizedPrompts).not.toHaveBeenCalled();
 });
 
 test('a late pending save keeps the completed reply and does not interrupt its redraw', async () => {
@@ -727,4 +775,146 @@ test('measureHandover switches between body-text and row-top anchors when the re
     }]);
 });
 
+function catchUpFixture(state = {}) {
+    const row = (id, hidden = false) => ({ mewmory_id: id, mes: id, is_system: hidden, extra: hidden ? { mewmoryKeepHidden: true } : {} });
+    let waits = 0;
+    const runtime = vm.createContext({
+        AbortController, chat: [row('a', true), row('b'), row('c', true)], chat_metadata: {}, savedChatRedraw: null, selected_group: null, this_chid: 0, characters: [{ avatar: 'nova.png' }],
+        SWIPE_STATE: { NONE: 'none', SWIPING: 'swiping' }, swipeState: 'none', document: { body: { dataset: {} } }, activeGenerationRun: null, activeRoleplayJob: null,
+        generating: false, isGenerating: () => runtime.generating, isChatSaving: false, hasPendingChatSave: () => false, hasPendingMetadataSave: () => false, is_delete_mode: false, this_edit_mes_id: undefined,
+        chatElement: { 0: { querySelector: () => null }, children: () => ({ get: () => [] }) }, getCurrentChatId: () => 'chat',
+        getRenderedChatMessageWindow: () => ({ lastMessageId: 2 }), ensureMessageMediaIsArray: () => {}, refreshSwipeButtons: () => {},
+        changeRowsForReader: (_element, _rows, change) => change(), applySettings, mergeServerWrites, setVisibility,
+        delay: () => ++waits < 20 ? Promise.resolve() : new Promise(() => {}), refreshCurrentChatFromSaved: jest.fn(async () => { throw new Error('Offline'); }), printMessages: jest.fn(async () => {}), ...state,
+    });
+    vm.runInContext(pick(['isBrowserReplyRunning', 'chatCopyHolds', 'holdServerWrites', 'carryServerWrites', 'drawingCaughtUpMessages', 'caughtUpRead', 'drawCaughtUpMessages']), runtime);
+    return runtime;
+}
+const tail = { id: 'c' };
+const show = (id, index) => ({ count: 3, settings: [], tail, append: [], rows: [{ index, key: { id }, from: [true, true], to: [false, false] }] });
+const add = { count: 3, settings: [], tail, append: [{ mes: 'From the server.' }], rows: [] };
+const set = { count: 3, settings: [['variables', [], [{ mood: 'calm' }]]], tail, append: [], rows: [] };
 
+test.each([
+    ['a swipe before its reply starts', { swipeState: 'swiping' }],
+    ['a reply of this page', { activeGenerationRun: { type: 'continue' } }],
+    ['a reply of this page beside a server job', { activeGenerationRun: { type: 'swipe' }, activeRoleplayJob: { id: 'job' } }],
+    ['a group turn between two members', { generating: true }],
+])('during %s only an earlier message may be shown', (_name, state) => {
+    const runtime = catchUpFixture(state);
+    const before = JSON.stringify([runtime.chat, runtime.chat_metadata]);
+    for (const write of [add, set, show('c', 2)]) expect(runtime.carryServerWrites([show('a', 0), write])).toBe(false);
+    expect(JSON.stringify([runtime.chat, runtime.chat_metadata])).toBe(before);
+    expect(runtime.carryServerWrites([show('a', 0)])).toBe(true);
+    expect(runtime.chat[0]).toMatchObject({ is_system: false, extra: {} });
+});
+
+test.each([
+    ['no reply', {}],
+    ['a reply the server writes', { generating: true, activeGenerationRun: { type: 'normal', serverReply: true } }],
+    ['a group turn the server writes', { generating: true, activeGenerationRun: { type: 'normal', isGroupDispatch: true }, activeRoleplayJob: { id: 'job' } }],
+])('during %s everything is carried', (_name, state) => {
+    const runtime = catchUpFixture(state);
+    expect(runtime.carryServerWrites([show('c', 2), set, add])).toBe(true);
+    expect(runtime.chat.map(message => [message.mes, message.is_system === true])).toEqual([['a', true], ['b', false], ['c', false], ['From the server.', false]]);
+    expect(runtime.chat_metadata).toEqual({ variables: { mood: 'calm' } });
+});
+
+test('a shown message the page no longer has is left to the popup', () => {
+    const runtime = catchUpFixture();
+    runtime.chat.splice(0, 1);
+    expect(runtime.carryServerWrites([show('a', 0)])).toBe(false);
+});
+
+test('messages that cannot be read again are drawn from the open chat after five tries', async () => {
+    const runtime = catchUpFixture();
+    runtime.carryServerWrites([add]);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(runtime.refreshCurrentChatFromSaved).toHaveBeenCalledTimes(5);
+    expect(runtime.printMessages).toHaveBeenCalledTimes(1);
+    expect(runtime.savedChatRedraw).toBeNull();
+});
+
+test('while a feature holds a copy of the chat nothing is carried, not even an earlier message shown again', () => {
+    const runtime = catchUpFixture();
+    const before = JSON.stringify([runtime.chat, runtime.chat_metadata]);
+    const [first, second] = [runtime.holdServerWrites(), runtime.holdServerWrites()];
+    const refused = () => {
+        for (const write of [show('a', 0), set, add]) expect(runtime.carryServerWrites([write])).toBe(false);
+        expect(JSON.stringify([runtime.chat, runtime.chat_metadata])).toBe(before);
+    };
+    refused();
+    first();
+    first();
+    refused();
+    second();
+    expect(runtime.carryServerWrites([show('a', 0), set, add])).toBe(true);
+    expect(runtime.chat[0]).toMatchObject({ is_system: false, extra: {} });
+    expect(runtime.chat).toHaveLength(4);
+});
+
+test('a copy of the chat is not left behind by the read that shows caught-up messages', async () => {
+    const signals = [];
+    const runtime = catchUpFixture({ refreshCurrentChatFromSaved: jest.fn(({ signal }) => {
+        signals.push(signal);
+        return new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
+    }) });
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+    runtime.carryServerWrites([add]);
+    await settle();
+    expect(signals.map(signal => signal.aborted)).toEqual([false]);
+    runtime.holdServerWrites();
+    await settle();
+    expect(signals.map(signal => signal.aborted)).toEqual([true]);
+    expect(runtime.printMessages).not.toHaveBeenCalled();
+});
+
+test.each([
+    ['solo', source, 'saveChatImmediately', { characterName: 'Nova', avatarUrl: 'nova.png', activeChatName: 'Scene' },
+        { 'another character': runtime => { runtime.this_chid = 1; }, 'another chat': runtime => { runtime.characters[0].chat = 'Other'; }, 'a group': runtime => { runtime.selected_group = 'g1'; } }],
+    ['group', groupSource, 'saveGroupChatImmediately', { groupId: 'g1', chatId: 'Scene', metadata: {} },
+        { 'another group': runtime => { runtime.selected_group = 'g2'; }, 'another chat': runtime => { runtime.groups[0].chat_id = 'Other'; }, 'no group': runtime => { runtime.selected_group = null; } }],
+])('a %s save offers the server\'s writes only to the chat it was taken from', async (_kind, from, name, save, elsewhere) => {
+    const no = () => {};
+    const requests = [];
+    const open = () => ({ selected_group: save.groupId ?? null, this_chid: 0, characters: [{ avatar: 'nova.png', chat: 'Scene' }, { avatar: 'kit.png', chat: 'Scene' }], groups: [{ id: 'g1', chat_id: 'Scene' }, { id: 'g2', chat_id: 'Scene' }] });
+    const runtime = vm.createContext({
+        ...open(), chat_metadata: {}, chatGeneration: 1, name2: 'Nova', neutralCharacterName: 'Assistant', structuredClone, console,
+        getCurrentUserHandle: no, getCurrentChatId: () => 'Scene', getChatGeneration: () => 1, getQueuedChatSaveAbortReason: () => null,
+        normalizeCharacterChatName: value => value, getQueuedChatIntegrityKey: no, chatSaveNoticeKey: no, groupChatSaveNoticeKey: no,
+        applyQueuedChatIntegrity: no, applyQueuedGroupChatIntegrity: no, rememberQueuedChatIntegrity: no, rememberQueuedGroupChatIntegrity: no, clearSaveFailureNotice: no,
+        saveRoleplayChatRequest: async (...args) => { requests.push(args); return { ok: true, data: {} }; }, carryServerWrites: jest.fn(() => true),
+    });
+    vm.runInContext(pick([name], from), runtime);
+    expect(await runtime[name]({ ...save, chatData: [{ mes: 'One.' }] })).toBe(true);
+    const { catchUp } = requests[0][2];
+    const writes = [{}];
+    for (const [where, move] of Object.entries(elsewhere)) {
+        Object.assign(runtime, open());
+        move(runtime);
+        expect([where, catchUp(writes)]).toEqual([where, false]);
+    }
+    expect(runtime.carryServerWrites).not.toHaveBeenCalled();
+    Object.assign(runtime, open());
+    expect(catchUp(writes)).toBe(true);
+    expect(runtime.carryServerWrites).toHaveBeenCalledWith(writes);
+});
+
+test('the redraw of caught-up messages makes no read while a settings save is waiting', async () => {
+    const runtime = catchUpFixture({ hasPendingMetadataSave: () => true });
+    runtime.carryServerWrites([add]);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(runtime.refreshCurrentChatFromSaved).not.toHaveBeenCalled();
+    expect(runtime.printMessages).not.toHaveBeenCalled();
+    expect(runtime.savedChatRedraw).not.toBeNull();
+});
+
+test('extensions are offered the same hold through getContext', () => {
+    const context = parse(fs.readFileSync(new URL('../public/scripts/st-context.js', import.meta.url), 'utf8'), { ecmaVersion: 'latest', sourceType: 'module' });
+    const imported = context.body.find(item => item.type === 'ImportDeclaration' && item.source.value === '../script.js');
+    expect(imported.specifiers.map(specifier => specifier.imported.name)).toContain('holdServerWrites');
+    const getContext = context.body.find(item => item.declaration?.id?.name === 'getContext').declaration;
+    const offered = getContext.body.body.find(statement => statement.type === 'ReturnStatement').argument.properties
+        .find(property => property.key?.name === 'holdServerWrites');
+    expect(offered?.value).toMatchObject({ type: 'Identifier', name: 'holdServerWrites' });
+});

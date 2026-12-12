@@ -39,7 +39,19 @@ export function captureWorldInfoLab(base, account, input, kind, captured = {}) {
     }
     const stored = captured.settings ?? readLabSettings(base);
     const saved = { ...stored, ...stored.world_info_settings }, power = saved.power_user ?? {}, extensions = saved.extension_settings ?? {};
-    const chat = captured.chat ?? (input.locator ? captureLabChat(base, account, input.locator) : null);
+    let attachedBooks = [];
+    if (input.books !== undefined) {
+        if (!Array.isArray(input.books) || input.books.length > 100 || input.books.some(item => typeof item !== 'string' || !item.trim())) {
+            throw labError('Choose valid saved lorebook names.', 400);
+        }
+        attachedBooks = [...new Set(input.books)];
+    }
+    if (input.includeActiveBooks !== undefined && typeof input.includeActiveBooks !== 'boolean') {
+        throw labError('Choose valid lorebook scan options.', 400);
+    }
+    const includeActiveBooks = input.includeActiveBooks === true;
+    const ignoreGroupLocator = input.mode === 'text' && attachedBooks.length > 0 && !includeActiveBooks && Boolean(input.locator?.group);
+    const chat = captured.chat ?? (input.locator && !ignoreGroupLocator ? captureLabChat(base, account, input.locator) : null);
     if (chat?.locator.group) throw labError('Choose a character chat before scanning its active lorebooks.', 400);
     if (input.mode !== 'text' && !chat && kind !== 'world-info.replay') throw labError('Select a saved chat or paste text for the scan.', 400);
     const card = chat?.macros.character ?? {}, metadata = chat?.records[0].chat_metadata ?? {};
@@ -51,11 +63,22 @@ export function captureWorldInfoLab(base, account, input, kind, captured = {}) {
     const global = selection.globalSelect ?? [];
     const chatBook = metadata.world_info;
     const characterBooks = [card.extensions?.world, ...(selection.charLore?.find(item => item.name === path.parse(avatar).name)?.extraBooks ?? [])].filter(Boolean);
-    const sourcePlan = normalizePlan(input.book ? { global: [input.book] } : input.sourcePlan ?? {
+    const activePlan = {
         chat: chatBook && !global.includes(chatBook) ? [chatBook] : [],
         persona: personaBook && personaBook !== chatBook && !global.includes(personaBook) ? [personaBook] : [],
-        character: characterBooks.filter(name => name !== chatBook && name !== personaBook && !global.includes(name)), global,
-    });
+        character: characterBooks.filter(name => name !== chatBook && name !== personaBook && !global.includes(name)),
+        global,
+    };
+    const sourcePlan = normalizePlan(
+        input.book ? { global: [input.book] }
+            : input.sourcePlan ?? (
+                attachedBooks.length > 0 && includeActiveBooks
+                    ? { chat: activePlan.chat, persona: activePlan.persona, character: activePlan.character, global: [...activePlan.global, ...attachedBooks] }
+                    : attachedBooks.length > 0
+                        ? { global: attachedBooks }
+                        : activePlan
+            ),
+    );
     if (!sourcePlan.all.length && !captured.allowEmpty) throw labError('Select at least one saved lorebook before running this Lab.', 400);
     const books = Object.fromEntries(sourcePlan.all.map(name => [name, captureLabBook(base, account, name)]));
     const settings = normalizeScanSettings(input.settings ?? { ...saved, ...saved.world_info_settings });

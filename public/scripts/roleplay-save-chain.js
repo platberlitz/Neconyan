@@ -1,4 +1,5 @@
-import { chatPatchBaseFor, composeFullBody, composePatchBody, markChatPatchUnsupported, planChatPatch, refuseChatPatchBase, rememberChatPatchBase, savedMessageFingerprints, savedMessagesOf } from './chat-patch-save.js';
+import { chatPatchBaseFor, composeFullBody, composePatchBody, markChatPatchUnsupported, planChatPatch, refuseChatPatchBase, rememberChatPatchBase, savedMessageFingerprints, savedMessagesOf, SavedMessage, snapshotChatMessages } from './chat-patch-save.js';
+import { applySettings, mergeServerWrites, setVisibility } from './chat-server-writes.js';
 import { isNativeAppBackgrounded, onNativeAppLifecycle } from './native-app-lifecycle.js';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -20,6 +21,8 @@ const DEFAULT_RETRY_DELAYS = Object.freeze([250, 500, 1000, 2000, 3000, 5000]);
 // while a socket wedged by a mobile OS freeze still settles and retries instead of blocking forever.
 const DEFAULT_ATTEMPT_TIMEOUT_MS = 45000;
 const MAX_BACKGROUND_RETRY_ATTEMPTS = 64;
+// A server that keeps writing between a refusal and the next send is followed this many times before the conflict is shown.
+const MAX_CATCH_UPS = 5;
 let retryDelays = DEFAULT_RETRY_DELAYS;
 let attemptTimeoutMs = DEFAULT_ATTEMPT_TIMEOUT_MS;
 const foregroundWaiters = new Set();
@@ -217,10 +220,14 @@ export function parseRoleplayRead(response, locator, stamp = roleplayAccountStam
     return readEvidence(value, stamp.account);
 }
 
+// What the editable chat held when a save was taken from it. Catching up fills in the writes it was missing and starts the
+// next view, so a save still waiting in the queue carries the same writes before it is sent.
+const newView = () => ({ writes: null, next: null });
+
 function chainFor(locator) {
     roleplayAccountStamp();
     const key = locatorKey(locator);
-    if (!binding.chains.has(key)) binding.chains.set(key, { head: null, tail: null, editorTail: null, lineage: null, blocked: false, unsettled: [], recovering: null, recoveryFailure: null });
+    if (!binding.chains.has(key)) binding.chains.set(key, { head: null, tail: null, editorTail: null, lineage: null, blocked: false, unsettled: [], recovering: null, recoveryFailure: null, view: newView() });
     return binding.chains.get(key);
 }
 
@@ -246,6 +253,7 @@ export function rememberRoleplayRead(locator, evidence, { resetBlocked = false }
     entry.head = checked;
     entry.editorTail = null;
     entry.lineage = {};
+    entry.view = newView();
     return true;
 }
 
@@ -280,6 +288,7 @@ export function beginRoleplaySave(locator, { operationKey, owner = roleplayAccou
     const record = { binding, entry, key: operationKey, locator: token.locator, create,
         explicit, initial: entry.head, predecessor: entry.tail?.complete ? null : entry.tail,
         editorPredecessor: background ? null : entry.editorTail, authorityPredecessor, background, lineage: entry.lineage,
+        view: background || create ? null : entry.view, catchUps: 0, caughtUp: null, caughtUpFrom: null,
         source: null, result: null, conflict: null,
         attempt: null, forced: false, status: 'ready', complete: false,
         done: new Promise(settle => { resolve = settle; }), resolve: null };
@@ -347,7 +356,10 @@ function refuse(record, status, data) {
  * Returns the whole-save body too, so a refused patch can be sent as it always was.
  */
 function composeAttempt(record, payload) {
-    const roleplay = { ...record.source, operationKey: record.key };
+    // A save sent again after catching up says so, for the server's log only: the round and the version it was first sent over.
+    // An overwrite is not one, even after a catch-up.
+    const roleplay = { ...record.source, operationKey: record.key,
+        ...(record.catchUps && !record.forced ? { catchUp: { round: record.catchUps, from: record.caughtUpFrom } } : {}) };
     const saved = payload.chat ? savedMessagesOf(payload.chat) : null;
     if (!saved) {
         return { body: JSON.stringify({ ...payload, ...(record.forced ? { force: true } : {}), roleplay }), kind: 'save', saved: null };
@@ -609,8 +621,74 @@ async function recoverRoleplayChain(record, send, loadVacancy) {
     return entry.recovering;
 }
 
+/** The same save with the server's writes carried in, or null when it cannot carry all of them. */
+function withServerWrites(payload, writes) {
+    if (!Array.isArray(payload.chat) || !payload.chat.length) return null;
+    const [header, ...messages] = payload.chat;
+    const read = message => message instanceof SavedMessage ? message.toJSON() : message;
+    const merged = mergeServerWrites({ metadata: header.chat_metadata ?? {}, messages }, writes, read);
+    if (!merged) return null;
+    for (const [index, state] of merged.flags) [messages[index]] = snapshotChatMessages([setVisibility(structuredClone(read(messages[index])), state)]);
+    messages.push(...snapshotChatMessages(merged.appended));
+    return { ...payload, chat: [{ ...header, chat_metadata: applySettings({ ...header.chat_metadata }, merged.settings) }, ...messages] };
+}
+
+/** Carries what the open chat caught up with after this save was taken from it, or null when it cannot. */
+function followView(record, payload) {
+    let next = payload;
+    while (next && record.view?.writes) {
+        if (!record.forced) next = withServerWrites(next, record.view.writes);
+        record.view = record.view.next;
+    }
+    return next;
+}
+
+/**
+ * A save refused only because Neconyan's own server wrote to the chat first: the same save over the server's version,
+ * with the open chat brought level in the same step, or null to report the conflict. Nothing here waits, so no other
+ * save can be taken from the chat in between.
+ */
+function catchUpWithServer(record, payload, data, catchUp) {
+    if (typeof catchUp !== 'function' || data?.error !== 'integrity' || !Array.isArray(data.serverWrites) || !data.serverWrites.length
+        || record.forced || payload.force || !record.source.source || !record.view || record.view !== record.entry.view
+        || record.catchUps >= MAX_CATCH_UPS) return null;
+    try {
+        const source = readEvidence(data.roleplay, record.binding.stamp.account);
+        if (source.source?.instanceId !== record.source.source.instanceId) return null;
+        const merged = withServerWrites(payload, data.serverWrites);
+        if (!merged || catchUp(data.serverWrites) !== true) return null;
+        const next = newView();
+        Object.assign(record.view, { writes: data.serverWrites, next });
+        record.entry.view = record.view = next;
+        record.caughtUpFrom ??= record.source.source;
+        record.source = source;
+        record.catchUps++;
+        record.key = `${record.key.slice(0, 250)}~${record.catchUps}`;
+        // One line, never the chat's content, so a catch-up can be found afterwards. The server logs it too once the save lands.
+        // The catch-up has happened by now, so a console that throws must not turn it into a conflict.
+        try {
+            console.info(`Neconyan carried ${data.serverWrites.length} of its own writes into this chat save (round ${record.catchUps}).`);
+        } catch {
+            // Only the log line is lost.
+        }
+        return merged;
+    } catch (error) {
+        console.warn('The saved chat changed and could not be carried into this save.', error);
+        return null;
+    }
+}
+
+function prepareAttempt(record, payload) {
+    const composed = composeAttempt(record, payload);
+    record.caughtUp = payload;
+    record.attempt = composed.body;
+    record.attemptKind = composed.kind;
+    record.attemptSaved = composed.saved;
+    record.attemptWhole = composed.whole ?? null;
+}
+
 /** Each attempt serialises once. Retry transport may refresh CSRF/compression, never the JSON or key. */
-export async function sendRoleplaySave(token, payload, send, loadVacancy) {
+export async function sendRoleplaySave(token, payload, send, loadVacancy, { catchUp = null } = {}) {
     const record = records.get(token);
     if (!record || record.complete) throw uncertainSave();
     assertCurrent(record);
@@ -633,21 +711,25 @@ export async function sendRoleplaySave(token, payload, send, loadVacancy) {
                 : record.locator.group ? String(payload.id) === record.locator.chat
                     : payload.file_name === record.locator.chat && payload.avatar_url === record.locator.avatar;
             if (!matchingTarget) throw missingRead();
-            const composed = composeAttempt(record, payload);
-            record.attempt = composed.body;
-            record.attemptKind = composed.kind;
-            record.attemptSaved = composed.saved;
-            record.attemptWhole = composed.whole ?? null;
+            const current = followView(record, payload);
+            if (!current) return refuse(record, 400, { error: 'integrity', roleplay: record.source });
+            prepareAttempt(record, current);
         } catch (error) {
             record.status = error.code === 'ROLEPLAY_SAVE_UNCERTAIN' ? 'unknown' : 'refused';
             throw error;
         }
     }
-    const outcome = await deliver(record, send, retryDelays);
-    if (outcome === true) return record.result;
-    if (outcome) return refuse(record, outcome.status, outcome.data);
-    record.status = 'unknown';
-    throw uncertainSave(record.failure);
+    for (;;) {
+        const outcome = await deliver(record, send, retryDelays);
+        if (outcome === true) return record.result;
+        if (!outcome) {
+            record.status = 'unknown';
+            throw uncertainSave(record.failure);
+        }
+        const merged = catchUpWithServer(record, record.caughtUp, outcome.data, catchUp);
+        if (!merged) return refuse(record, outcome.status, outcome.data);
+        prepareAttempt(record, merged);
+    }
 }
 
 /** Called only after the existing explicit overwrite confirmation. Successors still await this token. */
@@ -677,7 +759,7 @@ export async function finishRoleplaySave(token) {
         record.entry.blocked = true;
         record.entry.unsettled.push(record);
     } else if (!record.background && !record.create && record.lineage === record.entry.lineage && record.source) record.entry.head = record.source;
-    record.predecessor = record.editorPredecessor = record.authorityPredecessor = record.initial = record.explicit = record.conflict = null;
+    record.predecessor = record.editorPredecessor = record.authorityPredecessor = record.initial = record.explicit = record.conflict = record.view = record.caughtUp = record.caughtUpFrom = null;
     if (record.status !== 'unknown') record.attempt = record.attemptSaved = record.attemptWhole = null;
     record.resolve(record);
 }
