@@ -2,6 +2,7 @@ import { attributeValue, skillRating } from './character.js';
 import { canonicalJson, clone, sha256Hex } from './canonical.js';
 import { pickIndex } from './dice.js';
 import { frameFor, playerPool, resourceFor } from './frames.js';
+import { buildBattleCalloutPlan } from './free-action-callout.js';
 import { battleStats, desertsAfterBreak, injuryFor, leftBehindDies, memberAtZero, standingMembers, startMorale } from './party.js';
 import { inRange, pickMove, positionModifier, powerUsable } from './battle-ai.js';
 import {
@@ -959,8 +960,127 @@ function pcSituational(battle, pc, card, log, input) {
     return entry;
 }
 
+function pcImprovise(battle, pc, card, log, input) {
+    const isSelf = card.targetSide === 'self';
+    const foe = !isSelf
+        ? ((card.targetId && battle.actors[card.targetId]?.side === 'foe' && standing(battle.actors[card.targetId]))
+            ? battle.actors[card.targetId]
+            : standingSide(battle, 'foe').sort((a, b) => ratio(a) - ratio(b) || byId(a, b))[0])
+        : null;
+    const extra = [...(card.extra || [])];
+    if (foe && hasBattleStatus(foe, 'marked')) extra.push({ source: 'against:marked', value: 10 });
+    if (foe && hasBattleStatus(foe, 'lost-tempo')) extra.push({ source: 'against:lost-tempo', value: 10 });
+    const band = card.band ?? (foe ? defenceBand(foe, battle.frame) : 'standard');
+    const check = partyCheck(battle, pc, { skill: card.skill, band, extra, sheet: input.sheet, ctx: input.ctx });
+    const entry = action(log, pc, card.label || 'Improvise', {
+        targetId: isSelf ? pc.id : foe?.id,
+        targetName: isSelf ? undefined : foe?.name,
+        roll: check.roll,
+        target: check.target,
+        outcome: check.outcome,
+    });
+    if (check.key === 'criticalFailure') {
+        entry.detail = fumble(battle, pc, log, input.ctx);
+        return entry;
+    }
+    if (!landed(check.key)) return entry;
+    const critical = check.key === 'criticalSuccess';
+    const details = [];
+    if (isSelf) {
+        if (card.status && BATTLE_STATUSES[card.status]) {
+            addBattleStatus(pc, card.status, battle.round, 1);
+            details.push(`you are ${BATTLE_STATUSES[card.status].label}`);
+            if (card.status === 'braced') {
+                pc.guard += 2;
+                details.push(`+2 ${FRAMES[battle.frame].guardLabel}`);
+            }
+        }
+    } else if (foe && standing(foe)) {
+        const cappedBand = card.harmBand === 'solid' ? 'solid' : card.harmBand === 'light' ? 'light' : null;
+        if (cappedBand) {
+            const amount = partyHarm(cappedBand, check.key);
+            const result = landPartyHarm(battle, pc, foe, amount, log, { tierId: input.ctx.tierId, band: cappedBand, critical });
+            details.push(`${foe.name} ${result.taken} harm`);
+        }
+        if (card.status && BATTLE_STATUSES[card.status] && standing(foe) && check.key !== 'partial') {
+            addBattleStatus(foe, card.status, battle.round, 1);
+            details.push(`${foe.name} is ${BATTLE_STATUSES[card.status].label}`);
+        }
+    }
+    entry.detail = details.join('; ') || 'it works';
+    return entry;
+}
+
+function pcCallout(battle, pc, card, log, input) {
+    const callout = card.callout || {};
+    const plan = buildBattleCalloutPlan({
+        level: callout.level ?? 1,
+        tierId: input.ctx.tierId,
+        signatureId: input.ctx.signatureId,
+        frame: battle.frame,
+    });
+    const guardLabel = FRAMES[battle.frame].guardLabel;
+    const details = [];
+    if (plan.clearGuard && pc.guard > 0) {
+        details.push(`${guardLabel} broken to 0`);
+        pc.guard = 0;
+    } else if (plan.guardLoss > 0) {
+        const lost = Math.min(pc.guard, plan.guardLoss);
+        pc.guard = Math.max(0, pc.guard - plan.guardLoss);
+        if (lost > 0) details.push(`-${lost} ${guardLabel}`);
+    }
+
+    const standingFoesList = standingSide(battle, 'foe');
+    const leader = standingFoesList.find(f => f.defence === 'boss' || f.defence === 'elite')
+        || frontOrder(battle, standingFoesList)[0]
+        || standingFoesList[0]
+        || null;
+
+    if (plan.counterBand && leader && standing(pc)) {
+        const rawAmount = enemyHarm(plan.counterBand, 'success', input.ctx.tierId);
+        if (plan.nonLethal && battle.frame === 'fight') {
+            const resolveLoss = Math.max(1, Math.min(4, Math.round(rawAmount / 2)));
+            log.sheetEffects.push({ type: 'resolve', value: -resolveLoss, source: 'callout' });
+            details.push(`${leader.name} turns the blunder aside (Resolve -${resolveLoss})`);
+        } else {
+            const before = pc.hp;
+            const result = applyHarm(pc, rawAmount, { pastGuard: plan.level >= 3 });
+            if (plan.safetyFloor && pc.hp < 1) {
+                pc.hp = 1;
+                result.taken = Math.max(0, before - pc.hp);
+                result.zeroed = false;
+            }
+            details.push(`${leader.name} punishes the opening for ${result.taken} ${FRAMES[battle.frame].pool}`);
+            if (result.zeroed && plan.lethalAllowed) {
+                zeroed(battle, pc, log, { by: leader.id, band: plan.counterBand, tierId: input.ctx.tierId });
+            }
+        }
+    }
+
+    if (standing(pc)) {
+        for (const statusId of plan.statuses) {
+            if (BATTLE_STATUSES[statusId]) {
+                addBattleStatus(pc, statusId, battle.round, 1);
+                details.push(`you are ${BATTLE_STATUSES[statusId].label}`);
+            }
+        }
+    }
+
+    if (plan.moraleDelta < 0) {
+        moraleShift(battle, 'party', plan.moraleDelta, PC_ID);
+        details.push(`party morale ${plan.moraleDelta}`);
+    }
+
+    const summary = details.join('; ') || 'opening wasted';
+    const entry = action(log, pc, 'GM Call-out', { detail: summary });
+    log.mustShow.push(`GM calls out the attempt (level ${plan.level}): ${summary}.`);
+    return entry;
+}
+
 function pcCard(battle, pc, card, log, input) {
     switch (card.type) {
+        case 'improvise':
+            return pcImprovise(battle, pc, card, log, input);
         case 'strike':
             if (card.style && pc.locked[`strike:${card.style}`]) return action(log, pc, 'Strike', { detail: 'jammed' });
             return strike(battle, pc, { targetId: card.targetId, style: card.style, harmBand: card.harmBand, verb: FRAMES[battle.frame].verbs.strike }, log, { ...input, skill: card.skill });
@@ -1288,7 +1408,7 @@ export function finishBattle(battle, { result, noCost = false, holds = null, obj
  */
 export function resolveRound(previous, input) {
     const battle = clone(previous);
-    const ctx = { ...input.ctx, tierId: input.tierId };
+    const ctx = { ...input.ctx, tierId: input.tierId, signatureId: input.signatureId ?? input.ctx?.signatureId ?? null };
     const run = { sheet: input.sheet, ctx };
     const log = newRoundLog();
     const round = battle.round;
@@ -1310,7 +1430,10 @@ export function resolveRound(previous, input) {
             plans.set(member.id, { ...pickMove(battle, member, ctx, input.tactics?.[member.id] ?? null).move });
         }
         guardPhase(battle, plans, card, log, run);
-        const pcActs = !['defend', 'coordinate', 'retreat'].includes(card.type);
+        if (card.type === 'callout' && standing(pc)) {
+            pcCallout(battle, pc, card, log, run);
+        }
+        const pcActs = !['defend', 'coordinate', 'retreat', 'callout'].includes(card.type);
         for (const actor of speedOrder(allActors(battle).filter(standing))) {
             if (roundResult({ ...battle, round: 0 })) break;
             if (!standing(actor)) continue;

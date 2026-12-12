@@ -7,6 +7,7 @@ import {
     CHOICE_SET_MIN,
     CHOICE_TEXT_MAX,
     CHOICE_TEXT_MIN,
+    FREE_ACTION_MAX_CHARS,
 } from './constants.js';
 import { computeTarget } from './character.js';
 import { pickIndex, rollFor } from './dice.js';
@@ -26,9 +27,14 @@ import {
 } from './tables/v1.js';
 
 const RISK_INDEX = Object.fromEntries(RISKS.map((risk, index) => [risk, index]));
+const BAND_INDEX = Object.fromEntries(Object.keys(BANDS).map((band, index) => [band, index]));
 
 export function choiceId(turn, set, index) {
     return `t${turn}s${set}c${index}`;
+}
+
+export function freeActionChoiceId(turn) {
+    return `free-t${turn}`;
 }
 
 /**
@@ -214,6 +220,10 @@ function choiceModifiers(choice, ctx) {
         const item = findItem(ctx.state, choice.item);
         if (item?.consumable === 'boost-15') extra.push({ source: `item:${item.key}`, value: 15 });
     }
+    if (choice.origin === 'free-action') {
+        const penalty = Number(ctx.calloutPenalty ?? ctx.state?.clocks?.extra?.calloutPenalty) || 0;
+        if (penalty < 0) extra.push({ source: 'callout:penalty', value: penalty });
+    }
     if (typeof ctx.signature?.modifiers === 'function') {
         for (const entry of ctx.signature.modifiers(choice, ctx) || []) {
             if (entry && Number.isFinite(entry.value) && entry.value !== 0) extra.push(entry);
@@ -369,4 +379,107 @@ export function validateChoiceSet(choices, ctx) {
         if (choices.some(choice => burned.has(intentKey(choice)))) errors.push('repeats_burned');
     }
     return errors;
+}
+
+/**
+ * Seals an exploration free action (Plan §4.1) through the same server-authoritative
+ * target/chance/effects tables as offered CYOA choices, plus tightened guardrails:
+ *  - 'safe' beats grant zero progress/loot/ally/recover and never roll.
+ *  - 'progress' in Act > 1 forces risk >= 'medium' and band >= 'standard'.
+ *  - 'recover' never carries 'deadly' risk.
+ *  - Unverified item or npc IDs are stripped before sealing.
+ *  - calloutPenalty (if active) applies via choiceModifiers.
+ *
+ * @param {object} draft Normalized adjudication draft { kind, text, rawText, skill, band, risk, stakes, reward, npc, item }
+ * @param {object} ctx Same sealing context as sealChoice, plus { state }
+ */
+export function sealFreeAction(draft, ctx) {
+    const turn = ctx.turn ?? ctx.state?.turn ?? 1;
+    const id = freeActionChoiceId(turn);
+    const rawText = String(draft?.rawText ?? draft?.text ?? '').trim().slice(0, FREE_ACTION_MAX_CHARS);
+    const cleanText = stripCheckTags(draft?.text || rawText || 'Take action') || rawText.slice(0, CHOICE_TEXT_MAX) || 'Take action';
+
+    if (draft?.classification === 'safe' || draft?.kind === 'safe') {
+        return {
+            id,
+            origin: 'free-action',
+            kind: 'safe',
+            text: cleanText,
+            rawText,
+            skill: null,
+            band: null,
+            risk: 'low',
+            stakes: [],
+            reward: [],
+            target: null,
+            chance: 100,
+            modifiers: [],
+            sealed: {
+                criticalSuccess: [],
+                success: [],
+                partial: [],
+                failure: [],
+                criticalFailure: [],
+            },
+        };
+    }
+
+    const state = ctx.state;
+    const sheet = ctx.sheet || state?.sheet || {};
+    const validNpc = draft?.npc && state && presentLivingNpc(state, draft.npc) ? draft.npc : null;
+    const validItem = draft?.item && (sheet.inventory || []).some(entry => entry.key === draft.item) ? draft.item : null;
+
+    const skill = (Object.hasOwn(SKILLS, draft?.skill) || draft?.skill === FATE_SKILL) ? draft.skill : FATE_SKILL;
+    let band = Object.hasOwn(BANDS, draft?.band) ? draft.band : 'standard';
+    let risk = RISKS.includes(draft?.risk) ? draft.risk : 'medium';
+
+    let stakes = Array.isArray(draft?.stakes) ? [...new Set(draft.stakes)].filter(s => STAKES.includes(s)) : [];
+    if (!validNpc) stakes = stakes.filter(s => s !== 'relationship');
+    if (!validItem) stakes = stakes.filter(s => s !== 'gear');
+    stakes = stakes.slice(0, 2);
+    if (!stakes.length) stakes = ['time'];
+
+    let reward = Array.isArray(draft?.reward) ? [...new Set(draft.reward)].filter(r => REWARDS.includes(r)) : [];
+    if (!validNpc) reward = reward.filter(r => r !== 'ally');
+    reward = reward.slice(0, 2);
+    if (!reward.length) reward = ['info'];
+
+    const act = state?.act || ctx.act || 1;
+    if (reward.includes('progress') && act > 1) {
+        if (RISK_INDEX[risk] < RISK_INDEX.medium) risk = 'medium';
+        if (BAND_INDEX[band] < BAND_INDEX.standard) band = 'standard';
+    }
+    if (reward.includes('recover') && risk === 'deadly') {
+        risk = 'high';
+    }
+
+    const kind = validItem ? 'use-item' : (skill === FATE_SKILL ? 'fate' : 'act');
+    const normalized = {
+        origin: 'free-action',
+        text: cleanText,
+        skill,
+        band,
+        risk,
+        stakes,
+        reward,
+        kind,
+        ...(validNpc ? { npc: validNpc } : {}),
+        ...(validItem ? { item: validItem } : {}),
+    };
+
+    const sealed = sealChoice(normalized, {
+        ...ctx,
+        sheet,
+        turn,
+        set: 0,
+        index: 0,
+        calloutPenalty: ctx.calloutPenalty ?? state?.clocks?.extra?.calloutPenalty ?? 0,
+    });
+
+    return {
+        ...sealed,
+        id,
+        origin: 'free-action',
+        rawText,
+    };
 }

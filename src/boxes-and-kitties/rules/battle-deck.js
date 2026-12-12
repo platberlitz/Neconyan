@@ -14,7 +14,7 @@ import {
     standingFoes,
     standingParty,
 } from './battle-math.js';
-import { CONSUMABLES, SKILLS } from './tables/v1.js';
+import { BANDS, CONSUMABLES, SKILLS } from './tables/v1.js';
 import {
     BATTLE_TIERS,
     COMBO_BONUS,
@@ -23,8 +23,11 @@ import {
     FRAMES,
     MAX_COMBO_CARDS,
     MAX_SITUATIONAL_CARDS,
+    POSITIONS,
     SETUPS,
 } from './tables/battle-v1.js';
+import { FREE_ACTION_MAX_CHARS } from './constants.js';
+import { IMPROVISE_STATUSES } from './free-action-adjudicator.js';
 
 // The battle deck (spec 14.4): every card is built by code from the
 // player's sheet, powers, pack, party and the arena. Nothing here is
@@ -245,3 +248,184 @@ export function isBattleItem(consumable) {
 }
 
 export const COORDINATE_BONUSES = Object.freeze({ base: COORDINATE_BONUS, loyal: COORDINATE_LOYAL_BONUS });
+
+export function freeBattleChoiceId(round) {
+    return `free-b${round}`;
+}
+
+const SELF_IMPROVISE_STATUSES = new Set(['hidden', 'advantage', 'braced']);
+
+/**
+ * Builds a bounded deterministic 'improvise' battle card (Plan §4.2).
+ * Never deals 'devastating' harm and never bypasses boss defences (uses
+ * defenceBand when targeting a foe).
+ */
+export function buildImproviseCard(battle, pc, spec = {}) {
+    const frame = battle.frame;
+    const foe = (spec.targetId && battle.actors[spec.targetId]?.side === 'foe' && standing(battle.actors[spec.targetId]))
+        ? battle.actors[spec.targetId]
+        : autoFoe(battle);
+    const skill = Object.hasOwn(SKILLS, spec.skill) ? spec.skill : FRAME_SKILLS[frame].strike[0];
+    const status = IMPROVISE_STATUSES.includes(spec.status) ? spec.status : null;
+    const isSelf = status ? SELF_IMPROVISE_STATUSES.has(status) : false;
+    const harmBand = isSelf
+        ? null
+        : (spec.harmBand === 'solid' && !status ? 'solid' : 'light');
+    const baseBand = isSelf ? 'standard' : (foe ? defenceBand(foe, frame) : 'standard');
+    const bandList = Object.keys(BANDS);
+    const band = bandList.includes(spec.band) && bandList.indexOf(spec.band) >= bandList.indexOf(baseBand)
+        ? spec.band
+        : baseBand;
+    return {
+        type: 'improvise',
+        skill,
+        band,
+        targetId: isSelf ? pc.id : (foe?.id ?? null),
+        targetSide: isSelf ? 'self' : 'foe',
+        harmBand,
+        status,
+        label: String(spec.label || spec.text || 'Improvise').trim().slice(0, 80) || 'Improvise',
+    };
+}
+
+/**
+ * Maps an adjudicated free action in battle into a server-sealed battle choice
+ * (`id: 'free-b<round>'`, `origin: 'free-action'`). Verifies ownership, cooldown,
+ * resource, range, and arena rules; downgrades invalid archetypes to 'improvise'.
+ */
+export function buildFreeBattleChoice({ battle, sheet, tierId, draft, rawText, callout = null, calloutPenalty = 0 }) {
+    const pc = battle.actors.pc;
+    const frame = battle.frame;
+    const cleanRaw = String(rawText ?? draft?.rawText ?? draft?.text ?? '').trim().slice(0, FREE_ACTION_MAX_CHARS);
+    const displayText = String(draft?.text || cleanRaw || 'Act in battle').trim().slice(0, 140) || 'Act in battle';
+    const id = freeBattleChoiceId(battle.round);
+
+    if (callout || draft?.kind === 'callout') {
+        const card = { type: 'callout', noCheck: true, callout: callout || draft?.callout || null };
+        return {
+            id,
+            origin: 'free-action',
+            rawText: cleanRaw,
+            text: displayText,
+            kind: 'battle',
+            card,
+            skill: null,
+            band: null,
+            risk: 'high',
+            stakes: [],
+            reward: [],
+            target: null,
+            chance: 100,
+            modifiers: [],
+        };
+    }
+
+    const archetype = draft?.archetype || 'improvise';
+    const targetActor = draft?.targetId ? battle.actors[draft.targetId] : null;
+    let card = null;
+
+    if (archetype === 'strike') {
+        const foe = (targetActor?.side === 'foe' && standing(targetActor) && !hasBattleStatus(targetActor, 'hidden'))
+            ? targetActor
+            : autoFoe(battle);
+        const requestedStyle = frame === 'fight'
+            ? (draft?.skill === 'ranged' ? 'ranged' : 'melee')
+            : null;
+        const skill = frame === 'fight'
+            ? requestedStyle
+            : (FRAME_SKILLS[frame].strike.includes(draft?.skill) ? draft.skill : bestSkill(sheet, FRAME_SKILLS[frame].strike));
+        const locked = requestedStyle && (pc.locked?.[`strike:${requestedStyle}`] > 0);
+        if (foe && !locked) {
+            card = {
+                type: 'strike',
+                style: requestedStyle,
+                skill,
+                targetId: foe.id,
+                harmBand: 'solid',
+            };
+        }
+    } else if (archetype === 'power') {
+        const power = (pc.powers || []).find(entry => entry.id === draft?.powerId);
+        if (power && powerUsable(pc, power, frame)) {
+            if (FOE_KINDS.has(power.kind)) {
+                const foe = (targetActor?.side === 'foe' && standing(targetActor)) ? targetActor : autoFoe(battle);
+                if (foe) card = { type: 'power', powerId: power.id, skill: power.skill, targetId: foe.id, harmBand: power.band };
+            } else if (ALLY_KINDS.has(power.kind)) {
+                const ally = power.target === 'self'
+                    ? pc
+                    : ((targetActor?.side === 'party' && standing(targetActor)) ? targetActor : weakestAlly(battle));
+                if (ally) card = { type: 'power', powerId: power.id, skill: power.skill, targetId: ally.id, harmBand: power.band };
+            }
+        }
+    } else if (archetype === 'defend') {
+        card = { type: 'defend', skill: FRAME_SKILLS[frame].defend };
+    } else if (archetype === 'reposition') {
+        if (!hasBattleStatus(pc, 'pinned')) {
+            const requested = POSITIONS.includes(draft?.repositionTo) ? draft.repositionTo : null;
+            const other = POSITIONS.filter(pos => pos !== pc.position);
+            const to = frame === 'fight' ? (requested && requested !== pc.position ? requested : other[0]) : pc.position;
+            card = { type: 'reposition', skill: FRAME_SKILLS[frame].reposition, to };
+        }
+    } else if (archetype === 'coordinate') {
+        const member = (targetActor?.kind === 'member' && standing(targetActor)) ? targetActor : bestCoordinator(battle);
+        if (member) card = { type: 'coordinate', skill: FRAME_SKILLS[frame].coordinate, memberId: member.id };
+    } else if (archetype === 'item') {
+        const item = (sheet?.inventory || []).find(entry => entry.key === draft?.itemKey && entry.uses > 0 && BATTLE_ITEMS.has(entry.consumable));
+        const compatible = item
+            && !(item.consumable === 'heal-8' && frame === 'showdown')
+            && !(item.consumable === 'steady-3' && frame !== 'showdown');
+        if (compatible) card = { type: 'item', itemKey: item.key, noCheck: true };
+    } else if (archetype === 'stabilise') {
+        const downed = (targetActor?.kind === 'member' && targetActor.downed?.dying > 0 && !targetActor.out)
+            ? targetActor
+            : Object.values(battle.actors).find(actor => actor.kind === 'member' && actor.downed?.dying > 0 && !actor.out);
+        if (downed) card = { type: 'stabilise', skill: FRAME_SKILLS[frame].stabilise, targetId: downed.id };
+    } else if (archetype === 'objective') {
+        if (battle.objective && !battle.objective.done) {
+            card = { type: 'objective', skill: battle.objective.skill || bestSkill(sheet, FRAME_SKILLS[frame].strike), band: battle.objective.band || 'standard' };
+        }
+    } else if (archetype === 'retreat') {
+        if (battle.escape && !hasBattleStatus(pc, 'cornered') && !hasBattleStatus(pc, 'pinned')) {
+            const extra = battle.leftBehind?.length ? [{ source: 'left-behind', value: -10 }] : [];
+            const retreatSkill = FRAME_SKILLS[frame].retreat.includes(draft?.skill)
+                ? draft.skill
+                : bestSkill(sheet, FRAME_SKILLS[frame].retreat);
+            card = { type: 'retreat', skill: retreatSkill, band: battle.escape, extra };
+        }
+    }
+
+    if (!card) {
+        card = buildImproviseCard(battle, pc, {
+            skill: draft?.skill,
+            band: draft?.band,
+            targetId: draft?.targetId,
+            harmBand: draft?.harmBand,
+            status: draft?.status,
+            text: displayText,
+        });
+    }
+
+    const extra = [...(card.extra || [])];
+    if (calloutPenalty < 0 && !card.noCheck) {
+        extra.push({ source: 'callout-penalty', value: calloutPenalty });
+    }
+    const finalCard = { ...card, ...(extra.length ? { extra } : {}) };
+    const sealed = cardCheck({ battle, sheet, pc, tierId, card: finalCard });
+
+    return {
+        id,
+        origin: 'free-action',
+        rawText: cleanRaw,
+        text: displayText,
+        kind: 'battle',
+        card: { ...finalCard, noCheck: Boolean(finalCard.noCheck) },
+        skill: finalCard.noCheck ? null : finalCard.skill,
+        band: finalCard.noCheck ? null : sealed.band,
+        risk: 'medium',
+        stakes: [],
+        reward: [],
+        target: sealed.target,
+        chance: sealed.chance,
+        modifiers: sealed.modifiers,
+    };
+}

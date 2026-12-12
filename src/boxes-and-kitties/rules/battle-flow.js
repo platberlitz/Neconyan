@@ -108,13 +108,15 @@ export function checkStances(state, stances) {
     return Object.fromEntries(entries);
 }
 
-function lockEvent(state, choice, say) {
+function lockEvent(state, choice, say, extra = {}) {
     return event('choice.locked', state.turn, {
         turn: state.turn,
         set: state.choices.set,
         choiceId: choice.id,
         spokenDialogue: say.spoken,
         speechGuard: say.speechGuard,
+        ...(choice.origin === 'free-action' ? { origin: 'free-action', freeAction: choice } : {}),
+        ...(extra.calloutHeatState ? { calloutHeatState: extra.calloutHeatState } : {}),
     });
 }
 
@@ -189,12 +191,13 @@ function tacticsFor(battle, tactics) {
  * Resolves one battle round from the chosen card (spec 14.4). The spoken line
  * is recorded but never read by the maths (INV-19).
  */
-export function battleRound(state, game, choice, say, stances) {
+export function battleRound(state, game, choice, say, stances, { callout = null, calloutHeatState = null } = {}) {
     const battle = state.battle;
     const res = resolveRound(battle, {
         card: choice.card,
         sheet: state.sheet,
         tierId: game.tierId,
+        signatureId: game.signatureId ?? 'none',
         stances,
         ctx: rollCtx(state, game),
         tactics: tacticsFor(battle, game.tactics),
@@ -207,7 +210,20 @@ export function battleRound(state, game, choice, say, stances) {
     if (res.end) effects.push(...res.end.effects);
 
     const events = [
-        lockEvent(state, choice, say),
+        lockEvent(state, choice, say, { calloutHeatState }),
+        ...(callout ? [event('gm.callout', state.turn, {
+            category: callout.category,
+            severity: callout.severity,
+            level: callout.level,
+            reason: callout.reason,
+            inCharacterHook: callout.inCharacterHook || null,
+            rawText: choice.rawText || choice.text,
+            mode: 'battle',
+            round: res.round,
+            heat: calloutHeatState?.heat ?? 0,
+            cleanTurns: calloutHeatState?.cleanTurns ?? 0,
+            penalty: calloutHeatState?.penalty ?? 0,
+        })] : []),
         event('battle.round-resolved', state.turn, {
             round: res.round,
             actions: res.log.actions,

@@ -1,9 +1,13 @@
-import { JOB_ATTEMPTS, MAX_REROLLS_PER_TURN } from './constants.js';
+import { FREE_ACTION_MAX_CHARS, JOB_ATTEMPTS, MAX_REROLLS_PER_TURN } from './constants.js';
 import { rollFor } from './dice.js';
 import { consumedStatusEffects, resolveEffects, turnTickEffects } from './effects.js';
+import { buildExplorationCalloutEffects, nextCalloutState } from './free-action-callout.js';
+import { combineGuardAndAdjudication } from './free-action-adjudicator.js';
 import { bkOutcome, formatRuling, outcomeKey, OUTCOMES } from './outcome.js';
 import { PlayError } from './play-error.js';
 import { checkSay } from './speech.js';
+import { freeActionChoiceId, sealFreeAction } from './stakes.js';
+import { buildFreeBattleChoice } from './battle-deck.js';
 import {
     actCompletes,
     actFor,
@@ -189,11 +193,18 @@ function rulingFrom(current, choice) {
         }) : null,
         effects: current.effects ?? [],
         ...(current.avatar ? { avatar: { ...current.avatar } } : {}),
+        ...(current.callout ? { callout: { ...current.callout } } : {}),
+        ...(current.freeAction ? { freeAction: current.freeAction } : {}),
     };
 }
 
-function lockedChoice(state) {
-    return (state.choices?.offered ?? []).find(choice => choice.id === state.current?.choiceId) ?? null;
+export function lockedChoice(state) {
+    const offered = (state.choices?.offered ?? []).find(choice => choice.id === state.current?.choiceId);
+    if (offered) return offered;
+    if (state.current?.freeAction && state.current.freeAction.id === state.current.choiceId) {
+        return state.current.freeAction;
+    }
+    return null;
 }
 
 /** The sealed ruling for the locked choice, with the action text, for the narrator. */
@@ -203,38 +214,9 @@ export function turnRuling(state) {
     return ruling ? { ...ruling, action: choice?.text ?? '' } : null;
 }
 
-/**
- * Locks a choice, rolls it and applies the sealed effects in one batch.
- * @returns {{duplicate: boolean, events: object[], ruling: object, after: object}}
- */
-export function choose(state, game, body = {}) {
-    const say = checkSay(body.say, game.speechVerdict ?? null);
-    if (state.current && state.current.turn === state.turn && state.current.choiceId) {
-        if (state.current.choiceId === body.choiceId) {
-            return { duplicate: true, events: [], ruling: rulingFrom(state.current, lockedChoice(state)), after: state };
-        }
-        throw new PlayError(409, 'choice_locked', 'A choice is already locked in for this turn.');
-    }
-    requireActive(state);
-    requireSeq(state, body);
-    requirePhase(state, 'awaiting-choice');
-    const encounter = state.mode === 'battle' ? null : state.choices?.encounter;
-    const choice = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId)
-        ?? (encounter && encounter.id === body.choiceId ? encounter : null);
-    if (!choice) throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
-    const stances = checkStances(state, body.stances);
-    if (state.mode === 'battle' && state.battle) {
-        if (choice.kind !== 'battle') throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
-        return battleRound(state, game, choice, say, stances);
-    }
-    if (choice.kind === 'encounter') return startEncounter(state, game, choice, say);
-
+function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired = true, callout = null, calloutHeatState = null }) {
     const tier = TIERS[game.tierId];
     const finale = choice.kind === 'finale';
-    const slot = finale ? 'finale' : 'check';
-    const roll = rollFor(game.seed, game.campaignId, state.turn, slot);
-    const outcome = bkOutcome(roll, choice.target, tier);
-    const key = outcomeKey(outcome);
     const effectCtx = {
         seed: game.seed,
         campaignId: game.campaignId,
@@ -245,7 +227,24 @@ export function choose(state, game, body = {}) {
         signature: signatureFor(game.signatureId ?? 'none'),
     };
 
-    const outcomeList = [...consumedStatusEffects(state, choice.skill), ...(choice.sealed?.[key] ?? [])];
+    let roll = null;
+    let outcome = null;
+    let outcomeList = [];
+
+    if (callout) {
+        outcomeList = buildExplorationCalloutEffects({
+            level: callout.level,
+            tierId: game.tierId,
+            signatureId: game.signatureId ?? 'none',
+            state,
+        });
+    } else if (rollRequired) {
+        roll = rollFor(game.seed, game.campaignId, state.turn, slot);
+        outcome = bkOutcome(roll, choice.target, tier);
+        const key = outcomeKey(outcome);
+        outcomeList = [...consumedStatusEffects(state, choice.skill), ...(choice.sealed?.[key] ?? [])];
+    }
+
     const first = resolveEffects(state, outcomeList, effectCtx);
     let effects = first.effects;
     let resolvedEvents = first.events;
@@ -269,8 +268,26 @@ export function choose(state, game, body = {}) {
             choiceId: choice.id,
             spokenDialogue: say.spoken,
             speechGuard: say.speechGuard,
+            ...(choice.origin === 'free-action' ? { origin: 'free-action', freeAction: choice } : {}),
+            ...(calloutHeatState ? { calloutHeatState } : {}),
         }),
-        event('roll.resolved', state.turn, {
+    ];
+
+    if (callout) {
+        events.push(event('gm.callout', state.turn, {
+            category: callout.category,
+            severity: callout.severity,
+            level: callout.level,
+            reason: callout.reason,
+            inCharacterHook: callout.inCharacterHook || null,
+            rawText: choice.rawText || choice.text,
+            mode: 'exploration',
+            heat: calloutHeatState?.heat ?? 0,
+            cleanTurns: calloutHeatState?.cleanTurns ?? 0,
+            penalty: calloutHeatState?.penalty ?? 0,
+        }));
+    } else if (rollRequired) {
+        events.push(event('roll.resolved', state.turn, {
             turn: state.turn,
             choiceId: choice.id,
             slot,
@@ -279,24 +296,29 @@ export function choose(state, game, body = {}) {
             outcome,
             skill: choice.skill,
             fallback: choice.source === 'fallback',
-        }),
+        }));
+    }
+
+    events.push(
         ...calamities.map(entry => event('calamity.drawn', state.turn, entry.data)),
-        event('effects.applied', state.turn, { effects, stage: 'outcome' }),
+        event('effects.applied', state.turn, { effects, stage: callout ? 'callout' : 'outcome' }),
         ...winds.map(entry => event('secondwind.spent', state.turn, entry.data)),
-        ...avatarEvents(state, choice, { outcome, tierId: game.tierId, turn: state.turn }),
-    ];
+        ...(rollRequired && !callout ? avatarEvents(state, choice, { outcome, tierId: game.tierId, turn: state.turn }) : []),
+    );
 
     let after = applyPreview(state, events, game.at);
-    const joins = recruitEvents(after, game, { choice, outcome });
-    if (joins.length > 0) {
-        events.push(...joins);
-        after = applyPreview(after, joins, game.at);
+    if (rollRequired && !callout) {
+        const joins = recruitEvents(after, game, { choice, outcome });
+        if (joins.length > 0) {
+            events.push(...joins);
+            after = applyPreview(after, joins, game.at);
+        }
     }
     const ending = evaluateEnding(after, game.world, {
         signatureId: game.signatureId ?? 'none',
-        killedBy,
+        killedBy: killedBy || (callout ? 'callout' : null),
         finale: finale ? { outcome } : null,
-        check: { skill: choice.skill, target: choice.target, outcome },
+        check: rollRequired && !callout ? { skill: choice.skill, target: choice.target, outcome } : null,
     });
     let tail;
     if (ending) {
@@ -316,6 +338,143 @@ export function choose(state, game, body = {}) {
     };
 }
 
+/**
+ * Locks a choice (offered card or free action), rolls it and applies sealed effects in one batch.
+ * @returns {{duplicate: boolean, events: object[], ruling: object, after: object}}
+ */
+export function choose(state, game, body = {}) {
+    const say = checkSay(body.say, game.speechVerdict ?? null);
+    const hasChoiceId = typeof body.choiceId === 'string' && body.choiceId.trim().length > 0;
+    const rawFree = typeof body.freeAction === 'string' ? body.freeAction.trim() : '';
+    const hasFreeAction = rawFree.length > 0;
+
+    if (state.current && state.current.turn === state.turn && state.current.choiceId) {
+        if (hasChoiceId && !hasFreeAction && state.current.choiceId === body.choiceId) {
+            return { duplicate: true, events: [], ruling: rulingFrom(state.current, lockedChoice(state)), after: state };
+        }
+        if (hasFreeAction && !hasChoiceId && state.current.freeAction?.rawText === rawFree) {
+            return { duplicate: true, events: [], ruling: rulingFrom(state.current, lockedChoice(state)), after: state };
+        }
+        throw new PlayError(409, 'choice_locked', 'A choice is already locked in for this turn.');
+    }
+
+    if (body.freeAction !== undefined && body.freeAction !== null && typeof body.freeAction !== 'string') {
+        throw new PlayError(400, 'bad_free_action', 'Free action must be text.');
+    }
+    if (typeof body.freeAction === 'string' && body.freeAction.length > FREE_ACTION_MAX_CHARS) {
+        throw new PlayError(400, 'bad_free_action', `Free actions are capped at ${FREE_ACTION_MAX_CHARS} characters.`);
+    }
+    if ((hasChoiceId && hasFreeAction) || (!hasChoiceId && !hasFreeAction)) {
+        throw new PlayError(400, 'bad_choose_payload', 'Provide either choiceId or freeAction, not both.');
+    }
+
+    requireActive(state);
+    requireSeq(state, body);
+    requirePhase(state, 'awaiting-choice');
+
+    const prevHeat = state.clocks?.extra?.calloutHeat ?? 0;
+    const prevClean = state.clocks?.extra?.calloutCleanTurns ?? 0;
+
+    if (hasFreeAction) {
+        const stances = checkStances(state, body.stances);
+        const inBattle = state.mode === 'battle' && Boolean(state.battle);
+        const adjudicated = combineGuardAndAdjudication({
+            rawText: rawFree,
+            state,
+            battle: inBattle ? state.battle : null,
+            tier1: game.freeActionTier1 ?? null,
+            j13: game.freeActionJ13 ?? null,
+            llmDraft: game.freeActionAdjudication ?? null,
+        });
+        const isCallout = adjudicated.classification === 'callout';
+        const heatState = nextCalloutState({
+            heat: prevHeat,
+            cleanTurns: prevClean,
+            tierId: game.tierId,
+            isCallout,
+            severity: adjudicated.callout?.severity ?? 'major',
+        });
+        const calloutPayload = isCallout
+            ? { ...adjudicated.callout, level: heatState.level }
+            : null;
+
+        if (inBattle) {
+            const choice = buildFreeBattleChoice({
+                battle: state.battle,
+                sheet: state.sheet,
+                tierId: game.tierId,
+                draft: adjudicated.draft,
+                rawText: rawFree,
+                callout: calloutPayload,
+                calloutPenalty: state.clocks?.extra?.calloutPenalty ?? 0,
+            });
+            return battleRound(state, game, choice, say, stances, { callout: calloutPayload, calloutHeatState: heatState });
+        }
+
+        if (isCallout) {
+            const calloutChoice = {
+                id: freeActionChoiceId(state.turn),
+                origin: 'free-action',
+                kind: 'callout',
+                text: rawFree.slice(0, 140),
+                rawText: rawFree,
+                skill: null,
+                band: null,
+                risk: 'high',
+                stakes: [],
+                reward: [],
+                target: null,
+                chance: null,
+                modifiers: [],
+            };
+            return resolveExplorationTurn(state, game, calloutChoice, say, {
+                slot: 'free-act',
+                rollRequired: false,
+                callout: calloutPayload,
+                calloutHeatState: heatState,
+            });
+        }
+
+        const choice = sealFreeAction(adjudicated.draft, {
+            ...choiceCtx(state, game, 0),
+            state,
+            calloutPenalty: state.clocks?.extra?.calloutPenalty ?? 0,
+        });
+        return resolveExplorationTurn(state, game, choice, say, {
+            slot: 'free-act',
+            rollRequired: choice.kind !== 'safe',
+            callout: null,
+            calloutHeatState: heatState,
+        });
+    }
+
+    const encounter = state.mode === 'battle' ? null : state.choices?.encounter;
+    const choice = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId)
+        ?? (encounter && encounter.id === body.choiceId ? encounter : null);
+    if (!choice) throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
+    const stances = checkStances(state, body.stances);
+    const cleanHeatState = nextCalloutState({
+        heat: prevHeat,
+        cleanTurns: prevClean,
+        tierId: game.tierId,
+        isCallout: false,
+    });
+
+    if (state.mode === 'battle' && state.battle) {
+        if (choice.kind !== 'battle') throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
+        return battleRound(state, game, choice, say, stances, { calloutHeatState: cleanHeatState });
+    }
+    if (choice.kind === 'encounter') return startEncounter(state, game, choice, say);
+
+    const finale = choice.kind === 'finale';
+    return resolveExplorationTurn(state, game, choice, say, {
+        slot: finale ? 'finale' : 'check',
+        rollRequired: true,
+        callout: null,
+        calloutHeatState: cleanHeatState,
+    });
+}
+
 export function templateNarration(state) {
     const current = state.current;
     const choice = lockedChoice(state);
@@ -323,6 +482,12 @@ export function templateNarration(state) {
         return [battleSummaryLine(current.battle), current.battle.narration].filter(Boolean).join(' ');
     }
     if (!current || !choice) return `Turn ${state.turn} passes quietly.`;
+    if (current.callout) {
+        return 'You try to force the moment, but the world refuses to bend. That stunt costs you dearly.';
+    }
+    if (choice.kind === 'safe') {
+        return `${choice.text}. The moment passes without opposition.`;
+    }
     const parts = [`${choice.text}.`];
     switch (current.outcome) {
         case OUTCOMES.CRITICAL_SUCCESS: parts.push('It goes better than you dared hope.'); break;

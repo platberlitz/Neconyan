@@ -250,7 +250,7 @@ export function publicBattleSummary(entry) {
     };
 }
 
-const CARD_FIELDS = ['type', 'style', 'powerId', 'itemKey', 'memberId', 'setup', 'situationalId', 'targetId', 'harmBand', 'to', 'noCheck'];
+const CARD_FIELDS = ['type', 'style', 'powerId', 'itemKey', 'memberId', 'setup', 'situationalId', 'targetId', 'harmBand', 'status', 'to', 'noCheck'];
 
 export function publicCard(card) {
     const view = {};

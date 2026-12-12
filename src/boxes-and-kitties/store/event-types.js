@@ -40,6 +40,7 @@ export const EVENT_TYPES = Object.freeze([
     'avatar.joined',
     'avatar.assisted',
     'avatar.harmed',
+    'gm.callout',
 ]);
 
 const KNOWN = new Set(EVENT_TYPES);

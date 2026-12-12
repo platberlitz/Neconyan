@@ -26,7 +26,11 @@ function ensureShape(state) {
     state.clocks.extra.actTurns ??= 0;
     state.clocks.extra.calamitiesUsed ??= [];
     state.clocks.extra.skillsUsed ??= {};
-    state.counters ??= { criticalFailures: 0, criticalSuccesses: 0, rerollsUsed: 0, secondWindsUsed: 0, fallbackTurns: 0 };
+    state.clocks.extra.calloutHeat ??= 0;
+    state.clocks.extra.calloutCleanTurns ??= 0;
+    state.clocks.extra.calloutPenalty ??= 0;
+    state.counters ??= { criticalFailures: 0, criticalSuccesses: 0, rerollsUsed: 0, secondWindsUsed: 0, fallbackTurns: 0, calloutsTotal: 0 };
+    state.counters.calloutsTotal ??= 0;
     state.turns ??= [];
     state.turnSets ??= [];
     state.mode ??= 'exploration';
@@ -170,12 +174,40 @@ const HANDLERS = {
             turn: data.turn,
             set: data.set,
             choiceId: data.choiceId,
+            origin: data.origin ?? null,
+            freeAction: data.freeAction ? clone(data.freeAction) : null,
             spoken: data.spokenDialogue ?? null,
             speechGuard: data.speechGuard ?? null,
             effects: [],
         };
+        if (data.calloutHeatState && typeof data.calloutHeatState === 'object') {
+            if (Number.isInteger(data.calloutHeatState.heat)) state.clocks.extra.calloutHeat = data.calloutHeatState.heat;
+            if (Number.isInteger(data.calloutHeatState.cleanTurns)) state.clocks.extra.calloutCleanTurns = data.calloutHeatState.cleanTurns;
+            if (Number.isInteger(data.calloutHeatState.penalty)) state.clocks.extra.calloutPenalty = data.calloutHeatState.penalty;
+        }
+        if (data.freeAction && (data.freeAction.kind === 'safe' || data.freeAction.kind === 'callout')) {
+            state.clocks.extra.actTurns += 1;
+        }
         state.phase = 'narrating';
         state.pending = { kind: 'turn', jobId: null, failures: 0, attempt: 1 };
+        return state;
+    },
+    'gm.callout'(state, data) {
+        state.counters.calloutsTotal = (state.counters.calloutsTotal ?? 0) + 1;
+        if (Number.isInteger(data.heat)) state.clocks.extra.calloutHeat = data.heat;
+        if (Number.isInteger(data.cleanTurns)) state.clocks.extra.calloutCleanTurns = data.cleanTurns;
+        if (Number.isInteger(data.penalty)) state.clocks.extra.calloutPenalty = data.penalty;
+        const callout = {
+            category: data.category ?? 'deus_ex_machina',
+            severity: data.severity ?? 'major',
+            level: Number.isInteger(data.level) ? data.level : 1,
+            reason: String(data.reason ?? ''),
+            inCharacterHook: data.inCharacterHook ?? null,
+            rawText: String(data.rawText ?? ''),
+            mode: data.mode ?? state.mode ?? 'exploration',
+            ...(Number.isInteger(data.round) ? { round: data.round } : {}),
+        };
+        if (state.current) state.current.callout = callout;
         return state;
     },
     'roll.resolved'(state, data) {
@@ -279,6 +311,14 @@ const HANDLERS = {
             ...(Array.isArray(data.loreHits) && data.loreHits.length ? { loreHits: clone(data.loreHits) } : {}),
             ...(Array.isArray(data.webSources) && data.webSources.length ? { webSources: clone(data.webSources) } : {}),
             ...(data.tropeGuard && typeof data.tropeGuard === 'object' ? { tropeGuard: clone(data.tropeGuard) } : {}),
+            ...(current.freeAction ? {
+                freeAction: {
+                    ...brief(current.freeAction),
+                    origin: 'free-action',
+                    rawText: current.freeAction.rawText ?? current.freeAction.text,
+                },
+            } : {}),
+            ...(current.callout ? { callout: clone(current.callout) } : {}),
             ...(current.battle ? { battle: clone(current.battle) } : {}),
         });
         if (state.turns.length > RECENT_TURNS_KEPT) {
@@ -312,6 +352,9 @@ const HANDLERS = {
         state.clocks.extra.actTurns = 0;
         state.clocks.extra.skillsUsed = {};
         state.clocks.extra.timeCritAct = null;
+        state.clocks.extra.calloutHeat = 0;
+        state.clocks.extra.calloutCleanTurns = 0;
+        state.clocks.extra.calloutPenalty = 0;
         if (Number.isInteger(data.objectiveMax)) {
             state.clocks.objective = { now: 0, max: data.objectiveMax };
         }

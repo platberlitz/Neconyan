@@ -9,6 +9,9 @@ export const MAX_REROLLS_PER_TURN = 1;
 // INV-19: spoken dialogue is speech only, capped in characters.
 export const SPEECH_MAX_CHARS = 280;
 
+// Free-action text cap on POST /choose.
+export const FREE_ACTION_MAX_CHARS = 400;
+
 export const ROLL_DOMAIN = 'bk-roll/1';
 export const CHAIN_DOMAIN = 'bk-chain/1';
 
@@ -61,9 +64,9 @@ export const CUSTOM_PROMPT_MAX_CHARS = 1200;
 // Read-only summary of immutable hard rules enforced by the server.
 export const HARD_RULES_SUMMARY = Object.freeze([
     Object.freeze({
-        id: 'no-free-actions',
-        title: 'No free actions',
-        detail: 'Every turn resolves one offered action from the choice set. Custom notes or chat text cannot invent extra actions.',
+        id: 'fair-free-actions',
+        title: 'Fair free actions under server dice',
+        detail: 'You may pick an offered choice or act freely in your own words. The server adjudicates every free action and rolls every outcome; impossible or rule-breaking stunts trigger an in-character GM call-out with real consequences.',
     }),
     Object.freeze({
         id: 'reroll-cap',
@@ -81,7 +84,7 @@ export const HARD_RULES_SUMMARY = Object.freeze([
         detail: 'When a character falls (or fails a Cosy Mystery), the campaign seals permanently into the chronicle archive with no revival.',
     }),
     Object.freeze({
-        id: 'dialogue-speech-only',
+        id: 'speech-never-overrides-dice',
         title: 'Spoken dialogue never changes dice or effects',
         detail: 'Player dialogue is speech only; it never alters dice odds, roll outcomes, damage, inventory or world state.',
     }),

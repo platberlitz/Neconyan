@@ -148,6 +148,36 @@ function publicTropeGuard(report) {
     };
 }
 
+function publicFreeAction(freeAction) {
+    if (!freeAction || typeof freeAction !== 'object') return null;
+    return {
+        id: text(freeAction.id),
+        text: text(freeAction.text),
+        rawText: text(freeAction.rawText || freeAction.text),
+        skill: freeAction.skill ?? null,
+        band: freeAction.band ?? null,
+        risk: freeAction.risk ?? null,
+        kind: freeAction.kind ?? 'act',
+        origin: 'free-action',
+        target: Number.isFinite(freeAction.target) ? freeAction.target : null,
+        chance: Number.isFinite(freeAction.chance) ? freeAction.chance : null,
+        ...(freeAction.card ? { card: publicCard(freeAction.card) } : {}),
+    };
+}
+
+function publicCallout(callout) {
+    if (!callout || typeof callout !== 'object') return null;
+    return {
+        category: text(callout.category),
+        severity: text(callout.severity),
+        level: Number.isInteger(callout.level) ? callout.level : 1,
+        heat: Number.isInteger(callout.heat) ? callout.heat : 1,
+        reason: text(callout.reason).slice(0, 240),
+        ...(typeof callout.inCharacterHook === 'string' && callout.inCharacterHook ? { inCharacterHook: callout.inCharacterHook.slice(0, 240) } : {}),
+        ...(callout.lethalAllowed === true ? { lethalAllowed: true } : {}),
+    };
+}
+
 function publicTurn(turn) {
     const view = {
         n: turn.n,
@@ -166,6 +196,10 @@ function publicTurn(turn) {
         writeForPlayer: turn.writeForPlayer === true,
         lines: publicLines(turn.lines),
     };
+    const freeAction = publicFreeAction(turn.freeAction);
+    if (freeAction) view.freeAction = freeAction;
+    const callout = publicCallout(turn.callout);
+    if (callout) view.callout = callout;
     const loreHits = publicLoreHits(turn.loreHits);
     if (loreHits.length) view.loreHits = loreHits;
     const webSources = publicWebSources(turn.webSources);
@@ -442,6 +476,8 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             } : null,
             epilogue: state.epilogue ? { text: text(state.epilogue.text), source: state.epilogue.source ?? null, epitaph: text(state.epilogue.epitaph), lines: publicLines(state.epilogue.lines) } : null,
             counters: { ...(state.counters ?? {}) },
+            calloutHeat: Number.isInteger(state.clocks?.extra?.calloutHeat) ? state.clocks.extra.calloutHeat : 0,
+            calloutPenalty: Number.isInteger(state.clocks?.extra?.calloutPenalty) ? state.clocks.extra.calloutPenalty : 0,
             table: {
                 voice: state.table?.voice ?? null,
                 art: state.table?.art ?? null,
