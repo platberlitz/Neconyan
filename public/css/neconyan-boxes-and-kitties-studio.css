@@ -219,8 +219,8 @@
 #bk-root .bk-as-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
 #bk-root .bk-as-lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: 0.75rem; }
 #bk-root .bk-as-card { gap: 0.625rem; padding: 0.75rem; align-content: space-between; }
-#bk-root .bk-as-thumb-wrap { aspect-ratio: 16 / 10; overflow: hidden; border-radius: calc(var(--bk-radius-plaque) - 2px); background: var(--bk-tray); display: grid; place-items: center; }
-#bk-root .bk-as-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
+#bk-root .bk-as-thumb-wrap { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border-radius: calc(var(--bk-radius-plaque) - 2px); background: var(--bk-tray); display: grid; place-items: center; }
+#bk-root .bk-as-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 #bk-root .bk-as-thumb-wrap[data-bk-kind='sprite'] .bk-as-thumb { object-fit: contain; }
 #bk-root .bk-as-card-meta { gap: 0.125rem; }
 #bk-root .bk-studio-persona-voice-host, #bk-root .bk-studio-persona-voice { display: grid; gap: 0.375rem; }
@@ -236,6 +236,7 @@ body.reduced-motion #bk-root .bk-studio-flag-knob::after { transition: none; }
   #bk-root .bk-studio-body { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   #bk-root .bk-studio-preview-holder { margin-inline: -0.75rem; padding: 0 0.75rem 0.5rem; background: var(--bk-table); }
   #bk-root .bk-studio-preview { max-height: 28dvh; }
+  #bk-root .bk-studio-preview-mode { min-height: 44px; }
   #bk-root .bk-studio-sample > * { margin-inline: 0.625rem; }
   #bk-root .bk-studio-stage-frame[data-bk-preview-device='phone'] { min-height: 11.5rem; }
   #bk-root .bk-studio-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }

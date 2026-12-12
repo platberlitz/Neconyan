@@ -28,7 +28,7 @@ export const PERSONA_CAPS = Object.freeze({
     title: 120,
     name: 200,
 });
-export const PORTRAIT_SIZE = 512;
+export const PORTRAIT_SIZE = 768;
 const AVATAR_LIMIT = 20 * 1024 * 1024;
 const API_BASE = '/api/boxes-and-kitties';
 
@@ -215,8 +215,10 @@ export function codeCard({ name, title, description, notes }) {
 async function portraitAsset(bytes, extension, stem) {
     try {
         const image = await readBoundedJimp(bytes);
-        image.scaleToFit({ w: PORTRAIT_SIZE, h: PORTRAIT_SIZE });
-        const webp = await image.getBuffer('image/webp', { quality: 85 });
+        if (image.bitmap.width > PORTRAIT_SIZE || image.bitmap.height > PORTRAIT_SIZE) {
+            image.scaleToFit({ w: PORTRAIT_SIZE, h: PORTRAIT_SIZE });
+        }
+        const webp = await image.getBuffer('image/webp', { quality: 90 });
         return { name: `${stem}.webp`, bytes: Buffer.from(webp) };
     } catch {
         const ext = String(extension || '').toLowerCase().replace('jpeg', 'jpg');

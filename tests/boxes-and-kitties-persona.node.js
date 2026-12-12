@@ -21,7 +21,7 @@ import {
     suggestCharacter,
     testing,
 } from '../src/boxes-and-kitties/service.js';
-import { MAX_NOTES, PERSONA_CAPS, codeCard, validPersonaId } from '../src/boxes-and-kitties/personas.js';
+import { MAX_NOTES, PERSONA_CAPS, PORTRAIT_SIZE, codeCard, validPersonaId } from '../src/boxes-and-kitties/personas.js';
 import { suggestArchetype } from '../src/boxes-and-kitties/modules/pc-suggest.js';
 import { loadCampaign, readPersona } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
@@ -306,4 +306,24 @@ test('campaign note presets are saved, listed and removed', async t => {
 test('the code card keeps to its cap and starts with the name and title', () => {
     const card = codeCard({ name: 'Ada', title: 'Pilot', description: 'One. Two. Three.', notes: [{ description: 'Four. Five.' }] });
     assert.equal(card, 'Ada, Pilot. One. Two. Four.');
+});
+
+test('persona portrait snapshots use 768px cap and remain downscale-only', async t => {
+    assert.equal(PORTRAIT_SIZE, 768);
+    const { accountRoot, directories } = await setup(t);
+    const largeAvatar = await png(0x2288aaff, 1024);
+    fs.writeFileSync(path.join(directories.avatars, 'wren.png'), largeAvatar);
+    const largeRun = await beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png' } });
+    const largeShot = await campaignPortrait(accountRoot, largeRun.body.campaignId);
+    const largeFrame = await Jimp.read(largeShot.bytes);
+    assert.equal(largeFrame.bitmap.width, 768);
+    assert.equal(largeFrame.bitmap.height, 768);
+
+    const smallAvatar = await png(0xaa2288ff, 256);
+    fs.writeFileSync(path.join(directories.avatars, 'wren.png'), smallAvatar);
+    const smallRun = await beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png' } });
+    const smallShot = await campaignPortrait(accountRoot, smallRun.body.campaignId);
+    const smallFrame = await Jimp.read(smallShot.bytes);
+    assert.equal(smallFrame.bitmap.width, 256);
+    assert.equal(smallFrame.bitmap.height, 256);
 });

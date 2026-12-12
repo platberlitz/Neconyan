@@ -12,7 +12,8 @@ export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 export const MAX_IMAGE_DIMENSION = 4096;
 export const MAX_IMAGE_PIXELS = 16_777_216;
 export const DEFAULT_BG_MAX_WIDTH = 1600;
-export const DEFAULT_BG_MAX_HEIGHT = 900;
+export const DEFAULT_BG_MAX_HEIGHT = 1080;
+export const DEFAULT_BG_QUALITY = 90;
 export const DEFAULT_SPRITE_MAX_DIM = 1024;
 
 export const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -242,10 +243,23 @@ async function decodeJimp(buffer) {
     return image;
 }
 
-function fitDimensions(image, maxWidth, maxHeight) {
+function fitDimensions(image, maxWidth, maxHeight, { orientationAware = false } = {}) {
     const { width, height } = image.bitmap;
-    if (width <= maxWidth && height <= maxHeight) return image;
-    const scale = Math.min(maxWidth / width, maxHeight / height);
+    let boxW = maxWidth;
+    let boxH = maxHeight;
+    if (orientationAware) {
+        const longMax = Math.max(maxWidth, maxHeight);
+        const shortMax = Math.min(maxWidth, maxHeight);
+        if (height > width) {
+            boxW = shortMax;
+            boxH = longMax;
+        } else {
+            boxW = longMax;
+            boxH = shortMax;
+        }
+    }
+    if (width <= boxW && height <= boxH) return image;
+    const scale = Math.min(boxW / width, boxH / height);
     const nextW = Math.max(1, Math.round(width * scale));
     const nextH = Math.max(1, Math.round(height * scale));
     image.resize({ w: nextW, h: nextH });
@@ -254,16 +268,19 @@ function fitDimensions(image, maxWidth, maxHeight) {
 
 /**
  * Decodes, validates, scales and encodes a scene background as crisp WebP.
+ * Fits orientation-aware by default so portrait phone uploads keep portrait
+ * resolution instead of being shrunk inside a landscape box.
  */
 export async function encodeBackgroundWebp(inputBuffer, {
     maxWidth = DEFAULT_BG_MAX_WIDTH,
     maxHeight = DEFAULT_BG_MAX_HEIGHT,
-    quality = 86,
+    quality = DEFAULT_BG_QUALITY,
+    orientationAware = true,
     declaredMime = null,
 } = {}) {
     const { buffer } = validateImageBuffer(inputBuffer, { declaredMime });
     const image = await decodeJimp(buffer);
-    fitDimensions(image, maxWidth, maxHeight);
+    fitDimensions(image, maxWidth, maxHeight, { orientationAware });
     const bytes = Buffer.from(await image.getBuffer('image/webp', { quality }));
     return {
         bytes,

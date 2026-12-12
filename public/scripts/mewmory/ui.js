@@ -3242,7 +3242,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261212-bk-beau-adult';
+        style.href = 'css/mewmory.css?v=20261212-bk-image-sharp';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

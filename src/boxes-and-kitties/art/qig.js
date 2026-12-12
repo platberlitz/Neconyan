@@ -334,18 +334,19 @@ export function buildSpritePrompt({
     };
 }
 
-function applyAspectSettings(settings, kind) {
-    const next = { ...settings };
-    if (kind === 'background') {
-        if (!next.aspectRatio) next.aspectRatio = '16:9';
-        if (!next.width) next.width = 1344;
-        if (!next.height) next.height = 768;
-    } else {
-        if (!next.aspectRatio) next.aspectRatio = '1:1';
-        if (!next.width) next.width = 1024;
-        if (!next.height) next.height = 1024;
-    }
-    return next;
+export const BK_QIG_TARGETS = Object.freeze({
+    background: Object.freeze({ aspectRatio: '16:9', width: 1344, height: 768 }),
+    sprite: Object.freeze({ aspectRatio: '2:3', width: 768, height: 1152 }),
+});
+
+export function applyAspectSettings(settings, kind) {
+    const target = kind === 'sprite' ? BK_QIG_TARGETS.sprite : BK_QIG_TARGETS.background;
+    return {
+        ...settings,
+        aspectRatio: target.aspectRatio,
+        width: target.width,
+        height: target.height,
+    };
 }
 
 async function defaultQigRunner({ directories, settings, prompt, negative, editReference, campaignId = '', slot = '', signal, jobContext }) {
@@ -353,6 +354,13 @@ async function defaultQigRunner({ directories, settings, prompt, negative, editR
     const effectiveSignal = signal || new AbortController().signal;
     const editDataUrl = editReference?.base64
         ? `data:${editReference.mimeType || 'image/webp'};base64,${editReference.base64}`
+        : undefined;
+    const sizeOverride = (Number.isSafeInteger(settings?.width) && Number.isSafeInteger(settings?.height))
+        ? {
+            width: settings.width,
+            height: settings.height,
+            ...(settings.aspectRatio ? { aspectRatio: settings.aspectRatio } : {}),
+        }
         : undefined;
 
     if (jobContext) {
@@ -362,6 +370,7 @@ async function defaultQigRunner({ directories, settings, prompt, negative, editR
                 effectId: `bk-qig-${Date.now()}`,
                 prompt,
                 negative,
+                ...(sizeOverride ? { sizeOverride } : {}),
                 ...(editDataUrl ? { editReference: editDataUrl } : {}),
             },
         );
@@ -395,6 +404,7 @@ async function defaultQigRunner({ directories, settings, prompt, negative, editR
                 effectId: `bk-qig-${accepted.job.id}`,
                 prompt,
                 negative,
+                ...(sizeOverride ? { sizeOverride } : {}),
                 ...(editDataUrl ? { editReference: editDataUrl } : {}),
             });
             ok = true;

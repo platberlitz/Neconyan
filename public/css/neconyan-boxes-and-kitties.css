@@ -838,8 +838,8 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-battle-plate > .bk-stage-bg { inset: 0; width: 100%; height: 100%; z-index: -2; border-radius: inherit; }
 #bk-root .bk-battle-plate[data-bk-has-art='true'] > .bk-stage-tint { background: var(--bk-vignette),
         linear-gradient(180deg, color-mix(in oklch, var(--bk-dark) 44%, transparent), color-mix(in oklch, var(--bk-dark) 62%, transparent)); }
-#bk-root .bk-medallion[data-bk-has-sprite='true'] { overflow: hidden; }
-#bk-root .bk-actor-sprite { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
+#bk-root .bk-medallion[data-bk-has-sprite='true'] { position: relative; overflow: hidden; }
+#bk-root .bk-medallion .bk-actor-sprite { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 8%; display: block; border-radius: inherit; }
 #bk-root .bk-hall-head[data-bk-has-art='true'] { position: relative; overflow: hidden; isolation: isolate; }
 #bk-root .bk-hall-art { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; opacity: 0.22; pointer-events: none; }
 #bk-root .bk-ending-plate[data-bk-has-art='true'] { position: relative; overflow: hidden; isolation: isolate; color: var(--bk-light); }

@@ -17,6 +17,7 @@ setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.ur
 import { router } from '../src/endpoints/boxes-and-kitties.js';
 import * as bk from '../src/boxes-and-kitties/service.js';
 import {
+    applyAspectSettings,
     buildSceneBackgroundPrompt,
     buildSpritePrompt,
     getQigStatus,
@@ -371,5 +372,43 @@ describe('Boxes & Kitties M4.4 Quick Image Gen integration', () => {
         // Status helper gracefully handles missing settings object
         const st = getQigStatus({ settingsOverride: {} });
         assert.equal(st.available, false);
+    });
+
+    test('orientation-aware encodeBackgroundWebp preserves portrait phone backgrounds and never enlarges small uploads', async () => {
+        // Portrait 1080x1920 phone upload must stay portrait (>= 900x1600), never squashed into 1600x900 landscape.
+        const portraitImg = new Jimp({ width: 1080, height: 1920, color: 0x334466ff });
+        const portraitPng = await portraitImg.getBuffer(JimpMime.png);
+        const portraitEncoded = await encodeBackgroundWebp(portraitPng);
+        assert.equal(portraitEncoded.mime, 'image/webp');
+        assert.ok(portraitEncoded.height > portraitEncoded.width, `expected portrait output, got ${portraitEncoded.width}x${portraitEncoded.height}`);
+        assert.ok(portraitEncoded.width >= 900 && portraitEncoded.height >= 1600, `expected >= 900x1600, got ${portraitEncoded.width}x${portraitEncoded.height}`);
+        assert.equal(portraitEncoded.width, 900);
+        assert.equal(portraitEncoded.height, 1600);
+
+        // Landscape 1920x1080 upload scales cleanly to 1600x900.
+        const landscapeImg = new Jimp({ width: 1920, height: 1080, color: 0x446633ff });
+        const landscapePng = await landscapeImg.getBuffer(JimpMime.png);
+        const landscapeEncoded = await encodeBackgroundWebp(landscapePng);
+        assert.equal(landscapeEncoded.width, 1600);
+        assert.equal(landscapeEncoded.height, 900);
+
+        // Downscale-only: a small portrait 600x900 upload is never enlarged.
+        const smallPortrait = new Jimp({ width: 600, height: 900, color: 0x663344ff });
+        const smallEncoded = await encodeBackgroundWebp(await smallPortrait.getBuffer(JimpMime.png));
+        assert.equal(smallEncoded.width, 600);
+        assert.equal(smallEncoded.height, 900);
+    });
+
+    test('applyAspectSettings overrides square 512x512 account QIG defaults for B&K backgrounds and sprites', () => {
+        const base = { provider: 'together', width: 512, height: 512, aspectRatio: '1:1' };
+        const bg = applyAspectSettings(base, 'background');
+        assert.equal(bg.width, 1344);
+        assert.equal(bg.height, 768);
+        assert.equal(bg.aspectRatio, '16:9');
+
+        const sprite = applyAspectSettings(base, 'sprite');
+        assert.equal(sprite.width, 768);
+        assert.equal(sprite.height, 1152);
+        assert.equal(sprite.aspectRatio, '2:3');
     });
 });

@@ -41,7 +41,7 @@ const GROUP_LABELS = Object.freeze({
 });
 
 const PRESET_NOTES = PRESET_SUMMARIES;
-const PREVIEW_SPRITE_URL = 'img/boxes-and-kitties/gms/beau/neutral.webp';
+const PREVIEW_SPRITE_URL = 'img/boxes-and-kitties/core/gm-beau-neutral.webp';
 
 const FIELD_LABELS = Object.freeze({
     stage: {
