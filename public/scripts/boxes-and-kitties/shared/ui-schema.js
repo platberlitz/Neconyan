@@ -51,6 +51,7 @@ export const UI_FIELDS = Object.freeze({
         lineHeight: range(1.4, 1.9, 0.05),
         measure: choice('narrow', 'comfortable', 'wide'),
         voiceStyling: choice('subtle', 'standard', 'theatrical'),
+        flow: choice('pages', 'scroll'),
     }),
     plaques: Object.freeze({
         layout: choice('stacked', 'compact', 'two-column'),
@@ -91,7 +92,7 @@ export const UI_FIELDS = Object.freeze({
 
 const FOLIO = Object.freeze({
     stage: { height: 'standard', fit: 'smart-centre', scrim: 35, vignette: true, spriteScale: 100, spriteBias: 'centre', spriteBaseline: 0, portraitFrame: 'crest', ornaments: 'full' },
-    type: { font: 'follow', size: 'follow', lineHeight: 1.65, measure: 'comfortable', voiceStyling: 'standard' },
+    type: { font: 'follow', size: 'follow', lineHeight: 1.65, measure: 'comfortable', voiceStyling: 'standard', flow: 'pages' },
     plaques: { layout: 'stacked', stakes: 'always', seal: 'struck', odds: 'exact-and-band', diceTheatre: 'animated-die', speech: 'pill' },
     widgets: { vitals: 'pinned', secondWinds: 'sheet', clocks: 'pinned', people: 'sheet', persona: 'pinned', sceneTags: 'hidden', rerollCounter: 'pinned', statuses: 'pinned' },
     surface: { tint: 'off', tintStrength: 0, density: 'comfortable', corners: 'soft', shadow: 'soft', genreAtmosphere: false, grain: false },
@@ -126,7 +127,7 @@ const PRESET_CHANGES = Object.freeze({
 
 export const PRESET_LABELS = Object.freeze({
     'storybook-folio': 'Storybook Folio',
-    'visual-novel': 'Visual Novel Stage',
+    'visual-novel': 'Cinematic Stage',
     'full-bleed': 'Atmospheric Full-Bleed',
     'chronicle-book': 'Chronicle Book',
     'tactical-minimal': 'Tactical Minimal',

@@ -178,10 +178,10 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261212-bk-sync';
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261212-bk-vn-pages';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261212-bk-sync', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261212-bk-vn-pages', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },

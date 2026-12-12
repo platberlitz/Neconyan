@@ -1,6 +1,9 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
+import { createPager } from '../components/pager.js';
+import { renderBubble } from '../components/bubble.js';
+import { beatsForLines } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { bandLabel, battleResultLabel, chosenChoice, endingClassLabel, frameLabel, roleLabel, tierLabel } from '../shared/labels.js';
 import { colophon, namesFor } from './ending.js';
@@ -20,31 +23,44 @@ function tally(summary = {}) {
     ])));
 }
 
-function entry(turn, names) {
+function chronicleViewShape(chronicle) {
+    return {
+        frozen: { gm: chronicle.gm || {} },
+        persona: chronicle.persona || null,
+        state: {
+            sheet: chronicle.character || {},
+            npcs: Array.isArray(chronicle.npcs) ? chronicle.npcs : [],
+            cast: Array.isArray(chronicle.cast) ? chronicle.cast : [],
+            avatar: chronicle.avatar || null,
+        },
+    };
+}
+
+function renderLinesOrProse(lines, fallbackText, viewShape, kittyless) {
+    if (Array.isArray(lines) && lines.length) {
+        const hasSpeakers = lines.some(line => line?.tag === 'say' || line?.tag === 'player');
+        if (hasSpeakers) {
+            const beats = beatsForLines(lines, viewShape);
+            return h('div', { class: 'bk-chronicle-bubbles' }, beats.map(beat => renderBubble(beat, { kittyless, compact: true })));
+        }
+    }
+    const parts = paragraphs(fallbackText);
+    return parts.length ? h('div', { class: 'bk-narration' }, parts.map(text => h('p', { text }))) : null;
+}
+
+function entry(turn, names, viewShape, kittyless, actHeading = null) {
     const choice = chosenChoice(turn);
     const said = turn.spoken ? `\u2018${turn.spoken}\u2019` : '';
     return h('article', { class: 'bk-entry bk-chronicle-entry', dataset: { turn: String(turn.n) } }, [
+        actHeading ? h('h2', { class: 'bk-heading bk-chapter-title', text: actHeading }) : null,
         h('div', { class: 'bk-entry-head' }, [
             h('span', { class: 'bk-entry-turn', text: `Turn ${turn.n}` }),
             turn.sceneTitle ? h('span', { class: 'bk-entry-scene', text: turn.sceneTitle }) : null,
         ]),
         choice ? h('p', { class: 'bk-entry-choice', text: [choice.text, said].filter(Boolean).join(' ') }) : null,
         tray(turn, names),
-        h('div', { class: 'bk-narration' }, paragraphs(turn.narration).map(text => h('p', { text }))),
-    ]);
-}
-
-function chapters(turns, names) {
-    const out = [];
-    let act = null;
-    for (const turn of turns) {
-        if (turn.act !== act) {
-            act = turn.act;
-            out.push(h('h2', { class: 'bk-heading bk-chapter-title', text: `Act ${act}` }));
-        }
-        out.push(entry(turn, names));
-    }
-    return out;
+        renderLinesOrProse(turn.lines, turn.narration, viewShape, kittyless),
+    ].filter(Boolean));
 }
 
 const POWER_SOURCES = Object.freeze({
@@ -161,34 +177,122 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         })),
     ]) : null;
 
+    const viewShape = chronicleViewShape(chronicle);
+    const bookPages = [];
+    const jumpTargets = [];
+
+    bookPages.push({
+        key: 'cover',
+        kind: 'cover',
+        label: 'Cover',
+        render: () => h('div', { class: 'bk-title-page' }, [
+            frozenSceneImg ? h('div', { class: 'bk-chronicle-banner' }, [frozenSceneImg]) : null,
+            h('span', { class: 'bk-section-title', text: 'Chronicle' }),
+            heading(chronicle.title || chronicle.world?.title || 'Untitled', 1, 'bk-heading bk-chronicle-title'),
+            chronicle.world?.pitch ? h('p', { class: 'bk-quiet', text: chronicle.world.pitch }) : null,
+            byline ? h('p', { class: 'bk-byline', text: byline }) : null,
+            tally(chronicle.summary),
+        ]),
+    });
+    jumpTargets.push({ index: 0, label: 'Cover' });
+
+    if (opening.length || (Array.isArray(chronicle.opening?.lines) && chronicle.opening.lines.length)) {
+        const openingIndex = bookPages.length;
+        bookPages.push({
+            key: 'opening',
+            kind: 'opening',
+            label: 'Opening',
+            render: () => h('div', { class: 'bk-chronicle-body', dataset: { i18nIgnore: '' } }, [
+                h('h2', { class: 'bk-heading bk-chapter-title', text: 'Opening' }),
+                renderLinesOrProse(chronicle.opening?.lines, chronicle.opening?.text, viewShape, kittyless)
+                    || h('div', { class: 'bk-narration bk-opening' }, opening.map(text => h('p', { text }))),
+            ]),
+        });
+        jumpTargets.push({ index: openingIndex, label: 'Opening' });
+    }
+
+    let currentAct = null;
+    for (const turn of turns) {
+        const actChanged = turn.act !== currentAct;
+        if (actChanged) {
+            currentAct = turn.act;
+            jumpTargets.push({ index: bookPages.length, label: `Act ${currentAct}` });
+        }
+        const actHeading = actChanged ? `Act ${currentAct}` : null;
+        bookPages.push({
+            key: `turn:${turn.n}`,
+            kind: 'turn',
+            label: `Turn ${turn.n}`,
+            render: () => h('div', { class: 'bk-chronicle-body', dataset: { i18nIgnore: '' } }, [
+                entry(turn, names, viewShape, kittyless, actHeading),
+            ]),
+        });
+    }
+
+    const endingIndex = bookPages.length;
+    bookPages.push({
+        key: 'ending',
+        kind: 'ending',
+        label: 'Ending',
+        render: () => h('div', { class: 'bk-chronicle-body' }, [
+            h('div', { class: 'bk-chronicle-ending', dataset: { bkEnding: ending.class || 'none', i18nIgnore: '' } }, [
+                h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class) }),
+                ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class) }) : null,
+                epilogue.length ? h('div', { class: 'bk-narration bk-epilogue' }, epilogue.map(text => h('p', { text }))) : null,
+                epitaph ? h('p', { class: 'bk-epitaph', text: epitaph }) : null,
+            ]),
+            sectionTitle('Colophon'),
+            colophon(result, { kittyless }),
+        ]),
+    });
+    jumpTargets.push({ index: endingIndex, label: 'Ending & Colophon' });
+
+    for (const appendix of [...battlePages(chronicle), frozenGallery].filter(Boolean)) {
+        const title = appendix.getAttribute('aria-label') || 'Appendix';
+        const appendixIndex = bookPages.length;
+        bookPages.push({
+            key: `appendix:${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            kind: 'appendix',
+            label: title,
+            render: () => appendix,
+        });
+        jumpTargets.push({ index: appendixIndex, label: title });
+    }
+
+    const jumpSelect = h('select', {
+        class: 'bk-book-jump',
+        'aria-label': 'Jump to section',
+        onchange: event => {
+            const targetIndex = Number(event.target.value);
+            if (Number.isInteger(targetIndex)) bookPager.go(targetIndex);
+        },
+    }, jumpTargets.map(target => h('option', { value: String(target.index), text: target.label })));
+
+    const bookPager = createPager({
+        label: 'Chronicle book',
+        className: 'bk-chronicle-pager',
+        lazy: bookPages.length > 12,
+        showDots: false,
+        prevLabel: 'Previous',
+        nextLabel: 'Next',
+        extraControls: [jumpSelect],
+        items: bookPages,
+        onChange: index => {
+            let best = jumpTargets[0]?.index ?? 0;
+            for (const target of jumpTargets) {
+                if (target.index <= index) best = target.index;
+            }
+            jumpSelect.value = String(best);
+        },
+    });
+
     return h('section', { class: 'bk-chronicle', 'aria-label': 'Chronicle' }, [
         h('header', { class: 'bk-page-head' }, [
             button('Back to the Hall', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
             h('div', { class: 'bk-chronicle-actions' }, [copy, exportLink]),
         ]),
         h('div', { class: 'bk-folio bk-chronicle-folio' }, [
-            h('div', { class: 'bk-title-page' }, [
-                frozenSceneImg ? h('div', { class: 'bk-chronicle-banner' }, [frozenSceneImg]) : null,
-                h('span', { class: 'bk-section-title', text: 'Chronicle' }),
-                heading(chronicle.title || chronicle.world?.title || 'Untitled', 1, 'bk-heading bk-chronicle-title'),
-                chronicle.world?.pitch ? h('p', { class: 'bk-quiet', text: chronicle.world.pitch }) : null,
-                byline ? h('p', { class: 'bk-byline', text: byline }) : null,
-                tally(chronicle.summary),
-            ]),
-            h('div', { class: 'bk-chronicle-body', dataset: { i18nIgnore: '' } }, [
-                opening.length ? h('div', { class: 'bk-narration bk-opening' }, opening.map(text => h('p', { text }))) : null,
-                ...chapters(turns, names),
-                h('div', { class: 'bk-chronicle-ending', dataset: { bkEnding: ending.class || 'none' } }, [
-                    h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class) }),
-                    ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class) }) : null,
-                    epilogue.length ? h('div', { class: 'bk-narration bk-epilogue' }, epilogue.map(text => h('p', { text }))) : null,
-                    epitaph ? h('p', { class: 'bk-epitaph', text: epitaph }) : null,
-                ]),
-                ...battlePages(chronicle),
-                frozenGallery,
-            ]),
-            sectionTitle('Colophon'),
-            colophon(result, { kittyless }),
+            bookPager.element,
             status,
         ]),
     ]);

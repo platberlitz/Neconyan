@@ -279,6 +279,7 @@ function normaliseInput(parsedOrText, ctx) {
         const raw = parsedOrText;
         const parsed = parseNarration(raw, {
             speakers: ctx?.speakers ?? {},
+            names: ctx?.names ?? {},
             aliases: ctx?.speakerAliases ?? {},
             silenced: ctx?.silenced ?? [],
             epilogue: ctx?.kind === 'epilogue',

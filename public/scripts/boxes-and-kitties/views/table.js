@@ -2,15 +2,14 @@ import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { partyPanel } from '../components/party.js';
-import { tray } from '../components/tray.js';
 import { sheetPanel } from '../components/sheet.js';
 import { castPanel, logPages, mapPanel, notesPanel } from '../components/trackers.js';
-import { createSpeech, spokenLine } from '../components/speech.js';
+import { createSpeech } from '../components/speech.js';
 import { storytellerNotice } from '../components/storyteller.js';
-import { paragraphs } from '../shared/narration-format.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { imagePreloadStrategy } from '../shared/craft.js';
 import { setImageSource } from '../../loaded-images.js';
+import { createStoryPages } from './story-pages.js';
 import {
     choiceCountLabel,
     chosenChoice,
@@ -34,52 +33,8 @@ function namesFor(view) {
     return names;
 }
 
-function narrationBlock(text, className = 'bk-narration') {
-    const parts = paragraphs(text);
-    if (!parts.length) return null;
-    return h('div', { class: className, 'data-i18n-ignore': 'true' }, parts.map(part => h('p', { text: part })));
-}
-
 function speakerFor(view) {
     return view.persona?.name || view.state?.sheet?.name || '';
-}
-
-function safeWebUrl(url) {
-    const text = String(url || '').trim();
-    return /^https?:\/\/\S+$/i.test(text) ? text : '';
-}
-
-function webCitations(sources) {
-    const items = (Array.isArray(sources) ? sources : [])
-        .map(source => ({
-            title: String(source?.title || '').trim(),
-            url: safeWebUrl(source?.url),
-            query: String(source?.query || '').trim(),
-        }))
-        .filter(source => source.title && source.url);
-    if (!items.length) return null;
-    return h('details', { class: 'bk-web-citations', dataset: { bkWebCitations: 'true' } }, [
-        h('summary', { class: 'bk-web-citations-summary', text: items.length === 1 ? '1 web source' : `${items.length} web sources` }),
-        h('ul', { class: 'bk-web-citations-list', 'data-i18n-ignore': 'true' }, items.map(item => h('li', { class: 'bk-web-citation-item' }, [
-            h('a', {
-                class: 'bk-web-citation-link',
-                href: item.url,
-                target: '_blank',
-                rel: 'noopener noreferrer',
-                text: item.title,
-            }),
-        ]))),
-    ]);
-}
-
-// The player's own words are drawn by code from the saved turn, before the narration.
-function turnEntry(turn, names, speaker) {
-    return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) } }, [
-        tray(turn, names),
-        spokenLine(speaker, turn.spoken),
-        narrationBlock(turn.narration),
-        webCitations(turn.webSources),
-    ].filter(Boolean));
 }
 
 function latestTurn(view) {
@@ -113,9 +68,13 @@ function clockUrgent(clock) {
     return max > 0 && (Number(clock?.now) || 0) >= max * 0.75;
 }
 
-export function createTable({ api, view: firstView, kittyless = false, perf = 'balanced', setBusy, actions }) {
+export function createTable({ api, view: firstView, kittyless = false, perf = 'balanced', flow = 'pages', setBusy, actions }) {
     let view = firstView;
     let currentPerf = perf || 'balanced';
+    let currentFlow = flow === 'scroll' ? 'scroll' : 'pages';
+    let scrollModule = null;
+    let scrollLoading = null;
+    let activeBeatExpression = '';
     let pendingRuling = null;
     let rolledShown = null;
     let lastSetKey = '';
@@ -177,6 +136,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 actions.artPacks(view.art?.sceneBgChapter || '');
             },
         }) : null,
+        button('Story log', {
+            iconName: 'fa-book',
+            className: 'bk-menu-item bk-relog-menu-open',
+            role: 'menuitem',
+            onclick: () => {
+                toggleMenu(false);
+                openStoryLog(menuButton);
+            },
+        }),
         button('Forfeit this campaign', {
             iconName: 'fa-flag',
             className: 'bk-menu-item bk-forfeit',
@@ -263,7 +231,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     });
     let pillWanted = false;
     let choicesInView = false;
-    const syncPill = () => { pill.hidden = !pillWanted || choicesInView; };
+    const syncPill = () => {
+        if (currentFlow === 'pages') {
+            pill.hidden = true;
+            return;
+        }
+        pill.hidden = !pillWanted || choicesInView;
+    };
     const choicesWatch = typeof IntersectionObserver === 'function'
         ? new IntersectionObserver((entries) => {
             choicesInView = entries.some(entry => entry.isIntersecting);
@@ -271,8 +245,18 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         })
         : null;
     choicesWatch?.observe(choicesBox);
+    const storyPages = createStoryPages({
+        choicesBox,
+        kittyless,
+        onBeatChange: beat => {
+            activeBeatExpression = beat?.role === 'gm' && beat.expression ? beat.expression : '';
+            renderGm();
+        },
+        onOpenLog: trigger => openStoryLog(trigger),
+    });
     const battleHolder = h('div', { class: 'bk-battle-holder' });
-    const left = h('div', { class: 'bk-left' }, [stage, battleHolder, h('div', { class: 'bk-manuscript' }, [story, noticeHost, choicesBox])]);
+    const manuscript = h('div', { class: 'bk-manuscript' }, [story, noticeHost, currentFlow === 'scroll' ? choicesBox : null].filter(Boolean));
+    const left = h('div', { class: 'bk-left' }, [stage, battleHolder, manuscript]);
     const battleSideHolder = h('div', { class: 'bk-battle-side-holder' });
     const sheetHolder = h('div', { class: 'bk-sheet-holder' });
     const logTabs = h('div', { class: 'bk-gm-tabs bk-log-tabs', role: 'tablist', 'aria-label': 'Journal pages' });
@@ -541,42 +525,77 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         ].filter(Boolean));
     }
 
+    function openStoryLog(trigger) {
+        import('./relog.js').then(({ openRelog }) => {
+            if (destroyed) return;
+            openRelog({
+                view,
+                names: namesFor(view),
+                kittyless,
+                trigger,
+                root: document.getElementById('bk-root'),
+            });
+        }).catch(() => {});
+    }
+
+    function loadScrollModule() {
+        scrollLoading ??= import('./story-scroll.js').then(mod => {
+            scrollModule = mod;
+            if (!destroyed && currentFlow === 'scroll') renderStory();
+            return mod;
+        }).catch(() => {
+            scrollLoading = null;
+            return null;
+        });
+        return scrollLoading;
+    }
+
     function renderStory() {
         const state = view.state;
         const names = namesFor(view);
         const turns = Array.isArray(state.turns) ? state.turns : [];
-        const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
-        clear(story);
-        if (inBattle(state)) {
-            const report = battleView?.report(view);
-            if (report) story.append(report);
-            if (state.battle.narration) story.append(h('article', { class: 'bk-entry is-battle' }, [narrationBlock(state.battle.narration)]));
-            if (state.phase === 'narrating') story.append(writingNote('The Game Master is writing what happens next.'));
-            return;
-        }
-        if (isOpeningWaiting()) {
-            story.append(writingNote(`${gmName(gm)} is setting the scene...`, { bkOpeningPending: 'true' }));
-            return;
-        }
-        if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
-            story.append(narrationBlock(state.opening.text, 'bk-narration bk-opening'));
-            const openingSources = webCitations(state.opening.webSources);
-            if (openingSources) story.append(openingSources);
-        }
-        const speaker = speakerFor(view);
-        for (const turn of turns) story.append(turnEntry(turn, names, speaker));
-        if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
-            const ruling = tray(pendingRuling, names);
-            if (rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
-            rolledShown = pendingRuling.n;
-            story.append(h('article', { class: 'bk-entry is-pending' }, [ruling, spokenLine(speaker, pendingRuling.spoken)].filter(Boolean)));
-        } else {
+        if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) {
             pendingRuling = null;
         }
-        if (state.phase === 'narrating') story.append(writingNote('The Game Master is writing what happens next.'));
-        if (state.phase === 'rerolling') story.append(writingNote('The Game Master is dealing new choices.'));
-        if (state.status === 'ending' || state.phase === 'ending') story.append(writingNote('The Game Master is writing the epilogue.'));
-        if (atBottom && story.childElementCount > 1) scroller.scrollTop = scroller.scrollHeight;
+        if (currentFlow === 'scroll') {
+            if (choicesBox.parentNode !== manuscript) manuscript.append(choicesBox);
+            if (!scrollModule) {
+                loadScrollModule();
+                return;
+            }
+            scrollModule.renderScrollStory({
+                story,
+                view,
+                names,
+                speaker: speakerFor(view),
+                pendingRuling,
+                rolledShown,
+                setRolledShown: n => { rolledShown = n; },
+                battleView,
+                isOpeningWaiting: isOpeningWaiting(),
+                gmNameText: gmName(gm),
+                scroller,
+                writingNote,
+            });
+            return;
+        }
+        if (storyPages.element.parentNode !== story) {
+            clear(story);
+            story.append(storyPages.element);
+        }
+        storyPages.render({
+            view,
+            names,
+            pendingRuling,
+            rolledShown,
+            setRolledShown: n => { rolledShown = n; },
+            clearPending: () => { pendingRuling = null; },
+            isOpeningWaiting: isOpeningWaiting(),
+            gmDisplayName: gmName(gm),
+            writingNote,
+            hasChoices: choicesBox.childNodes.length > 0,
+            battleView,
+        });
     }
 
     function renderChoices() {
@@ -632,7 +651,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             lastSetKey = setKey;
             confirmId = '';
             const active = document.activeElement;
-            if (!active || active === document.body || element.contains(active)) {
+            const allowFocus = currentFlow !== 'pages' || storyPages.isOnChoicesPage();
+            if (allowFocus && (!active || active === document.body || element.contains(active))) {
                 choicesBox.querySelector('.bk-plaques .bk-plaque')?.focus({ preventScroll: true });
             }
         }
@@ -647,6 +667,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         clear(choicesBox);
         actBreak = draw(view, { onAdvance: advance, onParty: setParty });
         choicesBox.append(actBreak);
+        if (currentFlow === 'pages') renderStory();
     }
 
     function avatarPanel(avatar) {
@@ -717,8 +738,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             battleSideHolder.append(battleView.side);
             if (inBattle(view.state)) {
                 renderBattle();
-                renderStory();
                 renderChoices();
+                renderStory();
                 renderSide();
             }
         }).catch(() => {
@@ -762,7 +783,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function renderGm() {
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
-        const expression = expressionFor(view);
+        const expression = (currentFlow === 'pages' && activeBeatExpression) ? activeBeatExpression : expressionFor(view);
         const shown = spriteFor(activeSprites, expression);
         if (shown && !faces.has(shown)) {
             if (faces.size === 0) clear(crestDisc);
@@ -858,10 +879,24 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderStrip();
         const newest = latestTurn(view);
         if (newest && Number.isInteger(newest.roll)) announceRuling(newest.n, newest, chosenChoice(newest));
-        renderStory();
         renderChoices();
+        renderStory();
         renderSide();
         if (view.state.status === 'archived' || view.state.phase === 'sealed') handleSealed();
+    }
+
+    function setFlow(nextFlow) {
+        const normalized = nextFlow === 'scroll' ? 'scroll' : 'pages';
+        if (normalized === currentFlow) return;
+        currentFlow = normalized;
+        activeBeatExpression = '';
+        if (currentFlow === 'scroll') {
+            if (choicesBox.parentNode !== manuscript) manuscript.append(choicesBox);
+        }
+        syncPill();
+        renderGm();
+        renderChoices();
+        renderStory();
     }
 
     function onKey(event) {
@@ -872,9 +907,28 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+        if (document.querySelector('dialog.bk-relog[open]')) return;
+        if (currentFlow === 'pages' && tab === 'story') {
+            if (event.key === 'ArrowRight') {
+                event.preventDefault();
+                storyPages.next();
+                return;
+            }
+            if (event.key === 'ArrowLeft') {
+                event.preventDefault();
+                storyPages.prev();
+                return;
+            }
+            if (event.key === ' ' && !(event.target instanceof HTMLButtonElement) && !(event.target instanceof HTMLAnchorElement)) {
+                event.preventDefault();
+                storyPages.next();
+                return;
+            }
+        }
         const plaques = [...choicesBox.querySelectorAll('.bk-plaques .bk-plaque:not([disabled])')];
         if (!plaques.length) return;
-        if (/^[1-5]$/.test(event.key) && window.matchMedia('(min-width: 769px)').matches) {
+        const onChoices = currentFlow !== 'pages' || storyPages.isOnChoicesPage();
+        if (onChoices && /^[1-5]$/.test(event.key) && window.matchMedia('(min-width: 769px)').matches) {
             const target = plaques[Number(event.key) - 1];
             if (target) {
                 event.preventDefault();
@@ -919,12 +973,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         element,
         update,
         setPerf,
+        setFlow,
         releaseCache,
         destroy() {
             destroyed = true;
             document.removeEventListener('visibilitychange', onVisibilityChange);
             const root = document.getElementById('bk-root');
             if (root) delete root.dataset.bkMode;
+            storyPages.destroy();
             choicesWatch?.disconnect();
             follower?.close();
             speech.close();

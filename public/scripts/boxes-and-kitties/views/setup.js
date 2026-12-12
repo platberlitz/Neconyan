@@ -1,4 +1,4 @@
-import { button, h, heading, sectionTitle } from '../ui.js';
+import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { lengthLabel, tierLabel, tierNote } from '../shared/labels.js';
 import { createGmPicker } from './gm-picker.js';
 import { createPersonaPicker } from './persona-picker.js';
@@ -7,6 +7,7 @@ import { createScenarioGallery } from './scenario-gallery.js';
 import { storytellerField } from '../components/storyteller.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
+import { createPager } from '../components/pager.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
@@ -426,33 +427,108 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         createPerfControl({ signal }).element,
     ]);
 
+    function extraDrawer(title, key, content) {
+        if (!content) return null;
+        return h('details', { class: 'bk-setup-extra', dataset: { bkSetupExtra: key } }, [
+            h('summary', { class: 'bk-setup-extra-summary' }, [
+                h('span', { text: title }),
+                icon('fa-chevron-down'),
+            ]),
+            h('div', { class: 'bk-setup-extra-body' }, [content]),
+        ]);
+    }
+
+    const stepDefs = [
+        {
+            id: 'story',
+            label: 'Story',
+            nodes: [sectionTitle('Scenario'), gallery.element, artPrompt],
+        },
+        {
+            id: 'gm',
+            label: 'Game Master',
+            nodes: [
+                picker.element,
+                inStoryField,
+                narratorField ? h('div', { class: 'bk-setup-storyteller' }, [narratorField.element, storytellerStatus]) : null,
+            ].filter(Boolean),
+        },
+        {
+            id: 'character',
+            label: 'Character',
+            nodes: [
+                sectionTitle('Who are you playing?'),
+                personaPicker.element,
+                nameField,
+                choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }, archetypeControl),
+                powersPanel.element,
+            ],
+        },
+        {
+            id: 'rules',
+            label: 'Rules',
+            nodes: [
+                rulesHost,
+                h('div', { class: 'bk-setup-extras' }, [
+                    extraDrawer('Lorebooks (optional)', 'lore', loreField),
+                    extraDrawer('Web Search (optional)', 'web', webSearchField),
+                    extraDrawer('What the table shows', 'views', viewsField),
+                    extraDrawer('Rules & narrator notes', 'prompt', promptField),
+                    extraDrawer('Performance', 'perf', perfField),
+                ].filter(Boolean)),
+            ],
+        },
+        {
+            id: 'terms',
+            label: 'Begin',
+            nodes: [
+                sectionTitle('The terms'),
+                terms,
+                h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [
+                    tick,
+                    h('span', { text: 'I understand this campaign cannot be rewound, edited or restarted' }),
+                ]),
+                error,
+                progress,
+                h('div', { class: 'bk-setup-actions' }, [begin]),
+            ],
+        },
+    ];
+
+    const stepButtons = stepDefs.map((step, index) => h('button', {
+        type: 'button',
+        class: 'bk-wizard-step',
+        dataset: { bkSetupStep: step.id, bkStepIndex: String(index) },
+        'aria-current': index === 0 ? 'step' : 'false',
+        onclick: () => wizardPager.go(index),
+    }, [
+        h('span', { class: 'bk-wizard-num', text: String(index + 1) }),
+        h('span', { class: 'bk-wizard-label', text: step.label }),
+    ]));
+
+    const wizardSteps = h('nav', { class: 'bk-wizard-steps', 'aria-label': 'Setup steps' }, stepButtons);
+    const wizardPager = createPager({
+        label: 'Setup steps',
+        className: 'bk-setup-pager',
+        lazy: false,
+        showDots: false,
+        prevLabel: 'Back',
+        nextLabel: 'Next',
+        bindKeys: false,
+        items: stepDefs.map(step => ({
+            key: step.id,
+            kind: step.id,
+            label: step.label,
+            render: () => h('div', { class: 'bk-setup-step', dataset: { bkSetupStepPanel: step.id } }, step.nodes),
+        })),
+        onChange: index => {
+            stepButtons.forEach((btn, idx) => btn.setAttribute('aria-current', idx === index ? 'step' : 'false'));
+        },
+    });
+
     const setupBody = h('div', { class: 'bk-setup-body' }, [
-        sectionTitle('Scenario'),
-        gallery.element,
-        artPrompt,
-        picker.element,
-        inStoryField,
-        narratorField ? h('div', { class: 'bk-setup-storyteller' }, [narratorField.element, storytellerStatus]) : null,
-        sectionTitle('Who are you playing?'),
-        personaPicker.element,
-        nameField,
-        choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }, archetypeControl),
-        powersPanel.element,
-        rulesHost,
-        loreField,
-        webSearchField,
-        viewsField,
-        promptField,
-        perfField,
-        sectionTitle('The terms'),
-        terms,
-        h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [
-            tick,
-            h('span', { text: 'I understand this campaign cannot be rewound, edited or restarted' }),
-        ]),
-        error,
-        progress,
-        h('div', { class: 'bk-setup-actions' }, [begin]),
+        wizardSteps,
+        wizardPager.element,
     ]);
     const editorHost = h('div', { class: 'bk-setup-body', hidden: true });
 

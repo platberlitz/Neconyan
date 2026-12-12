@@ -166,6 +166,7 @@ describe('Boxes & Kitties boundaries', () => {
             ...walk(path.join(repoRoot, 'src', 'boxes-and-kitties')),
             path.join(repoRoot, 'src', 'endpoints', 'boxes-and-kitties.js'),
             path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties.css'),
+            path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css'),
             ...fs.readdirSync(path.join(repoRoot, 'tests'))
                 .filter(name => name.includes('boxes-and-kitties'))
                 .map(name => path.join(repoRoot, 'tests', name))

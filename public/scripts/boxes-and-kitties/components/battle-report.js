@@ -85,3 +85,68 @@ export function battleReport(report, { short = false } = {}) {
     }
     return section;
 }
+
+/**
+ * Turns a settled battle round report into discrete speaker/tally beats for
+ * Battle's page-turn flow. MUST SHOW items always come through as their own beat.
+ */
+export function reportBeats(report, { short = false } = {}) {
+    if (!report || !report.actions?.length) return [];
+    const beats = [];
+    if (short) {
+        for (const [side, label] of [['party', 'Your side'], ['foe', 'Their side']]) {
+            const mine = report.actions.filter(action => (action.side || 'foe') === side);
+            if (!mine.length) continue;
+            const landed = mine.filter(action => ['critical', 'success', 'partial'].includes(outcomeOf(action.outcome).key)).length;
+            const checked = mine.filter(action => action.roll !== null && action.roll !== undefined).length;
+            const tally = checked ? `${landed} of ${checked} landed` : `${mine.length} moved`;
+            beats.push({
+                kind: 'report',
+                tag: 'report',
+                role: side === 'party' ? 'party' : 'npc',
+                speakerId: side,
+                speakerName: label,
+                roleLabel: `Round ${report.round}`,
+                text: `${label}: ${tally}.`,
+                detail: mine.map(action => `${action.name} ${outcomeOf(action.outcome).word.toLowerCase() || 'moves'}`).join(', '),
+                roll: '',
+                outcomeWord: '',
+                fumble: false,
+            });
+        }
+    } else {
+        for (const action of report.actions) {
+            const outcome = outcomeOf(action.outcome);
+            const { what, roll, detail } = lineText(action);
+            beats.push({
+                kind: 'report',
+                tag: 'report',
+                role: (action.side || 'foe') === 'party' ? 'party' : 'npc',
+                speakerId: action.actorId || action.side || 'foe',
+                speakerName: action.name || 'Fighter',
+                roleLabel: `Round ${report.round}`,
+                text: what,
+                roll,
+                outcomeWord: outcome.word,
+                detail,
+                fumble: Boolean(action.fumble || outcome.key === 'fumble'),
+            });
+        }
+    }
+    if (report.mustShow?.length) {
+        beats.push({
+            kind: 'report',
+            tag: 'report',
+            role: 'gm',
+            speakerId: 'gm',
+            speakerName: `Round ${report.round}`,
+            roleLabel: 'What happened',
+            text: report.mustShow.join(' '),
+            roll: '',
+            outcomeWord: '',
+            detail: '',
+            fumble: false,
+        });
+    }
+    return beats;
+}

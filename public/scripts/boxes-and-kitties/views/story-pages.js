@@ -1,0 +1,310 @@
+import { keepLoadedImages } from '../../loaded-images.js';
+import { button, h } from '../ui.js';
+import { createPager } from '../components/pager.js';
+import { renderBubble } from '../components/bubble.js';
+import { tray } from '../components/tray.js';
+import {
+    beatsForLines,
+    beatsForOpening,
+    beatsForTurn,
+    collectPortraitUrls,
+    personaNameOf,
+    personaPortraitOf,
+} from '../shared/beats.js';
+
+function safeWebUrl(url) {
+    const text = String(url || '').trim();
+    return /^https?:\/\/\S+$/i.test(text) ? text : '';
+}
+
+function pageCitations(sources) {
+    const items = (Array.isArray(sources) ? sources : [])
+        .map(source => ({ title: String(source?.title || '').trim(), url: safeWebUrl(source?.url) }))
+        .filter(source => source.title && source.url);
+    if (!items.length) return null;
+    return h('details', { class: 'bk-web-citations', dataset: { bkWebCitations: 'true' } }, [
+        h('summary', { class: 'bk-web-citations-summary', text: items.length === 1 ? '1 web source' : `${items.length} web sources` }),
+        h('ul', { class: 'bk-web-citations-list', 'data-i18n-ignore': 'true' }, items.map(item => h('li', { class: 'bk-web-citation-item' }, [
+            h('a', { class: 'bk-web-citation-link', href: item.url, target: '_blank', rel: 'noopener noreferrer', text: item.title }),
+        ]))),
+    ]);
+}
+
+function latestTurn(view) {
+    const turns = Array.isArray(view?.state?.turns) ? view.state.turns : [];
+    return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
+}
+
+/**
+ * Default Visual Novel page-turn flow for the Table view.
+ * Shows only the active turn (or opening / battle round) one speaker beat per page,
+ * followed by a dedicated Choices page, with a lazy Log button for re-reading past turns.
+ */
+export function createStoryPages({
+    choicesBox,
+    kittyless = false,
+    onBeatChange,
+    onOpenLog,
+} = {}) {
+    let lastContentKey = '';
+    let choicesPageIndex = -1;
+    let portraitPool = [];
+
+    const logBtn = button('Log', {
+        variant: 'menu',
+        iconName: 'fa-book-open',
+        className: 'bk-relog-btn',
+        'aria-label': 'Read the story so far',
+        onclick: () => onOpenLog?.(logBtn),
+    });
+
+    const toChoicesBtn = button('Choices', {
+        variant: 'menu',
+        iconName: 'fa-forward-step',
+        className: 'bk-to-choices-btn',
+        hidden: true,
+        onclick: () => goToChoices(),
+    });
+
+    const pager = createPager({
+        label: 'Story pages',
+        className: 'bk-story-pager',
+        extraControls: [logBtn, toChoicesBtn],
+        onChange: (index, item) => {
+            syncJumpButton(index);
+            onBeatChange?.(item?.beat ?? null, item?.kind ?? 'beat');
+        },
+    });
+
+    function syncJumpButton(index = pager.index()) {
+        const hasChoicesAhead = choicesPageIndex > 0 && index < choicesPageIndex;
+        toChoicesBtn.hidden = !hasChoicesAhead;
+    }
+
+    function goToChoices({ instant = false } = {}) {
+        if (choicesPageIndex >= 0) {
+            pager.go(choicesPageIndex, { instant });
+            return true;
+        }
+        return false;
+    }
+
+    function isOnChoicesPage() {
+        return pager.current()?.kind === 'choices';
+    }
+
+    function render({
+        view,
+        names,
+        pendingRuling,
+        rolledShown,
+        setRolledShown,
+        clearPending,
+        isOpeningWaiting,
+        writingNote,
+        gmDisplayName,
+        hasChoices,
+        battleView = null,
+    }) {
+        const state = view.state;
+        const turns = Array.isArray(state.turns) ? state.turns : [];
+        const battle = state?.mode === 'battle' && state.battle ? state.battle : null;
+        const pages = [];
+        const allBeats = [];
+        let contentKey = '';
+
+        const shortReport = document.getElementById('bk-root')?.dataset?.bkBReport === 'short';
+
+        if (battle) {
+            const rBeats = battleView?.reportBeats?.(view, { short: shortReport }) || [];
+            const nBeats = beatsForLines(battle.lines, battle.narration, view);
+            const combined = [...rBeats, ...nBeats];
+            allBeats.push(...combined);
+            for (let i = 0; i < combined.length; i += 1) {
+                const beat = combined[i];
+                pages.push({
+                    kind: 'beat',
+                    label: beat.speakerName,
+                    beat,
+                    node: h('div', { class: 'bk-page-inner bk-entry is-battle', 'data-i18n-ignore': 'true' }, [
+                        renderBubble(beat, { kittyless }),
+                    ]),
+                });
+            }
+            if (state.phase === 'narrating') {
+                pages.push({
+                    kind: 'working',
+                    label: 'Game Master working',
+                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [
+                        writingNote('The Game Master is writing what happens next.'),
+                    ]),
+                });
+            }
+            contentKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${combined.length}:${state.phase}`;
+        } else if (isOpeningWaiting) {
+            pages.push({
+                kind: 'working',
+                label: 'Setting the scene',
+                node: h('div', { class: 'bk-page-inner bk-page-working' }, [
+                    writingNote(`${gmDisplayName || 'Game Master'} is setting the scene...`, { bkOpeningPending: 'true' }),
+                ]),
+            });
+            contentKey = 'opening:pending';
+        } else if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
+            const ruling = tray(pendingRuling, names);
+            if (rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
+            setRolledShown(pendingRuling.n);
+            const children = [ruling];
+            if (pendingRuling.spoken) {
+                const spokenBeat = {
+                    kind: 'spoken',
+                    tag: 'player',
+                    role: 'player',
+                    speakerId: 'pc',
+                    speakerName: personaNameOf(view),
+                    roleLabel: 'Your character',
+                    expression: 'neutral',
+                    portraitUrl: personaPortraitOf(view),
+                    isCatArt: false,
+                    text: pendingRuling.spoken,
+                    badge: 'You said',
+                    badgeTone: 'player',
+                };
+                allBeats.push(spokenBeat);
+                children.push(renderBubble(spokenBeat, { kittyless }));
+            }
+            if (state.phase === 'narrating') {
+                children.push(writingNote('The Game Master is writing what happens next.'));
+            }
+            pages.push({
+                kind: 'working',
+                label: 'Resolving turn',
+                node: h('div', { class: 'bk-page-inner bk-entry is-pending', 'data-i18n-ignore': 'true' }, children),
+            });
+            contentKey = `pending:${pendingRuling.n}:${state.phase}`;
+        } else {
+            clearPending?.();
+            const newest = latestTurn(view);
+            if (newest) {
+                const beats = beatsForTurn(newest, view);
+                allBeats.push(...beats);
+                const citations = pageCitations(newest.webSources);
+                if (!beats.length) {
+                    pages.push({
+                        kind: 'beat',
+                        label: `Turn ${newest.n}`,
+                        node: h('div', { class: 'bk-page-inner bk-entry', dataset: { turn: String(newest.n) }, 'data-i18n-ignore': 'true' }, [
+                            tray(newest, names),
+                            citations,
+                        ].filter(Boolean)),
+                    });
+                } else {
+                    for (let i = 0; i < beats.length; i += 1) {
+                        const beat = beats[i];
+                        const isFirst = i === 0;
+                        const isLast = i === beats.length - 1;
+                        pages.push({
+                            kind: 'beat',
+                            label: beat.speakerName,
+                            beat,
+                            node: h('div', {
+                                class: 'bk-page-inner bk-entry',
+                                dataset: { turn: String(newest.n) },
+                                'data-i18n-ignore': 'true',
+                            }, [
+                                isFirst ? tray(newest, names) : null,
+                                renderBubble(beat, { kittyless }),
+                                isLast ? citations : null,
+                            ].filter(Boolean)),
+                        });
+                    }
+                }
+                contentKey = `turn:${newest.n}:${beats.length}:${state.phase}`;
+            } else {
+                const openingBeats = beatsForOpening(view);
+                allBeats.push(...openingBeats);
+                const citations = pageCitations(state.opening?.webSources);
+                for (let i = 0; i < openingBeats.length; i += 1) {
+                    const beat = openingBeats[i];
+                    const isLast = i === openingBeats.length - 1;
+                    pages.push({
+                        kind: 'beat',
+                        label: beat.speakerName,
+                        beat,
+                        node: h('div', { class: 'bk-page-inner bk-opening', 'data-i18n-ignore': 'true' }, [
+                            renderBubble(beat, { kittyless }),
+                            isLast ? citations : null,
+                        ].filter(Boolean)),
+                    });
+                }
+                contentKey = `opening:${state.opening?.source || ''}:${openingBeats.length}:${state.phase}`;
+            }
+
+            if (state.phase === 'narrating') {
+                pages.push({
+                    kind: 'working',
+                    label: 'Writing',
+                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [
+                        writingNote('The Game Master is writing what happens next.'),
+                    ]),
+                });
+            } else if (state.phase === 'rerolling') {
+                pages.push({
+                    kind: 'working',
+                    label: 'Dealing choices',
+                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [
+                        writingNote('The Game Master is dealing new choices.'),
+                    ]),
+                });
+            } else if (state.status === 'ending' || state.phase === 'ending') {
+                pages.push({
+                    kind: 'working',
+                    label: 'Writing epilogue',
+                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [
+                        writingNote('The Game Master is writing the epilogue.'),
+                    ]),
+                });
+            }
+        }
+
+        choicesPageIndex = -1;
+        if (hasChoices) {
+            choicesPageIndex = pages.length;
+            pages.push({
+                kind: 'choices',
+                label: battle ? 'Your move' : 'Choices',
+                className: 'bk-page--choices',
+                node: h('div', { class: 'bk-page-inner bk-page-choices' }, [choicesBox]),
+            });
+        }
+
+        const urls = collectPortraitUrls(allBeats, view);
+        portraitPool = keepLoadedImages(urls, portraitPool);
+
+        const sameContent = contentKey === lastContentKey;
+        const jumpTo = sameContent
+            ? Math.min(pager.index(), Math.max(0, pages.length - 1))
+            : (pages.length && pages[pages.length - 1].kind === 'working' ? pages.length - 1 : 0);
+        lastContentKey = contentKey;
+        logBtn.hidden = !turns.length && !beatsForOpening(view).length;
+
+        pager.setPages(pages, { jumpTo, instant: true, silent: true });
+        syncJumpButton(pager.index());
+        const current = pager.current();
+        onBeatChange?.(current?.beat ?? null, current?.kind ?? 'beat');
+    }
+
+    return {
+        element: pager.element,
+        pager,
+        render,
+        isOnChoicesPage,
+        goToChoices,
+        next: () => pager.next(),
+        prev: () => pager.prev(),
+        destroy() {
+            portraitPool = [];
+            pager.destroy();
+        },
+    };
+}

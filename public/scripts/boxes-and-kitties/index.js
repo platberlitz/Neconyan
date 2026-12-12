@@ -7,7 +7,8 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261212-bk-sync';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261212-bk-vn-pages';
+const STUDIO_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-studio.css?v=20261212-bk-vn-pages';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -47,12 +48,28 @@ function ensureStyles() {
     const loading = loadStylesheetAsync(STYLESHEET_HREF, { id: 'bk-stylesheet', priority: 'high' });
     const link = document.getElementById('bk-stylesheet');
     if (link) placeBeforeCustomStyle(link);
+    const studioLink = document.getElementById('bk-studio-stylesheet');
+    if (studioLink) placeBeforeCustomStyle(studioLink);
     let vars = document.getElementById('bk-ui-vars');
     if (!vars) {
         vars = document.createElement('style');
         vars.id = 'bk-ui-vars';
     }
     placeBeforeCustomStyle(vars);
+    return loading;
+}
+
+function ensureStudioStyles() {
+    const loading = loadStylesheetAsync(STUDIO_STYLESHEET_HREF, { id: 'bk-studio-stylesheet', priority: 'high' });
+    const studioLink = document.getElementById('bk-studio-stylesheet');
+    const vars = document.getElementById('bk-ui-vars');
+    if (studioLink) {
+        if (vars?.parentNode) {
+            if (studioLink.nextSibling !== vars) vars.before(studioLink);
+        } else {
+            placeBeforeCustomStyle(studioLink);
+        }
+    }
     return loading;
 }
 
@@ -99,6 +116,7 @@ function drawLook(state) {
     state.look.drawn = { preset: ui.preset, values, capped };
     applyLook(state.root, values, ui.preset);
     writeUiVars(state);
+    state.table?.setFlow?.(values.type?.flow || 'pages');
 }
 
 async function loadLook(state) {
@@ -225,7 +243,7 @@ function createSession() {
         class: 'bk-root',
         role: 'region',
         'aria-label': 'Boxes & Kitties',
-        dataset: { bkView: 'hall', bkPerf: initialPerf.resolved, bkPerfChoice: initialPerf.choice, bkLayout: 'storybook-folio' },
+        dataset: { bkView: 'hall', bkPerf: initialPerf.resolved, bkPerfChoice: initialPerf.choice, bkLayout: 'storybook-folio', bkFlow: 'pages' },
     });
     const onRootKey = event => {
         if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -505,6 +523,7 @@ async function showTable(state, view) {
         view,
         kittyless: isKittyless(),
         perf: state.root.dataset.bkPerf,
+        flow: state.look?.drawn?.values?.type?.flow || state.root.dataset.bkFlow || 'pages',
         setBusy: value => setBusy(state, value),
         actions: {
             back: () => void showHall(state),
@@ -576,6 +595,7 @@ function showStudio(state, from) {
         const [{ renderTableStudio }, webSearchStatus] = await Promise.all([
             import('./views/table-studio.js'),
             state.api.webSearch().catch(() => null),
+            ensureStudioStyles(),
         ]);
         if (!state.look.schema) await loadLook(state);
         if (!isCurrent()) return;
@@ -630,6 +650,7 @@ function showAssetStudio(state, from = {}) {
             import('./views/asset-studio.js'),
             from.campaignId ? state.api.campaignAssets(from.campaignId) : Promise.resolve(null),
             from.campaignId ? Promise.resolve(null) : state.api.qigStatus().catch(() => null),
+            ensureStudioStyles(),
         ]);
         if (!isCurrent()) return;
         show(state, 'asset-studio', renderAssetStudio({

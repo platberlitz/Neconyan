@@ -1,0 +1,280 @@
+import { button, clear, h } from '../ui.js';
+
+function isReducedMotion() {
+    if (typeof document !== 'undefined' && document.body?.classList?.contains('reduced-motion')) return true;
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+    return false;
+}
+
+function isEditableTarget(target) {
+    if (!target || typeof target.closest !== 'function') return false;
+    return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+}
+
+/**
+ * Shared horizontal scroll-snap pager used by the Table, Battle, Setup wizard,
+ * and Chronicle book. Works with swipe gestures on phones, Previous/Next buttons,
+ * optional dots or jump controls, and lazy neighbour hydration for long books.
+ */
+export function createPager({
+    label = 'Pages',
+    items = [],
+    startIndex = 0,
+    lazy = false,
+    showDots = true,
+    prevLabel = 'Previous',
+    nextLabel = 'Next',
+    extraControls = [],
+    onChange,
+    className = '',
+    bindKeys = false,
+} = {}) {
+    let entries = Array.isArray(items) ? items : [];
+    let active = 0;
+    let slides = [];
+    let dots = [];
+    let rafId = 0;
+    let programmatic = false;
+    let settleTimer = null;
+
+    const track = h('div', {
+        class: 'bk-pages',
+        role: 'region',
+        'aria-label': label,
+        tabindex: '0',
+    });
+
+    const prevBtn = button(prevLabel, {
+        className: 'bk-pager-prev',
+        iconName: 'fa-chevron-left',
+        onclick: () => prev(),
+    });
+    const nextBtn = button(nextLabel, {
+        className: 'bk-pager-next',
+        iconName: 'fa-chevron-right',
+        onclick: () => next(),
+    });
+    const counter = h('span', { class: 'bk-pager-counter bk-num', text: '1 / 1' });
+    const dotsBox = h('div', { class: 'bk-pager-dots', 'aria-hidden': 'true' });
+    const extrasBox = h('div', { class: 'bk-pager-extras' }, extraControls.filter(Boolean));
+    const live = h('span', { class: 'sr-only', 'aria-live': 'polite' });
+
+    const nav = h('nav', { class: 'bk-pager-bar', 'aria-label': `${label} navigation` }, [
+        prevBtn,
+        h('div', { class: 'bk-pager-status' }, [counter, dotsBox]),
+        extrasBox,
+        nextBtn,
+    ]);
+
+    const element = h('div', { class: ['bk-pager', className].filter(Boolean).join(' ') }, [track, nav, live]);
+
+    function hydrateSlide(index) {
+        const slide = slides[index];
+        const entry = entries[index];
+        if (!slide || !entry || slide.dataset.bkHydrated === 'true') return;
+        const node = typeof entry.render === 'function' ? entry.render() : entry.node;
+        clear(slide);
+        if (node) slide.append(node);
+        slide.dataset.bkHydrated = 'true';
+    }
+
+    function hydrateWindow(center) {
+        if (!lazy) return;
+        for (const offset of [-1, 0, 1]) {
+            const target = center + offset;
+            if (target >= 0 && target < slides.length) hydrateSlide(target);
+        }
+    }
+
+    function syncUi(announce = false) {
+        const total = slides.length;
+        const safe = total ? Math.max(0, Math.min(active, total - 1)) : 0;
+        active = safe;
+
+        for (let i = 0; i < slides.length; i += 1) {
+            const isCurrent = i === active;
+            slides[i].dataset.bkActive = isCurrent ? 'true' : 'false';
+            slides[i].setAttribute('aria-hidden', isCurrent ? 'false' : 'true');
+        }
+        hydrateWindow(active);
+
+        counter.textContent = total ? `${active + 1} / ${total}` : '0 / 0';
+        prevBtn.disabled = active <= 0;
+        nextBtn.disabled = total <= 1 || active >= total - 1;
+        nav.hidden = total <= 1 && !extrasBox.childElementCount;
+
+        for (let i = 0; i < dots.length; i += 1) {
+            dots[i].dataset.bkCurrent = i === active ? 'true' : 'false';
+        }
+        if (announce && total > 0) {
+            const title = entries[active]?.label;
+            live.textContent = title ? `Page ${active + 1} of ${total}: ${title}` : `Page ${active + 1} of ${total}`;
+        }
+    }
+
+    function go(target, { instant = false, silent = false } = {}) {
+        const total = slides.length;
+        if (!total) return 0;
+        const clamped = Math.max(0, Math.min(Number(target) || 0, total - 1));
+        const changed = clamped !== active;
+        active = clamped;
+        syncUi(changed);
+
+        const width = track.clientWidth;
+        if (width > 0) {
+            programmatic = true;
+            if (settleTimer) clearTimeout(settleTimer);
+            const behavior = instant || isReducedMotion() ? 'auto' : 'smooth';
+            if (typeof track.scrollTo === 'function') {
+                track.scrollTo({ left: clamped * width, behavior });
+            } else {
+                track.scrollLeft = clamped * width;
+            }
+            settleTimer = setTimeout(() => {
+                programmatic = false;
+                settleTimer = null;
+            }, behavior === 'smooth' ? 420 : 60);
+        }
+        if (changed && !silent) onChange?.(active, entries[active] ?? null);
+        return active;
+    }
+
+    function next() {
+        return go(active + 1);
+    }
+
+    function prev() {
+        return go(active - 1);
+    }
+
+    function readScrollIndex() {
+        if (programmatic || !slides.length) return;
+        const width = track.clientWidth;
+        if (!width) return;
+        const nextIndex = Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / width)));
+        if (nextIndex !== active) {
+            active = nextIndex;
+            syncUi(true);
+            onChange?.(active, entries[active] ?? null);
+        }
+    }
+
+    function onScroll() {
+        if (rafId) return;
+        const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : cb => setTimeout(cb, 16);
+        rafId = schedule(() => {
+            rafId = 0;
+            readScrollIndex();
+        });
+    }
+
+    function onScrollEnd() {
+        programmatic = false;
+        if (settleTimer) {
+            clearTimeout(settleTimer);
+            settleTimer = null;
+        }
+        readScrollIndex();
+    }
+
+    function onKeyDown(event) {
+        if (!bindKeys || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (isEditableTarget(event.target)) return;
+        if (event.key === 'ArrowRight') {
+            if (active < slides.length - 1) {
+                event.preventDefault();
+                next();
+            }
+        } else if (event.key === 'ArrowLeft') {
+            if (active > 0) {
+                event.preventDefault();
+                prev();
+            }
+        }
+    }
+
+    function setPages(nextItems, { jumpTo = 0, instant = true, silent = false } = {}) {
+        entries = Array.isArray(nextItems) ? nextItems : [];
+        clear(track);
+        clear(dotsBox);
+        slides = [];
+        dots = [];
+
+        for (let i = 0; i < entries.length; i += 1) {
+            const entry = entries[i];
+            const slide = h('div', {
+                class: ['bk-page', entry?.className].filter(Boolean).join(' '),
+                dataset: {
+                    bkPageIndex: String(i),
+                    bkPageKind: entry?.kind || 'beat',
+                    bkActive: 'false',
+                    bkHydrated: 'false',
+                },
+            });
+            if (!lazy) {
+                const node = typeof entry?.render === 'function' ? entry.render() : entry?.node;
+                if (node) slide.append(node);
+                slide.dataset.bkHydrated = 'true';
+            }
+            slides.push(slide);
+            track.append(slide);
+        }
+
+        if (showDots && entries.length > 1 && entries.length <= 9) {
+            for (let i = 0; i < entries.length; i += 1) {
+                const dot = h('span', { class: 'bk-pager-dot', dataset: { bkCurrent: 'false' } });
+                dots.push(dot);
+                dotsBox.append(dot);
+            }
+            dotsBox.hidden = false;
+        } else {
+            dotsBox.hidden = true;
+        }
+
+        const clamped = entries.length ? Math.max(0, Math.min(Number(jumpTo) || 0, entries.length - 1)) : 0;
+        active = clamped;
+        syncUi(false);
+
+        const width = track.clientWidth;
+        if (width > 0) {
+            if (typeof track.scrollTo === 'function') {
+                track.scrollTo({ left: clamped * width, behavior: instant ? 'auto' : 'smooth' });
+            } else {
+                track.scrollLeft = clamped * width;
+            }
+        }
+        if (!silent) onChange?.(active, entries[active] ?? null);
+    }
+
+    track.addEventListener('scroll', onScroll, { passive: true });
+    track.addEventListener('scrollend', onScrollEnd, { passive: true });
+    if (bindKeys) track.addEventListener('keydown', onKeyDown);
+
+    setPages(entries, { jumpTo: startIndex, instant: true, silent: true });
+
+    function destroy() {
+        track.removeEventListener('scroll', onScroll);
+        track.removeEventListener('scrollend', onScrollEnd);
+        if (bindKeys) track.removeEventListener('keydown', onKeyDown);
+        if (settleTimer) clearTimeout(settleTimer);
+        if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+    }
+
+    return {
+        element,
+        track,
+        nav,
+        prevButton: prevBtn,
+        nextButton: nextBtn,
+        go,
+        next,
+        prev,
+        setPages,
+        index: () => active,
+        count: () => slides.length,
+        current: () => entries[active] ?? null,
+        destroy,
+    };
+}

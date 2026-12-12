@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const modeRoot = path.join(repoRoot, 'public', 'scripts', 'boxes-and-kitties');
 const stylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties.css'), 'utf8');
+const studioStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css'), 'utf8');
+const combinedStylesheet = `${stylesheet}\n${studioStylesheet}`;
 
 const BK_CSS_1 = Object.freeze({
     surfaces: ['--bk-table', '--bk-page', '--bk-plaque', '--bk-tray'],
@@ -424,7 +426,7 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
     });
 
     test('builds the tokens only from the shared accent-aware sources', () => {
-        const used = [...stylesheet.matchAll(/var\((--neco-[a-z0-9-]+)/g)].map(match => match[1]);
+        const used = [...combinedStylesheet.matchAll(/var\((--neco-[a-z0-9-]+)/g)].map(match => match[1]);
         expect(used.length).toBeGreaterThan(0);
         expect([...new Set(used)].filter(token => !ALLOWED_SOURCE_TOKENS.has(token))).toEqual([]);
         expect(rootDeclarations.get('--bk-accent')).toBe('var(--neco-ginger)');
@@ -469,7 +471,7 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
         ]);
         const unstyled = [...drawn.classes]
             .filter(name => name.startsWith('bk-') && !/^bk-button-/.test(name) && !behaviourHooks.has(name))
-            .filter(name => !new RegExp(`\\.${name}(?![\\w-])`).test(stylesheet));
+            .filter(name => !new RegExp(`\\.${name}(?![\\w-])`).test(combinedStylesheet));
         expect(unstyled).toEqual([]);
     });
 

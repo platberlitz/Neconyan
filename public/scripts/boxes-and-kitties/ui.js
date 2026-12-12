@@ -136,6 +136,7 @@ export function applyLook(root, values, preset) {
         bkFit: stage.fit,
         bkFrame: stage.portraitFrame,
         bkVoice: type.voiceStyling,
+        bkFlow: type.flow ?? 'pages',
         bkCorners: surface.corners,
         bkTint: surface.tint,
         bkAtmosphere: surface.genreAtmosphere ? 'on' : 'off',

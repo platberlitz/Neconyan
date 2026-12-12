@@ -177,4 +177,11 @@ describe('Table Studio schema', () => {
     it('names odds bands', () => {
         expect([95, 80, 64, 50, 40, 25, 19, 0].map(oddsBand)).toEqual(['Very likely', 'Very likely', 'Likely', 'Even odds', 'Even odds', 'Unlikely', 'Long shot', 'Long shot']);
     });
+
+    it('defaults reading flow to book pages and labels visual-novel as Cinematic Stage', () => {
+        expect(PRESET_LABELS['visual-novel']).toBe('Cinematic Stage');
+        expect(UI_FIELDS.type.flow.values).toEqual(['pages', 'scroll']);
+        expect(resolveUi(defaultUi()).type.flow).toBe('pages');
+        expect(resolveUi(checkUi({ overrides: { type: { flow: 'scroll' } } })).type.flow).toBe('scroll');
+    });
 });

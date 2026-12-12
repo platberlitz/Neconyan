@@ -84,6 +84,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     };
     let category = 'background';
     let sourceTab = 'pack';
+    let viewTab = 'make';
     let selectedSlot = 'scene';
     let busy = false;
     let pendingDataUrl = '';
@@ -99,12 +100,22 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
 
     const browserQig = readBrowserQigState();
     const status = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
+    const viewTabs = h('div', { class: 'bk-as-tabs bk-as-mode-tabs', role: 'tablist', 'aria-label': 'Studio section' });
     const catTabs = h('div', { class: 'bk-as-tabs', role: 'tablist', 'aria-label': 'Artwork type' });
     const slotList = h('div', { class: 'bk-as-slots', role: 'group', 'aria-label': 'Artwork slots' });
     const previewHost = h('div', { class: 'bk-as-previews' });
     const sourceTabs = h('div', { class: 'bk-as-tabs bk-as-source-tabs', role: 'tablist', 'aria-label': 'Artwork source' });
     const sourceBody = h('div', { class: 'bk-as-panel', role: 'tabpanel', 'aria-label': 'Artwork source options' });
     const libraryHost = h('div', { class: 'bk-as-library' });
+    const makePanel = h('div', { class: 'bk-as-section', role: 'tabpanel', dataset: { bkAsSection: 'make' } }, [
+        slotList,
+        previewHost,
+        sourceTabs,
+        sourceBody,
+    ]);
+    const savedPanel = h('div', { class: 'bk-as-section', role: 'tabpanel', dataset: { bkAsSection: 'saved' }, hidden: true }, [
+        libraryHost,
+    ]);
 
     // Stable preview image nodes so setImageSource swaps without blinking.
     const phoneBgImg = h('img', { class: 'bk-as-frame-bg', alt: '', decoding: 'async', draggable: 'false', hidden: true });
@@ -723,8 +734,46 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         libraryHost.append(grid);
     }
 
+    function renderViewTabs() {
+        clear(viewTabs);
+        const savedCount = (Array.isArray(data.assets) ? data.assets : []).filter(item => item.kind === category).length;
+        const defs = [
+            { id: 'make', label: 'Make' },
+            { id: 'saved', label: savedCount ? `Saved (${savedCount})` : 'Saved' },
+        ];
+        const selectView = (id, moveFocus = false) => {
+            viewTab = id;
+            renderViewTabs();
+            if (moveFocus) {
+                viewTabs.querySelector(`[data-bk-view="${id}"]`)?.focus();
+            }
+        };
+        for (const def of defs) {
+            const active = viewTab === def.id;
+            const tabBtn = h('button', {
+                type: 'button',
+                class: 'bk-btn bk-as-tab',
+                role: 'tab',
+                'aria-selected': String(active),
+                tabindex: active ? '0' : '-1',
+                dataset: { bkView: def.id, bkActive: String(active) },
+                onclick: () => selectView(def.id, false),
+                onkeydown: event => {
+                    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+                    event.preventDefault();
+                    const nextId = def.id === 'make' ? 'saved' : 'make';
+                    selectView(nextId, true);
+                },
+            }, [def.label]);
+            viewTabs.append(tabBtn);
+        }
+        makePanel.hidden = viewTab !== 'make';
+        savedPanel.hidden = viewTab !== 'saved';
+    }
+
     function renderAll() {
         renderCategoryTabs();
+        renderViewTabs();
         renderSlotButtons();
         syncPreviewImages();
         renderSourceTabs();
@@ -747,11 +796,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             text: 'This campaign is sealed. Its backgrounds and sprites are frozen for the Chronicle and cannot be changed.',
         }) : null,
         catTabs,
-        slotList,
-        previewHost,
-        sourceTabs,
-        sourceBody,
-        libraryHost,
+        viewTabs,
+        makePanel,
+        savedPanel,
         status,
     ]);
 }

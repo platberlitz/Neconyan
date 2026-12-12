@@ -60,6 +60,7 @@ const FIELD_LABELS = Object.freeze({
         lineHeight: 'Line spacing',
         measure: 'Line length',
         voiceStyling: 'Voice styling',
+        flow: 'Reading flow',
     },
     plaques: {
         layout: 'Choice layout',
@@ -114,9 +115,12 @@ const VALUE_LABELS = Object.freeze({
     exact: 'Exact numbers',
     bars: 'Bars only',
     list: 'One list',
+    pages: 'Book pages',
+    scroll: 'Classic scroll',
 });
 
 const FIELD_NOTES = Object.freeze({
+    'type.flow': 'Book pages show one speaker per page. Classic scroll lists the whole story down one column.',
     'widgets.rerollCounter': 'The reroll counter always stays in view or in the sheet.',
     'plaques.layout': 'Two columns apply on wide screens only.',
     'plaques.speech': 'Phones always keep the pill.',
@@ -178,7 +182,9 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     });
     const lookName = h('strong', { class: 'bk-studio-look-name' });
     const presets = h('div', { class: 'bk-studio-presets', role: 'group', 'aria-label': 'Layout' });
-    const groups = h('div', { class: 'bk-studio-groups' });
+    const surfaceGroups = h('div', { class: 'bk-studio-groups' });
+    const stageTypeGroups = h('div', { class: 'bk-studio-groups' });
+    const choicesGroups = h('div', { class: 'bk-studio-groups' });
     const looks = h('div', { class: 'bk-studio-looks' });
     const previewBox = h('div', { class: 'bk-studio-preview', 'aria-label': 'Preview', role: 'region' });
     const deviceSwitch = button('This device uses its own look', {
@@ -206,6 +212,72 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     });
     const promptHost = h('div', { class: 'bk-studio-prompt-host' });
 
+    const STUDIO_TABS = [
+        { id: 'layout', label: 'Layout' },
+        { id: 'table', label: 'Table' },
+        { id: 'notes', label: 'Notes' },
+        { id: 'stage-type', label: 'Stage & text' },
+        { id: 'choices-widgets', label: 'Choices & widgets' },
+        { id: 'looks', label: 'Saved looks' },
+    ];
+    let activeTab = focus === 'storyteller' ? 'table' : 'layout';
+    const studioPanels = {
+        layout: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'layout' } }, [
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [
+                    sectionTitle('Layout'),
+                    button('Reset all', { iconName: 'fa-rotate-left', className: 'bk-studio-reset-all', onclick: () => void resetAll() }),
+                ]),
+                presets,
+                deviceSwitch,
+            ]),
+            surfaceGroups,
+        ]),
+        table: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'table' } }, [
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'storyteller' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Storyteller')]),
+                narrator.element,
+                concurrency.element,
+            ]),
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'performance' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Performance')]),
+                perfControl.element,
+            ]),
+        ]),
+        notes: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'notes' } }, [
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prompt' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Rules & narrator notes')]),
+                promptHost,
+            ]),
+        ]),
+        'stage-type': h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'stage-type' } }, [
+            stageTypeGroups,
+        ]),
+        'choices-widgets': h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'choices-widgets' } }, [
+            choicesGroups,
+        ]),
+        looks: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'looks' } }, [
+            looks,
+        ]),
+    };
+    const studioTabButtons = STUDIO_TABS.map(tabDef => h('button', {
+        type: 'button',
+        class: 'bk-gm-tab bk-studio-tab',
+        role: 'tab',
+        dataset: { bkStudioTab: tabDef.id },
+        'aria-selected': String(tabDef.id === activeTab),
+        onclick: () => setStudioTab(tabDef.id),
+    }, [h('span', { text: tabDef.label })]));
+    const studioTabBar = h('div', { class: 'bk-gm-tabs bk-studio-tabs', role: 'tablist', 'aria-label': 'Table Studio sections' }, studioTabButtons);
+
+    function setStudioTab(id) {
+        if (!studioPanels[id]) return;
+        activeTab = id;
+        for (const btn of studioTabButtons) btn.setAttribute('aria-selected', String(btn.dataset.bkStudioTab === id));
+        for (const [key, panel] of Object.entries(studioPanels)) panel.hidden = key !== id;
+    }
+    setStudioTab(activeTab);
+
     const element = h('section', { class: 'bk-studio', 'aria-labelledby': 'bk-studio-title' }, [
         h('header', { class: 'bk-studio-top' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-studio-back', onclick: () => leave() }),
@@ -222,29 +294,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             h('div', { class: 'bk-studio-preview-holder' }, [previewBox]),
             h('div', { class: 'bk-studio-controls' }, [
                 status,
-                h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'storyteller' } }, [
-                    h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Storyteller')]),
-                    narrator.element,
-                    concurrency.element,
-                ]),
-                h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'performance' } }, [
-                    h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Performance')]),
-                    perfControl.element,
-                ]),
-                h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prompt' } }, [
-                    h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Rules & narrator notes')]),
-                    promptHost,
-                ]),
-                h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
-                    h('div', { class: 'bk-studio-group-head' }, [
-                        sectionTitle('Layout'),
-                        button('Reset all', { iconName: 'fa-rotate-left', className: 'bk-studio-reset-all', onclick: () => void resetAll() }),
-                    ]),
-                    presets,
-                    deviceSwitch,
-                ]),
-                groups,
-                looks,
+                studioTabBar,
+                ...Object.values(studioPanels),
             ]),
         ]),
         fileInput,
@@ -545,12 +596,23 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function groupSections() {
-        clear(groups);
+        clear(surfaceGroups);
+        clear(stageTypeGroups);
+        clear(choicesGroups);
         const values = resolveUi(ui);
         const capped = drawn().capped || {};
+        const groupHost = {
+            surface: surfaceGroups,
+            stage: stageTypeGroups,
+            type: stageTypeGroups,
+            plaques: choicesGroups,
+            widgets: choicesGroups,
+            battle: choicesGroups,
+        };
         for (const group of UI_GROUPS) {
             const changed = Object.keys(ui.overrides?.[group] || {}).length > 0;
-            groups.append(h('section', { class: 'bk-studio-group', dataset: { bkGroup: group } }, [
+            const host = groupHost[group] || choicesGroups;
+            host.append(h('section', { class: 'bk-studio-group', dataset: { bkGroup: group } }, [
                 h('div', { class: 'bk-studio-group-head' }, [
                     sectionTitle(GROUP_LABELS[group]),
                     button('Reset', {

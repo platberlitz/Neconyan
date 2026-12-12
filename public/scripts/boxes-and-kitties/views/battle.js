@@ -2,7 +2,7 @@ import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, h, icon, sectionTitle } from '../ui.js';
 import { actorToken } from '../components/actor.js';
 import { stancePicker, vitalBar } from '../components/battle.js';
-import { battleReport } from '../components/battle-report.js';
+import { battleReport, reportBeats as buildReportBeats } from '../components/battle-report.js';
 import { intentBadge } from '../components/intent.js';
 import { partyStrip } from '../components/party-strip.js';
 import { cooldownList, decorateCard, inertPower } from '../components/power-card.js';
@@ -333,5 +333,9 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         return [filters, group, more].filter(Boolean);
     }
 
-    return { stage, side, update, report, deck, close: closeInspect };
+    function reportBeats(next, options = {}) {
+        return buildReportBeats(next?.state?.battle?.report, options);
+    }
+
+    return { stage, side, update, report, reportBeats, deck, close: closeInspect };
 }

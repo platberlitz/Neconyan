@@ -438,6 +438,7 @@ describe('mobile shell lifecycle wiring', () => {
             ['#chat', '.mes_text pre code'],
             ['#bk-root', '#bk-root .bk-rail'],
             ['#bk-root', '#bk-root .bk-party-strip'],
+            ['#bk-root', '#bk-root .bk-pages'],
             ['#chat', '.mes_reasoning pre code'],
             ['.notes-table-pane', '.notes-property-table-scroll'],
             ['#left-nav-panel', '.sbpl-tabs'],
@@ -481,6 +482,37 @@ describe('mobile shell lifecycle wiring', () => {
             expect(shouldBlockMobileDocumentPan(outwardMove.event, { touchStart: outwardMove.touchStart })).toBe(true);
             expect(shouldBlockMobileDocumentPan(verticalMove.event, { touchStart: verticalMove.touchStart })).toBe(true);
         }
+
+        // Boxes & Kitties pager: block overscroll past the last page, and allow horizontal
+        // page turns even when the inner .bk-page itself has vertical overflow.
+        const bkRoot = createElementStub({
+            matches: selector => selectorListIncludes(selector, '#bk-root'),
+        });
+        const pagesAtEnd = createElementStub({
+            parentElement: bkRoot,
+            matches: selector => selectorListIncludes(selector, '#bk-root .bk-pages'),
+            scrollWidth: 900,
+            clientWidth: 300,
+            scrollLeft: 600,
+        });
+        const pagesMid = createElementStub({
+            parentElement: bkRoot,
+            matches: selector => selectorListIncludes(selector, '#bk-root .bk-pages'),
+            scrollWidth: 900,
+            clientWidth: 300,
+            scrollLeft: 300,
+        });
+        const tallPage = createElementStub({
+            parentElement: pagesMid,
+            matches: selector => selectorListIncludes(selector, '.bk-page'),
+            scrollHeight: 900,
+            clientHeight: 420,
+            scrollTop: 40,
+        });
+        const pastEndSwipe = createTouchMove(pagesAtEnd, { x: -40, y: 2 });
+        const horizontalFromTallPage = createTouchMove(tallPage, { x: -40, y: 2 });
+        expect(shouldBlockMobileDocumentPan(pastEndSwipe.event, { touchStart: pastEndSwipe.touchStart })).toBe(true);
+        expect(shouldBlockMobileDocumentPan(horizontalFromTallPage.event, { touchStart: horizontalFromTallPage.touchStart })).toBe(false);
     });
 
     test('allows owned scrolling from controls while blocking edge overscroll in mobile drawers', () => {

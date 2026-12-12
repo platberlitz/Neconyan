@@ -73,17 +73,67 @@ function dropNumberSentences(text, flags) {
     return clean(sentences.filter(sentence => !NUMBER_TALK.test(sentence)).join(''));
 }
 
+function escapeRegex(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const SPEECH_VERBS = 'says|said|whispers|whispered|snaps|snapped|murmurs|murmured|shouts|shouted|calls|called|asks|asked|replies|replied|answers|answered|mutters|muttered|grumbles|grumbled|laughs|laughed|adds|added|sighs|sighed';
+
+function activeNamedSpeakers(speakers, names, silenced) {
+    const entries = [];
+    for (const [id, rawName] of Object.entries(names ?? {})) {
+        const name = clean(rawName);
+        if (!name || silenced.includes(id)) continue;
+        const known = Object.hasOwn(speakers, id) ? speakers[id] : null;
+        if (!known || known.alive === false) continue;
+        entries.push({ id, name });
+    }
+    return entries.sort((a, b) => b.name.length - a.name.length);
+}
+
+/**
+ * Splits untagged prose when a line opens with a known living speaker's name
+ * followed by a colon or speech verb and quoted dialogue.
+ */
+function splitProse(paragraph, activeSpeakers) {
+    const text = clean(paragraph);
+    if (!text) return [];
+    if (!activeSpeakers.length) return [{ tag: 'narrate', text }];
+    for (const { id, name } of activeSpeakers) {
+        const escaped = escapeRegex(name);
+        const colonMatch = text.match(new RegExp(`^${escaped}(?:\\s*\\(\\s*([a-z]+)\\s*\\))?\\s*:\\s*(.+)$`, 'i'));
+        if (colonMatch) {
+            const rawExpr = colonMatch[1]?.toLowerCase() ?? '';
+            const expression = EXPRESSIONS.includes(rawExpr) ? rawExpr : 'neutral';
+            const speech = clean(colonMatch[2]).replace(/^["\u201C\u2018](.+)["\u201D\u2019]$/, '$1');
+            if (speech) return [{ tag: 'say', speaker: id, expression, text: speech }];
+        }
+        const verbMatch = text.match(new RegExp(`^${escaped}\\s+(?:${SPEECH_VERBS})\\s*[,:]?\\s*["\u201C\u2018]([^"\u201D\u2019]+)["\u201D\u2019](.*)$`, 'i'));
+        if (verbMatch) {
+            const speech = clean(verbMatch[1]);
+            const tail = clean(verbMatch[2]).replace(/^[,.;:\s]+/, '');
+            if (speech) {
+                const out = [{ tag: 'say', speaker: id, expression: 'neutral', text: speech }];
+                if (tail) out.push({ tag: 'narrate', text: tail });
+                return out;
+            }
+        }
+    }
+    return [{ tag: 'narrate', text }];
+}
+
 /**
  * Parses model output into typed lines.
  * @param {string} text
- * @param {{speakers?: Record<string, {alive?: boolean}>, kaomoji?: 'none'|'sparing'|'frequent',
- *   asidesPerTurn?: number, maxChars?: number, epilogue?: boolean,
- *   aliases?: Record<string, string>, silenced?: string[]}} [options]
+ * @param {{speakers?: Record<string, {alive?: boolean}>, names?: Record<string, string>,
+ *   kaomoji?: 'none'|'sparing'|'frequent', asidesPerTurn?: number, maxChars?: number,
+ *   epilogue?: boolean, aliases?: Record<string, string>, silenced?: string[]}} [options]
  * @returns {{lines: {tag: string, speaker?: string, expression?: string, text: string}[], epitaph: string|null, flags: string[], ok: boolean, chars: number}}
  */
 export function parseNarration(text, options = {}) {
     const {
         speakers = {},
+        names = {},
         kaomoji = 'sparing',
         asidesPerTurn = NARRATION_LIMITS.asidesPerTurn,
         maxChars = NARRATION_LIMITS.maxChars,
@@ -94,19 +144,39 @@ export function parseNarration(text, options = {}) {
     const flags = [];
     const stripped = stripReasoning(text);
     if (stripped !== String(text ?? '').replace(/\r\n?/g, '\n')) flags.push('reasoning');
-    let raw = stripped.split('\n').filter(line => line.trim());
-    raw = cutChoiceList(raw, flags);
+    const rawWithBreaks = stripped.split('\n');
+    const nonEmpty = rawWithBreaks.filter(line => line.trim());
+    const trimmedCount = cutChoiceList(nonEmpty, flags).length;
 
+    const activeSpeakers = activeNamedSpeakers(speakers, names, silenced);
     const lines = [];
     let epitaph = null;
-    for (const source of raw) {
-        const match = source.match(TAG_LINE);
-        if (!match) {
-            const last = lines[lines.length - 1];
-            if (last) last.text = clean(`${last.text} ${source}`);
-            else lines.push({ tag: 'narrate', text: clean(source) });
+    let seenNonEmpty = 0;
+    let sawBlank = false;
+    for (const source of rawWithBreaks) {
+        if (!source.trim()) {
+            if (lines.length) sawBlank = true;
             continue;
         }
+        if (seenNonEmpty >= trimmedCount) break;
+        seenNonEmpty += 1;
+
+        const match = source.match(TAG_LINE);
+        if (!match) {
+            const split = splitProse(source, activeSpeakers);
+            const hasSpeakerSplit = split.some(entry => entry.tag === 'say');
+            const last = lines[lines.length - 1];
+            if (hasSpeakerSplit) {
+                lines.push(...split);
+            } else if (last && !sawBlank) {
+                last.text = clean(`${last.text} ${source}`);
+            } else {
+                lines.push(...split);
+            }
+            sawBlank = false;
+            continue;
+        }
+        sawBlank = false;
         const tag = match[1].toLowerCase();
         const head = clean(match[2]);
         const body = clean(match[3]);

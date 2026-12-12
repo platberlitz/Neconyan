@@ -67,6 +67,7 @@ export function narrativeModule({ id, maxTokens, task, epilogue = false }) {
             const full = TAG_START.test(raw) ? raw : `${NARRATE_PREFILL} ${raw}`;
             const parsed = parseNarration(full, {
                 speakers: ctx.speakers ?? {},
+                names: ctx.names ?? {},
                 kaomoji: ctx.gm?.voiceSheet?.kaomoji ?? 'sparing',
                 asidesPerTurn: Math.min(NARRATION_LIMITS.asidesPerTurn, ctx.gm?.voiceSheet?.asides?.maxPerTurn ?? 1),
                 epilogue,

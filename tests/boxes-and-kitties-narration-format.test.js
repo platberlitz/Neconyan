@@ -111,6 +111,23 @@ describe('parseNarration', () => {
         expect(stray.flags).toContain('stray-epitaph');
         expect(parseNarration(`@narrate: End.\n@epitaph: ${'x'.repeat(300)}`, { epilogue: true }).epitaph).toHaveLength(120);
     });
+
+    it('splits blank-line paragraphs into separate narration beats and splits untagged speaker prose', () => {
+        const text = [
+            'The bell swings once in the mist.',
+            '',
+            'Mira: "Hold the lantern higher."',
+            '',
+            'Mira says, "Something moved by the pilings."',
+        ].join('\n');
+        const parsed = parseNarration(text, { speakers: SPEAKERS, names: { 'npc-mira': 'Mira' } });
+        expect(parsed.ok).toBe(true);
+        expect(parsed.lines).toEqual([
+            { tag: 'narrate', text: 'The bell swings once in the mist.' },
+            { tag: 'say', speaker: 'npc-mira', expression: 'neutral', text: 'Hold the lantern higher.' },
+            { tag: 'say', speaker: 'npc-mira', expression: 'neutral', text: 'Something moved by the pilings.' },
+        ]);
+    });
 });
 
 describe('plainNarration', () => {
