@@ -86,6 +86,7 @@
 - **World Info Lab** now lets you attach any saved lorebooks directly on the Scan tab to test them without activating them on a character, persona, chat or globally, with an option to include Neconyan's active lorebooks alongside them.
 - In **Lorebooks**, clicking a lower entry on desktop no longer jumps the entry list back towards the top, and the entry editor now stays in view beside the list while you scroll.
 - **Expressions**, **Quick Image Gen**, character folders, tags and lorebooks now appear translated in all 17 languages, including the errors you are most likely to meet.
+- In **Termeownal UI**, the main slash command is now /nnterm; saved Quick Replies and earlier habits keep working.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -189,6 +190,7 @@
 - PR #1215 (2026-12-12) `test(i18n): allow independent exact (missing) key in scoped pipeline check`
 - PR #1218 (2026-12-12) `fix(i18n): remove stray Vietnamese key from base and English dictionaries`
 - PR #1220 (2026-12-12) `test(e2e): cover server-routed group image refusal through Send`
+- PR #1222 (2026-12-12) `fix(terminal-ui): renamed terminal slash command to /nnterm with silent alias`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
