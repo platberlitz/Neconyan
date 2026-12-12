@@ -1,11 +1,10 @@
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
-import { partyPanel } from '../components/party.js';
 import { sheetPanel } from '../components/sheet.js';
 import { createSpeech } from '../components/speech.js';
-import { storytellerNotice } from '../components/storyteller.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
+import { personaNameOf, personaPortraitOf, stageActorsForBeat } from '../shared/beats.js';
 import { imagePreloadStrategy } from '../shared/craft.js';
 import { setImageSource } from '../../loaded-images.js';
 import { createWorkingCard } from '../components/working.js';
@@ -200,6 +199,16 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         stageBg.fetchPriority = 'low';
     }
     let shownStageBg = '';
+    const secondaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
+    const secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty' }, hidden: true }, [secondaryActorImg]);
+    const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
+    const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty' }, hidden: true }, [primaryActorImg]);
+    const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot]);
+    const partyPips = h('div', { class: 'bk-party-pips', 'aria-hidden': 'true' });
+    let activeBeat = null;
+    let activePageKind = 'beat';
+    let previousOtherActor = null;
+
     const stagePlate = h('div', { class: 'bk-plate' }, [
         stageBg,
         h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
@@ -207,6 +216,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     ]);
     const stage = h('section', { class: 'bk-stage', 'aria-label': 'Scene' }, [
         stagePlate,
+        stageActors,
+        partyPips,
         h('div', { class: 'bk-crest', 'aria-hidden': 'true' }, [crestDisc]),
         h('div', { class: 'bk-caption bk-gm-chip' }, [
             h('strong', { class: 'bk-gm-name', text: gmName(gm) }),
@@ -245,8 +256,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const storyPages = createStoryPages({
         choicesBox,
         kittyless,
-        onBeatChange: beat => {
+        onBeatChange: (beat, kind) => {
+            activeBeat = beat || null;
+            activePageKind = kind || 'beat';
             activeBeatExpression = beat?.role === 'gm' && beat.expression ? beat.expression : '';
+            element.dataset.bkPageKind = activePageKind;
             renderGm();
         },
         onOpenLog: trigger => openStoryLog(trigger),
@@ -259,8 +273,26 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const logTabs = h('div', { class: 'bk-gm-tabs bk-log-tabs', role: 'tablist', 'aria-label': 'Journal pages' });
     const logBody = h('div', { class: 'bk-log-body', id: 'bk-log-body', role: 'tabpanel' });
     const journal = h('section', { class: 'bk-journal', 'aria-label': 'Journal' }, [logTabs, logBody]);
-    const right = h('div', { class: 'bk-right' }, [h('div', { class: 'bk-right-inner' }, [battleSideHolder, sheetHolder, journal])]);
-    const folio = h('main', { class: 'bk-folio bk-table' }, [left, right]);
+    const drawerTitle = h('span', { class: 'bk-drawer-title', text: 'Sheet' });
+    const drawerClose = h('button', {
+        type: 'button',
+        class: 'bk-drawer-close',
+        'aria-label': 'Close panel',
+        onclick: () => setTab('story'),
+    }, [icon('fa-xmark')]);
+    const drawerHeader = h('div', { class: 'bk-drawer-header' }, [drawerTitle, drawerClose]);
+    const drawerScrim = h('button', {
+        type: 'button',
+        class: 'bk-drawer-scrim',
+        'aria-label': 'Close panel',
+        tabindex: '-1',
+        onclick: () => setTab('story'),
+    });
+    const right = h('div', { class: 'bk-right' }, [
+        drawerHeader,
+        h('div', { class: 'bk-right-inner' }, [battleSideHolder, sheetHolder, journal]),
+    ]);
+    const folio = h('main', { class: 'bk-folio bk-table' }, [left, drawerScrim, right]);
     const scroller = h('div', { class: 'bk-scroll' }, [folio]);
     const tabButtons = TABS.map(item => h('button', {
         type: 'button',
@@ -272,14 +304,21 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }, [icon(item.icon), h('span', { text: item.label })]));
     const tabs = h('nav', { class: 'bk-tabs', role: 'tablist', 'aria-label': 'Table sections' }, tabButtons);
 
-    const element = h('div', { class: 'bk-table-view', dataset: { bkTab: tab } }, [topbar, strip, scroller, pill, tabs, announcer]);
+    const element = h('div', {
+        class: 'bk-table-view',
+        dataset: { bkTab: tab, bkDrawer: 'closed', bkPageKind: activePageKind },
+    }, [topbar, strip, scroller, pill, tabs, announcer]);
 
     function setTab(id) {
         if (id === 'journal' && !logPages(view).length) id = 'story';
         tab = id;
         element.dataset.bkTab = id;
+        element.dataset.bkDrawer = id === 'story' ? 'closed' : id;
+        drawerTitle.textContent = id === 'journal' ? 'Journal' : 'Sheet';
         for (const node of tabButtons) node.setAttribute('aria-selected', String(node.dataset.bkTab === id));
         scroller.scrollTop = 0;
+        const inner = right.querySelector('.bk-right-inner');
+        if (inner) inner.scrollTop = 0;
     }
 
     function toggleMenu(force) {
@@ -671,8 +710,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const battle = inBattle(state);
         if (!offered.length) return;
         const setKey = `${state.seq}:${state.choices?.set}`;
-        const plaques = offered.map(choice => {
+        const plaques = offered.map((choice, index) => {
             const node = plaque(choice, { state: 'rest', onChoose: () => choose(choice) });
+            node.dataset.bkChoiceIndex = String(index + 1);
             if (confirmId === choice.id) {
                 node.dataset.bkConfirm = 'true';
                 node.append(h('span', { class: 'bk-confirm-note', text: 'Deadly. Choose it again to confirm.' }));
@@ -734,6 +774,27 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         ]);
     }
 
+    let partyMod = null;
+    let partyLoading = null;
+
+    function hasPartyMembers(party) {
+        if (!party) return false;
+        const members = Array.isArray(party) ? party : party.members;
+        if (Array.isArray(members)) return members.length > 0;
+        if (members && typeof members === 'object') return Object.keys(members).length > 0;
+        return false;
+    }
+
+    function ensurePartyPanel() {
+        if (partyMod) return;
+        partyLoading ??= import('../components/party.js').then(mod => {
+            partyMod = mod;
+            if (!destroyed) renderSide();
+        }).catch(() => {
+            partyLoading = null;
+        });
+    }
+
     function renderSide() {
         const previous = [...sheetHolder.childNodes];
         clear(sheetHolder);
@@ -743,8 +804,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         sheetHolder.append(sheetPanel(view, { kittyless, previous, people: true }));
         const avatar = view.state.avatar;
         if (avatar) sheetHolder.append(avatarPanel(avatar));
-        const party = partyPanel(view.state.party);
-        if (party) sheetHolder.append(party);
+        if (hasPartyMembers(view.state.party)) {
+            if (partyMod) {
+                const party = partyMod.partyPanel(view.state.party);
+                if (party) sheetHolder.append(party);
+            } else {
+                ensurePartyPanel();
+            }
+        }
         renderLog();
     }
 
@@ -851,6 +918,85 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         battleView.update(view, { stances, choosing: state.phase === 'awaiting-choice' });
     }
 
+    function applyActorSlot(slot, img, actor) {
+        if (!actor?.portraitUrl) {
+            slot.hidden = true;
+            slot.dataset.bkActorState = 'empty';
+            delete slot.dataset.bkRole;
+            delete slot.dataset.bkKind;
+            return;
+        }
+        setImageSource(img, actor.portraitUrl);
+        slot.hidden = false;
+        slot.dataset.bkActorState = actor.state || 'active';
+        slot.dataset.bkRole = actor.role || 'gm';
+        slot.dataset.bkKind = actor.isCatArt ? 'sprite' : 'portrait';
+        slot.dataset.bkSpeaker = actor.id || actor.role || 'gm';
+    }
+
+    function renderStageActors(gmUrl, expression) {
+        const resolved = stageActorsForBeat(activeBeat, {
+            gm: {
+                name: gmName(gm),
+                portraitUrl: gmUrl || '',
+                isCatArt: gm.frame !== 'portrait',
+                expression,
+            },
+            previousOther: previousOtherActor,
+            pageKind: activePageKind,
+            kittyless,
+        });
+        previousOtherActor = resolved.nextOther;
+        applyActorSlot(primaryActorSlot, primaryActorImg, resolved.primary);
+        applyActorSlot(secondaryActorSlot, secondaryActorImg, resolved.secondary);
+        stage.dataset.bkHasPrimaryActor = resolved.primary ? 'true' : 'false';
+        stage.dataset.bkHasSecondaryActor = resolved.secondary ? 'true' : 'false';
+        stage.dataset.bkActorRole = resolved.primary?.role || '';
+    }
+
+    function renderPartyPips() {
+        const sheet = view.state?.sheet;
+        const tiles = [];
+        const pcNow = Number(sheet?.health?.now) || 0;
+        const pcMax = Number(sheet?.health?.max) || 0;
+        const pcRatio = pcMax > 0 ? Math.max(0, Math.min(100, Math.round((pcNow / pcMax) * 100))) : 100;
+        const pcUrl = personaPortraitOf(view);
+        const pcName = personaNameOf(view);
+        tiles.push({ name: pcName, url: pcUrl, ratio: pcRatio, low: pcMax > 0 && pcNow <= pcMax * 0.25 });
+        const members = Array.isArray(view.state?.party) ? view.state.party : [];
+        for (const member of members.slice(0, 2)) {
+            const mNow = Number(member?.health?.now);
+            const mMax = Number(member?.health?.max);
+            const hasHp = Number.isFinite(mNow) && Number.isFinite(mMax) && mMax > 0;
+            const ratio = hasHp ? Math.max(0, Math.min(100, Math.round((mNow / mMax) * 100))) : 100;
+            tiles.push({
+                name: String(member?.name || 'Ally'),
+                url: typeof member?.portrait === 'string' ? member.portrait : '',
+                ratio,
+                low: hasHp && mNow <= mMax * 0.25,
+            });
+        }
+        clear(partyPips);
+        for (const tile of tiles) {
+            const media = tile.url
+                ? (() => {
+                    const img = h('img', { class: 'bk-pip-portrait', alt: '', decoding: 'async', draggable: 'false' });
+                    setImageSource(img, tile.url);
+                    return img;
+                })()
+                : h('span', { class: 'bk-pip-mono', text: tile.name.slice(0, 2).toUpperCase() });
+            const fill = h('span', { class: 'bk-pip-fill' });
+            fill.style.width = `${tile.ratio}%`;
+            partyPips.append(h('div', {
+                class: 'bk-pip-tile',
+                dataset: { bkLow: tile.low ? 'true' : 'false' },
+            }, [
+                media,
+                h('span', { class: 'bk-pip-bar' }, [fill]),
+            ]));
+        }
+    }
+
     function renderGm() {
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
         const expression = (currentFlow === 'pages' && activeBeatExpression) ? activeBeatExpression : expressionFor(view);
@@ -871,6 +1017,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             crestDisc.dataset.bkPortrait = 'false';
         }
         stage.dataset.bkExpression = expression;
+        renderStageActors(shown, expression);
     }
 
     function releaseCache({ aggressive = false } = {}) {
@@ -895,6 +1042,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             shownStageBg = '';
             releasedStage = true;
         }
+        if (aggressive) {
+            primaryActorImg.removeAttribute('src');
+            secondaryActorImg.removeAttribute('src');
+            primaryActorSlot.hidden = true;
+            secondaryActorSlot.hidden = true;
+        }
         return { releasedFaces, releasedStage };
     }
 
@@ -916,7 +1069,21 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderGm();
     }
 
+    let storytellerMod = null;
+    let storytellerLoading = null;
     let noticeKey = '';
+
+    function ensureStorytellerNotice() {
+        if (storytellerMod) return;
+        storytellerLoading ??= import('../components/storyteller.js').then(mod => {
+            storytellerMod = mod;
+            noticeKey = '';
+            if (!destroyed) renderNotice();
+        }).catch(() => {
+            storytellerLoading = null;
+        });
+    }
+
     function renderNotice() {
         const notice = view.storyteller?.notice ?? null;
         const allowRetry = canRetryOpening();
@@ -924,7 +1091,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (key === noticeKey) return;
         noticeKey = key;
         clear(noticeHost);
-        const card = storytellerNotice(notice, {
+        if (!notice) return;
+        if (!storytellerMod) {
+            ensureStorytellerNotice();
+            return;
+        }
+        const card = storytellerMod.storytellerNotice(notice, {
             onSettings: actions.studio ? () => actions.studio('storyteller') : null,
             onRetry: allowRetry ? () => retryOpening() : null,
         });
@@ -946,6 +1118,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderBattle();
         renderTop();
         renderGm();
+        renderPartyPips();
         renderStrip();
         const newest = latestTurn(view);
         if (newest && Number.isInteger(newest.roll)) announceRuling(newest.n, newest, chosenChoice(newest));
@@ -953,6 +1126,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderStory();
         renderSide();
         if (view.state.status === 'archived' || view.state.phase === 'sealed') handleSealed();
+    }
+
+    function setLayout({ layout, device } = {}) {
+        if (layout) element.dataset.bkLayout = layout;
+        if (device) element.dataset.bkDevice = device;
+        storyPages.setLayout({ layout, device });
+        renderGm();
     }
 
     function setFlow(nextFlow) {
@@ -974,6 +1154,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (event.key === 'Escape' && !menu.hidden) {
             toggleMenu(false);
             menuButton.focus();
+            return;
+        }
+        if (event.key === 'Escape' && tab !== 'story') {
+            setTab('story');
             return;
         }
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
@@ -1047,6 +1231,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         setProgress,
         setPerf,
         setFlow,
+        setLayout,
         releaseCache,
         destroy() {
             destroyed = true;

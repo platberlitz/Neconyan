@@ -72,6 +72,12 @@ export function renderBubble(beat, { kittyless = false, compact = false } = {}) 
             text: beat.badge,
         }));
     }
+    if (beat?.pageTotal > 1) {
+        headChildren.push(h('span', {
+            class: 'bk-bubble-part bk-num',
+            text: `${beat.pagePart}/${beat.pageTotal}`,
+        }));
+    }
 
     let bodyNode;
     if (beat?.kind === 'spoken') {

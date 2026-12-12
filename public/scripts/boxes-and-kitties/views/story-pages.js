@@ -1,4 +1,4 @@
-import { keepLoadedImages } from '../../loaded-images.js';
+import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, h } from '../ui.js';
 import { createPager } from '../components/pager.js';
 import { renderBubble } from '../components/bubble.js';
@@ -21,8 +21,10 @@ import {
     beatsForOpening,
     beatsForTurn,
     collectPortraitUrls,
+    paginateBeats,
     personaNameOf,
     personaPortraitOf,
+    phoneCharLimitForPreset,
 } from '../shared/beats.js';
 
 function safeWebUrl(url) {
@@ -63,7 +65,36 @@ export function createStoryPages({
     let lastBaseKey = '';
     let returnToChoices = false;
     let choicesPageIndex = -1;
-    let portraitPool = [];
+    let activeLayout = '';
+    let activeDevice = '';
+    let lastRenderArgs = null;
+    const warmImages = new Map();
+
+    function warmPortraitUrls(urls) {
+        const keep = new Set(urls);
+        for (const key of [...warmImages.keys()]) {
+            if (!keep.has(key)) warmImages.delete(key);
+        }
+        for (const url of keep) {
+            if (!url || warmImages.has(url)) continue;
+            const img = h('img', { alt: '', decoding: 'async' });
+            setImageSource(img, url);
+            warmImages.set(url, img);
+        }
+    }
+
+    function currentPaginationLimit() {
+        const root = document.getElementById('bk-root');
+        const device = activeDevice || root?.dataset?.bkDevice || 'desktop';
+        const layout = activeLayout || root?.dataset?.bkLayout || 'storybook-folio';
+        if (device !== 'phone') return 0;
+        return phoneCharLimitForPreset(layout);
+    }
+
+    function paginateIfNeeded(beats) {
+        const limit = currentPaginationLimit();
+        return limit > 0 ? paginateBeats(beats, { maxChars: limit }) : beats;
+    }
 
     const logBtn = button('Log', {
         variant: 'menu',
@@ -108,24 +139,27 @@ export function createStoryPages({
         return pager.current()?.kind === 'choices';
     }
 
-    function render({
-        view,
-        names,
-        pendingRuling,
-        rolledShown,
-        setRolledShown,
-        clearPending,
-        isOpeningWaiting,
-        hasChoices,
-        battleView = null,
-        workingNode = null,
-    }) {
+    function render(args) {
+        lastRenderArgs = args;
+        const {
+            view,
+            names,
+            pendingRuling,
+            rolledShown,
+            setRolledShown,
+            clearPending,
+            isOpeningWaiting,
+            hasChoices,
+            battleView = null,
+            workingNode = null,
+        } = args;
         const state = view.state;
         const turns = Array.isArray(state.turns) ? state.turns : [];
         const battle = state?.mode === 'battle' && state.battle ? state.battle : null;
         const pages = [];
         const allBeats = [];
         const wasOnChoices = isOnChoicesPage();
+        const pageLimit = currentPaginationLimit();
         let contentKey = '';
         let baseKey = '';
 
@@ -134,7 +168,7 @@ export function createStoryPages({
 
         if (battle) {
             const rBeats = battleView?.reportBeats?.(view, { short: shortReport }) || [];
-            const nBeats = beatsForLines(battle.lines, battle.narration, view);
+            const nBeats = paginateIfNeeded(beatsForLines(battle.lines, battle.narration, view));
             const combined = [...rBeats, ...nBeats];
             const battleTropeCard = renderTropeCardSlot(battle.tropeGuard, { showCard: showTropeCard });
             allBeats.push(...combined);
@@ -158,7 +192,7 @@ export function createStoryPages({
                     node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
                 });
             }
-            baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${combined.length}`;
+            baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${combined.length}:${pageLimit}`;
             contentKey = `${baseKey}:${state.phase}`;
         } else if (isOpeningWaiting && workingNode) {
             pages.push({
@@ -205,7 +239,7 @@ export function createStoryPages({
             clearPending?.();
             const newest = latestTurn(view);
             if (newest) {
-                const beats = beatsForTurn(newest, view);
+                const beats = paginateIfNeeded(beatsForTurn(newest, view));
                 allBeats.push(...beats);
                 const citations = pageCitations(newest.webSources);
                 const tropeCard = renderTropeCardSlot(newest.tropeGuard, { showCard: showTropeCard });
@@ -241,10 +275,10 @@ export function createStoryPages({
                         });
                     }
                 }
-                baseKey = `turn:${newest.n}:${beats.length}`;
+                baseKey = `turn:${newest.n}:${beats.length}:${pageLimit}`;
                 contentKey = `${baseKey}:${state.phase}`;
             } else {
-                const openingBeats = beatsForOpening(view);
+                const openingBeats = paginateIfNeeded(beatsForOpening(view));
                 allBeats.push(...openingBeats);
                 const citations = pageCitations(state.opening?.webSources);
                 const tropeCard = renderTropeCardSlot(state.opening?.tropeGuard, { showCard: showTropeCard });
@@ -262,7 +296,7 @@ export function createStoryPages({
                         ].filter(Boolean)),
                     });
                 }
-                baseKey = `opening:${state.opening?.source || ''}:${openingBeats.length}`;
+                baseKey = `opening:${state.opening?.source || ''}:${openingBeats.length}:${pageLimit}`;
                 contentKey = `${baseKey}:${state.phase}`;
             }
 
@@ -290,7 +324,8 @@ export function createStoryPages({
         }
 
         const urls = collectPortraitUrls(allBeats, view);
-        portraitPool = keepLoadedImages(urls, portraitPool);
+        warmPortraitUrls(urls);
+        keepLoadedImages(pager.track, pages.map((page) => page.node));
 
         const sameContent = contentKey === lastContentKey;
         const sameBase = Boolean(baseKey) && baseKey === lastBaseKey;
@@ -318,16 +353,29 @@ export function createStoryPages({
         onBeatChange?.(current?.beat ?? null, current?.kind ?? 'beat');
     }
 
+    function setLayout({ layout, device } = {}) {
+        const nextLayout = layout || activeLayout;
+        const nextDevice = device || activeDevice;
+        const prevLimit = currentPaginationLimit();
+        activeLayout = nextLayout;
+        activeDevice = nextDevice;
+        const nextLimit = currentPaginationLimit();
+        if (lastRenderArgs && prevLimit !== nextLimit) {
+            render(lastRenderArgs);
+        }
+    }
+
     return {
         element: pager.element,
         pager,
         render,
+        setLayout,
         isOnChoicesPage,
         goToChoices,
         next: () => pager.next(),
         prev: () => pager.prev(),
         destroy() {
-            portraitPool = [];
+            warmImages.clear();
             pager.destroy();
         },
     };
