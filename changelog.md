@@ -193,6 +193,7 @@
 - PR #1220 (2026-12-12) `test(e2e): cover server-routed group image refusal through Send`
 - PR #1221 (2026-12-12) `fix(i18n): keep right-to-left bidi order in Arabic pop-ups and toasts`
 - PR #1222 (2026-12-12) `fix(terminal-ui): renamed terminal slash command to /nnterm with silent alias`
+- PR #1223 (2026-12-12) `fix(mewmory): let the open page bring back messages held for review`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
