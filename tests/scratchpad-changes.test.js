@@ -391,6 +391,26 @@ describe('Scratchpad reviewed saves', () => {
         expect(saveWorldInfo).toHaveBeenCalledTimes(1);
         expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toEqual(['/me', '/gm', 'dock']);
     });
+    test('saves a comma-string regex proposal intact on add, activation-only edit and edited Review', async () => {
+        const addPlan = await prepareChange({ type: 'lorebook', action: 'add', book: 'Garden', title: 'Fog', keys: '/fog{1,3}/, pier', content: 'Mist rolls in.' }, source);
+        expect(addPlan.after).toContain('Keys: /fog{1,3}/, pier');
+        await addPlan.commit(addPlan.after);
+        expect(saveWorldInfo.mock.calls[0][1].entries[1].key).toEqual(['/fog{1,3}/', 'pier']);
+
+        const addEdited = addPlan.after.replace(/^Keys:.*$/m, 'Keys: /fog{1,3}/, dock');
+        expect(() => addPlan.validateEdit(addEdited)).not.toThrow();
+        await addPlan.commit(addEdited);
+        expect(saveWorldInfo.mock.calls[1][1].entries[1].key).toEqual(['/fog{1,3}/', 'dock']);
+
+        const keysOnly = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, keys: '/fog{1,3}/, pier' }, source);
+        expect(keysOnly.editable).toBe(false);
+        await keysOnly.commit();
+        expect(saveWorldInfo.mock.calls[2][1].entries[0].key).toEqual(['/fog{1,3}/', 'pier']);
+
+        const textAndKeys = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, keys: '/fog{1,3}/, pier', content: 'New lore.' }, source);
+        await textAndKeys.commit(textAndKeys.after.replace(/^Keys:.*$/m, 'Keys: /fog{1,3}/, dock'));
+        expect(saveWorldInfo.mock.calls[3][1].entries[0].key).toEqual(['/fog{1,3}/', 'dock']);
+    });
     test('preserves an unchanged over-long keyword on a body-only save', async () => {
         const long = 'y'.repeat(600);
         book.entries[0].key = [long];

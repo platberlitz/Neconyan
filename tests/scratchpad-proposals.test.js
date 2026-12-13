@@ -350,6 +350,67 @@ describe('Scratchpad reply parsing', () => {
         expect(normaliseChange({ type: 'chat', action: 'insert', after: 3, speaker: 'narrator', text: 'Rain.' })).toMatchObject({ speaker: 'character' });
     });
 
+    test('keeps comma-bearing regex keywords whole in comma-separated string proposals on add and edit', () => {
+        const add = normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', title: 'Fog', keys: '/fog{1,3}/, pier', content: 'Mist rolls in.' });
+        expect(add.keys).toEqual(['/fog{1,3}/', 'pier']);
+        const edit = normaliseChange({ type: 'lorebook', action: 'edit', book: 'Harbour', uid: 0, keys: '/fog{1,3}/, pier' });
+        expect(edit.keys).toEqual(['/fog{1,3}/', 'pier']);
+        const [part] = splitReply(fence({ type: 'lorebook', action: 'add', book: 'Harbour', title: 'Fog', keys: '/fog{1,3}/, pier', content: 'Mist rolls in.' }));
+        expect(part).toMatchObject({ error: '', change: { keys: ['/fog{1,3}/', 'pier'] } });
+    });
+
+    test('splits adjacent comma-bearing regexes, escaped slashes and character classes in proposed key strings', () => {
+        const keysOf = value => normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: value }).keys;
+        expect(keysOf('/a,b/g, /c,d/g')).toEqual(['/a,b/g', '/c,d/g']);
+        expect(keysOf('/a,b/g,/c,d/g')).toEqual(['/a,b/g', '/c,d/g']);
+        expect(keysOf('/a\\/b,c/i, pier')).toEqual(['/a\\/b,c/i', 'pier']);
+        expect(keysOf('/a\\\\\\/,b/, pier')).toEqual(['/a\\\\\\/,b/', 'pier']);
+        expect(keysOf('x/y, /a,b/g')).toEqual(['x/y', '/a,b/g']);
+        expect(keysOf('/[\\/,]/, /[,]/, /[a,b]{1,2}/g, pier')).toEqual(['/[\\/,]/', '/[,]/', '/[a,b]{1,2}/g', 'pier']);
+        expect(keysOf(' , , /fog{1,3}/ , , pier , ')).toEqual(['/fog{1,3}/', 'pier']);
+        expect(keysOf('\n /fog{1,3}/ \t,\n pier ')).toEqual(['/fog{1,3}/', 'pier']);
+    });
+
+    test('handles plain slashes, empty strings, arrays and unescaped character-class slashes consistently in proposals', () => {
+        const keysOf = value => normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: value }).keys;
+        expect(keysOf('and/or, x, y')).toEqual(['and/or', 'x', 'y']);
+        expect(keysOf('')).toEqual([]);
+        expect(keysOf('   ')).toEqual([]);
+        expect(keysOf(',,,')).toEqual([]);
+        expect(keysOf(['/fog{1,3}/', '/me', '/gm', 'pier'])).toEqual(['/fog{1,3}/', '/me', '/gm', 'pier']);
+        // World Info requires `/` to be escaped as `\/` even inside `[...]` (parseWorldInfoKeyRegex rejects unescaped `/`).
+        expect(keysOf('/[/,]/, pier')).toEqual(['/[/', ']/', 'pier']);
+        expect(normaliseChange({ type: 'lorebook', action: 'edit', book: 'Harbour', uid: 0, keysecondary: ['/fog{1,3}/', 'pier'] }).keysecondary)
+            .toEqual(['/fog{1,3}/', 'pier']);
+        expect(() => normaliseChange({ type: 'lorebook', action: 'edit', book: 'Harbour', uid: 0, keysecondary: '/fog{1,3}/, pier' }))
+            .toThrow('Lorebook keysecondary must be a list of strings.');
+    });
+
+    test('applies the 200-key count limit and 500-char length limit after regex-aware splitting of proposed key strings', () => {
+        const atLimit = [...Array.from({ length: 199 }, (_, index) => `k${index}`), '/fog{1,3}/'].join(', ');
+        const parsed = normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: atLimit });
+        expect(parsed.keys).toHaveLength(200);
+        expect(parsed.keys[199]).toBe('/fog{1,3}/');
+
+        const overCount = [...Array.from({ length: 200 }, (_, index) => `k${index}`), '/fog{1,3}/'].join(', ');
+        expect(() => normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: overCount }))
+            .toThrow('Lorebook keys cannot have more than 200 items.');
+
+        const overLengthRegex = `/${'a'.repeat(250)},${'b'.repeat(250)}/i`;
+        let caption;
+        try { normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: overLengthRegex }); } catch (error) { caption = error.caption; }
+        expect(caption).toEqual({ kind: 'keyword-length', field: 'keys', limit: 500 });
+        expect(() => normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: overLengthRegex }))
+            .toThrow('Each keyword in Lorebook keys must be 500 characters or fewer.');
+    });
+
+    test('keeps a proposed comma-string regex intact on both untouched and edited Review lines after M144', () => {
+        const proposal = normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', title: 'Fog', keys: '/fog{1,3}/, pier', content: 'Mist rolls in.' });
+        const shown = formatEntry(proposal);
+        expect(parseEntry(shown, proposal, 0).keys).toEqual(['/fog{1,3}/', 'pier']);
+        expect(parseEntry(shown.replace('pier', 'dock'), proposal, 0).keys).toEqual(['/fog{1,3}/', 'dock']);
+    });
+
     test('rejects changes that cannot be applied safely', () => {
         expect(() => normaliseChange([])).toThrow('not a JSON object');
         expect(() => normaliseChange({ type: 'lorebook', action: 'add', content: 'x' })).toThrow('which lorebook');

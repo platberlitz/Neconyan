@@ -197,7 +197,7 @@ function validateKeywordArray(value, field, { allowCommaString = false } = {}, f
     const label = field === 'keys' ? 'Lorebook keys' : 'Lorebook keysecondary';
     const tooLong = () => fail(keywordLengthMessage(label), keywordLengthCaption(field));
     if (allowCommaString && typeof value === 'string') {
-        const list = value.split(',').map(item => item.trim()).filter(Boolean);
+        const list = splitLorebookKeywords(value);
         if (list.length > MAX_LIST_ITEMS) fail(keywordCountMessage(label));
         if (list.some(item => item.length > MAX_KEY_LENGTH)) tooLong();
         return list;
@@ -236,10 +236,11 @@ function endsOnStoredKeyword(value, from, to, stored) {
 }
 
 /**
- * Splits a Keys line with the rule the World Info editor documents: parts are
- * separated by commas, a `/regex/flags` part may contain commas, and a slash
- * inside a plain keyword is ordinary. A slash-delimited part counts as a regex
- * only when it stands alone and the whole slice compiles.
+ * Splits a comma-separated keyword string or Keys line with the rule the World
+ * Info editor documents: parts are separated by commas, a `/regex/flags` part
+ * may contain commas, and a slash inside a plain keyword is ordinary. A
+ * slash-delimited part counts as a regex only when it stands alone and the
+ * whole slice compiles.
  *
  * `storedKeys` are the keywords the line was written from. One that still stands
  * alone on the line is taken whole, so `/me` and `/gm` stored as two keywords stay
