@@ -170,9 +170,9 @@ export function beginChatNameCommit() {
     let release;
     pendingChatNameCommit = new Promise(resolve => { release = resolve; });
     const commit = pendingChatNameCommit;
-    return () => {
+    return renamedChat => {
         if (pendingChatNameCommit === commit) pendingChatNameCommit = null;
-        release();
+        release(renamedChat);
     };
 }
 

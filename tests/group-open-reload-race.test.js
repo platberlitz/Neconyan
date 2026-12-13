@@ -21,7 +21,7 @@ const welcomeSource = fs.readFileSync(new URL('../public/scripts/welcome-screen.
 const recentOpens = extract(welcomeSource, ['openRecentCharacterChat', 'openPermanentAssistantChat']);
 const powerUserSource = fs.readFileSync(new URL('../public/scripts/power-user.js', import.meta.url), 'utf8');
 const slashSource = fs.readFileSync(new URL('../public/scripts/slash-commands.js', import.meta.url), 'utf8');
-const commandOpens = `${extract(powerUserSource, ['doRandomChat'])}\n${extract(slashSource, ['openChat'])}`;
+const commandOpens = `${extract(powerUserSource, ['doRandomChat'])}\n${extract(slashSource, ['goToCharacterCallback'])}`;
 // The bulk editor deletes groups in a private class field; run it on its own with a stand-in for the editor.
 const bulkSource = fs.readFileSync(new URL('../public/scripts/BulkEditOverlay.js', import.meta.url), 'utf8');
 const bulkEditor = parse(bulkSource, { ecmaVersion: 'latest', sourceType: 'module' }).body
@@ -129,7 +129,7 @@ function setup() {
         },
         ...chatOpenRequests, window: { dispatchEvent() {} }, CustomEvent: class { constructor(type) { this.type = type; } },
         $: () => ({ val() {}, children: () => ({ text() {} }) }), updateRemoteChatName: async () => {},
-        setActiveCharacter() {}, setActiveGroup() {}, select_rm_characters() {},
+        setActiveCharacter: jest.fn(), setActiveGroup: jest.fn(), select_rm_characters() {},
         event_types: { CHAT_CHANGED: 'chat_changed', GROUP_CHAT_CREATED: 'group_chat_created',
             MESSAGE_RECEIVED: 'message_received', CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
             GROUP_CHAT_DELETED: 'group_chat_deleted', CHARACTER_RENAMED: 'character_renamed',
@@ -163,6 +163,10 @@ function setup() {
         accountStorage: { removeItem() {} },
         removeCharacterFromUI: async () => { runtime.this_chid = undefined; await runtime.getCharacters(); },
         tag_map: {}, select_rm_info() {}, findTagIdByName: name => (name === 'pets' ? 'pets' : undefined),
+        findChar: ({ name }) => runtime.characters.find(character => character.name === name),
+        getCharIndex: character => runtime.characters.indexOf(character),
+        equalsIgnoreCaseAndAccents: (a, b) => a.toLowerCase() === b.toLowerCase(),
+        isGenerating: () => runtime.is_send_press || runtime.is_group_generating,
         resetChatState: () => { runtime.this_chid = undefined; },
         callGenericPopup: async () => '', POPUP_TYPE: {}, Popup: { show: { text: jest.fn(async () => {}) } }, POPUP_RESULT: {},
         getCharaFilename: (_, { manualAvatarKey }) => manualAvatarKey, renameTagKey() {},
@@ -917,20 +921,112 @@ test('a /random that finds no character leaves a waiting open and the open group
     expect({ selected: runtime.selected_group, messages: messages() }).toEqual({ selected: 'A', messages: ['Hello from A1'] });
 });
 
-test.each([
-    ['/random', runtime => { runtime.tag_map['dog.png'] = ['pets']; return runtime.doRandomChat(null, 'pets'); }],
-    ['/go', runtime => runtime.openChat(1)],
-])('%s replaces an open that is still waiting', async (_name, command) => {
-    const { runtime, hold, messages } = setup();
+const characterCommands = [
+    ['/random', runtime => { runtime.tag_map['dog.png'] = ['pets']; return runtime.doRandomChat(null, 'pets'); }, undefined],
+    ['/go', runtime => runtime.goToCharacterCallback(null, 'Dog'), ''],
+];
+
+test.each(characterCommands)('%s replaces an open that is still waiting', async (_name, command) => {
+    const { runtime, hold, messages, visible } = setup();
     const saving = hold('flush', 'all');
     const opening = runtime.openGroupById('A');
     await saving.reached;
-    await command(runtime);
+    await expect(command(runtime)).resolves.toBe('Dog');
     saving.release();
     await expect(opening).resolves.toBeNull();
 
     expect({ selected: runtime.selected_group, character: Number(runtime.this_chid), messages: messages() })
         .toEqual({ selected: null, character: 1, messages: ['Hello from dog-1'] });
+    expect(visible()).toEqual(['Hello from dog-1']);
+    expect(runtime.setActiveCharacter.mock.calls).toEqual([['dog.png']]);
+    expect(runtime.setActiveGroup.mock.calls).toEqual([[null]]);
+});
+
+const chatCommands = [...characterCommands, ['/go group', runtime => runtime.goToCharacterCallback(null, 'alpha'), '']];
+
+test.each(chatCommands)('%s stays put when saving fails', async (_name, command, empty) => {
+    const { runtime, visible } = setup();
+    await runtime.selectCharacterById(0);
+    runtime.flushPendingChatSavesForNavigation = async () => false;
+    await expect(command(runtime)).resolves.toBe(empty);
+    expect(visible()).toEqual(['Hello from cat-1']);
+    expect(runtime.setActiveCharacter).not.toHaveBeenCalled();
+    expect(runtime.setActiveGroup).not.toHaveBeenCalled();
+});
+
+test.each(chatCommands)('%s gives way to a newer selection during saving', async (_name, command, empty) => {
+    const { runtime, hold, visible } = setup();
+    const saving = hold('flush', 'all');
+    const pending = command(runtime);
+    await saving.reached;
+    await expect(runtime.openGroupById('B')).resolves.toBe(true);
+    saving.release();
+    await expect(pending).resolves.toBe(empty);
+    expect(visible()).toEqual(['Hello from B1']);
+    expect(runtime.setActiveCharacter).not.toHaveBeenCalled();
+    expect(runtime.setActiveGroup).not.toHaveBeenCalled();
+});
+
+test.each(characterCommands)('%s keeps live edits when choosing the current character', async (_name, command, empty) => {
+    const { runtime, visible } = setup();
+    await runtime.selectCharacterById(1);
+    runtime.chat[0].mes = 'Edited';
+    await runtime.printMessages();
+    runtime.is_send_press = true;
+    await expect(command(runtime)).resolves.toBe(empty);
+    expect(runtime.setActiveCharacter).not.toHaveBeenCalled();
+    expect(runtime.setActiveGroup).not.toHaveBeenCalled();
+    runtime.is_send_press = false;
+    await expect(command(runtime)).resolves.toBe('Dog');
+    expect(visible()).toEqual(['Edited']);
+    expect(runtime.setActiveCharacter.mock.calls).toEqual([['dog.png']]);
+    expect(runtime.setActiveGroup.mock.calls).toEqual([[null]]);
+});
+
+test.each(chatCommands)('%s cannot claim success when another selection starts while scrolling', async (_name, command, empty) => {
+    const { runtime, hold, visible } = setup();
+    await command(runtime);
+    runtime.setActiveCharacter.mockClear();
+    runtime.setActiveGroup.mockClear();
+    const scrolling = gateOnce(runtime, 'scrollReopenedChatToBottom');
+    const pending = command(runtime);
+    await scrolling.reached;
+    const saving = hold('flush', 'all');
+    const newer = runtime.selectCharacterById(0);
+    await saving.reached;
+    scrolling.answer();
+    await expect(pending).resolves.toBe(empty);
+    expect(runtime.setActiveCharacter).not.toHaveBeenCalled();
+    expect(runtime.setActiveGroup).not.toHaveBeenCalled();
+    saving.release();
+    await expect(newer).resolves.toBe(true);
+    expect(visible()).toEqual(['Hello from cat-1']);
+});
+
+test('/go opens a group and prefers a character with the same name', async () => {
+    const { runtime, visible } = setup();
+    await expect(runtime.goToCharacterCallback(null, 'alpha')).resolves.toBe('Alpha');
+    expect(visible()).toEqual(['Hello from A1']);
+    runtime.groups[1].name = 'Cat';
+    await expect(runtime.goToCharacterCallback(null, 'Cat')).resolves.toBe('Cat');
+    expect(visible()).toEqual(['Hello from cat-1']);
+    expect(runtime.setActiveCharacter.mock.calls).toEqual([[null], ['cat.png']]);
+    expect(runtime.setActiveGroup.mock.calls).toEqual([['A'], [null]]);
+});
+
+test('commands handle an empty roster and /random can select index zero', async () => {
+    const { runtime, visible } = setup();
+    const [cat] = runtime.characters.splice(0);
+    await expect(runtime.goToCharacterCallback(null, 'Cat')).resolves.toBe('');
+    await expect(runtime.doRandomChat()).resolves.toBeUndefined();
+    expect(runtime.toastr.error).toHaveBeenCalledWith('No characters found');
+    expect(runtime.setActiveCharacter).not.toHaveBeenCalled();
+    expect(runtime.setActiveGroup).not.toHaveBeenCalled();
+    runtime.characters.push(cat);
+    await expect(runtime.doRandomChat()).resolves.toBe('Cat');
+    expect(visible()).toEqual(['Hello from cat-1']);
+    expect(runtime.setActiveCharacter.mock.calls).toEqual([['cat.png']]);
+    expect(runtime.setActiveGroup.mock.calls).toEqual([[null]]);
 });
 
 // Each open checks after saving the previous chat and again after closing it that nothing newer was asked for.

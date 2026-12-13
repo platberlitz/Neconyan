@@ -8,6 +8,7 @@ import { delay, deleteValueByPath, equalsIgnoreCaseAndAccents, escapeHtml, sanit
 import { isAdmin } from './user.js';
 import { addLocaleData, getCurrentLocale, localizeMessage, t } from './i18n.js';
 import { debounce_timeout } from './constants.js';
+import { getPendingChatNameCommit } from './chat-label.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { SimpleMutex } from './util/SimpleMutex.js';
 import { loadStylesheetAsync } from './dynamic-styles.js';
@@ -198,15 +199,14 @@ export function hasPendingMetadataSave() {
 }
 
 /** Run only the metadata write already scheduled for its original chat and generation. */
-export function flushDebouncedMetadataSave() {
-    const save = pendingMetadataSave;
-    if (!save) return;
-    cancelDebouncedMetadataSave();
-    return save();
+export function flushDebouncedMetadataSave(options) {
+    return pendingMetadataSave?.(options);
 }
 
 export function saveMetadataDebounced() {
     const context = getContext();
+    const account = context.getCurrentUserHandle();
+    const naming = getPendingChatNameCommit();
     const groupId = context.groupId;
     const characterId = context.characterId;
     const chatId = context.chatId;
@@ -214,15 +214,25 @@ export function saveMetadataDebounced() {
 
     cancelDebouncedMetadataSave();
 
-    pendingMetadataSave = async () => {
+    const save = async options => {
+        const commit = naming ?? getPendingChatNameCommit();
+        const renamed = commit ? await commit : null;
+        if (pendingMetadataSave !== save) return;
+        cancelDebouncedMetadataSave();
         const newContext = getContext();
+
+        if (account !== newContext.getCurrentUserHandle()) {
+            console.warn('Account changed, not saving metadata');
+            return;
+        }
 
         if (groupId !== newContext.groupId) {
             console.warn('Group changed, not saving metadata');
             return;
         }
 
-        if (chatId !== newContext.chatId) {
+        const expectedId = renamed && renamed.from === chatId ? renamed.to : chatId;
+        if (expectedId !== newContext.chatId) {
             console.warn('Chat changed, not saving metadata');
             return;
         }
@@ -241,12 +251,13 @@ export function saveMetadataDebounced() {
         }
 
         console.debug('Saving metadata...');
-        const saved = await newContext.saveMetadata();
+        const saved = await newContext.saveMetadata({ ...options, debounced: true });
         console.debug('Saved metadata...');
         return saved;
     };
+    pendingMetadataSave = save;
     saveMetadataTimeout = setTimeout(() => {
-        return flushDebouncedMetadataSave();
+        return save();
     }, debounce_timeout.relaxed);
 }
 

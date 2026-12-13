@@ -1484,7 +1484,7 @@ describe('chat integrity rotation', () => {
 
         expect(scriptSource).toContain('async function waitForQueuedChatSaves()');
         expect(groupChatSource).toContain('export async function waitForQueuedGroupChatSaves()');
-        expect(flushForNavigationBody).toContain('await flushPendingChatSaves({ silent: true })');
+        expect(flushForNavigationBody).toContain('await drainDebouncedChatSave(');
         expect(flushForNavigationBody).toContain('await waitForQueuedChatSaves();');
         expect(flushForNavigationBody).toContain('await waitForQueuedGroupChatSaves();');
         expect(scriptSource).toContain('body.chat_id_hash = Number.isSafeInteger(chat_metadata.chat_id_hash) && wasActiveTarget');

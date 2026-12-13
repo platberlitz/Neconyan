@@ -43,6 +43,9 @@ function saveContext() {
         setTimeout: callback => { timers.set(++timerId, callback); return timerId; },
         clearTimeout: id => timers.delete(id),
         DEFAULT_SAVE_EDIT_TIMEOUT: 1,
+        captureChatRenderValidity: () => () => true,
+        drainDebouncedChatSave: jest.fn(async () => true),
+        hasPendingMetadataSave: () => false, debouncedChatSave: null,
         createOrEditCharacter: jest.fn(async () => true),
     });
     vm.runInContext(script.slice(script.indexOf('let pendingCharacterSaveTimer ='), script.indexOf('/**\n * Prints the character list')).replace(/^export /gm, ''), context);

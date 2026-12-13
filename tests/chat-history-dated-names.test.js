@@ -190,6 +190,9 @@ describe('background chat renames', () => {
         expect(context.flushPendingChatSaves).toHaveBeenCalledWith({ silent: true });
         expect(context.loadRoleplayChat).toHaveBeenCalledWith({ group: false, avatar: 'rowan.png', chat: 'Rowan - Moonlit Escape' });
         expect(context.rememberRoleplayRead).toHaveBeenCalledWith({ group: false, avatar: 'rowan.png', chat: 'Rowan - Moonlit Escape' }, { source: 'renamed' });
+        expect(context.beginChatNameCommit.mock.results[0].value).toHaveBeenCalledWith({
+            from: 'Rowan - 2026-10-02 09-08-07', to: 'Rowan - Moonlit Escape',
+        });
         expect(context.reloadCurrentChat).not.toHaveBeenCalled();
         expect(context.refreshCurrentChatFromSaved).not.toHaveBeenCalled();
         expect(context.eventSource.emit).toHaveBeenCalledWith('chat_renamed', expect.objectContaining({ newFileName: 'Rowan - Moonlit Escape.jsonl' }));
