@@ -13,6 +13,7 @@ import { assertSameOriginHttpUrl, parseHttpBaseUrl, validateSafePathSegment } fr
 import { applyReasoningEffortNormalization, toWireReasoningEffort } from '../src/reasoning-effort.js';
 import { trimTrailingSlash } from '../src/util.js';
 import { planAssistantPrefill } from '../public/scripts/assistant-prefill.js';
+import { applyOpenAiGpt6RequestConstraints } from '../src/endpoints/backends/openai-gpt6-constraints.js';
 
 const files = ['endpoints/backends/chat-completions.js', 'util.js'];
 const sources = Object.fromEntries(files.map(file => {
@@ -38,7 +39,7 @@ async function sendCustom(body) {
         applyReasoningEffortNormalization, toWireReasoningEffort, filterChatCompletionSamplingParameters,
         checkChatReasoningEffort, getNativeReasoningRoute, resolveKnownInvalidNoneEffort, stripModelBracketTags, coerceRequestBoolean,
         assertSameOriginHttpUrl, parseHttpBaseUrl, validateSafePathSegment, trimTrailingSlash,
-        planAssistantPrefill,
+        planAssistantPrefill, applyOpenAiGpt6RequestConstraints,
         TEXT_COMPLETION_MODELS: [], SECRET_KEYS: { CUSTOM: 'custom' },
         readSecret: () => 'test-secret',
         secretIdExists: () => true,
