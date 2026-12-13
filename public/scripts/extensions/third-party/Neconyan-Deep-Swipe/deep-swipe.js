@@ -198,22 +198,10 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
 
     // UI PREVENTION: Hide "Show more messages" button during generation
     // Inject CSS to hide the button completely - this works regardless of event handling
-    let showMoreBlocked = true;
     const styleId = 'deep-swipe-hide-show-more';
-
-    // Create style element to hide the button
-    if (!document.getElementById(styleId)) {
-        const style = document.createElement('style');
-        style.id = styleId;
-        style.textContent = `
-            #show_more_messages {
-                display: none !important;
-                visibility: hidden !important;
-                pointer-events: none !important;
-            }
-        `;
-        document.head.appendChild(style);
-    }
+    const removeHideShowMoreStyle = () => {
+        document.getElementById(styleId)?.remove();
+    };
 
     // If messageId+1 exists but has empty content, SillyTavern corrupted it
     if (chat[messageId + 1] && chat[messageId + 1].mes === '' && chat[messageId + 1].is_user) {
@@ -320,18 +308,12 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
     const capturedMessagesAfter = chatSnapshot.slice(messageId + 1).map(msg => JSON.parse(JSON.stringify(msg)));
 
 
-    // For USER swipes: Add placeholder now (message won't change)
-    // For ASSISTANT swipes: Add placeholder now too (both use same flow now)
-    let newSwipeIndex;
-
-    // Initialize swipes on the working copy (not the original)
+    // Initialize swipes on the working copy (not the original) without pushing a placeholder
     if (!Array.isArray(capturedTargetMessage.swipes)) {
         capturedTargetMessage.swipes = [capturedTargetMessage.mes];
         capturedTargetMessage.swipe_id = 0;
     }
-    // Add placeholder for the new swipe
-    capturedTargetMessage.swipes.push('');
-    newSwipeIndex = capturedTargetMessage.swipes.length - 1;
+    let newSwipeIndex = capturedTargetMessage.swipes.length;
     // CRITICAL: Do NOT update swipe_id here - keep showing original swipe during generation
 
     // Variables to capture reasoning data
@@ -353,46 +335,11 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
     eventSource.on(event_types.STREAM_REASONING_DONE, reasoningEventHandler);
 
     // Set up abort detection for graceful handling of stopped generations
+    let runActive = true;
     let generationAborted = false;
     let abortCleanupDone = false;
 
-    // Shared cleanup function for when generation is stopped
-    const performAbortCleanup = async () => {
-        if (abortCleanupDone) {
-            return;
-        }
-        abortCleanupDone = true;
-
-        // CRITICAL FIX: Cancel auto-save BEFORE any restoration to prevent race condition
-        cancelDebouncedChatSave();
-
-        // Remove event listeners
-        eventSource.removeListener(event_types.STREAM_REASONING_DONE, reasoningEventHandler);
-        eventSource.removeListener(event_types.GENERATION_STOPPED, abortHandler);
-
-        // Stop server generation
-        stopGeneration();
-
-        // SIMPLE APPROACH: Just restore the entire chat from backup
-
-        if (chatBackupBeforeGeneration) {
-            // Create a fresh copy to ensure no reference issues
-            const backupCopy = JSON.parse(JSON.stringify(chatBackupBeforeGeneration));
-
-            // CRITICAL FIX: Use splice instead of length=0 + push to preserve array reference
-            // and ensure deep copy of each element
-            chat.splice(0, chat.length, ...backupCopy);
-        } else {
-            console.error('[Deep-Swipe-Cleanup] No backup available!');
-        }
-
-        // Don't remove valid messages - let addOneMessage handle re-rendering
-        const staleElements = document.querySelectorAll('.mes[mesid^="stale-"]');
-        staleElements.forEach(el => {
-            el.remove();
-        });
-
-        // Clean up UI
+    const cleanupAbortUI = () => {
         if (waitingToast) {
             $(waitingToast).remove();
         }
@@ -417,11 +364,46 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
         }
 
         // UI PREVENTION CLEANUP: Remove the CSS that hides the button
-        showMoreBlocked = false;
-        const styleEl = document.getElementById(styleId);
-        if (styleEl) {
-            styleEl.remove();
+        removeHideShowMoreStyle();
+    };
+
+    // Shared cleanup function for when generation is stopped
+    const performAbortCleanup = async () => {
+        if (abortCleanupDone) {
+            return;
         }
+        abortCleanupDone = true;
+
+        // Remove event listeners
+        eventSource.removeListener(event_types.STREAM_REASONING_DONE, reasoningEventHandler);
+        eventSource.removeListener(event_types.GENERATION_STOPPED, abortHandler);
+
+        if (!chatBackupBeforeGeneration) {
+            cleanupAbortUI();
+            return;
+        }
+
+        // CRITICAL FIX: Cancel auto-save BEFORE any restoration to prevent race condition
+        cancelDebouncedChatSave();
+
+        // Stop server generation
+        stopGeneration();
+
+        // SIMPLE APPROACH: Just restore the entire chat from backup
+        // Create a fresh copy to ensure no reference issues
+        const backupCopy = JSON.parse(JSON.stringify(chatBackupBeforeGeneration));
+
+        // CRITICAL FIX: Use splice instead of length=0 + push to preserve array reference
+        // and ensure deep copy of each element
+        chat.splice(0, chat.length, ...backupCopy);
+
+        // Don't remove valid messages - let addOneMessage handle re-rendering
+        const staleElements = document.querySelectorAll('.mes[mesid^="stale-"]');
+        staleElements.forEach(el => {
+            el.remove();
+        });
+
+        cleanupAbortUI();
 
         // CRITICAL: Use printMessages to fully re-render the chat after cleanup
         // This is the most reliable way to ensure DOM matches chat array
@@ -454,19 +436,18 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
     };
 
     const abortHandler = () => {
-        generationAborted = true;
-        // Run cleanup if this is a Deep Swipe generation (regardless of which stop button was clicked)
-        // isOurGeneration is set to true at generation start, so cleanup runs for ANY stop
-        if (!isOurGeneration) {
+        if (!runActive || !isOurGeneration || abortCleanupDone) {
             return;
         }
+        generationAborted = true;
+        eventSource.removeListener(event_types.GENERATION_STOPPED, abortHandler);
         // Trigger cleanup immediately when generation stops
         // Neconyan: it saves the chat it put back, and can still be at it when the swipe itself has ended.
         // A stop reported after the swipe has ended finds no copy, so it holds nothing.
         const releaseStoppedChat = chatBackupBeforeGeneration ? holdServerWrites() : null;
         performAbortCleanup().finally(() => releaseStoppedChat?.());
     };
-    eventSource.once(event_types.GENERATION_STOPPED, abortHandler);
+    eventSource.on(event_types.GENERATION_STOPPED, abortHandler);
 
     // Our truncation makes Generate()'s own save look destructive to the server.
     // Silence that one warning for the duration; restored in the finally below.
@@ -478,6 +459,20 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
         // Always keep swipe visible during generation (Deep Swipe default behavior)
         if (mesElement) {
             mesElement.classList.add('deep-swipe-loading');
+        }
+
+        // Inject CSS to hide "Show more messages" only once the browser path actually runs
+        if (!document.getElementById(styleId)) {
+            const style = document.createElement('style');
+            style.id = styleId;
+            style.textContent = `
+                #show_more_messages {
+                    display: none !important;
+                    visibility: hidden !important;
+                    pointer-events: none !important;
+                }
+            `;
+            document.head.appendChild(style);
         }
 
         generationStarted = new Date();
@@ -508,6 +503,9 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
             showThrobber: true,
             onComplete: null,
             onStop: () => {
+                if (!runActive) {
+                    return;
+                }
                 // Mark that we intentionally stopped our own generation
                 isOurGeneration = true;
 
@@ -723,9 +721,15 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
                 throw new Error(`Target message not found at index ${messageId}`);
             }
 
-            const wasUserMessage = actualTargetMessage.is_user;
+            // Get current API and model BEFORE mutating swipes or swipe_info
+            const { api: currentApi, model: currentModel } = await getCurrentApiAndModel();
 
-            // Ensure the target message has swipe_info array
+            if (!Array.isArray(actualTargetMessage.swipes)) {
+                actualTargetMessage.swipes = [actualTargetMessage.mes];
+                actualTargetMessage.swipe_id = 0;
+            }
+
+            // Ensure the target message has swipe_info array matching pre-append swipes length
             if (!Array.isArray(actualTargetMessage.swipe_info)) {
                 actualTargetMessage.swipe_info = actualTargetMessage.swipes.map(() => ({
                     send_date: actualTargetMessage.send_date,
@@ -735,13 +739,15 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
                 }));
             }
 
-            // Store the new swipe content
-            actualTargetMessage.swipes[newSwipeIndex] = trimmedText;
+            // Append swipe and swipe_info atomically with no await in between
+            newSwipeIndex = actualTargetMessage.swipes.length;
+            actualTargetMessage.swipes.push(trimmedText);
 
             // Keep the original swipe content in message.mes (Deep Swipe always keeps visible)
             // The new swipe is stored in message.swipes[newSwipeIndex]
 
             // Ensure message keeps its original properties
+            const wasUserMessage = actualTargetMessage.is_user;
             actualTargetMessage.is_user = wasUserMessage;
             if (wasUserMessage) {
                 if (!actualTargetMessage.name || actualTargetMessage.name === 'System') {
@@ -752,9 +758,6 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
                     actualTargetMessage.name = context.name2 || 'Assistant';
                 }
             }
-
-            // Get current API and model for the swipe info (needed for model icon display)
-            const { api: currentApi, model: currentModel } = await getCurrentApiAndModel();
 
             // Create swipe_info entry with reasoning data
             const swipeInfoExtra = {
@@ -943,11 +946,7 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
         chatBackupTimestamp = null;
 
         // UI PREVENTION CLEANUP: Remove the CSS that hides the button on success
-        showMoreBlocked = false;
-        const styleElSuccess = document.getElementById(styleId);
-        if (styleElSuccess) {
-            styleElSuccess.remove();
-        }
+        removeHideShowMoreStyle();
 
     } catch (err) {
         error('Error in guided impersonation:', err);
@@ -969,11 +968,7 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
             removeSwipeOverlay(messageId);
 
             // UI PREVENTION CLEANUP: Remove the CSS that hides the button
-            showMoreBlocked = false;
-            const styleElExternal = document.getElementById(styleId);
-            if (styleElExternal) {
-                styleElExternal.remove();
-            }
+            removeHideShowMoreStyle();
 
             // Warn user about potential corruption
             toastr.error('Another extension stopped this swipe. The chat may be out of order, so reload the page if anything looks wrong.', 'Deep Swipe Warning');
@@ -986,33 +981,33 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
             eventSource.removeListener(event_types.STREAM_REASONING_DONE, reasoningEventHandler);
             eventSource.removeListener(event_types.GENERATION_STOPPED, abortHandler);
 
-            // Cleanup: restore chat state
-            if (isUserMessage) {
-                // User swipes: restore to messageId + 1
-                chat.length = messageId + 1;
-                // Restore from captured copies
-                const restoredMessages = capturedMessagesAfter.map(msg => JSON.parse(JSON.stringify(msg)));
-                chat.splice(messageId + 1, 0, ...restoredMessages);
-            } else {
-                // Assistant swipes: restore target message and messages after
-                chat.length = messageId;
-                if (originalTargetMessage) {
-                    chat.push(originalTargetMessage);
-                }
-                // Restore from captured copies
-                const restoredMessages = capturedMessagesAfter.map(msg => JSON.parse(JSON.stringify(msg)));
-                chat.splice(messageId + 1, 0, ...restoredMessages);
+            // Restore full clean pre-generation chat snapshot (preserves array reference and all real swipes)
+            if (chatBackupBeforeGeneration) {
+                const backupCopy = JSON.parse(JSON.stringify(chatBackupBeforeGeneration));
+                chat.splice(0, chat.length, ...backupCopy);
             }
 
-            // Restore mesid attributes
-            const restoreStartIndex = isUserMessage ? messageId + 1 : messageId;
-            for (let i = restoreStartIndex; i < 100; i++) {
-                const el = document.querySelector(`.mes[mesid="stale-${i}"]`);
-                if (el) {
-                    el.setAttribute('mesid', `${i}`);
-                } else {
-                    break;
+            // Restore mesid attributes and remove any temp/orphan DOM rows
+            const chatElement = document.getElementById('chat');
+            const staleElements = document.querySelectorAll('.mes[mesid^="stale-"]');
+            staleElements.forEach(el => {
+                const originalId = el.getAttribute('mesid').replace('stale-', '');
+                if (chatElement) {
+                    chatElement.querySelectorAll(`.mes[mesid="${originalId}"]`).forEach(tempEl => {
+                        if (tempEl !== el) {
+                            tempEl.remove();
+                        }
+                    });
                 }
+                el.setAttribute('mesid', originalId);
+            });
+            if (chatElement) {
+                chatElement.querySelectorAll('.mes').forEach(el => {
+                    const mesId = parseInt(el.getAttribute('mesid'), 10);
+                    if (!isNaN(mesId) && mesId >= chat.length) {
+                        el.remove();
+                    }
+                });
             }
 
             // Remove waiting toast
@@ -1029,37 +1024,31 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
             const { removeSwipeOverlay } = await import('./ui.js');
             removeSwipeOverlay(messageId);
 
-            // Revert swipe - use appropriate message reference
-            const revertTarget = isUserMessage ? message : (originalTargetMessage || chat[messageId]);
-            if (revertTarget) {
-                revertTarget.swipes.pop();
-                revertTarget.swipe_info?.pop();
-                revertTarget.swipe_id = Math.max(0, revertTarget.swipes.length - 1);
-            }
-            // Restore original message text in UI
+            // Restore UI from the clean restored target message
+            const revertTarget = chat[messageId];
             if (messageElement) {
-                messageElement.textContent = currentText;
+                messageElement.textContent = revertTarget?.mes ?? currentText;
             }
-
-            // Re-render to restore original state
-            context.addOneMessage(revertTarget, {
-                type: 'swipe',
-                forceId: messageId,
-                scroll: false,
-                showSwipes: true
-            });
-
-            // UI PREVENTION CLEANUP: Restore original showMoreMessages function
-            showMoreBlocked = false;
-            if (originalShowMoreMessages) {
-                window.showMoreMessages = originalShowMoreMessages;
+            if (revertTarget) {
+                context.addOneMessage(revertTarget, {
+                    type: 'swipe',
+                    forceId: messageId,
+                    scroll: false,
+                    showSwipes: true
+                });
+                updateMessageSwipeUI(messageId);
             }
         }
         throw err;
     } finally {
+        runActive = false;
+        eventSource.removeListener(event_types.GENERATION_STOPPED, abortHandler);
+        eventSource.removeListener(event_types.STREAM_REASONING_DONE, reasoningEventHandler);
+        removeHideShowMoreStyle();
         restoreToastr();
         // Neconyan: the chat is whole again, and a stop that is only reported now must not put the old copy over it.
         chatBackupBeforeGeneration = null;
+        chatBackupTimestamp = null;
         releaseServerWrites();
     }
 }
