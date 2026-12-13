@@ -7,7 +7,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_VERSION = '20261213-bk-v5-wave2';
+const STYLESHEET_VERSION = '20261213-bk-v5-wave3';
 const BASE_STYLESHEETS = Object.freeze([
     ['bk-stylesheet', `css/neconyan-boxes-and-kitties.css?v=${STYLESHEET_VERSION}`],
     ['bk-panels-stylesheet', `css/neconyan-boxes-and-kitties-panels.css?v=${STYLESHEET_VERSION}`],
@@ -70,6 +70,12 @@ function ensureStyles() {
         customCss.id = 'bk-look-custom';
     }
     placeBeforeCustomStyle(customCss);
+    let dialogueCss = document.getElementById('bk-dialogue-colours');
+    if (!dialogueCss) {
+        dialogueCss = document.createElement('style');
+        dialogueCss.id = 'bk-dialogue-colours';
+    }
+    placeBeforeCustomStyle(dialogueCss);
     return Promise.all(loads);
 }
 
@@ -124,6 +130,13 @@ function lookControls(state) {
         get: () => ({ ...state.look }),
         draw: patch => ctrl()?.draw(patch) ?? state.look.drawn,
         setCampaignLook: (campaignId, campaignUi) => ctrl()?.setCampaignLook(campaignId, campaignUi) ?? state.look.drawn,
+        setCampaignColours: (campaignId, data) => ctrl()?.setCampaignColours(campaignId, data) ?? state.look.resolvedColours,
+        setSpeakers: speakers => ctrl()?.setSpeakers(speakers) ?? state.look.resolvedColours,
+        saveSpeakerColours: async (campaignId, payload) => {
+            if (!state.look.runtime) await loadLook(state);
+            return ctrl()?.saveSpeakerColours(campaignId, payload);
+        },
+        getResolvedColours: () => ctrl()?.getResolvedColours() ?? state.look.resolvedColours,
         safeBypass: bypass => ctrl()?.safeBypass(bypass) ?? state.look.drawn,
         resetCustomCss: async campaignId => {
             if (!state.look.runtime) await loadLook(state);
@@ -258,7 +271,7 @@ function createSession() {
         current: null,
         genre: '',
         setupUseArtPacks: null,
-        look: { schema: null, compiler: null, revision: 0, values: null, ui: null, device: null, campaignId: null, campaignUi: null, safeBypass: false, customCssActive: false, drawn: null },
+        look: { schema: null, compiler: null, revision: 0, values: null, ui: null, device: null, campaignId: null, campaignUi: null, campaignColours: null, speakers: null, resolvedColours: null, safeBypass: false, customCssActive: false, drawn: null },
     };
 
     const media = window.matchMedia(PHONE_QUERY);
@@ -271,6 +284,7 @@ function createSession() {
 
     // Home may still be showing while the mode opens; only Home coming back afterwards closes it.
     let homeVisible = document.body.classList.contains('neconyan-home-visible');
+    let lastSurfaceTone = document.documentElement.dataset.sbSurfaceTone || '';
     const observer = new MutationObserver(() => {
         const homeNow = document.body.classList.contains('neconyan-home-visible');
         const homeReturned = homeNow && !homeVisible;
@@ -280,8 +294,13 @@ function createSession() {
             return;
         }
         syncRootState(root);
+        const toneNow = document.documentElement.dataset.sbSurfaceTone || '';
+        if (toneNow !== lastSurfaceTone) {
+            lastSurfaceTone = toneNow;
+            drawLook(state);
+        }
     });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sb-theme', 'data-sb-kittyless'] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sb-theme', 'data-sb-kittyless', 'data-sb-surface-tone'] });
     observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     state.cleanup.push(() => observer.disconnect());
 
@@ -428,6 +447,8 @@ async function activateCampaignAction(state, campaign, trigger) {
 function showHall(state) {
     state.look.campaignId = null;
     state.look.campaignUi = null;
+    state.look.campaignColours = null;
+    state.look.speakers = null;
     drawLook(state);
     return load(state, async isCurrent => {
         const [overview, archive] = await Promise.all([state.api.overview(), state.api.archive()]);
@@ -488,13 +509,16 @@ async function showTable(state, view) {
 function openCampaign(state, id) {
     return load(state, async isCurrent => {
         try {
-            const [view, campLook] = await Promise.all([
+            const [view, campLook, campColours] = await Promise.all([
                 state.api.campaign(id),
                 state.api.campaignLook(id).catch(() => null),
+                state.api.campaignColours(id, { limit: 200 }).catch(() => null),
             ]);
             if (!isCurrent()) return;
             state.look.campaignId = id;
             state.look.campaignUi = campLook?.ui ? state.look.schema?.safeUi(campLook.ui) ?? campLook.ui : null;
+            state.look.campaignColours = campColours ? { campaignId: id, revision: campColours.revision ?? 0, entries: campColours.entries ?? {} } : null;
+            state.look.speakers = state.look.runtime?.extractSpeakersFromView(view) ?? null;
             drawLook(state);
             await showTable(state, view);
         } catch (error) {
@@ -525,14 +549,17 @@ function showEnding(state, id) {
 
 function openChronicle(state, id, known = null) {
     return load(state, async isCurrent => {
-        const [{ renderChronicle }, result, campLook] = await Promise.all([
+        const [{ renderChronicle }, result, campLook, campColours] = await Promise.all([
             import('./views/chronicle.js'),
             known ? Promise.resolve(known) : state.api.chronicle(id),
             state.api.campaignLook(id).catch(() => null),
+            state.api.campaignColours(id, { limit: 200 }).catch(() => null),
         ]);
         if (!isCurrent()) return;
         state.look.campaignId = id;
         state.look.campaignUi = campLook?.ui ? state.look.schema?.safeUi(campLook.ui) ?? campLook.ui : null;
+        state.look.campaignColours = campColours ? { campaignId: id, revision: campColours.revision ?? 0, entries: campColours.entries ?? {} } : null;
+        state.look.speakers = state.look.runtime?.extractSpeakersFromView(result) ?? null;
         drawLook(state);
         show(state, 'chronicle', renderChronicle({
             result,
@@ -611,6 +638,7 @@ export async function close() {
     }
     state.root.remove();
     document.getElementById('bk-look-custom')?.remove();
+    document.getElementById('bk-dialogue-colours')?.remove();
     if (state.sheld) state.sheld.inert = false;
     document.body.classList.remove('bk-open');
     delete globalThis.NeconyanBoxesAndKitties;

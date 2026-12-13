@@ -135,6 +135,8 @@ export function createApi({ signal } = {}) {
         uiProfileExportUrl: id => `${BASE}${uiProfilePath(id, '/export')}`,
         campaignLook: id => request('GET', campaignPath(id, '/look')),
         putCampaignLook: (id, ui) => request('PUT', campaignPath(id, '/look'), { ui }),
+        campaignColours: (id, params = {}) => request('GET', campaignPath(id, `/colours${queryString(params)}`)),
+        putCampaignColours: (id, body) => request('PUT', campaignPath(id, '/colours'), body),
         begin: body => request('POST', '/begin', body),
         genres: () => request('GET', '/genres'),
         scenarios: () => request('GET', '/scenarios'),

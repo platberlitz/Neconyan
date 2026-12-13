@@ -537,6 +537,12 @@ export const SCHEMAS = Object.freeze({
         requestId: { check: isString(120), code: 'bad_request_id' },
         guestId: { required: true, check: value => value === null || (typeof value === 'string' && CAST_GUEST_ID.test(value)), code: 'bad_guest_id' },
     }),
+    campaignColours: closed({
+        revision: { check: value => value === undefined || isSeq(value), code: 'bad_revision' },
+        changes: { check: value => value === undefined || (Array.isArray(value) && value.length <= 64), code: 'bad_colour_value' },
+        resetAll: { check: value => value === undefined || typeof value === 'boolean', code: 'bad_colour_value' },
+        preserveLocked: { check: value => value === undefined || typeof value === 'boolean', code: 'bad_colour_value' },
+    }),
     empty: closed({}),
 });
 
@@ -1211,6 +1217,18 @@ router.put('/campaigns/:id/look', route(QUERIES.none, async (request, response) 
     response.json(await bk.putCampaignLook(accountRoot(request), request.params.id, body));
 }));
 
+// Campaign dialogue colours (per-account, per-campaign family, never touches global RP settings).
+router.get('/campaigns/:id/colours', route(QUERIES.castList, async (request, response) => {
+    const cursor = typeof request.query.cursor === 'string' ? request.query.cursor.slice(0, 128) : '';
+    const limit = intQuery(request.query.limit, { min: 1, max: 128, fallback: 64, code: 'bad_limit' });
+    response.json(await bk.getCampaignColours(accountRoot(request), request.params.id, { cursor, limit }));
+}));
+
+router.put('/campaigns/:id/colours', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.campaignColours(request.body);
+    response.json(await bk.putCampaignColours(accountRoot(request), request.params.id, body));
+}));
+
 // Every route a body can reach. The API test compares this with the router itself.
 export const ROUTE_TABLE = Object.freeze([
     'GET /overview',
@@ -1311,4 +1329,6 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /campaigns/:id/cast/:guestId/portrait',
     'GET /campaigns/:id/look',
     'PUT /campaigns/:id/look',
+    'GET /campaigns/:id/colours',
+    'PUT /campaigns/:id/colours',
 ]);

@@ -784,6 +784,7 @@ test('real Linux WebKit + iOS Safari emulation: touch guard & touch-action allow
         await openStudioTab(page, 'stage-type', true);
         await press(page, page.locator(`${ROOT} .bk-studio-field[data-bk-field='type.flow'] .bk-studio-segment[data-bk-value='scroll']`), true);
         await press(page, page.locator(`${ROOT} .bk-studio-back`), true);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 20000 });
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-flow', 'scroll');
         await page.evaluate(() => {
             const story = document.querySelector('#bk-root .bk-story');

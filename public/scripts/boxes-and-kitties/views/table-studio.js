@@ -12,6 +12,7 @@ import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls } from '../components/prose-controls.js';
 import { createTropeGuardControls } from '../components/trope-guard-controls.js';
 import { createLookEditor } from '../components/look-editor.js';
+import { createDialogueColoursPanel } from '../components/dialogue-colours.js';
 import { renderBubble } from '../components/bubble.js';
 import { classifyBubbleToneDetail, isAutoComicEnabled } from '../shared/bubble-tone.js';
 import {
@@ -306,6 +307,26 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         },
         onResetCss: () => void resetCustomCss(),
     });
+    const dialogueColours = createDialogueColoursPanel({
+        getUi: () => ui,
+        getValues: () => resolveUi(ui, { device: editDevice }),
+        onDialogueField: (key, value) => change('dialogue', key, value),
+        onPaletteChange: nextPalette => {
+            const base = { ...ui };
+            const hasValues = Boolean(nextPalette?.narratorColour || (Array.isArray(nextPalette?.custom) && nextPalette.custom.length));
+            if (hasValues) base.dialoguePalette = nextPalette;
+            else delete base.dialoguePalette;
+            apply(base);
+        },
+        getLookState: () => look.get(),
+        campaignId,
+        saveSpeakerColours: (id, payload) => look.saveSpeakerColours?.(id, payload),
+        onPreviewColours: data => {
+            look.draw({ campaignColours: data });
+            drawPreview();
+        },
+        say,
+    });
     const studioSafeBtn = button('Safe look', {
         iconName: 'fa-shield-halved',
         className: 'bk-studio-safe-look-btn',
@@ -402,6 +423,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         ]),
         'stage-type': h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'stage-type' } }, [
             stageTypeGroups,
+            dialogueColours.element,
         ]),
         'choices-widgets': h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'choices-widgets' } }, [
             choicesGroups,
@@ -466,8 +488,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function withKeptStyle(base) {
+        const next = { ...base };
         const style = lookStyleOf(ui);
-        return (style.enabled || style.css) ? { ...base, style } : base;
+        if (style.enabled || style.css) next.style = style;
+        if (ui.dialoguePalette) next.dialoguePalette = ui.dialoguePalette;
+        return next;
     }
 
     function apply(next, { save = true } = {}) {
@@ -582,7 +607,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         dirty = false;
         try {
             if (campaignOwn && campaignId) {
-                await look.setCampaignLook?.(campaignId, ui);
+                await api.putCampaignLook(campaignId, ui);
+                look.setCampaignLook?.(campaignId, ui);
                 say('Saved for this adventure.');
                 return;
             }
@@ -702,10 +728,12 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         if (campaignSwitch) campaignSwitch.setAttribute('aria-pressed', campaignOwn ? 'true' : 'false');
         try {
             if (campaignOwn) {
-                await look.setCampaignLook?.(campaignId, ui);
+                await api.putCampaignLook(campaignId, ui);
+                look.setCampaignLook?.(campaignId, ui);
                 say('This adventure now keeps its own look.');
             } else {
-                await look.setCampaignLook?.(campaignId, null);
+                await api.putCampaignLook(campaignId, null);
+                look.setCampaignLook?.(campaignId, null);
                 const latest = look.get();
                 deviceOwn = Boolean(latest.device);
                 deviceSwitch.setAttribute('aria-pressed', deviceOwn ? 'true' : 'false');
@@ -723,7 +751,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     async function resetCustomCss() {
         await flush();
         try {
-            await look.resetCustomCss?.({ scope: campaignOwn ? 'campaign' : (deviceOwn ? 'device' : 'account') });
+            await look.resetCustomCss?.(campaignId);
             ui = stripLookStyle(ui);
             render();
             say('Custom CSS cleared. Safe look restored.');
@@ -905,6 +933,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             battle: choicesGroups,
         };
         for (const group of UI_GROUPS) {
+            if (group === 'dialogue') continue;
             const changed = Object.keys(activeOverrides?.[group] || {}).length > 0;
             const host = groupHost[group] || choicesGroups;
             host.append(h('section', { class: 'bk-studio-group', dataset: { bkGroup: group } }, [
@@ -942,6 +971,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             role: 'gm',
             text: sampleText,
         });
+        const previewTones = h('div', { class: 'bk-studio-segments bk-studio-preview-tones', role: 'group', 'aria-label': 'Preview line tone' }, PREVIEW_TONES.map(entry => h('button', {
+            type: 'button',
+            class: 'bk-studio-segment bk-studio-preview-mode',
+            dataset: { bkPreviewTone: entry.id },
+            'aria-pressed': previewTone === entry.id ? 'true' : 'false',
+            onclick: () => { previewMode = 'dialogue'; previewTone = entry.id; drawPreview(); },
+            text: entry.label,
+        })));
         const previewBar = h('div', { class: 'bk-studio-preview-bar' }, [
             h('span', {
                 class: 'bk-quiet bk-studio-preview-label',
@@ -955,14 +992,6 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                     'aria-pressed': previewGm.id === entry.id ? 'true' : 'false',
                     onclick: () => { previewGmId = entry.id; drawPreview(); },
                     text: entry.name,
-                }))),
-                h('div', { class: 'bk-studio-segments bk-studio-preview-tones', role: 'group', 'aria-label': 'Preview line tone' }, PREVIEW_TONES.map(entry => h('button', {
-                    type: 'button',
-                    class: 'bk-studio-segment bk-studio-preview-mode',
-                    dataset: { bkPreviewTone: entry.id },
-                    'aria-pressed': previewTone === entry.id ? 'true' : 'false',
-                    onclick: () => { previewMode = 'dialogue'; previewTone = entry.id; drawPreview(); },
-                    text: entry.label,
                 }))),
                 h('div', { class: 'bk-studio-segments bk-studio-preview-modes', role: 'group', 'aria-label': 'Preview page', dataset: { bkPair: 'true' } }, [
                     h('button', {
@@ -998,11 +1027,13 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             tag: sampleTag,
             role: 'gm',
             speakerId: `gm:${previewGm.id}`,
+            speakerKey: `gm:${previewGm.id}`,
             speakerName: previewGm.name,
             roleLabel: 'Game Master',
             portraitUrl: previewGm.sprite,
             isCatArt: true,
             text: sampleText,
+            quoteSpeech: true,
             tone: sampleTone.tone,
             toneMixed: sampleTone.mixed,
         }, {
@@ -1084,6 +1115,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         }, [
             previewBar,
             frame,
+            previewTones,
             h('div', { class: 'bk-strip bk-studio-strip', 'aria-label': 'At a glance' }, [
                 h('span', { class: 'bk-strip-vitals', dataset: { bkWidget: 'vitals', bkSurface: 'false' }, text: 'Health 9 of 12' }),
                 h('span', { class: 'bk-strip-clock', dataset: { bkWidget: 'clocks', bkSurface: 'false' }, text: 'Doom 2 of 6' }),
@@ -1225,8 +1257,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 button('Save this look', { variant: 'primary', iconName: 'fa-floppy-disk', className: 'bk-studio-save', disabled: full, onclick: () => void saveLook() }),
                 button('Import a look', { iconName: 'fa-file-import', className: 'bk-studio-import', dataset: { bkPeer: 'true' }, disabled: full, onclick: () => fileInput.click() }),
             ]),
-            full ? h('p', { class: 'bk-quiet', text: `You can keep ${UI_PROFILE_LIMIT} looks. Delete one to save another.` }) : null,
         );
+        if (full) {
+            looks.append(h('p', { class: 'bk-quiet', text: `You can keep ${UI_PROFILE_LIMIT} looks. Delete one to save another.` }));
+        }
     }
 
     function render() {
@@ -1240,6 +1274,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         renderTargetBar();
         presetButtons();
         groupSections();
+        dialogueColours.refresh();
         drawPreview();
         renderLooks();
     }

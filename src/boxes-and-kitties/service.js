@@ -112,7 +112,8 @@ import {
     writeDraftWorld,
 } from './store/drafts.js';
 import { readJson, writeJsonAtomic } from './store/files.js';
-import { readCampaignLook, writeCampaignLook } from './store/appearance.js';
+import { pageCampaignColours, readCampaignColours, readCampaignLook, updateCampaignColours, writeCampaignLook } from './store/appearance.js';
+import { checkColourChangeList } from '../../public/scripts/boxes-and-kitties/shared/dialogue-colours.js';
 import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
 import {
     StoreError,
@@ -3933,6 +3934,56 @@ export async function putCampaignLook(accountRoot, id, body) {
         campaignId: id,
         familyId: meta.familyId,
         ui: saved.ui,
+        updatedAt: saved.updatedAt,
+    };
+}
+
+export async function getCampaignColours(accountRoot, id, { cursor = '', limit = 64 } = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const meta = inspectRemovableCampaign(root, id);
+    const stored = readCampaignColours(root, meta.familyId);
+    const paged = pageCampaignColours(stored.entries, { cursor, limit });
+    return {
+        campaignId: id,
+        familyId: meta.familyId,
+        revision: stored.revision,
+        entries: stored.entries,
+        items: paged.items,
+        total: paged.total,
+        nextCursor: paged.nextCursor,
+        updatedAt: stored.updatedAt,
+    };
+}
+
+export async function putCampaignColours(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const meta = inspectRemovableCampaign(root, id);
+    let changes = [];
+    if (body?.changes !== undefined) {
+        const checked = checkColourChangeList(body.changes);
+        if (!checked.ok) {
+            throw new StoreError(400, checked.code || 'bad_colours', checked.detail || 'That colour change is not valid.');
+        }
+        changes = checked.changes;
+    }
+    const saved = await updateCampaignColours(root, meta.familyId, {
+        revision: body?.revision,
+        changes,
+        resetAll: body?.resetAll === true,
+        preserveLocked: body?.preserveLocked !== false,
+    });
+    if (saved.conflict) {
+        throw new StoreError(409, 'colours_conflict', 'Dialogue colours changed in another window. Refresh and try again.');
+    }
+    return {
+        campaignId: id,
+        familyId: meta.familyId,
+        revision: saved.revision,
+        entries: saved.entries,
+        total: Object.keys(saved.entries).length,
+        nextCursor: null,
         updatedAt: saved.updatedAt,
     };
 }

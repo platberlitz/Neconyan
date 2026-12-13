@@ -4,7 +4,6 @@ import { plaque } from '../components/plaque.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { personaNameOf, personaPortraitOf, stageActorsForBeat } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
-import { logPages } from '../components/world-status.js';
 import { createStoryPages } from './story-pages.js';
 import {
     choiceCountLabel,
@@ -510,7 +509,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }, [topbar, strip, scroller, pill, tabs, announcer]);
 
     function setTab(id) {
-        if (id === 'journal' && !logPages(view).length) id = 'story';
+        if (id === 'journal' && trackersMod && !trackersMod.logPages(view).length) id = 'story';
+        if (id === 'journal' && !trackersMod) ensureTrackers();
         tab = id;
         element.dataset.bkTab = id;
         element.dataset.bkDrawer = id === 'story' ? 'closed' : id;
@@ -1132,8 +1132,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function ensureTrackers() {
         if (trackersMod) return;
-        trackersLoading ??= import('../components/trackers.js').then(mod => {
-            trackersMod = mod;
+        trackersLoading ??= Promise.all([
+            import('../components/trackers.js'),
+            import('../components/world-status.js'),
+        ]).then(([tMod, wsMod]) => {
+            trackersMod = { ...tMod, logPages: wsMod.logPages };
             if (!destroyed) renderLog();
         }).catch(() => {
             trackersLoading = null;
@@ -1141,7 +1144,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderLog() {
-        const pages = logPages(view);
+        if (!trackersMod) {
+            ensureTrackers();
+            return;
+        }
+        const pages = trackersMod.logPages(view);
         if (!pages.some(page => page.id === logPage)) logPage = pages[0]?.id || '';
         journal.hidden = !pages.length;
         const journalTab = tabButtons.find(node => node.dataset.bkTab === 'journal');

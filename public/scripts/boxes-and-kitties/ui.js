@@ -132,6 +132,7 @@ export function applyLook(root, values, preset) {
     const bubbleTheme = values.bubble?.theme ?? 'storybook';
     const bubbleAutoComic = values.bubble?.autoComic ?? 'auto';
     const comicCuesOn = bubbleAutoComic === 'on' || (bubbleAutoComic === 'auto' && bubbleTheme === 'comic-manga');
+    const dialogue = values.dialogue ?? {};
     Object.assign(root.dataset, {
         bkLayout: preset,
         bkFont: type.font,
@@ -154,6 +155,9 @@ export function applyLook(root, values, preset) {
         bkAtmosphere: surface.genreAtmosphere ? 'on' : 'off',
         bkBubble: bubbleTheme,
         bkComicCues: comicCuesOn ? 'on' : 'off',
+        bkDialogueMode: dialogue.mode ?? 'off',
+        bkDialogueHighlight: dialogue.highlight ? 'on' : 'off',
+        bkDialogueNarrator: dialogue.narrator ? 'on' : 'off',
     });
     for (const [name, place] of Object.entries(widgets)) root.dataset[`bkW${name[0].toUpperCase()}${name.slice(1)}`] = place;
     for (const [name, value] of Object.entries(values.battle ?? {})) root.dataset[`bkB${name[0].toUpperCase()}${name.slice(1)}`] = value;

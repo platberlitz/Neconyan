@@ -118,6 +118,15 @@ export function personaPortraitOf(view) {
     return safePortraitUrl(view?.persona?.portraitUrl || view?.state?.persona?.portraitUrl);
 }
 
+function gmPackKey(gm) {
+    const id = clean(gm?.id || gm?.packId || gm?.slug).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    return id ? `gm:${id}` : 'gm:house';
+}
+
+function cleanKeyPart(value, fallback) {
+    return clean(value).toLowerCase().replace(/[^a-z0-9_-]/g, '') || fallback;
+}
+
 /**
  * Resolves a narration line into its speaker role, display nameplate,
  * expression and safe portrait URL.
@@ -128,11 +137,13 @@ export function speakerOf(line, view) {
     const tag = line?.tag || 'narrate';
     const gm = view?.frozen?.gm || view?.gm || {};
     const gmExpr = line?.expression || expressionFor(view);
+    const gmKey = gmPackKey(gm);
 
     if (tag === 'player' || line?.speaker === 'pc') {
         return {
             role: 'player',
             id: 'pc',
+            speakerKey: 'pc',
             name: personaNameOf(view),
             roleLabel: 'Your character',
             expression: line?.expression || 'neutral',
@@ -146,6 +157,7 @@ export function speakerOf(line, view) {
         return {
             role: 'gm',
             id: 'gm',
+            speakerKey: gmKey,
             name: gmName(gm),
             roleLabel: tag === 'aside' ? 'Game Master aside' : 'Game Master',
             expression: gmExpr,
@@ -157,11 +169,12 @@ export function speakerOf(line, view) {
     const speakerId = clean(line?.speaker);
     const expr = line?.expression || 'neutral';
     const avatar = view?.state?.avatar;
-    if (avatar && ((avatar.id && speakerId === avatar.id) || speakerId === 'gm-avatar')) {
+    if (avatar && ((avatar.id && speakerId === avatar.id) || speakerId === 'gm-avatar' || speakerId === 'npc-gm-avatar')) {
         const url = spriteFor(gm.sprites, expr) || assetPortraitFor(view, speakerId);
         return {
             role: 'party',
             id: speakerId,
+            speakerKey: gmKey,
             name: clean(avatar.name) || gmName(gm),
             roleLabel: 'Companion',
             expression: expr,
@@ -177,6 +190,7 @@ export function speakerOf(line, view) {
         return {
             role: 'party',
             id: speakerId,
+            speakerKey: `party:${cleanKeyPart(speakerId, 'ally')}`,
             name: clean(member.name) || humanise(speakerId),
             roleLabel: clean(member.role) || 'Party',
             expression: expr,
@@ -194,6 +208,7 @@ export function speakerOf(line, view) {
     return {
         role: 'npc',
         id: speakerId || 'npc',
+        speakerKey: `npc:${cleanKeyPart(speakerId, 'npc')}`,
         name: clean(castMember?.name) || clean(npc?.name) || humanise(speakerId),
         roleLabel: clean(castMember?.role) || clean(npc?.role) || 'Character',
         expression: expr,
@@ -221,6 +236,7 @@ export function beatsForLines(lines, fallbackText, view, { spoken = '', source =
             tag: 'player',
             role: 'player',
             speakerId: pc.id,
+            speakerKey: pc.speakerKey,
             speakerName: pc.name,
             roleLabel: pc.roleLabel,
             expression: 'neutral',
@@ -253,6 +269,7 @@ export function beatsForLines(lines, fallbackText, view, { spoken = '', source =
             tag,
             role: speaker.role,
             speakerId: speaker.id,
+            speakerKey: speaker.speakerKey,
             speakerName: speaker.name,
             roleLabel: speaker.roleLabel,
             expression: speaker.expression,

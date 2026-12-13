@@ -18,6 +18,14 @@ export { oddsBandLabel as oddsBand } from './labels.js';
 
 import { checkLookStyle, normalizeLookStyle } from './look-css.js';
 import { AUTO_COMIC_MODES, BUBBLE_THEMES } from './bubble-tone.js';
+import {
+    DEFAULT_NARRATOR_COLOUR,
+    DIALOGUE_CUSTOM_LIMIT,
+    DIALOGUE_MODES,
+    DIALOGUE_THEME_MODES,
+    DIALOGUE_THEME_NAMES,
+    normalizeHexColour,
+} from './dialogue-colours.js';
 
 export const UI_SCHEMA = 'bk.ui/1';
 export const UI_PROFILE_SCHEMA = 'bk.ui-profile/1';
@@ -44,7 +52,7 @@ export const LEGACY_PRESET_MAP = Object.freeze({
     'full-bleed-table': 'standing-stage',
     'full-bleed': 'standing-stage',
 });
-export const UI_GROUPS = Object.freeze(['stage', 'type', 'plaques', 'widgets', 'surface', 'battle', 'bubble']);
+export const UI_GROUPS = Object.freeze(['stage', 'type', 'plaques', 'widgets', 'surface', 'battle', 'bubble', 'dialogue']);
 const PROFILE_ID = /^[a-z2-7]{20}$/;
 
 const choice = (...values) => Object.freeze({ kind: 'choice', values: Object.freeze(values) });
@@ -112,6 +120,14 @@ export const UI_FIELDS = Object.freeze({
         theme: choice(...BUBBLE_THEMES),
         autoComic: choice(...AUTO_COMIC_MODES),
     }),
+    dialogue: Object.freeze({
+        mode: choice(...DIALOGUE_MODES),
+        theme: choice(...DIALOGUE_THEME_NAMES),
+        brightness: range(-100, 100, 5),
+        themeMode: choice(...DIALOGUE_THEME_MODES),
+        highlight: flag,
+        narrator: flag,
+    }),
 });
 
 const FOLIO = Object.freeze({
@@ -122,6 +138,7 @@ const FOLIO = Object.freeze({
     surface: { tint: 'off', tintStrength: 0, density: 'comfortable', corners: 'soft', shadow: 'soft', genreAtmosphere: false, grain: false },
     battle: { layout: 'folio', partyStrip: 'pinned', report: 'full', harm: 'exact', deck: 'grouped', enemies: 'sprites' },
     bubble: { theme: 'storybook', autoComic: 'auto' },
+    dialogue: { mode: 'off', theme: 'pastel', brightness: 0, themeMode: 'auto', highlight: false, narrator: false },
 });
 
 const PRESET_CHANGES = Object.freeze({
@@ -310,9 +327,35 @@ function diffValues(base, values) {
 // numbers are clamped. Legacy preset IDs map seamlessly to the current 9-preset
 // catalogue. Overrides equal to the active baseline are dropped so the block
 // keeps only real changes.
+function checkDialoguePalette(raw) {
+    if (raw === undefined || raw === null) return null;
+    if (!isPlainObject(raw)) throw badValue('dialoguePalette', 'Dialogue palette must be an object.');
+    const allowedKeys = ['narratorColour', 'custom'];
+    for (const k of Object.keys(raw)) {
+        if (!allowedKeys.includes(k)) throw unknown(`dialoguePalette.${k}`);
+    }
+    const narratorColour = raw.narratorColour === undefined
+        ? DEFAULT_NARRATOR_COLOUR
+        : normalizeHexColour(raw.narratorColour);
+    if (!narratorColour) throw badValue('dialoguePalette.narratorColour');
+    let custom = [];
+    if (raw.custom !== undefined) {
+        if (!Array.isArray(raw.custom) || raw.custom.length > DIALOGUE_CUSTOM_LIMIT) {
+            throw badValue('dialoguePalette.custom');
+        }
+        custom = raw.custom.map((item, idx) => {
+            const hex = normalizeHexColour(item);
+            if (!hex) throw badValue(`dialoguePalette.custom.${idx}`);
+            return hex;
+        });
+    }
+    if (narratorColour === DEFAULT_NARRATOR_COLOUR && custom.length === 0) return null;
+    return { narratorColour, custom };
+}
+
 export function checkUi(value) {
     if (!isPlainObject(value)) throw badValue('ui', 'The look must be an object.');
-    const allowed = ['schema', 'preset', 'desktopPreset', 'phonePreset', 'profileId', 'overrides', 'phoneOverrides', 'style'];
+    const allowed = ['schema', 'preset', 'desktopPreset', 'phonePreset', 'profileId', 'overrides', 'phoneOverrides', 'style', 'dialoguePalette'];
     for (const key of Object.keys(value)) {
         if (!allowed.includes(key)) throw unknown(key);
     }
@@ -341,6 +384,7 @@ export function checkUi(value) {
     const phoneOverrides = diffValues(phoneBaseline, mergeValues(phoneBaseline, rawPhoneOverrides));
     const styleCheck = checkLookStyle(value.style);
     if (!styleCheck.ok) throw badValue('style', styleCheck.detail);
+    const dialoguePalette = checkDialoguePalette(value.dialoguePalette);
     const out = {
         schema: UI_SCHEMA,
         preset: desktopPreset,
@@ -352,6 +396,9 @@ export function checkUi(value) {
     };
     if (styleCheck.value.enabled || styleCheck.value.css.length > 0) {
         out.style = styleCheck.value;
+    }
+    if (dialoguePalette) {
+        out.dialoguePalette = dialoguePalette;
     }
     return out;
 }
