@@ -16,6 +16,8 @@ export { oddsBandLabel as oddsBand } from './labels.js';
 
 // Closed Table Studio schema: fixed enums, clamped numbers and booleans only.
 
+import { checkLookStyle, normalizeLookStyle } from './look-css.js';
+
 export const UI_SCHEMA = 'bk.ui/1';
 export const UI_PROFILE_SCHEMA = 'bk.ui-profile/1';
 export const UI_PROFILE_LIMIT = 12;
@@ -304,7 +306,7 @@ function diffValues(base, values) {
 // keeps only real changes.
 export function checkUi(value) {
     if (!isPlainObject(value)) throw badValue('ui', 'The look must be an object.');
-    const allowed = ['schema', 'preset', 'desktopPreset', 'phonePreset', 'profileId', 'overrides', 'phoneOverrides'];
+    const allowed = ['schema', 'preset', 'desktopPreset', 'phonePreset', 'profileId', 'overrides', 'phoneOverrides', 'style'];
     for (const key of Object.keys(value)) {
         if (!allowed.includes(key)) throw unknown(key);
     }
@@ -331,7 +333,9 @@ export function checkUi(value) {
     const overrides = overridesFor(desktopPreset, mergeValues(presetValues(desktopPreset), rawOverrides));
     const phoneBaseline = mergeValues(presetValues(phonePreset), overrides);
     const phoneOverrides = diffValues(phoneBaseline, mergeValues(phoneBaseline, rawPhoneOverrides));
-    return {
+    const styleCheck = checkLookStyle(value.style);
+    if (!styleCheck.ok) throw badValue('style', styleCheck.detail);
+    const out = {
         schema: UI_SCHEMA,
         preset: desktopPreset,
         desktopPreset,
@@ -340,6 +344,22 @@ export function checkUi(value) {
         overrides,
         phoneOverrides,
     };
+    if (styleCheck.value.enabled || styleCheck.value.css.length > 0) {
+        out.style = styleCheck.value;
+    }
+    return out;
+}
+
+export function stripLookStyle(ui) {
+    const checked = safeUi(ui);
+    if (!checked.style) return checked;
+    const rest = { ...checked };
+    delete rest.style;
+    return rest;
+}
+
+export function lookStyleOf(ui) {
+    return normalizeLookStyle(ui?.style);
 }
 
 export function normalizeUiProfile(value) {
@@ -421,7 +441,12 @@ export function checkUiProfileFile(value) {
         if (value.schema !== UI_PROFILE_SCHEMA) throw badValue('schema');
         if (value.exportedAt !== undefined && (typeof value.exportedAt !== 'string' || value.exportedAt.length > 40)) throw badValue('exportedAt');
         const ui = checkUi(value.ui);
-        return { name: checkProfileName(value.name), ui: { ...ui, profileId: null } };
+        const importedUi = { ...ui, profileId: null };
+        if (importedUi.style) {
+            importedUi.style = { enabled: false, css: importedUi.style.css };
+            if (!importedUi.style.css) delete importedUi.style;
+        }
+        return { name: checkProfileName(value.name), ui: importedUi };
     } catch (error) {
         if (error instanceof UiSchemaError) {
             throw new UiSchemaError('bad_ui_profile', `That file is not a Table Studio look: ${error.message}`, error.path);

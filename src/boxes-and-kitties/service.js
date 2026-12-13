@@ -112,6 +112,7 @@ import {
     writeDraftWorld,
 } from './store/drafts.js';
 import { readJson, writeJsonAtomic } from './store/files.js';
+import { readCampaignLook, writeCampaignLook } from './store/appearance.js';
 import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
 import {
     StoreError,
@@ -153,6 +154,7 @@ import {
     UI_GROUPS,
     UI_PROFILE_IMPORT_MAX_BYTES,
     UI_PROFILE_LIMIT,
+    UI_PROFILE_NAME_MAX,
     UI_PROFILE_SCHEMA,
     UiSchemaError,
     checkProfileName,
@@ -3762,12 +3764,36 @@ function uiProfileIds(root) {
     return names.filter(name => /^[a-z2-7]{20}\.json$/.test(name)).map(name => name.slice(0, -5)).sort();
 }
 
+function uiProfileRow(profile) {
+    const checked = safeUi(profile.ui);
+    return {
+        id: profile.id,
+        name: profile.name,
+        preset: checked.preset,
+        hasCustomCss: Boolean(checked.style?.css),
+        customCssEnabled: Boolean(checked.style?.enabled),
+        updatedAt: profile.updatedAt,
+    };
+}
+
 function uiProfileRows(root) {
     return uiProfileIds(root)
         .map(id => readJson(uiProfilePath(root, id), UI_PROFILE_SCHEMA, { optional: true }))
         .filter(Boolean)
-        .map(profile => ({ id: profile.id, name: profile.name, preset: safeUi(profile.ui).preset, updatedAt: profile.updatedAt }))
+        .map(uiProfileRow)
         .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || a.id.localeCompare(b.id));
+}
+
+function uniqueProfileName(root, baseName) {
+    const existing = new Set(uiProfileRows(root).map(row => row.name.toLowerCase()));
+    if (!existing.has(baseName.toLowerCase())) return baseName;
+    for (let n = 2; n <= 99; n += 1) {
+        const suffix = ` (${n})`;
+        const trimmed = baseName.slice(0, Math.max(1, UI_PROFILE_NAME_MAX - suffix.length)).trim();
+        const candidate = `${trimmed}${suffix}`;
+        if (!existing.has(candidate.toLowerCase())) return candidate;
+    }
+    return baseName.slice(0, UI_PROFILE_NAME_MAX);
 }
 
 function profileName(value) {
@@ -3785,14 +3811,15 @@ function writeUiProfile(root, profile) {
     return profile;
 }
 
-function addUiProfile(root, name, ui) {
+function addUiProfile(root, name, ui, { disambiguateName = false } = {}) {
     return withLock(`${root}:bk-ui-profiles`, () => {
         if (uiProfileIds(root).length >= UI_PROFILE_LIMIT) {
             throw new StoreError(409, 'too_many_profiles', `You can keep up to ${UI_PROFILE_LIMIT} saved looks. Delete one first.`);
         }
+        const finalName = disambiguateName ? uniqueProfileName(root, name) : name;
         const stamp = now();
-        const profile = writeUiProfile(root, { schema: UI_PROFILE_SCHEMA, id: newId(), name, ui: { ...ui, profileId: null }, createdAt: stamp, updatedAt: stamp });
-        return { status: 201, body: { profile: { id: profile.id, name, preset: profile.ui.preset, updatedAt: stamp }, profiles: uiProfileRows(root) } };
+        const profile = writeUiProfile(root, { schema: UI_PROFILE_SCHEMA, id: newId(), name: finalName, ui: { ...ui, profileId: null }, createdAt: stamp, updatedAt: stamp });
+        return { status: 201, body: { profile: uiProfileRow(profile), profiles: uiProfileRows(root) } };
     });
 }
 
@@ -3804,6 +3831,30 @@ export async function listUiProfiles(accountRoot) {
 export async function createUiProfile(accountRoot, body) {
     const root = await ready(accountRoot);
     return addUiProfile(root, profileName(body.name), checkedUi(body.ui));
+}
+
+export async function duplicateUiProfile(accountRoot, id, body = {}) {
+    const root = await ready(accountRoot);
+    assertCampaignId(id);
+    const customName = body?.name === undefined ? null : profileName(body.name);
+    return withLock(`${root}:bk-ui-profiles`, () => {
+        if (uiProfileIds(root).length >= UI_PROFILE_LIMIT) {
+            throw new StoreError(409, 'too_many_profiles', `You can keep up to ${UI_PROFILE_LIMIT} saved looks. Delete one first.`);
+        }
+        const source = readUiProfile(root, id);
+        const rawCopyName = customName ?? `${source.name.slice(0, Math.max(1, UI_PROFILE_NAME_MAX - 7)).trim()} (Copy)`;
+        const finalName = uniqueProfileName(root, rawCopyName);
+        const stamp = now();
+        const profile = writeUiProfile(root, {
+            schema: UI_PROFILE_SCHEMA,
+            id: newId(),
+            name: finalName,
+            ui: { ...safeUi(source.ui), profileId: null },
+            createdAt: stamp,
+            updatedAt: stamp,
+        });
+        return { status: 201, body: { profile: uiProfileRow(profile), profiles: uiProfileRows(root) } };
+    });
 }
 
 export async function updateUiProfile(accountRoot, id, body) {
@@ -3818,7 +3869,7 @@ export async function updateUiProfile(accountRoot, id, body) {
             ui: ui ? { ...ui, profileId: null } : profile.ui,
             updatedAt: now(),
         });
-        return { profile: { id: next.id, name: next.name, preset: next.ui.preset, updatedAt: next.updatedAt }, profiles: uiProfileRows(root) };
+        return { profile: uiProfileRow(next), profiles: uiProfileRows(root) };
     });
 }
 
@@ -3856,7 +3907,34 @@ export async function importUiProfile(accountRoot, body) {
         if (error instanceof UiSchemaError) throw new StoreError(400, 'bad_ui_profile', error.message);
         throw error;
     }
-    return addUiProfile(root, file.name, file.ui);
+    return addUiProfile(root, file.name, file.ui, { disambiguateName: true });
+}
+
+export async function getCampaignLook(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const meta = inspectRemovableCampaign(root, id);
+    const stored = readCampaignLook(root, meta.familyId);
+    return {
+        campaignId: id,
+        familyId: meta.familyId,
+        ui: stored?.ui ? safeUi(stored.ui) : null,
+        updatedAt: stored?.updatedAt ?? null,
+    };
+}
+
+export async function putCampaignLook(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const meta = inspectRemovableCampaign(root, id);
+    const ui = body?.ui === null || body?.ui === undefined ? null : checkedUi(body.ui);
+    const saved = await writeCampaignLook(root, meta.familyId, ui);
+    return {
+        campaignId: id,
+        familyId: meta.familyId,
+        ui: saved.ui,
+        updatedAt: saved.updatedAt,
+    };
 }
 
 function archivedRows(root) {

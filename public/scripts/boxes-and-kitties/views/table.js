@@ -287,6 +287,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }),
         saveOnceItem,
         loadSaveItem,
+        actions.safeLook ? button('Safe look / Reset CSS', {
+            iconName: 'fa-shield-halved',
+            className: 'bk-menu-item bk-menu-safe-look',
+            role: 'menuitem',
+            onclick: () => {
+                toggleMenu(false);
+                actions.safeLook();
+                syncSafeLookControl();
+                announcer.textContent = 'Switched to Safe look. Custom CSS is paused.';
+            },
+        }) : null,
         button('Forfeit this campaign', {
             iconName: 'fa-flag',
             className: 'bk-menu-item bk-forfeit',
@@ -294,6 +305,21 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             onclick: () => forfeit(),
         }),
     ]);
+    const safeLookButton = actions.safeLook ? button('Safe look', {
+        variant: 'menu',
+        iconName: 'fa-shield-halved',
+        className: 'bk-safe-look-btn',
+        hidden: bkRoot?.dataset.bkCustomCss !== 'active',
+        onclick: () => {
+            actions.safeLook();
+            syncSafeLookControl();
+            announcer.textContent = 'Switched to Safe look. Custom CSS is paused.';
+        },
+    }) : null;
+    function syncSafeLookControl() {
+        if (!safeLookButton) return;
+        safeLookButton.hidden = bkRoot?.dataset.bkCustomCss !== 'active';
+    }
     const menuButton = button('Table menu', {
         variant: 'menu',
         iconName: 'fa-ellipsis-vertical',
@@ -309,6 +335,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         h('div', { class: 'bk-topbar-titles' }, [topTitle, topMeta]),
         topClocks,
         artBadge,
+        safeLookButton,
         tierBadge,
         h('div', { class: 'bk-menu-wrap' }, [menuButton, menu]),
     ]);
@@ -441,7 +468,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     });
     const battleHolder = h('div', { class: 'bk-battle-holder' });
     const manuscript = h('div', { class: 'bk-manuscript' }, [parkedBanner, story, noticeHost, currentFlow === 'scroll' ? choicesBox : null].filter(Boolean));
-    const left = h('div', { class: 'bk-left' }, [stage, battleHolder, manuscript]);
+    const left = h('div', { class: 'bk-left bk-custom-look-scope', dataset: { bkLookScope: 'play' } }, [stage, battleHolder, manuscript]);
     const battleSideHolder = h('div', { class: 'bk-battle-side-holder' });
     const sheetHolder = h('div', { class: 'bk-sheet-holder' });
     const logTabs = h('div', { class: 'bk-gm-tabs bk-log-tabs', role: 'tablist', 'aria-label': 'Journal pages' });
@@ -1442,6 +1469,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (layout) element.dataset.bkLayout = layout;
         if (device) element.dataset.bkDevice = device;
         storyPages.setLayout({ layout, device });
+        syncSafeLookControl();
         renderGm();
     }
 

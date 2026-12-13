@@ -11,6 +11,7 @@ import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls } from '../components/prose-controls.js';
 import { createTropeGuardControls } from '../components/trope-guard-controls.js';
+import { createLookEditor } from '../components/look-editor.js';
 import {
     DEFAULT_DESKTOP_PRESET,
     DEFAULT_PHONE_PRESET,
@@ -24,11 +25,13 @@ import {
     UI_SCHEMA,
     checkProfileName,
     isCustomised,
+    lookStyleOf,
     overridesFor,
     presetForDevice,
     resetGroup,
     resolveUi,
     safeUi,
+    stripLookStyle,
 } from '../shared/ui-schema.js';
 
 const SAVE_DELAY_MS = 400;
@@ -175,8 +178,9 @@ function numberText(rule, value) {
 
 export async function renderTableStudio({ api, look, webSearchStatus = null, campaignId = '', perf = 'rich', kittyless = false, signal, focus = '', actions }) {
     let current = look.get();
-    let ui = safeUi(current.device ?? current.ui);
-    let deviceOwn = Boolean(current.device);
+    let campaignOwn = Boolean(campaignId && current.campaignId === campaignId && current.campaignUi);
+    let deviceOwn = Boolean(!campaignOwn && current.device);
+    let ui = safeUi(campaignOwn ? current.campaignUi : (current.device ?? current.ui));
     let editDevice = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)')?.matches ? 'phone' : 'desktop';
     let previewMode = 'dialogue';
     let previewGmId = 'beau';
@@ -239,6 +243,39 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         'aria-pressed': deviceOwn ? 'true' : 'false',
         onclick: () => toggleDevice(),
     });
+    const campaignSwitch = campaignId ? button('This adventure uses its own look', {
+        iconName: 'fa-book-open',
+        className: 'bk-studio-campaign-scope',
+        'aria-pressed': campaignOwn ? 'true' : 'false',
+        onclick: () => void toggleCampaignScope(),
+    }) : null;
+    const lookEditor = createLookEditor({
+        style: lookStyleOf(ui),
+        onChange: nextStyle => {
+            const cleanBase = stripLookStyle(ui);
+            const hasStyle = Boolean(nextStyle.enabled || nextStyle.css.trim());
+            const nextUi = hasStyle ? { ...cleanBase, style: nextStyle } : cleanBase;
+            if (nextStyle.enabled) look.safeBypass?.(false);
+            apply(nextUi);
+        },
+        onSafeBypass: () => {
+            look.safeBypass?.(true);
+            syncStudioSafeButton();
+            say('Custom CSS paused for this session.');
+        },
+        onResetCss: () => void resetCustomCss(),
+    });
+    const studioSafeBtn = button('Safe look', {
+        iconName: 'fa-shield-halved',
+        className: 'bk-studio-safe-look-btn',
+        hidden: !lookStyleOf(ui).enabled,
+        onclick: () => void resetCustomCss(),
+    });
+    function syncStudioSafeButton() {
+        const style = lookStyleOf(ui);
+        const bypassed = Boolean(look.get()?.safeBypass);
+        studioSafeBtn.hidden = !style.enabled || bypassed;
+    }
     const fileInput = h('input', {
         type: 'file',
         accept: '.json,application/json',
@@ -281,7 +318,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 ]),
                 targetBar,
                 presets,
-                deviceSwitch,
+                h('div', { class: 'bk-studio-scope-switches' }, [campaignSwitch, deviceSwitch].filter(Boolean)),
             ]),
             surfaceGroups,
         ]),
@@ -330,6 +367,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         ]),
         looks: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'looks' } }, [
             looks,
+            lookEditor.element,
         ]),
     };
     const studioTabButtons = STUDIO_TABS.map(tabDef => h('button', {
@@ -362,6 +400,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 lookName,
             ]),
             h('div', { class: 'bk-studio-top-actions' }, [
+                studioSafeBtn,
                 actions.assetStudio ? button('Sprite & Background Studio', { iconName: 'fa-wand-magic-sparkles', className: 'bk-asset-studio-open', onclick: () => actions.assetStudio() }) : null,
                 actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks() }) : null,
             ]),
@@ -385,12 +424,18 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         return look.get().drawn || { values: resolveUi(ui), capped: {} };
     }
 
+    function withKeptStyle(base) {
+        const style = lookStyleOf(ui);
+        return (style.enabled || style.css) ? { ...base, style } : base;
+    }
+
     function apply(next, { save = true } = {}) {
         ui = safeUi(next);
-        if (deviceOwn) look.draw({ device: ui });
+        if (campaignOwn && campaignId) look.draw({ campaignId, campaignUi: ui });
+        else if (deviceOwn) look.draw({ device: ui });
         else look.draw({ ui });
         render();
-        if (save && !deviceOwn) queueSave();
+        if (save && (campaignOwn || !deviceOwn)) queueSave();
     }
 
     function activePresetFor(device = editDevice) {
@@ -404,7 +449,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         values[group] = { ...values[group], [key]: value };
         const nextOverrides = overridesFor(preset, values);
         if (editDevice === 'phone') {
-            apply({
+            apply(withKeptStyle({
                 schema: UI_SCHEMA,
                 preset: ui.desktopPreset || ui.preset,
                 desktopPreset: ui.desktopPreset || ui.preset,
@@ -412,10 +457,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 profileId: null,
                 overrides: ui.overrides || {},
                 phoneOverrides: nextOverrides,
-            });
+            }));
             return;
         }
-        apply({
+        apply(withKeptStyle({
             schema: UI_SCHEMA,
             preset,
             desktopPreset: preset,
@@ -423,12 +468,12 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             profileId: null,
             overrides: nextOverrides,
             phoneOverrides: ui.phoneOverrides || {},
-        });
+        }));
     }
 
     function pickPreset(id) {
         if (editDevice === 'phone') {
-            apply({
+            apply(withKeptStyle({
                 schema: UI_SCHEMA,
                 preset: ui.desktopPreset || ui.preset,
                 desktopPreset: ui.desktopPreset || ui.preset,
@@ -436,11 +481,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 profileId: null,
                 overrides: ui.overrides || {},
                 phoneOverrides: {},
-            });
+            }));
             say(`Phone layout set to ${PRESET_LABELS[id]}.`);
             return;
         }
-        apply({
+        apply(withKeptStyle({
             schema: UI_SCHEMA,
             preset: id,
             desktopPreset: id,
@@ -448,7 +493,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             profileId: null,
             overrides: {},
             phoneOverrides: ui.phoneOverrides || {},
-        });
+        }));
         say(`Desktop layout set to ${PRESET_LABELS[id]}.`);
     }
 
@@ -456,7 +501,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const sourcePreset = activePresetFor(editDevice);
         const sourceOverrides = editDevice === 'phone' ? (ui.phoneOverrides || {}) : (ui.overrides || {});
         if (editDevice === 'phone') {
-            apply({
+            apply(withKeptStyle({
                 schema: UI_SCHEMA,
                 preset: sourcePreset,
                 desktopPreset: sourcePreset,
@@ -464,11 +509,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 profileId: null,
                 overrides: structuredClone(sourceOverrides),
                 phoneOverrides: structuredClone(sourceOverrides),
-            });
+            }));
             say(`Copied ${PRESET_LABELS[sourcePreset]} to Desktop.`);
             return;
         }
-        apply({
+        apply(withKeptStyle({
             schema: UI_SCHEMA,
             preset: sourcePreset,
             desktopPreset: sourcePreset,
@@ -476,7 +521,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             profileId: null,
             overrides: structuredClone(sourceOverrides),
             phoneOverrides: structuredClone(sourceOverrides),
-        });
+        }));
         say(`Copied ${PRESET_LABELS[sourcePreset]} to Phone.`);
     }
 
@@ -495,6 +540,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const state = look.get();
         dirty = false;
         try {
+            if (campaignOwn && campaignId) {
+                await look.setCampaignLook?.(campaignId, ui);
+                say('Saved for this adventure.');
+                return;
+            }
             const settings = await api.putUi(state.revision, ui);
             look.adopt(settings);
             say('Saved.');
@@ -516,7 +566,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             window.clearTimeout(saveTimer);
             saveTimer = 0;
             dirty = false;
-            if (!deviceOwn) saving = saving.then(() => save()).catch(() => undefined);
+            if (campaignOwn || !deviceOwn) saving = saving.then(() => save()).catch(() => undefined);
         }
         await saving;
     }
@@ -604,7 +654,48 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         actions.back?.();
     }
 
+    async function toggleCampaignScope() {
+        if (!campaignId) return;
+        await flush();
+        campaignOwn = !campaignOwn;
+        if (campaignSwitch) campaignSwitch.setAttribute('aria-pressed', campaignOwn ? 'true' : 'false');
+        try {
+            if (campaignOwn) {
+                await look.setCampaignLook?.(campaignId, ui);
+                say('This adventure now keeps its own look.');
+            } else {
+                await look.setCampaignLook?.(campaignId, null);
+                const latest = look.get();
+                deviceOwn = Boolean(latest.device);
+                deviceSwitch.setAttribute('aria-pressed', deviceOwn ? 'true' : 'false');
+                ui = safeUi(latest.device ?? latest.ui);
+                say('This adventure follows your usual look again.');
+            }
+        } catch (error) {
+            campaignOwn = !campaignOwn;
+            if (campaignSwitch) campaignSwitch.setAttribute('aria-pressed', campaignOwn ? 'true' : 'false');
+            say(error?.message || 'Could not update the adventure look.');
+        }
+        render();
+    }
+
+    async function resetCustomCss() {
+        await flush();
+        try {
+            await look.resetCustomCss?.({ scope: campaignOwn ? 'campaign' : (deviceOwn ? 'device' : 'account') });
+            ui = stripLookStyle(ui);
+            render();
+            say('Custom CSS cleared. Safe look restored.');
+        } catch (error) {
+            say(error?.message || 'Could not reset custom CSS.');
+        }
+    }
+
     function toggleDevice() {
+        if (campaignOwn) {
+            say('Turn off the adventure-only look first to set a device look.');
+            return;
+        }
         deviceOwn = !deviceOwn;
         deviceSwitch.setAttribute('aria-pressed', deviceOwn ? 'true' : 'false');
         if (deviceOwn) {
@@ -894,8 +985,9 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             ]),
         ]);
         const frame = h('div', {
-            class: 'bk-studio-stage-frame',
+            class: 'bk-studio-stage-frame bk-custom-look-scope',
             dataset: {
+                bkLookScope: 'preview',
                 bkPreviewDevice: editDevice,
                 bkPreviewLayout: activePreset,
                 bkPreviewMode: previewMode,
@@ -996,6 +1088,17 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         }
     }
 
+    async function duplicateLook(profile) {
+        try {
+            const result = await api.duplicateUiProfile(profile.id);
+            profiles = result.profiles || profiles;
+            renderLooks();
+            say(`Duplicated as '${result.profile?.name || 'copy'}'.`);
+        } catch (error) {
+            say(error?.message || 'That look could not be duplicated.');
+        }
+    }
+
     async function deleteLook(profile) {
         const ok = await actions.confirm?.({ title: `Delete '${profile.name}'?`, text: 'Your table keeps its current look.', ok: 'Delete' });
         if (ok === false) return;
@@ -1032,10 +1135,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             ? h('ul', { class: 'bk-studio-look-list' }, profiles.map(profile => h('li', { class: 'bk-studio-look', dataset: { bkProfile: profile.id, bkInUse: ui.profileId === profile.id ? 'true' : 'false' } }, [
                 h('div', { class: 'bk-studio-look-text' }, [
                     h('strong', { text: profile.name }),
-                    h('span', { class: 'bk-quiet', text: PRESET_LABELS[profile.preset] || '' }),
+                    h('span', { class: 'bk-quiet', text: [PRESET_LABELS[profile.preset] || '', profile.hasCustomCss ? 'Custom CSS' : ''].filter(Boolean).join(' · ') }),
                 ]),
                 h('div', { class: 'bk-studio-look-actions' }, [
                     button('Use', { iconName: 'fa-check', className: 'bk-studio-use', onclick: () => void useLook(profile) }),
+                    button('Duplicate', { iconName: 'fa-copy', className: 'bk-studio-duplicate', disabled: full, 'aria-label': `Duplicate ${profile.name}`, onclick: () => void duplicateLook(profile) }),
                     button('Rename', { iconName: 'fa-pen', className: 'bk-studio-rename', 'aria-label': `Rename ${profile.name}`, onclick: () => void renameLook(profile) }),
                     h('a', {
                         class: 'menu_button bk-button bk-studio-export',
@@ -1065,7 +1169,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const activePreset = activePresetFor(editDevice);
         const name = PRESET_LABELS[activePreset] || PRESET_LABELS[DEFAULT_DESKTOP_PRESET];
         const tag = editDevice === 'phone' ? 'Phone' : 'Desktop';
-        lookName.textContent = isCustomised(ui, editDevice) ? `${tag}: ${name} (customised)` : `${tag}: ${name}`;
+        const scopeTag = campaignOwn ? 'Adventure · ' : (deviceOwn ? 'Device · ' : '');
+        lookName.textContent = isCustomised(ui, editDevice) ? `${scopeTag}${tag}: ${name} (customised)` : `${scopeTag}${tag}: ${name}`;
+        syncStudioSafeButton();
+        lookEditor.setStyle(lookStyleOf(ui));
         renderTargetBar();
         presetButtons();
         groupSections();

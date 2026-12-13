@@ -414,6 +414,12 @@ export const SCHEMAS = Object.freeze({
         name: { check: isString(200), code: 'bad_ui_profile' },
         ui: { check: isPlainObject, code: 'bad_ui_value' },
     }),
+    uiProfileCopy: closed({
+        name: { check: isString(200), code: 'bad_ui_profile' },
+    }),
+    campaignLook: closed({
+        ui: { required: true, check: value => value === null || isPlainObject(value), code: 'bad_ui_value' },
+    }),
     remove: closed({
         confirm: { required: true, check: isString(400), code: 'confirm_mismatch' },
         status: { check: value => value === 'active' || value === 'ending' || value === 'archived', code: 'bad_status' },
@@ -724,6 +730,11 @@ router.get('/ui-profiles/:id/export', route(QUERIES.none, async (request, respon
     const name = file.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'look';
     response.setHeader('Content-Disposition', `attachment; filename="${name}.bk-look.json"`);
     response.json(file);
+}));
+
+router.post('/ui-profiles/:id/copy', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.uiProfileCopy(request.body ?? {});
+    sendResult(response, await bk.duplicateUiProfile(accountRoot(request), request.params.id, body));
 }));
 
 router.get('/gms', route(QUERIES.none, async (request, response) => {
@@ -1190,6 +1201,16 @@ router.get('/campaigns/:id/cast/:guestId/portrait', route(QUERIES.portrait, asyn
     sendPicture(response, await bk.getCampaignCastPortrait(accountRoot(request), request.params.id, request.params.guestId));
 }));
 
+// Campaign look override (scope precedence: campaign -> device -> account -> preset).
+router.get('/campaigns/:id/look', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getCampaignLook(accountRoot(request), request.params.id));
+}));
+
+router.put('/campaigns/:id/look', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.campaignLook(request.body);
+    response.json(await bk.putCampaignLook(accountRoot(request), request.params.id, body));
+}));
+
 // Every route a body can reach. The API test compares this with the router itself.
 export const ROUTE_TABLE = Object.freeze([
     'GET /overview',
@@ -1211,6 +1232,7 @@ export const ROUTE_TABLE = Object.freeze([
     'PUT /ui-profiles/:id',
     'DELETE /ui-profiles/:id',
     'GET /ui-profiles/:id/export',
+    'POST /ui-profiles/:id/copy',
     'GET /gms',
     'POST /gms',
     'GET /gms/:gmId',
@@ -1287,4 +1309,6 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /campaigns/:id/cast',
     'PUT /campaigns/:id/cast/priority',
     'GET /campaigns/:id/cast/:guestId/portrait',
+    'GET /campaigns/:id/look',
+    'PUT /campaigns/:id/look',
 ]);

@@ -2,10 +2,10 @@ import { loadStylesheetAsync } from '../dynamic-styles.js';
 import { registerBackgroundMemoryHandler } from '../background-memory-saver.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../popup.js';
 import { createApi } from './api.js';
-import { applyLook, button, clear, h, heading, icon, lookCss } from './ui.js';
+import { button, clear, h, heading, icon, lookCss } from './ui.js';
 import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
-import { PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
+import { PERF_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
 const STYLESHEET_VERSION = '20261213-bk-v5-wave2';
 const BASE_STYLESHEETS = Object.freeze([
@@ -64,6 +64,12 @@ function ensureStyles() {
         vars.id = 'bk-ui-vars';
     }
     placeBeforeCustomStyle(vars);
+    let customCss = document.getElementById('bk-look-custom');
+    if (!customCss) {
+        customCss = document.createElement('style');
+        customCss.id = 'bk-look-custom';
+    }
+    placeBeforeCustomStyle(customCss);
     return Promise.all(loads);
 }
 
@@ -98,78 +104,32 @@ function writeUiVars(state, genre = state?.genre ?? '') {
     vars.textContent = Number.isFinite(hue) ? `#bk-root { --bk-genre-hue: ${hue}; }` : '';
 }
 
-function readDeviceLook() {
-    try {
-        const stored = JSON.parse(localStorage.getItem(UI_DEVICE_STORAGE_KEY) || 'null');
-        return stored && typeof stored === 'object' && stored.ui ? stored.ui : null;
-    } catch {
-        return null;
-    }
-}
-
-function reducedMotion() {
-    return document.body.classList.contains('reduced-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-// Draw order: hard locks, then reduced motion and perf caps, then look, then preset.
 function drawLook(state) {
-    const schema = state.look.schema;
-    if (!schema) return;
-    const ui = schema.safeUi(state.look.device ?? state.look.ui);
-    const device = state.root.dataset.bkDevice === 'phone' ? 'phone' : 'desktop';
-    const activePreset = schema.presetForDevice(ui, device);
-    const { values, capped } = schema.applyPerfCaps(schema.resolveUi(ui, { device }), {
-        perf: state.root.dataset.bkPerf,
-        reducedMotion: reducedMotion(),
-        phone: device === 'phone',
-    });
-    state.look.drawn = { preset: activePreset, device, values, capped };
-    applyLook(state.root, values, activePreset);
-    writeUiVars(state);
-    state.table?.setFlow?.(values.type?.flow || 'pages');
-    state.table?.setLayout?.({ preset: activePreset, device, flow: values.type?.flow || 'pages' });
+    state.look.runtime?.drawLookRuntime(state, writeUiVars);
 }
 
 async function loadLook(state) {
     try {
-        const [schema, settings] = await Promise.all([
-            import('./shared/ui-schema.js'),
-            state.api.settings().catch(() => null),
-        ]);
-        state.look.schema = schema;
-        state.look.revision = settings?.revision ?? 0;
-        state.look.values = settings?.values ?? null;
-        state.look.ui = schema.safeUi(settings?.ui);
-        const device = readDeviceLook();
-        state.look.device = device ? schema.safeUi(device) : null;
-        drawLook(state);
+        const runtime = await import('./look-runtime.js');
+        state.look.runtime = runtime;
+        await runtime.initLookRuntime(state, writeUiVars);
     } catch (error) {
         if (error?.name !== 'AbortError') console.warn('Boxes & Kitties look did not load.', error);
     }
 }
 
-// Table Studio saves through here so every view redraws from one place.
 function lookControls(state) {
+    const ctrl = () => state.look.runtime?.createLookControls(state, () => drawLook(state));
     return {
         get: () => ({ ...state.look }),
-        draw: ({ ui, device }) => {
-            if (device !== undefined) state.look.device = device;
-            if (ui !== undefined) state.look.ui = ui;
-            try {
-                if (state.look.device) localStorage.setItem(UI_DEVICE_STORAGE_KEY, JSON.stringify({ ui: state.look.device }));
-                else localStorage.removeItem(UI_DEVICE_STORAGE_KEY);
-            } catch {
-                /* Private windows can refuse storage; the look still draws for this visit. */
-            }
-            drawLook(state);
-            return state.look.drawn;
+        draw: patch => ctrl()?.draw(patch) ?? state.look.drawn,
+        setCampaignLook: (campaignId, campaignUi) => ctrl()?.setCampaignLook(campaignId, campaignUi) ?? state.look.drawn,
+        safeBypass: bypass => ctrl()?.safeBypass(bypass) ?? state.look.drawn,
+        resetCustomCss: async campaignId => {
+            if (!state.look.runtime) await loadLook(state);
+            return ctrl()?.resetCustomCss(campaignId);
         },
-        adopt: settings => {
-            state.look.revision = settings.revision;
-            if (settings.values) state.look.values = settings.values;
-            state.look.ui = state.look.schema.safeUi(settings.ui);
-            drawLook(state);
-        },
+        adopt: settings => ctrl()?.adopt(settings),
     };
 }
 
@@ -234,7 +194,7 @@ function quickPerf() {
     if (manual) return { choice: manual, resolved: manual };
     const resolved = autoPerf({
         lowMemory: document.body.classList.contains('low-memory-mode') || document.documentElement.dataset.sbLowMemory === 'true',
-        reducedMotion: reducedMotion(),
+        reducedMotion: document.body.classList.contains('reduced-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches,
         touch: Boolean(window.matchMedia?.('(pointer: coarse)')?.matches),
         narrow: Boolean(window.matchMedia?.(PHONE_QUERY)?.matches),
         deviceMemory: Number(navigator.deviceMemory) || 0,
@@ -298,7 +258,7 @@ function createSession() {
         current: null,
         genre: '',
         setupUseArtPacks: null,
-        look: { schema: null, revision: 0, values: null, ui: null, device: null, drawn: null },
+        look: { schema: null, compiler: null, revision: 0, values: null, ui: null, device: null, campaignId: null, campaignUi: null, safeBypass: false, customCssActive: false, drawn: null },
     };
 
     const media = window.matchMedia(PHONE_QUERY);
@@ -466,6 +426,9 @@ async function activateCampaignAction(state, campaign, trigger) {
 }
 
 function showHall(state) {
+    state.look.campaignId = null;
+    state.look.campaignUi = null;
+    drawLook(state);
     return load(state, async isCurrent => {
         const [overview, archive] = await Promise.all([state.api.overview(), state.api.archive()]);
         if (!isCurrent()) return;
@@ -510,6 +473,7 @@ async function showTable(state, view) {
             loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
             activateCampaign: (campaign, trigger) => void activateCampaignAction(state, campaign, trigger),
             studio: focus => void showStudio(state, { campaignId: view.id, focus: typeof focus === 'string' ? focus : '' }),
+            safeLook: () => void lookControls(state).resetCustomCss(view.id),
             artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
             assetStudio: () => void showAssetStudio(state, { campaignId: view.id }),
         },
@@ -524,8 +488,14 @@ async function showTable(state, view) {
 function openCampaign(state, id) {
     return load(state, async isCurrent => {
         try {
-            const view = await state.api.campaign(id);
+            const [view, campLook] = await Promise.all([
+                state.api.campaign(id),
+                state.api.campaignLook(id).catch(() => null),
+            ]);
             if (!isCurrent()) return;
+            state.look.campaignId = id;
+            state.look.campaignUi = campLook?.ui ? state.look.schema?.safeUi(campLook.ui) ?? campLook.ui : null;
+            drawLook(state);
             await showTable(state, view);
         } catch (error) {
             if (error?.code === 'campaign_sealed' && isCurrent()) {
@@ -555,11 +525,15 @@ function showEnding(state, id) {
 
 function openChronicle(state, id, known = null) {
     return load(state, async isCurrent => {
-        const [{ renderChronicle }, result] = await Promise.all([
+        const [{ renderChronicle }, result, campLook] = await Promise.all([
             import('./views/chronicle.js'),
             known ? Promise.resolve(known) : state.api.chronicle(id),
+            state.api.campaignLook(id).catch(() => null),
         ]);
         if (!isCurrent()) return;
+        state.look.campaignId = id;
+        state.look.campaignUi = campLook?.ui ? state.look.schema?.safeUi(campLook.ui) ?? campLook.ui : null;
+        drawLook(state);
         show(state, 'chronicle', renderChronicle({
             result,
             campaignId: id,
@@ -636,6 +610,7 @@ export async function close() {
         }
     }
     state.root.remove();
+    document.getElementById('bk-look-custom')?.remove();
     if (state.sheld) state.sheld.inert = false;
     document.body.classList.remove('bk-open');
     delete globalThis.NeconyanBoxesAndKitties;

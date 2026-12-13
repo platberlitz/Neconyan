@@ -139,6 +139,18 @@ export function uiProfilePath(root, id) {
     return inside(root, 'ui-profiles', `${assertCampaignId(id)}.json`);
 }
 
+export function appearanceDir(root, familyId) {
+    return inside(root, 'appearance', assertCampaignId(familyId));
+}
+
+export function campaignLookPath(root, familyId) {
+    return inside(root, 'appearance', assertCampaignId(familyId), 'look.json');
+}
+
+export function campaignColoursPath(root, familyId) {
+    return inside(root, 'appearance', assertCampaignId(familyId), 'colours.json');
+}
+
 export function recentPersonaPath(root) {
     return inside(root, 'recent-persona.json');
 }

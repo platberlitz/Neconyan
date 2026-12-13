@@ -44,7 +44,7 @@ function renderLinesOrProse(lines, fallbackText, viewShape, kittyless) {
     if (Array.isArray(lines) && lines.length) {
         const hasSpeakers = lines.some(line => line?.tag === 'say' || line?.tag === 'player');
         if (hasSpeakers) {
-            const beats = beatsForLines(lines, viewShape);
+            const beats = beatsForLines(lines, fallbackText, viewShape);
             return h('div', { class: 'bk-chronicle-bubbles' }, beats.map(beat => renderBubble(beat, { kittyless, compact: true })));
         }
     }
@@ -335,7 +335,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
             button('Back to the Hall', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
             h('div', { class: 'bk-chronicle-actions' }, [loadSaveBtn, copy, exportLink, removeBtn].filter(Boolean)),
         ]),
-        h('div', { class: 'bk-folio bk-chronicle-folio' }, [
+        h('div', { class: 'bk-folio bk-chronicle-folio bk-custom-look-scope', dataset: { bkLookScope: 'history' } }, [
             bookPager.element,
             status,
         ]),
