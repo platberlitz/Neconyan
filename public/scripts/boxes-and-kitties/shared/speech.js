@@ -23,12 +23,6 @@ function length(text) {
     return [...text].length;
 }
 
-/**
- * Tidies a line the way the server stores it: no control or invisible
- * characters, single spaces, one pair of outer quotes removed.
- * @param {unknown} value
- * @returns {string}
- */
 export function cleanSpeech(value) {
     if (typeof value !== 'string') return '';
     let text = value.normalize('NFC').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
@@ -42,19 +36,10 @@ export function cleanSpeech(value) {
     return text;
 }
 
-/**
- * How many characters are left for the line as typed.
- * @param {unknown} value
- */
 export function speechLeft(value) {
     return SPEECH_MAX_CHARS - length(cleanSpeech(value));
 }
 
-/**
- * Checks one spoken line. Empty means no line.
- * @param {unknown} value
- * @returns {{ ok: true, spoken: string|null } | { ok: false, code: 'say_too_long'|'say_markup', reason: string, stop: string }}
- */
 export function checkSpeech(value) {
     const spoken = cleanSpeech(value);
     if (!spoken) return { ok: true, spoken: null };
@@ -66,11 +51,6 @@ export function checkSpeech(value) {
     return { ok: true, spoken };
 }
 
-/**
- * Shortens a stored line for places that only note it, such as the summary.
- * @param {string} spoken
- * @param {number} max
- */
 export function shortSpeech(spoken, max = 80) {
     const text = cleanSpeech(spoken);
     const chars = [...text];

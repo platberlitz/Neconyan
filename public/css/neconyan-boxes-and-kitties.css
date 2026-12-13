@@ -421,6 +421,7 @@ body.bk-open.neconyan #sheld, body.bk-open #sheld { display: none; }
 #bk-root:is([data-bk-b-report='short'], [data-bk-b-layout='compact']) .bk-report-short { display: grid; }
 #bk-root:is([data-bk-b-report='short'], [data-bk-b-layout='compact']) .bk-report-lines { display: none; }
 #bk-root .bk-deck-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+#bk-root .bk-deck-head > .bk-reroll-row:has(.bk-free-action-bar, .bk-say-bar) { flex: 1 1 100%; }
 #bk-root .bk-deck-head > .bk-section-title { margin: 0; color: var(--bk-ink); font-family: var(--sb-font-display, inherit); font-size: 1.25rem; font-weight: 400; letter-spacing: 0; text-transform: none; }
 #bk-root .bk-deck { gap: 1rem; }
 #bk-root .bk-deck-group { display: flex; flex-direction: column; gap: var(--bk-plaque-gap); }

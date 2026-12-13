@@ -278,19 +278,6 @@ export function createActionComposer({ root, speech, onSubmit, onChange }) {
     }
 
     return {
-        /** Trigger button inside .bk-reroll-row. On phones, one unified pill replaces the spoken pill. */
-        pillControl({ disabled = false } = {}) {
-            if (phone()) {
-                const showSpeech = !speechHidden() && !speech?.hasDraft?.();
-                return actSpeakPill({
-                    disabled,
-                    showSpeech,
-                    onclick: () => openSheet('action', { disabled }),
-                });
-            }
-            if (barAlways() || open) return null;
-            return freeActionPill({ disabled, onclick: () => startDesktopBar() });
-        },
         /** Inline desktop composer bar (never rendered on phones). */
         barControl({ disabled = false } = {}) {
             if (phone()) return null;

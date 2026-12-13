@@ -118,6 +118,10 @@ export function createStoryPages({
         extraControls: [logBtn, toChoicesBtn],
         onChange: (index, item) => {
             syncJumpButton(index);
+            if (item?.kind === 'choices') {
+                const slide = choicesBox?.closest('.bk-page--choices');
+                if (slide) slide.scrollTop = 0;
+            }
             onBeatChange?.(item?.beat ?? null, item?.kind ?? 'beat');
         },
     });
@@ -350,6 +354,10 @@ export function createStoryPages({
         pager.setPages(pages, { jumpTo, instant: true, silent: true });
         syncJumpButton(pager.index());
         const current = pager.current();
+        if (!sameContent && current?.kind === 'choices') {
+            const slide = choicesBox?.closest('.bk-page--choices');
+            if (slide) slide.scrollTop = 0;
+        }
         onBeatChange?.(current?.beat ?? null, current?.kind ?? 'beat');
     }
 

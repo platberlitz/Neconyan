@@ -861,23 +861,32 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 h('p', { class: 'bk-bubble-text', text: 'Rain needles the lantern quay. The gate guard squints up at the bell tower, hand resting on his whistle.' }),
             ]),
         ]);
+        const previewActions = editDevice === 'phone'
+            ? [
+                actSpeakPill({ disabled: true, showSpeech: values.plaques.speech !== 'hidden' }),
+                button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
+            ]
+            : [
+                values.plaques.freeAction === 'bar'
+                    ? h('div', { class: 'bk-free-action-bar' }, [
+                        h('span', { class: 'bk-free-action-input bk-quiet', text: 'Describe your own move...' }),
+                    ])
+                    : freeActionPill({ disabled: true }),
+                values.plaques.speech === 'bar'
+                    ? h('div', { class: 'bk-say-bar' }, [
+                        h('span', { class: 'bk-say-input bk-quiet', text: 'Words your character says aloud' }),
+                    ])
+                    : (values.plaques.speech === 'hidden' ? null : speechPill({ disabled: true })),
+                button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
+            ].filter(Boolean);
         const choicesCard = h('div', { class: 'bk-studio-choices-box' }, [
             h('p', { class: 'bk-choices-title', text: 'Your move' }),
+            h('div', { class: 'bk-reroll-row' }, previewActions),
             h('div', { class: 'bk-plaques', role: 'group', 'aria-label': 'Sample choices' }, SAMPLE_CHOICES.map((choice, index) => {
                 const node = plaque(choice, { state: 'rest' });
                 node.dataset.bkChoiceIndex = String(index + 1);
                 return node;
             })),
-            h('div', { class: 'bk-reroll-row' }, editDevice === 'phone'
-                ? [
-                    button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
-                    actSpeakPill({ disabled: true, speechHidden: values.plaques.speech === 'hidden' }),
-                ]
-                : [
-                    button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
-                    freeActionPill({ disabled: true }),
-                    speechPill({ disabled: true }),
-                ]),
         ]);
         const partyPips = h('div', { class: 'bk-studio-party-pips', 'aria-hidden': 'true' }, [
             h('span', { class: 'bk-pip-tile' }, [

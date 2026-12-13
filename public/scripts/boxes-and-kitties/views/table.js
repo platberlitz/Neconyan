@@ -143,7 +143,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             ensureComposer();
         }
         const controls = [];
-        if (bkRoot?.dataset.bkFreeAction !== 'bar') {
+        if (bkRoot?.dataset.bkFreeAction === 'bar') {
+            controls.push(h('div', { class: 'bk-free-action-bar', 'aria-busy': 'true' }, [
+                h('span', { class: 'bk-free-action-input bk-quiet', text: 'Describe your own move...' }),
+            ]));
+        } else {
             controls.push(button('Own action', {
                 iconName: 'fa-feather-pointed',
                 className: 'bk-free-action-pill',
@@ -672,7 +676,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             : '';
     }
 
-    function rerollControl() {
+    function rerollControl(freeBar = null) {
         const state = view.state;
         const limits = view.frozen?.limits || {};
         const label = rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 });
@@ -682,8 +686,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             : fallbackPillControls({ disabled: controlsDisabled });
         if (label === 'Ironcat: no rerolls') {
             return h('div', { class: 'bk-reroll-row' }, [
-                h('span', { class: 'bk-badge bk-reroll-badge', text: label }),
+                freeBar,
                 ...pillList,
+                h('span', { class: 'bk-badge bk-reroll-badge', text: label }),
             ].filter(Boolean));
         }
         const spent = label === 'Reroll spent' || label === 'No rerolls left';
@@ -694,8 +699,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             onclick: () => reroll(),
         });
         return h('div', { class: 'bk-reroll-row' }, [
-            control,
+            freeBar,
             ...pillList,
+            control,
             spent && label === 'Reroll spent' ? h('p', { class: 'bk-quiet bk-reroll-note', text: 'Reroll spent. These are your choices this turn.' }) : null,
         ].filter(Boolean));
     }
@@ -895,8 +901,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             ? h('p', { class: 'bk-free-action-status', role: 'status', 'aria-live': 'polite', text: liveProgress?.label || 'Weighing your move...' })
             : null;
         choicesBox.append(...(battle
-            ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl()]), speechChip, liveStatus, freeBar, ...deck]
-            : [sectionTitle('What do you do?'), speechChip, liveStatus, ...deck, encounter, rerollControl(), freeBar]
+            ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
+            : [sectionTitle('What do you do?'), rerollControl(freeBar), speechChip, liveStatus, ...deck, encounter]
         ).filter(Boolean));
         pillWanted = true;
         syncPill();
@@ -909,7 +915,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             const active = document.activeElement;
             const allowFocus = currentFlow !== 'pages' || storyPages.isOnChoicesPage();
             if (allowFocus && (!active || active === document.body || element.contains(active))) {
-                choicesBox.querySelector('.bk-plaques .bk-plaque')?.focus({ preventScroll: true });
+                (choicesBox.querySelector('.bk-act-speak-pill:not([disabled]), .bk-free-action-pill:not([disabled])')
+                    || choicesBox.querySelector('.bk-plaques .bk-plaque:not([disabled])'))?.focus({ preventScroll: true });
             }
         }
     }

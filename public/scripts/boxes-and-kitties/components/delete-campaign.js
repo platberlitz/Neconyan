@@ -1,17 +1,6 @@
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
 import { h } from '../ui.js';
 
-/**
- * Opens a title-typed confirmation popup before permanently removing an active
- * or archived Boxes & Kitties campaign.
- *
- * @param {{
- *   api: { removeCampaign: (id: string, body: object) => Promise<any> },
- *   campaign: { id: string, title?: string, status?: string, seq?: number },
- *   trigger?: HTMLElement | null,
- * }} options
- * @returns {Promise<{ deleted: boolean, alreadyRemoved?: boolean, error?: Error | null }>}
- */
 export async function confirmAndRemoveCampaign({ api, campaign, trigger = null } = {}) {
     const id = String(campaign?.id || '').trim();
     const expectedTitle = String(campaign?.title || '').trim();
