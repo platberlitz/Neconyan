@@ -1452,6 +1452,264 @@ test('a late previous job cannot wake the next worker during its startup grace p
     }
 });
 
+test('idle chat after a busy model failure retries at retryAt without file edits and skips disk work while waiting', async t => {
+    const { directories } = disk(t, fixture.messages.slice(0, 3));
+    const config = defaultConfig();
+    Object.assign(config.roles.extractor, { enabled: true, endpoint: 'http://127.0.0.1:1/v1', model: 'test' });
+    config.roles.pawspective.enabled = false;
+    config.autoUpdate = true;
+    saveConfig(directories, config);
+    await loadCurrentState(directories, locator);
+    mutateState(directories, locator, state => { state.enabled = true; });
+
+    let now = Date.now() + 1000;
+    t.mock.method(Date, 'now', () => now);
+    let calls = 0;
+    const busy = async () => {
+        calls++;
+        throw Object.assign(new Error('Busy service'), { status: 502, retryAt: now + 60_000 });
+    };
+    await scanProcessing(directories, busy);
+    const failed = await waitForProcessing(directories, locator);
+    assert.equal(calls, 1);
+    assert.equal(failed.processing.status, 'failed');
+    assert.equal(failed.processing.busy, true);
+    assert.equal(failed.processing.failures, 1);
+    assert.equal(failed.processing.retryAt, now + 60_000);
+
+    // First periodic scan after failure caches the idle story with its retryAt.
+    now += 15_000;
+    const scheduled = await scanProcessing(directories, busy);
+    assert.equal(calls, 1);
+    assert.equal(scheduled, failed.processing.retryAt);
+
+    // Subsequent scans before retryAt skip reconciling while keeping retryAt reported.
+    now += 15_000;
+    const expectedChat = path.resolve(chatPath(directories, locator));
+    const lstat = t.mock.method(fs, 'lstatSync');
+    const stillScheduled = await scanProcessing(directories, busy);
+    assert.equal(stillScheduled, failed.processing.retryAt);
+    assert.equal(lstat.mock.calls.filter(entry => path.resolve(String(entry.arguments[0])) === expectedChat).length, 0);
+    lstat.mock.restore();
+    assert.equal(calls, 1);
+
+    // Once retryAt arrives (well before the 10-minute RECONCILE_REFRESH_MS safety pass) and with no file edits,
+    // the scan retries immediately and clears retry metadata on success.
+    now += 30_000;
+    const succeed = async (_directories, _config, role) => {
+        calls++;
+        return { value: { records: [], interviews: [], activeNpcIds: [] }, usage: { role } };
+    };
+    await scanProcessing(directories, succeed);
+    const completed = await waitForProcessing(directories, locator);
+    assert.equal(calls, 2);
+    assert.equal(completed.processing.status, 'complete');
+    for (const key of ['failures', 'retryAt', 'busy']) assert.equal(Object.hasOwn(completed.processing, key), false);
+    assert.equal(pendingSources(completed, readConfig(directories), { checkpoint: true }).length, 0);
+
+    // Once settled, no retry is pending and later idle scans skip disk checks again.
+    assert.equal(await scanProcessing(directories, succeed), null);
+    const settledLstat = t.mock.method(fs, 'lstatSync');
+    assert.equal(await scanProcessing(directories, succeed), null);
+    assert.equal(settledLstat.mock.calls.filter(entry => path.resolve(String(entry.arguments[0])) === expectedChat).length, 0);
+});
+
+test('repeated busy failures double backoff up to the 30-minute cap including past the 10-minute safety pass', async t => {
+    const { directories } = disk(t, fixture.messages.slice(0, 3));
+    const config = defaultConfig();
+    Object.assign(config.roles.extractor, { enabled: true, endpoint: 'http://127.0.0.1:1/v1', model: 'test' });
+    config.roles.pawspective.enabled = false;
+    config.autoUpdate = true;
+    saveConfig(directories, config);
+    await loadCurrentState(directories, locator);
+    mutateState(directories, locator, state => { state.enabled = true; });
+
+    let now = Date.now() + 1000;
+    t.mock.method(Date, 'now', () => now);
+    let calls = 0;
+    const busy = async () => {
+        calls++;
+        throw Object.assign(new Error('Busy service'), { status: 502, retryAt: now + 30_000 });
+    };
+    const expectedWaits = [1, 2, 4, 8, 16, 30, 30].map(minutes => minutes * 60_000);
+    let failed;
+    for (const [index, waitMs] of expectedWaits.entries()) {
+        await scanProcessing(directories, busy);
+        failed = await waitForProcessing(directories, locator);
+        assert.equal(calls, index + 1);
+        assert.equal(failed.processing.failures, index + 1);
+        assert.equal(failed.processing.retryAt, now + waitMs, `failure ${index + 1} should wait ${waitMs / 60_000} min`);
+        if (waitMs > 10 * 60_000) {
+            // Crossing the 10-minute RECONCILE_REFRESH_MS safety pass must not fire early.
+            now += 15_000;
+            assert.equal(await scanProcessing(directories, busy), failed.processing.retryAt);
+            now += 11 * 60_000;
+            assert.equal(await scanProcessing(directories, busy), failed.processing.retryAt);
+            assert.equal(calls, index + 1, '10-minute safety pass must respect longer backoff');
+        }
+        now = failed.processing.retryAt;
+    }
+
+    await scanProcessing(directories, async (_directories, _config, role) => {
+        calls++;
+        return { value: { records: [], interviews: [], activeNpcIds: [] }, usage: { role } };
+    });
+    const completed = await waitForProcessing(directories, locator);
+    assert.equal(calls, expectedWaits.length + 1);
+    assert.equal(completed.processing.status, 'complete');
+    for (const key of ['failures', 'retryAt', 'busy']) assert.equal(Object.hasOwn(completed.processing, key), false);
+});
+
+test('non-busy failures stay skipped without edits, but retry at retryAt if inputs changed during backoff', async t => {
+    const { directories, write } = disk(t, fixture.messages.slice(0, 3));
+    const config = defaultConfig();
+    Object.assign(config.roles.extractor, { enabled: true, endpoint: 'http://127.0.0.1:1/v1', model: 'test' });
+    config.roles.pawspective.enabled = false;
+    config.autoUpdate = true;
+    saveConfig(directories, config);
+    await loadCurrentState(directories, locator);
+    mutateState(directories, locator, state => { state.enabled = true; });
+
+    let now = Date.now() + 1000;
+    t.mock.method(Date, 'now', () => now);
+    let calls = 0;
+    const failHard = async () => {
+        calls++;
+        throw Object.assign(new Error('Invalid response'), { status: 500 });
+    };
+    await scanProcessing(directories, failHard);
+    const failed = await waitForProcessing(directories, locator);
+    assert.equal(calls, 1);
+    assert.equal(failed.processing.status, 'failed');
+    assert.equal(Object.hasOwn(failed.processing, 'busy'), false);
+
+    // Unchanged non-busy failure schedules no retry and stays skipped even after retryAt passes.
+    now += 15_000;
+    assert.equal(await scanProcessing(directories, failHard), null);
+    now += 60_000;
+    const expectedChat = path.resolve(chatPath(directories, locator));
+    const lstat = t.mock.method(fs, 'lstatSync');
+    assert.equal(await scanProcessing(directories, failHard), null);
+    assert.equal(lstat.mock.calls.filter(entry => path.resolve(String(entry.arguments[0])) === expectedChat).length, 0);
+    lstat.mock.restore();
+    assert.equal(calls, 1);
+
+    // Now trigger a fresh non-busy failure, edit the chat during its backoff, then stay idle.
+    write([...fixture.messages.slice(0, 3), { name: 'Mara', mes: 'Trigger failure two.', is_user: false }]);
+    await scanProcessing(directories, failHard);
+    const failedAgain = await waitForProcessing(directories, locator);
+    assert.equal(calls, 2);
+
+    now += 10_000;
+    write([...fixture.messages.slice(0, 3),
+        { name: 'Mara', mes: 'Trigger failure two.', is_user: false },
+        { name: 'Mara', mes: 'Edited during backoff.', is_user: false }]);
+    now += 5_000;
+    const succeed = async (_directories, _config, role) => {
+        calls++;
+        return { value: { records: [], interviews: [], activeNpcIds: [] }, usage: { role } };
+    };
+    assert.equal(await scanProcessing(directories, succeed), failedAgain.processing.retryAt);
+    assert.equal(calls, 2, 'backoff is still honoured before retryAt');
+
+    now = failedAgain.processing.retryAt;
+    await scanProcessing(directories, succeed);
+    const recovered = await waitForProcessing(directories, locator);
+    assert.equal(calls, 3);
+    assert.equal(recovered.processing.status, 'complete');
+});
+
+test('startMewmoryWorker wakes at retryAt between 15-second ticks and cleans up retry timers on stop', async t => {
+    const { directories } = disk(t, fixture.messages.slice(0, 3));
+    const config = defaultConfig();
+    Object.assign(config.roles.extractor, { enabled: true, endpoint: 'http://127.0.0.1:1/v1', model: 'test' });
+    config.roles.pawspective.enabled = false;
+    config.autoUpdate = true;
+    saveConfig(directories, config);
+    await loadCurrentState(directories, locator);
+    mutateState(directories, locator, state => { state.enabled = true; });
+
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() + 1000 });
+    t.after(() => t.mock.timers.reset());
+    const flushImmediate = () => new Promise(resolve => setImmediate(resolve));
+    const drain = async (turns = 6) => { for (let i = 0; i < turns; i++) await flushImmediate(); };
+    let calls = 0;
+    let shouldFail = true;
+    const call = async (_directories, _config, role) => {
+        calls++;
+        if (shouldFail) throw Object.assign(new Error('Busy service'), { status: 502, retryAt: Date.now() + 65_000 });
+        return { value: { records: [], interviews: [], activeNpcIds: [] }, usage: { role } };
+    };
+    const stop = startMewmoryWorker(async () => [directories], call);
+    try {
+        for (let attempt = 0; attempt < 40 && calls === 0; attempt++) await flushImmediate();
+        await waitForProcessing(directories, locator);
+        await drain();
+        assert.equal(calls, 1);
+        assert.equal(readState(directories, locator).processing.status, 'failed');
+
+        // Advance through four 15-second interval ticks (60 s total, still 5 s short of retryAt).
+        for (let tick = 0; tick < 4; tick++) {
+            t.mock.timers.tick(15_000);
+            await drain();
+        }
+        assert.equal(calls, 1, 'must not retry before retryAt');
+
+        // Advance 5 s to hit retryAt (65 s), 10 s before the next 15-second interval tick.
+        shouldFail = false;
+        t.mock.timers.tick(5_000);
+        for (let attempt = 0; attempt < 40 && readState(directories, locator).processing?.status !== 'complete'; attempt++) await flushImmediate();
+        await waitForProcessing(directories, locator);
+        assert.equal(calls, 2, 'retryTimer wakes the worker at retryAt without waiting for the next 15-second interval');
+        assert.equal(readState(directories, locator).processing.status, 'complete');
+        for (const key of ['failures', 'retryAt', 'busy']) assert.equal(Object.hasOwn(readState(directories, locator).processing, key), false);
+    } finally {
+        stop();
+        await waitForProcessing(directories, locator);
+    }
+
+    // Verify stop() clears an armed retryTimer and prevents an in-flight scan from arming a new one.
+    const second = disk(t, fixture.messages.slice(0, 3));
+    saveConfig(second.directories, config);
+    await loadCurrentState(second.directories, locator);
+    mutateState(second.directories, locator, state => { state.enabled = true; });
+    let secondCalls = 0;
+    let scans = 0;
+    let holdDirs = null;
+    const secondCall = async () => {
+        secondCalls++;
+        throw Object.assign(new Error('Busy service'), { status: 502, retryAt: Date.now() + 65_000 });
+    };
+    const stopSecond = startMewmoryWorker(async () => {
+        scans++;
+        if (holdDirs) await holdDirs;
+        return [second.directories];
+    }, secondCall);
+    try {
+        for (let attempt = 0; attempt < 40 && secondCalls === 0; attempt++) await flushImmediate();
+        await waitForProcessing(second.directories, locator);
+        await drain();
+        assert.equal(secondCalls, 1);
+
+        // Start a scan that stays in flight while stop() is called, then let it finish.
+        let releaseDirs;
+        holdDirs = new Promise(resolve => { releaseDirs = resolve; });
+        t.mock.timers.tick(15_000);
+        await flushImmediate();
+        stopSecond();
+        releaseDirs();
+        await drain();
+        const scansAtStop = scans;
+        t.mock.timers.tick(120_000);
+        await drain();
+        assert.equal(scans, scansAtStop, 'no retry or interval scan fires after stop()');
+        assert.equal(secondCalls, 1);
+    } finally {
+        stopSecond();
+        await waitForProcessing(second.directories, locator);
+    }
+});
+
 test('story listings and chat reads reuse files that have not changed', async t => {
     const { directories } = disk(t);
     await loadCurrentState(directories, locator);
