@@ -1,6 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals';
 
-import { createChatGenerationParameters } from '../public/scripts/chat-provider-parameters.js';
+import { createChatGenerationParameters, xaiSupportsReasoningEffort } from '../public/scripts/chat-provider-parameters.js';
 import { resolveChatReasoningEffort } from '../public/scripts/chat-request-controls.js';
 
 const baseSettings = {
@@ -457,5 +457,78 @@ describe('stopping strings and the assistant prefill come from the moment the re
         const { generate_data: data } = await createChatGenerationParameters({ ...baseSettings, chat_completion_source: source }, model, 'normal',
             [{ role: 'user', content: 'Hello' }], { ...context, getStoppingStrings: limit => (limit > 0 ? stops.slice(0, limit) : [...stops]) });
         expect(data.stop).toEqual(expected);
+    });
+});
+
+describe('native xAI reasoning effort filtering', () => {
+    test.each([
+        'grok-3-mini', 'grok-3-mini-beta', 'grok-3-mini-fast', 'grok-3-mini-latest',
+        'grok-4.20-multi-agent', 'grok-4.20-multi-agent-0309', 'grok-4.20-multi-agent-beta-0309', 'grok-4.20-multi-agent-latest',
+        'grok-4.3', 'grok-4.3-latest', 'grok-4.3-0515', 'grok-4.3-2026-05-15',
+        'grok-4.5', 'grok-4.5-latest', 'grok-4.6', 'grok-4.6-latest', 'grok-4.6-fast', 'grok-4.7', 'grok-4.7-0910',
+        'grok-build', 'grok-build-0.1', 'grok-build-latest',
+        'grok-5', 'grok-5.1', 'grok-10',
+        'Grok-4.6', 'x-ai/grok-4.6', '  grok-4.7  ', '[xai]grok-4.3', '[xai] / grok-4.6', 'models:【xai】-grok-4.5', 'image-proxy/grok-4.6',
+    ])('xaiSupportsReasoningEffort(%p) returns true', model => {
+        expect(xaiSupportsReasoningEffort(model)).toBe(true);
+    });
+
+    test.each([
+        '', '   ', null, undefined, 42,
+        'grok-beta', 'grok-vision-beta', 'grok-2', 'grok-2-1212', 'grok-2-vision-1212', 'grok-2-image-1212',
+        'grok-3', 'grok-3-beta', 'grok-3-fast', 'grok-3-latest',
+        'grok-4', 'grok-4-0709', 'grok-4-latest',
+        'grok-4-fast', 'grok-4-fast-reasoning', 'grok-4-fast-non-reasoning',
+        'grok-4-1-fast', 'grok-4-1-fast-reasoning', 'grok-4-1-fast-non-reasoning', 'grok-4.1', 'grok-4.1-fast-reasoning',
+        'grok-4.20', 'grok-4.20-0309', 'grok-4.20-latest', 'grok-4.20-reasoning',
+        'grok-4.20-0309-reasoning', 'grok-4.20-beta-0309-reasoning', 'grok-4.20-non-reasoning', 'grok-4.20-0309-non-reasoning',
+        'grok-code-fast-1', 'grok-imagine-image', 'grok-imagine-video',
+        'grok-4.3-non-reasoning', 'grok-4.6-non-reasoning', 'grok-4.6-fast-non-reasoning', 'grok-5-non-reasoning', 'grok-4.6-image', 'grok-5-video',
+        'grok-01', 'grok-04',
+        'grok-4.3fake', 'not-grok-4.6', '[grok-4.6]other-model',
+    ])('xaiSupportsReasoningEffort(%p) returns false', model => {
+        expect(xaiSupportsReasoningEffort(model)).toBe(false);
+    });
+
+    test.each([
+        'grok-4.3', 'grok-4.3-latest', 'grok-4.5', 'grok-4.6', 'grok-4.7',
+        'grok-build-0.1', 'grok-build-latest', 'grok-3-mini', 'grok-4.20-multi-agent-0309',
+    ])('createChatGenerationParameters retains resolved reasoning_effort for native xAI %s', async model => {
+        for (const effort of ['low', 'medium', 'high', 'xhigh']) {
+            const settings = { ...baseSettings, chat_completion_source: 'xai', reasoning_effort: effort };
+            const { generate_data: data } = await createChatGenerationParameters(settings, model, 'normal',
+                [{ role: 'user', content: 'Hello' }], {
+                    ...context,
+                    getReasoningEffort: snapshot => resolveChatReasoningEffort(settings, model, undefined, snapshot),
+                });
+            expect(data.reasoning_effort).toBe(effort);
+        }
+    });
+
+    test.each([
+        'grok-4', 'grok-4-0709', 'grok-4-fast-reasoning', 'grok-4-1-fast-reasoning', 'grok-4.1',
+        'grok-4.20-0309-reasoning', 'grok-4.20-0309-non-reasoning', 'grok-3', 'grok-code-fast-1',
+    ])('createChatGenerationParameters deletes reasoning_effort for native xAI %s', async model => {
+        const settings = { ...baseSettings, chat_completion_source: 'xai', reasoning_effort: 'high' };
+        const { generate_data: data } = await createChatGenerationParameters(settings, model, 'normal',
+            [{ role: 'user', content: 'Hello' }], {
+                ...context,
+                getReasoningEffort: snapshot => resolveChatReasoningEffort(settings, model, undefined, snapshot),
+            });
+        expect(data).not.toHaveProperty('reasoning_effort');
+    });
+
+    test.each(['grok-4.3', 'grok-4.6'])('still omits presence_penalty, frequency_penalty, and stop for native xAI %s', async model => {
+        const settings = { ...baseSettings, chat_completion_source: 'xai', reasoning_effort: 'high', freq_pen_openai: 0.3, pres_pen_openai: 0.2 };
+        const { generate_data: data } = await createChatGenerationParameters(settings, model, 'normal',
+            [{ role: 'user', content: 'Hello' }], {
+                ...context,
+                getStoppingStrings: () => ['STOP'],
+                getReasoningEffort: snapshot => resolveChatReasoningEffort(settings, model, undefined, snapshot),
+            });
+        expect(data.reasoning_effort).toBe('high');
+        expect(data).not.toHaveProperty('presence_penalty');
+        expect(data).not.toHaveProperty('frequency_penalty');
+        expect(data).not.toHaveProperty('stop');
     });
 });
