@@ -4,7 +4,6 @@ import { plaque } from '../components/plaque.js';
 import { sheetPanel } from '../components/sheet.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { personaNameOf, personaPortraitOf, stageActorsForBeat } from '../shared/beats.js';
-import { imagePreloadStrategy } from '../shared/craft.js';
 import { setImageSource } from '../../loaded-images.js';
 import { createWorkingCard } from '../components/working.js';
 import { logPages } from '../components/world-status.js';
@@ -167,6 +166,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const topTitle = h('strong', { class: 'bk-topbar-title' });
     const topMeta = h('span', { class: 'bk-topbar-meta' });
     const topClocks = h('span', { class: 'bk-topbar-clocks', dataset: { bkWidget: 'clocks' } });
+    const artBadge = h('span', { class: 'bk-badge', hidden: true, dataset: { bkArtProgress: 'true' } });
     const tierBadge = h('span', { class: 'bk-tier-badge' });
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true }, [
         actions.studio ? button('Table Studio', {
@@ -185,6 +185,20 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             onclick: () => {
                 toggleMenu(false);
                 actions.assetStudio();
+            },
+        }) : null,
+        !sealed ? button('Create scene art', {
+            iconName: 'fa-image',
+            className: 'bk-menu-item',
+            role: 'menuitem',
+            onclick: async () => {
+                toggleMenu(false);
+                try {
+                    await api.generateCampaignAsset(view.id, { kind: 'background', slot: 'scene', backgroundJob: true });
+                    announcer.textContent = 'Queued scene artwork in the background.';
+                } catch (err) {
+                    announcer.textContent = err?.message || 'Could not queue scene artwork.';
+                }
             },
         }) : null,
         actions.artPacks ? button('Art Packs', {
@@ -226,6 +240,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         button('Back', { variant: 'menu', iconName: 'fa-arrow-left', className: 'bk-icon-btn bk-back', 'aria-label': 'Back to the Hall', onclick: () => actions.back() }),
         h('div', { class: 'bk-topbar-titles' }, [topTitle, topMeta]),
         topClocks,
+        artBadge,
         tierBadge,
         h('div', { class: 'bk-menu-wrap' }, [menuButton, menu]),
     ]);
@@ -630,6 +645,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             : `Act ${Number(state.act) || 1} · Turn ${Number(state.turn) || 1}`;
         topClocks.textContent = clockLine('Doom', state.clocks?.doom);
         topClocks.dataset.bkSurface = clockUrgent(state.clocks?.doom) ? 'true' : 'false';
+        const artPending = Number(view.artJobs?.pendingCount) || 0;
+        artBadge.hidden = artPending <= 0;
+        artBadge.textContent = artPending > 1 ? `Drawing art (${artPending})` : 'Drawing art...';
         tierBadge.textContent = tierLabel(view.frozen?.tier, { kittyless });
         tierBadge.dataset.bkTier = view.frozen?.tier || '';
         stageTitle.textContent = state.scene?.title || view.world?.title || '';
@@ -1217,7 +1235,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         for (const image of faces.values()) {
             image.fetchPriority = lite ? 'low' : 'auto';
         }
-        if (lite && imagePreloadStrategy(currentPerf) === 'active-only') {
+        if (lite) {
             releaseCache({ aggressive: false });
         } else {
             preloadAllSprites();
@@ -1386,6 +1404,18 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onStoryEvent: event => {
             if (destroyed || !event) return;
             workingCard?.setStream(event);
+        },
+        onArtProgress: info => {
+            if (destroyed || !info) return;
+            const pending = Number(info.pendingCount) || 0;
+            artBadge.hidden = pending <= 0;
+            artBadge.textContent = pending > 1 ? `Drawing art (${pending})` : 'Drawing art...';
+            if (info.status === 'done') {
+                announcer.textContent = 'New artwork is ready.';
+                follower?.poke();
+            } else if (info.status === 'failed' && info.error) {
+                announcer.textContent = info.error;
+            }
         },
         onRemoved: () => {
             if (destroyed) return;

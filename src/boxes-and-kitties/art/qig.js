@@ -452,20 +452,95 @@ function decodeRunnerOutput(result) {
     throw new StoreError(502, 'qig_empty_output', 'Quick Image Gen returned an empty image.');
 }
 
+export const BK_AUTO_ART_MAX = 4;
+
+export function normaliseAutoArtSettings(input, fallback = null) {
+    const base = fallback && typeof fallback === 'object' ? fallback : {};
+    const src = input && typeof input === 'object' ? input : {};
+    const rawLimit = src.limit !== undefined ? src.limit : base.limit;
+    const parsedLimit = Number.isInteger(rawLimit) ? rawLimit : BK_AUTO_ART_MAX;
+    const limit = Math.max(1, Math.min(BK_AUTO_ART_MAX, parsedLimit));
+    return {
+        backgrounds: src.backgrounds !== undefined ? Boolean(src.backgrounds) : Boolean(base.backgrounds),
+        sprites: src.sprites !== undefined ? Boolean(src.sprites) : Boolean(base.sprites),
+        limit,
+    };
+}
+
+export function resolveSlotPromptContext(campaign, world, state, slot, overrides = {}) {
+    const locations = world?.sealed?.locations ?? [];
+    const sceneLocId = state?.scene?.location || '';
+    let targetLocId = sceneLocId;
+    if (typeof slot === 'string' && slot.startsWith('location:')) {
+        targetLocId = slot.slice('location:'.length);
+    }
+    const locObj = locations.find(entry => entry.id === targetLocId)
+        || locations.find(entry => entry.id === sceneLocId)
+        || null;
+    const locationName = overrides.locationName || locObj?.name || (targetLocId !== sceneLocId ? targetLocId : '') || '';
+    const sceneTitle = overrides.sceneTitle || (targetLocId === sceneLocId ? (state?.scene?.title || '') : locationName);
+
+    let actorName = overrides.actorName || '';
+    let actorRole = overrides.actorRole || '';
+    let expression = overrides.expression || '';
+    if (typeof slot === 'string') {
+        if (slot.startsWith('gm:')) {
+            const gm = campaign?.frozen?.gm;
+            if (!actorName) actorName = gm?.displayName || 'Narrator';
+            if (!actorRole) actorRole = 'Game Master';
+            if (!expression) {
+                const expr = slot.slice(3);
+                expression = expr === 'default' ? 'neutral' : expr;
+            }
+        } else if (slot.startsWith('party:')) {
+            const id = slot.slice(6);
+            const member = state?.party?.members?.[id];
+            if (!actorName) actorName = member?.name || id;
+            if (!actorRole) actorRole = member?.role || 'party companion';
+        } else if (slot.startsWith('cast:')) {
+            const id = slot.slice(5);
+            const npc = (world?.sealed?.cast ?? []).find(entry => entry.id === id);
+            if (!actorName) actorName = npc?.name || id;
+            if (!actorRole) actorRole = npc?.role || 'story character';
+        } else if (slot.startsWith('enemy:')) {
+            const id = slot.slice(6);
+            const actors = state?.battle?.actors && typeof state.battle.actors === 'object'
+                ? Object.values(state.battle.actors)
+                : [];
+            const foe = actors.find(entry => entry?.id === id)
+                || (state?.battle?.enemies ?? []).find(entry => entry?.id === id);
+            if (!actorName) actorName = foe?.name || id;
+            if (!actorRole) actorRole = foe?.role || 'opponent';
+        }
+    }
+    return {
+        targetLocationId: targetLocId || null,
+        locationName,
+        sceneTitle,
+        actorName: actorName || overrides.label || campaign?.frozen?.gm?.displayName || 'Companion',
+        actorRole,
+        expression: expression || 'neutral',
+    };
+}
+
 /**
- * Generates a scene background or character sprite via Quick Image Gen, runs
- * automatic cut-out (including interior chroma-key pockets) for sprites when
- * needed, encodes crisp WebP saved atomically under `campaigns/<id>/assets/`,
- * and optionally assigns it to a campaign slot.
+ * Prepares a Quick Image Gen request under a short campaign lock so the slow
+ * image provider call can execute outside the lock without blocking turns.
  */
-export async function generateCampaignQigAsset({
+export function prepareCampaignQigRequest({
     root,
     directories = null,
     campaignId,
     kind = 'background',
     slot = null,
+    label = '',
     subject = '',
-    expression = 'neutral',
+    genre = '',
+    locationName = '',
+    sceneTitle = '',
+    actorName = '',
+    actorRole = '',
+    expression = '',
     styleNote = '',
     backdropColor = 'magenta',
     chromaKey = null,
@@ -477,10 +552,8 @@ export async function generateCampaignQigAsset({
     focalX = undefined,
     focalY = undefined,
     autoAssign = true,
+    auto = false,
     settingsOverride = null,
-    qigRunner = null,
-    jobContext = null,
-    signal = null,
 } = {}) {
     assertWritableCampaign(root, campaignId);
     const cleanKind = kind === 'sprite' ? 'sprite' : 'background';
@@ -503,12 +576,23 @@ export async function generateCampaignQigAsset({
 
     const loaded = loadCampaign(root, campaignId);
     const world = readWorld(loaded.dir);
+    const slotContext = resolveSlotPromptContext(loaded.campaign, world, loaded.state, targetSlot, {
+        locationName,
+        sceneTitle,
+        actorName,
+        actorRole,
+        expression,
+        label,
+    });
 
     let editReference = null;
     const wantsEdit = Boolean(useEditMode || useReference) && Boolean(referenceAssetId) && status.supportsEditing;
     if (wantsEdit) {
         const cleanRefId = assertAssetId(referenceAssetId);
         const refPic = readCampaignAssetById(root, campaignId, cleanRefId);
+        if (!refPic) {
+            throw new StoreError(404, 'asset_not_found', 'That reference artwork does not exist.');
+        }
         editReference = {
             base64: refPic.bytes.toString('base64'),
             mimeType: refPic.mime,
@@ -521,7 +605,9 @@ export async function generateCampaignQigAsset({
             campaign: loaded.campaign,
             world,
             subject,
-            expression,
+            actorName: slotContext.actorName,
+            actorRole: slotContext.actorRole,
+            expression: slotContext.expression,
             styleNote,
             backdropColor: keyName,
             editMode: Boolean(editReference),
@@ -530,26 +616,76 @@ export async function generateCampaignQigAsset({
             campaign: loaded.campaign,
             world,
             state: loaded.state,
+            genre: genre || loaded.campaign?.frozen?.genre || '',
+            locationName: slotContext.locationName,
+            sceneTitle: slotContext.sceneTitle,
             subject,
             styleNote,
         });
 
+    const fx = normaliseFocalCoord(focalX ?? focal?.x, 50);
+    const fy = normaliseFocalCoord(focalY ?? focal?.y, 50);
+    const fallbackLabel = cleanKind === 'sprite'
+        ? (slotContext.actorName ? `${slotContext.actorName}${slotContext.expression ? ` (${slotContext.expression})` : ''}` : 'Generated sprite')
+        : (slotContext.locationName || 'Generated background');
+
+    return {
+        campaignId,
+        kind: cleanKind,
+        slot: targetSlot,
+        status,
+        settings,
+        promptSpec,
+        editReference,
+        referenceAssetId: editReference ? referenceAssetId : null,
+        cutout: cutout !== false,
+        focalX: fx,
+        focalY: fy,
+        autoAssign: autoAssign !== false,
+        auto: Boolean(auto),
+        label: cleanSnippet(label || subject || fallbackLabel, 80) || fallbackLabel,
+        expectedLocationId: slotContext.targetLocationId,
+        sceneLocationAtStart: loaded.state?.scene?.location || null,
+    };
+}
+
+/**
+ * Executes the QIG image provider and WebP / sprite cut-out pipeline outside
+ * any campaign lock so turns stay responsive while art generates.
+ */
+export async function runCampaignQigProvider({
+    prepared,
+    directories = null,
+    qigRunner = null,
+    jobContext = null,
+    signal = null,
+} = {}) {
+    if (signal?.aborted) {
+        const err = new Error('Artwork generation cancelled.');
+        err.code = 'aborted';
+        throw err;
+    }
     const runner = typeof qigRunner === 'function' ? qigRunner : defaultQigRunner;
     let rawResult;
     try {
         rawResult = await runner({
             directories,
-            settings,
-            prompt: promptSpec.prompt,
-            negative: promptSpec.negative,
-            editReference,
-            campaignId,
-            kind: cleanKind,
-            slot: targetSlot,
+            settings: prepared.settings,
+            prompt: prepared.promptSpec.prompt,
+            negative: prepared.promptSpec.negative,
+            editReference: prepared.editReference,
+            campaignId: prepared.campaignId,
+            kind: prepared.kind,
+            slot: prepared.slot,
             signal,
             jobContext,
         });
     } catch (error) {
+        if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'aborted') {
+            const abortErr = new Error('Artwork generation cancelled.');
+            abortErr.code = 'aborted';
+            throw abortErr;
+        }
         if (error instanceof StoreError) throw error;
         const statusCode = Number(error?.status);
         const httpStatus = statusCode >= 400 && statusCode < 600 ? statusCode : 502;
@@ -557,54 +693,126 @@ export async function generateCampaignQigAsset({
         throw new StoreError(httpStatus, code, error?.message || 'Quick Image Gen could not create that picture.');
     }
 
+    if (signal?.aborted) {
+        const err = new Error('Artwork generation cancelled.');
+        err.code = 'aborted';
+        throw err;
+    }
+
     const rawBytes = decodeRunnerOutput(rawResult);
-    const encoded = cleanKind === 'sprite'
-        ? await cleanAndEncodeSpriteWebp(rawBytes, { removeBackground: cutout !== false })
+    const encoded = prepared.kind === 'sprite'
+        ? await cleanAndEncodeSpriteWebp(rawBytes, { removeBackground: prepared.cutout })
         : await encodeBackgroundWebp(rawBytes);
 
-    const fx = normaliseFocalCoord(focalX ?? focal?.x, 50);
-    const fy = normaliseFocalCoord(focalY ?? focal?.y, 50);
+    if (signal?.aborted) {
+        const err = new Error('Artwork generation cancelled.');
+        err.code = 'aborted';
+        throw err;
+    }
 
+    return encoded;
+}
+
+/**
+ * Saves an encoded QIG image into the campaign's library and optionally assigns
+ * it to its target slot under a short campaign lock. When `deferAssignIfPending`
+ * is true and a turn is currently pending, skips mutating state.seq and marks
+ * `deferredAssignment` so the caller can apply the slot right after the turn commits.
+ */
+export function commitCampaignQigAsset({
+    root,
+    campaignId,
+    prepared,
+    encoded,
+    deferAssignIfPending = false,
+} = {}) {
+    assertWritableCampaign(root, campaignId);
+    const loaded = loadCampaign(root, campaignId);
     const saved = saveCampaignAsset(root, campaignId, {
         prefix: 'qig',
-        kind: cleanKind,
+        kind: prepared.kind,
         source: 'qig',
         bytes: encoded.bytes,
         width: encoded.width,
         height: encoded.height,
         sha256: encoded.sha256,
-        label: cleanSnippet(subject || targetSlot || cleanKind, 80) || (cleanKind === 'sprite' ? 'Generated sprite' : 'Generated background'),
-        prompt: promptSpec.prompt,
-        model: status.model,
-        provider: status.provider,
-        editReferenceId: editReference ? referenceAssetId : null,
+        label: prepared.label,
+        prompt: prepared.promptSpec.prompt,
+        model: prepared.status.model,
+        provider: prepared.status.provider,
+        editReferenceId: prepared.referenceAssetId,
         cutout: Boolean(encoded.cutoutApplied),
-        focalX: fx,
-        focalY: fy,
+        auto: Boolean(prepared.auto),
+        focalX: prepared.focalX,
+        focalY: prepared.focalY,
     });
 
     let assignment = null;
-    if (targetSlot && autoAssign !== false) {
-        assignment = assignCampaignAssetSlot(root, campaignId, {
-            slot: targetSlot,
-            assetId: saved.id,
-            focalX: fx,
-            focalY: fy,
-        });
+    let deferredAssignment = null;
+    const movedScene = prepared.slot === 'scene'
+        && prepared.sceneLocationAtStart
+        && loaded.state?.scene?.location
+        && loaded.state.scene.location !== prepared.sceneLocationAtStart;
+
+    const effectiveSlot = movedScene && prepared.sceneLocationAtStart
+        ? `location:${prepared.sceneLocationAtStart}`
+        : prepared.slot;
+
+    if (effectiveSlot && prepared.autoAssign !== false) {
+        const shouldDefer = Boolean(deferAssignIfPending && loaded.state?.pending);
+        if (shouldDefer) {
+            deferredAssignment = {
+                slot: effectiveSlot,
+                assetId: saved.id,
+                focalX: prepared.focalX,
+                focalY: prepared.focalY,
+            };
+        } else {
+            assignment = assignCampaignAssetSlot(root, campaignId, {
+                slot: effectiveSlot,
+                assetId: saved.id,
+                focalX: prepared.focalX,
+                focalY: prepared.focalY,
+            });
+        }
     }
 
     return {
         asset: saved,
-        slot: targetSlot,
+        slot: effectiveSlot,
         assigned: Boolean(assignment),
-        usedEditMode: Boolean(editReference),
+        deferredAssignment,
+        usedEditMode: Boolean(prepared.editReference),
         cutoutApplied: Boolean(encoded.cutoutApplied),
         hasAlpha: Boolean(encoded.hasAlpha),
         qig: {
-            provider: status.provider,
-            model: status.model,
-            supportsEditing: status.supportsEditing,
+            provider: prepared.status.provider,
+            model: prepared.status.model,
+            supportsEditing: prepared.status.supportsEditing,
         },
         record: assignment?.record ?? null,
     };
+}
+
+/**
+ * Generates a scene background or character sprite via Quick Image Gen, runs
+ * automatic cut-out (including interior chroma-key pockets) for sprites when
+ * needed, encodes crisp WebP saved atomically under `campaigns/<id>/assets/`,
+ * and optionally assigns it to a campaign slot.
+ */
+export async function generateCampaignQigAsset(options = {}) {
+    const prepared = prepareCampaignQigRequest(options);
+    const encoded = await runCampaignQigProvider({
+        prepared,
+        directories: options.directories ?? null,
+        qigRunner: options.qigRunner ?? null,
+        jobContext: options.jobContext ?? null,
+        signal: options.signal ?? null,
+    });
+    return commitCampaignQigAsset({
+        root: options.root,
+        campaignId: options.campaignId,
+        prepared,
+        encoded,
+    });
 }

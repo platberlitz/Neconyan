@@ -60,8 +60,16 @@ function readFileAsDataUrl(file) {
 }
 
 function defaultSlotsList(data) {
-    if (Array.isArray(data?.availableSlots) && data.availableSlots.length) {
-        return data.availableSlots;
+    const raw = data?.availableSlots;
+    if (Array.isArray(raw) && raw.length) {
+        return raw;
+    }
+    if (raw && typeof raw === 'object' && (Array.isArray(raw.backgrounds) || Array.isArray(raw.sprites))) {
+        const list = [
+            ...(Array.isArray(raw.backgrounds) ? raw.backgrounds : []),
+            ...(Array.isArray(raw.sprites) ? raw.sprites : []),
+        ];
+        if (list.length) return list;
     }
     return [
         { slot: 'scene', kind: 'background', label: 'Current scene background' },
@@ -147,8 +155,8 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             selectedSlot = list[0]?.slot || (category === 'background' ? 'scene' : 'gm:neutral');
         }
         const assigned = data.slots?.[selectedSlot] || null;
-        focalX = clampPercent(assigned?.focal?.x, category === 'background' ? 50 : 50);
-        focalY = clampPercent(assigned?.focal?.y, category === 'background' ? 50 : 35);
+        focalX = clampPercent(assigned?.focalX ?? assigned?.focal?.x, 50);
+        focalY = clampPercent(assigned?.focalY ?? assigned?.focal?.y, category === 'background' ? 50 : 35);
     }
 
     function withVersion(url) {
@@ -359,32 +367,111 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         });
     }
 
-    async function handleGenerateQig() {
+    let jobPollTimer = 0;
+
+    function stopJobPoll() {
+        if (jobPollTimer) {
+            clearTimeout(jobPollTimer);
+            jobPollTimer = 0;
+        }
+    }
+
+    function activeArtJobs() {
+        const list = Array.isArray(data.artJobs?.jobs) ? data.artJobs.jobs : [];
+        return list.filter(item => item.status === 'queued' || item.status === 'running');
+    }
+
+    function scheduleJobPoll() {
+        stopJobPoll();
+        if (!campaignId || !activeArtJobs().length) return;
+        jobPollTimer = setTimeout(async () => {
+            jobPollTimer = 0;
+            if (!campaignId) return;
+            try {
+                const prevPending = activeArtJobs().length;
+                const nextJobs = await api.campaignArtJobs(campaignId);
+                data = { ...data, artJobs: nextJobs };
+                const nowPending = activeArtJobs().length;
+                if (nowPending < prevPending) {
+                    await refreshAssets();
+                    status.textContent = nowPending > 0
+                        ? `Finished artwork (${nowPending} remaining in queue).`
+                        : 'Artwork generation finished.';
+                } else {
+                    renderSourceBody();
+                }
+                if (nowPending > 0) scheduleJobPoll();
+            } catch { /* retry next action */ }
+        }, 1400);
+    }
+
+    async function handleGenerateQig({ slotOverride = null, quick = false } = {}) {
         if (!canMutate()) return;
+        const targetSlot = slotOverride || selectedSlot;
+        const slotInfo = defaultSlotsList(data).find(entry => entry.slot === targetSlot);
+        const targetKind = slotInfo?.kind || category;
         const qig = activeQig();
-        const assigned = data.slots?.[selectedSlot] || null;
-        const useEdit = Boolean(qigUseEdit && qig.supportsEdit && assigned?.assetId);
-        await runAction('Generating artwork with Quick Image Gen...', async () => {
+        const assigned = data.slots?.[targetSlot] || null;
+        const useEdit = Boolean(!quick && qigUseEdit && qig.supportsEdit && assigned?.assetId);
+        await runAction('Queueing artwork with Quick Image Gen...', async () => {
             const payload = {
-                kind: category,
-                slot: selectedSlot,
+                kind: targetKind,
+                slot: targetSlot,
                 focal: { x: focalX, y: focalY },
+                backgroundJob: true,
             };
-            const subject = qigDetails.trim();
+            const subject = quick ? '' : qigDetails.trim();
             if (subject) payload.subject = subject;
-            if (category === 'sprite') {
+            if (targetKind === 'sprite') {
+                payload.cutout = qigCutout;
                 payload.chromaKey = qigKeyColour;
                 if (useEdit && assigned?.assetId) {
                     payload.useReference = true;
                     payload.referenceAssetId = assigned.assetId;
                 }
             }
-            await api.generateCampaignAsset(campaignId, payload);
+            const res = await api.generateCampaignAsset(campaignId, payload);
             await refreshAssets();
-            status.textContent = category === 'background'
-                ? 'Generated a new scene background and assigned it to this slot.'
-                : 'Generated a new sprite and assigned it to this slot.';
+            if (res?.jobId) {
+                scheduleJobPoll();
+                status.textContent = targetKind === 'background'
+                    ? 'Queued scene background in the background. You can keep playing while it draws.'
+                    : 'Queued character sprite in the background. You can keep playing while it draws.';
+            } else {
+                status.textContent = targetKind === 'background'
+                    ? 'Generated a new scene background and assigned it to this slot.'
+                    : 'Generated a new sprite and assigned it to this slot.';
+            }
         });
+    }
+
+    async function handleCancelArtJob(jobId) {
+        if (!canMutate() || !jobId) return;
+        try {
+            await api.cancelCampaignArtJob(campaignId, jobId);
+            await refreshAssets();
+            status.textContent = 'Cancelled artwork job.';
+        } catch (error) {
+            status.textContent = error?.message || 'Could not cancel that artwork job.';
+        }
+    }
+
+    async function handleAutoArtToggle(patch) {
+        if (!canMutate() || typeof api.putTable !== 'function') return;
+        const current = data.autoArt || { backgrounds: false, sprites: false, limit: 4 };
+        const next = { ...current, ...patch, limit: 4 };
+        try {
+            await api.putTable(campaignId, { autoArt: next });
+            data = { ...data, autoArt: next };
+            renderSourceBody();
+            status.textContent = (next.backgrounds || next.sprites)
+                ? 'Automatic Quick Image Gen updated (fills missing art only, capped at 4 per campaign).'
+                : 'Automatic Quick Image Gen turned off for this campaign.';
+            await refreshAssets();
+            scheduleJobPoll();
+        } catch (error) {
+            status.textContent = error?.message || 'Could not update automatic art settings.';
+        }
     }
 
     async function handleUploadFile() {
@@ -588,6 +675,49 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             ]) : null,
         ]) : null;
 
+        const activeJobs = activeArtJobs();
+        const autoArt = data.autoArt || { backgrounds: false, sprites: false, limit: 4 };
+        const autoUsed = Number(data.artJobs?.autoUsed) || 0;
+        const autoLimit = Number(data.artJobs?.autoLimit) || 4;
+        const queueCard = activeJobs.length ? h('div', { class: 'bk-as-status-card', dataset: { bkReady: 'true' } }, [
+            h('div', { class: 'bk-as-status-head' }, [
+                h('strong', { text: activeJobs.length === 1 ? 'Drawing 1 image in background' : `Drawing ${activeJobs.length} images in background` }),
+                h('span', { class: 'bk-badge', text: 'Non-blocking' }),
+            ]),
+            ...activeJobs.map(job => h('div', { class: 'bk-as-actions' }, [
+                h('span', { class: 'bk-quiet', text: `${job.slot || job.kind} (${job.status})` }),
+                button('Cancel', {
+                    iconName: 'fa-xmark',
+                    onclick: () => void handleCancelArtJob(job.jobId),
+                }),
+            ])),
+        ]) : null;
+
+        const autoArtControls = canMutate() && ready ? h('div', { class: 'bk-as-checks' }, [
+            h('div', { class: 'bk-as-status-head' }, [
+                h('strong', { text: 'Auto-generate missing art as you play' }),
+                h('span', { class: 'bk-badge', text: `${autoUsed} / ${autoLimit} used` }),
+            ]),
+            h('label', { class: 'bk-as-check' }, [
+                h('input', {
+                    type: 'checkbox',
+                    checked: Boolean(autoArt.backgrounds),
+                    disabled: busy,
+                    onchange: event => void handleAutoArtToggle({ backgrounds: Boolean(event.target.checked) }),
+                }),
+                h('span', { text: 'Fill missing scene backgrounds automatically' }),
+            ]),
+            h('label', { class: 'bk-as-check' }, [
+                h('input', {
+                    type: 'checkbox',
+                    checked: Boolean(autoArt.sprites),
+                    disabled: busy,
+                    onchange: event => void handleAutoArtToggle({ sprites: Boolean(event.target.checked) }),
+                }),
+                h('span', { text: 'Fill missing character sprites automatically' }),
+            ]),
+        ]) : null;
+
         return h('div', { class: 'bk-as-source-body', dataset: { bkSourcePanel: 'qig' } }, [
             h('div', { class: 'bk-as-status-card', dataset: { bkReady: String(ready) } }, [
                 h('div', { class: 'bk-as-status-head' }, [
@@ -597,6 +727,8 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 h('p', { class: 'bk-quiet', text: summary }),
                 capabilityHint ? h('p', { class: 'bk-quiet', text: capabilityHint }) : null,
             ]),
+            queueCard,
+            autoArtControls,
             !campaignId ? h('p', { class: 'bk-quiet', text: 'Start or open a campaign to generate and save artwork for its scenes and characters.' }) : null,
             h('label', { class: 'bk-as-field' }, [
                 h('span', { text: 'Extra art cues (optional)' }),
@@ -611,6 +743,11 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                     className: 'bk-as-primary bk-as-qig-generate',
                     disabled: !canMutate() || !ready || busy,
                     onclick: () => void handleGenerateQig(),
+                }),
+                button('Quick generate (one tap)', {
+                    iconName: 'fa-bolt',
+                    disabled: !canMutate() || !ready || busy,
+                    onclick: () => void handleGenerateQig({ quick: true }),
                 }),
             ]),
         ]);
@@ -792,12 +929,13 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     ensureSelectedSlot();
     buildPreviewFrames();
     renderAll();
+    scheduleJobPoll();
 
     return h('section', { class: 'bk-asset-studio', 'aria-label': 'Sprite & Background Studio' }, [
         h('header', { class: 'bk-page-head' }, [
-            button('Back', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back?.() }),
+            button('Back', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => { stopJobPoll(); actions.back?.(); } }),
             heading('Sprite & Background Studio', 1, 'bk-heading'),
-            actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks(data.packDefaults?.sceneBgChapter || '') }) : null,
+            actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => { stopJobPoll(); actions.artPacks(data.packDefaults?.sceneBgChapter || ''); } }) : null,
         ]),
         data.archived ? h('p', {
             class: 'bk-as-banner',

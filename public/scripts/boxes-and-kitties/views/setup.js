@@ -104,6 +104,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         gmInStory: false,
         writeForPlayer: Boolean(settings?.writeForPlayer),
         useArtPacks: initialArtPacks,
+        openingArt: false,
+        autoArt: false,
         loreBooks: [],
         lorePathfinder: true,
         webSearch: savedWebMode,
@@ -160,6 +162,36 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const useArtPacksRow = h('label', { class: 'bk-accept', for: 'bk-setup-use-art-packs' }, [
         useArtPacksInput,
         h('span', { text: 'Use downloaded art' }),
+    ]);
+
+    const openingArtInput = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-opening-art',
+        class: 'bk-accept-box',
+        checked: draft.openingArt,
+        onchange: event => {
+            draft.openingArt = Boolean(event.target.checked);
+            refreshTerms();
+        },
+    });
+    const openingArtRow = h('label', { class: 'bk-accept', for: 'bk-setup-opening-art' }, [
+        openingArtInput,
+        h('span', { text: 'Create opening art automatically (Quick Image Gen)' }),
+    ]);
+
+    const autoArtInput = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-auto-art',
+        class: 'bk-accept-box',
+        checked: draft.autoArt,
+        onchange: event => {
+            draft.autoArt = Boolean(event.target.checked);
+            refreshTerms();
+        },
+    });
+    const autoArtRow = h('label', { class: 'bk-accept', for: 'bk-setup-auto-art' }, [
+        autoArtInput,
+        h('span', { text: 'Create missing art as I play (up to 4 images, never delays turns)' }),
     ]);
 
     const tiers = ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id, { kittyless }), note: tierNote(id) }));
@@ -227,6 +259,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
             draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
             draft.writeForPlayer ? h('li', { text: 'Persona voice: on. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
+            draft.openingArt ? h('li', { text: 'Opening art: queued automatically in the background with Quick Image Gen.' }) : null,
+            draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds and character sprites as you play (up to 4 images).' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
             draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
@@ -436,6 +470,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.gmInStory ? { gmInStory: true } : {}),
             writeForPlayer: Boolean(draft.writeForPlayer),
             useArtPacks: Boolean(draft.useArtPacks),
+            ...(draft.openingArt ? { openingArt: { background: true, gm: true } } : {}),
+            ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
@@ -531,7 +567,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         {
             id: 'story',
             label: 'Story',
-            nodes: [sectionTitle('Scenario'), gallery.element, useArtPacksRow, artPrompt],
+            nodes: [sectionTitle('Scenario'), gallery.element, useArtPacksRow, openingArtRow, autoArtRow, artPrompt],
         },
         {
             id: 'gm',

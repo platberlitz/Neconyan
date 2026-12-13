@@ -140,6 +140,7 @@ export function publicAssetRecord(campaignId, item) {
         provider: item.provider ? String(item.provider).slice(0, 64) : null,
         editReferenceId: item.editReferenceId ?? null,
         cutout: Boolean(item.cutout),
+        auto: Boolean(item.auto),
         focalX: clampFocal(item.focalX, 50),
         focalY: clampFocal(item.focalY, 50),
         focal: { x: clampFocal(item.focalX, 50), y: clampFocal(item.focalY, 50) },
@@ -182,6 +183,7 @@ export function saveCampaignAsset(root, id, {
     provider = null,
     editReferenceId = null,
     cutout = false,
+    auto = false,
     focalX = 50,
     focalY = 50,
 } = {}) {
@@ -203,6 +205,7 @@ export function saveCampaignAsset(root, id, {
         provider: provider ? String(provider).slice(0, 64) : null,
         editReferenceId: editReferenceId ? assertAssetId(editReferenceId) : null,
         cutout: Boolean(cutout),
+        auto: Boolean(auto),
         focalX: clampFocal(focalX, 50),
         focalY: clampFocal(focalY, 50),
         width: Number(width) || 0,

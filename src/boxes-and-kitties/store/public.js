@@ -2,6 +2,7 @@ import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { normaliseProseSettings } from '../prompts/banned-names.js';
 import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
+import { normaliseAutoArtSettings } from '../art/qig.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
@@ -482,6 +483,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 voice: state.table?.voice ?? null,
                 art: state.table?.art ?? null,
                 useArtPacks: state.table?.useArtPacks !== false,
+                autoArt: normaliseAutoArtSettings(state.table?.autoArt),
                 customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
                 writeForPlayer: state.table?.writeForPlayer === true,
                 prose: normaliseProseSettings(state.table?.prose),

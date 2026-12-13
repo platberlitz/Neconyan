@@ -29,9 +29,14 @@ import {
     validateSlot,
 } from './art/store.js';
 import {
-    generateCampaignQigAsset,
+    BK_AUTO_ART_MAX,
+    commitCampaignQigAsset,
     getQigStatus,
+    normaliseAutoArtSettings,
+    prepareCampaignQigRequest,
+    runCampaignQigProvider,
 } from './art/qig.js';
+import { createCampaignArtQueue } from './art/queue.js';
 import {
     assignCampaignSlot,
     cutoutCampaignAsset,
@@ -230,6 +235,90 @@ let spriteListerOverride = null;
 
 const runner = createJobRunner({ execute: executeJob, onFailure: handleJobFailure });
 
+const artQueue = createCampaignArtQueue({
+    withCampaignLock: (root, id, fn) => withLock(campaignLockKey(root, id), fn),
+    isFenced: (root, id) => isCampaignFenced(root, id),
+    onProgress: (root, id, progress) => {
+        publish(root, id, { type: 'art-progress', ...progress });
+    },
+    onStateChanged: (root, id) => {
+        publishFresh(root, id);
+    },
+    getQigRunner: () => qigOverride?.runner ?? null,
+    getQigSettingsOverride: () => qigOverride?.settings ?? null,
+});
+
+function scheduleAutoArtCheck(root, id) {
+    if (isCampaignFenced(root, id)) return;
+    queueMicrotask(() => {
+        if (isCampaignFenced(root, id)) return;
+        const directories = accountDirectories.get(root) ?? null;
+        const dataRoot = resolveArtDataRoot(root);
+        void artQueue.maybeQueueMissingAutoArt({
+            root,
+            directories,
+            dataRoot,
+            campaignId: id,
+        }).catch(() => { /* Auto art is best-effort and never blocks play. */ });
+    });
+}
+
+function scheduleOpeningArt(root, id, openingArt = null, autoArt = null) {
+    if (isCampaignFenced(root, id)) return;
+    const wantBg = Boolean(openingArt?.background);
+    const wantGm = Boolean(openingArt?.gm);
+    const hasAuto = Boolean(autoArt?.backgrounds || autoArt?.sprites);
+    if (!wantBg && !wantGm && !hasAuto) return;
+    queueMicrotask(() => {
+        if (isCampaignFenced(root, id)) return;
+        const directories = accountDirectories.get(root) ?? null;
+        const dataRoot = resolveArtDataRoot(root);
+        const cap = normaliseAutoArtSettings(autoArt).limit;
+        (async () => {
+            try {
+                const status = getQigStatus({ directories, settingsOverride: qigOverride?.settings ?? null });
+                if (!status.available) return;
+                if (wantBg) {
+                    let slot = 'scene';
+                    try {
+                        const loaded = loadCampaign(root, id);
+                        const locId = loaded.state?.scene?.location;
+                        if (locId) slot = `location:${locId}`;
+                    } catch { /* fall back to scene */ }
+                    await artQueue.enqueue({
+                        root,
+                        directories,
+                        campaignId: id,
+                        auto: true,
+                        autoLimit: cap,
+                        payload: { kind: 'background', slot, autoAssign: true },
+                    });
+                }
+                if (wantGm) {
+                    await artQueue.enqueue({
+                        root,
+                        directories,
+                        campaignId: id,
+                        auto: true,
+                        autoLimit: cap,
+                        payload: { kind: 'sprite', slot: 'gm:neutral', cutout: true, autoAssign: true },
+                    });
+                }
+                if (hasAuto) {
+                    await artQueue.maybeQueueMissingAutoArt({
+                        root,
+                        directories,
+                        dataRoot,
+                        campaignId: id,
+                    });
+                }
+            } catch {
+                // Opening and auto art are strictly non-blocking.
+            }
+        })();
+    });
+}
+
 function now() {
     return new Date().toISOString();
 }
@@ -263,6 +352,7 @@ export async function cancelCampaignWork(accountRoot, id, {
     const key = streamKey(root, id);
     tacticJobs.delete(key);
     const result = await runner.cancelCampaign(campaignJobKey(root, id), { reason, fence, join, timeoutMs });
+    const artResult = await artQueue.cancelCampaignJobs(root, id, { waitMs: Math.min(timeoutMs, 5000) });
     clearProgress(root, id);
     if (fence) {
         streamHub.clearCampaign(root, id);
@@ -272,7 +362,7 @@ export async function cancelCampaignWork(accountRoot, id, {
     if (clearPendingCheckpoint) {
         clearCheckpoint(root, id);
     }
-    return result;
+    return { ...result, cancelledArtJobs: artResult.cancelled };
 }
 
 export function fenceCampaignWork(accountRoot, id, reason = 'fenced') {
@@ -373,6 +463,16 @@ function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
     const openingPending = isOpeningPending(root, id, loaded.state);
     const progress = progressFor(root, id);
     view.storyteller = { notice: storytellerNotice(root, id, loaded.state, openingPending), openingPending, progress };
+    const autoLimit = normaliseAutoArtSettings(loaded.state?.table?.autoArt).limit;
+    const jobsSnap = artQueue.listJobs(root, id, autoLimit);
+    view.artJobs = {
+        pendingCount: jobsSnap.pendingCount,
+        activeCount: jobsSnap.activeCount,
+        queuedCount: jobsSnap.queuedCount,
+        autoUsed: jobsSnap.autoUsed,
+        autoLimit: jobsSnap.autoLimit,
+        autoRemaining: jobsSnap.autoRemaining,
+    };
     return view;
 }
 
@@ -850,12 +950,17 @@ function finishJob(root, id, loaded, world, events, at) {
         if (isCampaignFenced(root, id)) return;
         state = commitEvents(root, id, state, events, { at, campaign: loaded.campaign });
         clearCheckpoint(root, id);
+        if (state.status === 'active' && artQueue.flushDeferredAssignmentsSync(root, id) > 0) {
+            state = loadCampaign(root, id).state;
+        }
         crashPoint('job:after-commit');
         publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
+        if (state.status === 'active') scheduleAutoArtCheck(root, id);
     } else {
         clearCheckpoint(root, id);
     }
     if (state.status === 'ending') {
+        void artQueue.cancelCampaignJobs(root, id, { waitMs: 500 });
         sealCampaign(root, id, { at });
         clearCheckpoint(root, id);
         publish(root, id, { type: 'sealed', id });
@@ -1324,9 +1429,13 @@ async function executeOpening(job) {
                 publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
                 return;
             }
-            const state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
+            let state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
             clearCheckpoint(root, id);
+            if (state.status === 'active' && artQueue.flushDeferredAssignmentsSync(root, id) > 0) {
+                state = loadCampaign(root, id).state;
+            }
             publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, world) });
+            if (state.status === 'active') scheduleAutoArtCheck(root, id);
         });
     } finally {
         if (!job.abandoned || job.timedOut) clearProgress(root, id);
@@ -2127,12 +2236,19 @@ function tableCommand(state, game, body) {
     if (body.useArtPacks !== undefined) {
         table.useArtPacks = Boolean(body.useArtPacks);
     }
+    if (body.autoArt !== undefined) {
+        table.autoArt = normaliseAutoArtSettings(body.autoArt, table.autoArt);
+    }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
     return { events: changed ? [{ type: 'table.changed', turn: state.turn, data: { table } }] : [] };
 }
 
 export async function setTable(accountRoot, id, body) {
     const { view } = await play(accountRoot, id, tableCommand, body);
+    const autoArt = view?.state?.table?.autoArt;
+    if (body?.autoArt && (autoArt?.backgrounds || autoArt?.sprites)) {
+        scheduleAutoArtCheck(rootFor(accountRoot), id);
+    }
     return { status: 200, body: { seq: view.state.seq, state: view.state, campaign: view } };
 }
 
@@ -2486,6 +2602,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
         const useArtPacks = body.useArtPacks !== undefined
             ? Boolean(body.useArtPacks)
             : (accountSettingsValues.useArtPacks !== false);
+        const autoArt = normaliseAutoArtSettings(body.autoArt);
         const frozen = {
             ...rulesTerms(),
             ...rulesPromptTerms(),
@@ -2513,7 +2630,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
                 hardRulesLocked: true,
             },
         };
-        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer, prose, tropeGuard, useArtPacks });
+        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer, prose, tropeGuard, useArtPacks, autoArt });
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,
@@ -2541,6 +2658,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);
             const state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
             ensureOpeningJob(root, created.id);
+            scheduleOpeningArt(root, created.id, body.openingArt, autoArt);
             const view = viewOf(root, created.id, { ...loaded, state }, world);
             return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
         });
@@ -3772,6 +3890,17 @@ export async function listCampaignArtAssets(accountRoot, id) {
         };
     }
     const qig = await getQigArtStatus(accountRoot);
+    let autoArt = normaliseAutoArtSettings();
+    if (!archived) {
+        try {
+            const loaded = loadCampaign(root, id);
+            autoArt = normaliseAutoArtSettings(loaded.state?.table?.autoArt);
+        } catch { /* default cap */ }
+    }
+    const autoLimit = autoArt.limit;
+    const artJobs = archived
+        ? { jobs: [], activeCount: 0, queuedCount: 0, pendingCount: 0, autoUsed: 0, autoLimit, autoRemaining: autoLimit }
+        : artQueue.listJobs(root, id, autoLimit);
     return {
         campaignId: id,
         archived,
@@ -3781,6 +3910,8 @@ export async function listCampaignArtAssets(accountRoot, id) {
         availableSlots: listed.availableSlots,
         packDefaults,
         qig,
+        autoArt,
+        artJobs,
     };
 }
 
@@ -3864,49 +3995,108 @@ export async function readCampaignArtAsset(accountRoot, id, assetId) {
     return readCampaignAssetById(root, id, assetId);
 }
 
+export async function listCampaignArtJobs(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const { archived } = resolveCampaignOrArchiveDir(root, id);
+    let autoLimit = BK_AUTO_ART_MAX;
+    if (!archived) {
+        const loaded = loadCampaign(root, id);
+        autoLimit = normaliseAutoArtSettings(loaded.state?.table?.autoArt).limit;
+    }
+    return archived
+        ? { campaignId: id, jobs: [], activeCount: 0, queuedCount: 0, pendingCount: 0, autoUsed: 0, autoLimit, autoRemaining: autoLimit }
+        : { campaignId: id, ...artQueue.listJobs(root, id, autoLimit) };
+}
+
+export async function cancelCampaignArtJob(accountRoot, id, jobId) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    resolveCampaignOrArchiveDir(root, id);
+    const res = artQueue.cancelJob(root, id, String(jobId || ''));
+    return { campaignId: id, jobId: String(jobId || ''), ...res };
+}
+
 export async function generateCampaignArtAsset(accountRoot, id, body, options = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
-    return withLock(campaignLockKey(root, id), async () => {
-        assertWritableCampaign(root, id);
-        const loaded = loadCampaign(root, id);
-        const world = readWorld(loaded.dir);
-        const slotInfo = body?.slot ? validateSlot(body.slot) : null;
-        const kind = body?.kind === 'sprite' || slotInfo?.kind === 'sprite' ? 'sprite' : 'background';
-        const slot = slotInfo ? slotInfo.slot : (kind === 'background' ? 'scene' : 'gm:neutral');
-        const directories = options.directories ?? directoriesFor(root, accountRoot);
-        const locationId = loaded.state?.scene?.location;
-        const locationObj = (world?.sealed?.locations ?? []).find(entry => entry.id === locationId);
-        const gmName = loaded.campaign?.frozen?.gm?.displayName || 'Narrator';
-        const actorName = body?.actorName || (slot.startsWith('gm:') ? gmName : (body?.label || 'Companion'));
-        const expression = body?.expression || (slot.startsWith('gm:') ? slot.slice(3) : 'neutral');
+    const directories = options.directories ?? directoriesFor(root, accountRoot);
+    const slotInfo = body?.slot ? validateSlot(body.slot) : null;
+    const kind = body?.kind === 'sprite' || slotInfo?.kind === 'sprite' ? 'sprite' : 'background';
+    const slot = slotInfo ? slotInfo.slot : (kind === 'background' ? 'scene' : 'gm:neutral');
+    const payload = {
+        kind,
+        slot,
+        label: body?.label ?? '',
+        subject: body?.subject ?? '',
+        styleNote: body?.styleNote ?? '',
+        locationName: body?.locationName ?? '',
+        actorName: body?.actorName ?? '',
+        actorRole: body?.actorRole ?? '',
+        expression: body?.expression ?? '',
+        chromaKey: body?.chromaKey === 'green' ? 'green' : 'magenta',
+        cutout: body?.cutout !== false,
+        useReference: Boolean(body?.useReference || body?.referenceAssetId),
+        referenceAssetId: body?.referenceAssetId ?? null,
+        focal: body?.focal,
+        autoAssign: body?.autoAssign !== false,
+    };
 
-        const generated = await generateCampaignQigAsset({
+    if (body?.backgroundJob === true) {
+        let autoLimit = BK_AUTO_ART_MAX;
+        try {
+            const loaded = loadCampaign(root, id);
+            autoLimit = normaliseAutoArtSettings(loaded.state?.table?.autoArt).limit;
+        } catch { /* validate inside enqueue */ }
+        const queued = await artQueue.enqueue({
             root,
-            campaignId: id,
             directories,
-            kind,
-            slot,
-            label: body?.label ?? '',
-            subject: body?.subject ?? '',
-            styleNote: body?.styleNote ?? '',
-            genre: loaded.campaign?.frozen?.genre ?? '',
-            locationName: body?.locationName || locationObj?.name || '',
-            sceneTitle: loaded.state?.scene?.title || '',
-            sceneSummary: body?.sceneSummary || loaded.state?.opening?.text || '',
-            actorName,
-            actorRole: body?.actorRole || '',
-            expression,
-            chromaKey: body?.chromaKey === 'green' ? 'green' : 'magenta',
-            useReference: Boolean(body?.useReference || body?.referenceAssetId),
-            referenceAssetId: body?.referenceAssetId ?? null,
-            focal: body?.focal,
-            signal: options.signal ?? null,
+            campaignId: id,
+            payload,
+            auto: Boolean(body?.auto),
+            autoLimit,
             qigRunner: options.qigRunner ?? qigOverride?.runner ?? null,
             settingsOverride: options.settingsOverride ?? qigOverride?.settings ?? null,
         });
+        return { background: true, ...queued };
+    }
 
+    // Synchronous path: prepare under a short lock, run provider outside the
+    // lock so turns stay responsive, then commit under a second short lock.
+    const prepared = await withLock(campaignLockKey(root, id), () => {
+        if (isCampaignFenced(root, id)) {
+            throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
+        }
+        assertWritableCampaign(root, id);
+        return prepareCampaignQigRequest({
+            root,
+            campaignId: id,
+            directories,
+            ...payload,
+            auto: Boolean(body?.auto),
+            settingsOverride: options.settingsOverride ?? qigOverride?.settings ?? null,
+        });
+    });
+
+    const encoded = await runCampaignQigProvider({
+        prepared,
+        directories,
+        qigRunner: options.qigRunner ?? qigOverride?.runner ?? null,
+        signal: options.signal ?? null,
+    });
+
+    return withLock(campaignLockKey(root, id), () => {
+        if (isCampaignFenced(root, id)) {
+            throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
+        }
+        const generated = commitCampaignQigAsset({
+            root,
+            campaignId: id,
+            prepared,
+            encoded,
+        });
         const fresh = loadCampaign(root, id);
+        const world = readWorld(fresh.dir);
         const view = viewOf(root, id, fresh, world);
         publish(root, id, { type: 'state', view });
         return {

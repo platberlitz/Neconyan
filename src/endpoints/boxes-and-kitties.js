@@ -218,6 +218,17 @@ const loreShape = closed({
     pathfinder: { check: value => typeof value === 'boolean', code: 'bad_lore' },
 });
 
+const autoArtShape = closed({
+    backgrounds: { check: value => typeof value === 'boolean', code: 'bad_auto_art' },
+    sprites: { check: value => typeof value === 'boolean', code: 'bad_auto_art' },
+    limit: { check: value => Number.isInteger(value) && value >= 1 && value <= 4, code: 'bad_auto_art' },
+});
+
+const openingArtShape = closed({
+    background: { check: value => typeof value === 'boolean', code: 'bad_opening_art' },
+    gm: { check: value => typeof value === 'boolean', code: 'bad_opening_art' },
+});
+
 const BEGIN_FIELDS = {
     tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -238,6 +249,8 @@ const BEGIN_FIELDS = {
     prose: { check: nested(proseShape), code: 'bad_prose' },
     tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
+    autoArt: { check: nested(autoArtShape), code: 'bad_auto_art' },
+    openingArt: { check: nested(openingArtShape), code: 'bad_opening_art' },
 };
 
 const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };
@@ -351,6 +364,7 @@ export const SCHEMAS = Object.freeze({
         prose: { check: nested(proseShape), code: 'bad_prose' },
         tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
         useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
+        autoArt: { check: nested(autoArtShape), code: 'bad_auto_art' },
     }),
     settings: closed({
         revision: SETTINGS_REVISION,
@@ -401,8 +415,12 @@ export const SCHEMAS = Object.freeze({
         actorRole: { check: isString(160), code: 'bad_asset_label' },
         expression: { check: value => typeof value === 'string' && /^[a-z]{1,24}$/.test(value), code: 'bad_asset_expression' },
         chromaKey: { check: value => value === 'magenta' || value === 'green', code: 'bad_chroma_key' },
+        cutout: { check: isBoolean, code: 'bad_cutout' },
         useReference: { check: isBoolean, code: 'bad_request' },
         referenceAssetId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,40}$/.test(value)), code: 'bad_asset_id' },
+        backgroundJob: { check: isBoolean, code: 'bad_request' },
+        autoAssign: { check: isBoolean, code: 'bad_request' },
+        auto: { check: isBoolean, code: 'bad_request' },
         focal: {
             check: value => isPlainObject(value)
                 && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x)))
@@ -944,6 +962,15 @@ router.get('/campaigns/:id/assets', route(QUERIES.none, async (request, response
     response.json(await bk.listCampaignArtAssets(accountRoot(request), request.params.id));
 }));
 
+router.get('/campaigns/:id/assets/jobs', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listCampaignArtJobs(accountRoot(request), request.params.id));
+}));
+
+router.post('/campaigns/:id/assets/jobs/:jobId/cancel', route(QUERIES.none, async (request, response) => {
+    SCHEMAS.empty(request.body ?? {});
+    response.json(await bk.cancelCampaignArtJob(accountRoot(request), request.params.id, request.params.jobId));
+}));
+
 router.get('/campaigns/:id/assets/:assetId', route(QUERIES.portrait, async (request, response) => {
     const picture = await bk.readCampaignArtAsset(accountRoot(request), request.params.id, request.params.assetId);
     if (!picture) throw new RequestError(404, 'not_found', 'No such campaign artwork.');
@@ -955,6 +982,11 @@ router.get('/campaigns/:id/assets/:assetId', route(QUERIES.portrait, async (requ
 
 router.post('/campaigns/:id/assets/generate', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.artGenerate(request.body);
+    if (body.backgroundJob) {
+        const result = await bk.generateCampaignArtAsset(accountRoot(request), request.params.id, body);
+        response.status(202).json(result);
+        return;
+    }
     const controller = new AbortController();
     response.on('close', () => {
         if (!response.writableEnded) controller.abort();
@@ -1082,6 +1114,8 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/skip-narration',
     'PUT /campaigns/:id/table',
     'GET /campaigns/:id/assets',
+    'GET /campaigns/:id/assets/jobs',
+    'POST /campaigns/:id/assets/jobs/:jobId/cancel',
     'GET /campaigns/:id/assets/:assetId',
     'POST /campaigns/:id/assets/generate',
     'POST /campaigns/:id/assets/upload',
