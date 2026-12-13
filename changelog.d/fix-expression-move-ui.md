@@ -1,0 +1,1 @@
+- You can drag and resize Character Expressions in desktop Roleplay again with Movable panels enabled.
