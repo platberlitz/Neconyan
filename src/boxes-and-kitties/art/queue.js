@@ -182,6 +182,7 @@ export function createCampaignArtQueue({
     onStateChanged,
     getQigRunner,
     getQigSettingsOverride,
+    getArtInstructions,
 } = {}) {
     const queues = new Map();
     const recent = new Map();
@@ -288,6 +289,7 @@ export function createCampaignArtQueue({
                 ...payload,
                 auto: Boolean(auto),
                 settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
+                getArtInstructions: () => getArtInstructions?.(root) ?? '',
             });
 
             const existing = getQueue(key).find(
@@ -391,6 +393,7 @@ export function createCampaignArtQueue({
                     expression: expr,
                     auto: false,
                     settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
+                    getArtInstructions: () => getArtInstructions?.(root) ?? '',
                 });
                 return { expr, prepared };
             });

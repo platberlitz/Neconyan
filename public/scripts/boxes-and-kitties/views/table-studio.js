@@ -365,6 +365,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         },
     });
     const promptHost = h('div', { class: 'bk-studio-prompt-host' });
+    const artInstructionsHost = h('div', { class: 'bk-studio-art-instructions-host' });
     const proseHost = h('div', { class: 'bk-studio-prose-host' });
     const tropeGuardHost = h('div', { class: 'bk-studio-trope-guard-host' });
     const personaVoiceHost = h('div', { class: 'bk-studio-persona-voice-host' });
@@ -428,6 +429,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prompt' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Rules & narrator notes')]),
                 promptHost,
+            ]),
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'art-instructions' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Image generation instructions')]),
+                artInstructionsHost,
             ]),
         ]),
         'stage-type': h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'stage-type' } }, [
@@ -1288,93 +1293,76 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         renderLooks();
     }
 
-    async function saveDefaultCustomPrompt(next) {
+    async function putGlobalSetting(patch) {
         await flush();
         try {
-            const saved = await api.putSettings(look.get().revision, { customPrompt: String(next ?? '') });
+            const saved = await api.putSettings(look.get().revision, patch);
             look.adopt(saved);
-            say('Default narrator notes saved.');
-            return 'Default narrator notes saved.';
+            return saved;
         } catch (error) {
             if (error?.code === 'settings_conflict' && error.data?.settings) {
                 look.adopt(error.data.settings);
-                const retry = await api.putSettings(look.get().revision, { customPrompt: String(next ?? '') });
+                const retry = await api.putSettings(look.get().revision, patch);
                 look.adopt(retry);
-                say('Default narrator notes saved.');
-                return 'Default narrator notes saved.';
+                return retry;
             }
             throw error;
         }
+    }
+
+    function adoptCampaign(payload) {
+        if (payload?.campaign) activeCampaign = payload.campaign;
+        else if (payload?.state) activeCampaign = { ...(activeCampaign || {}), state: payload.state };
+        const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
+        if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
+    }
+
+    async function putCampaignTable(patch) {
+        try {
+            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, ...patch }));
+        } catch (error) {
+            if (error?.code === 'stale_seq') {
+                adoptCampaign(await api.campaign(campaignId));
+                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, ...patch }));
+            } else {
+                throw error;
+            }
+        }
+    }
+
+    async function saveDefaultCustomPrompt(next) {
+        await putGlobalSetting({ customPrompt: String(next ?? '') });
+        say('Default narrator notes saved.');
+        return 'Default narrator notes saved.';
     }
 
     async function saveCampaignCustomPrompt(next) {
         if (!campaignId || !api.putTable) return saveDefaultCustomPrompt(next);
-        const adoptCampaign = payload => {
-            if (payload?.campaign) {
-                activeCampaign = payload.campaign;
-            } else if (payload?.state) {
-                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
-            }
-            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
-            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
-        };
-        try {
-            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, customPrompt: String(next ?? '') }));
-            say('Campaign narrator notes saved.');
-            return 'Campaign narrator notes saved.';
-        } catch (error) {
-            if (error?.code === 'stale_seq') {
-                adoptCampaign(await api.campaign(campaignId));
-                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, customPrompt: String(next ?? '') }));
-                say('Campaign narrator notes saved.');
-                return 'Campaign narrator notes saved.';
-            }
-            throw error;
-        }
+        const text = String(next ?? '');
+        await putCampaignTable({ customPrompt: text });
+        await putGlobalSetting({ customPrompt: text }).catch(() => {});
+        say('Campaign narrator notes saved.');
+        return 'Campaign narrator notes saved.';
     }
 
     async function saveDefaultWriteForPlayer(next) {
-        await flush();
         const enabled = Boolean(next);
         try {
-            look.adopt(await api.putSettings(look.get().revision, { writeForPlayer: enabled }));
+            await putGlobalSetting({ writeForPlayer: enabled });
             say(enabled ? 'Default persona voice turned on for new campaigns.' : 'Default persona voice turned off.');
         } catch (error) {
-            if (error?.name === 'AbortError') return;
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                look.adopt(error.data.settings);
-                look.adopt(await api.putSettings(look.get().revision, { writeForPlayer: enabled }));
-                say(enabled ? 'Default persona voice turned on for new campaigns.' : 'Default persona voice turned off.');
-                return;
-            }
-            say(error?.message || 'That setting could not be saved.');
+            if (error?.name !== 'AbortError') say(error?.message || 'That setting could not be saved.');
         }
     }
 
     async function saveCampaignWriteForPlayer(next) {
         if (!campaignId || !api.putTable) return saveDefaultWriteForPlayer(next);
         const enabled = Boolean(next);
-        const adoptCampaign = payload => {
-            if (payload?.campaign) {
-                activeCampaign = payload.campaign;
-            } else if (payload?.state) {
-                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
-            }
-            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
-            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
-        };
         try {
-            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, writeForPlayer: enabled }));
+            await putCampaignTable({ writeForPlayer: enabled });
             say(enabled ? 'Game Master can write short persona lines from the next turn.' : 'Game Master will no longer write lines for your persona.');
         } catch (error) {
-            if (error?.name === 'AbortError') return;
-            if (error?.code === 'stale_seq') {
-                adoptCampaign(await api.campaign(campaignId));
-                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, writeForPlayer: enabled }));
-                say(enabled ? 'Game Master can write short persona lines from the next turn.' : 'Game Master will no longer write lines for your persona.');
-                return;
-            }
-            say(error?.message || 'That setting could not be saved.');
+            if (error?.name !== 'AbortError') say(error?.message || 'That setting could not be saved.');
         }
     }
 
@@ -1420,19 +1408,12 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     async function saveDefaultUseArtPacks(next) {
-        await flush();
         const enabled = Boolean(next);
         try {
-            look.adopt(await api.putSettings(look.get().revision, { useArtPacks: enabled }));
+            await putGlobalSetting({ useArtPacks: enabled });
             say(enabled ? 'Downloaded art will match new campaigns automatically.' : 'Downloaded art turned off for new campaigns.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                look.adopt(error.data.settings);
-                look.adopt(await api.putSettings(look.get().revision, { useArtPacks: enabled }));
-                say(enabled ? 'Downloaded art will match new campaigns automatically.' : 'Downloaded art turned off for new campaigns.');
-                return;
-            }
             say(error?.message || 'That setting could not be saved.');
             throw error;
         }
@@ -1441,26 +1422,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     async function saveCampaignUseArtPacks(next) {
         if (!campaignId || !api.putTable) return saveDefaultUseArtPacks(next);
         const enabled = Boolean(next);
-        const adoptCampaign = payload => {
-            if (payload?.campaign) {
-                activeCampaign = payload.campaign;
-            } else if (payload?.state) {
-                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
-            }
-            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
-            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
-        };
         try {
-            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, useArtPacks: enabled }));
+            await putCampaignTable({ useArtPacks: enabled });
             say(enabled ? 'Downloaded art packs enabled for this campaign.' : 'Downloaded art packs disabled for this campaign.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
-            if (error?.code === 'stale_seq') {
-                adoptCampaign(await api.campaign(campaignId));
-                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, useArtPacks: enabled }));
-                say(enabled ? 'Downloaded art packs enabled for this campaign.' : 'Downloaded art packs disabled for this campaign.');
-                return;
-            }
             say(error?.message || 'That setting could not be saved.');
             throw error;
         }
@@ -1508,56 +1474,32 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     async function saveDefaultProse(next) {
-        await flush();
-        try {
-            const saved = await api.putSettings(look.get().revision, { prose: next });
-            look.adopt(saved);
-            say('Default prose settings saved.');
-            return 'Default prose settings saved.';
-        } catch (error) {
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                look.adopt(error.data.settings);
-                const retry = await api.putSettings(look.get().revision, { prose: next });
-                look.adopt(retry);
-                say('Default prose settings saved.');
-                return 'Default prose settings saved.';
-            }
-            throw error;
-        }
+        await putGlobalSetting({ prose: next });
+        say('Default prose settings saved.');
+        return 'Default prose settings saved.';
     }
 
     async function saveCampaignProse(next) {
         if (!campaignId || !api.putTable) return saveDefaultProse(next);
-        const adoptCampaign = payload => {
-            if (payload?.campaign) {
-                activeCampaign = payload.campaign;
-            } else if (payload?.state) {
-                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
-            }
-            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
-            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
-        };
-        try {
-            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, prose: next }));
-            say('Campaign prose settings saved.');
-            return 'Campaign prose settings saved.';
-        } catch (error) {
-            if (error?.code === 'stale_seq') {
-                adoptCampaign(await api.campaign(campaignId));
-                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, prose: next }));
-                say('Campaign prose settings saved.');
-                return 'Campaign prose settings saved.';
-            }
-            throw error;
+        await putCampaignTable({ prose: next });
+        if (next?.polishMode) {
+            const currentGlobalProse = look.get().values?.prose || {};
+            await putGlobalSetting({ prose: { ...currentGlobalProse, polishMode: next.polishMode } }).catch(() => {});
         }
+        say('Campaign prose settings saved.');
+        return 'Campaign prose settings saved.';
     }
 
     function mountProsePanel(savedSettings) {
         const isCampaign = Boolean(activeCampaign && campaignId);
         const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const globalProse = savedSettings?.values?.prose ?? look.get().values?.prose;
+        const campaignProse = activeCampaign?.state?.table?.prose;
         const initial = isCampaign
-            ? activeCampaign.state?.table?.prose
-            : (savedSettings?.values?.prose ?? look.get().values?.prose);
+            ? (isSealed
+                ? campaignProse
+                : { ...(campaignProse || {}), ...(globalProse?.polishMode ? { polishMode: globalProse.polishMode } : {}) })
+            : globalProse;
         const orchestration = savedSettings?.values?.orchestration ?? look.get().values?.orchestration ?? 'swift';
         const panel = createProseControls({
             initial,
@@ -1572,50 +1514,16 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     async function saveDefaultTropeGuard(next) {
-        await flush();
-        try {
-            const saved = await api.putSettings(look.get().revision, { tropeGuard: next });
-            look.adopt(saved);
-            say('Default Trope Guard settings saved.');
-            return saved?.values?.tropeGuard ?? next;
-        } catch (error) {
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                look.adopt(error.data.settings);
-                const retry = await api.putSettings(look.get().revision, { tropeGuard: next });
-                look.adopt(retry);
-                say('Default Trope Guard settings saved.');
-                return retry?.values?.tropeGuard ?? next;
-            }
-            throw error;
-        }
+        const saved = await putGlobalSetting({ tropeGuard: next });
+        say('Default Trope Guard settings saved.');
+        return saved?.values?.tropeGuard ?? next;
     }
 
     async function saveCampaignTropeGuard(next) {
         if (!campaignId || !api.putTable) return saveDefaultTropeGuard(next);
-        const adoptCampaign = payload => {
-            if (payload?.campaign) {
-                activeCampaign = payload.campaign;
-            } else if (payload?.state) {
-                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
-            }
-            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
-            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
-        };
-        try {
-            const result = await api.putTable(campaignId, { seq: activeSeq, tropeGuard: next });
-            adoptCampaign(result);
-            say('Campaign Trope Guard settings saved.');
-            return activeCampaign?.state?.table?.tropeGuard ?? next;
-        } catch (error) {
-            if (error?.code === 'stale_seq') {
-                adoptCampaign(await api.campaign(campaignId));
-                const retry = await api.putTable(campaignId, { seq: activeSeq, tropeGuard: next });
-                adoptCampaign(retry);
-                say('Campaign Trope Guard settings saved.');
-                return activeCampaign?.state?.table?.tropeGuard ?? next;
-            }
-            throw error;
-        }
+        await putCampaignTable({ tropeGuard: next });
+        say('Campaign Trope Guard settings saved.');
+        return activeCampaign?.state?.table?.tropeGuard ?? next;
     }
 
     function mountTropeGuardPanel(savedSettings) {
@@ -1636,9 +1544,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     function mountPromptPanel(savedSettings) {
         const isCampaign = Boolean(activeCampaign && campaignId);
         const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const globalPrompt = String(savedSettings?.values?.customPrompt ?? look.get().values?.customPrompt ?? '');
+        const campaignPrompt = String(activeCampaign?.state?.table?.customPrompt ?? '');
         const initialValue = isCampaign
-            ? String(activeCampaign.state?.table?.customPrompt ?? '')
-            : String(savedSettings?.values?.customPrompt ?? look.get().values?.customPrompt ?? '');
+            ? (isSealed ? campaignPrompt : (globalPrompt || campaignPrompt))
+            : globalPrompt;
         const panel = createPromptPanel({
             hardRules: rulesMeta?.hardRules,
             initialValue,
@@ -1646,8 +1556,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             inputId: 'bk-custom-prompt-input',
             label: isCampaign ? 'Campaign narrator notes (optional)' : 'Default narrator notes (optional)',
             description: isCampaign
-                ? 'Adjust tone, wording and pacing for this campaign. Frozen hard rules stay locked and cannot be changed.'
-                : 'Default tone, wording and pacing notes for new campaigns. Frozen hard rules always take priority.',
+                ? 'Adjust tone, wording and pacing across active campaigns. Frozen hard rules stay locked and cannot be changed.'
+                : 'Global tone, wording and pacing notes across active campaigns. Frozen hard rules always take priority.',
             readOnly: isSealed,
             readOnlyReason: isSealed ? 'This campaign is sealed in the archive. Narrator notes can no longer be changed.' : '',
             saveLabel: isCampaign ? 'Save campaign notes' : 'Save default notes',
@@ -1659,6 +1569,41 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             } : null,
         });
         promptHost.replaceChildren(panel.element);
+    }
+
+    function mountArtInstructions(savedSettings) {
+        const maxChars = Number(rulesMeta?.artInstructionsMaxChars) || 240;
+        const input = h('textarea', {
+            id: 'bk-studio-art-instructions',
+            class: 'bk-prose-textarea',
+            rows: '2',
+            maxlength: String(maxChars),
+            placeholder: 'Optional global Quick Image Gen instructions (e.g. watercolour ink wash, warm lamplight)...',
+        });
+        input.value = String(savedSettings?.values?.artInstructions ?? look.get().values?.artInstructions ?? '');
+        const saveBtn = button('Save image instructions', {
+            iconName: 'fa-check',
+            className: 'bk-studio-save-art-instructions',
+            onclick: async () => {
+                saveBtn.disabled = true;
+                try {
+                    await putGlobalSetting({ artInstructions: input.value });
+                    say('Global image generation instructions saved.');
+                } catch (error) {
+                    say(error?.message || 'Image generation instructions could not be saved.');
+                } finally {
+                    saveBtn.disabled = false;
+                }
+            },
+        });
+        artInstructionsHost.replaceChildren(
+            h('div', { class: 'bk-studio-field' }, [
+                h('label', { class: 'bk-studio-label', for: 'bk-studio-art-instructions', text: 'Quick Image Gen custom instructions (global)' }),
+                h('p', { class: 'bk-quiet bk-studio-note', text: 'Applied to scene backgrounds and sprites across active campaigns unless overridden for one image.' }),
+                input,
+                saveBtn,
+            ]),
+        );
     }
 
     signal?.addEventListener('abort', () => window.clearTimeout(saveTimer), { once: true });
@@ -1679,6 +1624,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     mountProsePanel(loadedSettings);
     mountTropeGuardPanel(loadedSettings);
     mountPromptPanel(loadedSettings);
+    mountArtInstructions(loadedSettings);
     render();
     narrator.draw();
     concurrency.draw();

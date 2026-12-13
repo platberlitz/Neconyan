@@ -75,7 +75,7 @@ import { createAvatar } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { newSeedHex } from './rules/dice.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
-import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
+import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import freeActionAdjudicateModule from './modules/free-action-adjudicate.js';
@@ -278,6 +278,7 @@ const artQueue = createCampaignArtQueue({
     },
     getQigRunner: () => qigOverride?.runner ?? null,
     getQigSettingsOverride: () => qigOverride?.settings ?? null,
+    getArtInstructions: root => readSettings(root).values?.artInstructions ?? '',
 });
 
 function scheduleAutoArtCheck(root, id) {
@@ -1031,13 +1032,15 @@ function finishJob(root, id, loaded, world, events, at) {
 }
 
 function narrationInput(root, loaded, world) {
-    const lore = { spokenLinesWakeLore: readSettings(root).values?.spokenLinesWakeLore !== false };
+    const accountSettings = readSettings(root).values ?? {};
+    const lore = { spokenLinesWakeLore: accountSettings.spokenLinesWakeLore !== false };
     return {
         campaign: loaded.campaign,
         world,
         state: loaded.state,
         persona: readPersona(loaded.dir),
         cast: readCampaignCast(loaded.dir),
+        accountSettings,
         lore,
     };
 }
@@ -3514,6 +3517,7 @@ export function rules() {
         concurrencyProfiles: [...CONCURRENCY_PROFILES],
         decision: { sources: [...DECISION_SOURCES], presets: decisionPresetOptions() },
         customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
+        artInstructionsMaxChars: ART_INSTRUCTIONS_MAX_CHARS,
         hardRules: HARD_RULES_SUMMARY,
     };
 }
@@ -3539,6 +3543,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     decision: DECISION_DEFAULTS,
     decisionFallbacks: Object.freeze([]),
     customPrompt: '',
+    artInstructions: '',
     writeForPlayer: false,
     prose: PROSE_DEFAULTS,
     tropeGuard: TROPE_GUARD_DEFAULTS,
@@ -3567,6 +3572,7 @@ function settingsView(settings) {
             decision: normaliseDecisionSetting(values.decision),
             decisionFallbacks: normaliseDecisionFallbacks(values.decisionFallbacks, values.decision),
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
+            artInstructions: normaliseCustomPrompt(values.artInstructions, ART_INSTRUCTIONS_MAX_CHARS),
             writeForPlayer: values.writeForPlayer === true,
             prose: normaliseProseSettings(values.prose),
             tropeGuard: normaliseTropeGuardSettings(values.tropeGuard),
@@ -3680,6 +3686,9 @@ export async function putSettings(accountRoot, body) {
     }
     if (patch.customPrompt !== undefined) {
         patch.customPrompt = normaliseCustomPrompt(patch.customPrompt, CUSTOM_PROMPT_MAX_CHARS);
+    }
+    if (patch.artInstructions !== undefined) {
+        patch.artInstructions = normaliseCustomPrompt(patch.artInstructions, ART_INSTRUCTIONS_MAX_CHARS);
     }
     if (patch.writeForPlayer !== undefined) {
         patch.writeForPlayer = Boolean(patch.writeForPlayer);
@@ -4504,6 +4513,7 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
             ...payload,
             auto: Boolean(body?.auto),
             settingsOverride: options.settingsOverride ?? qigOverride?.settings ?? null,
+            getArtInstructions: () => readSettings(root).values?.artInstructions ?? '',
         });
     });
 

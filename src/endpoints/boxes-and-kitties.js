@@ -7,7 +7,7 @@ import express from 'express';
 import * as bk from '../boxes-and-kitties/service.js';
 import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
-import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
+import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
 import {
     DIRECTOR_STYLES,
@@ -133,6 +133,7 @@ const settingsPatch = closed({
     decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },
     decisionFallbacks: { check: value => validateDecisionFallbacks(value).ok, code: 'bad_decision_fallbacks' },
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
+    artInstructions: { check: isString(ART_INSTRUCTIONS_MAX_CHARS), code: 'bad_art_instructions' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
     tropeGuard: { check: (value, key) => { tropeGuardShape(value, key); return true; }, code: 'bad_trope_guard' },

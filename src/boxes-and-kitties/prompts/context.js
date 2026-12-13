@@ -5,7 +5,7 @@
 import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
 import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
-import { nameTokensFrom, normaliseProseSettings } from './banned-names.js';
+import { nameTokensFrom, normaliseProseSettings, POLISH_MODES } from './banned-names.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
 import { selectPromptGuests } from '../store/cast.js';
@@ -261,14 +261,22 @@ function worldDigest(world) {
     return { public: world?.public ?? {} };
 }
 
-export function customPromptFor(campaign, state) {
+export function customPromptFor(campaign, state, accountSettings = null) {
+    if (typeof accountSettings?.customPrompt === 'string' && accountSettings.customPrompt.trim()) {
+        return accountSettings.customPrompt;
+    }
     if (typeof state?.table?.customPrompt === 'string') return state.table.customPrompt;
     if (typeof campaign?.frozen?.initialCustomPrompt === 'string') return campaign.frozen.initialCustomPrompt;
     return '';
 }
 
-export function proseFor(state) {
-    return normaliseProseSettings(state?.table?.prose);
+export function proseFor(state, accountSettings = null) {
+    const campaignProse = normaliseProseSettings(state?.table?.prose);
+    const globalPolish = accountSettings?.prose?.polishMode;
+    if (typeof globalPolish === 'string' && POLISH_MODES.includes(globalPolish)) {
+        return { ...campaignProse, polishMode: globalPolish };
+    }
+    return campaignProse;
 }
 
 export function tropeGuardFor(state) {
@@ -336,7 +344,7 @@ function personaAliasesFor(pcName, speakers, names, existingAliases = {}) {
  * Shared compiler input for a campaign moment.
  * @param {{campaign: object, world: object, state: object, persona?: object, gm?: object, cast?: object|null}} loaded
  */
-export function baseContext({ campaign, world, state, persona = null, gm = null, cast = null }) {
+export function baseContext({ campaign, world, state, persona = null, gm = null, cast = null, accountSettings = null }) {
     const { speakers, names } = speakersFor(state, world);
     const resolvedPersona = personaFor(state, world, persona);
     const tropeGuard = tropeGuardFor(state);
@@ -369,8 +377,8 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         persona: resolvedPersona,
         gm,
         guests,
-        style: customPromptFor(campaign, state),
-        prose: proseFor(state),
+        style: customPromptFor(campaign, state, accountSettings),
+        prose: proseFor(state, accountSettings),
         tropeGuard,
         tropeGuardText: tropeGuardAvoidanceBlock(tropeGuard, pcName),
         allowNames: allowNamesFor(state, world, resolvedPersona, cast),

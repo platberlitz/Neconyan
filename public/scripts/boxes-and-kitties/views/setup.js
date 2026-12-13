@@ -112,6 +112,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         lorePathfinder: true,
         webSearch: savedWebMode,
         customPrompt: String(settings?.customPrompt || '').slice(0, Number(rules?.customPromptMaxChars) || 1200),
+        artInstructions: String(settings?.artInstructions || '').slice(0, Number(rules?.artInstructionsMaxChars) || 240),
         prose: normaliseProseUi(settings?.prose),
         tropeGuard: normaliseTropeGuardUi(settings?.tropeGuard),
         views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
@@ -557,6 +558,25 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             views: { ...draft.views },
         };
         try {
+            if (api?.putSettings && savedSettings) {
+                const cur = savedSettings.values || {};
+                const patch = {};
+                if (draft.artInstructions !== String(cur.artInstructions || '')) patch.artInstructions = draft.artInstructions;
+                if (draft.customPrompt !== String(cur.customPrompt || '')) patch.customPrompt = draft.customPrompt;
+                if (draft.prose?.polishMode && draft.prose.polishMode !== (cur.prose?.polishMode || 'auto')) {
+                    patch.prose = { ...(cur.prose || {}), polishMode: draft.prose.polishMode };
+                }
+                if (Object.keys(patch).length > 0) {
+                    try {
+                        savedSettings = await api.putSettings(savedSettings.revision ?? 0, patch);
+                    } catch (saveErr) {
+                        if (saveErr?.code === 'settings_conflict' && saveErr.data?.settings) {
+                            savedSettings = saveErr.data.settings;
+                            savedSettings = await api.putSettings(savedSettings.revision ?? 0, patch).catch(() => savedSettings);
+                        }
+                    }
+                }
+            }
             if (card.source === 'bundled' || card.prebuilt) {
                 progressCard.setActive(true);
                 progressCard.setLabel('Setting the table...');
@@ -596,6 +616,23 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const promptField = h('div', { class: 'bk-field bk-setup-prompt' }, [
         sectionTitle('Rules & narrator notes'),
         promptPanel.element,
+    ]);
+
+    const artInstructionsInput = h('textarea', {
+        id: 'bk-setup-art-instructions',
+        class: 'bk-input',
+        rows: '2',
+        maxlength: String(Number(rules?.artInstructionsMaxChars) || 240),
+        placeholder: 'Optional global Quick Image Gen instructions (e.g. watercolour ink wash, warm candlelight)...',
+        oninput: event => {
+            draft.artInstructions = event.target.value;
+        },
+    });
+    artInstructionsInput.value = draft.artInstructions;
+    const artInstructionsField = h('div', { class: 'bk-field bk-setup-prompt' }, [
+        sectionTitle('Image generation instructions (global)'),
+        h('p', { class: 'bk-quiet', text: 'Shared across active campaigns for Quick Image Gen backgrounds and sprites.' }),
+        artInstructionsInput,
     ]);
 
     const prosePanel = createProseControls({
@@ -722,6 +759,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     extraDrawer('Web Search (optional)', 'web', webSearchField),
                     extraDrawer('What the table shows', 'views', viewsField),
                     extraDrawer('Rules & narrator notes', 'prompt', promptField),
+                    extraDrawer('Image generation instructions', 'art-instructions', artInstructionsField),
                     extraDrawer('Performance', 'perf', perfField),
                 ].filter(Boolean)),
             ],

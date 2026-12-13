@@ -129,8 +129,8 @@
  #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-stage { position: absolute; inset: 0; height: 100%; margin: 0; z-index: 0; }
  #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-plate { height: 100%; min-height: 100%; align-items: flex-start; }
  #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-manuscript { position: relative; z-index: 3; padding: 0.75rem 1.25rem 1rem; }
- /* Keep table notice compact at top-right on full-bleed stages so it never pushes dialogue over actor faces */
- #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-notice { position: fixed; inset-block-start: auto; inset-inline-end: auto; display: none; }
+ /* Keep table notice compact inside manuscript when a fallback notice is active */
+ #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-notice { margin: 0.375rem 0 0; }
 
  #bk-root[data-bk-layout='phantom-stage'] .bk-stage-plate { width: fit-content; max-width: 24rem; margin: 1rem; padding: 0.5rem 0.875rem; border-inline-start: 4px solid var(--neco-ginger); border-radius: 3px; background: color-mix(in oklch, var(--bk-stage-dark) 90%, transparent); transform: rotate(-1deg); }
  #bk-root[data-bk-layout='phantom-stage'] .bk-actor-primary { inset-inline-start: 1%; width: 42%; height: calc(82% * var(--bk-actor-scale, 1)); }
@@ -190,7 +190,7 @@
  #bk-root .bk-table-view .bk-manuscript { position: relative; z-index: 3; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0.375rem 0.5rem; }
  #bk-root[data-bk-flow='scroll'] .bk-table-view .bk-manuscript { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
  #bk-root[data-bk-flow='scroll'] .bk-table-view .bk-manuscript > * { flex: 0 0 auto; }
- #bk-root .bk-table-view .bk-table-notice { display: none; }
+ #bk-root .bk-table-view .bk-table-notice { flex: 0 0 auto; margin: 0.25rem 0 0; }
  #bk-root .bk-table-view .bk-battle-holder:not([hidden]) { position: relative; z-index: 4; height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0.5rem; }
  #bk-root .bk-table-view .bk-story-pages, #bk-root .bk-table-view .bk-pager { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: 0.3125rem; }
  #bk-root .bk-table-view .bk-pages { flex: 1 1 auto; min-height: 0; align-items: stretch; overflow-x: auto; overflow-y: hidden; }

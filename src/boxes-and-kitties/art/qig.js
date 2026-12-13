@@ -301,15 +301,15 @@ export function buildSceneBackgroundPrompt({
     const placeName = cleanSnippet(locationName || loc?.name || locId || 'story scene', 80);
     const heading = cleanSnippet(sceneTitle || state?.scene?.title || '', 80);
     const customSubject = cleanSnippet(subject, 220);
-    const extraStyle = cleanSnippet(styleNote, 160);
+    const extraStyle = cleanSnippet(styleNote, 240);
 
     const parts = [
         `Wide 16:9 landscape storybook tabletop illustration of ${customSubject ? `${customSubject} at ${placeName}` : placeName}.`,
         heading ? `Scene focus: ${heading}.` : '',
         title ? `World: ${title} (${cleanGenre}).` : `Genre: ${cleanGenre}.`,
+        extraStyle,
         'Balanced central-horizontal composition safe for wide phone and desktop banners; calm open foreground on the lower third for readable overlays.',
         'Painterly warm lighting, crisp detail, rich atmosphere. No text, no letters, no UI borders, no speech bubbles, no watermarks.',
-        extraStyle,
     ];
     return {
         prompt: parts.filter(Boolean).join(' '),
@@ -339,7 +339,7 @@ export function buildSpritePrompt({
     const actor = cleanSnippet(subject || actorName || campaign?.frozen?.gm?.displayName || 'expressive tabletop character', 220);
     const roleLabel = cleanSnippet(actorRole, 60);
     const mood = cleanSnippet(expression || 'neutral', 40);
-    const extraStyle = cleanSnippet(styleNote, 160);
+    const extraStyle = cleanSnippet(styleNote, 240);
     const keyName = (chromaKey || backdropColor || 'magenta') === 'green' ? 'green' : 'magenta';
     const keySpec = keyName === 'green'
         ? 'solid flat pure bright chroma-key green (#00FF00) background'
@@ -349,8 +349,8 @@ export function buildSpritePrompt({
         const parts = [
             `Keep the exact character identity, outfit, colours and proportions from the reference sprite of ${actor}${roleLabel ? ` (${roleLabel})` : ''}.`,
             `Update the pose and facial expression to look clearly ${mood}.`,
-            `Place the character cleanly isolated against a ${keySpec} with crisp silhouette edges, no floor, no cast shadows, no gradients, no scenery and no text.`,
             extraStyle,
+            `Place the character cleanly isolated against a ${keySpec} with crisp silhouette edges, no floor, no cast shadows, no gradients, no scenery and no text.`,
         ];
         return {
             prompt: parts.filter(Boolean).join(' '),
@@ -361,9 +361,9 @@ export function buildSpritePrompt({
     const parts = [
         `Crisp upper-body visual-novel character sprite portrait of ${actor}${roleLabel ? ` (${roleLabel})` : ''}, expression: ${mood}.`,
         title ? `Setting: ${title} (${genre}).` : `Genre: ${genre}.`,
+        extraStyle,
         `Isolated on a single ${keySpec}, completely uniform flat backdrop colour with crisp clean silhouette edges, no cast shadows, no floor, no scenery, no glow halo, no text or borders.`,
         'Expressive face, painterly storybook linework and colour.',
-        extraStyle,
     ];
     return {
         prompt: parts.filter(Boolean).join(' '),
@@ -602,6 +602,8 @@ export function prepareCampaignQigRequest({
     actorRole = '',
     expression = '',
     styleNote = '',
+    artInstructions = '',
+    getArtInstructions = null,
     backdropColor = 'magenta',
     chromaKey = null,
     referenceAssetId = null,
@@ -706,6 +708,8 @@ export function prepareCampaignQigRequest({
     }
 
     const keyName = chromaKey || backdropColor || 'magenta';
+    const effectiveStyleNote = cleanSnippet(styleNote, 240)
+        || cleanSnippet(typeof getArtInstructions === 'function' ? getArtInstructions() : artInstructions, 240);
     const isPersonaSlot = Boolean(targetSlot && targetSlot.startsWith('pc:'));
     const spriteSubject = isPersonaSlot
         ? [slotContext.actorName, cleanSnippet(subject, 160), slotContext.actorTraits].filter(Boolean).join(', ')
@@ -718,7 +722,7 @@ export function prepareCampaignQigRequest({
             actorName: slotContext.actorName,
             actorRole: slotContext.actorRole,
             expression: slotContext.expression,
-            styleNote,
+            styleNote: effectiveStyleNote,
             backdropColor: keyName,
             editMode: Boolean(editReference),
         })
@@ -730,7 +734,7 @@ export function prepareCampaignQigRequest({
             locationName: slotContext.locationName,
             sceneTitle: slotContext.sceneTitle,
             subject,
-            styleNote,
+            styleNote: effectiveStyleNote,
         });
 
     const fx = normaliseFocalCoord(focalX ?? focal?.x, 50);

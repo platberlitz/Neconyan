@@ -61,6 +61,9 @@ export const TRACKER_VIEWS = Object.freeze(['map', 'cast', 'clues', 'journal', '
 // Custom narrator notes cap: tone and pacing guidance only, always lower priority than hard rules.
 export const CUSTOM_PROMPT_MAX_CHARS = 1200;
 
+// Global Quick Image Gen custom instructions cap (matches per-generation styleNote cap).
+export const ART_INSTRUCTIONS_MAX_CHARS = 240;
+
 // Read-only summary of immutable hard rules enforced by the server.
 export const HARD_RULES_SUMMARY = Object.freeze([
     Object.freeze({

@@ -14,7 +14,7 @@ const PRESETS = [
     'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'storybook-folio', 'tactical-minimal',
 ];
 const TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input):not(#bk-free-action-input)', 'textarea:not(#bk-free-action-input)', '[contenteditable]:not([contenteditable=false])'];
-const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not(#bk-say-input):not(#bk-free-action-input)', 'textarea:not(#bk-custom-prompt-input):not(.bk-prose-textarea):not(.bk-tg-list-input):not(#bk-free-action-input)', '[contenteditable]:not([contenteditable=false])'];
+const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not([type=checkbox]):not([type=color]):not([type=number]):not([type=search]):not(.bk-dialogue-hex-input):not(#bk-say-input):not(#bk-free-action-input)', 'textarea:not(#bk-custom-prompt-input):not(.bk-prose-textarea):not(.bk-tg-list-input):not(.bk-look-css-input):not(#bk-free-action-input)', '[contenteditable]:not([contenteditable=false])'];
 const textFields = (scope, parts = TEXT_FIELD_PARTS) => parts.map(part => `${scope} ${part}`).join(', ');
 
 async function openStudioFromTable(page, phone) {
@@ -193,7 +193,7 @@ test('the Decision checks picker is off by default, saves a preset and fits a ph
     await press(page, page.locator(`${ROOT} .bk-hall .bk-studio-open`), true);
     await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
     await openStudioTab(page, 'table', true);
-    const picker = page.locator(`${ROOT} .bk-studio-field[data-bk-field='checks.decision'] select`);
+    const picker = page.locator(`${ROOT} .bk-studio-field[data-bk-field='checks.decision'] select[data-bk-decision-select='primary']`);
     await expect(picker).toHaveValue('off');
     await expect(picker.locator('option[value="mewmory"]')).toHaveCount(1);
     await expect(picker.locator('option[value="preset:nanogpt-kev-9b"]')).toHaveCount(1);
@@ -244,4 +244,45 @@ test('a customised look is named, resettable and shows the Second Winds in a row
     await page.locator(`${ROOT} .bk-studio-group[data-bk-group='plaques'] .bk-studio-reset`).click();
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-odds', 'exact-and-band');
     await expect(page.locator(`${ROOT} .bk-studio-look-name`)).not.toContainText('customised');
+});
+
+test('mid-campaign Models & profiles popup saves global polish, narrative and image instructions', async ({ app }) => {
+    test.setTimeout(180000);
+    const { page } = await openAccount(app, { phone: false });
+    await openMode(page);
+    await beginCampaign(page, { phone: false });
+    await waitForChoices(page);
+
+    await page.locator(`${ROOT} .bk-menu-button`).click();
+    const mpItem = page.locator(`${ROOT} .bk-menu .bk-menu-models`);
+    await expect(mpItem).toBeVisible();
+    await mpItem.click();
+
+    const popup = page.locator('#bk-models-popup');
+    await expect(popup).toBeVisible({ timeout: 30000 });
+    await expect(popup.locator('#bk-mp-polish-mode')).toBeVisible();
+    await expect(popup.locator('#bk-mp-custom-prompt')).toBeVisible();
+    await expect(popup.locator('#bk-mp-art-instructions')).toBeVisible();
+
+    await popup.locator('#bk-mp-polish-mode').selectOption('both');
+    await expect.poll(async () => (await savedLook(page)).values.prose?.polishMode).toBe('both');
+
+    await popup.locator('#bk-mp-custom-prompt').fill('Crisp lantern-lit dialogue, steady pace.');
+    await popup.locator('#bk-mp-custom-prompt').locator('..').locator('button').click();
+    await expect.poll(async () => (await savedLook(page)).values.customPrompt).toBe('Crisp lantern-lit dialogue, steady pace.');
+
+    await popup.locator('#bk-mp-art-instructions').fill('watercolour ink wash, warm amber glow');
+    await popup.locator('#bk-mp-art-instructions').locator('..').locator('button').click();
+    await expect.poll(async () => (await savedLook(page)).values.artInstructions).toBe('watercolour ink wash, warm amber glow');
+
+    // Reset global fields so the account stays clean for subsequent checks.
+    await popup.locator('#bk-mp-polish-mode').selectOption('auto');
+    await popup.locator('#bk-mp-custom-prompt').fill('');
+    await popup.locator('#bk-mp-custom-prompt').locator('..').locator('button').click();
+    await popup.locator('#bk-mp-art-instructions').fill('');
+    await popup.locator('#bk-mp-art-instructions').locator('..').locator('button').click();
+    await expect.poll(async () => {
+        const vals = (await savedLook(page)).values;
+        return `${vals.prose?.polishMode}|${vals.customPrompt}|${vals.artInstructions}`;
+    }).toBe('auto||');
 });

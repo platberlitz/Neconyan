@@ -195,78 +195,28 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         ensureSide();
     }
 
+    const mi = (label, iconName, cls, fn) => button(label, {
+        iconName,
+        className: cls ? `bk-menu-item ${cls}` : 'bk-menu-item',
+        role: 'menuitem',
+        onclick: () => { toggleMenu(false); fn(); },
+    });
+    const mp = (fn) => import('../components/models-profiles.js').then(fn);
+    const say = (t) => { announcer.textContent = t; };
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true }, [
-        actions.studio ? button('Table Studio', {
-            iconName: 'fa-palette',
-            className: 'bk-menu-item bk-studio-open',
-            role: 'menuitem',
-            onclick: () => {
-                toggleMenu(false);
-                actions.studio();
-            },
-        }) : null,
-        actions.assetStudio ? button('Sprite & Background Studio', {
-            iconName: 'fa-wand-magic-sparkles',
-            className: 'bk-menu-item bk-asset-studio-open',
-            role: 'menuitem',
-            onclick: () => {
-                toggleMenu(false);
-                actions.assetStudio();
-            },
-        }) : null,
-        actions.assetStudio && !sealed ? button('Create Persona sprite', {
-            iconName: 'fa-user-pen',
-            className: 'bk-menu-item bk-menu-persona-sprite',
-            role: 'menuitem',
-            onclick: () => {
-                toggleMenu(false);
-                actions.assetStudio('pc:neutral');
-            },
-        }) : null,
-        !sealed ? button('Create scene art', {
-            iconName: 'fa-image',
-            className: 'bk-menu-item',
-            role: 'menuitem',
-            onclick: async () => {
-                toggleMenu(false);
-                try {
-                    await api.generateCampaignAsset(view.id, { kind: 'background', slot: 'scene', backgroundJob: true });
-                    announcer.textContent = 'Queued scene artwork in the background.';
-                } catch (err) {
-                    announcer.textContent = err?.message || 'Could not queue scene artwork.';
-                }
-            },
-        }) : null,
-        actions.artPacks ? button('Art Packs', {
-            iconName: 'fa-images',
-            className: 'bk-menu-item bk-art-open',
-            role: 'menuitem',
-            onclick: () => {
-                toggleMenu(false);
-                actions.artPacks(view.art?.sceneBgChapter || '');
-            },
-        }) : null,
-        button('Story log', {
-            iconName: 'fa-book',
-            className: 'bk-menu-item bk-relog-menu-open',
-            role: 'menuitem',
-            onclick: () => {
-                toggleMenu(false);
-                openStoryLog(menuButton);
-            },
-        }),
+        actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
+        actions.assetStudio ? mi('Sprite & Background Studio', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
+        actions.assetStudio && !sealed ? mi('Create Persona sprite', 'fa-user-pen', 'bk-menu-persona-sprite', () => actions.assetStudio('pc:neutral')) : null,
+        !sealed ? mi('Models & profiles', 'fa-sliders', 'bk-menu-models', () => mp(m => m.openModelsProfiles({ api, onSaved: () => { checksOn = null; }, say, returnFocus: menuButton }))) : null,
+        !sealed ? mi('Create scene art', 'fa-image', '', () => mp(m => m.openSceneArtDialog({ api, campaignId: view.id, say, returnFocus: menuButton }))) : null,
+        actions.artPacks ? mi('Art Packs', 'fa-images', 'bk-art-open', () => actions.artPacks(view.art?.sceneBgChapter || '')) : null,
+        mi('Story log', 'fa-book', 'bk-relog-menu-open', () => openStoryLog(menuButton)),
         saveOnceItem,
         loadSaveItem,
-        actions.safeLook ? button('Safe look / Reset CSS', {
-            iconName: 'fa-shield-halved',
-            className: 'bk-menu-item bk-menu-safe-look',
-            role: 'menuitem',
-            onclick: () => {
-                toggleMenu(false);
-                actions.safeLook();
-                syncSafeLookControl();
-                announcer.textContent = 'Switched to Safe look. Custom CSS is paused.';
-            },
+        actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', () => {
+            actions.safeLook();
+            syncSafeLookControl();
+            say('Switched to Safe look. Custom CSS is paused.');
         }) : null,
         button('Forfeit this campaign', {
             iconName: 'fa-flag',

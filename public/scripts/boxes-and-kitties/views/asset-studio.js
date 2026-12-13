@@ -124,6 +124,8 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     let qigUseEdit = false;
     let qigRefSource = 'none';
     let qigDetails = '';
+    let globalArtInstructions = '';
+    let settingsRev = 0;
     let packExpressions = [...DEFAULT_PACK_EXPRESSIONS];
     let focalX = 50;
     let focalY = 50;
@@ -981,6 +983,46 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             ]),
         ]) : null;
 
+        const globalArtInput = h('textarea', {
+            id: 'bk-as-art-instructions',
+            class: 'bk-as-textarea',
+            rows: '2',
+            maxlength: '240',
+            placeholder: 'Optional global Quick Image Gen instructions shared across active campaigns...',
+            disabled: busy,
+            oninput: event => {
+                globalArtInstructions = event.target.value;
+            },
+        });
+        globalArtInput.value = globalArtInstructions;
+        const saveGlobalArtBtn = button('Save global image instructions', {
+            iconName: 'fa-check',
+            className: 'bk-as-save-global-art',
+            disabled: busy,
+            onclick: async () => {
+                if (!api?.putSettings) return;
+                saveGlobalArtBtn.disabled = true;
+                try {
+                    const saved = await api.putSettings(settingsRev, { artInstructions: globalArtInstructions });
+                    settingsRev = Number(saved?.revision) || settingsRev;
+                    globalArtInstructions = String(saved?.values?.artInstructions ?? globalArtInstructions);
+                    status.textContent = 'Saved global image generation instructions.';
+                } catch (err) {
+                    if (err?.code === 'settings_conflict' && err.data?.settings) {
+                        settingsRev = Number(err.data.settings.revision) || settingsRev;
+                        const retry = await api.putSettings(settingsRev, { artInstructions: globalArtInstructions });
+                        settingsRev = Number(retry?.revision) || settingsRev;
+                        globalArtInstructions = String(retry?.values?.artInstructions ?? globalArtInstructions);
+                        status.textContent = 'Saved global image generation instructions.';
+                    } else {
+                        status.textContent = err?.message || 'Image generation instructions could not be saved.';
+                    }
+                } finally {
+                    saveGlobalArtBtn.disabled = busy;
+                }
+            },
+        });
+
         const primaryGenerateLabel = category === 'background'
             ? 'Generate scene background'
             : (personaTarget
@@ -1004,6 +1046,11 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 h('span', { text: personaTarget ? 'Optional visual details' : 'Extra art cues (optional)' }),
                 detailsInput,
             ]),
+            api?.putSettings ? h('div', { class: 'bk-as-field' }, [
+                h('label', { for: 'bk-as-art-instructions', text: 'Image generation instructions (global)' }),
+                globalArtInput,
+                h('div', { class: 'bk-as-actions' }, [saveGlobalArtBtn]),
+            ]) : null,
             spriteOptions,
             focalControls(),
             h('div', { class: 'bk-as-actions', dataset: { bkPair: 'true' } }, [
@@ -1203,6 +1250,14 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     buildPreviewFrames();
     renderAll();
     scheduleJobPoll();
+    if (api?.settings) {
+        Promise.resolve(api.settings()).then(loaded => {
+            if (!loaded) return;
+            settingsRev = Number(loaded.revision) || 0;
+            globalArtInstructions = String(loaded.values?.artInstructions ?? '');
+            if (sourceTab === 'qig') renderSourceBody();
+        }).catch(() => {});
+    }
 
     return h('section', { class: 'bk-asset-studio', 'aria-label': 'Sprite & Background Studio' }, [
         h('header', { class: 'bk-page-head' }, [
