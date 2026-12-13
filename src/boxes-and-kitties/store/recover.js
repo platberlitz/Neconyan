@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { clearCheckpoint, listCheckpointIds, reconcileCheckpoint } from './checkpoints.js';
 import { CREATING_PREFIX, listLiveCampaignIds, loadCampaign } from './campaign-store.js';
 import { accountLockKey, withLock } from './lock.js';
 import { campaignsDir } from './paths.js';
@@ -38,7 +39,8 @@ export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilo
     const needsJob = [];
     removeStaging(root, actions);
 
-    for (const id of listLiveCampaignIds(root)) {
+    const liveIds = new Set(listLiveCampaignIds(root));
+    for (const id of liveIds) {
         let loaded;
         try {
             loaded = loadCampaign(root, id, { repair: true });
@@ -56,14 +58,32 @@ export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilo
         if (state.status === 'archived' || state.status === 'ending') {
             try {
                 sealCampaign(root, id, { at: at ?? new Date().toISOString(), shadowDir, epilogueFor });
+                clearCheckpoint(root, id);
                 actions.push({ id, action: 'sealed' });
             } catch (error) {
                 actions.push({ id, action: 'seal-deferred', code: error?.code ?? 'error' });
             }
             continue;
         }
+        const checkpointRec = reconcileCheckpoint(root, id, state);
+        if (checkpointRec.status === 'discarded') {
+            actions.push({ id, action: 'discarded-checkpoint', reason: checkpointRec.reason });
+        }
         if (JOB_PHASES.has(state.phase) && !(state.pending?.jobId && isJobLive(state.pending.jobId))) {
-            needsJob.push({ id, kind: state.pending?.kind ?? (state.phase === 'rerolling' ? 'reroll' : 'turn'), phase: state.phase, seq: state.seq });
+            needsJob.push({
+                id,
+                kind: state.pending?.kind ?? (state.phase === 'rerolling' ? 'reroll' : 'turn'),
+                phase: state.phase,
+                seq: state.seq,
+                ...(checkpointRec.status === 'resumable' ? { checkpoint: checkpointRec.checkpoint } : {}),
+            });
+        }
+    }
+
+    for (const checkpointId of listCheckpointIds(root)) {
+        if (!liveIds.has(checkpointId)) {
+            clearCheckpoint(root, checkpointId);
+            actions.push({ id: checkpointId, action: 'discarded-orphan-checkpoint' });
         }
     }
 

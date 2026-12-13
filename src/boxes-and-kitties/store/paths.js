@@ -143,6 +143,18 @@ export function recentPersonaPath(root) {
     return inside(root, 'recent-persona.json');
 }
 
+export function runtimeDir(root) {
+    return inside(root, 'runtime');
+}
+
+export function checkpointsDir(root) {
+    return inside(root, 'runtime', 'checkpoints');
+}
+
+export function checkpointPath(root, id) {
+    return inside(root, 'runtime', 'checkpoints', `${assertCampaignId(id)}.json`);
+}
+
 export function campaignAsset(dir, name) {
     if (!/^[a-z0-9-]{1,40}\.(webp|png|jpe?g)$/.test(String(name))) {
         throw new StoreError(400, 'bad_id', 'That picture name is not valid.');

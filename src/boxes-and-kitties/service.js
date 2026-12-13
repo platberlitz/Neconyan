@@ -54,6 +54,14 @@ import {
     searchForScene,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
+import {
+    checkpointInputHash,
+    clearCheckpoint,
+    patchCheckpoint,
+    readCheckpoint,
+    reconcileCheckpoint,
+    writeCheckpoint,
+} from './store/checkpoints.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { normaliseCustomPrompt, sanitiseText } from './prompts/sanitise.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
@@ -231,6 +239,48 @@ function streamKey(root, id) {
     return `${root}:${id}`;
 }
 
+function campaignJobKey(root, id) {
+    return `${root}:${id}`;
+}
+
+function isCampaignFenced(root, id) {
+    return runner.isCampaignFenced(campaignJobKey(root, id));
+}
+
+/**
+ * Cancels and joins all live jobs and registered background work for one
+ * campaign without affecting any unrelated campaign. When `fence` is true,
+ * no new job or late commit can land for that campaign until unfenced.
+ */
+export async function cancelCampaignWork(accountRoot, id, {
+    reason = 'cancelled',
+    fence = false,
+    join = true,
+    clearPendingCheckpoint = false,
+    timeoutMs = 15_000,
+} = {}) {
+    assertCampaignId(id);
+    const root = rootFor(accountRoot);
+    const key = streamKey(root, id);
+    tacticJobs.delete(key);
+    const result = await runner.cancelCampaign(campaignJobKey(root, id), { reason, fence, join, timeoutMs });
+    clearProgress(root, id);
+    if (clearPendingCheckpoint) {
+        clearCheckpoint(root, id);
+    }
+    return result;
+}
+
+export function fenceCampaignWork(accountRoot, id, reason = 'fenced') {
+    assertCampaignId(id);
+    runner.fenceCampaign(campaignJobKey(rootFor(accountRoot), id), reason);
+}
+
+export function unfenceCampaignWork(accountRoot, id) {
+    assertCampaignId(id);
+    runner.unfenceCampaign(campaignJobKey(rootFor(accountRoot), id));
+}
+
 function rootFor(accountRoot) {
     return featureRoot(accountRoot);
 }
@@ -357,12 +407,21 @@ function needsJob(state) {
 // Accepts the job a campaign is waiting for, unless one is already running.
 function ensureJob(root, id, state) {
     if (!needsJob(state)) return null;
+    if (isCampaignFenced(root, id)) return null;
     const key = streamKey(root, id);
     const live = runner.liveFor(key);
     if (live) return live.id;
     const kind = state.status === 'ending' ? 'epilogue' : (state.pending?.kind ?? (state.phase === 'rerolling' ? 'reroll' : 'turn'));
     crashPoint('job:before-accept');
-    const job = runner.accept({ key, kind, root, id, attempt: state.pending?.attempt ?? 1 });
+    const job = runner.accept({
+        key,
+        kind,
+        root,
+        id,
+        campaignKey: campaignJobKey(root, id),
+        attempt: state.pending?.attempt ?? 1,
+    });
+    if (!job) return null;
     if (state.pending) {
         state.pending.jobId = job.id;
         saveVolatileState(root, id, state);
@@ -761,15 +820,21 @@ async function stepContext(root, narrator, { signal = null, onStep = null, onRou
 }
 
 function finishJob(root, id, loaded, world, events, at) {
+    if (isCampaignFenced(root, id)) return;
     let state = loaded.state;
     if (events.length) {
         crashPoint('job:before-commit');
+        if (isCampaignFenced(root, id)) return;
         state = commitEvents(root, id, state, events, { at, campaign: loaded.campaign });
+        clearCheckpoint(root, id);
         crashPoint('job:after-commit');
         publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
+    } else {
+        clearCheckpoint(root, id);
     }
     if (state.status === 'ending') {
         sealCampaign(root, id, { at });
+        clearCheckpoint(root, id);
         publish(root, id, { type: 'sealed', id });
     }
 }
@@ -850,16 +915,41 @@ async function executeJob(job) {
     if (job.kind === 'scenario-surprise') return executeSurprise(job);
     if (job.kind === 'power-compile') return executePowerCompile(job);
     const { root, id } = job;
+    if (job.abandoned || isCampaignFenced(root, id)) return;
     const { narrator, reason } = await resolveNarrator(root);
+    if (job.abandoned || isCampaignFenced(root, id)) return;
     const onStep = patch => {
-        if (job.abandoned) return;
+        if (job.abandoned || isCampaignFenced(root, id)) return;
+        runner.touch(job.id);
         reportProgress(root, id, { ...patch, kind: job.kind, startedAt: job.startedAt });
+        patchCheckpoint(root, id, {
+            progress: {
+                step: patch?.step ?? job.kind,
+                phase: patch?.phase ?? 'calling',
+                label: patch?.label ?? '',
+            },
+        });
     };
     const onRouteNotice = notice => {
-        if (job.abandoned) return;
+        if (job.abandoned || isCampaignFenced(root, id)) return;
+        runner.touch(job.id);
         reportRouteNotice(root, id, notice);
+        const existing = readCheckpoint(root, id);
+        if (existing && existing.jobId === job.id) {
+            const history = Array.isArray(existing.routeHistory) ? [...existing.routeHistory, notice].slice(-12) : [notice];
+            patchCheckpoint(root, id, { routeHistory: history });
+        }
     };
-    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep, onRouteNotice });
+    const durableJob = job.durableJob ?? null;
+    const jobContext = await stepContext(root, narrator, {
+        signal: job.signal,
+        onStep,
+        onRouteNotice,
+        attemptTimeoutMs: job.attemptTimeoutMs,
+        deadlineAt: job.deadlineAt,
+        checkFence: () => job.abandoned || isCampaignFenced(root, id),
+        durableJob,
+    });
     reportProgress(root, id, {
         kind: job.kind,
         step: job.kind,
@@ -870,7 +960,7 @@ async function executeJob(job) {
     try {
         for (let pass = 0; pass < NARRATION_PASSES; pass += 1) {
             const prepared = await withLock(campaignLockKey(root, id), () => {
-                if (job.abandoned) return null;
+                if (job.abandoned || isCampaignFenced(root, id)) return null;
                 if (pass === 0) crashPoint('job:start');
                 if (!fs.existsSync(campaignDir(root, id))) return null;
                 const loaded = loadCampaign(root, id);
@@ -894,6 +984,44 @@ async function executeJob(job) {
             });
             if (!prepared) return;
             const { loaded, world, game } = prepared;
+            const inputHash = checkpointInputHash({
+                operation: job.kind,
+                baseSeq: loaded.state.seq,
+                turn: loaded.state.turn,
+                phase: loaded.state.phase,
+                eventTypes: prepared.events.map(event => event.type),
+            });
+            const existingRec = reconcileCheckpoint(root, id, loaded.state);
+            const resumedParts = (existingRec.status === 'resumable'
+                && existingRec.checkpoint.operation === job.kind
+                && existingRec.checkpoint.inputHash === inputHash
+                && existingRec.checkpoint.acceptedParts
+                && typeof existingRec.checkpoint.acceptedParts === 'object')
+                ? existingRec.checkpoint.acceptedParts
+                : {};
+            for (const [stepKey, artifact] of Object.entries(resumedParts)) {
+                if (!jobContext.artifacts.has(stepKey)) {
+                    jobContext.artifacts.set(stepKey, artifact);
+                }
+            }
+            if (!job.abandoned && !isCampaignFenced(root, id)) {
+                writeCheckpoint(root, id, {
+                    operation: job.kind,
+                    baseSeq: loaded.state.seq,
+                    inputHash,
+                    jobId: job.id,
+                    phase: loaded.state.phase,
+                    stepKeys: Object.keys(resumedParts),
+                    acceptedParts: resumedParts,
+                    progress: {
+                        step: job.kind,
+                        phase: 'starting',
+                        label: INITIAL_PROGRESS_LABELS[job.kind] || 'The Game Master is writing',
+                    },
+                    routeHistory: jobContext.routeHistory,
+                    createdAt: existingRec.status === 'resumable' ? existingRec.checkpoint.createdAt : now(),
+                });
+            }
             let narrated;
             try {
                 narrated = await narrateJobEvents({
@@ -910,9 +1038,10 @@ async function executeJob(job) {
                 });
             } catch (error) {
                 if (job.abandoned && !job.timedOut) return;
+                if (isCampaignFenced(root, id)) return;
                 if (job.timedOut || error?.name === 'AbortError') {
                     await withLock(campaignLockKey(root, id), () => {
-                        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
+                        if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return;
                         const fresh = loadCampaign(root, id);
                         if (fresh.state.seq !== loaded.state.seq) return;
                         clearProgress(root, id);
@@ -924,8 +1053,23 @@ async function executeJob(job) {
                 }
                 throw error;
             }
+            if (!job.abandoned && !isCampaignFenced(root, id) && jobContext.artifacts.size > 0) {
+                const acceptedParts = {};
+                for (const [stepKey, artifact] of jobContext.artifacts.entries()) {
+                    if (artifact && artifact.source && artifact.source !== 'fallback') {
+                        acceptedParts[stepKey] = artifact;
+                    }
+                }
+                if (Object.keys(acceptedParts).length > 0) {
+                    patchCheckpoint(root, id, {
+                        stepKeys: Object.keys(acceptedParts),
+                        acceptedParts,
+                        routeHistory: jobContext.routeHistory,
+                    });
+                }
+            }
             const done = await withLock(campaignLockKey(root, id), () => {
-                if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return true;
+                if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return true;
                 const fresh = loadCampaign(root, id);
                 if (fresh.state.seq !== loaded.state.seq) return false;
                 clearProgress(root, id);
@@ -941,6 +1085,7 @@ async function executeJob(job) {
 }
 
 function ensureOpeningJob(root, id) {
+    if (isCampaignFenced(root, id)) return;
     if (!narratorOverride) {
         const setting = narratorSetting(root);
         if (setting.kind === 'none' || !accountDirectories.has(root)) {
@@ -950,12 +1095,13 @@ function ensureOpeningJob(root, id) {
     }
     const key = openingJobKey(root, id);
     if (runner.liveFor(key)) return;
-    runner.accept({ key, kind: 'opening', root, id, attempt: 1 });
+    runner.accept({ key, kind: 'opening', root, id, campaignKey: campaignJobKey(root, id), attempt: 1 });
 }
 
 // Swaps the template opening for the GM's, unless play has already moved on.
 async function executeOpening(job) {
     const { root, id } = job;
+    if (job.abandoned || isCampaignFenced(root, id)) return;
     const fault = jobFaults.get('opening');
     if (fault && fault.remaining > 0) {
         fault.remaining -= 1;
@@ -964,6 +1110,7 @@ async function executeOpening(job) {
         throw err;
     }
     const { narrator, reason } = await resolveNarrator(root);
+    if (job.abandoned || isCampaignFenced(root, id)) return;
     if (!narrator) {
         job.openingDone = true;
         noteStoryteller(root, id, { step: 'opening', reason });
@@ -971,7 +1118,7 @@ async function executeOpening(job) {
         return;
     }
     const prepared = await withLock(campaignLockKey(root, id), () => {
-        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return null;
+        if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return null;
         const loaded = loadCampaign(root, id);
         const { state } = loaded;
         if (state.status !== 'active' || state.turns?.length || state.opening?.source !== 'template') return null;
@@ -985,14 +1132,25 @@ async function executeOpening(job) {
     }
     const { loaded, world, game } = prepared;
     const onStep = patch => {
-        if (job.abandoned) return;
+        if (job.abandoned || isCampaignFenced(root, id)) return;
+        runner.touch(job.id);
         reportProgress(root, id, { ...patch, kind: 'opening', startedAt: job.startedAt });
     };
     const onRouteNotice = notice => {
-        if (job.abandoned) return;
+        if (job.abandoned || isCampaignFenced(root, id)) return;
+        runner.touch(job.id);
         reportRouteNotice(root, id, notice);
     };
-    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep, onRouteNotice });
+    const durableJob = job.durableJob ?? null;
+    const jobContext = await stepContext(root, narrator, {
+        signal: job.signal,
+        onStep,
+        onRouteNotice,
+        attemptTimeoutMs: job.attemptTimeoutMs,
+        deadlineAt: job.deadlineAt,
+        checkFence: () => job.abandoned || isCampaignFenced(root, id),
+        durableJob,
+    });
     reportProgress(root, id, {
         kind: 'opening',
         step: 'opening',
@@ -1024,7 +1182,7 @@ async function executeOpening(job) {
                 }),
             },
         ], { scope: 'turn' });
-        if (job.abandoned && !job.timedOut) return;
+        if ((job.abandoned && !job.timedOut) || isCampaignFenced(root, id)) return;
         const openingStep = openingBatch.byKey.opening;
         const narrated = openingStep?.ok
             ? openingStep.value
@@ -1044,13 +1202,14 @@ async function executeOpening(job) {
         await withLock(campaignLockKey(root, id), () => {
             clearProgress(root, id);
             job.openingDone = true;
-            if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
+            if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return;
             const fresh = loadCampaign(root, id);
             if (fresh.state.seq !== loaded.state.seq) {
                 publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
                 return;
             }
             const state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
+            clearCheckpoint(root, id);
             publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, world) });
         });
     } finally {
@@ -1108,7 +1267,11 @@ async function executeGmAdapt(job) {
     const { narrator, reason } = await resolveNarrator(root);
     let result = { voiceSource: 'fallback', voiceReason: source ? reason : null };
     if (source && narrator) {
-        const jobContext = await stepContext(root, narrator);
+        const jobContext = await stepContext(root, narrator, {
+            signal: job.signal,
+            attemptTimeoutMs: job.attemptTimeoutMs,
+            deadlineAt: job.deadlineAt,
+        });
         const artifact = await runBkModelStep(jobContext, {
             module: gmVoiceModule,
             ctx: { card: cardEvidence(source.fields ?? {}), fallback: pack.voiceSheet, name: pack.displayName },
@@ -1175,7 +1338,11 @@ async function executeWorldgen(job) {
     }
     const narrator = await narratorFor(job.root);
     const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
-    const result = await runWorldgen(await stepContext(job.root, narrator), {
+    const result = await runWorldgen(await stepContext(job.root, narrator, {
+        signal: job.signal,
+        attemptTimeoutMs: job.attemptTimeoutMs,
+        deadlineAt: job.deadlineAt,
+    }), {
         input: job.input,
         binding: narrator?.binding ?? null,
         generate: narrator?.generate ?? null,
@@ -1263,7 +1430,11 @@ async function executeSurprise(job) {
     }
     const narrator = await narratorFor(job.root);
     const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
-    const jobContext = await stepContext(job.root, narrator);
+    const jobContext = await stepContext(job.root, narrator, {
+        signal: job.signal,
+        attemptTimeoutMs: job.attemptTimeoutMs,
+        deadlineAt: job.deadlineAt,
+    });
     const step = await runBkModelStep(jobContext, {
         module: surpriseModule,
         ctx: { draws: job.draws, prose, limits: narrator?.limits ?? null },
@@ -1447,6 +1618,10 @@ async function play(accountRoot, id, command, body) {
  */
 function prefetchTactics(root, id, state, tierId) {
     const key = streamKey(root, id);
+    if (isCampaignFenced(root, id)) {
+        tacticJobs.delete(key);
+        return;
+    }
     const battle = state.mode === 'battle' && state.status === 'active' ? state.battle : null;
     if (!battle || battle.result) {
         tacticJobs.delete(key);
@@ -1455,10 +1630,12 @@ function prefetchTactics(root, id, state, tierId) {
     const current = tacticJobs.get(key);
     if (current && current.encounterId === battle.encounterId && current.round === battle.round) return;
     const snapshot = clone(battle);
-    const entry = { encounterId: battle.encounterId, round: battle.round, promise: null };
+    const controller = new AbortController();
+    const entry = { encounterId: battle.encounterId, round: battle.round, controller, promise: null };
     entry.promise = decisionFor(root)
-        .then(decision => (decision ? askTactics(decision, snapshot, { tierId }) : null))
+        .then(decision => (decision && !controller.signal.aborted ? askTactics(decision, snapshot, { tierId, signal: controller.signal }) : null))
         .catch(() => null);
+    runner.registerAbortable(campaignJobKey(root, id), controller, entry.promise);
     tacticJobs.set(key, entry);
 }
 
@@ -1573,12 +1750,20 @@ async function adjudicateFreeActionForChoose(root, id, rawFreeAction, decision, 
         : Promise.resolve(null));
 
     const runLlmAdjudicate = async () => {
-        const narrator = await narratorFor(root);
-        if (!narrator) {
+        if (isCampaignFenced(root, id)) {
             return adjudicateFreeActionDeterministic(rawText, { state, world, battle });
         }
+        const narrator = await narratorFor(root);
+        if (!narrator || isCampaignFenced(root, id)) {
+            return adjudicateFreeActionDeterministic(rawText, { state, world, battle });
+        }
+        const controller = new AbortController();
+        const unregister = runner.registerAbortable(campaignJobKey(root, id), controller);
         try {
-            const jobContext = await stepContext(root, narrator);
+            const jobContext = await stepContext(root, narrator, {
+                signal: controller.signal,
+                checkFence: () => isCampaignFenced(root, id),
+            });
             const step = await runBkModelStep(jobContext, {
                 module: freeActionAdjudicateModule,
                 ctx: {
@@ -1598,6 +1783,8 @@ async function adjudicateFreeActionForChoose(root, id, rawFreeAction, decision, 
             return step.value ?? adjudicateFreeActionDeterministic(rawText, { state, world, battle });
         } catch {
             return adjudicateFreeActionDeterministic(rawText, { state, world, battle });
+        } finally {
+            unregister();
         }
     };
 
@@ -1774,6 +1961,7 @@ export async function skipNarration(accountRoot, id) {
         if (isOpeningPending(root, id, state)) {
             const aborted = runner.abort(openingJobKey(root, id), 'skipped');
             if (aborted) aborted.openingDone = true;
+            clearCheckpoint(root, id);
             clearProgress(root, id);
             noteStoryteller(root, id, { step: 'opening', reason: 'skipped' });
             const view = viewOf(root, id, loaded, world);
@@ -1782,6 +1970,7 @@ export async function skipNarration(accountRoot, id) {
         }
         if (needsJob(state)) {
             runner.abort(streamKey(root, id), 'skipped');
+            clearCheckpoint(root, id);
             clearProgress(root, id);
             const game = gameFor(loaded, world);
             const events = jobEvents(state, game) ?? [];
@@ -3759,10 +3948,32 @@ export const testing = Object.freeze({
     getStallTimeoutMs() {
         return runner.getStallTimeoutMs();
     },
+    setAttemptTimeoutMs(ms) {
+        runner.setAttemptTimeoutMs(ms);
+    },
+    getAttemptTimeoutMs() {
+        return runner.getAttemptTimeoutMs();
+    },
+    cancelCampaignWork(accountRoot, id, options) {
+        return cancelCampaignWork(accountRoot, id, options);
+    },
+    fenceCampaignWork(accountRoot, id, reason) {
+        return fenceCampaignWork(accountRoot, id, reason);
+    },
+    unfenceCampaignWork(accountRoot, id) {
+        return unfenceCampaignWork(accountRoot, id);
+    },
+    readCheckpoint(accountRoot, id) {
+        return readCheckpoint(rootFor(accountRoot), id);
+    },
+    clearCheckpoint(accountRoot, id) {
+        return clearCheckpoint(rootFor(accountRoot), id);
+    },
     // Forgets in-memory jobs and recovery, as a restarted server would.
     restart() {
         runner.reset();
         runner.setStallTimeoutMs(null);
+        runner.setAttemptTimeoutMs(null);
         resetRecoveryMemo();
         jobFaults.clear();
         tacticJobs.clear();
