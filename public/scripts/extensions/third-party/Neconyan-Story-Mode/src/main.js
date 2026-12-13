@@ -117,7 +117,8 @@ function apply({ renderDrawer = true } = {}) {
     }
     api.applyAgentGate();
     ui.applyState(enabled);
-    if (!enabled) codex.renderEntityMarks();
+    if (enabled) codex.syncCodexPanel();
+    else codex.renderEntityMarks();
     selection.applyState(enabled);
     if (changed) {
         void workshop?.refresh();
