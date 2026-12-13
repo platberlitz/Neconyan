@@ -23696,8 +23696,9 @@ export async function consumeNeconyanRoute() {
 
     if (view === 'conversation') {
         const avatar = params.get('neconyanAvatar') || '';
+        const groupId = params.get('groupId')?.trim() || null;
         const characterId = characters.findIndex(character => character?.avatar === avatar);
-        if (characterId === -1) {
+        if (!groupId && characterId === -1) {
             globalThis.NeconyanShell?.openCharacters?.();
             return;
         }
@@ -23705,7 +23706,7 @@ export async function consumeNeconyanRoute() {
         const { selectConversationThread } = await import('./neconyan-conversation/chrome.js');
         const opened = await selectConversationThread(avatar, {
             branchId: params.get('branchId') || '',
-            groupId: params.get('groupId') || null,
+            groupId,
             personaId: params.get('personaId') || undefined,
             showToast: false,
         });

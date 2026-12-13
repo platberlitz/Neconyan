@@ -65,3 +65,40 @@ export function describeConversationGroupMemberError(error) {
     if (code === 'group_not_found') return 'gone';
     return 'connection';
 }
+
+/**
+ * Resolve who should open for a Conversation target `(avatar, groupId)`.
+ * - Solo request (`!groupId`): keeps `(hasCharacterCard ? avatar : null, null)` so solo and empty-workspace opens stay unchanged.
+ * - Explicit group request (`groupId` non-empty):
+ *   - Missing group (`!group`): refuses (`valid: false`) so an explicit group open never falls back to a solo DM.
+ *   - Active member with a card: stays on `(avatar, groupId)` without touching alias folding.
+ *   - `savedOnly` mismatch (stale member on a read-only navigation route): refuses (`valid: false`) without mutating/folding.
+ *   - Removed/muted/missing-card/blank member of an existing group: resolves to `(anchorAvatar, groupId)` when `anchorAvatar` is non-empty, or refuses (`valid: false`) when no eligible member remains.
+ */
+export function resolveConversationGroupOpenTarget({
+    avatar = '',
+    groupId = '',
+    hasCharacterCard = false,
+    group = null,
+    anchorAvatar = '',
+    savedOnly = false,
+} = {}) {
+    const requestedGroupId = String(groupId || '').trim();
+    if (!requestedGroupId) {
+        return { valid: true, avatar: hasCharacterCard && avatar ? avatar : null, groupId: null };
+    }
+    if (!group) {
+        return { valid: false, avatar: null, groupId: null };
+    }
+    if (avatar && hasCharacterCard && isConversationGroupMemberActive(group, avatar)) {
+        return { valid: true, avatar, groupId: requestedGroupId };
+    }
+    if (savedOnly) {
+        return { valid: false, avatar: null, groupId: null };
+    }
+    const resolvedAnchor = String(anchorAvatar || '').trim();
+    if (!resolvedAnchor) {
+        return { valid: false, avatar: null, groupId: null };
+    }
+    return { valid: true, avatar: resolvedAnchor, groupId: requestedGroupId };
+}
