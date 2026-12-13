@@ -581,6 +581,9 @@ export function mount({ onEditPromptBlocks } = {}) {
         else refreshRoleAvailability();
     }, { signal });
     window.addEventListener('sbstory:role-routing-changed', refreshRoleAvailability, { signal });
+    if (api.RETRY_AVAILABILITY_EVENT) {
+        window.addEventListener(api.RETRY_AVAILABILITY_EVENT, refreshRoleAvailability, { signal });
+    }
     const context = api.ctx();
     for (const name of ['GENERATION_ENDED', 'GENERATION_STOPPED', 'MESSAGE_EDITED', 'MESSAGE_SWIPED']) {
         const type = context?.eventTypes?.[name];

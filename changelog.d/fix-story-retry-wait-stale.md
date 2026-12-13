@@ -1,0 +1,1 @@
+In **Story Mode**, **Retry** in the Story bar and its note in **Role routing** now re-enable automatically once a chat save finishes, instead of staying stuck on 'Wait for the passage to finish saving before retrying.'

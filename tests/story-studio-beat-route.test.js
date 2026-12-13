@@ -253,3 +253,111 @@ it('keeps a concurrent author edit when a projected continuation returns', async
     expect(context.chat[0].mes).toBe('An edit made during Retry.');
     expect(context.saveChat).not.toHaveBeenCalled();
 });
+
+describe('storyRetryAvailability save watcher', () => {
+    it('starts one watcher during a save and dispatches only sbstory:retry-availability-changed when saving clears or switches reasons', () => {
+        jest.useFakeTimers();
+        const dispatched = [];
+        globalThis.window = { dispatchEvent: jest.fn(event => dispatched.push(event.type)) };
+        try {
+            context.extensionSettings['Neconyan-Story-Mode'].roleBindings = {};
+            let blockReason = api.RETRY_SAVE_REASON;
+            context.swipe = { to: jest.fn(), storyBlockReason: () => blockReason };
+
+            expect(api.storyRetryAvailability()).toEqual({ available: false, reason: api.RETRY_SAVE_REASON, role: ROLE_CONTINUATION });
+            expect(api.storyRetryAvailability()).toEqual({ available: false, reason: api.RETRY_SAVE_REASON, role: ROLE_CONTINUATION });
+            expect(jest.getTimerCount()).toBe(1);
+
+            jest.advanceTimersByTime(100);
+            expect(dispatched).toEqual([]);
+            expect(jest.getTimerCount()).toBe(1);
+
+            blockReason = '';
+            jest.advanceTimersByTime(100);
+            expect(dispatched).toEqual([api.RETRY_AVAILABILITY_EVENT]);
+            expect(dispatched).not.toContain('sbstory:role-routing-changed');
+            expect(jest.getTimerCount()).toBe(0);
+
+            blockReason = api.RETRY_SAVE_REASON;
+            expect(api.storyRetryAvailability()).toEqual({ available: false, reason: api.RETRY_SAVE_REASON, role: ROLE_CONTINUATION });
+            expect(jest.getTimerCount()).toBe(1);
+
+            blockReason = 'Blocked by another condition.';
+            jest.advanceTimersByTime(100);
+            expect(dispatched).toEqual([api.RETRY_AVAILABILITY_EVENT, api.RETRY_AVAILABILITY_EVENT]);
+            expect(jest.getTimerCount()).toBe(0);
+        } finally {
+            api.stopRetrySaveWatch();
+            delete globalThis.window;
+            jest.useRealTimers();
+        }
+    });
+
+    it('cancels a pending watcher on forgetSourceHistory() and stopRetrySaveWatch()', () => {
+        jest.useFakeTimers();
+        const dispatched = [];
+        globalThis.window = { dispatchEvent: jest.fn(event => dispatched.push(event.type)) };
+        try {
+            context.extensionSettings['Neconyan-Story-Mode'].roleBindings = {};
+            context.swipe = { to: jest.fn(), storyBlockReason: () => api.RETRY_SAVE_REASON };
+
+            api.storyRetryAvailability();
+            expect(jest.getTimerCount()).toBe(1);
+            api.forgetSourceHistory();
+            expect(jest.getTimerCount()).toBe(0);
+            jest.advanceTimersByTime(500);
+            expect(dispatched).toEqual([]);
+
+            api.storyRetryAvailability();
+            expect(jest.getTimerCount()).toBe(1);
+            api.stopRetrySaveWatch();
+            expect(jest.getTimerCount()).toBe(0);
+            jest.advanceTimersByTime(500);
+            expect(dispatched).toEqual([]);
+        } finally {
+            api.stopRetrySaveWatch();
+            delete globalThis.window;
+            jest.useRealTimers();
+        }
+    });
+
+    it('starts no watcher and stops any running one when available or blocked by a non-save reason', () => {
+        jest.useFakeTimers();
+        const dispatched = [];
+        globalThis.window = { dispatchEvent: jest.fn(event => dispatched.push(event.type)) };
+        try {
+            context.extensionSettings['Neconyan-Story-Mode'].roleBindings = {};
+            let blockReason = '';
+            context.swipe = { to: jest.fn(), storyBlockReason: () => blockReason };
+
+            expect(api.storyRetryAvailability()).toEqual({ available: true, reason: '', role: ROLE_CONTINUATION });
+            expect(jest.getTimerCount()).toBe(0);
+
+            blockReason = 'Swipes are unavailable.';
+            expect(api.storyRetryAvailability()).toEqual({ available: false, reason: 'Swipes are unavailable.', role: ROLE_CONTINUATION });
+            expect(jest.getTimerCount()).toBe(0);
+
+            blockReason = api.RETRY_SAVE_REASON;
+            api.storyRetryAvailability();
+            expect(jest.getTimerCount()).toBe(1);
+            blockReason = '';
+            expect(api.storyRetryAvailability()).toEqual({ available: true, reason: '', role: ROLE_CONTINUATION });
+            expect(jest.getTimerCount()).toBe(0);
+
+            blockReason = api.RETRY_SAVE_REASON;
+            api.storyRetryAvailability();
+            expect(jest.getTimerCount()).toBe(1);
+            blockReason = 'Non-save block.';
+            expect(api.storyRetryAvailability()).toEqual({ available: false, reason: 'Non-save block.', role: ROLE_CONTINUATION });
+            expect(jest.getTimerCount()).toBe(0);
+
+            jest.advanceTimersByTime(500);
+            expect(dispatched).toEqual([]);
+        } finally {
+            api.stopRetrySaveWatch();
+            delete globalThis.window;
+            jest.useRealTimers();
+        }
+    });
+});
+
