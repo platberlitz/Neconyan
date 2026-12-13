@@ -82,6 +82,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'DELETE /art/packs/:chapter',
         'DELETE /campaigns/:id',
         'DELETE /campaigns/:id/assets/:assetId',
+        'DELETE /cast-selections/:id',
         'DELETE /drafts/:id',
         'DELETE /notes/:id',
         'DELETE /scenarios/:id',
@@ -98,9 +99,14 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/assets/:assetId',
         'GET /campaigns/:id/assets/jobs',
         'GET /campaigns/:id/battle',
+        'GET /campaigns/:id/cast',
+        'GET /campaigns/:id/cast/:guestId/portrait',
         'GET /campaigns/:id/portrait',
+        'GET /campaigns/:id/save',
         'GET /campaigns/:id/stream',
         'GET /campaigns/:id/turns',
+        'GET /cast-library',
+        'GET /cast-selections/:id',
         'GET /drafts/:id',
         'GET /drafts/:id/powers',
         'GET /genres',
@@ -126,6 +132,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /archive/:id/remove',
         'POST /art/packs/:chapter/download',
         'POST /begin',
+        'POST /campaigns/:id/activate',
         'POST /campaigns/:id/advance',
         'POST /campaigns/:id/assets/:assetId/cutout',
         'POST /campaigns/:id/assets/generate',
@@ -133,13 +140,17 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/assets/upload',
         'POST /campaigns/:id/choose',
         'POST /campaigns/:id/forfeit',
+        'POST /campaigns/:id/load',
         'POST /campaigns/:id/party',
         'POST /campaigns/:id/remove',
         'POST /campaigns/:id/reroll',
         'POST /campaigns/:id/resume',
         'POST /campaigns/:id/retry-opening',
+        'POST /campaigns/:id/save',
         'POST /campaigns/:id/say-check',
         'POST /campaigns/:id/skip-narration',
+        'POST /cast-selections',
+        'POST /cast-selections/:id/freeze',
         'POST /drafts',
         'POST /drafts/:id/begin',
         'POST /drafts/:id/powers/compile',
@@ -154,7 +165,9 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /ui-profiles',
         'POST /ui-profiles/import',
         'POST /ui/reset',
+        'PUT /campaigns/:id/cast/priority',
         'PUT /campaigns/:id/table',
+        'PUT /cast-selections/:id',
         'PUT /drafts/:id',
         'PUT /drafts/:id/powers',
         'PUT /scenarios/:id',
@@ -168,11 +181,11 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'advance', 'assign', 'cancel', 'choose', 'cutout', 'forfeit', 'generate', 'party', 'remove', 'reroll', 'resume', 'retry-opening', 'say-check', 'skip-narration', 'table', 'upload']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'assign', 'cancel', 'choose', 'cutout', 'forfeit', 'generate', 'load', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-opening', 'save', 'say-check', 'skip-narration', 'table', 'upload']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
-    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table', 'party']) {
+    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table', 'party', 'save', 'load', 'activate', 'castPriority']) {
         const fields = SCHEMAS[name].fields;
         for (const field of FORBIDDEN_BODY_FIELDS) {
             assert.equal(fields.includes(field), false, `${name} accepts ${field}`);

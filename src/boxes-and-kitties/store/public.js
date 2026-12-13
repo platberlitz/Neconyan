@@ -341,11 +341,25 @@ function publicGm(gm) {
 }
 
 function publicFrozen(frozen = {}) {
+    const continuedFromSave = frozen.origin?.continuedFromSave === true;
+    const tierDisplayLabel = frozen.tier === 'ironcat' && continuedFromSave ? 'Ironcat · Continued from save' : null;
     return {
         rulesVersion: frozen.rulesVersion ?? null,
         rulesPromptVersion: frozen.rulesPromptVersion ?? null,
         tier: frozen.tier ?? null,
         tierLabel: TIERS[frozen.tier]?.label ?? null,
+        ...(tierDisplayLabel ? { tierDisplayLabel } : {}),
+        ...(frozen.origin ? {
+            origin: {
+                familyId: frozen.origin.familyId ?? null,
+                sourceId: frozen.origin.sourceId ?? null,
+                savedTurn: Number.isInteger(frozen.origin.savedTurn) ? frozen.origin.savedTurn : null,
+                savedAct: Number.isInteger(frozen.origin.savedAct) ? frozen.origin.savedAct : null,
+                loadCount: Number.isInteger(frozen.origin.loadCount) ? frozen.origin.loadCount : 0,
+                loadedAt: frozen.origin.loadedAt ?? null,
+                continuedFromSave,
+            },
+        } : {}),
         length: frozen.length ?? null,
         lengthLabel: LENGTHS[frozen.length]?.label ?? null,
         genre: frozen.genre ?? null,
@@ -427,9 +441,13 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
         state: {
             seq: state.seq,
             status: state.status,
+            parked: state.parked === true,
+            parkedAt: state.parkedAt ?? null,
+            closure: state.closure ?? null,
             turn: state.turn,
             act: state.act,
             phase: state.phase,
+            castPriority: state.castPriority ? clone(state.castPriority) : null,
             sheet: publicSheet(state.sheet),
             clocks: {
                 doom: { now: state.clocks?.doom?.now ?? 0, max: state.clocks?.doom?.max ?? 0 },

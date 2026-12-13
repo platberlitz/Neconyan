@@ -318,6 +318,7 @@ export function compilePrompt(input) {
         history = null,
         persona = null,
         gm = null,
+        guests = null,
         evidence = null,
         ruling = null,
         spoken = '',
@@ -355,10 +356,17 @@ export function compilePrompt(input) {
     const freeActionText = freeAction ? freeActionBlock(freeAction) : '';
     const calloutText = callout ? calloutBlock(callout, gm) : '';
     const voice = table.voice ? voiceBlock(gm, campaign?.frozen?.genre ?? campaign?.frozen?.genreId ?? null, style, prefixMode) : null;
+    const guestSliceText = typeof guests === 'string'
+        ? guests.trim()
+        : (guests && typeof guests.text === 'string' ? guests.text.trim() : '');
+    const guestNames = guests && Array.isArray(guests.focused)
+        ? [...guests.focused, ...(Array.isArray(guests.secondary) ? guests.secondary : [])].map(g => g?.name).filter(Boolean)
+        : [];
     const runtimeAllow = [
         ...(Array.isArray(allowNames) ? allowNames : []),
         persona?.name,
         ...(Array.isArray(world?.cast) ? world.cast.map(person => person?.name) : []),
+        ...guestNames,
     ].filter(Boolean);
     const bannedTextFull = table.bans ? bannedLexiconBlock(prosePlan.prose, runtimeAllow) : '';
     const worldText = worldBlock(world, table.world === 'digest+scene' ? 'digest' : table.world);
@@ -368,6 +376,7 @@ export function compilePrompt(input) {
 
     const trimmed = [];
     let evidenceKept = [...allEvidence];
+    let guestsOn = Boolean(table.world === 'full' && guestSliceText);
     let recentDropped = 0;
     let summaryTokens = null;
     let playerTrimmed = false;
@@ -404,6 +413,7 @@ export function compilePrompt(input) {
             { id: 'L3-story', text: story.summary },
             { id: 'L3-recent', text: story.recent },
             { id: 'L4', text: evidenceBlock(evidenceKept) },
+            { id: 'L3c', text: guestsOn ? guestSliceText : '' },
             { id: 'L3-scene', text: story.scene },
             { id: 'L2', text: truth.join('\n\n') },
             { id: 'L2b', text: spokenText },
@@ -438,6 +448,12 @@ export function compilePrompt(input) {
             if (!web.length) return false;
             evidenceKept = evidenceKept.filter(entry => entry !== web[web.length - 1]);
             trimmed.push('web');
+            return true;
+        },
+        () => {
+            if (!guestsOn) return false;
+            guestsOn = false;
+            trimmed.push('guests');
             return true;
         },
         () => {

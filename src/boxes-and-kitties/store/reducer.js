@@ -44,6 +44,9 @@ function ensureShape(state) {
     state.visited ??= [...new Set([...state.turns.map(turn => turn.location), state.scene?.location].filter(Boolean))];
     state.met ??= [...new Set(state.scene?.npcsPresent ?? [])];
     state.day ??= 1;
+    state.parked ??= false;
+    state.castPriority ??= null;
+    state.castSeen ??= {};
     return state;
 }
 
@@ -329,6 +332,17 @@ const HANDLERS = {
         state.turn = data.nextTurn ?? data.turn + 1;
         state.phase = data.nextPhase ?? 'awaiting-choice';
         state.pending = null;
+        if (Array.isArray(data.featuredGuests) && data.featuredGuests.length) {
+            state.castSeen ??= {};
+            for (const guestId of data.featuredGuests) {
+                if (typeof guestId === 'string' && guestId) {
+                    state.castSeen[guestId] = data.turn ?? state.turn;
+                    if (state.castPriority?.guestId === guestId) {
+                        state.castPriority = null;
+                    }
+                }
+            }
+        }
         if (Array.isArray(data.journal)) {
             state.journal.push(...data.journal.map(String));
         }
@@ -565,7 +579,46 @@ const HANDLERS = {
         state.status = 'archived';
         state.phase = 'sealed';
         state.sealedAt = data.sealedAt ?? null;
+        state.parked = false;
         state.pending = null;
+        return state;
+    },
+    'campaign.continued'(state, data) {
+        const name = state.sheet?.name || 'The cat';
+        state.status = 'ending';
+        state.phase = 'ending';
+        state.parked = false;
+        state.closure = 'continued-from-save';
+        state.continuedTo = data.toId ?? null;
+        state.ending = {
+            class: 'continued',
+            id: 'continued-from-save',
+            title: 'Continued from save',
+            cause: 'Loaded the one-time save into a new run.',
+            turn: state.turn,
+            at: data.at ?? null,
+        };
+        state.epilogue = {
+            text: `${name}'s path branched when the one-time save was loaded.`,
+            source: 'template',
+            epitaph: `${name}, turn ${state.turn} (continued from save).`,
+        };
+        state.pending = null;
+        return state;
+    },
+    'campaign.parked'(state, data) {
+        state.parked = true;
+        state.parkedAt = data.at ?? null;
+        return state;
+    },
+    'campaign.activated'(state) {
+        state.parked = false;
+        state.parkedAt = null;
+        return state;
+    },
+    'cast.priority-changed'(state, data) {
+        const guestId = typeof data.guestId === 'string' && data.guestId.trim() ? data.guestId.trim() : null;
+        state.castPriority = guestId ? { guestId, setAtTurn: state.turn, setAt: data.at ?? null } : null;
         return state;
     },
     'batch.end'(state) {

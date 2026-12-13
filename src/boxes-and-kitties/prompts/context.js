@@ -8,6 +8,7 @@ import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
 import { nameTokensFrom, normaliseProseSettings } from './banned-names.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
+import { selectPromptGuests } from '../store/cast.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 const RECENT_TURNS = 2;
@@ -277,7 +278,7 @@ export function tropeGuardFor(state) {
  * Established names in the active campaign (player character, cast, party,
  * GM avatar) that are always allowed through the banned-name lexicon.
  */
-export function allowNamesFor(state, world, persona = null) {
+export function allowNamesFor(state, world, persona = null, cast = null) {
     const names = [];
     if (persona?.name) names.push(persona.name);
     if (state?.sheet?.name) names.push(state.sheet.name);
@@ -291,28 +292,46 @@ export function allowNamesFor(state, world, persona = null) {
     for (const member of Object.values(state?.party?.members ?? {})) {
         if (member?.name) names.push(member.name);
     }
+    for (const guest of cast?.members ?? []) {
+        if (guest?.name) names.push(guest.name);
+    }
     return nameTokensFrom(names);
 }
 
 /**
  * Shared compiler input for a campaign moment.
- * @param {{campaign: object, world: object, state: object, persona?: object, gm?: object}} loaded
+ * @param {{campaign: object, world: object, state: object, persona?: object, gm?: object, cast?: object|null}} loaded
  */
-export function baseContext({ campaign, world, state, persona = null, gm = null }) {
+export function baseContext({ campaign, world, state, persona = null, gm = null, cast = null }) {
     const { speakers, names } = speakersFor(state, world);
     const resolvedPersona = personaFor(state, world, persona);
     const tropeGuard = tropeGuardFor(state);
     const pcName = resolvedPersona?.name || state?.sheet?.name || '';
+    const sceneLine = sceneText(state, world);
+    const recent = recentTurns(state, names);
+    const recentText = recent.map(entry => (typeof entry === 'string' ? entry : `${entry.text} ${entry.spoken || ''}`)).join('\n');
+    const guests = cast?.members?.length
+        ? selectPromptGuests(cast, state, { sceneText: sceneLine, recentText })
+        : null;
+    if (guests?.featured?.length) {
+        for (const guest of guests.featured) {
+            if (!speakers[guest.id]) {
+                speakers[guest.id] = { alive: true };
+                names[guest.id] = guest.name;
+            }
+        }
+    }
     return {
         campaign,
         world: worldDigest(world),
         persona: resolvedPersona,
         gm,
+        guests,
         style: customPromptFor(campaign, state),
         prose: proseFor(state),
         tropeGuard,
         tropeGuardText: tropeGuardAvoidanceBlock(tropeGuard, pcName),
-        allowNames: allowNamesFor(state, world, resolvedPersona),
+        allowNames: allowNamesFor(state, world, resolvedPersona, cast),
         writeForPlayer: state?.table?.writeForPlayer === true,
         speakers,
         names,
@@ -320,8 +339,8 @@ export function baseContext({ campaign, world, state, persona = null, gm = null 
         ...avatarSpeech(state),
         history: {
             summary: state?.summary?.text ?? '',
-            recent: recentTurns(state, names),
-            scene: sceneText(state, world),
+            recent,
+            scene: sceneLine,
             act: actText(state, world),
         },
     };

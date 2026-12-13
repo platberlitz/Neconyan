@@ -25,7 +25,60 @@ export { REGISTER_SCHEMA };
 export const REGISTER_STATUSES = Object.freeze(['active', 'ending', 'archived', 'removed']);
 export const STATUS_RANK = Object.freeze({ active: 0, ending: 1, archived: 2, removed: 3 });
 
-const ROW_FIELDS = ['status', 'seq', 'turn', 'headHash', 'title', 'tier', 'length', 'startedAt', 'endedAt', 'ending', 'removedFromDevice', 'removedAt', 'diverged'];
+const ROW_FIELDS = [
+    'status',
+    'seq',
+    'turn',
+    'headHash',
+    'title',
+    'tier',
+    'length',
+    'startedAt',
+    'endedAt',
+    'ending',
+    'removedFromDevice',
+    'removedAt',
+    'diverged',
+    'familyId',
+    'saveUsed',
+    'saveDigest',
+    'parked',
+    'continuedFromSave',
+    'closure',
+];
+
+function normaliseFamilyReceipt(receipt = {}) {
+    const out = {
+        familyId: typeof receipt.familyId === 'string' ? receipt.familyId : null,
+        saveUsed: receipt.saveUsed === true,
+        saveDigest: typeof receipt.saveDigest === 'string' && receipt.saveDigest ? receipt.saveDigest : null,
+        savedAt: typeof receipt.savedAt === 'string' ? receipt.savedAt : null,
+        sourceId: typeof receipt.sourceId === 'string' ? receipt.sourceId : null,
+        currentId: typeof receipt.currentId === 'string' ? receipt.currentId : null,
+        loadCount: Number.isInteger(receipt.loadCount) && receipt.loadCount >= 0 ? receipt.loadCount : 0,
+        runIds: Array.isArray(receipt.runIds) ? [...new Set(receipt.runIds.filter(isCampaignId))].sort() : [],
+        removed: receipt.removed === true,
+    };
+    return out;
+}
+
+export function mergeFamilyReceipts(local, imported) {
+    if (!local) return normaliseFamilyReceipt(imported);
+    if (!imported) return normaliseFamilyReceipt(local);
+    const a = normaliseFamilyReceipt(local);
+    const b = normaliseFamilyReceipt(imported);
+    return {
+        familyId: a.familyId || b.familyId,
+        saveUsed: a.saveUsed || b.saveUsed,
+        saveDigest: a.saveDigest || b.saveDigest,
+        savedAt: a.savedAt || b.savedAt,
+        sourceId: a.sourceId || b.sourceId,
+        currentId: a.loadCount >= b.loadCount ? (a.currentId || b.currentId) : (b.currentId || a.currentId),
+        loadCount: Math.max(a.loadCount, b.loadCount),
+        runIds: [...new Set([...a.runIds, ...b.runIds])].sort(),
+        removed: a.removed || b.removed,
+    };
+}
 
 function randomToken() {
     return crypto.randomBytes(12).toString('hex');
@@ -53,6 +106,9 @@ export function normaliseRow(row = {}) {
     out.turn = Number.isInteger(out.turn) && out.turn >= 0 ? out.turn : 0;
     out.headHash = typeof out.headHash === 'string' ? out.headHash : null;
     out.removedFromDevice = out.removedFromDevice === true;
+    if (out.parked !== true) {
+        delete out.parked;
+    }
     return out;
 }
 
@@ -105,6 +161,14 @@ export function mergeRegisters(local, imported) {
         merged.campaigns[id] = result.row;
         decisions[id] = { winner: result.winner, diverged: result.diverged };
     }
+    const familyIds = new Set([...Object.keys(local?.families ?? {}), ...Object.keys(imported?.families ?? {})]);
+    if (familyIds.size > 0) {
+        merged.families = {};
+        for (const familyId of [...familyIds].sort()) {
+            if (!isCampaignId(familyId)) continue;
+            merged.families[familyId] = mergeFamilyReceipts(local?.families?.[familyId], imported?.families?.[familyId]);
+        }
+    }
     return { register: merged, decisions };
 }
 
@@ -145,7 +209,7 @@ export function tombstone(register, id, { at = new Date().toISOString() } = {}) 
 
 export function countActive(register) {
     return Object.values(register?.campaigns ?? {})
-        .filter(row => (row.status === 'active' || row.status === 'ending') && !row.removedFromDevice)
+        .filter(row => (row.status === 'active' || row.status === 'ending') && !row.removedFromDevice && row.parked !== true)
         .length;
 }
 
@@ -184,11 +248,58 @@ export function writeRegister(root, register, { shadowDir = defaultShadowDir() }
     return register;
 }
 
+export function readFamilyReceipt(root, familyId, { shadowDir = defaultShadowDir() } = {}) {
+    if (!isCampaignId(familyId)) return null;
+    const primary = readRegister(root);
+    const shadowFile = shadowPath(root, shadowDir);
+    let shadow = null;
+    if (shadowFile) {
+        try {
+            shadow = readJson(shadowFile, REGISTER_SCHEMA, { optional: true });
+        } catch {
+            shadow = null;
+        }
+    }
+    const a = primary?.families?.[familyId] ?? null;
+    const b = shadow?.families?.[familyId] ?? null;
+    let merged = (a || b) ? mergeFamilyReceipts(a, b) : null;
+    for (const reg of [primary, shadow]) {
+        for (const [id, row] of Object.entries(reg?.campaigns ?? {})) {
+            if (id === familyId || row?.familyId === familyId) {
+                if (row?.saveUsed || row?.continuedFromSave) {
+                    merged = mergeFamilyReceipts(merged, {
+                        familyId,
+                        saveUsed: true,
+                        saveDigest: row.saveDigest ?? null,
+                        runIds: [id],
+                    });
+                }
+            }
+        }
+    }
+    return merged;
+}
+
+export function syncFamilyReceipt(root, receipt, { shadowDir = defaultShadowDir() } = {}) {
+    const familyId = receipt?.familyId;
+    if (!isCampaignId(familyId)) {
+        throw new StoreError(400, 'bad_id', 'That family id is not valid.');
+    }
+    const register = readRegister(root) ?? emptyRegister();
+    register.families ??= {};
+    const existing = readFamilyReceipt(root, familyId, { shadowDir });
+    const next = mergeFamilyReceipts(existing, receipt);
+    register.families[familyId] = next;
+    writeRegister(root, register, { shadowDir });
+    return next;
+}
+
 /**
  * Reads what a campaign folder says about itself, trusting only a log whose
  * hash chain verifies.
  */
 export function registerRowFor(state, campaign) {
+    const familyId = campaign?.frozen?.origin?.familyId ?? campaign?.familyId ?? null;
     return {
         status: state.status === 'archived' ? 'archived' : state.status === 'ending' ? 'ending' : 'active',
         seq: state.seq,
@@ -200,6 +311,10 @@ export function registerRowFor(state, campaign) {
         startedAt: campaign?.createdAt ?? null,
         endedAt: state.sealedAt ?? state.ending?.at ?? null,
         ending: state.ending ? { class: state.ending.class, id: state.ending.id ?? null } : null,
+        ...(familyId ? { familyId } : {}),
+        parked: state.parked === true,
+        ...(campaign?.frozen?.origin?.continuedFromSave === true ? { continuedFromSave: true } : {}),
+        ...(state.closure ? { closure: state.closure } : {}),
     };
 }
 

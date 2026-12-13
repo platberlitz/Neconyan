@@ -106,6 +106,19 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
     let sawPersonaVoiceOn = false;
     let sawPersonaVoiceOff = false;
     for (const record of records) {
+        if (record.type === 'campaign.begun') {
+            if (Array.isArray(record.data?.prefixTurns)) {
+                for (const prefixTurn of record.data.prefixTurns) {
+                    const pt = publicTurn(prefixTurn);
+                    turns.push(pt);
+                    if (pt.writeForPlayer) sawPersonaVoiceOn = true;
+                    else sawPersonaVoiceOff = true;
+                }
+            }
+            if (Number.isInteger(record.data?.prefixResolvedTurns)) {
+                resolvedTurns = record.data.prefixResolvedTurns;
+            }
+        }
         state = reduce(state, record);
         if (record.type === 'roll.resolved') {
             resolvedTurns += 1;
@@ -133,6 +146,9 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
         gm: frozen.gm ? { id: frozen.gm.id ?? null, kind: frozen.gm.kind ?? null, displayName: frozen.gm.displayName ?? null } : null,
         genre: frozen.genre ?? null,
         difficulty: frozen.tier ?? state.tierId ?? null,
+        ...(frozen.tier === 'ironcat' && frozen.origin?.continuedFromSave === true ? { tierDisplayLabel: 'Ironcat · Continued from save' } : {}),
+        ...(frozen.origin ? { origin: clone(frozen.origin) } : {}),
+        ...(state.closure ? { closure: state.closure } : {}),
         length: frozen.length ?? state.lengthId ?? null,
         startedAt: campaign.createdAt ?? null,
         endedAt: state.sealedAt ?? ending.at ?? null,
@@ -364,6 +380,14 @@ export function verifyArchive(root, id) {
         if (seedOk && !log.tampered) {
             for (const record of log.events) {
                 if (record.type !== 'roll.resolved') {
+                    continue;
+                }
+                if (record.data?.familyDraw === true) {
+                    const roll = record.data?.roll;
+                    if (!Number.isInteger(roll) || roll < 1 || roll > 100) {
+                        add('roll_mismatch');
+                        break;
+                    }
                     continue;
                 }
                 const turn = record.data?.turn ?? record.turn;

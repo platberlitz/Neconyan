@@ -105,3 +105,7 @@ export function listDirectories(dir) {
         throw error;
     }
 }
+
+export function removePath(target) {
+    fs.rmSync(target, { recursive: true, force: true });
+}

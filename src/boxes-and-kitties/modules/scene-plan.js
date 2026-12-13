@@ -43,6 +43,7 @@ export default Object.freeze({
             world: ctx.world,
             history: ctx.history,
             persona: ctx.persona,
+            guests: ctx.guests ?? null,
             evidence: ctx.evidence ?? null,
             ruling: ctx.ruling,
             spoken: ctx.spoken ?? '',

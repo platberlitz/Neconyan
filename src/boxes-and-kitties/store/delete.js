@@ -8,13 +8,19 @@ import {
     archiveDir,
     assertCampaignId,
     campaignDir,
+    campaignFile,
     campaignsDir,
     deletionIntentPath,
     deletionQuarantineDir,
     deletionsDir,
+    familyDir,
+    familyRecordPath,
     isCampaignId,
+    loadIntentPath,
+    saveIntentPath,
 } from './paths.js';
-import { emptyRegister, readRegister, tombstone, writeRegister } from './register.js';
+import { emptyRegister, readFamilyReceipt, readRegister, syncFamilyReceipt, tombstone, writeRegister } from './register.js';
+import { CAMPAIGN_SCHEMA, FAMILY_SCHEMA } from './schemas.js';
 
 export const DELETE_INTENT_SCHEMA = 'bk.delete-intent.v1';
 
@@ -37,11 +43,12 @@ function moveToQuarantine(src, quarantine) {
  * (outside both `campaigns/` and `archive/`) so a crash mid-deletion rolls
  * forward cleanly on the next boot instead of resurrecting partial data.
  */
-export function writeDeleteIntent(root, id, { kind = 'live', title = '', requestedAt = new Date().toISOString(), seq = null, status = null } = {}) {
+export function writeDeleteIntent(root, id, { kind = 'live', title = '', requestedAt = new Date().toISOString(), seq = null, status = null, familyId = null } = {}) {
     assertCampaignId(id);
     const intent = {
         schema: DELETE_INTENT_SCHEMA,
         id,
+        familyId: isCampaignId(familyId) ? familyId : null,
         kind: kind === 'archived' ? 'archived' : 'live',
         title: String(title || '').slice(0, 200),
         requestedAt,
@@ -87,49 +94,120 @@ export function listDeleteIntents(root) {
     return [...found.values()];
 }
 
+function resolveFamilyIdForDelete(root, id, intent, register) {
+    if (isCampaignId(intent?.familyId)) return intent.familyId;
+    const row = register?.campaigns?.[id];
+    if (isCampaignId(row?.familyId)) return row.familyId;
+    for (const dir of [campaignDir(root, id), archiveDir(root, id)]) {
+        try {
+            const c = readJson(campaignFile(dir, 'campaign.json'), CAMPAIGN_SCHEMA, { optional: true });
+            if (isCampaignId(c?.origin?.familyId)) return c.origin.familyId;
+        } catch {
+            // Best-effort during deletion.
+        }
+    }
+    return id;
+}
+
 /**
- * Idempotent roll-forward deletion for a single campaign id:
- * 1. Quarantines live and/or archived campaign folders (incl. assets) out of
- *    `campaigns/` and `archive/` so scans never see half-deleted files.
- * 2. Writes a durable tombstone into primary and shadow Campaign Registers.
- * 3. Purges quarantined files, any staging folder, and any pending checkpoint.
+ * Idempotent roll-forward deletion for a campaign and its whole family
+ * (including its one-time save slot, family draws, and all linked runs):
+ * 1. Quarantines live/archived run folders and the family save folder out of
+ *    discoverable roots so scans never see half-deleted files.
+ * 2. Writes durable tombstones and family removal into primary and shadow
+ *    Campaign Registers.
+ * 3. Purges quarantined files, staging folders, and pending checkpoints.
  * 4. Removes the delete intent file LAST.
  */
 export function executeDeleteRollForward(root, id, { at, shadowDir, intent = null } = {}) {
     assertCampaignId(id);
     const when = at || intent?.requestedAt || new Date().toISOString();
-    const live = campaignDir(root, id);
-    const archived = archiveDir(root, id);
-    const quarantine = deletionQuarantineDir(root, id);
-    const quarantineArchive = `${quarantine}.archive`;
+    const registerOpts = shadowDir !== undefined ? { shadowDir } : {};
+    const register = readRegister(root, registerOpts) ?? emptyRegister();
+    const familyId = resolveFamilyIdForDelete(root, id, intent, register);
 
-    // 1. Move live/archived trees out of discoverable roots immediately.
-    moveToQuarantine(live, quarantine);
-    moveToQuarantine(archived, quarantineArchive);
+    const familyRecord = (() => {
+        try {
+            return readJson(familyRecordPath(root, familyId), FAMILY_SCHEMA, { optional: true });
+        } catch {
+            return null;
+        }
+    })();
+    const familyReceipt = readFamilyReceipt(root, familyId, registerOpts);
 
-    // Also remove any leftover staging folder for this id.
-    const staging = path.join(campaignsDir(root), `${CREATING_PREFIX}${id}`);
-    fs.rmSync(staging, { recursive: true, force: true });
+    const runIds = new Set([id]);
+    if (isCampaignId(familyId) && (familyRecord || familyReceipt || register.campaigns[familyId])) {
+        runIds.add(familyId);
+    }
+    for (const runId of familyRecord?.runIds ?? []) {
+        if (isCampaignId(runId)) runIds.add(runId);
+    }
+    for (const runId of familyReceipt?.runIds ?? []) {
+        if (isCampaignId(runId)) runIds.add(runId);
+    }
+    for (const row of Object.values(register.campaigns)) {
+        if (row?.familyId === familyId && isCampaignId(row.id)) {
+            runIds.add(row.id);
+        }
+    }
 
-    // 2. Durable tombstone in primary + shadow Campaign Register.
-    const register = readRegister(root) ?? emptyRegister();
-    const existingRow = register.campaigns[id];
-    const row = existingRow?.status === 'removed' && existingRow?.removedFromDevice === true
-        ? existingRow
-        : tombstone(register, id, { at: when });
-    writeRegister(root, register, shadowDir !== undefined ? { shadowDir } : {});
+    const quarantinedDirs = [];
+    // 1. Move live/archived run trees and family save folder out of discoverable roots.
+    for (const runId of runIds) {
+        const live = campaignDir(root, runId);
+        const archived = archiveDir(root, runId);
+        const quarantine = deletionQuarantineDir(root, runId);
+        const quarantineArchive = `${quarantine}.archive`;
+        moveToQuarantine(live, quarantine);
+        moveToQuarantine(archived, quarantineArchive);
+        quarantinedDirs.push(quarantine, quarantineArchive, live, archived);
+        const staging = path.join(campaignsDir(root), `${CREATING_PREFIX}${runId}`);
+        fs.rmSync(staging, { recursive: true, force: true });
+    }
+    const famFolder = familyDir(root, familyId);
+    const famQuarantine = `${deletionQuarantineDir(root, familyId)}.family`;
+    moveToQuarantine(famFolder, famQuarantine);
+    quarantinedDirs.push(famQuarantine, famFolder);
 
-    // 3. Purge quarantined folders (including campaign assets/) and checkpoints.
-    fs.rmSync(quarantine, { recursive: true, force: true });
-    fs.rmSync(quarantineArchive, { recursive: true, force: true });
-    fs.rmSync(live, { recursive: true, force: true });
-    fs.rmSync(archived, { recursive: true, force: true });
-    clearCheckpoint(root, id);
+    // 2. Durable tombstones and family removal in primary + shadow Campaign Register.
+    let primaryRow = null;
+    for (const runId of runIds) {
+        const existingRow = register.campaigns[runId];
+        const row = existingRow?.status === 'removed' && existingRow?.removedFromDevice === true
+            ? existingRow
+            : tombstone(register, runId, { at: when });
+        if (runId === id) primaryRow = row;
+    }
+    writeRegister(root, register, registerOpts);
+    if (familyRecord || familyReceipt || runIds.size > 1) {
+        syncFamilyReceipt(root, {
+            familyId,
+            saveUsed: Boolean(familyRecord?.saveUsed || familyReceipt?.saveUsed),
+            saveDigest: familyRecord?.saveDigest ?? familyReceipt?.saveDigest ?? null,
+            savedAt: familyRecord?.savedAt ?? familyReceipt?.savedAt ?? null,
+            sourceId: familyRecord?.sourceId ?? familyReceipt?.sourceId ?? null,
+            currentId: null,
+            loadCount: Math.max(familyRecord?.loadCount ?? 0, familyReceipt?.loadCount ?? 0),
+            runIds: [...runIds],
+            removed: true,
+            removedAt: when,
+        }, registerOpts);
+    }
+
+    // 3. Purge quarantined folders (including campaign assets/), save intents, and checkpoints.
+    for (const target of quarantinedDirs) {
+        fs.rmSync(target, { recursive: true, force: true });
+    }
+    for (const runId of runIds) {
+        clearCheckpoint(root, runId);
+    }
+    fs.rmSync(saveIntentPath(root, familyId), { force: true });
+    fs.rmSync(loadIntentPath(root, familyId), { force: true });
 
     // 4. Clear intent LAST so any crash before this line replays cleanly.
     fs.rmSync(deletionIntentPath(root, id), { force: true });
 
-    return { id, tombstone: row, purged: true };
+    return { id, familyId, removedRunIds: [...runIds], tombstone: primaryRow, purged: true };
 }
 
 /**
@@ -152,7 +230,7 @@ export function replayPendingDeletions(root, { at, shadowDir } = {}) {
         return actions;
     }
     for (const entry of entries) {
-        if (entry.isDirectory() && entry.name.endsWith('.quarantine.archive')) {
+        if (entry.isDirectory() && (entry.name.endsWith('.quarantine.archive') || entry.name.endsWith('.quarantine.family'))) {
             fs.rmSync(path.join(dir, entry.name), { recursive: true, force: true });
         }
     }

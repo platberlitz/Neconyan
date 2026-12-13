@@ -117,6 +117,7 @@ import {
     StoreError,
     archiveDir,
     assertCampaignId,
+    campaignAsset,
     campaignDir,
     featureRoot,
     newId,
@@ -124,6 +125,30 @@ import {
     uiProfilePath,
     uiProfilesDir,
 } from './store/paths.js';
+import {
+    createOneTimeSave,
+    familyIdFor,
+    readFamily,
+    readFamilyDraws,
+    recordFamilyDraws,
+    summarizeSave,
+} from './store/saves.js';
+import {
+    activateParkedCampaign,
+    loadFromOneTimeSave,
+} from './store/continuations.js';
+import {
+    listCastLibrary,
+} from './cast-library.js';
+import {
+    buildFrozenCast,
+    createCastSelection,
+    deleteCastSelection,
+    getCastSelection,
+    pageCampaignCast,
+    readCampaignCast,
+    updateCastSelection,
+} from './store/cast.js';
 import {
     UI_GROUPS,
     UI_PROFILE_IMPORT_MAX_BYTES,
@@ -406,8 +431,9 @@ function signatureIdFor(campaign) {
     return campaign.frozen?.signature ?? GENRES[campaign.frozen?.genre]?.mechanics?.signatureRule ?? 'none';
 }
 
-function gameFor(loaded, world, at = now()) {
+function gameFor(loaded, world, at = now(), root = null) {
     const { campaign, dir } = loaded;
+    const committedDraws = root ? readFamilyDraws(root, familyIdFor(campaign)) : null;
     return {
         campaignId: campaign.id,
         seed: campaignSeed(dir),
@@ -417,6 +443,7 @@ function gameFor(loaded, world, at = now()) {
         genreId: campaign.frozen.genre,
         world,
         at,
+        ...(committedDraws ? { committedDraws } : {}),
     };
 }
 
@@ -476,6 +503,28 @@ function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
         autoLimit: jobsSnap.autoLimit,
         autoRemaining: jobsSnap.autoRemaining,
     };
+    view.save = summarizeSave(root, {
+        campaignId: id,
+        campaign: loaded.campaign,
+        state: loaded.state,
+        busy: Boolean(job || openingPending),
+    });
+    const cast = readCampaignCast(loaded.dir);
+    if (cast?.members?.length) {
+        const paged = pageCampaignCast(id, cast, loaded.state, { limit: 48 });
+        view.invitedCast = {
+            count: cast.members.length,
+            starters: cast.members.filter(m => m.role === 'starter').length,
+            guests: cast.members.filter(m => m.role !== 'starter').length,
+            priorityId: typeof loaded.state?.castPriority === 'string'
+                ? loaded.state.castPriority
+                : (loaded.state?.castPriority?.guestId ?? null),
+            members: paged.items,
+            next: paged.next,
+        };
+    } else {
+        view.invitedCast = { count: 0, starters: 0, guests: 0, priorityId: null, members: [], next: null };
+    }
     return view;
 }
 
@@ -979,7 +1028,14 @@ function finishJob(root, id, loaded, world, events, at) {
 
 function narrationInput(root, loaded, world) {
     const lore = { spokenLinesWakeLore: readSettings(root).values?.spokenLinesWakeLore !== false };
-    return { campaign: loaded.campaign, world, state: loaded.state, persona: readPersona(loaded.dir), lore };
+    return {
+        campaign: loaded.campaign,
+        world,
+        state: loaded.state,
+        persona: readPersona(loaded.dir),
+        cast: readCampaignCast(loaded.dir),
+        lore,
+    };
 }
 
 function resolveEvidenceFor(root, loaded, world) {
@@ -1826,8 +1882,11 @@ async function play(accountRoot, id, command, body) {
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), () => {
         const loaded = openLive(root, id);
+        if (loaded.state?.parked === true) {
+            throw new StoreError(409, 'campaign_parked', 'That adventure is waiting in the Hall. Resume it before taking a turn.');
+        }
         const world = readWorld(loaded.dir);
-        const game = gameFor(loaded, world);
+        const game = gameFor(loaded, world, now(), root);
         let result;
         try {
             result = command(loaded.state, game, body);
@@ -1837,6 +1896,7 @@ async function play(accountRoot, id, command, body) {
         let state = loaded.state;
         if (result.events?.length) {
             state = commitEvents(root, id, state, result.events, { at: game.at, campaign: loaded.campaign });
+            recordFamilyDraws(root, familyIdFor(loaded.campaign), id, result.events);
         }
         const jobId = ensureJob(root, id, state) ?? runner.liveFor(streamKey(root, id))?.id ?? null;
         const view = viewOf(root, id, { ...loaded, state }, world);
@@ -2306,6 +2366,11 @@ export async function campaignTurns(accountRoot, id, { before = null, limit = 20
         let state = null;
         for (const record of loaded.log.events) {
             state = reduce(state, record);
+            if (record.type === 'campaign.begun' && Array.isArray(record.data?.prefixTurns)) {
+                for (const prefixTurn of record.data.prefixTurns) {
+                    turns.push(publicTurn(prefixTurn));
+                }
+            }
             if (record.type === 'turn.narrated' && state.turns?.length) turns.push(publicTurn(state.turns[state.turns.length - 1]));
         }
         const eligible = before === null ? turns : turns.filter(turn => turn.n < before);
@@ -2591,6 +2656,27 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
     const inStory = body.gmInStory === true;
     // A house GM in the story also fights beside you; its fall in battle is its death in the story.
     if (inStory && companion === null && GM_MEMBER_IDS.includes(gmPack.id)) companion = gmPack.id;
+    const castSelectionRef = body.castSelection && typeof body.castSelection === 'object'
+        ? body.castSelection
+        : (typeof body.castSelectionId === 'string' && body.castSelectionId ? { id: body.castSelectionId } : null);
+    let frozenCast = { manifest: null, assets: [] };
+    if (castSelectionRef?.id) {
+        const selection = getCastSelection(root, castSelectionRef.id);
+        if (castSelectionRef.revision !== undefined && Number(castSelectionRef.revision) !== selection.revision) {
+            throw new StoreError(409, 'stale_cast_selection', 'Your invited character selection changed. Review it and try again.');
+        }
+        if (castSelectionRef.manifestHash && castSelectionRef.manifestHash !== selection.manifestHash) {
+            throw new StoreError(409, 'stale_cast_selection', 'Your invited character selection changed. Review it and try again.');
+        }
+        const starterCount = selection.items.filter(item => item.role === 'starter').length;
+        if ((companion ? 1 : 0) + starterCount > 2) {
+            throw new StoreError(400, 'too_many_starters', 'Choose at most two starting characters in total, including a house companion.');
+        }
+        const directories = directoriesFor(root);
+        if (selection.items.length > 0 && directories) {
+            frozenCast = await buildFrozenCast(selection, directories, { at: now() });
+        }
+    }
     const at = now();
     return withLock(accountLockKey(root), async () => {
         const register = readRegister(root) ?? emptyRegister();
@@ -2627,6 +2713,13 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             battleRules: battleTerms(),
             powersHash: powers.hash,
             persona: snapshot ? personaTerms(snapshot.persona) : null,
+            ...(frozenCast.manifest ? {
+                cast: {
+                    count: frozenCast.manifest.members.length,
+                    starters: frozenCast.manifest.members.filter(m => m.role === 'starter').map(m => m.id),
+                    manifestHash: frozenCast.manifest.manifestHash,
+                },
+            } : {}),
             lore: normalizeLoreConfig(body.lore),
             webSearch: normalizeWebSearchMode(body.webSearch ?? 'off'),
             views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
@@ -2644,7 +2737,8 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,
-            assets: snapshot?.assets ?? [],
+            cast: frozenCast.manifest,
+            assets: [...(snapshot?.assets ?? []), ...(frozenCast.assets ?? [])],
             powers: {
                 tier: tierId,
                 genreId: entry.scenario.genre,
@@ -2660,6 +2754,9 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             },
         });
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
+        if (castSelectionRef?.id) {
+            try { deleteCastSelection(root, castSelectionRef.id); } catch { /* already cleared */ }
+        }
         return withLock(campaignLockKey(root, created.id), () => {
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
             const game = { ...gameFor(loaded, world, at), persona: snapshot?.persona ?? null };
@@ -3307,9 +3404,21 @@ export async function overview(accountRoot) {
     const register = readRegister(root) ?? emptyRegister();
     const rows = Object.entries(register.campaigns).map(([id, row]) => ({ id, ...row }));
     const visible = rows.filter(row => !row.removedFromDevice);
+    const enrichRow = row => {
+        const save = summarizeSave(root, { campaignId: row.id, registerRow: row });
+        const tierDisplayLabel = row.tier === 'ironcat' && row.continuedFromSave
+            ? 'Ironcat · Continued from save'
+            : null;
+        return {
+            ...row,
+            save,
+            ...(tierDisplayLabel ? { tierDisplayLabel } : {}),
+        };
+    };
     const packs = dataRoot ? listArtPackCatalogue({ dataRoot }) : null;
     return {
-        active: visible.filter(row => row.status === 'active' || row.status === 'ending'),
+        active: visible.filter(row => (row.status === 'active' || row.status === 'ending') && !row.parked).map(enrichRow),
+        parked: visible.filter(row => (row.status === 'active' || row.status === 'ending') && row.parked === true).map(enrichRow),
         archivedCount: visible.filter(row => row.status === 'archived').length,
         limits: { maxActiveCampaigns: MAX_ACTIVE_CAMPAIGNS },
         scenarios: Object.values(bundledScenarios().entries).map(({ scenario }) => ({
@@ -3761,16 +3870,27 @@ function archivedRows(root) {
 export async function listArchive(accountRoot, { cursor = 0, limit = 20 } = {}) {
     const root = await ready(accountRoot);
     const rows = archivedRows(root);
-    const page = rows.slice(cursor, cursor + limit).map(row => ({
-        id: row.id,
-        title: row.title ?? null,
-        tier: row.tier ?? null,
-        length: row.length ?? null,
-        turn: row.turn,
-        startedAt: row.startedAt ?? null,
-        endedAt: row.endedAt ?? null,
-        ending: row.ending ?? null,
-    }));
+    const page = rows.slice(cursor, cursor + limit).map(row => {
+        const save = summarizeSave(root, { campaignId: row.id, registerRow: row });
+        const tierDisplayLabel = row.tier === 'ironcat' && row.continuedFromSave
+            ? 'Ironcat · Continued from save'
+            : null;
+        return {
+            id: row.id,
+            title: row.title ?? null,
+            tier: row.tier ?? null,
+            length: row.length ?? null,
+            turn: row.turn,
+            startedAt: row.startedAt ?? null,
+            endedAt: row.endedAt ?? null,
+            ending: row.ending ?? null,
+            familyId: row.familyId ?? row.id,
+            continuedFromSave: row.continuedFromSave === true,
+            closure: row.closure ?? null,
+            ...(tierDisplayLabel ? { tierDisplayLabel } : {}),
+            save,
+        };
+    });
     const next = cursor + page.length;
     return { items: page, cursor: next < rows.length ? String(next) : null, total: rows.length };
 }
@@ -3795,7 +3915,16 @@ export async function getArchive(accountRoot, id) {
             dataRoot: resolveArtDataRoot(accountRoot),
             useArtPacks: chronicle?.useArtPacks !== false,
         });
-        return { chronicle, art, verified: verification.verified, verification: verification.status, problems: verification.problems };
+        const row = registerRow(root, id);
+        const save = summarizeSave(root, { campaignId: id, registerRow: row });
+        return {
+            chronicle,
+            art,
+            verified: verification.verified,
+            verification: verification.status,
+            problems: verification.problems,
+            save,
+        };
     });
 }
 
@@ -3854,11 +3983,13 @@ function inspectRemovableCampaign(root, id, { requireArchived = false } = {}) {
             throw new StoreError(404, 'not_found', 'No chronicle has that id.');
         }
         const { chronicle } = readArchive(root, id);
+        const familyId = chronicle?.origin?.familyId || row?.familyId || id;
         return {
             kind: 'archived',
             status: 'archived',
             title: chronicle?.title || row?.title || '',
             seq: row?.seq ?? null,
+            familyId,
         };
     }
     if (liveExists) {
@@ -3869,22 +4000,38 @@ function inspectRemovableCampaign(root, id, { requireArchived = false } = {}) {
             status,
             title: loaded.campaign?.title || loaded.campaign?.frozen?.title || row?.title || '',
             seq: loaded.state?.seq ?? 0,
+            familyId: familyIdFor(loaded.campaign),
         };
     }
     if (archiveExists) {
         const { chronicle } = readArchive(root, id);
+        const familyId = chronicle?.origin?.familyId || row?.familyId || id;
         return {
             kind: 'archived',
             status: 'archived',
             title: chronicle?.title || row?.title || '',
             seq: row?.seq ?? null,
+            familyId,
         };
     }
     throw new StoreError(404, 'not_found', 'No campaign has that id.');
 }
 
+function familyRunIdsForDelete(root, id, familyId) {
+    const ids = new Set([id]);
+    if (familyId) ids.add(familyId);
+    const family = readFamily(root, familyId || id);
+    for (const runId of family.record?.runIds ?? []) ids.add(runId);
+    const register = readRegister(root) ?? emptyRegister();
+    for (const [runId, row] of Object.entries(register.campaigns ?? {})) {
+        if (row?.familyId === (familyId || id)) ids.add(runId);
+    }
+    return [...ids];
+}
+
 /**
- * Durably deletes either a live (`active` / `ending`) or `archived` campaign:
+ * Durably deletes either a live (`active` / `ending`) or `archived` campaign
+ * (and any sibling runs and one-time save belonging to its campaign family):
  * verifies exact title confirmation, fences & cancels all active narration and
  * QIG work, writes a durable delete intent under `runtime/deletions/`, moves
  * files out of discoverable roots, tombstones primary + shadow registers,
@@ -3909,8 +4056,11 @@ export async function removeCampaign(accountRoot, id, body = {}, { requireArchiv
         return target;
     });
 
-    // Fence and stop all active narration & background QIG work before touching disk.
-    await cancelCampaignWork(accountRoot, id, { fence: true, reason: 'campaign_removed' });
+    const relatedIds = familyRunIdsForDelete(root, id, inspected.familyId);
+    // Fence and stop all active narration & background QIG work across the family before touching disk.
+    for (const runId of relatedIds) {
+        await cancelCampaignWork(accountRoot, runId, { fence: true, reason: 'campaign_removed' });
+    }
 
     let result;
     try {
@@ -3932,16 +4082,29 @@ export async function removeCampaign(accountRoot, id, body = {}, { requireArchiv
                 requestedAt: when,
                 seq: current.seq,
                 status: current.status,
+                familyId: current.familyId,
             });
             return executeDeleteRollForward(root, id, { at: when, intent });
         }));
     } finally {
-        unfenceCampaignWork(accountRoot, id);
+        for (const runId of relatedIds) {
+            unfenceCampaignWork(accountRoot, runId);
+        }
     }
 
-    publish(root, id, { type: 'removed', id });
-    streamHub.clearCampaign(root, id);
-    return { removed: true, id, kind: inspected.kind, status: inspected.status, tombstone: result.tombstone };
+    for (const runId of result.removedIds ?? relatedIds) {
+        publish(root, runId, { type: 'removed', id: runId });
+        streamHub.clearCampaign(root, runId);
+    }
+    return {
+        removed: true,
+        id,
+        familyId: inspected.familyId,
+        removedIds: result.removedIds ?? relatedIds,
+        kind: inspected.kind,
+        status: inspected.status,
+        tombstone: result.tombstone,
+    };
 }
 
 // Compatibility endpoint for archived chronicle deletion; shares durable roll-forward engine.
@@ -4314,6 +4477,253 @@ export async function selectCampaignVisuals(accountRoot, id, {
         }),
     ]);
     return { sprite, background };
+}
+
+function isCampaignBusy(root, id) {
+    if (runner.liveFor(streamKey(root, id))) return true;
+    if (fs.existsSync(campaignDir(root, id))) {
+        try {
+            const loaded = loadCampaign(root, id);
+            if (isOpeningPending(root, id, loaded.state)) return true;
+        } catch {
+            // Let load/save validate the folder itself.
+        }
+    }
+    return false;
+}
+
+export async function getCampaignSave(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const row = registerRow(root, id);
+    if (row?.status === 'removed' || row?.removedFromDevice === true) {
+        throw new StoreError(410, 'campaign_removed', 'That campaign was removed from this device.');
+    }
+    if (fs.existsSync(campaignDir(root, id))) {
+        return withLock(campaignLockKey(root, id), () => {
+            const loaded = openLive(root, id);
+            return summarizeSave(root, {
+                campaignId: id,
+                campaign: loaded.campaign,
+                state: loaded.state,
+                busy: isCampaignBusy(root, id),
+            });
+        });
+    }
+    if (fs.existsSync(archiveDir(root, id))) {
+        return summarizeSave(root, { campaignId: id, registerRow: row });
+    }
+    throw new StoreError(404, 'not_found', 'No campaign has that id.');
+}
+
+export async function saveCampaignOnce(accountRoot, id, body = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    if (body?.confirm !== true) {
+        throw new StoreError(400, 'confirm_required', 'Confirm before spending your one-time save.');
+    }
+    const loaded = openLive(root, id);
+    const result = await createOneTimeSave(root, {
+        campaign: loaded.campaign,
+        world: loaded.world,
+        state: loaded.state,
+        campaignDir: loaded.dir,
+        expectedSeq: body.seq,
+        expectedRevision: body.revision ?? null,
+        requestId: body.requestId,
+        busy: isCampaignBusy(root, id),
+        at: now(),
+    });
+    const refreshed = openLive(root, id);
+    const view = viewOf(root, id, refreshed);
+    publish(root, id, { type: 'state', view });
+    return {
+        status: result.idempotent ? 200 : 201,
+        body: {
+            ...result,
+            campaign: view,
+        },
+    };
+}
+
+export async function loadCampaignFromSave(accountRoot, id, body = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    if (body?.confirm !== true) {
+        throw new StoreError(400, 'confirm_required', 'Confirm before loading from your one-time save.');
+    }
+    const result = await loadFromOneTimeSave(root, {
+        campaignId: id,
+        expectedRevision: body.revision ?? null,
+        expectedCurrentId: body.currentId ?? undefined,
+        expectedCurrentSeq: body.currentSeq ?? undefined,
+        requestId: body.requestId ?? null,
+        parkId: body.park ?? body.parkId ?? null,
+        isJobActive: cid => isCampaignBusy(root, cid),
+        at: now(),
+    });
+    if (result.predecessorId) {
+        publish(root, result.predecessorId, { type: 'sealed', id: result.predecessorId });
+    }
+    const loaded = openLive(root, result.id);
+    const view = viewOf(root, result.id, loaded);
+    return {
+        status: result.idempotent ? 200 : 201,
+        body: {
+            id: result.id,
+            campaignId: result.id,
+            familyId: result.familyId,
+            revision: result.revision,
+            loadedTurn: result.loadedTurn,
+            loadCount: result.loadCount,
+            parkedId: result.parkedId ?? null,
+            tierDisplayLabel: view.frozen?.tierDisplayLabel ?? null,
+            idempotent: result.idempotent === true,
+            campaign: view,
+        },
+    };
+}
+
+export async function activateCampaign(accountRoot, id, body = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const result = await activateParkedCampaign(root, {
+        campaignId: id,
+        expectedSeq: body?.seq ?? null,
+        requestId: body?.requestId ?? null,
+        parkId: body?.park ?? body?.parkId ?? null,
+        isJobActive: cid => isCampaignBusy(root, cid),
+        at: now(),
+    });
+    const loaded = openLive(root, id);
+    const view = viewOf(root, id, loaded);
+    publish(root, id, { type: 'state', view });
+    return { status: 200, body: { ...result, campaign: view } };
+}
+
+// ---------------------------------------------------------------------------
+// Part B: Unlimited Library Character Cards (read-only against RP library)
+// ---------------------------------------------------------------------------
+
+export async function browseCastLibrary(accountRoot, { q = '', tag = '', cursor = '', limit = 48 } = {}) {
+    const root = await ready(accountRoot);
+    const directories = directoriesFor(root, accountRoot);
+    return listCastLibrary(directories, { q, tag, cursor, limit });
+}
+
+export async function createDraftCastSelection(accountRoot, body = {}) {
+    const root = await ready(accountRoot);
+    const initialItems = Array.isArray(body?.items) ? body.items : [];
+    const created = createCastSelection(root, { items: initialItems, at: now() });
+    return { status: 201, body: created };
+}
+
+export async function readDraftCastSelection(accountRoot, selectionId) {
+    const root = await ready(accountRoot);
+    return getCastSelection(root, selectionId);
+}
+
+export async function editDraftCastSelection(accountRoot, selectionId, body = {}) {
+    const root = await ready(accountRoot);
+    const directories = directoriesFor(root, accountRoot);
+    return updateCastSelection(root, selectionId, body, directories);
+}
+
+export async function removeDraftCastSelection(accountRoot, selectionId) {
+    const root = await ready(accountRoot);
+    return deleteCastSelection(root, selectionId);
+}
+
+export async function freezeDraftCastSelection(accountRoot, selectionId) {
+    const root = await ready(accountRoot);
+    const selection = getCastSelection(root, selectionId);
+    const directories = directoriesFor(root, accountRoot);
+    const { manifest } = await buildFrozenCast(selection, directories, { at: now() });
+    return {
+        status: 202,
+        body: {
+            id: selection.id,
+            revision: selection.revision,
+            manifestHash: selection.manifestHash,
+            count: manifest?.members?.length ?? 0,
+            starters: manifest ? manifest.members.filter(m => m.role === 'starter').length : 0,
+            guests: manifest ? manifest.members.filter(m => m.role !== 'starter').length : 0,
+            ready: true,
+        },
+    };
+}
+
+export async function listCampaignCast(accountRoot, id, { cursor = '', limit = 48 } = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const { dir, archived } = resolveCampaignOrArchiveDir(root, id);
+    const cast = readCampaignCast(dir);
+    let state = null;
+    if (!archived) {
+        const loaded = openLive(root, id);
+        state = loaded.state;
+    }
+    return pageCampaignCast(id, cast, state, { cursor, limit });
+}
+
+export async function setCampaignCastPriority(accountRoot, id, body = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        if (loaded.state?.parked === true) {
+            throw new StoreError(409, 'campaign_parked', 'Resume this adventure before updating guest priority.');
+        }
+        if (loaded.state?.status !== 'active') {
+            throw new StoreError(409, 'campaign_ended', 'That adventure has already ended.');
+        }
+        if (body.seq !== undefined && body.seq !== loaded.state.seq) {
+            const err = new StoreError(409, 'stale_seq', 'That adventure moved on; refresh and try again.');
+            err.state = viewOf(root, id, loaded).state;
+            throw err;
+        }
+        const cast = readCampaignCast(loaded.dir);
+        const guestId = body.guestId === null || body.guestId === '' ? null : String(body.guestId);
+        let guestName = null;
+        if (guestId !== null) {
+            const found = (cast?.members ?? []).find(m => m.id === guestId);
+            if (!found) {
+                throw new StoreError(404, 'unknown_guest', 'That character is not in this adventure cast.');
+            }
+            guestName = found.name;
+        }
+        const state = commitEvents(root, id, loaded.state, [{
+            type: 'cast.priority-changed',
+            turn: loaded.state.turn,
+            data: { guestId, guestName },
+        }], { at: now(), campaign: loaded.campaign });
+        const view = viewOf(root, id, { ...loaded, state });
+        publish(root, id, { type: 'state', view });
+        const priorityId = typeof state.castPriority === 'string'
+            ? state.castPriority
+            : (state.castPriority?.guestId ?? null);
+        return { priorityId, guestName, state: view.state, campaign: view };
+    });
+}
+
+export async function getCampaignCastPortrait(accountRoot, id, guestId) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const { dir } = resolveCampaignOrArchiveDir(root, id);
+    const cast = readCampaignCast(dir);
+    const member = (cast?.members ?? []).find(m => m.id === guestId);
+    if (!member?.portraitFile) {
+        throw new StoreError(404, 'not_found', 'No portrait is frozen for that character.');
+    }
+    const file = campaignAsset(dir, member.portraitFile);
+    if (!fs.existsSync(file)) {
+        throw new StoreError(404, 'not_found', 'No portrait is frozen for that character.');
+    }
+    return {
+        type: 'image/png',
+        bytes: fs.readFileSync(file),
+        etag: `"${member.portraitHash || member.id}"`,
+    };
 }
 
 // Test hooks: these never run in normal play.

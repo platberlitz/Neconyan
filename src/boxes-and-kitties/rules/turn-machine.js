@@ -228,6 +228,8 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
     };
 
     let roll = null;
+    let familyDraw = false;
+    let familyDrawSource = null;
     let outcome = null;
     let outcomeList = [];
 
@@ -239,7 +241,14 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             state,
         });
     } else if (rollRequired) {
-        roll = rollFor(game.seed, game.campaignId, state.turn, slot);
+        const committed = game.committedDraws?.[`${state.turn}:${slot}`] ?? null;
+        if (committed && Number.isInteger(committed.roll)) {
+            roll = committed.roll;
+            familyDraw = true;
+            familyDrawSource = committed.sourceRunId ?? null;
+        } else {
+            roll = rollFor(game.seed, game.campaignId, state.turn, slot);
+        }
         outcome = bkOutcome(roll, choice.target, tier);
         const key = outcomeKey(outcome);
         outcomeList = [...consumedStatusEffects(state, choice.skill), ...(choice.sealed?.[key] ?? [])];
@@ -296,6 +305,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             outcome,
             skill: choice.skill,
             fallback: choice.source === 'fallback',
+            ...(familyDraw ? { familyDraw: true, ...(familyDrawSource ? { sourceRunId: familyDrawSource } : {}) } : {}),
         }));
     }
 

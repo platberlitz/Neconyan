@@ -630,6 +630,20 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
     const diff = narrationModule.toDiff(artifact.value, ctx);
     finishStoryStream(streamState, diff.lines, ctx, { changed: artifact !== streamState?.drafted || artifact !== beforePost });
     const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
+    const featuredGuests = [];
+    if (ctx.guests?.featured?.length) {
+        const plainLower = String(diff.narration ?? '').toLowerCase();
+        const spokenIds = new Set((diff.lines ?? []).filter(l => l.tag === 'say' && l.speaker).map(l => l.speaker));
+        for (const guest of ctx.guests.featured) {
+            const firstToken = String(guest.name ?? '').toLowerCase().split(/\s+/)[0] || '';
+            if (spokenIds.has(guest.id) || (firstToken.length >= 2 && plainLower.includes(firstToken))) {
+                featuredGuests.push(guest.id);
+            }
+        }
+        if (!featuredGuests.length && ctx.guests.focused?.length) {
+            featuredGuests.push(ctx.guests.focused[0].id);
+        }
+    }
     const told = {
         ...data,
         narration: diff.narration,
@@ -637,6 +651,7 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         source: SOURCE_NAMES[artifact.source],
         verify: report(artifact),
         journal,
+        ...(featuredGuests.length ? { featuredGuests } : {}),
         ...(artifact.tropeGuard ? { tropeGuard: artifact.tropeGuard } : {}),
         ...(attached.loreHits.length ? { loreHits: attached.loreHits } : {}),
         ...(attached.webSources.length ? { webSources: attached.webSources } : {}),

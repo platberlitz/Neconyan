@@ -256,9 +256,32 @@ const BEGIN_FIELDS = {
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
     autoArt: { check: nested(autoArtShape), code: 'bad_auto_art' },
     openingArt: { check: nested(openingArtShape), code: 'bad_opening_art' },
+    castSelection: { check: value => value === null || nested(castSelectionRefShape)(value), code: 'bad_cast_selection' },
 };
 
 const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };
+
+const castSelectionRefShape = closed({
+    id: { required: true, check: isString(40), code: 'bad_cast_selection' },
+    revision: { check: isSeq, code: 'bad_revision' },
+    manifestHash: { check: isString(128), code: 'bad_cast_selection' },
+});
+
+function castSelectionItemCheck(value) {
+    if (typeof value === 'string') return value.length > 0 && value.length <= 240;
+    if (!isPlainObject(value)) return false;
+    const keys = Object.keys(value);
+    const allowed = new Set(['key', 'avatar', 'name', 'role']);
+    if (!keys.every(k => allowed.has(k))) return false;
+    const idOk = (typeof value.avatar === 'string' && value.avatar.length > 0 && value.avatar.length <= 240)
+        || (typeof value.key === 'string' && value.key.length > 0 && value.key.length <= 240);
+    if (!idOk) return false;
+    if (value.name !== undefined && (typeof value.name !== 'string' || value.name.length > 200)) return false;
+    if (value.role !== undefined && value.role !== 'guest' && value.role !== 'starter') return false;
+    return true;
+}
+
+const CAST_GUEST_ID = /^c-[a-f0-9]{20}$/;
 const powerSwapShape = closed({
     out: { required: true, check: isString(80), code: 'unknown_power' },
     in: { required: true, check: isString(80), code: 'unknown_power' },
@@ -463,6 +486,51 @@ export const SCHEMAS = Object.freeze({
         focalX: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
         focalY: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
     }),
+    save: closed({
+        seq: SEQ,
+        revision: { check: isSeq, code: 'bad_revision' },
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+        confirm: { required: true, check: value => value === true, code: 'confirm_required' },
+    }),
+    load: closed({
+        revision: { check: isSeq, code: 'bad_revision' },
+        currentId: { check: value => value === null || isString(40)(value), code: 'bad_id' },
+        currentSeq: { check: value => value === null || isSeq(value), code: 'bad_seq' },
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+        confirm: { required: true, check: value => value === true, code: 'confirm_required' },
+        park: { check: value => value === null || isString(40)(value), code: 'bad_id' },
+    }),
+    activate: closed({
+        seq: { check: isSeq, code: 'bad_seq' },
+        revision: { check: isSeq, code: 'bad_revision' },
+        requestId: { check: isString(120), code: 'bad_request_id' },
+        park: { check: value => value === null || isString(40)(value), code: 'bad_id' },
+    }),
+    castSelectionCreate: closed({
+        items: { check: value => Array.isArray(value) && value.length <= 100 && value.every(castSelectionItemCheck), code: 'bad_cast_item' },
+    }),
+    castSelectionUpdate: closed({
+        op: { required: true, check: value => ['add', 'remove', 'roles', 'all', 'clear', 'undo'].includes(value), code: 'bad_op' },
+        revision: { check: isSeq, code: 'bad_revision' },
+        items: { check: value => Array.isArray(value) && value.length <= 100 && value.every(castSelectionItemCheck), code: 'bad_cast_item' },
+        keys: { check: value => Array.isArray(value) && value.length <= 100 && value.every(isString(240)), code: 'bad_cast_item' },
+        roles: {
+            check: value => isPlainObject(value)
+                && Object.keys(value).length <= 100
+                && Object.entries(value).every(([k, r]) => typeof k === 'string' && k.length > 0 && k.length <= 240 && (r === 'guest' || r === 'starter')),
+            code: 'bad_cast_role',
+        },
+        q: { check: isString(200), code: 'bad_query' },
+        tag: { check: isString(80), code: 'bad_tag' },
+    }),
+    castSelectionFreeze: closed({
+        revision: { check: value => Number.isInteger(value) && value >= 0, code: 'bad_revision' },
+    }),
+    castPriority: closed({
+        seq: SEQ,
+        requestId: { check: isString(120), code: 'bad_request_id' },
+        guestId: { required: true, check: value => value === null || (typeof value === 'string' && CAST_GUEST_ID.test(value)), code: 'bad_guest_id' },
+    }),
     empty: closed({}),
 });
 
@@ -481,6 +549,8 @@ const QUERIES = Object.freeze({
     portrait: ['v'],
     artAsset: ['variant', 'v'],
     stream: ['after'],
+    castLibrary: ['q', 'tag', 'cursor', 'limit'],
+    castList: ['cursor', 'limit'],
 });
 
 function checkQuery(request, allowed) {
@@ -516,6 +586,8 @@ function sendError(response, error) {
     if (error.settings !== undefined) body.settings = error.settings;
     if (typeof error.reason === 'string') body.reason = error.reason;
     if (Array.isArray(error.problems)) body.problems = error.problems;
+    if (Array.isArray(error.active)) body.active = error.active;
+    if (error.save !== undefined) body.save = error.save;
     if (!response.headersSent) response.status(status).json(body);
 }
 
@@ -1061,6 +1133,63 @@ router.post('/archive/:id/remove', route(QUERIES.none, async (request, response)
     response.json(await bk.removeArchive(accountRoot(request), request.params.id, body));
 }));
 
+// Part A: One-time Save, Unlimited Loads (live or archived), and Parked Activation.
+router.get('/campaigns/:id/save', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getCampaignSave(accountRoot(request), request.params.id));
+}));
+
+router.post('/campaigns/:id/save', playRoute(SCHEMAS.save, bk.saveCampaignOnce));
+router.post('/campaigns/:id/load', playRoute(SCHEMAS.load, bk.loadCampaignFromSave));
+router.post('/campaigns/:id/activate', playRoute(SCHEMAS.activate, bk.activateCampaign));
+
+// Part B: Unlimited Library Character Cards (read-only against the RP library).
+router.get('/cast-library', route(QUERIES.castLibrary, async (request, response) => {
+    const q = typeof request.query.q === 'string' ? request.query.q.slice(0, 200) : '';
+    const tag = typeof request.query.tag === 'string' ? request.query.tag.slice(0, 80) : '';
+    const cursor = typeof request.query.cursor === 'string' ? request.query.cursor.slice(0, 128) : '';
+    const limit = intQuery(request.query.limit, { min: 1, max: 100, fallback: 48, code: 'bad_limit' });
+    response.json(await bk.browseCastLibrary(accountRoot(request), { q, tag, cursor, limit }));
+}));
+
+router.post('/cast-selections', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.castSelectionCreate(request.body ?? {});
+    sendResult(response, await bk.createDraftCastSelection(accountRoot(request), body));
+}));
+
+router.get('/cast-selections/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.readDraftCastSelection(accountRoot(request), request.params.id));
+}));
+
+router.put('/cast-selections/:id', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.castSelectionUpdate(request.body);
+    response.json(await bk.editDraftCastSelection(accountRoot(request), request.params.id, body));
+}));
+
+router.delete('/cast-selections/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.removeDraftCastSelection(accountRoot(request), request.params.id));
+}));
+
+router.post('/cast-selections/:id/freeze', route(QUERIES.none, async (request, response) => {
+    SCHEMAS.castSelectionFreeze(request.body ?? {});
+    sendResult(response, await bk.freezeDraftCastSelection(accountRoot(request), request.params.id));
+}));
+
+router.get('/campaigns/:id/cast', route(QUERIES.castList, async (request, response) => {
+    const cursor = typeof request.query.cursor === 'string' ? request.query.cursor.slice(0, 128) : '';
+    const limit = intQuery(request.query.limit, { min: 1, max: 100, fallback: 48, code: 'bad_limit' });
+    response.json(await bk.listCampaignCast(accountRoot(request), request.params.id, { cursor, limit }));
+}));
+
+router.put('/campaigns/:id/cast/priority', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.castPriority(request.body);
+    response.json(await bk.setCampaignCastPriority(accountRoot(request), request.params.id, body));
+}));
+
+router.get('/campaigns/:id/cast/:guestId/portrait', route(QUERIES.portrait, async (request, response) => {
+    if (!CAST_GUEST_ID.test(request.params.guestId)) throw new RequestError(400, 'bad_guest_id', 'That character id is not valid.');
+    sendPicture(response, await bk.getCampaignCastPortrait(accountRoot(request), request.params.id, request.params.guestId));
+}));
+
 // Every route a body can reach. The API test compares this with the router itself.
 export const ROUTE_TABLE = Object.freeze([
     'GET /overview',
@@ -1145,4 +1274,17 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /archive/:id',
     'GET /archive/:id/export',
     'POST /archive/:id/remove',
+    'GET /campaigns/:id/save',
+    'POST /campaigns/:id/save',
+    'POST /campaigns/:id/load',
+    'POST /campaigns/:id/activate',
+    'GET /cast-library',
+    'POST /cast-selections',
+    'GET /cast-selections/:id',
+    'PUT /cast-selections/:id',
+    'DELETE /cast-selections/:id',
+    'POST /cast-selections/:id/freeze',
+    'GET /campaigns/:id/cast',
+    'PUT /campaigns/:id/cast/priority',
+    'GET /campaigns/:id/cast/:guestId/portrait',
 ]);

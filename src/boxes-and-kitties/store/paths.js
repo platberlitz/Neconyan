@@ -167,6 +167,54 @@ export function deletionQuarantineDir(root, id) {
     return inside(root, 'runtime', 'deletions', `${assertCampaignId(id)}.quarantine`);
 }
 
+export function savesRoot(root) {
+    return inside(root, 'saves');
+}
+
+export function familyDir(root, familyId) {
+    return inside(root, 'saves', assertCampaignId(familyId));
+}
+
+export function familyRecordPath(root, familyId) {
+    return inside(root, 'saves', assertCampaignId(familyId), 'family.json');
+}
+
+export function familySlotDir(root, familyId) {
+    return inside(root, 'saves', assertCampaignId(familyId), 'slot');
+}
+
+export function familySlotManifestPath(root, familyId) {
+    return inside(root, 'saves', assertCampaignId(familyId), 'slot', 'manifest.json');
+}
+
+export function familyDrawsPath(root, familyId) {
+    return inside(root, 'saves', assertCampaignId(familyId), 'draws.json');
+}
+
+export function saveIntentsDir(root) {
+    return inside(root, 'runtime', 'saves');
+}
+
+export function saveIntentPath(root, familyId) {
+    return inside(root, 'runtime', 'saves', `${assertCampaignId(familyId)}.json`);
+}
+
+export function loadIntentsDir(root) {
+    return inside(root, 'runtime', 'loads');
+}
+
+export function loadIntentPath(root, familyId) {
+    return inside(root, 'runtime', 'loads', `${assertCampaignId(familyId)}.json`);
+}
+
+export function castSelectionsDir(root) {
+    return inside(root, 'runtime', 'cast-selections');
+}
+
+export function castSelectionPath(root, id) {
+    return inside(root, 'runtime', 'cast-selections', `${assertCampaignId(id)}.json`);
+}
+
 export function campaignAsset(dir, name) {
     if (!/^[a-z0-9-]{1,40}\.(webp|png|jpe?g)$/.test(String(name))) {
         throw new StoreError(400, 'bad_id', 'That picture name is not valid.');

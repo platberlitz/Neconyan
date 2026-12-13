@@ -4,9 +4,11 @@ import path from 'node:path';
 import { clearCheckpoint, listCheckpointIds, reconcileCheckpoint } from './checkpoints.js';
 import { CREATING_PREFIX, listLiveCampaignIds, loadCampaign } from './campaign-store.js';
 import { replayPendingDeletions } from './delete.js';
+import { reconcilePendingLoads } from './continuations.js';
 import { accountLockKey, withLock } from './lock.js';
 import { campaignsDir } from './paths.js';
 import { reconcileRegister } from './register.js';
+import { reconcilePendingSaves } from './saves.js';
 import { defaultEpilogue, sealCampaign } from './seal.js';
 
 const JOB_PHASES = new Set(['narrating', 'rerolling']);
@@ -39,6 +41,8 @@ export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilo
     const actions = [];
     const needsJob = [];
     actions.push(...replayPendingDeletions(root, { at, shadowDir }));
+    actions.push(...reconcilePendingSaves(root, { shadowDir }));
+    actions.push(...reconcilePendingLoads(root, { shadowDir }));
     removeStaging(root, actions);
 
     const liveIds = new Set(listLiveCampaignIds(root));

@@ -66,6 +66,7 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 history: ctx.history,
                 persona: ctx.persona,
                 gm: ctx.gm,
+                guests: ctx.guests ?? null,
                 evidence: ctx.evidence ?? null,
                 ruling: ctx.ruling,
                 spoken: ctx.spoken ?? '',
