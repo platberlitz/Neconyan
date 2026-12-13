@@ -89,6 +89,12 @@
 - In **Termeownal UI**, the main slash command is now /nnterm; saved Quick Replies and earlier habits keep working.
 - Arabic pop-ups and short notifications containing English or Latin names now keep right-to-left sentence order and punctuation placement instead of reordering around the name.
 - Messages containing a very long run of spaces, tabs or repeated hashes on one line no longer freeze the page while rendering.
+- Fixed the **Add a character or assistant** picker in **Catelier** → **Interview** opening unstyled when **Scratchpad** had not been opened yet.
+- In **Catelier**, the **Attach existing** lorebook picker now shows the real count of library lorebooks the first time it opens instead of '0 library lorebooks'.
+- Switching between tool pages now clears the previous tool's introduction, tour invitation and active tour straight away instead of leaving them under the new tool's title while it loads.
+- In a translated Neconyan, Lorebook health findings and version history messages now keep the entry names, keywords and commit messages you typed.
+- In **Mewmory**, switching tabs right after opening the panel or moving from another tab no longer drops your tap, and the status indicator now shows **Working...** while a Mewmory action is running.
+- In **Story Mode**, **Retry** in the Story bar and its note in **Role routing** now re-enable automatically once a chat save finishes, instead of staying stuck on 'Wait for the passage to finish saving before retrying.'
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -196,6 +202,12 @@
 - PR #1222 (2026-12-12) `fix(terminal-ui): renamed terminal slash command to /nnterm with silent alias`
 - PR #1223 (2026-12-12) `fix(mewmory): let the open page bring back messages held for review`
 - PR #1224 (2026-12-12) `fix(markdown): stop long runs of spaces, tabs or hashes freezing Showdown headings`
+- PR #1225 (2026-12-13) `fix(catelier): show real library count when Attach existing opens`
+- PR #1226 (2026-12-13) `fix(catelier): load Scratchpad styles before opening the Interview assistant picker`
+- PR #1227 (2026-12-13) `fix(tools): clear stale tool page intro and tour immediately when switching tools`
+- PR #1228 (2026-12-13) `fix(i18n): keep user-typed names verbatim in Lorebook health findings and version history`
+- PR #1229 (2026-12-13) `fix(story-mode): re-enable Story bar Retry and clear Role routing note once chat save finishes`
+- PR #1230 (2026-12-13) `fix(mewmory): keep tabs responsive during refreshes and show Working status during panel actions`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
