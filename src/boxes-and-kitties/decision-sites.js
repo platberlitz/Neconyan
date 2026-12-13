@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 
 import { askDecision, untrusted } from './decision.js';
+import { stripKaomoji } from './prompts/house-voice.js';
 import { renderVoiceSheet } from './prompts/voice.js';
 import { tacticCandidates } from './rules/battle-ai.js';
 import { standing } from './rules/battle-math.js';
@@ -384,7 +385,8 @@ export function calloutLineFor(voiceSheet, rawText) {
     const options = Array.isArray(voiceSheet?.calloutLines) ? voiceSheet.calloutLines.filter(Boolean) : [];
     if (!options.length) return null;
     const index = createHash('sha256').update(String(rawText ?? '')).digest()[0] % options.length;
-    return options[index];
+    const picked = options[index];
+    return voiceSheet?.kaomoji === 'none' ? stripKaomoji(picked) : picked;
 }
 
 // ---------------------------------------------------------------- J14

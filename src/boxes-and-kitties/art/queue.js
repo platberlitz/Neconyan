@@ -101,7 +101,7 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
         const slot = `party:${member.id}`;
         if (slots[slot]?.assetId) continue;
         if (actorSprites[member.id] || actorSprites[slot]) continue;
-        if (member.id === 'beau' || member.id === 'bella') continue;
+        if (member.id === 'beau' || member.id === 'bella' || member.id === 'mecha-kris') continue;
         return {
             kind: 'sprite',
             slot,

@@ -9,6 +9,7 @@
 //   (verifyNarration) and falls back to the last valid draft on any violation.
 
 import { normaliseProseSettings, PROSE_DEFAULTS } from '../prompts/banned-names.js';
+import { enforceHouseVoiceOnLines, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration } from '../prompts/narration-format.js';
 import { runBkModelStep } from '../run-step.js';
 import { verifyNarration } from '../narration-verify.js';
@@ -107,6 +108,7 @@ const PROOFREADER_SYSTEM_PROMPT = [
     '32. Handover endings: end cleanly on the live consequence or tension; never append "What do you do?" or a choice list.',
     '',
     '# Final check',
+    'Honour any # House Game Master voice lock block in full (keep Beau kaomojis; never add kaomojis for Bella or Mecha-Kris).',
     'Verify all protected mechanical facts, speaker tags, and line coherence survived intact. Output ONLY the revised tagged lines.',
 ].join('\n');
 
@@ -123,6 +125,7 @@ const DIALOGUE_HUMANISER_SYSTEM_PROMPT = [
     '- Every settled ruling, roll outcome, injury, death, clue, item, and mechanical fact.',
     '- Every @narrate:, @aside:, and @epitaph: line.',
     '- Character names, speaker IDs, expression tags, plot facts, and established secrets.',
+    '- Any # House Game Master voice lock rule (preserve Beau kaomojis; never add kaomojis or emoticons for Bella or Mecha-Kris).',
     '',
     '# 20 Dialogue tests (apply to every @say line)',
     '## Sense',
@@ -188,6 +191,10 @@ function speakerDirectoryBlock(ctx) {
 
 function buildPolishUserMessage(draftText, ctx) {
     const parts = [];
+    const policy = houseVoicePolicy(ctx?.gm);
+    if (policy?.polishDirective) {
+        parts.push(`# House Game Master voice lock\n${policy.polishDirective}`);
+    }
     const ruling = rulingContextBlock(ctx);
     if (ruling) parts.push(ruling);
     const speakers = speakerDirectoryBlock(ctx);
@@ -200,10 +207,11 @@ function buildPolishUserMessage(draftText, ctx) {
 function parsePolished(rawText, ctx, epilogue) {
     const raw = String(rawText ?? '');
     const full = TAG_START.test(raw) ? raw : `${NARRATE_PREFILL} ${raw}`;
+    const voiceOpts = narrationOptionsForGm(ctx.gm);
     let parsed = parseNarration(full, {
         speakers: ctx.speakers ?? {},
         names: ctx.names ?? {},
-        kaomoji: ctx.gm?.voiceSheet?.kaomoji ?? 'sparing',
+        ...voiceOpts,
         asidesPerTurn: Math.min(NARRATION_LIMITS.asidesPerTurn, ctx.gm?.voiceSheet?.asides?.maxPerTurn ?? 1),
         epilogue,
         aliases: ctx.speakerAliases ?? {},
@@ -214,6 +222,15 @@ function parsePolished(rawText, ctx, epilogue) {
     if (!ctx.writeForPlayer) {
         const stripped = stripOverreachingPlayerLines(parsed, ctx);
         if (stripped) parsed = stripped;
+    }
+    if (parsed.ok) {
+        const lines = enforceHouseVoiceOnLines(parsed.lines, ctx.gm, {
+            mood: ctx.ruling?.outcome ?? (ctx.dead ? 'death' : 'neutral'),
+            epilogue,
+            dead: Boolean(ctx.dead || ctx.ruling?.dead),
+            seed: raw.slice(0, 64),
+        });
+        parsed = { ...parsed, lines };
     }
     return parsed;
 }

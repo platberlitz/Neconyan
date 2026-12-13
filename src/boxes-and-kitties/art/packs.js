@@ -30,6 +30,14 @@ export const PACK_RECEIPT_SCHEMA = 'bk.art-pack-receipt/1';
 
 const MANIFEST_PATH = fileURLToPath(new URL('./manifest-v1.json', import.meta.url));
 export const CORE_IMG_DIR = fileURLToPath(new URL('../../../public/img/boxes-and-kitties/core/', import.meta.url));
+export const HOME_CHAR_IMG_DIR = fileURLToPath(new URL('../../../default/content/home-characters/', import.meta.url));
+
+const MECHA_KRIS_HOME_FACES = Object.freeze({
+    neutral: 'neutral.webp',
+    pleased: 'approval.webp',
+    worried: 'nervousness.webp',
+    grim: 'disapproval.webp',
+});
 
 const CORE_GM_FACE = Object.freeze({
     neutral: 'neutral',
@@ -656,8 +664,12 @@ function assetUrl(assetId, variant = null) {
 
 export function houseGmArtSprites(gmId, { dataRoot = globalThis.DATA_ROOT, useArtPacks = true } = {}) {
     if (useArtPacks === false) return null;
-    if (gmId !== 'beau' && gmId !== 'bella') return null;
+    if (gmId !== 'beau' && gmId !== 'bella' && gmId !== 'mecha-kris') return null;
     if (!dataRoot || !isChapterInstalled('gm', dataRoot)) return null;
+    if (gmId === 'mecha-kris') {
+        const probe = path.join(artPacksRoot(dataRoot), 'gm', 'gm-mecha-kris-neutral.webp');
+        if (!fs.existsSync(probe)) return null;
+    }
     return Object.fromEntries(
         GM_EXPRESSION_LIST.map(expression => [expression, `api/boxes-and-kitties/art/asset/gm-${gmId}-${expression}`]),
     );
@@ -704,6 +716,38 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
     const cleanId = String(assetId || '');
     if (!ASSET_ID_PATTERN.test(cleanId)) {
         return { error: 'unknown_asset' };
+    }
+    const mechaMatch = /^gm-mecha-kris-([a-z-]+)$/.exec(cleanId);
+    if (mechaMatch) {
+        const expr = mechaMatch[1];
+        const coreFace = CORE_GM_FACE[expr];
+        if (!coreFace) return { error: 'unknown_asset' };
+        const packsDir = dataRoot ? artPacksRoot(dataRoot) : null;
+        if (packsDir) {
+            const packFile = `gm-mecha-kris-${expr}.webp`;
+            const candidate = path.join(packsDir, 'gm', packFile);
+            if (fs.existsSync(candidate)) {
+                return {
+                    filePath: candidate,
+                    source: 'pack',
+                    contentType: 'image/webp',
+                    fileName: packFile,
+                    asset: { id: cleanId, kind: 'gm-sprite', chapter: 'gm', file: packFile },
+                };
+            }
+        }
+        const homeFile = MECHA_KRIS_HOME_FACES[coreFace];
+        const homePath = path.join(HOME_CHAR_IMG_DIR, 'mecha-kris', 'expressions', homeFile);
+        if (fs.existsSync(homePath)) {
+            return {
+                filePath: homePath,
+                source: 'home-character',
+                contentType: 'image/webp',
+                fileName: homeFile,
+                asset: { id: cleanId, kind: 'gm-sprite', chapter: 'gm', file: homeFile },
+            };
+        }
+        return { error: 'missing_asset' };
     }
     const asset = ASSET_MAP.get(cleanId);
     if (!asset) {

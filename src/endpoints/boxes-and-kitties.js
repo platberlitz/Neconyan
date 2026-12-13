@@ -5,6 +5,7 @@
 import express from 'express';
 
 import * as bk from '../boxes-and-kitties/service.js';
+import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
@@ -234,7 +235,7 @@ const BEGIN_FIELDS = {
     length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
     character: { required: true, check: nested(characterShape), code: 'bad_character' },
     accept: { required: true, check: value => value === true, code: 'not_accepted' },
-    companion: { check: value => value === null || value === 'beau' || value === 'bella', code: 'bad_companion' },
+    companion: { check: value => value === null || HOUSE_GM_IDS.includes(value), code: 'bad_companion' },
     gmInStory: { check: value => typeof value === 'boolean', code: 'bad_gm_in_story' },
     gm: { check: value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value), code: 'unknown_gm' },
     powers: { check: value => value === null || nested(powersShape)(value), code: 'bad_powers' },

@@ -10,7 +10,8 @@ const POLL_MS = 1500;
 const POLL_LIMIT = 80;
 
 function gmCard(gm, selected, onPick, { useArtPacks = true } = {}) {
-    const gmSprites = (!useArtPacks && gm.kind === 'house' && gm.coreSprites) ? gm.coreSprites : gm.sprites;
+    const isHouse = gm.kind === 'house' || gm.kind === 'bundled';
+    const gmSprites = (!useArtPacks && isHouse && gm.coreSprites) ? gm.coreSprites : gm.sprites;
     const portrait = spriteUrl(gm.portrait || gmSprites?.neutral);
     const adapting = gm.status === 'adapting';
     return h('button', {
@@ -124,6 +125,7 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
         const previous = cards;
         cards = fresh;
         list.setAttribute('role', 'radiogroup');
+        list.dataset.bkGmCount = String(fresh.length);
         list.replaceChildren(...(fresh.length ? fresh : [h('p', { class: 'bk-quiet bk-gm-empty', text: empty })]));
         keepLoadedImages(previous, fresh);
     }

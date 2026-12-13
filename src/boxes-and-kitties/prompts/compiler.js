@@ -14,6 +14,7 @@ import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, personaVoiceLine, rul
 import { shortSpeech } from '../../../public/scripts/boxes-and-kitties/shared/speech.js';
 import { capAtSentence, dataBlock, promptLikeScore, sanitiseText } from './sanitise.js';
 import { PLAIN_VOICE, renderVoiceSheet } from './voice.js';
+import { houseVoicePolicy } from './house-voice.js';
 
 export class PromptError extends Error {
     constructor(code, message) {
@@ -111,7 +112,9 @@ function playerBlock(persona, slice, { trimmed = false } = {}) {
 
 function voiceBlock(gm, genreId, style, prefixMode) {
     const sheet = gm?.voiceSheet ?? PLAIN_VOICE;
+    const policy = houseVoicePolicy(gm);
     const parts = [block('# Voice', renderVoiceSheet(sheet))];
+    if (policy?.directive) parts.push(block('## House Game Master voice lock', policy.directive));
     const tone = GENRE_TONES[genreId] ?? GENRES[genreId]?.narrationGuide ?? '';
     if (tone) parts.push(block('## Genre tone', tone));
     const cleanedStyle = clean(style, CUSTOM_PROMPT_MAX_CHARS);
@@ -199,6 +202,7 @@ function calloutBlock(callout, gm) {
     const reason = clean(callout.reason ?? 'The attempted action tried to force an impossible or rule-breaking outcome.', 240);
     const hook = clean(callout.inCharacterHook ?? '', 200);
     const lines = gm?.voiceSheet?.calloutLines;
+    const policy = houseVoicePolicy(gm);
     const sample = Array.isArray(lines) && lines.length ? clean(lines[(level - 1) % lines.length], 180) : '';
     const out = [
         `<gm_callout level="${level}" category="${category}" severity="${severity}" trust="authoritative">`,
@@ -207,6 +211,7 @@ function calloutBlock(callout, gm) {
     if (hook) out.push(`Angle: ${hook}`);
     if (sample) out.push(`Voice example (adapt, do not copy verbatim): ${sample}`);
     out.push('Directive: Call this attempt out directly in-character in your Game Master voice, refuse the impossible or unowned wish, and show every mechanical consequence listed in MUST SHOW or <battle_round_outcome>.');
+    if (policy?.calloutDirective) out.push(policy.calloutDirective);
     out.push('</gm_callout>');
     return out.join('\n');
 }

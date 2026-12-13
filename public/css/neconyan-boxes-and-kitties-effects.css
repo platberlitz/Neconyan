@@ -5,6 +5,40 @@
     transition: box-shadow 0.24s ease, border-color 0.24s ease;
 }
 
+/* Three House GMs: three equal columns on desktop, balanced single-column row cards on phone. */
+#bk-root .bk-gm-list[data-bk-gm-count='3'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#bk-root .bk-studio-preview-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+@media (max-width: 768px) {
+    #bk-root .bk-gm-list[data-bk-gm-count='3'] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #bk-root .bk-gm-list[data-bk-gm-count='3'] .bk-gm-card {
+        grid-template-columns: 6.25rem minmax(0, 1fr);
+        grid-template-rows: auto;
+        align-items: stretch;
+    }
+
+    #bk-root .bk-gm-list[data-bk-gm-count='3'] .bk-gm-card-art {
+        height: 100%;
+        min-height: 7rem;
+    }
+
+    #bk-root .bk-gm-list[data-bk-gm-count='3'] .bk-gm-card-portrait {
+        top: 0;
+        width: 135%;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     #bk-root .bk-step-highlight {
         transition: none;

@@ -15,7 +15,7 @@ export const GM_AVATAR_ID = 'npc-gm-avatar';
 export const GM_AVATAR_ALIAS = 'gm-avatar';
 // A GM without a battle role (an imported card) takes the Support base.
 export const AVATAR_DEFAULT_ROLE = 'support';
-const HOUSE_ROLES = Object.freeze({ beau: 'vanguard', bella: 'controller' });
+const HOUSE_ROLES = Object.freeze({ beau: 'vanguard', bella: 'controller', 'mecha-kris': 'support' });
 export const ASSIST_BONUS = 10;
 export const AVATAR_SKILLS = Object.freeze(['notice', 'persuade', 'melee']);
 const DEFAULT_SKILLS = Object.freeze({ notice: 45, persuade: 40, melee: 25 });

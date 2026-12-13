@@ -8,6 +8,8 @@
 // The parser never throws: it repairs what it can, drops what it must and
 // reports flags. An empty result means the call failed.
 
+import { KAOMOJI_RE, hasAnyFaceGlyph, hasKaomoji, stripKaomoji as stripKaomojiBase } from './house-voice.js';
+
 export const EXPRESSIONS = Object.freeze([
     'neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked',
     'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning',
@@ -46,7 +48,6 @@ function isPlayerSpokenEcho(lineText, spokenText) {
 
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
 const SAY_HEAD = /^([a-z0-9][a-z0-9_-]{0,47})(?:\s*\(\s*([a-z]+)\s*\))?$/i;
-const KAOMOJI = /\((?=[^()\n]*[^\u0000-\u007F])[^()\nA-Za-z]{1,16}\)/gu;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
 const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
 const REASONING_LEAD = /^\s*(?:okay|ok|alright|so|hmm)[,.]?\s+(?:the user|let me|i need|i should|i will|i'll|we need|first)\b/i;
@@ -79,8 +80,8 @@ export function cutAtSentence(text, max) {
     return match ? match[0].trim() : '';
 }
 
-function stripKaomoji(text) {
-    return clean(String(text).replace(KAOMOJI, ''));
+function stripKaomoji(text, strict = false) {
+    return clean(stripKaomojiBase(text, { strict }));
 }
 
 function cutChoiceList(lines, flags) {
@@ -164,6 +165,9 @@ export function parseNarration(text, options = {}) {
         speakers = {},
         names = {},
         kaomoji = 'sparing',
+        kaomojiInDialogue = false,
+        kaomojiOnHostNarration = false,
+        hostSpeakerIds = [],
         asidesPerTurn = NARRATION_LIMITS.asidesPerTurn,
         maxChars = NARRATION_LIMITS.maxChars,
         epilogue = false,
@@ -172,6 +176,7 @@ export function parseNarration(text, options = {}) {
         writeForPlayer = false,
         spoken = '',
     } = options;
+    const hostSpeakers = new Set(Array.isArray(hostSpeakerIds) ? hostSpeakerIds : []);
     const flags = [];
     const stripped = stripReasoning(text);
     if (stripped !== String(text ?? '').replace(/\r\n?/g, '\n')) flags.push('reasoning');
@@ -282,14 +287,27 @@ export function parseNarration(text, options = {}) {
                 flags.push('aside-over-limit');
                 continue;
             }
-            if (kaomoji === 'none') value = stripKaomoji(value);
-            else if (kaomoji === 'sparing') {
-                value = clean(value.replace(KAOMOJI, face => (kaomojiKept++ < 1 ? face : '')));
+            if (kaomoji === 'none') {
+                if (hasAnyFaceGlyph(value)) flags.push('kaomoji');
+                value = stripKaomoji(value, true);
+            } else if (kaomoji === 'sparing') {
+                value = clean(value.replace(KAOMOJI_RE, face => (kaomojiKept++ < 1 ? face : '')));
             }
-        } else if (KAOMOJI.test(value)) {
-            KAOMOJI.lastIndex = 0;
+        } else if (kaomoji === 'none') {
+            if (hasAnyFaceGlyph(value)) {
+                flags.push('kaomoji');
+                value = stripKaomoji(value, true);
+            }
+        } else if (line.tag === 'say' && kaomojiInDialogue && hostSpeakers.has(line.speaker)) {
+            // House GM Beau keeps expressive kaomojis in his own spoken lines.
+            value = clean(value);
+        } else if (line.tag === 'narrate' && kaomojiOnHostNarration) {
+            // House GM Beau may keep expressive kaomojis in narration beats (capped per line).
+            let keptHere = 0;
+            value = clean(value.replace(KAOMOJI_RE, face => (keptHere++ < 2 ? face : '')));
+        } else if (hasKaomoji(value)) {
             flags.push('kaomoji');
-            value = stripKaomoji(value);
+            value = stripKaomoji(value, false);
         }
         value = dropNumberSentences(clean(value), flags);
         if (value) kept.push({ ...line, text: value });

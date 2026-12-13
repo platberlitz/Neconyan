@@ -14,6 +14,7 @@ import {
     packHash,
     publicPack,
 } from '../src/boxes-and-kitties/content/gm-packs.js';
+import { resolveArtAsset } from '../src/boxes-and-kitties/art/packs.js';
 import { VOICE_RENDER_CAP, VOICE_SCHEMA, renderVoiceSheet } from '../src/boxes-and-kitties/prompts/voice.js';
 import { rulesTerms } from '../src/boxes-and-kitties/rules/version.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
@@ -71,8 +72,8 @@ function snapshotOf(pack) {
 }
 
 describe('Boxes & Kitties house Game Masters', () => {
-    it('ships Beau and Bella as complete bk.gm/1 packs', () => {
-        expect(HOUSE_GM_IDS).toEqual(['beau', 'bella']);
+    it('ships Beau, Bella, and Mecha-Kris as complete bk.gm/1 packs', () => {
+        expect(HOUSE_GM_IDS).toEqual(['beau', 'bella', 'mecha-kris']);
         expect(DEFAULT_GM_ID).toBe('beau');
         for (const id of HOUSE_GM_IDS) {
             const pack = housePackFor(id);
@@ -85,19 +86,34 @@ describe('Boxes & Kitties house Game Masters', () => {
             expect(pack.avatarNpc.health).toBeGreaterThan(0);
             expect(Object.isFrozen(pack)).toBe(true);
         }
+        expect(housePackFor('mecha-kris').avatarNpc).toMatchObject({ role: 'support', health: 14 });
         expect(housePackFor('nobody')).toBeNull();
         expect(housePackFor('__proto__')).toBeNull();
     });
 
-    it('points every expression at a drawn core sprite on disk', () => {
+    it('points every expression at a real sprite asset on disk with zero extra core bytes', () => {
         for (const pack of Object.values(HOUSE_GMS)) {
             for (const expression of GM_EXPRESSIONS) {
                 const file = pack.sprites[expression];
-                expect(file).toMatch(new RegExp(`^img/boxes-and-kitties/core/gm-${pack.id}-(neutral|pleased|worried|grim)\\.webp$`));
-                expect(fs.existsSync(path.join(ROOT, 'public', file))).toBe(true);
+                if (pack.id === 'mecha-kris') {
+                    expect(file).toMatch(/^api\/boxes-and-kitties\/art\/asset\/gm-mecha-kris-(neutral|pleased|worried|grim)$/);
+                    const assetId = file.split('/').pop();
+                    const resolved = resolveArtAsset(assetId, { dataRoot: null });
+                    expect(resolved.error).toBeUndefined();
+                    expect(resolved.source).toBe('home-character');
+                    expect(fs.existsSync(resolved.filePath)).toBe(true);
+                } else {
+                    expect(file).toMatch(new RegExp(`^img/boxes-and-kitties/core/gm-${pack.id}-(neutral|pleased|worried|grim)\\.webp$`));
+                    expect(fs.existsSync(path.join(ROOT, 'public', file))).toBe(true);
+                }
             }
-            expect(pack.sprites.neutral).toBe(`img/boxes-and-kitties/core/gm-${pack.id}-neutral.webp`);
-            expect(pack.sprites.mourning).toBe(`img/boxes-and-kitties/core/gm-${pack.id}-grim.webp`);
+            if (pack.id === 'mecha-kris') {
+                expect(pack.sprites.neutral).toBe('api/boxes-and-kitties/art/asset/gm-mecha-kris-neutral');
+                expect(pack.sprites.mourning).toBe('api/boxes-and-kitties/art/asset/gm-mecha-kris-grim');
+            } else {
+                expect(pack.sprites.neutral).toBe(`img/boxes-and-kitties/core/gm-${pack.id}-neutral.webp`);
+                expect(pack.sprites.mourning).toBe(`img/boxes-and-kitties/core/gm-${pack.id}-grim.webp`);
+            }
         }
     });
 
@@ -113,14 +129,18 @@ describe('Boxes & Kitties house Game Masters', () => {
         expect(HOUSE_GMS.bella.voiceSheet).toEqual(BELLA_LOCKED);
     });
 
-    it('gives Beau and Bella distinct voices that fit the render cap', () => {
+    it('gives Beau, Bella, and Mecha-Kris distinct voices that fit the render cap', () => {
         const beau = renderVoiceSheet(HOUSE_GMS.beau.voiceSheet);
         const bella = renderVoiceSheet(HOUSE_GMS.bella.voiceSheet);
+        const mecha = renderVoiceSheet(HOUSE_GMS['mecha-kris'].voiceSheet);
         expect(beau).not.toBe(bella);
+        expect(mecha).not.toBe(beau);
+        expect(mecha).not.toBe(bella);
         expect(beau).toContain('Identity: Beau, a butler');
         expect(bella).toContain('Identity: Bella, head of household.');
+        expect(mecha).toContain('Identity: Mecha-Kris, synthetic man');
         expect(bella).toContain('Never says: don\'t worry, oops, I was worried');
-        for (const sheet of [HOUSE_GMS.beau.voiceSheet, HOUSE_GMS.bella.voiceSheet]) {
+        for (const sheet of [HOUSE_GMS.beau.voiceSheet, HOUSE_GMS.bella.voiceSheet, HOUSE_GMS['mecha-kris'].voiceSheet]) {
             expect(renderVoiceSheet(sheet).length).toBeLessThanOrEqual(VOICE_RENDER_CAP);
             expect(renderVoiceSheet(sheet, { nudges: true }).length).toBeLessThanOrEqual(VOICE_RENDER_CAP);
             expect(sheet.speechNudges).toHaveLength(3);

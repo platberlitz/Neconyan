@@ -42,7 +42,26 @@ const GROUP_LABELS = Object.freeze({
 });
 
 const PRESET_NOTES = PRESET_SUMMARIES;
-const PREVIEW_SPRITE_URL = 'img/boxes-and-kitties/core/gm-beau-neutral.webp';
+const PREVIEW_GMS = Object.freeze([
+    {
+        id: 'beau',
+        name: 'Beau',
+        sprite: 'img/boxes-and-kitties/core/gm-beau-neutral.webp',
+        line: 'Rain needles the lantern quay, my lord. The gate guard squints up at the bell tower, hand on his whistle (´• ω •`)ゞ',
+    },
+    {
+        id: 'bella',
+        name: 'Bella',
+        sprite: 'img/boxes-and-kitties/core/gm-bella-neutral.webp',
+        line: 'Rain needles the lantern quay. The gate guard checks the bell tower and keeps his hand on the whistle. Two exits remain.',
+    },
+    {
+        id: 'mecha-kris',
+        name: 'Mecha-Kris',
+        sprite: 'api/boxes-and-kitties/art/asset/gm-mecha-kris-neutral',
+        line: 'Rain on the lantern quay. The gate guard is watching the bell tower, hand on the whistle. Uh, do not sprint yet, man.',
+    },
+]);
 
 const FIELD_LABELS = Object.freeze({
     stage: {
@@ -159,6 +178,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     let deviceOwn = Boolean(current.device);
     let editDevice = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)')?.matches ? 'phone' : 'desktop';
     let previewMode = 'dialogue';
+    let previewGmId = 'beau';
     let profiles = [];
     let saveTimer = 0;
     let dirty = false;
@@ -813,34 +833,45 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     function drawPreview() {
         const activePreset = activePresetFor(editDevice);
         const values = resolveUi(ui, { device: editDevice });
+        const previewGm = PREVIEW_GMS.find(entry => entry.id === previewGmId) || PREVIEW_GMS[0];
         const previewBar = h('div', { class: 'bk-studio-preview-bar' }, [
             h('span', {
                 class: 'bk-quiet bk-studio-preview-label',
                 text: `${editDevice === 'phone' ? 'Phone' : 'Desktop'} · ${PRESET_LABELS[activePreset]}`,
             }),
-            h('div', { class: 'bk-studio-segments bk-studio-preview-modes', role: 'group', 'aria-label': 'Preview page', dataset: { bkPair: 'true' } }, [
-                h('button', {
+            h('div', { class: 'bk-studio-preview-controls' }, [
+                h('div', { class: 'bk-studio-segments bk-studio-preview-gms', role: 'group', 'aria-label': 'Preview Game Master' }, PREVIEW_GMS.map(entry => h('button', {
                     type: 'button',
                     class: 'bk-studio-segment bk-studio-preview-mode',
-                    dataset: { bkPreviewToggle: 'dialogue' },
-                    'aria-pressed': previewMode === 'dialogue' ? 'true' : 'false',
-                    onclick: () => { previewMode = 'dialogue'; drawPreview(); },
-                    text: 'Dialogue',
-                }),
-                h('button', {
-                    type: 'button',
-                    class: 'bk-studio-segment bk-studio-preview-mode',
-                    dataset: { bkPreviewToggle: 'choices' },
-                    'aria-pressed': previewMode === 'choices' ? 'true' : 'false',
-                    onclick: () => { previewMode = 'choices'; drawPreview(); },
-                    text: 'Choices',
-                }),
+                    dataset: { bkPreviewGm: entry.id },
+                    'aria-pressed': previewGm.id === entry.id ? 'true' : 'false',
+                    onclick: () => { previewGmId = entry.id; drawPreview(); },
+                    text: entry.name,
+                }))),
+                h('div', { class: 'bk-studio-segments bk-studio-preview-modes', role: 'group', 'aria-label': 'Preview page', dataset: { bkPair: 'true' } }, [
+                    h('button', {
+                        type: 'button',
+                        class: 'bk-studio-segment bk-studio-preview-mode',
+                        dataset: { bkPreviewToggle: 'dialogue' },
+                        'aria-pressed': previewMode === 'dialogue' ? 'true' : 'false',
+                        onclick: () => { previewMode = 'dialogue'; drawPreview(); },
+                        text: 'Dialogue',
+                    }),
+                    h('button', {
+                        type: 'button',
+                        class: 'bk-studio-segment bk-studio-preview-mode',
+                        dataset: { bkPreviewToggle: 'choices' },
+                        'aria-pressed': previewMode === 'choices' ? 'true' : 'false',
+                        onclick: () => { previewMode = 'choices'; drawPreview(); },
+                        text: 'Choices',
+                    }),
+                ]),
             ]),
         ]);
         const actorImg = !kittyless
             ? h('img', {
                 class: 'bk-studio-actor-img',
-                src: PREVIEW_SPRITE_URL,
+                src: previewGm.sprite,
                 alt: '',
                 'aria-hidden': 'true',
                 decoding: 'async',
@@ -851,14 +882,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             dataset: { bkRole: 'gm', bkHasPortrait: kittyless ? 'false' : 'true' },
         }, [
             !kittyless ? h('div', { class: 'bk-bubble-media', 'aria-hidden': 'true' }, [
-                h('img', { class: 'bk-bubble-portrait', dataset: { bkKind: 'sprite' }, src: PREVIEW_SPRITE_URL, alt: '' }),
+                h('img', { class: 'bk-bubble-portrait', dataset: { bkKind: 'sprite' }, src: previewGm.sprite, alt: '' }),
             ]) : null,
             h('div', { class: 'bk-bubble-body' }, [
                 h('header', { class: 'bk-bubble-head' }, [
-                    h('span', { class: 'bk-bubble-name', text: 'Beau' }),
+                    h('span', { class: 'bk-bubble-name', text: previewGm.name }),
                     h('span', { class: 'bk-bubble-role', text: 'Game Master' }),
                 ]),
-                h('p', { class: 'bk-bubble-text', text: 'Rain needles the lantern quay. The gate guard squints up at the bell tower, hand resting on his whistle.' }),
+                h('p', { class: 'bk-bubble-text', 'data-i18n-ignore': 'true', text: previewGm.line }),
             ]),
         ]);
         const previewActions = editDevice === 'phone'

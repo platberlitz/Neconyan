@@ -724,7 +724,14 @@ export function matchCampaignArt({ campaign = {}, state = {}, installedChapters 
 
     const gmKind = campaign?.frozen?.gm?.kind;
     const companion = campaign?.frozen?.gm?.companion || ((gmKind === 'bundled' || gmKind === 'house') ? campaign?.frozen?.gm?.id : null);
-    const hasHouseCombatPoses = Boolean(useArtPacks && gmInstalled && (companion === 'beau' || companion === 'bella'));
+    const artIndex = getArtSearchIndex();
+    const hasHouseCombatPoses = Boolean(
+        useArtPacks
+        && gmInstalled
+        && companion
+        && artIndex.byId.has(`gm-${companion}-combat-ready`)
+        && artIndex.byId.has(`gm-${companion}-combat-struck`),
+    );
 
     // Semantic sprite matches keyed by public actor slots (unversioned allowlisted sprite paths).
     const actorSprites = {};

@@ -112,11 +112,22 @@ const GM_DRAFTS = {
             ],
         },
     },
+    'mecha-kris': {
+        name: 'Mecha-Kris',
+        role: 'support',
+        draft: {
+            mode: 'custom',
+            cards: [
+                { name: 'Watch My Hands', description: 'He steps into the angle and calls the line before the blow lands.', domain: 'martial', kind: 'guard', skill: 'defence', band: 'light', target: 'ally', range: 'mid', cost: 1, cooldown: 2, drawback: 'exposed' },
+                { name: 'One More Question', description: 'One literal follow-up question that stops a bluff in its tracks.', domain: 'social', kind: 'control', skill: 'persuade', band: 'light', target: 'single', range: 'mid', cost: 1, cooldown: 2, rider: { status: 'pinned', rounds: 2 }, drawback: 'attention' },
+            ],
+        },
+    },
 };
 
 export const GM_MEMBER_IDS = Object.keys(GM_DRAFTS);
 
-/** Beau (Vanguard) or Bella (Controller), when the GM also plays a character. */
+/** Beau (Vanguard), Bella (Controller), or Mecha-Kris (Support), when the GM also plays a character. */
 export function gmMember(gmId, { tierId = 'alley-cat', genreId = 'cosmic-horror' } = {}) {
     const entry = GM_DRAFTS[gmId];
     if (!entry) throw new TypeError(`Unknown GM member: ${gmId}`);

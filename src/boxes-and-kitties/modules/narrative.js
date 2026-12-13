@@ -4,6 +4,7 @@
 // ruling, and fall back to the deterministic template when the model fails.
 
 import { compilePrompt } from '../prompts/compiler.js';
+import { enforceHouseVoiceOnLines, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration } from '../prompts/narration-format.js';
 import { findPersonaOverreachLines } from '../narration-verify.js';
 import { repairHintFor, verifyNarration } from '../verify.js';
@@ -87,10 +88,11 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
         parse(text, ctx = {}) {
             const raw = String(text ?? '');
             const full = TAG_START.test(raw) ? raw : `${NARRATE_PREFILL} ${raw}`;
+            const voiceOpts = narrationOptionsForGm(ctx.gm);
             const parsed = parseNarration(full, {
                 speakers: ctx.speakers ?? {},
                 names: ctx.names ?? {},
-                kaomoji: ctx.gm?.voiceSheet?.kaomoji ?? 'sparing',
+                ...voiceOpts,
                 asidesPerTurn: Math.min(NARRATION_LIMITS.asidesPerTurn, ctx.gm?.voiceSheet?.asides?.maxPerTurn ?? 1),
                 epilogue,
                 aliases: ctx.speakerAliases ?? {},
@@ -99,7 +101,13 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 spoken: ctx.spoken ?? '',
             });
             if (!parsed.ok) throw new StepParseError(['no-narrate']);
-            return { ...parsed, raw };
+            const lines = enforceHouseVoiceOnLines(parsed.lines, ctx.gm, {
+                mood: ctx.ruling?.outcome ?? (ctx.dead ? 'death' : 'neutral'),
+                epilogue,
+                dead: Boolean(ctx.dead || ctx.ruling?.dead),
+                seed: raw.slice(0, 64),
+            });
+            return { ...parsed, lines, raw };
         },
         validate(parsed, ctx = {}) {
             const result = verifyNarration(parsed, ctx);
@@ -124,7 +132,13 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
         },
         fallback(ctx) {
             const template = ctx.template ?? {};
-            return { lines: templateLines(template.text), epitaph: template.epitaph ?? null, flags: [] };
+            const lines = enforceHouseVoiceOnLines(templateLines(template.text), ctx.gm, {
+                mood: ctx.ruling?.outcome ?? (ctx.dead ? 'death' : 'neutral'),
+                epilogue,
+                dead: Boolean(ctx.dead || ctx.ruling?.dead),
+                seed: String(template.text ?? ''),
+            });
+            return { lines, epitaph: template.epitaph ?? null, flags: [] };
         },
         toDiff(value, ctx = {}) {
             const lines = value.lines ?? [];
