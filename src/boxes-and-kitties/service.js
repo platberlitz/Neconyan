@@ -3982,10 +3982,12 @@ export async function listCampaignArtAssets(accountRoot, id) {
     }
     const qig = await getQigArtStatus(accountRoot);
     let autoArt = normaliseAutoArtSettings();
+    let seq = null;
     if (!archived) {
         try {
             const loaded = loadCampaign(root, id);
             autoArt = normaliseAutoArtSettings(loaded.state?.table?.autoArt);
+            seq = loaded.state?.seq ?? 0;
         } catch { /* default cap */ }
     }
     const autoLimit = autoArt.limit;
@@ -3994,6 +3996,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
         : artQueue.listJobs(root, id, autoLimit);
     return {
         campaignId: id,
+        seq,
         archived,
         readOnly: archived,
         assets: listed.assets,

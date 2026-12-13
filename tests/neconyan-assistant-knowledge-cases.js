@@ -945,4 +945,9 @@ export const refreshedKnowledgeCases = [
     ['Can I write my own free action in Boxes & Kitties and how does Act or speak work?', 'bk.free-actions', 'Act or speak'],
     ['What happens if I try a deus ex machina stunt or get a GM Call-out in Boxes & Kitties?', 'bk.free-actions', 'GM Call-out plaque with scaled mechanical consequences'],
     ['Can I hide Own action control in Boxes & Kitties Table Studio?', 'bk.free-actions', 'free actions are always available and can never be hidden'],
+    ['Where are Own action and Act or speak placed in Boxes & Kitties Table and Battle views?', 'bk.free-actions', 'top of the choices area in Table view and at the top of the battle cards in Battle view'],
+    ['How do Use downloaded art and automatic Quick Image Gen 4-image cap work in Boxes & Kitties?', 'bk.lore-web-art', 'capped at 4 generated images per campaign'],
+    ['How do live streaming and Write in smaller parts work in Boxes & Kitties?', 'bk.streaming-roles-delete', 'Show the story as it arrives'],
+    ['Can I assign separate Proofreader model or Dialogue humaniser model connections and fallbacks in Boxes & Kitties?', 'bk.streaming-roles-delete', 'Model roles and fallbacks'],
+    ['How do I delete an active or archived Boxes & Kitties campaign?', 'bk.streaming-roles-delete', 'type the exact campaign title to enable Delete permanently'],
 ];

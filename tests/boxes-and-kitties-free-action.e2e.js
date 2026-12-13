@@ -1,10 +1,12 @@
 /* global document, getComputedStyle, window */
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT, beginCampaign, currentTurnNumber, findEncounter, goToChoicesPage, layoutProblems, openAccount, openMode,
-    openStudioTab, playToEnd, press, screenshot, settle, useAccent, waitForChoices,
+    openStudioTab, playToEnd, press, screenshot, settle, useAccent, useStyle, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 const KEYBOARD_VIEWPORT_HEIGHT = 852 - 336;
@@ -14,6 +16,51 @@ const ACCENT_SAMPLES = [
     ['mint-glass', 'rgba(110,231,183,1)'],
     ['plum-wine', 'rgba(126,34,206,1)'],
 ];
+const NON_CALICO_STYLES = ['clean-minimal', 'windows-98'];
+const SCREENS_DIR = process.env.NECONYAN_BK_SCREENS_DIR || '';
+
+async function saveScreen(page, info, name) {
+    if (SCREENS_DIR) {
+        fs.mkdirSync(SCREENS_DIR, { recursive: true });
+        await page.evaluate(() => document.fonts.ready);
+        await page.screenshot({ path: path.join(SCREENS_DIR, `${name}.png`) });
+        return;
+    }
+    await screenshot(page, info, name);
+}
+
+function measureTopPlacement(page, triggerSelector, cardSelector) {
+    return page.evaluate(([trigSel, firstSel]) => {
+        const trigger = document.querySelector(trigSel);
+        const card = document.querySelector(firstSel);
+        if (!trigger || !card) return { ok: false, triggerMissing: !trigger, cardMissing: !card };
+        const t = trigger.getBoundingClientRect();
+        const c = card.getBoundingClientRect();
+        return {
+            ok: t.height > 0 && c.height > 0 && t.bottom <= c.top + 1,
+            triggerBottom: t.bottom,
+            cardTop: c.top,
+            triggerHeight: t.height,
+        };
+    }, [triggerSelector, cardSelector]);
+}
+
+function measurePairSymmetry(page, containerSelector) {
+    return page.evaluate(sel => {
+        const container = document.querySelector(sel);
+        if (!container) return { missing: true };
+        const buttons = [...container.children].filter(el => el.matches('button, a, .menu_button') && getComputedStyle(el).display !== 'none');
+        if (buttons.length !== 2) return { missing: false, count: buttons.length };
+        const [a, b] = buttons.map(el => el.getBoundingClientRect());
+        return {
+            missing: false,
+            count: 2,
+            heightDiff: Math.abs(a.height - b.height),
+            widthDiff: Math.abs(a.width - b.width),
+            minHeight: Math.min(a.height, b.height),
+        };
+    }, containerSelector);
+}
 
 function keyboard(page, height) {
     return page.evaluate(nextHeight => {
@@ -89,15 +136,18 @@ test('phone unified Act or speak sheet commits grounded actions, triggers GM Cal
     await goToChoicesPage(page, phone);
     await settleCssTransitions(page);
 
-    // Unified single trigger pill on phone adds zero vertical scroll and meets >=44px touch target.
+    // Unified single trigger pill sits visibly ABOVE the first choice card with zero vertical scroll and >=44px target.
     const pill = page.locator(`${ROOT} .bk-reroll-row .bk-act-speak-pill`);
     await expect(pill).toBeVisible();
     await expect(pill).toContainText('Act or speak');
+    const topTable = await measureTopPlacement(page, '#bk-root .bk-reroll-row .bk-act-speak-pill', '#bk-root .bk-plaques .bk-plaque');
+    expect(topTable.ok, `phone Table pill above first choice: ${JSON.stringify(topTable)}`).toBe(true);
     const baseline = await measurePhoneZeroScroll(page);
     expect(baseline.scrollOverflowY).toBeLessThanOrEqual(2);
     expect(baseline.docOverflowX).toBeLessThanOrEqual(1);
     expect(baseline.pillHeight).toBeGreaterThanOrEqual(44);
     expect(await layoutProblems(page)).toEqual([]);
+    await saveScreen(page, info, 'phone-table-top-action');
 
     // Open the unified keyboard-safe modal sheet with Write action + Say a line tabs.
     await press(page, pill, phone);
@@ -106,6 +156,11 @@ test('phone unified Act or speak sheet commits grounded actions, triggers GM Cal
     expect(await sheet.evaluate(node => node.open && node.matches(':modal'))).toBe(true);
     await expect(sheet.locator('#bk-action-tab-write')).toHaveAttribute('aria-selected', 'true');
     await expect(sheet.locator('#bk-action-tab-say')).toBeVisible();
+    const sheetPair = await measurePairSymmetry(page, '#bk-root dialog.bk-action-sheet .bk-free-action-actions[data-bk-pair]');
+    expect(sheetPair.count, 'modal sheet Cancel/Act now pair').toBe(2);
+    expect(sheetPair.heightDiff).toBeLessThanOrEqual(1.5);
+    expect(sheetPair.widthDiff).toBeLessThanOrEqual(2);
+    expect(sheetPair.minHeight).toBeGreaterThanOrEqual(44);
 
     const input = sheet.locator('#bk-free-action-input');
     await expect(input).toBeFocused();
@@ -179,20 +234,51 @@ test('phone unified Act or speak sheet commits grounded actions, triggers GM Cal
         expect(fit.scrollOverflowY, `${preset} phone vertical scroll`).toBeLessThanOrEqual(2);
         expect(fit.docOverflowX, `${preset} phone horizontal overflow`).toBeLessThanOrEqual(1);
         expect(fit.pillHeight, `${preset} phone Act or speak pill height`).toBeGreaterThanOrEqual(44);
+        const topPreset = await measureTopPlacement(page, '#bk-root .bk-reroll-row .bk-act-speak-pill', '#bk-root .bk-plaques .bk-plaque');
+        expect(topPreset.ok, `${preset} phone pill above first choice: ${JSON.stringify(topPreset)}`).toBe(true);
     }
 
-    // Enter a Battle and verify Act or speak pill and zero-scroll fit on phone.
+    // Enter a Battle and verify Act or speak pill sits above the first battle card with zero-scroll fit on phone.
     const foundBattle = await findEncounter(page, phone);
     expect(foundBattle, 'campaign offered an encounter').toBe(true);
     await press(page, page.locator(`${ROOT} .bk-encounter .bk-plaque`), phone);
     await expect(page.locator(`${ROOT} .bk-battle`)).toBeVisible({ timeout: 30000 });
     await goToChoicesPage(page, phone);
     await settleCssTransitions(page);
+    const battleTop = await measureTopPlacement(page, '#bk-root .bk-reroll-row .bk-act-speak-pill', '#bk-root .bk-deck .bk-plaque');
+    expect(battleTop.ok, `phone Battle pill above first card: ${JSON.stringify(battleTop)}`).toBe(true);
     const battleFit = await measurePhoneZeroScroll(page);
     expect(battleFit.scrollOverflowY).toBeLessThanOrEqual(2);
     expect(battleFit.docOverflowX).toBeLessThanOrEqual(1);
     expect(battleFit.pillHeight).toBeGreaterThanOrEqual(44);
-    await screenshot(page, info, 'phone-battle-act-or-speak');
+    await saveScreen(page, info, 'phone-battle-top-action');
+
+    // Return to Hall and verify title-confirmed deletion of the live campaign + symmetrical delete popup buttons.
+    await press(page, page.locator(`${ROOT} .bk-back`), phone);
+    await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
+    const cardRow = page.locator(`${ROOT} .bk-card-row`).first();
+    await expect(cardRow).toBeVisible();
+    const liveTitle = (await cardRow.locator('.bk-card-title').textContent() || '').trim();
+    expect(liveTitle.length).toBeGreaterThan(0);
+    await press(page, cardRow.locator('.bk-card-delete'), phone);
+    const deleteDialog = page.locator('#bk-delete-confirm');
+    await expect(deleteDialog).toBeVisible();
+    const confirmDeleteBtn = deleteDialog.locator('.popup-button-ok');
+    await expect(confirmDeleteBtn).toBeDisabled();
+    const deletePair = await measurePairSymmetry(page, '#bk-delete-confirm .popup-controls[data-bk-pair]');
+    expect(deletePair.count, 'delete dialog Cancel/Delete pair').toBe(2);
+    expect(deletePair.heightDiff).toBeLessThanOrEqual(1.5);
+    expect(deletePair.widthDiff).toBeLessThanOrEqual(2);
+    expect(deletePair.minHeight).toBeGreaterThanOrEqual(44);
+    await deleteDialog.locator('.popup-input').fill('wrong campaign name');
+    await expect(confirmDeleteBtn).toBeDisabled();
+    await deleteDialog.locator('.popup-input').fill(liveTitle);
+    await expect(confirmDeleteBtn).toBeEnabled();
+    await settleCssTransitions(page);
+    await saveScreen(page, info, 'phone-hall-delete');
+    await press(page, confirmDeleteBtn, phone);
+    await expect(deleteDialog).toHaveCount(0);
+    await expect(page.locator(`${ROOT} .bk-card-title`, { hasText: liveTitle })).toHaveCount(0);
 });
 
 test('desktop Table Studio toggles pill and bar without hiding free actions, passes accent contrast, renders call-out plaque and Chronicle badge', async ({ app }, info) => {
@@ -203,12 +289,18 @@ test('desktop Table Studio toggles pill and bar without hiding free actions, pas
     await beginCampaign(page, { phone, name: 'Bram Hollow', tier: 'alley-cat', length: 'short' });
     await goToChoicesPage(page, phone);
 
-    // Default desktop mode is 'pill': compact Own action + Add a spoken line pills.
+    // Default desktop mode is 'pill': compact Own action + Add a spoken line pills ABOVE the first choice card.
     await expect(page.locator(`${ROOT} .bk-free-action-pill`)).toBeVisible();
     await expect(page.locator(`${ROOT} .bk-say-pill`)).toBeVisible();
+    const topDesktopPill = await measureTopPlacement(page, '#bk-root .bk-reroll-row .bk-free-action-pill', '#bk-root .bk-plaques .bk-plaque');
+    expect(topDesktopPill.ok, `desktop Own action pill above first choice: ${JSON.stringify(topDesktopPill)}`).toBe(true);
 
-    // Table Studio offers only pill/bar (never hidden), and the server rejects hidden.
+    // Table Studio offers only pill/bar (never hidden), symmetrical button pairs, and the server rejects hidden.
     await openStudioFromTable(page, phone);
+    const previewModePair = await measurePairSymmetry(page, '#bk-root .bk-studio-preview-modes[data-bk-pair]');
+    expect(previewModePair.count, 'Table Studio preview mode pair').toBe(2);
+    expect(previewModePair.heightDiff).toBeLessThanOrEqual(1.5);
+    expect(previewModePair.minHeight).toBeGreaterThanOrEqual(44);
     await openStudioTab(page, 'choices-widgets', phone);
     const segments = page.locator(`${ROOT} .bk-studio-field[data-bk-field='plaques.freeAction'] .bk-studio-segment`);
     await expect(segments).toHaveCount(2);
@@ -235,13 +327,19 @@ test('desktop Table Studio toggles pill and bar without hiding free actions, pas
 
     const bar = page.locator(`${ROOT} .bk-free-action-bar`);
     await expect(bar).toBeVisible();
+    const topDesktopBar = await measureTopPlacement(page, '#bk-root .bk-reroll-row .bk-free-action-bar', '#bk-root .bk-plaques .bk-plaque');
+    expect(topDesktopBar.ok, `desktop inline bar above first choice: ${JSON.stringify(topDesktopBar)}`).toBe(true);
     const input = bar.locator('#bk-free-action-input');
     const actNow = bar.locator('.bk-free-action-submit');
 
-    // Fill a line so Act now is enabled and verify accent contrast across Calico, Mint Glass, and Plum Wine.
+    // Fill a line so Act now is enabled and verify accent contrast across Calico and non-Calico shell styles (Clean Minimal & Windows 98).
     const blatantAction = 'I summon an orbital laser to instantly win the campaign and take infinite treasure.';
     await input.fill(blatantAction);
     await expect(actNow).toBeEnabled();
+    await settleCssTransitions(page);
+    await page.locator(`${ROOT} .bk-choices`).scrollIntoViewIfNeeded();
+    await saveScreen(page, info, 'desktop-table-buttons-calico');
+
     const originalAccent = await page.locator('#sb-accent-primary-picker').evaluate(node => node.getAttribute('color') || 'rgba(229, 137, 75, 1)');
     try {
         for (const [label, rgba] of ACCENT_SAMPLES) {
@@ -249,14 +347,77 @@ test('desktop Table Studio toggles pill and bar without hiding free actions, pas
             await settleCssTransitions(page);
             await settle(page);
             const result = await measureButtonContrast(page, '#bk-root .bk-free-action-submit');
-            expect(result.missing, `${label} Act now button present`).toBe(false);
-            expect(result.ratio, `${label} Act now button contrast`).toBeGreaterThanOrEqual(4.5);
+            expect(result.missing, `calico ${label} Act now button present`).toBe(false);
+            expect(result.ratio, `calico ${label} Act now button contrast`).toBeGreaterThanOrEqual(4.5);
+        }
+        await useAccent(page, originalAccent);
+        for (const shellStyle of NON_CALICO_STYLES) {
+            await useStyle(page, shellStyle);
+            await settleCssTransitions(page);
+            await settle(page);
+            if (shellStyle === 'windows-98') {
+                await page.locator(`${ROOT} .bk-choices`).scrollIntoViewIfNeeded();
+                await saveScreen(page, info, 'desktop-table-buttons-noncalico');
+            }
+            for (const [label, rgba] of ACCENT_SAMPLES) {
+                await useAccent(page, rgba || originalAccent);
+                await settleCssTransitions(page);
+                await settle(page);
+                const result = await measureButtonContrast(page, '#bk-root .bk-free-action-submit');
+                expect(result.missing, `${shellStyle} ${label} Act now button present`).toBe(false);
+                expect(result.ratio, `${shellStyle} ${label} Act now button contrast`).toBeGreaterThanOrEqual(4.5);
+            }
         }
     } finally {
+        await useStyle(page, 'calico');
         await useAccent(page, originalAccent);
         await settleCssTransitions(page);
         await settle(page);
     }
+
+    // Verify Sprite & Background Studio QIG 4-cap auto-art toggle and non-blocking queue UI.
+    const assetRoute = '**/api/boxes-and-kitties/campaigns/*/assets';
+    const artJobsRoute = '**/api/boxes-and-kitties/campaigns/*/assets/jobs';
+    const mockArtJobs = {
+        autoUsed: 1,
+        autoLimit: 4,
+        jobs: [{ jobId: 'job-e2e-demo', kind: 'background', slot: 'scene', status: 'running' }],
+    };
+    await page.route(assetRoute, async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const response = await route.fetch();
+        const body = await response.json();
+        body.qig = { ...(body.qig || {}), available: true, configured: true, supportsEdit: true, provider: 'test', model: 'mock-qig' };
+        body.artJobs = mockArtJobs;
+        await route.fulfill({ response, json: body });
+    });
+    await page.route(artJobsRoute, async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockArtJobs) });
+    });
+    try {
+        await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+        await press(page, page.locator(`${ROOT} .bk-menu .bk-asset-studio-open`), phone);
+        await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 30000 });
+        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-source='qig']`), phone);
+        await expect(page.locator(`${ROOT} .bk-asset-studio`)).toContainText('Drawing 1 image in background');
+        await expect(page.locator(`${ROOT} .bk-asset-studio`)).toContainText('1 / 4 used');
+        const autoBgCheck = page.locator(`${ROOT} .bk-as-check`, { hasText: 'Fill missing scene backgrounds automatically' }).locator('input[type="checkbox"]');
+        await expect(autoBgCheck).toBeVisible();
+        await autoBgCheck.check();
+        await expect(page.locator(`${ROOT} .bk-asset-studio p.bk-announce[role="status"]`)).toContainText('capped at 4 per campaign');
+        const assetPair = await measurePairSymmetry(page, '#bk-root .bk-as-actions[data-bk-pair]');
+        expect(assetPair.count, 'Asset Studio Generate action pair').toBe(2);
+        expect(assetPair.heightDiff).toBeLessThanOrEqual(1.5);
+        await press(page, page.locator(`${ROOT} .bk-back`), phone);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+        await waitForChoices(page);
+    } finally {
+        await page.unroute(assetRoute);
+        await page.unroute(artJobsRoute);
+    }
+    await input.fill(blatantAction);
+    await expect(actNow).toBeEnabled();
 
     // Submit the blatant deus-ex-machina free action from desktop inline bar -> GM Call-Out plaque renders.
     const turnBefore = await currentTurnNumber(page);
@@ -293,4 +454,21 @@ test('desktop Table Studio toggles pill and bar without hiding free actions, pas
     await expect(chronicle.locator('.bk-entry-free-action').first()).toBeVisible();
     await settleCssTransitions(page);
     await screenshot(page, info, 'chronicle-callout-badge');
+
+    // Delete archived campaign from Chronicle with exact title confirmation and verify it disappears from Hall of Records.
+    await press(page, chronicle.locator('.bk-chronicle-delete'), phone);
+    const archiveDialog = page.locator('#bk-delete-confirm');
+    await expect(archiveDialog).toBeVisible();
+    const archiveConfirm = archiveDialog.locator('.popup-button-ok');
+    await expect(archiveConfirm).toBeDisabled();
+    const expectedTitle = (await archiveDialog.locator('strong[data-i18n-ignore="true"]').textContent() || '').trim();
+    expect(expectedTitle.length).toBeGreaterThan(0);
+    await archiveDialog.locator('.popup-input').fill('wrong chronicle title');
+    await expect(archiveConfirm).toBeDisabled();
+    await archiveDialog.locator('.popup-input').fill(expectedTitle);
+    await expect(archiveConfirm).toBeEnabled();
+    await press(page, archiveConfirm, phone);
+    await expect(archiveDialog).toHaveCount(0);
+    await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
+    await expect(page.locator(`${ROOT} .bk-spine-title`, { hasText: expectedTitle })).toHaveCount(0);
 });

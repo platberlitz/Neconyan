@@ -14,10 +14,7 @@ export {
 } from './craft.js';
 export { oddsBandLabel as oddsBand } from './labels.js';
 
-// The Table Studio look (section 8.16). A closed list of fixed words, clamped
-// numbers and true or false: no field holds free text, CSS, HTML or a web
-// address, and no key reaches a rule, a tier, a reroll count or the tier
-// badge, the ruling card or the forfeit wording.
+// Closed Table Studio schema: fixed enums, clamped numbers and booleans only.
 
 export const UI_SCHEMA = 'bk.ui/1';
 export const UI_PROFILE_SCHEMA = 'bk.ui-profile/1';

@@ -458,11 +458,19 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
 
     async function handleAutoArtToggle(patch) {
         if (!canMutate() || typeof api.putTable !== 'function') return;
-        const current = data.autoArt || { backgrounds: false, sprites: false, limit: 4 };
-        const next = { ...current, ...patch, limit: 4 };
+        const next = { ...(data.autoArt || { backgrounds: false, sprites: false }), ...patch, limit: 4 };
+        const save = seq => api.putTable(campaignId, { seq, autoArt: next });
+        const readSeq = async () => { const v = await api.campaign?.(campaignId); return v?.state?.seq ?? v?.seq; };
         try {
-            await api.putTable(campaignId, { autoArt: next });
-            data = { ...data, autoArt: next };
+            let res;
+            try {
+                res = await save(Number.isInteger(data.seq) ? data.seq : await readSeq());
+            } catch (err) {
+                if ((err?.status !== 409 && err?.code !== 'stale_seq') || !api.campaign) throw err;
+                res = await save(await readSeq());
+            }
+            const nextSeq = res?.state?.seq ?? res?.seq;
+            data = { ...data, autoArt: next, seq: Number.isInteger(nextSeq) ? nextSeq : data.seq };
             renderSourceBody();
             status.textContent = (next.backgrounds || next.sprites)
                 ? 'Automatic Quick Image Gen updated (fills missing art only, capped at 4 per campaign).'
