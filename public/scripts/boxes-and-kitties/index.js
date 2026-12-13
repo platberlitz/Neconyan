@@ -7,7 +7,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_VERSION = '20261213-bk-v5-wave1';
+const STYLESHEET_VERSION = '20261213-bk-v5-wave2';
 const BASE_STYLESHEETS = Object.freeze([
     ['bk-stylesheet', `css/neconyan-boxes-and-kitties.css?v=${STYLESHEET_VERSION}`],
     ['bk-panels-stylesheet', `css/neconyan-boxes-and-kitties-panels.css?v=${STYLESHEET_VERSION}`],
@@ -428,6 +428,43 @@ async function removeCampaignAction(state, campaign, trigger = null) {
     }
 }
 
+function routeCtx() {
+    return {
+        isCurrentSession: state => session === state,
+        isKittyless,
+        setBusy,
+        messageFor,
+        load,
+        show,
+        loadLook,
+        lookControls,
+        ensureStudioStyles,
+        confirmDialog,
+        showHall,
+        showSetup,
+        showTable,
+        openCampaign,
+        showStudio,
+        showArtPacks,
+        showAssetStudio,
+    };
+}
+
+async function saveCampaignAction(state, view, trigger) {
+    const mod = await import('./index-routes.js');
+    return mod.runSaveCampaignAction(routeCtx(), state, view, trigger);
+}
+
+async function loadSaveAction(state, info, trigger) {
+    const mod = await import('./index-routes.js');
+    return mod.runLoadSaveAction(routeCtx(), state, info, trigger);
+}
+
+async function activateCampaignAction(state, campaign, trigger) {
+    const mod = await import('./index-routes.js');
+    return mod.runActivateCampaignAction(routeCtx(), state, campaign, trigger);
+}
+
 function showHall(state) {
     return load(state, async isCurrent => {
         const [overview, archive] = await Promise.all([state.api.overview(), state.api.archive()]);
@@ -441,6 +478,8 @@ function showHall(state) {
                 close: () => leaveMode(),
                 openCampaign: id => void openCampaign(state, id),
                 openChronicle: id => void openChronicle(state, id),
+                loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
+                activateCampaign: (campaign, trigger) => void activateCampaignAction(state, campaign, trigger),
                 removeCampaign: (campaign, trigger) => void removeCampaignAction(state, campaign, trigger),
                 studio: () => void showStudio(state, {}),
                 artPacks: () => void showArtPacks(state, {}),
@@ -450,110 +489,7 @@ function showHall(state) {
 }
 
 function showSetup(state, overview) {
-    return load(state, async isCurrent => {
-        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks] = await Promise.all([
-            import('./views/setup.js'),
-            state.api.rules(),
-            state.api.settings().catch(() => null),
-            state.api.scenarios(),
-            state.api.genres(),
-            state.api.personas().catch(() => null),
-            state.api.notes().catch(() => null),
-            state.api.lorebooks().catch(() => null),
-        ]);
-        if (!isCurrent()) return;
-        show(state, 'setup', renderSetup({
-            overview,
-            rules,
-            scenarios,
-            genres: genres?.genres || [],
-            personas,
-            notes,
-            lorebooks,
-            settings: settings?.values || null,
-            storyteller: settings,
-            kittyless: isKittyless(),
-            api: state.api,
-            signal: state.signal,
-            initialUseArtPacks: state.setupUseArtPacks,
-            onUseArtPacksChange: value => { state.setupUseArtPacks = Boolean(value); },
-            actions: {
-                back: () => {
-                    state.setupUseArtPacks = null;
-                    void showHall(state);
-                },
-                artPacks: chapter => void showArtPacks(state, { setup: true, highlightChapter: chapter || '' }),
-                assetStudio: () => void showAssetStudio(state, { setup: true }),
-                begin: async body => {
-                    setBusy(state, true);
-                    try {
-                        const result = await state.api.begin(body);
-                        state.setupUseArtPacks = null;
-                        await showTable(state, result.campaign);
-                    } finally {
-                        setBusy(state, false);
-                    }
-                },
-                beginDraft: async (scenarioId, body, onProgress) => {
-                    setBusy(state, true);
-                    try {
-                        const result = await beginThroughDraft(state, scenarioId, body, onProgress);
-                        state.setupUseArtPacks = null;
-                        if (session === state) await showTable(state, result.campaign);
-                    } finally {
-                        setBusy(state, false);
-                    }
-                },
-                beginSurprise: async (draftId, body, onProgress) => {
-                    setBusy(state, true);
-                    try {
-                        const result = await waitAndBegin(state, await state.api.draft(draftId), body, onProgress);
-                        state.setupUseArtPacks = null;
-                        if (session === state) await showTable(state, result.campaign);
-                    } finally {
-                        setBusy(state, false);
-                    }
-                },
-            },
-        }));
-    });
-}
-
-const WORLD_POLL_MS = 700;
-
-function pause(ms, signal) {
-    return new Promise((resolve, reject) => {
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener('abort', () => {
-            clearTimeout(timer);
-            reject(new DOMException('Aborted', 'AbortError'));
-        }, { once: true });
-    });
-}
-
-// A scenario without a ready world goes through a setup draft: the server writes
-// the world in the background, then the campaign begins from that draft.
-async function beginThroughDraft(state, scenarioId, body, onProgress) {
-    return waitAndBegin(state, await state.api.createDraft({ scenarioId }), body, onProgress);
-}
-
-async function waitAndBegin(state, start, body, onProgress) {
-    let view = start;
-    const id = view.draft.id;
-    if (!view.draft.worldReady) {
-        view = await state.api.requestWorld(id, { revision: view.draft.revision });
-        // A failed job still settles a stock world, so only a missing job stops the wait.
-        let missing = 0;
-        while (!view.draft.worldReady) {
-            onProgress?.(view.job?.progress || null);
-            missing = view.job ? 0 : missing + 1;
-            if (missing > 3) throw new Error('The world could not be written. Try again.');
-            await pause(WORLD_POLL_MS, state.signal);
-            view = await state.api.draft(id);
-        }
-    }
-    onProgress?.({ stage: 'done' });
-    return state.api.beginDraft(id, { revision: view.draft.revision, ...body });
+    return import('./index-routes.js').then(mod => mod.renderSetupRoute(routeCtx(), state, overview));
 }
 
 async function showTable(state, view) {
@@ -570,6 +506,9 @@ async function showTable(state, view) {
             back: () => void showHall(state),
             sealed: id => void showEnding(state, id),
             confirm: confirmDialog,
+            saveCampaign: (currentView, trigger) => saveCampaignAction(state, currentView, trigger),
+            loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
+            activateCampaign: (campaign, trigger) => void activateCampaignAction(state, campaign, trigger),
             studio: focus => void showStudio(state, { campaignId: view.id, focus: typeof focus === 'string' ? focus : '' }),
             artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
             assetStudio: () => void showAssetStudio(state, { campaignId: view.id }),
@@ -608,6 +547,7 @@ function showEnding(state, id) {
             actions: {
                 back: () => void showHall(state),
                 openChronicle: () => void openChronicle(state, id, result),
+                loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
             },
         }), { campaignId: id });
     });
@@ -628,6 +568,7 @@ function openChronicle(state, id, known = null) {
             signal: state.signal,
             actions: {
                 back: () => void showHall(state),
+                loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
                 remove: (campaign, trigger) => void removeCampaignAction(state, campaign, trigger),
             },
         }), { campaignId: id });
@@ -635,90 +576,15 @@ function openChronicle(state, id, known = null) {
 }
 
 function showStudio(state, from) {
-    return load(state, async isCurrent => {
-        const [{ renderTableStudio }, webSearchStatus] = await Promise.all([
-            import('./views/table-studio.js'),
-            state.api.webSearch().catch(() => null),
-            ensureStudioStyles(),
-        ]);
-        if (!state.look.schema) await loadLook(state);
-        if (!isCurrent()) return;
-        const studio = await renderTableStudio({
-            api: state.api,
-            look: lookControls(state),
-            webSearchStatus,
-            campaignId: from.campaignId || '',
-            perf: state.root.dataset.bkPerf,
-            kittyless: isKittyless(),
-            signal: state.signal,
-            focus: from.focus || '',
-            actions: {
-                back: () => void (from.campaignId ? openCampaign(state, from.campaignId) : showHall(state)),
-                artPacks: () => void showArtPacks(state, { studio: true, campaignId: from.campaignId || '' }),
-                assetStudio: () => void showAssetStudio(state, { studio: true, campaignId: from.campaignId || '' }),
-                confirm: confirmDialog,
-            },
-        });
-        if (!isCurrent()) return;
-        show(state, 'studio', studio);
-    });
+    return import('./index-routes.js').then(mod => mod.renderStudioRoute(routeCtx(), state, from));
 }
 
 function showArtPacks(state, from = {}) {
-    return load(state, async isCurrent => {
-        const [{ renderArtPacks }, initial] = await Promise.all([
-            import('./views/art-packs.js'),
-            state.api.artPacks(),
-        ]);
-        if (!isCurrent()) return;
-        show(state, 'art-packs', renderArtPacks({
-            initial,
-            api: state.api,
-            highlightChapter: from.highlightChapter || '',
-            actions: {
-                back: () => {
-                    if (from.assetStudio) return void showAssetStudio(state, { campaignId: from.campaignId || '', studio: from.studio, setup: from.setup });
-                    if (from.studio) return void showStudio(state, { campaignId: from.campaignId || '' });
-                    if (from.setup) return void state.api.overview().then(overview => showSetup(state, overview));
-                    if (from.campaignId) return void openCampaign(state, from.campaignId);
-                    return void showHall(state);
-                },
-            },
-        }));
-    });
+    return import('./index-routes.js').then(mod => mod.renderArtPacksRoute(routeCtx(), state, from));
 }
 
 function showAssetStudio(state, from = {}) {
-    return load(state, async isCurrent => {
-        const [{ renderAssetStudio }, initial, qigStatus] = await Promise.all([
-            import('./views/asset-studio.js'),
-            from.campaignId ? state.api.campaignAssets(from.campaignId) : Promise.resolve(null),
-            from.campaignId ? Promise.resolve(null) : state.api.qigStatus().catch(() => null),
-            ensureStudioStyles(),
-        ]);
-        if (!isCurrent()) return;
-        show(state, 'asset-studio', renderAssetStudio({
-            campaignId: from.campaignId || '',
-            initial,
-            qigStatus,
-            api: state.api,
-            actions: {
-                back: () => {
-                    if (from.studio) return void showStudio(state, { campaignId: from.campaignId || '' });
-                    if (from.setup) return void state.api.overview().then(overview => showSetup(state, overview));
-                    if (from.campaignId) return void openCampaign(state, from.campaignId);
-                    return void showHall(state);
-                },
-                artPacks: chapter => void showArtPacks(state, {
-                    assetStudio: true,
-                    campaignId: from.campaignId || '',
-                    studio: Boolean(from.studio),
-                    setup: Boolean(from.setup),
-                    highlightChapter: chapter || '',
-                }),
-            },
-        }), { campaignId: from.campaignId || '' });
-    });
+    return import('./index-routes.js').then(mod => mod.renderAssetStudioRoute(routeCtx(), state, from));
 }
 
 function route(state, value) {

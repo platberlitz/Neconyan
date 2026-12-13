@@ -5,7 +5,7 @@ import { createPager } from '../components/pager.js';
 import { renderBubble } from '../components/bubble.js';
 import { beatsForLines } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
-import { bandLabel, battleResultLabel, chosenChoice, endingClassLabel, frameLabel, roleLabel, tierLabel } from '../shared/labels.js';
+import { bandLabel, battleResultLabel, chosenChoice, endingClassLabel, frameLabel, roleLabel, tierDisplayLabel } from '../shared/labels.js';
 import { colophon, namesFor } from './ending.js';
 
 function tally(summary = {}, turns = []) {
@@ -166,7 +166,8 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
     }, [icon('fa-file-export'), h('span', { text: 'Export' })]);
 
     const character = chronicle.character || {};
-    const byline = [character.name, tierLabel(chronicle.difficulty, { kittyless })].filter(Boolean).join(' · ');
+    const continuedFromSave = Boolean(chronicle.origin?.continuedFromSave || result?.continuedFromSave);
+    const byline = [character.name, tierDisplayLabel(chronicle.difficulty, { kittyless, continuedFromSave })].filter(Boolean).join(' · ');
     const frozenAssets = chronicle.assets && typeof chronicle.assets === 'object' ? chronicle.assets : {};
     const frozenScene = frozenAssets.scene?.url ? frozenAssets.scene : null;
     const frozenSceneImg = frozenScene
@@ -300,6 +301,21 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         },
     });
 
+    const loadSaveBtn = (result?.save?.canLoad && actions.loadSave)
+        ? button('Load save', {
+            variant: 'primary',
+            iconName: 'fa-rotate-left',
+            className: 'bk-chronicle-load-save',
+            onclick: event => actions.loadSave({
+                id: campaignId,
+                title: chronicle.title || chronicle.world?.title || 'Untitled',
+                tier: chronicle.tier || chronicle.difficulty || '',
+                save: result.save,
+                isEnded: true,
+            }, event.currentTarget),
+        })
+        : null;
+
     const removeBtn = actions.remove
         ? button('Delete campaign', {
             iconName: 'fa-trash-can',
@@ -308,6 +324,8 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
                 id: campaignId,
                 title: chronicle.title || chronicle.world?.title || 'Untitled',
                 status: 'archived',
+                save: result?.save,
+                continuedFromSave,
             }, event.currentTarget),
         })
         : null;
@@ -315,7 +333,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
     return h('section', { class: 'bk-chronicle', 'aria-label': 'Chronicle' }, [
         h('header', { class: 'bk-page-head' }, [
             button('Back to the Hall', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
-            h('div', { class: 'bk-chronicle-actions' }, [copy, exportLink, removeBtn].filter(Boolean)),
+            h('div', { class: 'bk-chronicle-actions' }, [loadSaveBtn, copy, exportLink, removeBtn].filter(Boolean)),
         ]),
         h('div', { class: 'bk-folio bk-chronicle-folio' }, [
             bookPager.element,

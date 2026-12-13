@@ -9,9 +9,18 @@ export async function confirmAndRemoveCampaign({ api, campaign, trigger = null }
     }
 
     const isArchived = campaign?.status === 'archived';
-    const warningCopy = isArchived
+    const hasFamilyHistory = Boolean(
+        campaign?.save?.used
+        || campaign?.saveUsed
+        || campaign?.continuedFromSave
+        || Number(campaign?.save?.loadCount) > 0,
+    );
+    const baseCopy = isArchived
         ? 'This permanently removes the archived Chronicle and any artwork made just for this campaign. This cannot be undone.'
         : 'This stops any turn or art job in progress and permanently removes this campaign, its turns, and any artwork made just for it. This cannot be undone.';
+    const warningCopy = hasFamilyHistory
+        ? `${baseCopy} This also removes your only save and all previous runs.`
+        : baseCopy;
 
     const body = h('div', {}, [
         h('p', { text: warningCopy }),

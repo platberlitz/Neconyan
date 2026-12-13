@@ -108,14 +108,144 @@ function castOrder(people) {
     return [...people].sort((a, b) => rank(a) - rank(b));
 }
 
-export function castPanel(view) {
+let priorityCounter = 0;
+
+function nextPriorityRequestId() {
+    priorityCounter += 1;
+    if (typeof globalThis.crypto?.randomUUID === 'function') {
+        return `pri-${globalThis.crypto.randomUUID()}`;
+    }
+    return `pri-${Date.now().toString(36)}-${priorityCounter.toString(36)}`;
+}
+
+function invitedCastRow(member, { priorityId, canPrioritise, onTogglePriority }) {
+    const isPriority = priorityId === member.id;
+    const thumb = member.portraitUrl
+        ? (() => {
+            const img = h('img', { class: 'bk-invited-cast-avatar', alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+            setImageSource(img, member.portraitUrl);
+            return img;
+        })()
+        : h('span', { class: 'bk-invited-cast-avatar bk-invited-cast-initials', 'aria-hidden': 'true', text: String(member.name || '?').slice(0, 2).toUpperCase() });
+    const priorityBtn = (canPrioritise && member.role !== 'starter')
+        ? h('button', {
+            type: 'button',
+            class: isPriority ? 'menu_button menu_button_primary bk-button bk-priority-btn' : 'menu_button bk-button bk-priority-btn',
+            'aria-pressed': isPriority ? 'true' : 'false',
+            dataset: { bkPriorityGuest: member.id },
+            onclick: event => onTogglePriority(isPriority ? null : member.id, event.currentTarget),
+        }, [
+            icon(isPriority ? 'fa-star' : 'fa-wand-sparkles'),
+            h('span', { text: isPriority ? 'Prioritised' : 'Prioritise next' }),
+        ])
+        : null;
+    return h('li', {
+        class: isPriority ? 'bk-person bk-invited-cast-row is-priority' : 'bk-person bk-invited-cast-row',
+        dataset: { bkGuestId: member.id, bkCastRole: member.role || 'guest' },
+    }, [
+        h('div', { class: 'bk-invited-cast-head' }, [
+            thumb,
+            h('div', { class: 'bk-invited-cast-info' }, [
+                h('strong', { class: 'bk-person-name', 'data-i18n-ignore': 'true', text: member.name || 'Character' }),
+                h('span', { class: 'bk-quiet bk-invited-cast-role', text: member.role === 'starter' ? 'Starter' : 'Rotating guest' }),
+            ]),
+            priorityBtn,
+        ].filter(Boolean)),
+        member.description ? h('p', { class: 'bk-person-note', 'data-i18n-ignore': 'true', text: member.description.slice(0, 140) }) : null,
+    ].filter(Boolean));
+}
+
+export function castPanel(view, { api = null, onPriorityChange = null } = {}) {
     const people = Array.isArray(view?.state?.cast) ? view.state.cast : [];
-    return h('div', { class: 'bk-log-page bk-cast bk-npc-panel', dataset: { bkLogPage: 'cast' } }, [
+    const invited = view?.invitedCast && view.invitedCast.count > 0 ? view.invitedCast : null;
+    const sections = [
         sectionTitle('People you have met'),
         people.length
             ? h('ul', { class: 'bk-people bk-npc-grid', 'aria-label': translate('Cast', 'scoped.cast.title') }, castOrder(people).map(p => personRow(p, view)))
             : h('p', { class: 'bk-quiet', text: 'No one met yet. People you meet join this list with how they feel about you.' }),
-    ]);
+    ];
+
+    if (invited) {
+        const rawPriority = view?.state?.castPriority;
+        let currentPriority = (typeof rawPriority === 'string' ? rawPriority : rawPriority?.guestId) || invited.priorityId || null;
+        let members = Array.isArray(invited.members) ? [...invited.members] : [];
+        let nextCursor = invited.next || null;
+        let busy = false;
+        const canPrioritise = Boolean(api && view?.id && view?.state?.status === 'active' && !view?.state?.parked);
+        const listEl = h('ul', { class: 'bk-people bk-invited-cast-list', 'aria-label': 'Invited library cast' });
+        const statusEl = h('p', { class: 'bk-quiet bk-invited-cast-note', text: 'Guests rotate in naturally. Prioritise one guest to bring them into an upcoming scene.' });
+        const moreBtn = h('button', {
+            type: 'button',
+            class: 'menu_button bk-button bk-invited-cast-more',
+            hidden: !nextCursor,
+            text: 'Load more',
+        });
+
+        const renderInvited = () => {
+            listEl.replaceChildren(...members.map(member => invitedCastRow(member, {
+                priorityId: currentPriority,
+                canPrioritise,
+                onTogglePriority: async (guestId, btn) => {
+                    if (busy || !api) return;
+                    busy = true;
+                    if (btn) btn.disabled = true;
+                    try {
+                        const result = await api.setCampaignCastPriority(view.id, {
+                            seq: view.state.seq,
+                            requestId: nextPriorityRequestId(),
+                            guestId,
+                        });
+                        currentPriority = result?.priorityId ?? guestId;
+                        renderInvited();
+                        onPriorityChange?.(result);
+                    } catch (err) {
+                        statusEl.textContent = err?.message || 'Could not update guest priority.';
+                    } finally {
+                        busy = false;
+                        if (btn) btn.disabled = false;
+                    }
+                },
+            })));
+            moreBtn.hidden = !nextCursor;
+        };
+
+        moreBtn.addEventListener('click', async () => {
+            if (busy || !nextCursor || !api) return;
+            busy = true;
+            moreBtn.disabled = true;
+            try {
+                const page = await api.campaignCast(view.id, { cursor: nextCursor, limit: 48 });
+                if (Array.isArray(page?.members)) {
+                    const seen = new Set(members.map(m => m.id));
+                    for (const item of page.members) {
+                        if (!seen.has(item.id)) {
+                            members.push(item);
+                            seen.add(item.id);
+                        }
+                    }
+                }
+                nextCursor = page?.next || null;
+                renderInvited();
+            } catch (err) {
+                statusEl.textContent = err?.message || 'Could not load more invited cast.';
+            } finally {
+                busy = false;
+                moreBtn.disabled = false;
+            }
+        });
+
+        renderInvited();
+        sections.push(
+            h('div', { class: 'bk-invited-cast-section', dataset: { bkInvitedCastCount: String(invited.count) } }, [
+                sectionTitle(`Invited cast (${invited.count})`),
+                statusEl,
+                listEl,
+                moreBtn,
+            ]),
+        );
+    }
+
+    return h('div', { class: 'bk-log-page bk-cast bk-npc-panel', dataset: { bkLogPage: 'cast' } }, sections);
 }
 
 export function layoutMap(map) {

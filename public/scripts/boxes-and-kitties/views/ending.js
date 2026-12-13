@@ -2,7 +2,7 @@ import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { paragraphs } from '../shared/narration-format.js';
-import { endingClassLabel, formatDate, lengthLabel, tierLabel } from '../shared/labels.js';
+import { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel } from '../shared/labels.js';
 
 const ENDING_ICONS = Object.freeze({
     triumph: 'fa-crown',
@@ -12,6 +12,7 @@ const ENDING_ICONS = Object.freeze({
     broken: 'fa-heart-crack',
     death: 'fa-skull',
     forfeit: 'fa-door-open',
+    continued: 'fa-rotate-left',
 });
 
 export function sealCode(seal) {
@@ -42,11 +43,12 @@ function personaVoiceLabel(mode) {
 
 export function colophon(result, { kittyless = false } = {}) {
     const chronicle = result?.chronicle || {};
+    const continuedFromSave = Boolean(chronicle.origin?.continuedFromSave || result?.continuedFromSave);
     const rows = [
         ['Title', chronicle.title || chronicle.world?.title],
         ['Game Master', chronicle.gm?.displayName || 'The House'],
         ['Scenario', chronicle.world?.title || chronicle.scenario?.id],
-        ['Played on', tierLabel(chronicle.difficulty, { kittyless })],
+        ['Played on', tierDisplayLabel(chronicle.difficulty, { kittyless, continuedFromSave })],
         ['Length', lengthLabel(chronicle.length)],
         ['Persona voice', personaVoiceLabel(chronicle.rulesMeta?.personaVoice)],
         ['Started', formatDate(chronicle.startedAt)],
@@ -104,12 +106,15 @@ export function renderEnding({ result, kittyless = false, actions }) {
                     icon(ENDING_ICONS[cls] || 'fa-book'),
                     h('span', { class: 'bk-wax-class', text: endingClassLabel(cls) }),
                     h('span', { class: 'bk-wax-meta', text: formatDate(chronicle.endedAt) }),
-                    h('span', { class: 'bk-wax-meta', text: tierLabel(chronicle.difficulty, { kittyless }) }),
+                    h('span', { class: 'bk-wax-meta', text: tierDisplayLabel(chronicle.difficulty, { kittyless, continuedFromSave: Boolean(chronicle.origin?.continuedFromSave || result?.continuedFromSave) }) }),
                 ]),
                 sectionTitle('Colophon'),
                 colophon(result, { kittyless }),
             ]),
             h('p', { class: 'bk-quiet bk-finished', text: 'This story is finished. You can read it, and you can start a new one.' }),
+            result?.save?.damaged
+                ? h('p', { class: 'bk-quiet bk-save-damaged', text: 'Save unavailable. Restore the original backup.' })
+                : null,
             h('div', { class: 'bk-ending-actions' }, [
                 button('Open the Chronicle', {
                     variant: 'primary',
@@ -117,7 +122,21 @@ export function renderEnding({ result, kittyless = false, actions }) {
                     className: 'bk-open-chronicle',
                     onclick: () => actions.openChronicle(),
                 }),
-            ]),
+                result?.save?.canLoad && actions.loadSave
+                    ? button('Load save', {
+                        variant: 'menu',
+                        iconName: 'fa-rotate-left',
+                        className: 'bk-load-save-btn',
+                        onclick: event => actions.loadSave({
+                            id: chronicle.campaignId || result?.campaignId,
+                            title: chronicle.title || chronicle.world?.title || 'Untitled',
+                            tier: chronicle.tier || chronicle.difficulty || '',
+                            save: result.save,
+                            isEnded: true,
+                        }, event.currentTarget),
+                    })
+                    : null,
+            ].filter(Boolean)),
         ]),
     ]);
 }

@@ -33,9 +33,10 @@ export function translate(text, key) {
 
 export function logPages(view) {
     const views = trackerViews(view);
+    const hasInvited = Number(view?.invitedCast?.count) > 0;
     return [
         views.journal || views.clues ? { id: 'notes', label: views.journal ? 'Journal' : 'Clues', icon: 'fa-feather' } : null,
-        views.cast ? { id: 'cast', label: translate('Cast', 'scoped.cast.title'), icon: 'fa-users' } : null,
+        (views.cast || hasInvited) ? { id: 'cast', label: translate('Cast', 'scoped.cast.title'), icon: 'fa-users' } : null,
         views.map ? { id: 'map', label: 'Map', icon: 'fa-map' } : null,
     ].filter(Boolean);
 }

@@ -2,7 +2,7 @@
 
 import { expressionFor, gmName, spriteFor, spriteUrl } from './gm-face.js';
 
-const PORTRAIT_PATH = /^\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/portrait(?:\?v=[a-z0-9._-]{1,64})?$/i;
+const PORTRAIT_PATH = /^\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/(?:portrait|cast\/c-[a-f0-9]{20}\/portrait)(?:\?v=[a-z0-9._-]{1,64})?$/i;
 
 function clean(text) {
     return String(text ?? '').trim();
@@ -34,6 +34,19 @@ function castLookup(view) {
     if (Array.isArray(cast)) {
         for (const entry of cast) {
             if (entry?.id) map.set(entry.id, entry);
+        }
+    }
+    const invited = view?.invitedCast?.members ?? view?.cast?.members ?? [];
+    if (Array.isArray(invited)) {
+        for (const entry of invited) {
+            if (entry?.id && !map.has(entry.id)) {
+                map.set(entry.id, {
+                    id: entry.id,
+                    name: entry.name,
+                    role: entry.role === 'starter' ? 'Starter' : 'Guest',
+                    portraitUrl: entry.portraitUrl || '',
+                });
+            }
         }
     }
     return map;

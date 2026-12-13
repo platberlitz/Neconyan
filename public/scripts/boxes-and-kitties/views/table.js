@@ -5,7 +5,6 @@ import { sheetPanel } from '../components/sheet.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { personaNameOf, personaPortraitOf, stageActorsForBeat } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
-import { createWorkingCard } from '../components/working.js';
 import { logPages } from '../components/world-status.js';
 import { createStoryPages } from './story-pages.js';
 import {
@@ -15,7 +14,7 @@ import {
     rerollLabel,
     rulingSummary,
     statusLabel,
-    tierLabel,
+    tierDisplayLabel,
 } from '../shared/labels.js';
 
 const TABS = Object.freeze([
@@ -172,6 +171,69 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const topClocks = h('span', { class: 'bk-topbar-clocks', dataset: { bkWidget: 'clocks' } });
     const artBadge = h('span', { class: 'bk-badge', hidden: true, dataset: { bkArtProgress: 'true' } });
     const tierBadge = h('span', { class: 'bk-tier-badge' });
+    const saveOnceItem = button('Save once', {
+        iconName: 'fa-floppy-disk',
+        className: 'bk-menu-item bk-menu-save-once',
+        role: 'menuitem',
+        onclick: async event => {
+            toggleMenu(false);
+            if (!actions.saveCampaign || !view.save?.canSave) return;
+            const outcome = await actions.saveCampaign(view, event.currentTarget);
+            if (outcome?.saved) {
+                announcer.textContent = 'Save recorded. You can load it any time, even after the adventure ends.';
+                await refetch();
+            }
+        },
+    });
+    const loadSaveItem = button('Load save', {
+        iconName: 'fa-rotate-left',
+        className: 'bk-menu-item bk-menu-load-save',
+        role: 'menuitem',
+        onclick: event => {
+            toggleMenu(false);
+            if (!actions.loadSave || !view.save?.canLoad) return;
+            actions.loadSave({
+                id: view.id,
+                title: view.world?.title || view.title || 'Untitled',
+                tier: view.frozen?.tier,
+                save: view.save,
+                isEnded: false,
+            }, event.currentTarget);
+        },
+    });
+
+    function syncSaveMenuItems() {
+        const save = view.save || null;
+        if (!actions.saveCampaign || !save) {
+            saveOnceItem.hidden = true;
+        } else {
+            saveOnceItem.hidden = false;
+            const labelEl = saveOnceItem.querySelector('span');
+            if (save.damaged) {
+                if (labelEl) labelEl.textContent = 'Save unavailable';
+                saveOnceItem.disabled = true;
+                saveOnceItem.dataset.bkSaveState = 'damaged';
+            } else if (save.used) {
+                if (labelEl) labelEl.textContent = 'Save used';
+                saveOnceItem.disabled = true;
+                saveOnceItem.dataset.bkSaveState = 'used';
+            } else {
+                if (labelEl) labelEl.textContent = 'Save once';
+                saveOnceItem.disabled = !save.canSave || Boolean(view.state?.parked);
+                saveOnceItem.dataset.bkSaveState = save.canSave ? 'ready' : 'not-ready';
+            }
+        }
+        if (!actions.loadSave || !save?.canLoad) {
+            loadSaveItem.hidden = true;
+            loadSaveItem.disabled = true;
+        } else {
+            loadSaveItem.hidden = false;
+            loadSaveItem.disabled = false;
+            const labelEl = loadSaveItem.querySelector('span');
+            if (labelEl) labelEl.textContent = Number.isInteger(save.turn) ? `Load save (Turn ${save.turn})` : 'Load save';
+        }
+    }
+
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true }, [
         actions.studio ? button('Table Studio', {
             iconName: 'fa-palette',
@@ -223,6 +285,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 openStoryLog(menuButton);
             },
         }),
+        saveOnceItem,
+        loadSaveItem,
         button('Forfeit this campaign', {
             iconName: 'fa-flag',
             className: 'bk-menu-item bk-forfeit',
@@ -310,6 +374,33 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const story = h('section', { class: 'bk-story', 'aria-label': 'Story', 'aria-live': 'polite', 'data-i18n-ignore': 'true' });
     const choicesBox = h('section', { class: 'bk-choices', id: 'bk-choices', 'aria-label': 'Choices' });
     const noticeHost = h('div', { class: 'bk-table-notice' });
+    const parkedBanner = h('div', { class: 'bk-parked-banner', role: 'status', hidden: true });
+    function syncParkedBanner() {
+        const isParked = Boolean(view.state?.parked);
+        parkedBanner.hidden = !isParked;
+        element.dataset.bkParked = isParked ? 'true' : 'false';
+        if (!isParked) {
+            clear(parkedBanner);
+            return;
+        }
+        clear(parkedBanner);
+        parkedBanner.append(
+            h('span', { class: 'bk-parked-banner-text', text: 'This adventure is waiting while another takes its seat. You can read it here, or resume it to play.' }),
+            actions.activateCampaign
+                ? button('Resume', {
+                    variant: 'primary',
+                    iconName: 'fa-play',
+                    className: 'bk-parked-resume',
+                    onclick: event => actions.activateCampaign({
+                        id: view.id,
+                        title: view.world?.title || view.title || 'Untitled',
+                        seq: view.state.seq,
+                        revision: view.save?.revision || 0,
+                    }, event.currentTarget),
+                })
+                : null,
+        );
+    }
     const pill = h('button', {
         type: 'button',
         class: 'bk-pill',
@@ -349,7 +440,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onOpenLog: trigger => openStoryLog(trigger),
     });
     const battleHolder = h('div', { class: 'bk-battle-holder' });
-    const manuscript = h('div', { class: 'bk-manuscript' }, [story, noticeHost, currentFlow === 'scroll' ? choicesBox : null].filter(Boolean));
+    const manuscript = h('div', { class: 'bk-manuscript' }, [parkedBanner, story, noticeHost, currentFlow === 'scroll' ? choicesBox : null].filter(Boolean));
     const left = h('div', { class: 'bk-left' }, [stage, battleHolder, manuscript]);
     const battleSideHolder = h('div', { class: 'bk-battle-side-holder' });
     const sheetHolder = h('div', { class: 'bk-sheet-holder' });
@@ -652,8 +743,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const artPending = Number(view.artJobs?.pendingCount) || 0;
         artBadge.hidden = artPending <= 0;
         artBadge.textContent = artPending > 1 ? `Drawing art (${artPending})` : 'Drawing art...';
-        tierBadge.textContent = tierLabel(view.frozen?.tier, { kittyless });
+        const continuedFromSave = Boolean(view.frozen?.origin?.continuedFromSave || view.save?.continuedFromSave);
+        tierBadge.textContent = tierDisplayLabel(view.frozen?.tier, { kittyless, continuedFromSave });
         tierBadge.dataset.bkTier = view.frozen?.tier || '';
+        tierBadge.dataset.bkContinued = continuedFromSave ? 'true' : 'false';
+        syncSaveMenuItems();
+        syncParkedBanner();
         stageTitle.textContent = state.scene?.title || view.world?.title || '';
         const location = state.scene?.locationName || view.world?.setting || '';
         stageLocation.textContent = location === stageTitle.textContent ? '' : location;
@@ -766,6 +861,21 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         else if (result?.view?.state) update(result.view);
     }
 
+    let workingModule = null;
+    let workingLoading = null;
+
+    function loadWorkingModule() {
+        if (workingModule || workingLoading) return;
+        workingLoading = import('../components/working.js').then(mod => {
+            workingModule = mod;
+            workingLoading = null;
+            if (!destroyed) renderStory();
+        }).catch(error => {
+            workingLoading = null;
+            console.error('Boxes & Kitties working card:', error);
+        });
+    }
+
     function syncWorkingCard() {
         const state = view.state;
         const openingPending = isOpeningWaiting();
@@ -782,8 +892,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             liveProgress = null;
             return null;
         }
+        if (!workingModule) {
+            loadWorkingModule();
+            const fallback = h('div', { class: 'bk-working', text: workingLabelFor(state, openingPending) });
+            if (openingPending) fallback.dataset.bkOpeningPending = 'true';
+            return fallback;
+        }
         if (!workingCard) {
-            workingCard = createWorkingCard({
+            workingCard = workingModule.createWorkingCard({
                 label: workingLabelFor(state, openingPending),
                 gm,
                 kittyless,
@@ -1030,7 +1146,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         const draw = { notes: trackersMod.notesPanel, cast: trackersMod.castPanel, map: trackersMod.mapPanel }[logPage];
-        logBody.replaceChildren(...(draw ? [draw(view)] : []));
+        const drawOpts = logPage === 'cast'
+            ? { api, onPriorityChange: () => { void refetch(); } }
+            : undefined;
+        logBody.replaceChildren(...(draw ? [draw(view, drawOpts)] : []));
         logBody.setAttribute('aria-label', pages.find(page => page.id === logPage)?.label || 'Journal');
     }
 
@@ -1289,7 +1408,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (destroyed || !next?.state) return;
         if (next.state.seq < view.state.seq) return;
         const openingPending = Boolean(next.storyteller?.openingPending);
-        const stateKey = `${next.state.seq}:${next.state.phase || ''}:${next.state.status || ''}:${openingPending ? 'opening' : 'ready'}`;
+        const stateKey = [
+            next.state.seq,
+            next.state.phase || '',
+            next.state.status || '',
+            openingPending ? 'opening' : 'ready',
+            next.state.parked ? 'parked' : 'live',
+            next.save?.used ? 'saved' : 'unsaved',
+            next.save?.canSave ? 'cansave' : 'nosave',
+            next.save?.canLoad ? 'canload' : 'noload',
+            next.state.castPriority || '',
+        ].join(':');
         const sameState = stateKey === renderedStateKey;
         view = next;
         renderedStateKey = stateKey;

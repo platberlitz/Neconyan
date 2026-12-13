@@ -77,6 +77,18 @@ function archivePath(id, suffix = '') {
     return `/archive/${id}${suffix}`;
 }
 
+function castSelectionPath(id, suffix = '') {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That cast selection id is not valid.');
+    return `/cast-selections/${id}${suffix}`;
+}
+
+function queryString(params = {}) {
+    const entries = Object.entries(params)
+        .filter(([, value]) => value !== undefined && value !== null && String(value) !== '');
+    if (!entries.length) return '';
+    return `?${entries.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`).join('&')}`;
+}
+
 export function createApi({ signal } = {}) {
     async function send(method, path, body, refresh = false, base = BASE) {
         const token = await csrfToken(refresh);
@@ -152,6 +164,19 @@ export function createApi({ signal } = {}) {
         retryOpening: id => request('POST', campaignPath(id, '/retry-opening'), {}),
         skipNarration: id => request('POST', campaignPath(id, '/skip-narration'), {}),
         removeCampaign: (id, body) => request('DELETE', campaignPath(id), body),
+        campaignSave: id => request('GET', campaignPath(id, '/save')),
+        saveCampaignOnce: (id, body) => request('POST', campaignPath(id, '/save'), body),
+        loadCampaignFromSave: (id, body) => request('POST', campaignPath(id, '/load'), body),
+        activateCampaign: (id, body) => request('POST', campaignPath(id, '/activate'), body),
+        castLibrary: (params = {}) => request('GET', `/cast-library${queryString(params)}`),
+        createCastSelection: (body = {}) => request('POST', '/cast-selections', body),
+        castSelection: id => request('GET', castSelectionPath(id)),
+        updateCastSelection: (id, body) => request('PUT', castSelectionPath(id), body),
+        deleteCastSelection: id => request('DELETE', castSelectionPath(id)),
+        freezeCastSelection: (id, body = {}) => request('POST', castSelectionPath(id, '/freeze'), body),
+        campaignCast: (id, params = {}) => request('GET', campaignPath(id, `/cast${queryString(params)}`)),
+        setCampaignCastPriority: (id, body) => request('PUT', campaignPath(id, '/cast/priority'), body),
+        avatarThumbnailUrl: avatar => `${BASE}/avatar-thumbnail/${encodeURIComponent(String(avatar || ''))}?preset=mobile`,
         gms: () => request('GET', '/gms'),
         gm: id => request('GET', `/gms/${encodeURIComponent(String(id))}`),
         adaptGm: avatar => request('POST', '/gms', { avatar: String(avatar) }),

@@ -1,6 +1,6 @@
-import { endingClassLabel, formatDate, lengthLabel, tierLabel, titleCase } from './hall-labels.js';
+import { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel, tierLabel, titleCase } from './hall-labels.js';
 
-export { endingClassLabel, formatDate, lengthLabel, tierLabel };
+export { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel, tierLabel };
 
 const TIER_NOTES = Object.freeze({
     housecat: 'Gentle odds, two Second Winds.',

@@ -318,6 +318,12 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds and character sprites as you play (up to 4 images).' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
             draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
+            draft.castSelection?.count > 0 ? h('li', {
+                text: draft.castSelection.count === 1
+                    ? 'Invited library cast: 1 character (read-only snapshot; rotates in automatically).'
+                    : `Invited library cast: ${draft.castSelection.count} characters (read-only snapshot; rotates in automatically, with one prioritised guest).`,
+            }) : null,
+            h('li', { text: 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
         ].filter(Boolean));
     }
@@ -536,6 +542,13 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.openingArt ? { openingArt: { background: true, gm: true } } : {}),
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
+            ...(draft.castSelection?.id && draft.castSelection.count > 0 ? {
+                castSelection: {
+                    id: draft.castSelection.id,
+                    revision: draft.castSelection.revision,
+                    manifestHash: draft.castSelection.manifestHash,
+                },
+            } : {}),
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
             customPrompt: draft.customPrompt,
@@ -626,6 +639,40 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ]);
     }
 
+    const castPickerHost = h('div', { class: 'bk-setup-cast-host' });
+    const castPickerBadge = h('span', { class: 'bk-setup-cast-badge', text: '' });
+    let castPickerMounted = false;
+    const castPickerDrawer = h('details', {
+        class: 'bk-setup-extra bk-setup-cast-drawer',
+        dataset: { bkSetupExtra: 'cast' },
+        ontoggle: () => {
+            if (!castPickerDrawer.open || castPickerMounted) return;
+            castPickerMounted = true;
+            import('../components/cast-picker.js').then(mod => {
+                if (signal?.aborted) return;
+                const pickerInstance = mod.createCastPicker({
+                    api,
+                    signal,
+                    onChange: next => {
+                        draft.castSelection = next;
+                        castPickerBadge.textContent = next && next.count > 0 ? `${next.count} selected` : '';
+                        refreshTerms();
+                    },
+                });
+                castPickerHost.appendChild(pickerInstance.element);
+            }).catch(() => {
+                castPickerMounted = false;
+            });
+        },
+    }, [
+        h('summary', { class: 'bk-setup-extra-summary' }, [
+            h('span', { text: 'Invite characters from your library (optional)' }),
+            castPickerBadge,
+            icon('fa-chevron-down'),
+        ]),
+        h('div', { class: 'bk-setup-extra-body' }, [castPickerHost]),
+    ]);
+
     archetypeField = choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, (id, meta) => {
         draft.archetype = id;
         advance.reveal([powersPanel.element, pagerNextButton], { origin: meta?.origin, key: 'character:archetype' });
@@ -660,6 +707,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 nameField,
                 archetypeField,
                 powersPanel.element,
+                castPickerDrawer,
             ],
         },
         {

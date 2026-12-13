@@ -27,6 +27,7 @@ const ENDING_CLASS_LABELS = Object.freeze({
     broken: 'Broken',
     death: 'Death',
     forfeit: 'Forfeit',
+    continued: 'Continued from save',
 });
 
 export function titleCase(value) {
@@ -36,6 +37,12 @@ export function titleCase(value) {
 export function tierLabel(tier, { kittyless = false } = {}) {
     const table = kittyless ? KITTYLESS_TIER_LABELS : TIER_LABELS;
     return table[tier] ?? titleCase(tier);
+}
+
+export function tierDisplayLabel(tier, { kittyless = false, continuedFromSave = false } = {}) {
+    const base = tierLabel(tier, { kittyless });
+    if (tier === 'ironcat' && continuedFromSave) return `${base} · Continued from save`;
+    return base;
 }
 
 export function lengthLabel(length) {
