@@ -184,6 +184,7 @@ import {
     DECISION_SOURCES,
     decisionPresetOptions,
     decisionSettingProblem,
+    inspectDecisionOptions,
     normaliseDecisionSetting,
     resolveDecision,
     resolveDecisionChain,
@@ -191,6 +192,7 @@ import {
 import {
     DEFAULT_EDITOR_ROLE,
     DEFAULT_STORY_CALLS,
+    SPECIALIST_ROLE_IDS,
     STORY_CALL_MODES,
     normaliseDecisionFallbacks,
     normaliseEditorRole,
@@ -656,13 +658,20 @@ function activeSelectedProfileId(settings) {
     return typeof selected === 'string' && NARRATOR_PROFILE_ID.test(selected) ? selected : null;
 }
 
+function specialistRolesOf(values = {}) {
+    const roles = {};
+    for (const role of SPECIALIST_ROLE_IDS) {
+        roles[role] = normaliseEditorRole(values[role]);
+    }
+    return roles;
+}
+
 function narratorSetting(root) {
     const values = readSettings(root).values ?? {};
     return {
         ...narratorChoice(values.narrator),
         narratorFallbacks: normaliseFallbackList(values.narratorFallbacks),
-        proofreader: normaliseEditorRole(values.proofreader),
-        humaniser: normaliseEditorRole(values.humaniser),
+        ...specialistRolesOf(values),
         orchestration: values.orchestration ?? 'auto',
         concurrency: normaliseConcurrency(values.concurrency),
         streamStory: values.streamStory !== false,
@@ -775,8 +784,7 @@ async function resolveNarrator(root) {
         const routingValues = {
             narrator: narratorChoice(setting),
             narratorFallbacks: setting.narratorFallbacks,
-            proofreader: setting.proofreader,
-            humaniser: setting.humaniser,
+            ...specialistRolesOf(setting),
         };
         const routeOpts = {
             values: routingValues,
@@ -788,9 +796,10 @@ async function resolveNarrator(root) {
         };
         const routes = {
             story: resolveRoleCandidates('story', routeOpts),
-            proofreader: resolveRoleCandidates('proofreader', routeOpts),
-            humaniser: resolveRoleCandidates('humaniser', routeOpts),
         };
+        for (const role of SPECIALIST_ROLE_IDS) {
+            routes[role] = resolveRoleCandidates(role, routeOpts);
+        }
         const firstReady = routes.story.candidates.find(candidate => Boolean(candidate.binding));
         if (!firstReady) return { narrator: null, reason: 'no_connection' };
         return {
@@ -918,7 +927,7 @@ async function decisionFor(root, { onRouteNotice = null } = {}) {
     const values = readSettings(root).values ?? {};
     const setting = values.decision;
     if (normaliseDecisionSetting(setting).source === 'off') return null;
-    const fallbacks = normaliseDecisionFallbacks(values.decisionFallbacks);
+    const fallbacks = normaliseDecisionFallbacks(values.decisionFallbacks, setting);
     const { decision } = fallbacks.length
         ? await resolveDecisionChain(accountDirectories.get(root), setting, fallbacks, { onRouteNotice })
         : await resolveDecision(accountDirectories.get(root), setting, { onRouteNotice });
@@ -3406,6 +3415,10 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     narratorFallbacks: Object.freeze([]),
     proofreader: DEFAULT_EDITOR_ROLE,
     humaniser: DEFAULT_EDITOR_ROLE,
+    adjudicator: DEFAULT_EDITOR_ROLE,
+    turnChecks: DEFAULT_EDITOR_ROLE,
+    preparation: DEFAULT_EDITOR_ROLE,
+    tropeGuardRoute: DEFAULT_EDITOR_ROLE,
     orchestration: 'auto',
     concurrency: DEFAULT_CONCURRENCY_PROFILE,
     spokenLinesWakeLore: true,
@@ -3435,12 +3448,11 @@ function settingsView(settings) {
             ...values,
             narrator: narratorChoice(values.narrator),
             narratorFallbacks: normaliseFallbackList(values.narratorFallbacks),
-            proofreader: normaliseEditorRole(values.proofreader),
-            humaniser: normaliseEditorRole(values.humaniser),
+            ...specialistRolesOf(values),
             concurrency: normaliseConcurrency(values.concurrency),
             webSearch: normalizeWebSearchMode(values.webSearch),
             decision: normaliseDecisionSetting(values.decision),
-            decisionFallbacks: normaliseDecisionFallbacks(values.decisionFallbacks),
+            decisionFallbacks: normaliseDecisionFallbacks(values.decisionFallbacks, values.decision),
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
             writeForPlayer: values.writeForPlayer === true,
             prose: normaliseProseSettings(values.prose),
@@ -3485,7 +3497,12 @@ async function storytellerOptions(root) {
 }
 
 async function withStoryteller(root, view) {
-    return { ...view, storyteller: await storytellerOptions(root) };
+    const directories = accountDirectories.get(root);
+    const [storyteller, decisionStatus] = await Promise.all([
+        storytellerOptions(root),
+        inspectDecisionOptions(directories, view?.values?.decision),
+    ]);
+    return { ...view, storyteller, decisionStatus };
 }
 
 export async function getSettings(accountRoot) {
@@ -3529,15 +3546,12 @@ export async function putSettings(accountRoot, body) {
         if (!check.ok) throw new StoreError(400, check.code, check.message);
         patch.narratorFallbacks = check.value;
     }
-    if (patch.proofreader !== undefined) {
-        const check = validateEditorRole(patch.proofreader);
-        if (!check.ok) throw new StoreError(400, check.code, check.message);
-        patch.proofreader = check.value;
-    }
-    if (patch.humaniser !== undefined) {
-        const check = validateEditorRole(patch.humaniser);
-        if (!check.ok) throw new StoreError(400, check.code, check.message);
-        patch.humaniser = check.value;
+    for (const role of SPECIALIST_ROLE_IDS) {
+        if (patch[role] !== undefined) {
+            const check = validateEditorRole(patch[role], { label: role });
+            if (!check.ok) throw new StoreError(400, check.code, check.message);
+            patch[role] = check.value;
+        }
     }
     if (patch.concurrency !== undefined) {
         if (!CONCURRENCY_PROFILES.includes(patch.concurrency)) {
@@ -3583,18 +3597,15 @@ export async function putSettings(accountRoot, body) {
             if (!check.ok) throw new StoreError(400, check.code, check.message);
             nextValues.narratorFallbacks = check.value;
         }
-        if (patch.proofreader !== undefined) {
-            const check = validateEditorRole(nextValues.proofreader, { activeSelectedProfileId: activeId });
-            if (!check.ok) throw new StoreError(400, check.code, check.message);
-            nextValues.proofreader = check.value;
-        }
-        if (patch.humaniser !== undefined) {
-            const check = validateEditorRole(nextValues.humaniser, { activeSelectedProfileId: activeId });
-            if (!check.ok) throw new StoreError(400, check.code, check.message);
-            nextValues.humaniser = check.value;
+        for (const role of SPECIALIST_ROLE_IDS) {
+            if (patch[role] !== undefined) {
+                const check = validateEditorRole(nextValues[role], { activeSelectedProfileId: activeId, label: role });
+                if (!check.ok) throw new StoreError(400, check.code, check.message);
+                nextValues[role] = check.value;
+            }
         }
         if (patch.decision !== undefined || patch.decisionFallbacks !== undefined) {
-            const check = validateDecisionFallbacks(nextValues.decisionFallbacks, { primary: nextValues.decision });
+            const check = validateDecisionFallbacks(nextValues.decisionFallbacks, { primaryDecision: nextValues.decision });
             if (!check.ok) throw new StoreError(400, check.code, check.message);
             nextValues.decisionFallbacks = check.value;
         }

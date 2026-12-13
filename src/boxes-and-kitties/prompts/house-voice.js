@@ -10,13 +10,13 @@ const KAOMOJI_SUFFIX = '[\\u309D\\u309E\\u0648\\u2727\\u2606\\u2605\\u266A\\u266
 // ordinary non-Latin bracketed words untouched by requiring non-letter face
 // symbols or classic eye/mouth marks inside the brackets.
 export const KAOMOJI_RE = new RegExp(
-    `[\\(\\uFF08](?=[^()\\uFF08\\uFF09\\n]*(?:[\\u00B4\\u0060\\u30FB\\u2022\\u0298\\u2267\\u2266\\u25D5\\u25CF\\u25CB\\u2606\\u2605\\u2727\\u273F\\u2661\\u2665\\u03C9\\u0434\\u0414\\u2200\\u2229\\u222A\\u0300\\u0301\\u2312\\u256D\\u256E\\u2570\\u256F\\u2514\\u2518\\u2500\\u2501\\u250C\\u2510\\u252C\\u2534\\u253C\\u3003\\u02D8\\u203F\\u2323\\u1D25\\u25E1\\u25BD\\u25B3\\u25C7\\u25C6\\u2299\\u229A\\u221E\\uFF65\\u3002\\u3001\\u30FC\\u0E51\\u0669\\u06F6\\u1D55\\u22A5\\u2565\\u2568\\u2560\\u2563\\u2550\\u2551\\u256C\\u03C3\\u03B5\\u2715\\u00D7\\u300A\\u300B\\u226A\\u226B\\u03B8\\u0437\\u30EE\\u25CF\\u22BF\\u22BE\\u2313\\u2322\\u2234\\u2235\\u2237\\u223C\\u2248\\u2261\\u2264\\u2265\\u2311\\u2594\\u2581\\u2582\\u2583\\u2584\\u2585\\u2586\\u2587\\u2588\\u2740\\u2741\\u2742\\u2743\\u2744\\u2745\\u2746\\u2747\\u2748\\u2749\\u274A\\u274B\\u2764\\u2765\\u2766\\u2767\\u3000-\\u303F\\uFF00-\\uFFEF]|[_^;~*=<>/\\\\-]{2,}))[^()\\uFF08\\uFF09\\nA-Za-z\\u4E00-\\u9FFF]{1,22}[\\)\\uFF09]${KAOMOJI_SUFFIX}`,
+    `[\\(\\uFF08](?=[^()\\uFF08\\uFF09\\n]*(?:[\\u00B4\\u0060\\u30FB\\u2022\\u0298\\u2267\\u2266\\u25D5\\u25CF\\u25CB\\u2606\\u2605\\u2727\\u273F\\u2661\\u2665\\u03C9\\u0434\\u0414\\u2200\\u2229\\u222A\\u2312\\u256D\\u256E\\u2570\\u256F\\u2514\\u2518\\u2500\\u2501\\u250C\\u2510\\u252C\\u2534\\u253C\\u3003\\u02D8\\u203F\\u2323\\u1D25\\u25E1\\u25BD\\u25B3\\u25C7\\u25C6\\u2299\\u229A\\u221E\\uFF65\\u3002\\u3001\\u30FC\\u0E51\\u0669\\u06F6\\u1D55\\u22A5\\u2565\\u2568\\u2560\\u2563\\u2550\\u2551\\u256C\\u03C3\\u03B5\\u2715\\u00D7\\u300A\\u300B\\u226A\\u226B\\u03B8\\u0437\\u30EE\\u22BF\\u22BE\\u2313\\u2322\\u2234\\u2235\\u2237\\u223C\\u2248\\u2261\\u2264\\u2265\\u2311\\u2594\\u2581\\u2582\\u2583\\u2584\\u2585\\u2586\\u2587\\u2588\\u2740\\u2741\\u2742\\u2743\\u2744\\u2745\\u2746\\u2747\\u2748\\u2749\\u274A\\u274B\\u2764\\u2765\\u2766\\u2767\\u3000-\\u303F\\uFF00-\\uFFEF]|\\u0300|\\u0301|[_^;~*=<>/\\\\-]{2,}))[^()\\uFF08\\uFF09\\nA-Za-z\\u4E00-\\u9FFF]{1,22}[\\)\\uFF09]${KAOMOJI_SUFFIX}`,
     'gu',
 );
 
 // Matches standalone pictorial emoticons / face glyphs (e.g. emojis or bare
 // kaomoji clusters without outer parentheses) for strict zero-kaomoji hosts.
-const PICTORIAL_FACE_RE = /(?:\p{Extended_Pictographic}|(?:[:;=8][-^]?[)(DPp/\\|3])|(?:(?<![A-Za-z0-9])[><^T;][_.oO\-][><^T;](?![A-Za-z0-9])))/gu;
+const PICTORIAL_FACE_RE = /(?:\p{Extended_Pictographic}|(?:[:;=8][-^]?[)(DPp/\\|3])|(?:(?<![A-Za-z0-9])[><^T;][_.oO-][><^T;](?![A-Za-z0-9])))/gu;
 
 function cleanSpaces(text) {
     return String(text ?? '')

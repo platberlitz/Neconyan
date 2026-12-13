@@ -9,7 +9,23 @@ export const MAX_ROLE_FALLBACKS = 2;
 export const MAX_FALLBACKS = MAX_ROLE_FALLBACKS;
 export const DEFAULT_STORY_CALLS = 'single';
 export const STORY_CALL_MODES = Object.freeze(['single', 'pieces']);
-export const ROLE_IDS = Object.freeze(['story', 'proofreader', 'humaniser']);
+export const ROLE_IDS = Object.freeze([
+    'story',
+    'proofreader',
+    'humaniser',
+    'adjudicator',
+    'turnChecks',
+    'preparation',
+    'tropeGuardRoute',
+]);
+export const SPECIALIST_ROLE_IDS = Object.freeze([
+    'proofreader',
+    'humaniser',
+    'adjudicator',
+    'turnChecks',
+    'preparation',
+    'tropeGuardRoute',
+]);
 
 export const DEFAULT_NARRATOR = Object.freeze({ kind: 'active' });
 export const DEFAULT_EDITOR_ROLE = Object.freeze({
@@ -20,6 +36,18 @@ export const DEFAULT_EDITOR_ROLE = Object.freeze({
 const ROLE_MODULE_MAP = Object.freeze({
     proofread: 'proofreader',
     humanise: 'humaniser',
+    'free-action-adjudicate': 'adjudicator',
+    'scene-plan': 'turnChecks',
+    'scene-extract': 'turnChecks',
+    choices: 'turnChecks',
+    worldgen: 'preparation',
+    surprise: 'preparation',
+    'gm-voice': 'preparation',
+    'pc-suggest': 'preparation',
+    'pc-card': 'preparation',
+    'power-draft': 'preparation',
+    'trope-check': 'tropeGuardRoute',
+    'trope-rewrite': 'tropeGuardRoute',
 });
 
 function isPlainObject(value) {
@@ -138,7 +166,7 @@ export function validateEditorRole(value, { activeSelectedProfileId = null, labe
 
 function decisionTargetKey(setting) {
     const clean = normaliseDecisionSetting(setting);
-    return `${clean.source}|${clean.preset || ''}|${clean.url || ''}|${clean.model || ''}`;
+    return `${clean.source}|${clean.presetId || ''}|${clean.endpoint || ''}|${clean.model || ''}|${clean.profileId || ''}`;
 }
 
 /**
@@ -249,12 +277,12 @@ export function expandRoleChoices(role, values) {
     const storyChain = [narrator, ...storyFallbacks];
 
     let raw;
-    if (role === 'proofreader' || role === 'humaniser') {
-        const editor = normaliseEditorRole(values?.[role]);
-        if (editor.primary.kind === 'story') {
-            raw = [narrator, ...editor.fallbacks, ...storyFallbacks];
+    if (SPECIALIST_ROLE_IDS.includes(role)) {
+        const specialist = normaliseEditorRole(values?.[role]);
+        if (specialist.primary.kind === 'story') {
+            raw = [narrator, ...specialist.fallbacks, ...storyFallbacks];
         } else {
-            raw = [editor.primary, ...editor.fallbacks];
+            raw = [specialist.primary, ...specialist.fallbacks];
         }
     } else {
         raw = storyChain;

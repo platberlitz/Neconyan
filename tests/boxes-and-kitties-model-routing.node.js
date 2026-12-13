@@ -25,7 +25,7 @@ import {
     runBkModelStep,
     runBkRewrite,
 } from '../src/boxes-and-kitties/run-step.js';
-import { askDecision, createDecision, resolveDecisionChain } from '../src/boxes-and-kitties/decision.js';
+import { askDecision, createDecision, decisionPresetOptions, inspectDecisionOptions, resolveDecisionChain } from '../src/boxes-and-kitties/decision.js';
 import { getSettings, putSettings, rememberDirectories } from '../src/boxes-and-kitties/service.js';
 
 const tempDirs = [];
@@ -139,12 +139,46 @@ describe('Boxes & Kitties Wave 1B: model-routing schema & validation', () => {
         assert.deepEqual(expandRoleChoices('humaniser', settings).choices, []);
     });
 
-    it('maps module IDs strictly to story, proofreader and humaniser roles', () => {
+    it('maps module IDs strictly to story and specialist roles', () => {
         assert.equal(roleForModuleId('proofread'), 'proofreader');
         assert.equal(roleForModuleId('humanise'), 'humaniser');
+        assert.equal(roleForModuleId('free-action-adjudicate'), 'adjudicator');
+        assert.equal(roleForModuleId('scene-plan'), 'turnChecks');
+        assert.equal(roleForModuleId('scene-extract'), 'turnChecks');
+        assert.equal(roleForModuleId('choices'), 'turnChecks');
+        assert.equal(roleForModuleId('worldgen'), 'preparation');
+        assert.equal(roleForModuleId('surprise'), 'preparation');
+        assert.equal(roleForModuleId('gm-voice'), 'preparation');
+        assert.equal(roleForModuleId('pc-suggest'), 'preparation');
+        assert.equal(roleForModuleId('pc-card'), 'preparation');
+        assert.equal(roleForModuleId('power-draft'), 'preparation');
+        assert.equal(roleForModuleId('trope-check'), 'tropeGuardRoute');
+        assert.equal(roleForModuleId('trope-rewrite'), 'tropeGuardRoute');
         assert.equal(roleForModuleId('turn-prose'), 'story');
         assert.equal(roleForModuleId('opening'), 'story');
-        assert.equal(roleForModuleId('surprise'), 'story');
+        assert.equal(roleForModuleId('narration'), 'story');
+    });
+
+    it('rejects duplicate decision fallbacks matching primary presetId or each other', () => {
+        const dupPrimary = validateDecisionFallbacks(
+            [{ source: 'preset', presetId: 'nanogpt-jev-latest' }],
+            { primaryDecision: { source: 'preset', presetId: 'nanogpt-jev-latest' } },
+        );
+        assert.equal(dupPrimary.ok, false);
+        assert.equal(dupPrimary.code, 'duplicate_fallback');
+
+        const dupList = validateDecisionFallbacks([
+            { source: 'preset', presetId: 'openrouter-jev-latest' },
+            { source: 'preset', presetId: 'openrouter-jev-latest' },
+        ]);
+        assert.equal(dupList.ok, false);
+        assert.equal(dupList.code, 'duplicate_fallback');
+
+        const distinct = validateDecisionFallbacks(
+            [{ source: 'preset', presetId: 'openrouter-jev-latest' }, { source: 'mewmory' }],
+            { primaryDecision: { source: 'preset', presetId: 'nanogpt-jev-latest' } },
+        );
+        assert.equal(distinct.ok, true);
     });
 });
 
@@ -524,5 +558,108 @@ describe('Boxes & Kitties Wave 1B: Settings persistence & service validation', (
             }),
             err => err?.status === 400 && err?.code === 'duplicate_fallback',
         );
+
+        // Wave 1C: persist per-role adjudicator, turnChecks, preparation, tropeGuardRoute + decision preset & fallback
+        const v5Saved = await putSettings(root, {
+            revision: saved.revision,
+            patch: {
+                adjudicator: {
+                    primary: { kind: 'profile', profileId: 'adj-main' },
+                    fallbacks: [{ kind: 'profile', profileId: 'adj-fb1' }],
+                },
+                turnChecks: {
+                    primary: { kind: 'profile', profileId: 'checks-main' },
+                    fallbacks: [],
+                },
+                preparation: {
+                    primary: { kind: 'profile', profileId: 'prep-main' },
+                    fallbacks: [],
+                },
+                tropeGuardRoute: {
+                    primary: { kind: 'profile', profileId: 'trope-main' },
+                    fallbacks: [],
+                },
+                decision: {
+                    source: 'preset',
+                    presetId: 'nanogpt-jev-latest',
+                    threshold: 0.65,
+                    profileId: 'jev-prof',
+                },
+                decisionFallbacks: [
+                    { source: 'preset', presetId: 'openrouter-jev-latest' },
+                ],
+            },
+        });
+        assert.equal(v5Saved.values.adjudicator.primary.profileId, 'adj-main');
+        assert.equal(v5Saved.values.adjudicator.fallbacks[0].profileId, 'adj-fb1');
+        assert.equal(v5Saved.values.turnChecks.primary.profileId, 'checks-main');
+        assert.equal(v5Saved.values.preparation.primary.profileId, 'prep-main');
+        assert.equal(v5Saved.values.tropeGuardRoute.primary.profileId, 'trope-main');
+        assert.equal(v5Saved.values.decision.presetId, 'nanogpt-jev-latest');
+        assert.equal(v5Saved.values.decision.threshold, 0.65);
+        assert.equal(v5Saved.values.decision.profileId, 'jev-prof');
+        assert.equal(v5Saved.values.decisionFallbacks[0].presetId, 'openrouter-jev-latest');
+        assert.ok(v5Saved.decisionStatus && typeof v5Saved.decisionStatus.presetCount === 'number');
+        assert.equal(v5Saved.decisionStatus.presetCount, 37);
+
+        // Reject duplicate decision fallback matching primary decision preset (with same profileId)
+        await assert.rejects(
+            () => putSettings(root, {
+                revision: v5Saved.revision,
+                patch: {
+                    decisionFallbacks: [{ source: 'preset', presetId: 'nanogpt-jev-latest', profileId: 'jev-prof' }],
+                },
+            }),
+            err => err?.status === 400 && err?.code === 'duplicate_fallback',
+        );
+    });
+
+    it('exposes all 37 curated Decision presets with provider metadata and secret-free inspection', async () => {
+        const presets = decisionPresetOptions();
+        assert.equal(presets.length, 37);
+        const families = new Set(presets.map(p => p.family));
+        assert.ok(families.has('Nano-GPT'), 'expected Nano-GPT family');
+        assert.ok(families.has('Hosted System One'), 'expected Hosted System One family');
+        assert.ok(families.has('Self-hosted / Open-weights'), 'expected Self-hosted / Open-weights family');
+        for (const preset of presets) {
+            assert.deepEqual(Object.keys(preset).sort(), ['family', 'id', 'label']);
+            assert.equal(typeof preset.id, 'string');
+            assert.equal(typeof preset.label, 'string');
+            assert.equal('endpoint' in preset, false, 'preset options must never leak endpoints');
+        }
+        const status = await inspectDecisionOptions(null, { source: 'off' });
+        assert.equal(status.presetCount, 37);
+        assert.equal(status.active.ready, false);
+        assert.equal(status.active.reason, 'off');
+    });
+
+    it('routes free-action-adjudicate through the adjudicator role with >= 16384 output floor', async () => {
+        const seen = [];
+        const job = createStepContext({
+            routes: {
+                story: { role: 'story', offline: false, candidates: [candidate('story-main')] },
+                adjudicator: {
+                    role: 'adjudicator',
+                    offline: false,
+                    candidates: [candidate('adj-primary', { configured: 512 }), candidate('adj-backup', { configured: 1024 })],
+                },
+            },
+        });
+        const res = await runBkModelStep(job, {
+            module: stubModule('free-action-adjudicate', { maxTokens: 400 }),
+            ctx: {},
+            namespace: 'adj-1',
+            allowRetry: false,
+            generate: async req => {
+                seen.push({ id: req.binding.profileId, maxTokens: req.maxTokens });
+                if (req.binding.profileId === 'adj-primary') throw new Error('503');
+                return { text: '{"ok":true,"text":"Roll Athletics."}', model: 'adj-backup-model' };
+            },
+        });
+        assert.equal(res.source, 'model');
+        assert.equal(res.route.role, 'adjudicator');
+        assert.equal(res.route.profileId, 'adj-backup');
+        assert.deepEqual(seen.map(s => s.id), ['adj-primary', 'adj-backup']);
+        assert.ok(seen.every(s => s.maxTokens >= 16384));
     });
 });

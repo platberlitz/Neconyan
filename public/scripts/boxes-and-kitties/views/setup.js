@@ -5,6 +5,7 @@ import { createPersonaPicker } from './persona-picker.js';
 import { createPowersPanel } from './powers-panel.js';
 import { createScenarioGallery } from './scenario-gallery.js';
 import { storytellerField } from '../components/storyteller.js';
+import { decisionPickerField } from '../components/decision-picker.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls, normaliseProseUi } from '../components/prose-controls.js';
@@ -131,12 +132,27 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const rulesHost = h('div', { class: 'bk-setup-rules' });
     let savedSettings = storyteller;
     const storytellerStatus = h('p', { class: 'bk-quiet bk-storyteller-status', role: 'status', 'aria-live': 'polite' });
+    let decisionField = null;
     const narratorField = api ? storytellerField({
         api,
         read: () => savedSettings,
-        adopt: next => { savedSettings = next; },
+        adopt: next => {
+            savedSettings = next;
+            decisionField?.draw?.();
+        },
         say: text => { storytellerStatus.textContent = text; },
         id: 'bk-setup-storyteller',
+    }) : null;
+    decisionField = api ? decisionPickerField({
+        api,
+        read: () => savedSettings,
+        adopt: next => {
+            savedSettings = next;
+            narratorField?.draw?.();
+        },
+        decisionRules: rules?.decision ?? null,
+        say: text => { storytellerStatus.textContent = text; },
+        id: 'bk-setup-decision',
     }) : null;
     const openStoryteller = narratorField ? () => {
         narratorField.element.scrollIntoView({ block: 'center' });
@@ -628,7 +644,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 picker.element,
                 inStoryField,
                 writeForPlayerField,
-                narratorField ? h('div', { class: 'bk-setup-storyteller' }, [narratorField.element, storytellerStatus]) : null,
+                narratorField ? h('div', { class: 'bk-setup-storyteller' }, [
+                    narratorField.element,
+                    decisionField ? decisionField.element : null,
+                    storytellerStatus,
+                ].filter(Boolean)) : null,
             ].filter(Boolean),
         },
         {

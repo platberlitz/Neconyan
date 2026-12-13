@@ -39,7 +39,7 @@ for (const device of ['phone', 'desktop']) {
             beforeBegin: async () => {
                 const picker = page.locator(`${ROOT} .bk-gm-picker`);
                 await expect(picker.locator('.bk-gm-tab[aria-selected=\'true\']')).toHaveText('House GMs');
-                await expect(picker.locator('.bk-gm-card')).toHaveCount(2);
+                await expect(picker.locator('.bk-gm-card')).toHaveCount(3);
                 await expect(picker.locator('.bk-gm-card[data-bk-gm=\'beau\']')).toHaveAttribute('aria-checked', 'false');
                 await expect(picker.locator('.bk-gm-card[data-bk-gm=\'bella\'] .bk-gm-card-tagline')).toContainText('Head of household');
                 await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('Game Master: Bella');

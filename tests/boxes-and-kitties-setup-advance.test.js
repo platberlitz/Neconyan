@@ -1,3 +1,4 @@
+/* global globalThis */
 import { jest } from '@jest/globals';
 import {
     createSetupAdvance,

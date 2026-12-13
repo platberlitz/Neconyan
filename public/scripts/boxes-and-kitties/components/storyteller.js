@@ -38,8 +38,63 @@ const ROLE_NAMES = Object.freeze({
     story: 'Storyteller',
     proofreader: 'Proofreader',
     humaniser: 'Dialogue humaniser',
+    adjudicator: 'Roll and action checks',
+    turnChecks: 'Scene planning and choices',
+    preparation: 'Scenario and character prep',
+    tropeGuardRoute: 'Trope Guard',
     decision: 'Decision check',
 });
+
+const SPECIALIST_ROLES = Object.freeze([
+    {
+        key: 'adjudicator',
+        slug: 'adjudicator',
+        label: 'Roll and action checks',
+        primaryLabel: 'Roll and action checks model',
+        fb1Label: 'Roll and action checks fallback',
+        fb2Label: 'Roll and action checks second fallback',
+    },
+    {
+        key: 'turnChecks',
+        slug: 'turn-checks',
+        label: 'Scene planning and choices',
+        primaryLabel: 'Scene planning and choices model',
+        fb1Label: 'Scene planning fallback',
+        fb2Label: 'Scene planning second fallback',
+    },
+    {
+        key: 'proofreader',
+        slug: 'proof',
+        label: 'Proofreader',
+        primaryLabel: 'Proofreader model',
+        fb1Label: 'Proofreader fallback profile',
+        fb2Label: 'Proofreader second fallback',
+    },
+    {
+        key: 'humaniser',
+        slug: 'human',
+        label: 'Dialogue humaniser',
+        primaryLabel: 'Dialogue humaniser model',
+        fb1Label: 'Dialogue humaniser fallback profile',
+        fb2Label: 'Dialogue humaniser second fallback',
+    },
+    {
+        key: 'preparation',
+        slug: 'prep',
+        label: 'Scenario and character prep',
+        primaryLabel: 'Scenario and character prep model',
+        fb1Label: 'Scenario prep fallback',
+        fb2Label: 'Scenario prep second fallback',
+    },
+    {
+        key: 'tropeGuardRoute',
+        slug: 'trope',
+        label: 'Trope Guard',
+        primaryLabel: 'Trope Guard model',
+        fb1Label: 'Trope Guard fallback',
+        fb2Label: 'Trope Guard second fallback',
+    },
+]);
 
 export function openConnections() {
     if (typeof globalThis.NeconyanShell?.openTab === 'function') {
@@ -141,8 +196,9 @@ function uniqueFallbacks(list, excludeValues) {
     return out;
 }
 
-// One select that saves at once, plus a collapsed disclosure for Proofreader,
-// Dialogue humaniser, and bounded fallback connections.
+// One select that saves at once, plus a collapsed disclosure for specialist
+// roles (Roll and action checks, Scene planning, Proofreader, Dialogue humaniser,
+// Scenario prep, Trope Guard) and bounded fallback connections.
 export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-storyteller' }) {
     const select = h('select', { id, class: 'text_pole bk-input bk-storyteller-select', dataset: { bkStoryteller: 'select' } });
     const hint = h('p', { class: 'bk-quiet bk-storyteller-hint' });
@@ -150,13 +206,12 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     const storyFb1 = h('select', { id: `${id}-fb1`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'story-fb1' } });
     const storyFb2 = h('select', { id: `${id}-fb2`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'story-fb2' } });
 
-    const proofPrimary = h('select', { id: `${id}-proof-primary`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'proofreader-primary' } });
-    const proofFb1 = h('select', { id: `${id}-proof-fb1`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'proofreader-fb1' } });
-    const proofFb2 = h('select', { id: `${id}-proof-fb2`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'proofreader-fb2' } });
-
-    const humanPrimary = h('select', { id: `${id}-human-primary`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'humaniser-primary' } });
-    const humanFb1 = h('select', { id: `${id}-human-fb1`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'humaniser-fb1' } });
-    const humanFb2 = h('select', { id: `${id}-human-fb2`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'humaniser-fb2' } });
+    const roleGroups = SPECIALIST_ROLES.map(spec => ({
+        spec,
+        primary: h('select', { id: `${id}-${spec.slug}-primary`, class: 'text_pole bk-input', dataset: { bkRoleSelect: `${spec.key}-primary` } }),
+        fb1: h('select', { id: `${id}-${spec.slug}-fb1`, class: 'text_pole bk-input', dataset: { bkRoleSelect: `${spec.key}-fb1` } }),
+        fb2: h('select', { id: `${id}-${spec.slug}-fb2`, class: 'text_pole bk-input', dataset: { bkRoleSelect: `${spec.key}-fb2` } }),
+    }));
 
     const streamToggle = h('input', {
         type: 'checkbox',
@@ -169,19 +224,8 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
         dataset: { bkSetting: 'storyCalls' },
     });
 
-    const allControls = [
-        select,
-        streamToggle,
-        piecesToggle,
-        storyFb1,
-        storyFb2,
-        proofPrimary,
-        proofFb1,
-        proofFb2,
-        humanPrimary,
-        humanFb1,
-        humanFb2,
-    ];
+    const roleSelects = roleGroups.flatMap(group => [group.primary, group.fb1, group.fb2]);
+    const allControls = [select, streamToggle, piecesToggle, storyFb1, storyFb2, ...roleSelects];
 
     const fieldRow = (labelText, control) => h('div', { class: 'bk-field' }, [
         h('label', { class: 'bk-field-label', for: control.id, text: labelText }),
@@ -200,15 +244,14 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     const rolesDetails = h('details', { class: 'bk-setup-extra', dataset: { bkStoryteller: 'roles' } }, [
         h('summary', { class: 'bk-setup-extra-summary', text: 'Model roles and fallbacks' }),
         h('div', { class: 'bk-setup-extra-body' }, [
-            h('p', { class: 'bk-quiet', text: 'Assign separate connections for Proofreader and Dialogue humaniser, or set up to two backup connections per role.' }),
+            h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, and Trope Guard, or set up to two backup connections per role.' }),
             fieldRow('Storyteller fallback profile', storyFb1),
             fieldRow('Storyteller second fallback', storyFb2),
-            fieldRow('Proofreader model', proofPrimary),
-            fieldRow('Proofreader fallback profile', proofFb1),
-            fieldRow('Proofreader second fallback', proofFb2),
-            fieldRow('Dialogue humaniser model', humanPrimary),
-            fieldRow('Dialogue humaniser fallback profile', humanFb1),
-            fieldRow('Dialogue humaniser second fallback', humanFb2),
+            ...roleGroups.flatMap(({ spec, primary, fb1, fb2 }) => [
+                fieldRow(spec.primaryLabel, primary),
+                fieldRow(spec.fb1Label, fb1),
+                fieldRow(spec.fb2Label, fb2),
+            ]),
         ]),
     ]);
 
@@ -244,33 +287,24 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
         const storyExcl2 = new Set([...storyExcl1, ...(sFb1Val ? [sFb1Val] : [])]);
         fillProfileSelect(storyFb2, sFb2Val, storyteller, { allowEmpty: true, exclude: storyExcl2 });
 
-        const proof = values.proofreader || { primary: { kind: 'story' }, fallbacks: [] };
-        const pPrimaryVal = choiceValue(proof.primary, { allowStory: true });
-        const pFbs = Array.isArray(proof.fallbacks) ? proof.fallbacks : [];
-        const pFb1Val = choiceValue(pFbs[0]);
-        const pFb2Val = choiceValue(pFbs[1]);
-        fillProfileSelect(proofPrimary, pPrimaryVal, storyteller, { allowStory: true });
-        const pExcl1 = new Set(pPrimaryVal && pPrimaryVal !== 'story' ? [pPrimaryVal] : []);
-        fillProfileSelect(proofFb1, pFb1Val, storyteller, { allowEmpty: true, exclude: pExcl1 });
-        const pExcl2 = new Set([...pExcl1, ...(pFb1Val ? [pFb1Val] : [])]);
-        fillProfileSelect(proofFb2, pFb2Val, storyteller, { allowEmpty: true, exclude: pExcl2 });
-
-        const human = values.humaniser || { primary: { kind: 'story' }, fallbacks: [] };
-        const hPrimaryVal = choiceValue(human.primary, { allowStory: true });
-        const hFbs = Array.isArray(human.fallbacks) ? human.fallbacks : [];
-        const hFb1Val = choiceValue(hFbs[0]);
-        const hFb2Val = choiceValue(hFbs[1]);
-        fillProfileSelect(humanPrimary, hPrimaryVal, storyteller, { allowStory: true });
-        const hExcl1 = new Set(hPrimaryVal && hPrimaryVal !== 'story' ? [hPrimaryVal] : []);
-        fillProfileSelect(humanFb1, hFb1Val, storyteller, { allowEmpty: true, exclude: hExcl1 });
-        const hExcl2 = new Set([...hExcl1, ...(hFb1Val ? [hFb1Val] : [])]);
-        fillProfileSelect(humanFb2, hFb2Val, storyteller, { allowEmpty: true, exclude: hExcl2 });
+        for (const { spec, primary, fb1, fb2 } of roleGroups) {
+            const roleVal = values[spec.key] || { primary: { kind: 'story' }, fallbacks: [] };
+            const pVal = choiceValue(roleVal.primary, { allowStory: true });
+            const fbs = Array.isArray(roleVal.fallbacks) ? roleVal.fallbacks : [];
+            const fb1Val = choiceValue(fbs[0]);
+            const fb2Val = choiceValue(fbs[1]);
+            fillProfileSelect(primary, pVal, storyteller, { allowStory: true });
+            const excl1 = new Set(pVal && pVal !== 'story' ? [pVal] : []);
+            fillProfileSelect(fb1, fb1Val, storyteller, { allowEmpty: true, exclude: excl1 });
+            const excl2 = new Set([...excl1, ...(fb1Val ? [fb1Val] : [])]);
+            fillProfileSelect(fb2, fb2Val, storyteller, { allowEmpty: true, exclude: excl2 });
+        }
 
         streamToggle.checked = values.streamStory !== false;
         piecesToggle.checked = values.storyCalls === 'pieces';
 
         select.disabled = saving;
-        for (const ctl of [streamToggle, piecesToggle, storyFb1, storyFb2, proofPrimary, proofFb1, proofFb2, humanPrimary, humanFb1, humanFb2]) {
+        for (const ctl of [streamToggle, piecesToggle, storyFb1, storyFb2, ...roleSelects]) {
             ctl.disabled = saving || offline;
         }
     }
@@ -344,15 +378,12 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
         );
         savePatch({ [key]: { primary, fallbacks } }, `${label} connection saved.`);
     };
-    const saveProof = saveEditorRole('proofreader', proofPrimary, proofFb1, proofFb2, 'Proofreader');
-    proofPrimary.addEventListener('change', saveProof);
-    proofFb1.addEventListener('change', saveProof);
-    proofFb2.addEventListener('change', saveProof);
-
-    const saveHuman = saveEditorRole('humaniser', humanPrimary, humanFb1, humanFb2, 'Dialogue humaniser');
-    humanPrimary.addEventListener('change', saveHuman);
-    humanFb1.addEventListener('change', saveHuman);
-    humanFb2.addEventListener('change', saveHuman);
+    for (const { spec, primary, fb1, fb2 } of roleGroups) {
+        const handler = saveEditorRole(spec.key, primary, fb1, fb2, spec.label);
+        primary.addEventListener('change', handler);
+        fb1.addEventListener('change', handler);
+        fb2.addEventListener('change', handler);
+    }
 
     draw();
     return { element, draw, focus: () => select.focus({ preventScroll: false }) };

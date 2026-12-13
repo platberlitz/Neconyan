@@ -55,9 +55,9 @@ export function decisionPreset(id) {
     return JEV_DECISION_PRESETS.find(preset => preset.id === id) ?? null;
 }
 
-/** The picker's rows: id, label and family only; endpoints and models stay on the server. */
+/** The picker's rows: id, label and family only; endpoints, models and keys stay on the server. */
 export function decisionPresetOptions() {
-    return JEV_DECISION_PRESETS.map(preset => ({ id: preset.id, label: preset.label, family: preset.family }));
+    return JEV_DECISION_PRESETS.map(({ id, label, family }) => ({ id, label, family }));
 }
 
 function isPlainObject(value) {
@@ -181,6 +181,8 @@ export async function resolveDecision(directories, setting, options = {}) {
     if (saved.source === 'off') return { decision: null, reason: 'off' };
     if (!directories?.root) return { decision: null, reason: 'unconfigured' };
     try {
+        const { getConfigFilePath } = await import('../util.js');
+        if (!getConfigFilePath()) return { decision: null, reason: 'unconfigured' };
         const [models, profiles, secrets] = await Promise.all([
             import('../mewmory/models.js'),
             import('../mewmory/connection-profiles.js'),
@@ -214,6 +216,55 @@ export async function resolveDecision(directories, setting, options = {}) {
     } catch {
         return { decision: null, reason: 'unconfigured' };
     }
+}
+
+/**
+ * Secret-free summary of which Decision choices are ready on this account, for
+ * the Setup and Table Studio pickers. Never returns keys or URLs.
+ */
+export async function inspectDecisionOptions(directories, savedSetting = DECISION_DEFAULTS) {
+    const saved = normaliseDecisionSetting(savedSetting);
+    const summary = {
+        mewmory: { ready: false, model: '' },
+        providers: { nanogpt: false, openrouter: false },
+        active: {
+            ready: false,
+            reason: saved.source === 'off' ? 'off' : 'unconfigured',
+            model: '',
+            threshold: null,
+        },
+        presetCount: JEV_DECISION_PRESETS.length,
+    };
+    if (!directories?.root) return summary;
+    try {
+        const { getConfigFilePath } = await import('../util.js');
+        if (!getConfigFilePath()) return summary;
+        const [models, secrets] = await Promise.all([
+            import('../mewmory/models.js'),
+            import('../endpoints/secrets.js'),
+        ]);
+        const mew = mewmoryConnection(directories, { ...models, readSecret: secrets.readSecret });
+        summary.mewmory = {
+            ready: Boolean(mew),
+            model: mew?.model ? String(mew.model).slice(0, 120) : '',
+        };
+        summary.providers = {
+            nanogpt: Boolean(secrets.readSecret(directories, secrets.SECRET_KEYS.NANOGPT)),
+            openrouter: Boolean(secrets.readSecret(directories, secrets.SECRET_KEYS.OPENROUTER)),
+        };
+        if (saved.source !== 'off') {
+            const resolved = await resolveDecision(directories, saved);
+            summary.active = {
+                ready: Boolean(resolved.decision),
+                reason: resolved.reason || null,
+                model: resolved.decision?.model ? String(resolved.decision.model).slice(0, 120) : '',
+                threshold: resolved.decision?.threshold ?? null,
+            };
+        }
+    } catch {
+        // Safe defaults when Mewmory or secrets cannot be read.
+    }
+    return summary;
 }
 
 /**

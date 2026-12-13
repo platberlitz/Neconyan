@@ -6,6 +6,7 @@ import { secondWinds } from '../components/sheet.js';
 import { speechPill } from '../components/speech.js';
 import { actSpeakPill, freeActionPill } from '../components/action-composer.js';
 import { concurrencyField, storytellerField } from '../components/storyteller.js';
+import { decisionPickerField } from '../components/decision-picker.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls } from '../components/prose-controls.js';
@@ -184,6 +185,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     let dirty = false;
     let saving = Promise.resolve();
     let decisionRules = null;
+    let decisionStatus = null;
     let rulesMeta = null;
     let storyteller = null;
     let activeCampaign = null;
@@ -196,6 +198,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         adopt: saved => {
             look.adopt(saved);
             if (saved?.storyteller) storyteller = saved.storyteller;
+            if (saved?.decisionStatus) decisionStatus = saved.decisionStatus;
+            decisionPicker.draw();
         },
         say: text => say(text),
         id: 'bk-studio-storyteller',
@@ -206,6 +210,20 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         adopt: saved => look.adopt(saved),
         say: text => say(text),
         id: 'bk-studio-concurrency',
+    });
+    const decisionPicker = decisionPickerField({
+        api,
+        read: () => ({ revision: look.get().revision, values: look.get().values, storyteller, decisionStatus }),
+        adopt: saved => {
+            look.adopt(saved);
+            if (saved?.storyteller) storyteller = saved.storyteller;
+            if (saved?.decisionStatus) decisionStatus = saved.decisionStatus;
+            narrator.draw();
+        },
+        decisionRules: () => decisionRules,
+        say: text => say(text),
+        beforeSave: () => flush(),
+        id: 'bk-studio-decision',
     });
     const lookName = h('strong', { class: 'bk-studio-look-name' });
     const targetBar = h('div', { class: 'bk-studio-target', role: 'group', 'aria-label': 'Layout target device' });
@@ -243,7 +261,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     const tropeGuardHost = h('div', { class: 'bk-studio-trope-guard-host' });
     const personaVoiceHost = h('div', { class: 'bk-studio-persona-voice-host' });
     const artPacksHost = h('div', { class: 'bk-studio-art-packs-host' });
-    const decisionHost = h('div', { class: 'bk-studio-decision-host' });
+    const decisionHost = h('div', { class: 'bk-studio-decision-host' }, [decisionPicker.element]);
 
     const STUDIO_TABS = [
         { id: 'layout', label: 'Layout' },
@@ -581,60 +599,6 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         ]);
     }
 
-    async function setDecision(decision, done) {
-        await flush();
-        try {
-            look.adopt(await api.putSettings(look.get().revision, { decision }));
-            say(done);
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                look.adopt(error.data.settings);
-                say('Your settings changed on another device. Showing the latest.');
-            } else {
-                say(error?.message || 'That setting could not be saved.');
-            }
-        }
-        groupSections();
-    }
-
-    // The Decision role (plan 6.8): off, Mewmory's decision model, or a preset.
-    // A custom endpoint is set through the settings route and only shown here.
-    function decisionField() {
-        const saved = look.get().values?.decision || { source: 'off' };
-        const presets = Array.isArray(decisionRules?.presets) ? decisionRules.presets : [];
-        const current = saved.source === 'preset' ? `preset:${saved.presetId}` : saved.source === 'mewmory' ? 'mewmory' : 'off';
-        const option = (value, text) => h('option', { value, text, selected: value === current });
-        const families = [...new Set(presets.map(preset => preset.family))];
-        const select = h('select', {
-            id: 'bk-studio-decision',
-            class: 'text_pole bk-input bk-studio-decision',
-            onchange: event => {
-                const value = event.target.value;
-                const presetId = value.startsWith('preset:') ? value.slice('preset:'.length) : '';
-                if (value === 'off') {
-                    void setDecision({ source: 'off' }, 'Decision checks are off.');
-                } else if (value === 'mewmory') {
-                    void setDecision({ source: 'mewmory' }, 'Decision checks now use the Mewmory decision model.');
-                } else if (presetId && presetId !== 'custom') {
-                    const label = presets.find(preset => preset.id === presetId)?.label || presetId;
-                    void setDecision({ source: 'preset', presetId }, `Decision checks now use ${label}.`);
-                }
-            },
-        }, [
-            option('off', 'Off'),
-            option('mewmory', 'Use the Mewmory decision model'),
-            saved.source === 'preset' && saved.presetId === 'custom' ? option('preset:custom', 'Custom endpoint') : null,
-            ...families.map(family => h('optgroup', { label: family, 'data-i18n-ignore': 'true' },
-                presets.filter(preset => preset.family === family).map(preset => option(`preset:${preset.id}`, preset.label)))),
-        ].filter(Boolean));
-        return h('div', { class: 'bk-studio-field', dataset: { bkField: 'checks.decision', bkCapped: 'false' } }, [
-            h('label', { class: 'bk-studio-label', for: 'bk-studio-decision', text: 'Decision checks' }),
-            select,
-            h('p', { class: 'bk-quiet bk-studio-note', text: 'A yes-or-no model checks the story, the cards, spoken lines, powers and party tactics. It never touches a roll, and the table plays the same without it.' }),
-        ]);
-    }
-
     async function leave() {
         await flush();
         actions.back?.();
@@ -827,7 +791,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 ].filter(Boolean)),
             ]));
         }
-        decisionHost.replaceChildren(decisionField());
+        decisionPicker.draw();
     }
 
     function drawPreview() {
@@ -1492,6 +1456,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     rulesMeta = loadedRules;
     decisionRules = loadedRules?.decision ?? null;
     storyteller = loadedSettings?.storyteller ?? null;
+    decisionStatus = loadedSettings?.decisionStatus ?? null;
     activeCampaign = loadedCampaign?.campaign || loadedCampaign || null;
     activeSeq = Number(activeCampaign?.state?.seq) || 0;
     mountPersonaVoice(loadedSettings);
@@ -1502,6 +1467,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     render();
     narrator.draw();
     concurrency.draw();
+    decisionPicker.draw();
     if (focus === 'storyteller') {
         requestAnimationFrame(() => {
             narrator.element.scrollIntoView({ block: 'center' });
