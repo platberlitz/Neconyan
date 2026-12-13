@@ -37,6 +37,7 @@ import {
     runCampaignQigProvider,
 } from './art/qig.js';
 import { createCampaignArtQueue } from './art/queue.js';
+import { formatStagePropText } from './stage-prop-html.js';
 import {
     assignCampaignSlot,
     cutoutCampaignAsset,
@@ -4064,9 +4065,13 @@ export function chronicleText(chronicle) {
         '',
     ];
     if (chronicle.opening?.text) lines.push(chronicle.opening.text, '');
+    const openingPropText = formatStagePropText(chronicle.opening?.prop);
+    if (openingPropText) lines.push(openingPropText, '');
     for (const turn of chronicle.turns ?? []) {
         lines.push(`Turn ${turn.n}`);
         if (turn.narration) lines.push(turn.narration);
+        const turnPropText = formatStagePropText(turn.prop);
+        if (turnPropText) lines.push(turnPropText);
         if (turn.roll !== null && turn.roll !== undefined) lines.push(`Rolled ${turn.roll} vs ${turn.target}: ${turn.outcome}`);
         lines.push('');
     }

@@ -200,35 +200,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     });
 
     function syncSaveMenuItems() {
-        const save = view.save || null;
-        if (!actions.saveCampaign || !save) {
-            saveOnceItem.hidden = true;
-        } else {
-            saveOnceItem.hidden = false;
-            const labelEl = saveOnceItem.querySelector('span');
-            if (save.damaged) {
-                if (labelEl) labelEl.textContent = 'Save unavailable';
-                saveOnceItem.disabled = true;
-                saveOnceItem.dataset.bkSaveState = 'damaged';
-            } else if (save.used) {
-                if (labelEl) labelEl.textContent = 'Save used';
-                saveOnceItem.disabled = true;
-                saveOnceItem.dataset.bkSaveState = 'used';
-            } else {
-                if (labelEl) labelEl.textContent = 'Save once';
-                saveOnceItem.disabled = !save.canSave || Boolean(view.state?.parked);
-                saveOnceItem.dataset.bkSaveState = save.canSave ? 'ready' : 'not-ready';
-            }
+        if (sideController) {
+            sideController.syncSaveMenuItems();
+            return;
         }
-        if (!actions.loadSave || !save?.canLoad) {
-            loadSaveItem.hidden = true;
-            loadSaveItem.disabled = true;
-        } else {
-            loadSaveItem.hidden = false;
-            loadSaveItem.disabled = false;
-            const labelEl = loadSaveItem.querySelector('span');
-            if (labelEl) labelEl.textContent = Number.isInteger(save.turn) ? `Load save (Turn ${save.turn})` : 'Load save';
-        }
+        ensureSide();
     }
 
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true }, [
@@ -384,6 +360,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
     const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty' }, hidden: true }, [primaryActorImg]);
     const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot]);
+    const stagePropDock = h('div', { class: 'bk-prop-dock', hidden: true });
+    const dismissedPropIds = new Set();
+    let stagePropMod = null;
+    let stagePropLoading = null;
     const partyPips = h('div', { class: 'bk-party-pips', 'aria-hidden': 'true' });
     let activeBeat = null;
     let activePageKind = 'beat';
@@ -397,6 +377,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const stage = h('section', { class: 'bk-stage', 'aria-label': 'Scene' }, [
         stagePlate,
         stageActors,
+        stagePropDock,
         partyPips,
         h('div', { class: 'bk-crest', 'aria-hidden': 'true' }, [crestDisc]),
         h('div', { class: 'bk-caption bk-gm-chip' }, [
@@ -409,30 +390,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const noticeHost = h('div', { class: 'bk-table-notice' });
     const parkedBanner = h('div', { class: 'bk-parked-banner', role: 'status', hidden: true });
     function syncParkedBanner() {
-        const isParked = Boolean(view.state?.parked);
-        parkedBanner.hidden = !isParked;
-        element.dataset.bkParked = isParked ? 'true' : 'false';
-        if (!isParked) {
-            clear(parkedBanner);
+        if (sideController) {
+            sideController.syncParkedBanner();
             return;
         }
-        clear(parkedBanner);
-        parkedBanner.append(
-            h('span', { class: 'bk-parked-banner-text', text: 'This adventure is waiting while another takes its seat. You can read it here, or resume it to play.' }),
-            actions.activateCampaign
-                ? button('Resume', {
-                    variant: 'primary',
-                    iconName: 'fa-play',
-                    className: 'bk-parked-resume',
-                    onclick: event => actions.activateCampaign({
-                        id: view.id,
-                        title: view.world?.title || view.title || 'Untitled',
-                        seq: view.state.seq,
-                        revision: view.save?.revision || 0,
-                    }, event.currentTarget),
-                })
-                : null,
-        );
+        parkedBanner.hidden = !view.state?.parked;
+        element.dataset.bkParked = view.state?.parked ? 'true' : 'false';
+        ensureSide();
     }
     const pill = h('button', {
         type: 'button',
@@ -718,13 +682,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     async function forfeit() {
         toggleMenu(false);
-        const confirmed = await actions.confirm({
-            title: 'Forfeit this campaign?',
-            text: 'The story ends here and goes to the Hall of Records. This cannot be rewound, edited or restarted.',
-            ok: 'Forfeit',
-        });
-        if (!confirmed || destroyed) return;
-        await intent(() => api.forfeit(view.id, { seq: view.state.seq, confirm: 'forfeit' }));
+        const side = sideController || await ensureSide();
+        if (side && !destroyed) await side.confirmForfeit(intent);
     }
 
     // The ruling is said before its narration, whichever of the reply and the live update comes first.
@@ -1067,9 +1026,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let sideLoading = null;
 
     function ensureSide() {
-        if (sideController) return;
+        if (sideController) return Promise.resolve(sideController);
         sideLoading ??= import('./table-side.js').then(({ createTableSide }) => {
-            if (destroyed) return;
+            if (destroyed) return null;
             sideController = createTableSide({
                 sheetHolder,
                 journal,
@@ -1078,6 +1037,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 tabButtons,
                 partyPips,
                 noticeHost,
+                parkedBanner,
+                saveOnceItem,
+                loadSaveItem,
+                tableElement: element,
                 gm,
                 kittyless,
                 api,
@@ -1095,9 +1058,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             sideController.renderSide();
             sideController.renderPartyPips();
             sideController.renderNotice();
+            sideController.syncSaveMenuItems();
+            sideController.syncParkedBanner();
+            return sideController;
         }).catch(() => {
             sideLoading = null;
+            return null;
         });
+        return sideLoading;
     }
 
     function renderSide() {
@@ -1225,8 +1193,58 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         applyActorSlot(secondaryActorSlot, secondaryActorImg, resolved.secondary);
         stage.dataset.bkHasPrimaryActor = resolved.primary ? 'true' : 'false';
         stage.dataset.bkHasSecondaryActor = resolved.secondary ? 'true' : 'false';
+        stageActors.dataset.bkDuo = (resolved.primary && resolved.secondary) ? 'true' : 'false';
         stage.dataset.bkActorRole = resolved.primary?.role || '';
         stage.dataset.bkPersonaVisible = (resolved.primary?.role === 'player' || resolved.secondary?.role === 'player') ? 'true' : 'false';
+    }
+
+    function currentStageProp() {
+        const newest = latestTurn(view);
+        if (newest?.prop) return newest.prop;
+        if (!Array.isArray(view.state?.turns) || view.state.turns.length === 0) {
+            return view.state?.opening?.prop || null;
+        }
+        return null;
+    }
+
+    function renderStageProp() {
+        const prop = currentStageProp();
+        if (!prop) {
+            stagePropDock.hidden = true;
+            clear(stagePropDock);
+            delete stagePropDock.dataset.bkPropId;
+            stage.dataset.bkHasProp = 'false';
+            return;
+        }
+        stage.dataset.bkHasProp = 'true';
+        const plain = (bkRoot?.dataset.bkProps === 'plain') || (bkRoot?.dataset.bkPictureless === 'true');
+        const mount = (mod) => {
+            if (destroyed) return;
+            mod.mountStagePropDock({
+                root: bkRoot || document.getElementById('bk-root') || element,
+                dock: stagePropDock,
+                stage,
+                prop: currentStageProp(),
+                plain: (bkRoot?.dataset.bkProps === 'plain') || (bkRoot?.dataset.bkPictureless === 'true'),
+                dismissedIds: dismissedPropIds,
+            });
+        };
+        if (stagePropMod) {
+            mount(stagePropMod);
+            return;
+        }
+        stagePropLoading ??= import('../components/stage-prop.js').then((mod) => {
+            stagePropMod = mod;
+            mount(mod);
+        }).catch(() => {
+            stagePropLoading = null;
+            if (!destroyed) {
+                stagePropDock.hidden = false;
+                clear(stagePropDock);
+                stagePropDock.append(h('p', { class: 'bk-prop-line', text: `${prop.title || 'Stage prop'}` }));
+            }
+        });
+        void plain;
     }
 
     function renderGm() {
@@ -1250,6 +1268,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         stage.dataset.bkExpression = expression;
         renderStageActors(shown, expression);
+        renderStageProp();
     }
 
     function releaseCache({ aggressive = false } = {}) {
@@ -1474,7 +1493,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             destroyed = true;
             document.removeEventListener('visibilitychange', onVisibilityChange);
             const root = document.getElementById('bk-root');
-            if (root) delete root.dataset.bkMode;
+            if (root) {
+                delete root.dataset.bkMode;
+                root.querySelector('.bk-prop-drawer-overlay')?.remove();
+            }
             workingCard?.destroy();
             workingCard = null;
             storyPages.destroy();

@@ -7,6 +7,7 @@ import { compilePrompt } from '../prompts/compiler.js';
 import { enforceHouseVoiceOnLines, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration } from '../prompts/narration-format.js';
 import { findPersonaOverreachLines } from '../narration-verify.js';
+import { extractStagePropFromNarration } from '../stage-prop-html.js';
 import { repairHintFor, verifyNarration } from '../verify.js';
 
 export function stripOverreachingPlayerLines(parsed, ctx = {}) {
@@ -88,7 +89,11 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
         },
         parse(text, ctx = {}) {
             const raw = String(text ?? '');
-            const full = TAG_START.test(raw) ? raw : `${NARRATE_PREFILL} ${raw}`;
+            const extracted = epilogue
+                ? { text: raw, prop: null }
+                : extractStagePropFromNarration(raw, { idPrefix: id });
+            const proseRaw = extracted.text;
+            const full = TAG_START.test(proseRaw) ? proseRaw : `${NARRATE_PREFILL} ${proseRaw}`;
             const voiceOpts = narrationOptionsForGm(ctx.gm);
             const parsed = parseNarration(full, {
                 speakers: ctx.speakers ?? {},
@@ -106,9 +111,14 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 mood: ctx.ruling?.outcome ?? (ctx.dead ? 'death' : 'neutral'),
                 epilogue,
                 dead: Boolean(ctx.dead || ctx.ruling?.dead),
-                seed: raw.slice(0, 64),
+                seed: proseRaw.slice(0, 64),
             });
-            return { ...parsed, lines, raw };
+            return {
+                ...parsed,
+                lines,
+                raw: proseRaw,
+                ...(extracted.prop ? { prop: extracted.prop } : {}),
+            };
         },
         validate(parsed, ctx = {}) {
             const result = verifyNarration(parsed, ctx);
@@ -144,6 +154,7 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
         toDiff(value, ctx = {}) {
             const lines = value.lines ?? [];
             const diff = { lines, narration: plainNarration(lines, ctx.names ?? {}) };
+            if (!epilogue && value?.prop) diff.prop = value.prop;
             if (epilogue) diff.epitaph = value.epitaph || ctx.template?.epitaph || '';
             return diff;
         },

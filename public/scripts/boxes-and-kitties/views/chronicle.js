@@ -71,6 +71,20 @@ function renderLinesOrProse(lines, fallbackText, viewShape, kittyless) {
     return parts.length ? h('div', { class: 'bk-narration' }, parts.map(text => h('p', { text }))) : null;
 }
 
+function chroniclePropSlot(prop) {
+    if (!prop || typeof prop !== 'object' || !prop.title) return null;
+    const holder = h('div', { class: 'bk-chronicle-prop-slot' });
+    import('../components/stage-prop.js').then(({ renderChronicleProp }) => {
+        const root = document.getElementById('bk-root');
+        const plain = root?.dataset.bkProps === 'plain' || root?.dataset.bkPictureless === 'true';
+        const card = renderChronicleProp(prop, { plain });
+        if (card) holder.replaceChildren(card);
+    }).catch(() => {
+        holder.replaceChildren(h('p', { class: 'bk-quiet', text: prop.title }));
+    });
+    return holder;
+}
+
 function entry(turn, names, viewShape, kittyless, actHeading = null) {
     const choice = chosenChoice(turn);
     const said = turn.spoken ? `\u2018${turn.spoken}\u2019` : '';
@@ -93,6 +107,7 @@ function entry(turn, names, viewShape, kittyless, actHeading = null) {
         callout?.reason ? h('p', { class: 'bk-entry-callout-summary', 'data-i18n-ignore': 'true', text: callout.reason }) : null,
         tray(turn, names),
         renderLinesOrProse(turn.lines, turn.narration, viewShape, kittyless),
+        chroniclePropSlot(turn.prop),
     ].filter(Boolean));
 }
 
@@ -240,7 +255,8 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
                 h('h2', { class: 'bk-heading bk-chapter-title', text: 'Opening' }),
                 renderLinesOrProse(chronicle.opening?.lines, chronicle.opening?.text, viewShape, kittyless)
                     || h('div', { class: 'bk-narration bk-opening' }, opening.map(text => h('p', { text }))),
-            ]),
+                chroniclePropSlot(chronicle.opening?.prop),
+            ].filter(Boolean)),
         });
         jumpTargets.push({ index: openingIndex, label: 'Opening' });
     }

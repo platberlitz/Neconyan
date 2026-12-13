@@ -123,6 +123,14 @@ function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex) {
         if (isLast && /^\s*@[a-z0-9_ ()-]*$/i.test(line) && !line.includes(':')) {
             break;
         }
+        // Never leak @prop directives into live story prose beats.
+        if (/^\s*@prop\b/i.test(line)) {
+            if (activeBeat) {
+                activeBeat.done = true;
+                activeBeat = null;
+            }
+            continue;
+        }
         const match = line.match(TAG_LINE);
         if (match) {
             if (activeBeat) {

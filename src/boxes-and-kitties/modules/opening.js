@@ -1,5 +1,6 @@
 // Narrates the opening scene of a campaign before the first choice.
 
+import { STAGE_PROP_INSTRUCTION } from '../prompts/stage-prop.js';
 import { narrativeModule } from './narrative.js';
 
 function task(ctx) {
@@ -9,6 +10,7 @@ function task(ctx) {
         'Two or three short paragraphs, about 100 to 180 words. End just before the first decision.',
         'Write every line with a tag: @narrate: for story text, @say speakerId (expression): for a present character, @aside: for one remark in your own voice.',
         ctx?.writeForPlayer ? 'You may also add at most two short lines as @say pc (expression): for the player character (colour only).' : '',
+        STAGE_PROP_INSTRUCTION,
     ].filter(Boolean).join('\n');
 }
 

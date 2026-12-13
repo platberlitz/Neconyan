@@ -1131,16 +1131,16 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 }
 
 /* Wave 4: Persona Sprites (stage placement + Asset Studio My Persona) */
-#bk-root[data-bk-persona='off'] .bk-stage-actor[data-bk-persona-actor='true'],
-#bk-root[data-bk-pictureless='true'] .bk-stage-actor[data-bk-persona-actor='true'] {
+#bk-root[data-bk-persona='off'] .bk-actor-slot[data-bk-persona-actor='true'],
+#bk-root[data-bk-pictureless='true'] .bk-actor-slot[data-bk-persona-actor='true'] {
     display: none;
 }
 
-#bk-root .bk-stage-actors[data-bk-duo='true'] .bk-stage-actor[data-bk-persona-actor='true'] {
+#bk-root .bk-stage-actors[data-bk-duo='true'] .bk-actor-slot[data-bk-persona-actor='true'] {
     max-width: 48%;
 }
 
-#bk-root .bk-stage-actor[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-stage-actor-img {
+#bk-root .bk-actor-slot[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-actor-sprite {
     max-height: 112px;
     max-width: 112px;
     border-radius: 0.75rem;
@@ -1230,14 +1230,209 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 }
 
 @media (max-width: 768px) {
-    #bk-root .bk-stage-actors[data-bk-duo='true'] .bk-stage-actor[data-bk-persona-actor='true'] {
+    #bk-root .bk-stage-actors[data-bk-duo='true'] .bk-actor-slot[data-bk-persona-actor='true'] {
         max-width: 44%;
     }
-    #bk-root .bk-stage-actor[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-stage-actor-img {
+    #bk-root .bk-actor-slot[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-actor-sprite {
         max-height: 76px;
         max-width: 76px;
     }
     #bk-root .bk-as-pack-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* Wave 4: Safe HTML & CSS Stage Objects (§2.4) */
+#bk-root .bk-prop-dock {
+    position: absolute;
+    inset-inline-end: 0.75rem;
+    inset-block-start: 0.75rem;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
+    max-width: min(17rem, calc(100% - 1.5rem));
+    pointer-events: none;
+}
+
+#bk-root .bk-prop-dock[hidden] {
+    display: none;
+}
+
+#bk-root .bk-prop-inspect-btn {
+    pointer-events: auto;
+    min-height: 44px;
+    padding: 0.45rem 0.85rem;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 52%, var(--neco-border));
+    border-radius: 999px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--neco-ink) 14%, transparent);
+}
+
+#bk-root .bk-prop[data-bk-skin] {
+    isolation: isolate;
+    contain: paint;
+    width: 100%;
+    max-width: 24rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--neco-border);
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--neco-ink) 16%, transparent);
+    pointer-events: none;
+    overflow: hidden;
+}
+
+#bk-root .bk-prop-preview {
+    max-height: 8.5rem;
+}
+
+#bk-root .bk-prop-preview[hidden] {
+    display: none;
+}
+
+#bk-root .bk-prop[data-bk-skin='paper'] {
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    border-color: color-mix(in srgb, var(--neco-ginger) 45%, var(--neco-border));
+    border-inline-start: 4px solid var(--neco-ginger);
+}
+
+#bk-root .bk-prop[data-bk-skin='ink'] {
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+    border: 2px solid color-mix(in srgb, var(--neco-ink) 55%, var(--neco-border));
+}
+
+#bk-root .bk-prop[data-bk-skin='signal'] {
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 72%, var(--neco-border));
+    font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+#bk-root .bk-prop-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    margin-bottom: 0.35rem;
+}
+
+#bk-root .bk-prop-kind {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--neco-muted);
+}
+
+#bk-root .bk-prop-title {
+    margin: 0;
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--neco-ink);
+}
+
+#bk-root .bk-prop-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+#bk-root .bk-prop-line {
+    margin: 0;
+    font-size: 0.84rem;
+    line-height: 1.4;
+    color: var(--neco-ink);
+    overflow-wrap: anywhere;
+}
+
+#bk-root .bk-prop-line code {
+    padding: 0.05rem 0.28rem;
+    border-radius: 0.3rem;
+    background: var(--neco-raised);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.8em;
+}
+
+#bk-root .bk-prop-drawer-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: color-mix(in srgb, var(--neco-ink) 48%, transparent);
+}
+
+#bk-root .bk-prop-drawer {
+    width: 100%;
+    max-width: 28rem;
+    max-height: 85%;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--neco-border);
+    border-radius: 0.9rem;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    box-shadow: 0 18px 36px color-mix(in srgb, var(--neco-ink) 26%, transparent);
+}
+
+#bk-root .bk-prop-drawer .bk-prop[data-bk-skin] {
+    pointer-events: auto;
+    max-width: none;
+    box-shadow: none;
+}
+
+#bk-root .bk-prop-drawer-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+#bk-root .bk-prop-drawer-title {
+    margin: 0;
+    font-size: 1.05rem;
+    line-height: 1.25;
+}
+
+#bk-root .bk-prop-drawer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+#bk-root .bk-prop-drawer-actions .bk-btn {
+    min-height: 44px;
+}
+
+#bk-root .bk-chronicle-prop-slot {
+    margin-top: 0.55rem;
+}
+
+@media (max-width: 768px) {
+    #bk-root .bk-prop-dock {
+        inset-inline-end: 0.5rem;
+        inset-block-start: 0.5rem;
+        max-width: min(14.5rem, calc(100% - 1rem));
+    }
+    #bk-root .bk-prop-preview {
+        max-height: 6.25rem;
+    }
+    #bk-root .bk-prop-drawer-overlay {
+        align-items: flex-end;
+        padding: 0.5rem;
     }
 }

@@ -128,6 +128,7 @@ const HANDLERS = {
     'opening.narrated'(state, data) {
         state.opening = { text: String(data.narration ?? ''), source: data.source ?? 'template' };
         if (Array.isArray(data.lines)) state.opening.lines = clone(data.lines);
+        if (data.prop && typeof data.prop === 'object') state.opening.prop = clone(data.prop);
         if (Array.isArray(data.loreHits) && data.loreHits.length) state.opening.loreHits = clone(data.loreHits);
         if (Array.isArray(data.webSources) && data.webSources.length) state.opening.webSources = clone(data.webSources);
         if (data.tropeGuard && typeof data.tropeGuard === 'object') state.opening.tropeGuard = clone(data.tropeGuard);
@@ -311,6 +312,7 @@ const HANDLERS = {
             narrationSource: data.source ?? 'template',
             writeForPlayer: data.writeForPlayer !== undefined ? Boolean(data.writeForPlayer) : Boolean(state.table?.writeForPlayer),
             ...(Array.isArray(data.lines) ? { lines: clone(data.lines) } : {}),
+            ...(data.prop && typeof data.prop === 'object' ? { prop: clone(data.prop) } : {}),
             ...(Array.isArray(data.loreHits) && data.loreHits.length ? { loreHits: clone(data.loreHits) } : {}),
             ...(Array.isArray(data.webSources) && data.webSources.length ? { webSources: clone(data.webSources) } : {}),
             ...(data.tropeGuard && typeof data.tropeGuard === 'object' ? { tropeGuard: clone(data.tropeGuard) } : {}),

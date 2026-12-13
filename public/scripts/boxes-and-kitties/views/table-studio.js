@@ -108,6 +108,7 @@ const FIELD_LABELS = Object.freeze({
         portraitFrame: 'Portrait frame',
         ornaments: 'Ornaments',
         persona: 'Persona sprite',
+        props: 'Stage props',
     },
     type: {
         font: 'Story face',
@@ -184,11 +185,14 @@ const VALUE_LABELS = Object.freeze({
     parchment: 'Parchment',
     auto: 'Auto',
     always: 'Always',
+    show: 'Show',
+    plain: 'Plain text',
     on: 'On',
 });
 
 const FIELD_NOTES = Object.freeze({
     'stage.persona': 'Auto shows your Persona sprite when you speak and beside the speaker where space fits. Always keeps it on stage when the layout allows. Off hides the stage figure and keeps your name badge.',
+    'stage.props': 'Show safe HTML posters, letters, and clues on stage, or keep them as plain text.',
     'type.flow': 'Book pages show one speaker per page. Classic scroll lists the whole story down one column.',
     'bubble.autoComic': 'Default on in Comic / Manga. Choose On to turn automatic shout, question, whisper, and thought cues on in any bubble style.',
     'widgets.rerollCounter': 'The reroll counter always stays in view or in the sheet.',

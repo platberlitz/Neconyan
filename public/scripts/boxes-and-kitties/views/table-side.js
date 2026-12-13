@@ -40,6 +40,10 @@ export function createTableSide({
     tabButtons,
     partyPips,
     noticeHost,
+    parkedBanner,
+    saveOnceItem,
+    loadSaveItem,
+    tableElement,
     gm,
     kittyless,
     api,
@@ -254,11 +258,88 @@ export function createTableSide({
         return trackersMod.logPages(getView()).length > 0;
     }
 
+    function syncParkedBanner() {
+        if (!parkedBanner || !tableElement) return;
+        const view = getView();
+        const isParked = Boolean(view.state?.parked);
+        parkedBanner.hidden = !isParked;
+        tableElement.dataset.bkParked = isParked ? 'true' : 'false';
+        clear(parkedBanner);
+        if (!isParked) return;
+        parkedBanner.append(
+            h('span', { class: 'bk-parked-banner-text', text: 'This adventure is waiting while another takes its seat. You can read it here, or resume it to play.' }),
+            actions.activateCampaign
+                ? button('Resume', {
+                    variant: 'primary',
+                    iconName: 'fa-play',
+                    className: 'bk-parked-resume',
+                    onclick: event => actions.activateCampaign({
+                        id: view.id,
+                        title: view.world?.title || view.title || 'Untitled',
+                        seq: view.state.seq,
+                        revision: view.save?.revision || 0,
+                    }, event.currentTarget),
+                })
+                : null,
+        );
+    }
+
+    function syncSaveMenuItems() {
+        const view = getView();
+        const save = view.save || null;
+        if (saveOnceItem) {
+            if (!actions.saveCampaign || !save) {
+                saveOnceItem.hidden = true;
+            } else {
+                saveOnceItem.hidden = false;
+                const labelEl = saveOnceItem.querySelector('span');
+                if (save.damaged) {
+                    if (labelEl) labelEl.textContent = 'Save unavailable';
+                    saveOnceItem.disabled = true;
+                    saveOnceItem.dataset.bkSaveState = 'damaged';
+                } else if (save.used) {
+                    if (labelEl) labelEl.textContent = 'Save used';
+                    saveOnceItem.disabled = true;
+                    saveOnceItem.dataset.bkSaveState = 'used';
+                } else {
+                    if (labelEl) labelEl.textContent = 'Save once';
+                    saveOnceItem.disabled = !save.canSave || Boolean(view.state?.parked);
+                    saveOnceItem.dataset.bkSaveState = save.canSave ? 'ready' : 'not-ready';
+                }
+            }
+        }
+        if (loadSaveItem) {
+            if (!actions.loadSave || !save?.canLoad) {
+                loadSaveItem.hidden = true;
+                loadSaveItem.disabled = true;
+            } else {
+                loadSaveItem.hidden = false;
+                loadSaveItem.disabled = false;
+                const labelEl = loadSaveItem.querySelector('span');
+                if (labelEl) labelEl.textContent = Number.isInteger(save.turn) ? `Load save (Turn ${save.turn})` : 'Load save';
+            }
+        }
+    }
+
+    async function confirmForfeit(intent) {
+        const view = getView();
+        const confirmed = await actions.confirm({
+            title: 'Forfeit this campaign?',
+            text: 'The story ends here and goes to the Hall of Records. This cannot be rewound, edited or restarted.',
+            ok: 'Forfeit',
+        });
+        if (!confirmed || isDestroyed()) return;
+        await intent(() => api.forfeit(view.id, { seq: view.state.seq, confirm: 'forfeit' }));
+    }
+
     return Object.freeze({
         renderSide,
         renderLog,
         renderPartyPips,
         renderNotice,
+        syncParkedBanner,
+        syncSaveMenuItems,
+        confirmForfeit,
         ensureTrackers,
         hasJournalPages,
     });

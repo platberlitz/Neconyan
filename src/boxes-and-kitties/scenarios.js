@@ -12,6 +12,7 @@ import { promptLikeScore, sanitiseText } from './prompts/sanitise.js';
 import { canonicalJson, clone, deepFreeze, sha256Hex } from './rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from './rules/tables/v1.js';
 import { BUNDLED_ID_PATTERN, ID_PATTERN } from './store/paths.js';
+import { validateStageProp } from './stage-prop-html.js';
 import { authoredWorld } from './worldgen/authored.js';
 import { worldgenInput } from './worldgen/run.js';
 
@@ -22,6 +23,7 @@ export const IMPORT_MAX_BYTES = 512 * 1024;
 export const MAX_USER_SCENARIOS = 100;
 export const SEED_LOCATIONS_MAX = 6;
 export const SEED_CAST_MAX = 8;
+export const SCENARIO_PROPS_MAX = 6;
 export const COVER_PATTERN = /^bk-art\/[a-z0-9-]{1,60}$/;
 
 export const BUNDLED_SCENARIO_IDS = Object.freeze([
@@ -55,7 +57,7 @@ export const SCENARIO_TEXT_CAPS = Object.freeze({
 const PREMISE_FIELDS = ['setting', 'playerRole', 'objective', 'threat'];
 const KNOWN_FIELDS = new Set([
     'schema', 'id', 'source', 'title', 'cover', 'genre', 'secondaryGenre', 'pitch', 'length',
-    'recommendedTier', 'content', 'premise', 'notes', 'locks', 'seeds', 'prebuiltWorld',
+    'recommendedTier', 'content', 'premise', 'notes', 'locks', 'seeds', 'props', 'prebuiltWorld',
     'spoilerSealed', 'basedOn', 'revision', 'createdAt', 'updatedAt',
 ]);
 
@@ -104,6 +106,27 @@ function cleanSeeds(seeds, problems) {
     }
     if (!locations.length && !cast.length) return null;
     return { locations, cast };
+}
+
+function cleanScenarioProps(rawProps, problems) {
+    if (rawProps === undefined || rawProps === null) return null;
+    if (!Array.isArray(rawProps)) {
+        problems.errors.push('props:type');
+        return null;
+    }
+    if (rawProps.length > SCENARIO_PROPS_MAX) {
+        problems.advisories.push('props:trimmed');
+    }
+    const kept = [];
+    for (let i = 0; i < Math.min(rawProps.length, SCENARIO_PROPS_MAX); i += 1) {
+        const valid = validateStageProp(rawProps[i], { idPrefix: `scprop-${i + 1}` });
+        if (!valid) {
+            problems.advisories.push(`props.${i}:dropped`);
+            continue;
+        }
+        kept.push(valid);
+    }
+    return kept.length ? kept : null;
 }
 
 /**
@@ -163,6 +186,7 @@ export function sanitiseScenario(raw, { source = 'user', keepId = true } = {}) {
     const locksRaw = isPlainObject(raw.locks) ? raw.locks : {};
     const locks = { genre: locksRaw.genre === true, length: locksRaw.length === true, tier: locksRaw.tier === true };
     const seeds = cleanSeeds(raw.seeds, problems);
+    const props = cleanScenarioProps(raw.props, problems);
     let cover = null;
     if (raw.cover !== undefined && raw.cover !== null) {
         if (typeof raw.cover === 'string' && COVER_PATTERN.test(raw.cover)) cover = raw.cover;
@@ -187,6 +211,7 @@ export function sanitiseScenario(raw, { source = 'user', keepId = true } = {}) {
         notes,
         locks,
         seeds,
+        ...(props ? { props } : {}),
         prebuiltWorld,
         spoilerSealed: raw.spoilerSealed === true,
         basedOn,

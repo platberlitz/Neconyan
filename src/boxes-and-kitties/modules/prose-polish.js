@@ -374,7 +374,9 @@ export async function polishArtifact(jobContext, {
                 if (verdict.ok) {
                     current = {
                         ...current,
-                        value: out.value,
+                        value: current.value?.prop && !out.value?.prop
+                            ? { ...out.value, prop: current.value.prop }
+                            : out.value,
                         advisories: verdict.advisories ?? current.advisories ?? [],
                     };
                     polishes.push({ pass, status: 'applied' });

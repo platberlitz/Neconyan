@@ -149,6 +149,7 @@ export function applyLook(root, values, preset) {
         bkFrame: stage.portraitFrame,
         bkSpriteBias: stage.spriteBias,
         bkPersona: stage.persona ?? 'auto',
+        bkProps: stage.props ?? 'show',
         bkVoice: type.voiceStyling,
         bkFlow: type.flow ?? 'pages',
         bkCorners: surface.corners,

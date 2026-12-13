@@ -251,9 +251,11 @@ export function combinePieceLines(part1, part2, {
 
     const flags = [...new Set([...(part1?.flags ?? []), ...(part2?.flags ?? [])])];
     const casualtySays = (part1?.casualtySays ?? 0) + (part2?.casualtySays ?? 0);
+    const prop = part2?.prop ?? part1?.prop ?? null;
     return {
         lines: merged,
         epitaph: part2?.epitaph ?? part1?.epitaph ?? null,
+        ...(prop ? { prop } : {}),
         flags,
         ok: merged.some(line => line.tag === 'narrate'),
         chars,

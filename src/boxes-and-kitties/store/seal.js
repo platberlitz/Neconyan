@@ -9,6 +9,7 @@ import { appendBatch, buildBatch, genesisHash, readLog } from './events.js';
 import { fsyncDirectory, readJson, writeFileAtomic } from './files.js';
 import { StoreError, archiveDir, archiveRoot, assertCampaignId, campaignDir, campaignFile, campaignsDir } from './paths.js';
 import { publicSheet, publicTurn } from './public.js';
+import { publicStageProp } from '../stage-prop-html.js';
 import { reduce } from './reducer.js';
 import { CAMPAIGN_SCHEMA, CHRONICLE_SCHEMA, SEAL_SCHEMA, WORLD_SCHEMA } from './schemas.js';
 import { campaignSeed, verifySealSignature, signSeal } from './secret.js';
@@ -162,7 +163,11 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
             turn: ending.turn ?? null,
         },
         summary: summaryFor(state, resolvedTurns),
-        opening: state.opening ? { text: state.opening.text, source: state.opening.source } : null,
+        opening: state.opening ? {
+            text: state.opening.text,
+            source: state.opening.source,
+            ...(publicStageProp(state.opening.prop) ? { prop: publicStageProp(state.opening.prop) } : {}),
+        } : null,
         turns,
         powers: (state.powers?.cards ?? []).map(card => ({ id: card.id, name: card.name, kind: card.kind, band: card.band, source: card.source })),
         battles: (state.battles ?? []).map(battle => ({ ...battle })),

@@ -6,6 +6,7 @@ import { normaliseAutoArtSettings } from '../art/qig.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
+import { publicStageProp } from '../stage-prop-html.js';
 
 /**
  * The browser-facing view of a campaign. Every field is copied by name from an
@@ -207,6 +208,8 @@ function publicTurn(turn) {
     if (webSources.length) view.webSources = webSources;
     const tropeGuard = publicTropeGuard(turn.tropeGuard);
     if (tropeGuard) view.tropeGuard = tropeGuard;
+    const prop = publicStageProp(turn.prop);
+    if (prop) view.prop = prop;
     if (turn.battle) {
         view.battle = publicBattleSummary(turn.battle);
     }
@@ -480,6 +483,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 text: text(state.opening.text),
                 source: state.opening.source ?? null,
                 lines: publicLines(state.opening.lines),
+                ...(publicStageProp(state.opening.prop) ? { prop: publicStageProp(state.opening.prop) } : {}),
                 ...(publicLoreHits(state.opening.loreHits).length ? { loreHits: publicLoreHits(state.opening.loreHits) } : {}),
                 ...(publicWebSources(state.opening.webSources).length ? { webSources: publicWebSources(state.opening.webSources) } : {}),
                 ...(publicTropeGuard(state.opening.tropeGuard) ? { tropeGuard: publicTropeGuard(state.opening.tropeGuard) } : {}),

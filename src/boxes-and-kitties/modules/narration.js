@@ -1,5 +1,6 @@
 // Narrates one resolved turn in the Game Master's voice (plan 9.3, 9.5).
 
+import { STAGE_PROP_INSTRUCTION } from '../prompts/stage-prop.js';
 import { narrativeModule } from './narrative.js';
 
 const FORMAT = [
@@ -20,6 +21,7 @@ function task(ctx) {
         'Two to four short paragraphs, about 120 to 200 words. Stop at the moment the next decision is needed.',
         FORMAT,
         ctx?.writeForPlayer ? '@say pc (expression): an optional short spoken line or brief reaction for the player character (at most two, colour only, never choosing or attempting an action)' : '',
+        STAGE_PROP_INSTRUCTION,
     ].filter(Boolean);
     if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the player\'s impossible or rule-breaking attempt directly in-character, do not grant it, and depict every consequence in MUST SHOW.');
     if (ctx.critical) lines.splice(1, 0, 'This is a critical failure. Make it a disaster on the page.');
