@@ -47,9 +47,9 @@ function planNote(plan) {
 }
 
 /**
- * @param {{id: string, maxTokens: number, task: string|((ctx: object) => string), epilogue?: boolean}} options
+ * @param {{id: string, promptModuleId?: string, maxTokens: number, task: string|((ctx: object) => string), epilogue?: boolean}} options
  */
-export function narrativeModule({ id, maxTokens, task, epilogue = false }) {
+export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epilogue = false }) {
     return Object.freeze({
         id,
         sourceTemplateId: `bk-${id}`,
@@ -59,7 +59,7 @@ export function narrativeModule({ id, maxTokens, task, epilogue = false }) {
         buildMessages(ctx) {
             const note = planNote(ctx.plan);
             return compilePrompt({
-                moduleId: id,
+                moduleId: promptModuleId,
                 campaign: ctx.campaign,
                 world: ctx.world,
                 history: ctx.history,

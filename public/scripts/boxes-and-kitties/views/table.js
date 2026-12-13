@@ -1377,6 +1377,21 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     follower = sealed ? null : followCampaign(api, view.id, {
         onView: next => update(next),
         onProgress: progress => setProgress(progress),
+        onRouteNotice: notice => {
+            if (!destroyed && notice?.message) {
+                workingCard?.setLabel('', notice.message);
+                announcer.textContent = notice.message;
+            }
+        },
+        onStoryEvent: event => {
+            if (destroyed || !event) return;
+            workingCard?.setStream(event);
+        },
+        onRemoved: () => {
+            if (destroyed) return;
+            follower?.close();
+            actions.back();
+        },
         onSealed: () => handleSealed(),
     });
     if (isWaiting(view)) follower?.poke();

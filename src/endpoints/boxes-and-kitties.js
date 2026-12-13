@@ -455,6 +455,7 @@ const QUERIES = Object.freeze({
     thumbnail: ['preset'],
     portrait: ['v'],
     artAsset: ['variant', 'v'],
+    stream: ['after'],
 });
 
 function checkQuery(request, allowed) {
@@ -821,21 +822,24 @@ router.get('/campaigns/:id/turns', route(QUERIES.turns, async (request, response
     response.json(await bk.campaignTurns(accountRoot(request), request.params.id, { before, limit }));
 }));
 
-// Live updates for one campaign. Sends the current state first, then every saved change.
-router.get('/campaigns/:id/stream', route(QUERIES.none, async (request, response) => {
+// Live updates for one campaign. Subscribes before reading state so no event
+// between the snapshot and live streaming is lost, and supports cursor replay
+// via Last-Event-ID or ?after=<cursor>.
+router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, response) => {
     const root = accountRoot(request);
     const { id } = request.params;
-    const view = await bk.getCampaign(root, id);
-    response.status(200);
-    response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    response.setHeader('Cache-Control', 'no-cache, no-transform');
-    response.setHeader('Connection', 'keep-alive');
-    response.setHeader('X-Accel-Buffering', 'no');
-    response.flushHeaders?.();
+    const queryAfter = intQuery(request.query.after, { min: 0, max: 9_999_999, fallback: null, code: 'bad_cursor' });
+    const headerRaw = typeof request.header === 'function' ? request.header('Last-Event-ID') : request.headers?.['last-event-id'];
+    const headerAfter = typeof headerRaw === 'string' && /^\d{1,9}$/.test(headerRaw.trim()) ? Number(headerRaw.trim()) : null;
+    const afterCursor = queryAfter ?? headerAfter;
 
+    const pendingFrames = [];
+    let liveReady = false;
     let closedStream = false;
-    let unsubscribe = () => {};
+    let lastSentCursor = 0;
     let heartbeat = null;
+    let unsubscribe = () => {};
+
     const close = () => {
         if (closedStream) return;
         closedStream = true;
@@ -843,18 +847,74 @@ router.get('/campaigns/:id/stream', route(QUERIES.none, async (request, response
         unsubscribe();
         if (!response.writableEnded) response.end();
     };
-    const send = (event, data) => {
-        if (closedStream) return;
-        response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const send = (event, data, cursor = null) => {
+        if (closedStream || response.writableEnded) return;
+        const idLine = Number.isInteger(cursor) && cursor > 0 ? `id: ${cursor}\n` : '';
+        if (Number.isInteger(cursor) && cursor > lastSentCursor) lastSentCursor = cursor;
+        response.write(`${idLine}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        response.flush?.();
+    };
+    const deliverFrame = frame => {
+        if (!frame || closedStream) return;
+        if (Number.isInteger(frame.id) && frame.id <= lastSentCursor) return;
+        send(frame.event || frame.data?.type || 'message', frame.data, frame.id);
+        if (frame.event === 'sealed' || frame.event === 'removed') close();
     };
 
-    send('state', { type: 'state', view });
-    unsubscribe = bk.subscribe(root, id, message => {
-        send(message.type, message);
-        if (message.type === 'sealed') close();
+    unsubscribe = bk.subscribeCampaignStream(root, id, frame => {
+        if (!liveReady) {
+            pendingFrames.push(frame);
+            return;
+        }
+        deliverFrame(frame);
     });
+
+    let view;
+    try {
+        view = await bk.getCampaign(root, id);
+    } catch (error) {
+        unsubscribe();
+        throw error;
+    }
+
+    const snapshot = bk.getCampaignStreamSnapshot(root, id);
+    const replay = afterCursor !== null ? bk.replayCampaignStream(root, id, afterCursor) : null;
+
+    response.status(200);
+    response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    response.setHeader('Cache-Control', 'no-cache, no-transform');
+    response.setHeader('Connection', 'keep-alive');
+    response.setHeader('X-Accel-Buffering', 'no');
+    response.flushHeaders?.();
+
+    if (replay && !replay.truncated && replay.frames.length > 0) {
+        send('state', { type: 'state', view }, null);
+        for (const frame of replay.frames) {
+            if (frame.event === 'state') continue;
+            send(frame.event || frame.data?.type || 'message', frame.data, frame.id);
+            if (frame.event === 'sealed' || frame.event === 'removed') {
+                close();
+                return;
+            }
+        }
+        if (snapshot.cursor > lastSentCursor) lastSentCursor = snapshot.cursor;
+    } else {
+        send('state', { type: 'state', view }, snapshot.cursor > 0 ? snapshot.cursor : null);
+        if (snapshot.liveStory) {
+            send('story-snapshot', { type: 'story-snapshot', ...snapshot.liveStory }, null);
+        }
+    }
+
+    liveReady = true;
+    for (const frame of pendingFrames.splice(0)) {
+        deliverFrame(frame);
+    }
+
     heartbeat = setInterval(() => {
-        if (!closedStream) response.write(': heartbeat\n\n');
+        if (!closedStream && !response.writableEnded) {
+            response.write(': heartbeat\n\n');
+            response.flush?.();
+        }
     }, HEARTBEAT_MS);
     heartbeat.unref?.();
     request.on('close', close);

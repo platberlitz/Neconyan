@@ -29,6 +29,7 @@ export function createStepContext({
     signal = null,
     onStep = null,
     onRouteNotice = null,
+    onArtifact = null,
     artifacts = new Map(),
     usage = null,
     decision = null,
@@ -51,6 +52,8 @@ export function createStepContext({
         onStep: typeof onStep === 'function' ? onStep : null,
         // Optional route notice callback: (notice) => void.
         onRouteNotice: typeof onRouteNotice === 'function' ? onRouteNotice : null,
+        // Optional artifact persistence hook: (key, artifact) => void.
+        onArtifact: typeof onArtifact === 'function' ? onArtifact : null,
         // Recorded compact route notices emitted during this job.
         routeHistory: [],
         // The Decision role connection (decision.js), or null when it is off.
@@ -218,7 +221,7 @@ function withAttemptTimeout(limitMs, parentSignal, work) {
     });
 }
 
-async function callModel(jobContext, { generate, binding, limits, messages, maxTokens, stepNamespace }) {
+async function callModel(jobContext, { generate, binding, limits, messages, maxTokens, stepNamespace, stream = false, onStream = null }) {
     if (jobContext.signal?.aborted || jobContext.checkFence?.()) throw makeAbortError();
     const budget = outputBudget(limits ?? jobContext.limits, maxTokens);
     const fit = contextFitsBudget(limits ?? jobContext.limits, messages, budget);
@@ -245,6 +248,7 @@ async function callModel(jobContext, { generate, binding, limits, messages, maxT
             },
         }
         : {};
+    const wantStream = Boolean(stream && typeof onStream === 'function');
 
     const invokeWithSignal = attemptSignal => {
         const request = {
@@ -257,6 +261,15 @@ async function callModel(jobContext, { generate, binding, limits, messages, maxT
             stepNamespace,
             generationType: 'quiet',
             ...(activeChat ? { preparedMessages: true } : {}),
+            ...(wantStream
+                ? {
+                    stream: true,
+                    onStream: snapshot => {
+                        if (attemptSignal?.aborted || jobContext.signal?.aborted || jobContext.checkFence?.()) return;
+                        onStream(snapshot);
+                    },
+                }
+                : {}),
             ...durablePayload,
             ...reasoningOptions(binding),
         };
@@ -496,12 +509,29 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
  * Runs one module as a model step across the role's bounded candidate chain.
  * Never clamps maxTokens below BK_OUTPUT_FLOOR (16,384).
  */
-export async function runBkModelStep(jobContext, { module, ctx, binding = null, route = null, namespace, generate = null, allowRetry = true, countFallback = true }) {
+export async function runBkModelStep(jobContext, {
+    module,
+    ctx,
+    binding = null,
+    route = null,
+    namespace,
+    generate = null,
+    allowRetry = true,
+    countFallback = true,
+    stream = false,
+    onStream = null,
+    onStreamReset = null,
+}) {
     const key = `bk-step:${namespace}:${module.id}`;
     if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
 
     const save = artifact => {
         jobContext.artifacts?.set(key, artifact);
+        try {
+            jobContext.onArtifact?.(key, artifact);
+        } catch {
+            // Best-effort checkpoint hook.
+        }
         return artifact;
     };
     const fallback = (errors, routeMeta = null) => {
@@ -553,6 +583,7 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
         }
 
         jobContext.onStep?.({ step: module.id, phase: 'calling', attempt: attemptNum, role: resolved.role });
+        if (i > 0) onStreamReset?.('fallback');
         let first;
         try {
             first = await callModel(jobContext, {
@@ -562,8 +593,11 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
                 messages: built.messages,
                 maxTokens: module.maxTokens,
                 stepNamespace: stepNamespaceFor(namespace, module.id, i),
+                stream,
+                onStream,
             });
         } catch (error) {
+            onStreamReset?.('error');
             if (isAbort(error, jobContext.signal)) throw error;
             if (isOutcomeUnknown(error)) {
                 allErrors.push('provider_outcome_unknown');
@@ -578,6 +612,7 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
         }
 
         if (first.terminal) {
+            onStreamReset?.('terminal');
             const reason = first.failureReason === 'deadline_expired' ? 'timeout' : first.failureReason;
             allErrors.push(reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
@@ -585,6 +620,7 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
         }
 
         if (first.failed && first.failureReason === 'context_too_small') {
+            onStreamReset?.('context_too_small');
             allErrors.push('context_too_small');
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: 'context_too_small' });
             lastSkipReason = 'context_too_small';
@@ -629,6 +665,8 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
             candidateErrors = verdict.errors;
         }
 
+        onStreamReset?.('retry');
+
         if (!allowRetry) {
             allErrors.push(...candidateErrors);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: candidateErrors[0] || 'invalid' });
@@ -658,8 +696,11 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
                 messages: repairMessages,
                 maxTokens: module.maxTokens,
                 stepNamespace: stepNamespaceFor(namespace, module.id, i, 'repair'),
+                stream,
+                onStream,
             });
         } catch (error) {
+            onStreamReset?.('error');
             if (isAbort(error, jobContext.signal)) throw error;
             if (isOutcomeUnknown(error)) {
                 allErrors.push(...candidateErrors, 'provider_outcome_unknown');
@@ -674,6 +715,7 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
         }
 
         if (second.terminal) {
+            onStreamReset?.('terminal');
             const reason = second.failureReason === 'deadline_expired' ? 'timeout' : second.failureReason;
             allErrors.push(...candidateErrors, reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
@@ -719,10 +761,13 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
             candidateErrors = [...new Set([...candidateErrors, 'context_too_small'])];
         }
 
+        onStreamReset?.('retry');
         allErrors.push(...candidateErrors);
         attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: candidateErrors[0] || 'invalid' });
         lastSkipReason = candidateErrors[0] || 'invalid';
     }
+
+    onStreamReset?.('fallback');
 
     const dedupErrors = [...new Set(allErrors)];
     if (totalAttempts > 1) {

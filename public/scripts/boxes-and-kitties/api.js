@@ -184,6 +184,6 @@ export function createApi({ signal } = {}) {
         lorebooks: () => request('GET', '/lorebooks'),
         webSearch: () => request('GET', '/web-search'),
         exportUrl: (id, format) => `${BASE}${archivePath(id, `/export?format=${format === 'text' ? 'text' : 'json'}`)}`,
-        streamUrl: id => `${BASE}${campaignPath(id, '/stream')}`,
+        streamUrl: (id, after = null) => `${BASE}${campaignPath(id, '/stream')}${Number.isInteger(after) && after > 0 ? `?after=${after}` : ''}`,
     });
 }

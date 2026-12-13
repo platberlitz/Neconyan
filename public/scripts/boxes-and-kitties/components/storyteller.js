@@ -158,11 +158,43 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     const humanFb1 = h('select', { id: `${id}-human-fb1`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'humaniser-fb1' } });
     const humanFb2 = h('select', { id: `${id}-human-fb2`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'humaniser-fb2' } });
 
-    const allControls = [select, storyFb1, storyFb2, proofPrimary, proofFb1, proofFb2, humanPrimary, humanFb1, humanFb2];
+    const streamToggle = h('input', {
+        type: 'checkbox',
+        id: `${id}-stream-story`,
+        dataset: { bkSetting: 'streamStory' },
+    });
+    const piecesToggle = h('input', {
+        type: 'checkbox',
+        id: `${id}-story-calls`,
+        dataset: { bkSetting: 'storyCalls' },
+    });
+
+    const allControls = [
+        select,
+        streamToggle,
+        piecesToggle,
+        storyFb1,
+        storyFb2,
+        proofPrimary,
+        proofFb1,
+        proofFb2,
+        humanPrimary,
+        humanFb1,
+        humanFb2,
+    ];
 
     const fieldRow = (labelText, control) => h('div', { class: 'bk-field' }, [
         h('label', { class: 'bk-field-label', for: control.id, text: labelText }),
         control,
+    ]);
+
+    const streamRow = h('label', { class: 'bk-check', for: streamToggle.id }, [
+        streamToggle,
+        h('span', { text: 'Show the story as it arrives' }),
+    ]);
+    const piecesRow = h('label', { class: 'bk-check', for: piecesToggle.id }, [
+        piecesToggle,
+        h('span', { text: 'Write in smaller parts' }),
     ]);
 
     const rolesDetails = h('details', { class: 'bk-setup-extra', dataset: { bkStoryteller: 'roles' } }, [
@@ -187,6 +219,8 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
             button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connections', onclick: () => openConnections() }),
         ]),
         hint,
+        streamRow,
+        piecesRow,
         rolesDetails,
     ]);
 
@@ -232,8 +266,11 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
         const hExcl2 = new Set([...hExcl1, ...(hFb1Val ? [hFb1Val] : [])]);
         fillProfileSelect(humanFb2, hFb2Val, storyteller, { allowEmpty: true, exclude: hExcl2 });
 
+        streamToggle.checked = values.streamStory !== false;
+        piecesToggle.checked = values.storyCalls === 'pieces';
+
         select.disabled = saving;
-        for (const ctl of [storyFb1, storyFb2, proofPrimary, proofFb1, proofFb2, humanPrimary, humanFb1, humanFb2]) {
+        for (const ctl of [streamToggle, piecesToggle, storyFb1, storyFb2, proofPrimary, proofFb1, proofFb2, humanPrimary, humanFb1, humanFb2]) {
             ctl.disabled = saving || offline;
         }
     }
@@ -267,6 +304,23 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
         savePatch(
             { narrator, narratorFallbacks },
             narrator.kind === 'none' ? 'Offline preview is on.' : 'Storyteller model saved.',
+        );
+    });
+
+    streamToggle.addEventListener('change', () => {
+        const streamStory = Boolean(streamToggle.checked);
+        savePatch(
+            { streamStory },
+            streamStory ? 'Live story streaming is on.' : 'Live story streaming is off.',
+        );
+    });
+    piecesToggle.addEventListener('change', () => {
+        const storyCalls = piecesToggle.checked ? 'pieces' : 'single';
+        savePatch(
+            { storyCalls },
+            storyCalls === 'pieces'
+                ? 'Smaller part-by-part story calls are on.'
+                : 'Single-call story writing is on.',
         );
     });
 

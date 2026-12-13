@@ -1,0 +1,263 @@
+// Piece-by-piece story generation modules (Wave 2A: storyCalls === 'pieces').
+// Splits turn, opening, and eligible battle prose into two focused calls
+// (reaction/impact + continuation/aftermath) whose combined block is validated
+// by the exact same Layer A, J3, Polish, and Trope Guard pipeline.
+
+import { NARRATION_LIMITS } from '../prompts/narration-format.js';
+import { narrativeModule, stripOverreachingPlayerLines } from './narrative.js';
+import { formatTaggedLines } from './prose-polish.js';
+import { casualtySayCount, depicts, dropForeignNumbers, revives } from './battle-narration.js';
+import { repairHintFor, verifyNarration } from '../verify.js';
+
+const TURN_FORMAT = [
+    'Write every line with a tag:',
+    '@narrate: story text in the second person',
+    '@say speakerId (expression): a line spoken by someone in the PRESENT list',
+    '@aside: one short remark in your own voice, at most one',
+].join('\n');
+
+const BATTLE_FORMAT = [
+    'Write every line with a tag:',
+    '@narrate: story text in the second person',
+    '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster',
+    '@aside: one short remark in your own voice, at most one',
+].join('\n');
+
+function priorPieceBlock(priorLines) {
+    const formatted = formatTaggedLines(priorLines);
+    if (!formatted) return '';
+    return [
+        'Part 1 has already been written and shown to the player. Continue directly from it without repeating its lines or re-narrating what already happened:',
+        formatted,
+    ].join('\n');
+}
+
+function reactionTask(ctx) {
+    const lines = [
+        'Write Part 1 of 2 (Reaction): show what the player character just did and the immediate result stated in the RULING.',
+        'One or two short paragraphs, about 60 to 100 words. Land the immediate physical consequence cleanly and stop before the room settles.',
+        TURN_FORMAT,
+        ctx?.writeForPlayer ? '@say pc (expression): an optional short reaction for the player character (at most one, colour only, never choosing an action)' : '',
+    ].filter(Boolean);
+    if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the player\'s impossible or rule-breaking attempt directly in-character, refuse it, and depict every consequence in MUST SHOW.');
+    if (ctx.critical) lines.splice(1, 0, 'This is a critical failure. Make the immediate blow land hard on the page.');
+    if (ctx.death) lines.splice(1, 0, 'The player character dies in this scene. Show it plainly; nobody comes to save them.');
+    return lines.join('\n');
+}
+
+function continuationTask(ctx) {
+    const lines = [
+        'Write Part 2 of 2 (Continuation): carry the scene forward from Part 1, show how the people present react or how the room shifts, and stop at the moment the next decision is needed.',
+        'One or two short paragraphs, about 60 to 100 words. Do not repeat Part 1 or contradict any settled fact in the RULING.',
+        priorPieceBlock(ctx.priorPiece),
+        TURN_FORMAT,
+        ctx?.writeForPlayer ? '@say pc (expression): an optional short spoken line for the player character (at most one, colour only)' : '',
+    ].filter(Boolean);
+    return lines.join('\n');
+}
+
+function openingArrivalTask(ctx) {
+    return [
+        'Write Part 1 of 2 (Arrival): open the story with where the player character stands right now and the immediate sensory setting.',
+        'One or two short paragraphs, about 50 to 90 words. Ground it in the premise and setting in the Game Master voice.',
+        TURN_FORMAT,
+        ctx?.writeForPlayer ? '@say pc (expression): at most one short line for the player character (colour only).' : '',
+    ].filter(Boolean).join('\n');
+}
+
+function openingSceneTask(ctx) {
+    return [
+        'Write Part 2 of 2 (Scene hook): continue directly from Part 1, introduce the people present and the live tension, and end just before the first decision.',
+        'One or two short paragraphs, about 50 to 90 words. Do not repeat Part 1.',
+        priorPieceBlock(ctx.priorPiece),
+        TURN_FORMAT,
+        ctx?.writeForPlayer ? '@say pc (expression): at most one short line for the player character (colour only).' : '',
+    ].filter(Boolean).join('\n');
+}
+
+function battleImpactTask(ctx) {
+    const lines = [
+        'Write Part 1 of 2 (Impact): narrate every action in ORDER and depict every MUST SHOW item plainly from the battle_round_outcome block.',
+        'One short paragraph, about 40 to 70 words. Use names, not numbers. Fighters marked DOWNED or DEAD stay silent and stay down.',
+        BATTLE_FORMAT,
+        ctx?.writeForPlayer ? '@say pc (expression): optional short line while standing (at most one, colour only)' : '',
+    ].filter(Boolean);
+    if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the impossible battle stunt in-character, refuse it, and depict every consequence and enemy action.');
+    if (ctx.death) lines.splice(1, 0, 'The player character dies in this round. Show it plainly; nobody comes to save them.');
+    else if (ctx.critical) lines.splice(1, 0, 'The player character\'s action is a critical failure. Make it hurt on the page.');
+    return lines.join('\n');
+}
+
+function battleAftermathTask(ctx) {
+    return [
+        'Write Part 2 of 2 (Aftermath): write one brief tactical aftermath beat (standing fighters shifting, footing, or pressure before the next round) continuing from Part 1.',
+        'One short paragraph, about 30 to 55 words. Use names, not numbers. Never revive or give dialogue to any DOWNED or DEAD fighter, and do not repeat Part 1.',
+        priorPieceBlock(ctx.priorPiece),
+        BATTLE_FORMAT,
+    ].filter(Boolean).join('\n');
+}
+
+// Piece-level relaxations: an individual piece can be shorter than a full turn's minChars
+// because the combined block is validated against the full Layer A contract.
+function wrapPieceModule(base, { isBattle = false } = {}) {
+    return Object.freeze({
+        ...base,
+        parse(text, ctx = {}) {
+            const parsed = base.parse(text, ctx);
+            if (!isBattle) return parsed;
+            const silencedIds = ctx.casualtySpeakers ?? [];
+            const spoke = casualtySayCount(text, silencedIds);
+            const numbers = ctx.block?.numbers ?? new Set();
+            let foreign = false;
+            const lines = parsed.lines
+                .map(line => {
+                    const res = dropForeignNumbers(line.text, numbers);
+                    if (res.dropped) foreign = true;
+                    return { ...line, text: res.text };
+                })
+                .filter(line => line.text);
+            const flags = [...parsed.flags];
+            if (foreign) flags.push('battle-number');
+            if (spoke > 0) flags.push('casualty-say');
+            return {
+                ...parsed,
+                lines,
+                flags: [...new Set(flags)],
+                ok: lines.some(line => line.tag === 'narrate'),
+                chars: lines.reduce((sum, line) => sum + line.text.length, 0),
+                casualtySays: spoke,
+            };
+        },
+        validate(parsed, ctx = {}) {
+            let current = parsed;
+            const pieceCtx = { ...ctx, minChars: 24 };
+            let result = verifyNarration(current, pieceCtx);
+            const extraAdvisories = [];
+            if (!result.ok && result.errors.length === 1 && result.errors[0] === 'persona-overreach') {
+                const stripped = stripOverreachingPlayerLines(current, pieceCtx);
+                if (stripped) {
+                    const recheck = verifyNarration(stripped, pieceCtx);
+                    if (recheck.ok) {
+                        current = stripped;
+                        result = recheck;
+                        extraAdvisories.push('persona-overreach-stripped');
+                    }
+                }
+            }
+            const errors = result.errors.filter(err => err !== 'too-short' || current.chars < 20);
+            const advisories = [...result.advisories, ...extraAdvisories];
+            if (isBattle) {
+                const text = (current?.lines ?? []).map(line => line.text).join('\n');
+                const pcName = ctx.persona?.name ?? '';
+                const casualties = (ctx.casualties ?? []).map(entry => entry.name).filter(Boolean);
+                if (ctx.requireMustShow) {
+                    const missing = (ctx.block?.mustShow ?? []).filter(item => !depicts(text, item, pcName));
+                    if (missing.length) errors.push('must-show-missing');
+                }
+                if ((current?.casualtySays ?? 0) >= 2) errors.push('casualty-spoke');
+                else if (current?.casualtySays) advisories.push('casualty-say');
+                if (revives(text, casualties, pcName, ctx.standingNames ?? [])) errors.push('casualty-revived');
+            }
+            return { ok: errors.length === 0, value: current, errors: [...new Set(errors)], advisories: [...new Set(advisories)] };
+        },
+        repairHint(errors) {
+            return repairHintFor(errors);
+        },
+    });
+}
+
+export const narrationReactionModule = wrapPieceModule(narrativeModule({
+    id: 'narration-reaction',
+    promptModuleId: 'narration',
+    maxTokens: 160,
+    task: reactionTask,
+}));
+
+export const narrationContinuationModule = wrapPieceModule(narrativeModule({
+    id: 'narration-continuation',
+    promptModuleId: 'narration',
+    maxTokens: 160,
+    task: continuationTask,
+}));
+
+export const openingArrivalModule = wrapPieceModule(narrativeModule({
+    id: 'opening-arrival',
+    promptModuleId: 'opening',
+    maxTokens: 160,
+    task: openingArrivalTask,
+}));
+
+export const openingSceneModule = wrapPieceModule(narrativeModule({
+    id: 'opening-scene',
+    promptModuleId: 'opening',
+    maxTokens: 160,
+    task: openingSceneTask,
+}));
+
+export const battleImpactModule = wrapPieceModule(narrativeModule({
+    id: 'battle-impact',
+    promptModuleId: 'battle-narration',
+    maxTokens: 150,
+    task: battleImpactTask,
+}), { isBattle: true });
+
+export const battleAftermathModule = wrapPieceModule(narrativeModule({
+    id: 'battle-aftermath',
+    promptModuleId: 'battle-narration',
+    maxTokens: 120,
+    task: battleAftermathTask,
+}), { isBattle: true });
+
+function normaliseKey(text) {
+    return String(text ?? '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Merges piece 1 and piece 2 lines cleanly, deduplicating repeated opening
+ * lines and capping asides, player lines, and total character budget.
+ */
+export function combinePieceLines(part1, part2, {
+    asidesPerTurn = NARRATION_LIMITS.asidesPerTurn,
+    maxChars = NARRATION_LIMITS.maxChars,
+} = {}) {
+    const first = Array.isArray(part1?.lines) ? part1.lines : [];
+    const second = Array.isArray(part2?.lines) ? part2.lines : [];
+    const seenKeys = new Set(first.map(line => normaliseKey(line.text)).filter(Boolean));
+    const merged = [];
+    let asides = 0;
+    let playerLines = 0;
+    let chars = 0;
+
+    const pushLine = (line, dedupe) => {
+        const text = String(line?.text ?? '').trim();
+        if (!text) return;
+        const key = normaliseKey(text);
+        if (dedupe && key && seenKeys.has(key)) return;
+        if (line.tag === 'aside') {
+            if (asides >= asidesPerTurn) return;
+            asides += 1;
+        }
+        if (line.tag === 'player') {
+            if (playerLines >= NARRATION_LIMITS.playerLinesPerTurn) return;
+            playerLines += 1;
+        }
+        if (chars + text.length > maxChars && merged.length > 0) return;
+        chars += text.length;
+        merged.push({ ...line, text });
+    };
+
+    for (const line of first) pushLine(line, false);
+    for (const line of second) pushLine(line, true);
+
+    const flags = [...new Set([...(part1?.flags ?? []), ...(part2?.flags ?? [])])];
+    const casualtySays = (part1?.casualtySays ?? 0) + (part2?.casualtySays ?? 0);
+    return {
+        lines: merged,
+        epitaph: part2?.epitaph ?? part1?.epitaph ?? null,
+        flags,
+        ok: merged.some(line => line.tag === 'narrate'),
+        chars,
+        casualtySays,
+        raw: [part1?.raw, part2?.raw].filter(Boolean).join('\n'),
+    };
+}

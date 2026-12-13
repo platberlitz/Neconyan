@@ -2,7 +2,6 @@
 // thin and the tests can drive the same code paths.
 
 import { createHash } from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -210,12 +209,12 @@ import {
 import { drawSurprise, surpriseOptions, surpriseScenario, templateSurprise } from './surprise.js';
 import { listUserScenarios, readUserScenario, removeUserScenario, requireUserScenario, writeUserScenario } from './store/user-scenarios.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
+import { createCampaignStreamHub } from './story-stream.js';
 import { WORLDGEN_TOTAL, runWorldgen, worldgenInput } from './worldgen/run.js';
 import { stockWorld } from './worldgen/stock.js';
 
 const JOB_PHASES = new Set(['narrating', 'rerolling']);
-const bus = new EventEmitter();
-bus.setMaxListeners(0);
+const streamHub = createCampaignStreamHub({ maxReplay: 128 });
 
 const jobFaults = new Map();
 const processedReports = new WeakSet();
@@ -265,6 +264,11 @@ export async function cancelCampaignWork(accountRoot, id, {
     tacticJobs.delete(key);
     const result = await runner.cancelCampaign(campaignJobKey(root, id), { reason, fence, join, timeoutMs });
     clearProgress(root, id);
+    if (fence) {
+        streamHub.clearCampaign(root, id);
+    } else if (streamHub.getSnapshot(root, id).liveStory) {
+        streamHub.publish(root, id, { type: 'story-reset', reason });
+    }
     if (clearPendingCheckpoint) {
         clearCheckpoint(root, id);
     }
@@ -286,13 +290,23 @@ function rootFor(accountRoot) {
 }
 
 function publish(root, id, payload) {
-    bus.emit(streamKey(root, id), payload);
+    return streamHub.publish(root, id, payload);
 }
 
 export function subscribe(accountRoot, id, listener) {
-    const key = streamKey(rootFor(accountRoot), assertCampaignId(id));
-    bus.on(key, listener);
-    return () => bus.off(key, listener);
+    return streamHub.subscribe(rootFor(accountRoot), assertCampaignId(id), frame => listener(frame.data));
+}
+
+export function subscribeCampaignStream(accountRoot, id, listener) {
+    return streamHub.subscribe(rootFor(accountRoot), assertCampaignId(id), listener);
+}
+
+export function replayCampaignStream(accountRoot, id, afterCursor) {
+    return streamHub.replaySince(rootFor(accountRoot), assertCampaignId(id), afterCursor);
+}
+
+export function getCampaignStreamSnapshot(accountRoot, id) {
+    return streamHub.getSnapshot(rootFor(accountRoot), assertCampaignId(id));
 }
 
 function signatureIdFor(campaign) {
@@ -459,8 +473,14 @@ const INITIAL_PROGRESS_LABELS = Object.freeze({
 
 const STEP_LABELS = Object.freeze({
     opening: 'Writing the opening scene',
+    'opening-arrival': 'Setting the opening',
+    'opening-scene': 'Opening the first scene',
     narration: 'Writing what happens',
+    'narration-reaction': 'Writing the immediate reaction',
+    'narration-continuation': 'Continuing the scene',
     'battle-narration': 'Describing the battle round',
+    'battle-impact': 'Describing the clash',
+    'battle-aftermath': 'Describing the aftermath',
     epilogue: 'Writing the ending',
     choices: 'Weighing your next moves',
     'scene-plan': 'Planning the scene',
@@ -637,6 +657,8 @@ async function resolveNarrator(root) {
                 ...narratorOverride,
                 concurrency: normaliseConcurrency(narratorOverride.concurrency ?? setting.concurrency),
                 routes: narratorOverride.routes ?? null,
+                streamStory: narratorOverride.streamStory ?? setting.streamStory,
+                storyCalls: STORY_CALL_MODES.includes(narratorOverride.storyCalls) ? narratorOverride.storyCalls : setting.storyCalls,
             },
             reason: null,
         };
@@ -802,12 +824,13 @@ async function decisionFor(root, { onRouteNotice = null } = {}) {
     return decision;
 }
 
-async function stepContext(root, narrator, { signal = null, onStep = null, onRouteNotice = null, attemptTimeoutMs = null, deadlineAt = null, checkFence = null, durableJob = null } = {}) {
+async function stepContext(root, narrator, { signal = null, onStep = null, onRouteNotice = null, onArtifact = null, attemptTimeoutMs = null, deadlineAt = null, checkFence = null, durableJob = null } = {}) {
     return createStepContext({
         directories: narrator?.directories ?? null,
         signal,
         onStep,
         onRouteNotice,
+        onArtifact,
         decision: await decisionFor(root, { onRouteNotice }),
         limits: narrator?.limits ?? null,
         routes: narrator?.routes ?? null,
@@ -936,15 +959,31 @@ async function executeJob(job) {
         reportRouteNotice(root, id, notice);
         const existing = readCheckpoint(root, id);
         if (existing && existing.jobId === job.id) {
-            const history = Array.isArray(existing.routeHistory) ? [...existing.routeHistory, notice].slice(-12) : [notice];
-            patchCheckpoint(root, id, { routeHistory: history });
+            patchCheckpoint(root, id, { routeNotice: notice });
         }
+    };
+    const onArtifact = (stepKey, artifact) => {
+        if (job.abandoned || isCampaignFenced(root, id)) return;
+        if (!stepKey || !artifact || artifact.source === 'fallback') return;
+        const existing = readCheckpoint(root, id);
+        if (!existing || existing.jobId !== job.id) return;
+        const acceptedParts = { ...(existing.acceptedParts ?? {}), [stepKey]: artifact };
+        patchCheckpoint(root, id, {
+            stepKeys: Object.keys(acceptedParts),
+            acceptedParts,
+        });
+    };
+    const onStoryEvent = event => {
+        if (!event || job.abandoned || isCampaignFenced(root, id)) return;
+        runner.touch(job.id);
+        publish(root, id, event);
     };
     const durableJob = job.durableJob ?? null;
     const jobContext = await stepContext(root, narrator, {
         signal: job.signal,
         onStep,
         onRouteNotice,
+        onArtifact,
         attemptTimeoutMs: job.attemptTimeoutMs,
         deadlineAt: job.deadlineAt,
         checkFence: () => job.abandoned || isCampaignFenced(root, id),
@@ -989,12 +1028,14 @@ async function executeJob(job) {
                 baseSeq: loaded.state.seq,
                 turn: loaded.state.turn,
                 phase: loaded.state.phase,
+                storyCalls: narrator.storyCalls ?? DEFAULT_STORY_CALLS,
                 eventTypes: prepared.events.map(event => event.type),
             });
             const existingRec = reconcileCheckpoint(root, id, loaded.state);
-            const resumedParts = (existingRec.status === 'resumable'
+            const isResumable = existingRec.action === 'resumable'
                 && existingRec.checkpoint.operation === job.kind
-                && existingRec.checkpoint.inputHash === inputHash
+                && existingRec.checkpoint.inputHash === inputHash;
+            const resumedParts = (isResumable
                 && existingRec.checkpoint.acceptedParts
                 && typeof existingRec.checkpoint.acceptedParts === 'object')
                 ? existingRec.checkpoint.acceptedParts
@@ -1018,8 +1059,8 @@ async function executeJob(job) {
                         phase: 'starting',
                         label: INITIAL_PROGRESS_LABELS[job.kind] || 'The Game Master is writing',
                     },
-                    routeHistory: jobContext.routeHistory,
-                    createdAt: existingRec.status === 'resumable' ? existingRec.checkpoint.createdAt : now(),
+                    routeNotices: jobContext.routeHistory,
+                    createdAt: isResumable ? existingRec.checkpoint.createdAt : now(),
                 });
             }
             let narrated;
@@ -1035,6 +1076,10 @@ async function executeJob(job) {
                     at: game.at,
                     game,
                     resolveEvidence: resolveEvidenceFor(root, loaded, world),
+                    streamStory: narrator.streamStory !== false,
+                    storyCalls: narrator.storyCalls ?? DEFAULT_STORY_CALLS,
+                    onStoryEvent,
+                    jobId: job.id,
                 });
             } catch (error) {
                 if (job.abandoned && !job.timedOut) return;
@@ -1064,7 +1109,7 @@ async function executeJob(job) {
                     patchCheckpoint(root, id, {
                         stepKeys: Object.keys(acceptedParts),
                         acceptedParts,
-                        routeHistory: jobContext.routeHistory,
+                        routeNotices: jobContext.routeHistory,
                     });
                 }
             }
@@ -1135,22 +1180,89 @@ async function executeOpening(job) {
         if (job.abandoned || isCampaignFenced(root, id)) return;
         runner.touch(job.id);
         reportProgress(root, id, { ...patch, kind: 'opening', startedAt: job.startedAt });
+        patchCheckpoint(root, id, {
+            progress: {
+                step: patch?.step ?? 'opening',
+                phase: patch?.phase ?? 'calling',
+                label: patch?.label ?? '',
+            },
+        });
     };
     const onRouteNotice = notice => {
         if (job.abandoned || isCampaignFenced(root, id)) return;
         runner.touch(job.id);
         reportRouteNotice(root, id, notice);
+        const existing = readCheckpoint(root, id);
+        if (existing && existing.jobId === job.id) {
+            patchCheckpoint(root, id, { routeNotice: notice });
+        }
+    };
+    const onArtifact = (stepKey, artifact) => {
+        if (job.abandoned || isCampaignFenced(root, id)) return;
+        if (!stepKey || !artifact || artifact.source === 'fallback') return;
+        const existing = readCheckpoint(root, id);
+        if (!existing || existing.jobId !== job.id) return;
+        const acceptedParts = { ...(existing.acceptedParts ?? {}), [stepKey]: artifact };
+        patchCheckpoint(root, id, {
+            stepKeys: Object.keys(acceptedParts),
+            acceptedParts,
+        });
+    };
+    const onStoryEvent = event => {
+        if (!event || job.abandoned || isCampaignFenced(root, id)) return;
+        runner.touch(job.id);
+        publish(root, id, event);
     };
     const durableJob = job.durableJob ?? null;
     const jobContext = await stepContext(root, narrator, {
         signal: job.signal,
         onStep,
         onRouteNotice,
+        onArtifact,
         attemptTimeoutMs: job.attemptTimeoutMs,
         deadlineAt: job.deadlineAt,
         checkFence: () => job.abandoned || isCampaignFenced(root, id),
         durableJob,
     });
+    const openingInputHash = checkpointInputHash({
+        operation: 'opening',
+        baseSeq: loaded.state.seq,
+        turn: loaded.state.turn,
+        phase: loaded.state.phase,
+        storyCalls: narrator.storyCalls ?? DEFAULT_STORY_CALLS,
+    });
+    const openingRec = reconcileCheckpoint(root, id, loaded.state);
+    const openingResumable = openingRec.action === 'resumable'
+        && openingRec.checkpoint.operation === 'opening'
+        && openingRec.checkpoint.inputHash === openingInputHash;
+    const openingParts = (openingResumable
+        && openingRec.checkpoint.acceptedParts
+        && typeof openingRec.checkpoint.acceptedParts === 'object')
+        ? openingRec.checkpoint.acceptedParts
+        : {};
+    for (const [stepKey, artifact] of Object.entries(openingParts)) {
+        if (!jobContext.artifacts.has(stepKey)) {
+            jobContext.artifacts.set(stepKey, artifact);
+        }
+    }
+    if (!job.abandoned && !isCampaignFenced(root, id)) {
+        writeCheckpoint(root, id, {
+            operation: 'opening',
+            baseSeq: loaded.state.seq,
+            inputHash: openingInputHash,
+            jobId: job.id,
+            phase: loaded.state.phase,
+            stepKeys: Object.keys(openingParts),
+            acceptedParts: openingParts,
+            progress: {
+                step: 'opening',
+                phase: 'starting',
+                label: INITIAL_PROGRESS_LABELS.opening,
+            },
+            routeNotices: jobContext.routeHistory,
+            createdAt: openingResumable ? openingRec.checkpoint.createdAt : now(),
+        });
+    }
     reportProgress(root, id, {
         kind: 'opening',
         step: 'opening',
@@ -1179,6 +1291,10 @@ async function executeOpening(job) {
                     at: game.at,
                     game,
                     resolveEvidence: resolveEvidenceFor(root, loaded, world),
+                    streamStory: narrator.streamStory !== false,
+                    storyCalls: narrator.storyCalls ?? DEFAULT_STORY_CALLS,
+                    onStoryEvent,
+                    jobId: job.id,
                 }),
             },
         ], { scope: 'turn' });
