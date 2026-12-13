@@ -177,3 +177,62 @@ test('a lorebook and an entry called Default keep their names in the lorebook to
     await expect(jump).toHaveCount(1);
     await expect.soft(jump).toHaveText('Default');
 });
+
+test('health findings and version history keep user-typed names called Default', async ({ app }) => {
+    test.setTimeout(240000);
+    const account = await openGerman(app);
+    await account.post('/api/worldinfo/edit', {
+        name: 'Harbour book',
+        data: {
+            entries: {
+                0: { ...entry(0, 'Default'), key: [], selective: false, constant: false },
+                1: { ...entry(1, 'Default'), key: ['Default'], selective: false, constant: false },
+                2: { ...entry(2, 'Settings'), key: ['Default'], selective: false, constant: false },
+            },
+        },
+    });
+    const page = await openPage(account);
+    await page.evaluate(() => window.NeconyanShell.openTab('characters', 'world-info'));
+    await expect(page.locator('#world_editor_select option', { hasText: 'Harbour book' })).toBeAttached();
+    await page.evaluate(() => {
+        const option = [...document.querySelectorAll('#world_editor_select option')].find(candidate => candidate.value !== '' && candidate.textContent === 'Harbour book');
+        globalThis.$('#world_editor_select').val(option.value).trigger('change');
+    });
+    await expect(page.locator('#world_popup_entries_list .world_entry[uid="0"]')).toBeAttached();
+
+    const historyButton = page.locator('#neco-lore-history-button');
+    await expect(historyButton).toBeEnabled();
+    await historyButton.click();
+    await page.locator('#neco-lore-commit-message').fill('Default');
+    await page.locator('#neco-lore-history [data-commit]').click();
+    const commitMessage = page.locator('.neco-lore-history-list button strong');
+    await expect(commitMessage).toHaveCount(1);
+    await page.evaluate(probeId => {
+        const probe = document.createElement('span');
+        probe.id = probeId;
+        probe.textContent = 'Default';
+        document.body.append(probe);
+    }, 'translated-names-history-probe');
+    await expect(page.locator('#translated-names-history-probe')).toHaveText('Standard');
+    await expect.soft(commitMessage).toHaveText('Default');
+
+    await page.locator('#neco-lore-tab-health').click();
+    const rows = page.locator('.neco-lore-health-results li');
+    await expect(rows).toHaveCount(2);
+    await page.evaluate(probeId => {
+        const probe = document.createElement('span');
+        probe.id = probeId;
+        probe.textContent = 'Default';
+        document.body.append(probe);
+    }, 'translated-names-health-probe');
+    await expect(page.locator('#translated-names-health-probe')).toHaveText('Standard');
+
+    const neverActivatable = rows.nth(0);
+    await expect.soft(neverActivatable.locator('p')).toHaveText('Eintrag „Default“ hat weder primäre Schlüssel noch eine alternative Aktivierungsquelle – er kann nie aktiviert werden.');
+
+    const duplicateKey = rows.nth(1);
+    await expect.soft(duplicateKey.locator('p')).toHaveText('Einträge "Default" and "Settings" teilen sich den primären Schlüssel „Default“ – sie konkurrieren um dieselbe Aktivierung.');
+    await expect.soft(duplicateKey.locator('code')).toHaveText('Default');
+    await expect.soft(duplicateKey.locator('.neco-lore-actions button').nth(0)).toHaveText('Zu Default springen');
+    await expect.soft(duplicateKey.locator('.neco-lore-actions button').nth(1)).toHaveText('Zu Settings springen');
+});

@@ -250,14 +250,27 @@ export async function act(action, { refresh = true } = {}) {
     }
 }
 
-async function switchTab(tab) {
+/** Refreshes the active tab without locking navigation or controls; defers redraw while a pointer is pressed. */
+async function refreshPanel() {
+    const scope = getMewmoryScope();
+    await refreshMewmory(filters());
+    if (scope !== getMewmoryScope()) return;
+    if (ui.root?.contains(activePress?.control) && activePress.scope === scope) {
+        renderAfterPress = true;
+    } else {
+        render();
+    }
+}
+
+/** Switches the active Mewmory tab immediately and refreshes its view without locking other tabs. Exported for focused lifecycle tests. */
+export async function switchTab(tab) {
     retryFailedViews();
     ui.tab = tab;
     ui.offset = 0;
     ui.source = null;
     ui.editor = null;
     render();
-    await act(() => refreshMewmory(filters()), { refresh: false });
+    await refreshPanel();
 }
 
 function openEditor(record = null, kind = 'event') {
@@ -3024,12 +3037,14 @@ function createNavigation() {
         tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-controls', 'mewmory-pane-' + id);
         tab.addEventListener('keydown', event => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            if (ui.running || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             event.preventDefault();
             const current = tabs.findIndex(([key]) => key === id);
             const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
                 : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-            void switchTab(tabs[next][0]).then(() => document.getElementById('mewmory-tab-' + tabs[next][0])?.focus());
+            const nextId = tabs[next][0];
+            void switchTab(nextId);
+            document.getElementById('mewmory-tab-' + nextId)?.focus();
         });
         navigation.append(tab);
     }
@@ -3067,6 +3082,22 @@ function queueRender() {
         }
         render();
     });
+}
+
+/** Resolves header status pill text and visual state so locking panel actions never look idle. */
+export function panelStatus({
+    error = '', restoreMessage = '', restorationStatus = '',
+    loading = false, busy = false, preparing = false, running = false,
+    enabled = false, extractorOn = false, waiting = false, pendingReview = 0, readyStatus = '',
+} = {}) {
+    const text = error || restoreMessage || (loading ? 'Loading this chat’s memory…'
+        : busy || preparing ? 'Updating memories…'
+            : running ? 'Working...'
+                : enabled ? readyStatus : 'Off');
+    const state = error || restorationStatus === 'failed' ? 'error'
+        : loading || busy || preparing || restorationStatus === 'pending' || running ? 'busy'
+            : enabled ? extractorOn && !waiting && !pendingReview ? 'ready' : 'warning' : 'off';
+    return { text, state };
 }
 
 function render() {
@@ -3171,14 +3202,25 @@ function render() {
     const reading = !extractorOn ? t`Facts and events is switched off. Original passages remain searchable.`
         : waiting ? t`Messages are waiting for a memory update.` : pendingReview ? t`Messages read.` : t`Up to date`;
     const readyStatus = pendingReview ? [reading, reviewCountLabel(pendingReview)].join(' ') : reading;
-    const status = node('p', 'mewmory-status', mewmory.error || restoreMessage || (mewmory.loading ? 'Loading this chat’s memory…' : mewmory.busy || mewmory.preparing ? 'Updating memories…'
-        : mewmory.view?.enabled ? readyStatus : 'Off'));
+    const headerStatus = panelStatus({
+        error: mewmory.error,
+        restoreMessage,
+        restorationStatus: restoration?.status,
+        loading: mewmory.loading,
+        busy: mewmory.busy,
+        preparing: mewmory.preparing,
+        running: Boolean(ui.running),
+        enabled: Boolean(mewmory.view?.enabled),
+        extractorOn: Boolean(extractorOn),
+        waiting,
+        pendingReview,
+        readyStatus,
+    });
+    const status = node('p', 'mewmory-status', headerStatus.text);
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     status.dataset.error = String(Boolean(mewmory.error));
-    status.dataset.state = mewmory.error || restoration?.status === 'failed' ? 'error'
-        : mewmory.loading || mewmory.busy || mewmory.preparing || restoration?.status === 'pending' ? 'busy'
-            : mewmory.view?.enabled ? extractorOn && !waiting && !pendingReview ? 'ready' : 'warning' : 'off';
+    status.dataset.state = headerStatus.state;
     heading.append(where, status, button('Refresh', () => {
         retryFailedViews();
         return act(() => refreshMewmory(filters(), { force: true }), { refresh: false });
@@ -3275,6 +3317,6 @@ export async function mountMewmory(root) {
         window.addEventListener('mewmory:updated', queueRender);
     }
     render();
-    await act(() => refreshMewmory(filters()), { refresh: false });
+    await refreshPanel();
     notifyMewmory();
 }

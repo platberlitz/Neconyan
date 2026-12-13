@@ -55,17 +55,33 @@ export async function renderLore(workspace, main) {
     select.dataset.i18nIgnore = '';
     select.setAttribute('aria-label', 'Attach existing lorebook');
     const attachedNames = () => new Set(workspace.session.draft.books.filter(book => !book.detached).map(book => book.name.toLocaleLowerCase()));
+    let libraryLoaded = false;
+    let libraryRequest = 0;
     const listLibrary = async () => {
+        const requestId = ++libraryRequest;
+        let names;
+        try {
+            ({ names } = await listCreatorLibraryBooks());
+        } catch {
+            return;
+        }
+        if (requestId !== libraryRequest || !picker.button.isConnected) return;
         const attached = attachedNames();
-        const { names } = await listCreatorLibraryBooks();
+        libraryLoaded = true;
         select.replaceChildren(...names.filter(item => !attached.has(item.toLocaleLowerCase())).map(item => new Option(item, item)));
+        picker.sync();
     };
     const picker = createSelectPicker(select, {
-        labels: () => ({ title: translate('Attach existing'), subtitle: formatInterfaceCount('catelier_library_books', select.options.length, globalThis.SillyTavern?.getContext?.()), search: translate('Search lorebooks…'), placeholder: translate('Attach existing') }),
+        labels: () => ({
+            title: translate('Attach existing'),
+            subtitle: libraryLoaded ? formatInterfaceCount('catelier_library_books', select.options.length, globalThis.SillyTavern?.getContext?.()) : '',
+            search: translate('Search lorebooks…'),
+            placeholder: translate('Attach existing'),
+        }),
         buttonId: 'creator-attach-picker-button',
         panelId: 'creator-attach-picker-panel',
         sortByLabel: true,
-        onOpen: () => listLibrary().then(() => picker.sync()),
+        onOpen: () => { listLibrary(); },
         onToggle: option => {
             option.selected = false;
             picker.close({ restoreFocus: true });

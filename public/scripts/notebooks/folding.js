@@ -8,6 +8,65 @@ function shortKey(value) {
     return `h_${(first >>> 0).toString(16).padStart(8, '0')}${(second >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+function isSpaceOrTab(char) {
+    return char === ' ' || char === '\t';
+}
+
+function isBlockIdChar(code) {
+    return (code >= 48 && code <= 57)
+        || (code >= 65 && code <= 90)
+        || (code >= 97 && code <= 122)
+        || code === 95
+        || code === 45;
+}
+
+function parseFenceLine(line) {
+    let index = 0;
+    while (index < 3 && index < line.length && line[index] === ' ') index++;
+    const char = line[index];
+    if (char !== '`' && char !== '~') return null;
+    let end = index;
+    while (end < line.length && line[end] === char) end++;
+    const length = end - index;
+    if (length < 3) return null;
+    return { char, length, rest: line.slice(end) };
+}
+
+function stripClosingAtxHashes(text) {
+    let end = text.length;
+    while (end > 0 && isSpaceOrTab(text[end - 1])) end--;
+    const hashEnd = end;
+    while (end > 0 && text[end - 1] === '#') end--;
+    if (end === hashEnd || end === 0 || !isSpaceOrTab(text[end - 1])) return text;
+    while (end > 0 && isSpaceOrTab(text[end - 1])) end--;
+    return text.slice(0, end);
+}
+
+function parseAtxHeading(line) {
+    let index = 0;
+    while (index < 3 && index < line.length && line[index] === ' ') index++;
+    const hashStart = index;
+    while (index < line.length && line[index] === '#' && index - hashStart < 6) index++;
+    const level = index - hashStart;
+    if (level === 0) return null;
+    if (index < line.length && !isSpaceOrTab(line[index])) return null;
+    while (index < line.length && isSpaceOrTab(line[index])) index++;
+    return { level, text: stripClosingAtxHashes(line.slice(index)) };
+}
+
+function stripTrailingBlockId(text) {
+    let end = text.length;
+    while (end > 0 && /\s/.test(text[end - 1])) end--;
+    const idEnd = end;
+    while (end > 0 && isBlockIdChar(text.charCodeAt(end - 1))) end--;
+    if (end === idEnd || end === 0 || text[end - 1] !== '^') return text;
+    const caret = end - 1;
+    if (caret === 0 || !/\s/.test(text[caret - 1])) return text;
+    let cut = caret - 1;
+    while (cut > 0 && /\s/.test(text[cut - 1])) cut--;
+    return text.slice(0, cut);
+}
+
 /** Use the store's property-block boundaries without parsing or rewriting its contents. */
 export function splitNoteFrontmatter(text) {
     const source = String(text ?? '');
@@ -43,21 +102,21 @@ export function headingSections(source) {
     for (let index = 0; index < lines.length; index++) {
         const line = lines[index];
         if (line.start < bodyStart) continue;
-        const fenced = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line.text);
+        const fenced = parseFenceLine(line.text);
         if (fence) {
-            if (fenced && fenced[1][0] === fence.char && fenced[1].length >= fence.length && !fenced[2].trim()) fence = null;
+            if (fenced && fenced.char === fence.char && fenced.length >= fence.length && !fenced.rest.trim()) fence = null;
             continue;
         }
-        if (fenced && !(fenced[1][0] === '`' && fenced[2].includes('`'))) {
-            fence = { char: fenced[1][0], length: fenced[1].length };
+        if (fenced && !(fenced.char === '`' && fenced.rest.includes('`'))) {
+            fence = { char: fenced.char, length: fenced.length };
             continue;
         }
-        const atx = /^ {0,3}(#{1,6})(?:[ \t]+(.*?)|[ \t]*)$/.exec(line.text);
+        const atx = parseAtxHeading(line.text);
         const underline = !atx && line.text.trim() && !/^ {4}|^\t|^ {0,3}[>\-+*]\s/.test(line.text)
             ? /^ {0,3}(=+|-+)[ \t]*$/.exec(lines[index + 1]?.text ?? '') : null;
         if (!atx && !underline) continue;
-        const level = atx ? atx[1].length : underline[1][0] === '=' ? 1 : 2;
-        const title = (atx ? (atx[2] ?? '').replace(/[ \t]+#+[ \t]*$/, '') : line.text.trim()).replace(/\s+\^[A-Za-z0-9_-]+\s*$/, '').trim();
+        const level = atx ? atx.level : underline[1][0] === '=' ? 1 : 2;
+        const title = stripTrailingBlockId(atx ? atx.text : line.text.trim()).trim();
         const lastLine = underline ? lines[++index] : line;
         while (ancestors.length && ancestors.at(-1).level >= level) ancestors.pop();
         const identity = JSON.stringify([ancestors.map(item => item.key), level, title]);

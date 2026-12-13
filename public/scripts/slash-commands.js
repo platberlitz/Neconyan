@@ -1,5 +1,6 @@
 import { Fuse, DOMPurify } from '../lib.js';
 import { canUseNegativeLookbehind, copyText, escapeHtml, findPersona, flashHighlight, resolveAvatarData } from './utils.js';
+import { revealToolReplyMember } from './tool-reply-view.js';
 import { getCharacterChatName } from './character-names.js';
 
 import {
@@ -3553,6 +3554,7 @@ export function initDefaultSlashCommands() {
             const messageElement = document.querySelector(`#chat .mes[mesid="${messageIndex}"]`);
 
             if (messageElement instanceof HTMLElement && chatContainer instanceof HTMLElement) {
+                revealToolReplyMember(messageElement);
                 const elementRect = messageElement.getBoundingClientRect();
                 const containerRect = chatContainer.getBoundingClientRect();
 

@@ -29,6 +29,7 @@ let directionWrap = null;
 let directionInput = null;
 let wordCount = null;
 let barStatus = null;
+let barStatusSaveWait = false;
 let thinkingPopup = null;
 let drawer = null;
 let drawerContent = null;
@@ -181,6 +182,11 @@ export function getPrewriteTray() {
     return prewriteTray;
 }
 
+function setBarStatus(text, { saveWait = false } = {}) {
+    barStatusSaveWait = Boolean(saveWait);
+    if (barStatus) barStatus.textContent = text;
+}
+
 /** The direction typed for the next passage, as the bar holds it. */
 export function getDirectionText() {
     return directionInput?.value?.trim() ?? '';
@@ -190,7 +196,7 @@ async function onContinue() {
     if (api.isBusy()) {
         return;
     }
-    if (barStatus) barStatus.textContent = '';
+    setBarStatus('');
     const textarea = document.getElementById('send_textarea');
     const hasText = Boolean(textarea && String(textarea.value).length);
     const direction = directionInput?.value?.trim() ?? '';
@@ -202,18 +208,19 @@ async function runHistoryAction(kind, label) {
     if (kind === 'retry') {
         const availability = api.storyRetryAvailability();
         if (!availability.available) {
-            if (barStatus) barStatus.textContent = availability.reason;
+            refreshBar();
+            setBarStatus(availability.reason, { saveWait: Boolean(api.RETRY_SAVE_REASON) && availability.reason === api.RETRY_SAVE_REASON });
             api.toast('info', availability.reason);
             openRoleRouting(availability.role);
             return;
         }
     }
     const context = { ...api.ctx() };
-    if (barStatus) barStatus.textContent = '';
+    setBarStatus('');
     try {
         const completed = await api[kind]();
         if (completed === true && sameChat(context) && barStatus && !bar.hidden && !barStatus.textContent) {
-            barStatus.textContent = `${label} complete.`;
+            setBarStatus(`${label} complete.`);
         }
     } catch (error) {
         console.error(`[Story Mode] ${kind} failed`, error);
@@ -226,7 +233,7 @@ async function runHistoryAction(kind, label) {
 /** Called from afterGeneration, not from streamed-token updates. */
 export function reportGenerationResult(action) {
     if (action?.success && action.context && sameChat(action.context) && barStatus && !bar.hidden) {
-        barStatus.textContent = 'Continuation added.';
+        setBarStatus('Continuation added.');
     }
 }
 
@@ -269,7 +276,7 @@ export function setDirectionText(text) {
 }
 
 export function clearDirectionInput(submitted) {
-    if (submitted === undefined && barStatus) barStatus.textContent = '';
+    if (submitted === undefined) setBarStatus('');
     if (directionInput && (submitted === undefined || directionInput.value.trim() === submitted)) {
         directionInput.value = '';
         refreshDirectionToggle();
@@ -345,6 +352,9 @@ export function refreshBar() {
         if (retry.title !== title) retry.title = title;
         const description = document.getElementById('sbstory-retry-reason');
         if (description.textContent !== reason) description.textContent = reason;
+        if (barStatusSaveWait && reason !== api.RETRY_SAVE_REASON) {
+            setBarStatus('');
+        }
     }
     for (const [id, enabled] of [['sbstory-undo', revertable], ['sbstory-redo', api.canRedo()], ['sbstory-export', words > 0]]) {
         const button = document.getElementById(id);
@@ -860,6 +870,9 @@ export function bindEscapeSave() {
         const hint = document.getElementById('sbstory-rewrite-context-hint');
         if (hint) hint.textContent = rewriteContextHint();
     }, { signal: listenerController.signal });
+    if (api.RETRY_AVAILABILITY_EVENT) {
+        window.addEventListener(api.RETRY_AVAILABILITY_EVENT, refreshBar, { signal: listenerController.signal });
+    }
     document.addEventListener('keydown', (event) => {
         if (event.isComposing) return;
         const editButton = event.key === ' ' && event.target instanceof Element ? event.target.closest('.mes_edit') : null;
@@ -1377,6 +1390,7 @@ export function unmountAll() {
     directionInput = null;
     wordCount = null;
     barStatus = null;
+    barStatusSaveWait = false;
     drawer = null;
     drawerContent = null;
     drawerRerenderPending = false;

@@ -16,6 +16,22 @@ function element(tag, className, text) {
     return node;
 }
 
+export function syncSelectPickerSubtitle(parts, subtitle, createNode = text => element('span', 'sb-chat-picker-owner', text)) {
+    if (!parts?.titles) return;
+    const next = subtitle || '';
+    if (next) {
+        if (!parts.subtitle) {
+            parts.subtitle = createNode(next);
+            parts.titles.append(parts.subtitle);
+        } else if (parts.subtitle.textContent !== next) {
+            parts.subtitle.textContent = next;
+        }
+    } else if (parts.subtitle) {
+        parts.subtitle.remove();
+        parts.subtitle = null;
+    }
+}
+
 function icon(className) {
     const node = element('i', className);
     node.setAttribute('aria-hidden', 'true');
@@ -280,7 +296,7 @@ export function createSelectPicker(select, {
         return wrap;
     }
 
-    function render() {
+    function render(currentLabels = null) {
         const { list, count, status, search, clear } = parts;
         const active = document.activeElement;
         const focused = active && list.contains(active) ? controls.get(active) : null;
@@ -327,6 +343,7 @@ export function createSelectPicker(select, {
             // A row that left the list hands focus to its neighbour, so keys keep working in the panel.
             (node ?? buttons[Math.min(focusedIndex, buttons.length - 1)] ?? search).focus({ preventScroll: true });
         }
+        syncSelectPickerSubtitle(parts, (currentLabels ?? labels()).subtitle);
         position();
     }
 
@@ -439,7 +456,6 @@ export function createSelectPicker(select, {
         const header = element('div', 'sb-chat-picker-header');
         const titles = element('div', 'sb-chat-picker-titles');
         titles.append(element('strong', 'sb-chat-picker-title', text.title));
-        if (text.subtitle) titles.append(element('span', 'sb-chat-picker-owner', text.subtitle));
         const count = element('span', 'sb-chat-picker-count');
         let clear = null;
         if (multiple) {
@@ -468,14 +484,14 @@ export function createSelectPicker(select, {
         status.setAttribute('role', 'status');
         panel.append(header, search, list, status);
         panel.addEventListener('keydown', keydown);
-        parts = { list, count, status, search, clear };
+        parts = { titles, subtitle: null, list, count, status, search, clear };
         // A popup is a modal dialog: anything outside it cannot be pressed, so the list goes inside.
         (button.closest('dialog') ?? document.body).append(panel);
         // Some sheets, such as the prompt editor on phones, sit above the usual floating layer.
         const level = stackLevel(button);
         if (level >= (Number.parseInt(getComputedStyle(panel).zIndex, 10) || 0)) panel.style.zIndex = String(level + 1);
         button.setAttribute('aria-expanded', 'true');
-        render();
+        render(text);
         if (!panel) return;
         revealUi(panel, { distance: 0 });
         const current = list.querySelector('.is-current');

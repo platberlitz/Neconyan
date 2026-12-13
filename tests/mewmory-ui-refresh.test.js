@@ -5,6 +5,7 @@ import { beforeEach, expect, jest, test } from '@jest/globals';
 const chat = [];
 const chatMetadata = {};
 const saveMetadata = jest.fn(async () => true);
+let chatId = 'first';
 let generation = 1;
 
 global.toastr = { info: jest.fn(), success: jest.fn(), warning: jest.fn(), error: jest.fn() };
@@ -20,7 +21,7 @@ const holds = { held: false };
 const watchServerWriteHolds = jest.fn(() => holds.held ? null : { signal: new AbortController().signal, done: () => {} });
 jest.unstable_mockModule('../public/script.js', () => ({
     characters: [{ avatar: 'Mara.png' }], this_chid: 0, chat_metadata: chatMetadata, is_send_press: false, chat,
-    getCurrentChatId: () => 'first', getChatGeneration: () => generation, getMaxContextTokens: () => 100000,
+    getCurrentChatId: () => chatId, getChatGeneration: () => generation, getMaxContextTokens: () => 100000,
     flushPendingChatSaves: async () => true, getRequestHeaders: () => ({}), saveMetadata,
     saveChatConditional: jest.fn(async () => true), getChat: jest.fn(async () => true),
     carryServerWrites, refreshCurrentChatFromSaved, watchServerWriteHolds,
@@ -60,7 +61,7 @@ jest.unstable_mockModule('../public/scripts/events.js', () => ({
     eventSource: { on },
 }));
 
-const { act, manualHideDisabled } = await import('../public/scripts/mewmory/ui.js');
+const { act, manualHideDisabled, panelStatus, switchTab } = await import('../public/scripts/mewmory/ui.js');
 const { getMewmoryScope, initMewmory, MEWMORY_CONFIG_CHANGED_KEY, mewmory, prepareMewmoryGeneration,
     refreshMewmory, validateMewmoryGeneration } = await import('../public/scripts/mewmory/index.js');
 const { mewmoryConfigAutosave } = await import('../public/scripts/mewmory/config-autosave.js');
@@ -74,7 +75,10 @@ const settle = async () => {
 let gate;
 let inspects;
 beforeEach(() => {
+    chatId = 'first';
     generation++;
+    global.window.setTimeout.mockReset();
+    global.window.clearTimeout.mockReset();
     document.visibilityState = 'visible';
     Object.keys(chatMetadata).forEach(key => delete chatMetadata[key]);
     chat.splice(0);
@@ -483,4 +487,217 @@ test('an answer that keeps reporting hidden messages is asked about again ever m
     }
     expect(asked()).toBe(6);
     expect(waits).toEqual([1500, 3000, 6000, 12000, 15000]);
+});
+
+test('panelStatus shows busy Working... while an action runs even when Mewmory is off or up to date', () => {
+    expect(panelStatus({ enabled: false, running: true })).toEqual({ text: 'Working...', state: 'busy' });
+    expect(panelStatus({ enabled: true, extractorOn: true, readyStatus: 'Up to date', running: true }))
+        .toEqual({ text: 'Working...', state: 'busy' });
+    expect(panelStatus({ enabled: false, running: false })).toEqual({ text: 'Off', state: 'off' });
+    expect(panelStatus({ error: 'Sync failed.', running: true })).toEqual({ text: 'Sync failed.', state: 'error' });
+    expect(panelStatus({ loading: true, running: true })).toEqual({ text: 'Loading this chat’s memory…', state: 'busy' });
+    expect(panelStatus({ busy: true, running: true })).toEqual({ text: 'Updating memories…', state: 'busy' });
+    expect(panelStatus({ preparing: true, running: true })).toEqual({ text: 'Updating memories…', state: 'busy' });
+});
+
+test('switching tabs while an earlier tab refresh is in flight does not block the later tab', async () => {
+    initMewmory();
+    const first = switchTab('archive');
+    await settle();
+    expect(inspects).toBe(1);
+    expect(mewmory.filters.kind).toBe('objective');
+
+    const second = switchTab('pawspective');
+    await settle();
+    expect(inspects).toBe(2);
+    expect(mewmory.filters.kind).toBe('interview');
+
+    gate.resolve();
+    await Promise.all([first, second]);
+    expect(mewmory.view.revision).toBe(2);
+    expect(mewmory.filters.kind).toBe('interview');
+});
+
+const eventListener = name => on.mock.calls.filter(([event]) => event === name).at(-1)[1];
+
+async function withReviewTimers(run) {
+    let nextTimerId = 1;
+    global.window.setTimeout.mockImplementation(() => nextTimerId++);
+    try {
+        return await run();
+    } finally {
+        chat.splice(0);
+        chatId = 'first';
+        global.fetch = jest.fn(async () => response({}));
+        global.window.setTimeout.mockReset();
+        global.window.clearTimeout.mockReset();
+        eventListener('CHAT_CHANGED')?.('first');
+        await settle();
+    }
+}
+
+async function reachReviewBackoff(review, attempts = 5) {
+    generation++;
+    chat.splice(0);
+    heldChat();
+    global.fetch = heldServer(review);
+    global.window.setTimeout.mockClear();
+    await refreshMewmory(undefined, { force: true });
+    await settle();
+    const waits = [];
+    for (let attempt = 0; attempt < attempts; attempt++) {
+        const [retry, wait] = global.window.setTimeout.mock.lastCall;
+        waits.push(wait);
+        retry();
+        await settle();
+    }
+    const [retryFn, retryWait] = global.window.setTimeout.mock.lastCall;
+    const pendingRetryId = global.window.setTimeout.mock.results.at(-1).value;
+    return { waits, retryFn, retryWait, pendingRetryId };
+}
+
+test('switching chats resets review-hold backoff and cancels any pending retry timer', async () => {
+    initMewmory();
+    await withReviewTimers(async () => {
+        const { waits, pendingRetryId } = await reachReviewBackoff({ count: 1, id: 'r6', answer: { write: null, shown: 0, hidden: 1 } });
+        expect(waits).toEqual([1500, 3000, 6000, 12000, 15000]);
+        expect(global.window.setTimeout.mock.lastCall[1]).toBe(15000);
+
+        chatId = 'second';
+        global.window.clearTimeout.mockClear();
+        global.window.setTimeout.mockClear();
+        eventListener('CHAT_CHANGED')('second');
+        await settle();
+
+        expect(global.window.clearTimeout).toHaveBeenCalledWith(pendingRetryId);
+        expect(global.window.setTimeout.mock.lastCall[1]).toBe(1500);
+
+        global.window.setTimeout.mock.lastCall[0]();
+        await settle();
+        expect(global.window.setTimeout.mock.lastCall[1]).toBe(3000);
+    });
+});
+
+test('same-chat saved-tail reloads preserve review-hold backoff and pending retry timer', async () => {
+    initMewmory();
+    await withReviewTimers(async () => {
+        const { retryFn, retryWait, pendingRetryId } = await reachReviewBackoff({ count: 1, id: 'r6', answer: { write: null, shown: 0, hidden: 1 } });
+        expect(retryWait).toBe(15000);
+
+        global.window.clearTimeout.mockClear();
+        global.window.setTimeout.mockClear();
+        eventListener('CHAT_CHANGED')('first', { sameChat: true });
+        await settle();
+        expect(global.window.clearTimeout).not.toHaveBeenCalledWith(pendingRetryId);
+
+        retryFn();
+        await settle();
+        expect(global.window.setTimeout.mock.lastCall[1]).toBe(15000);
+
+        const [nextRetryFn] = global.window.setTimeout.mock.lastCall;
+        global.fetch = heldServer({ count: 1, id: 'r6', answer: { write: null, shown: 1, hidden: 1 } });
+        refreshCurrentChatFromSaved.mockImplementationOnce(async () => {
+            eventListener('CHAT_CHANGED')('first', { sameChat: true });
+        });
+        global.window.setTimeout.mockClear();
+        nextRetryFn();
+        await settle();
+        expect(global.window.setTimeout.mock.lastCall[1]).toBe(15000);
+    });
+});
+
+test('chat rename, workspace toggle, review-set change, unannounced generation bump, and hidden: 0 completion reset backoff and cancel pending retry', async () => {
+    initMewmory();
+    await withReviewTimers(async () => {
+        const hiddenAnswer = { write: null, shown: 0, hidden: 1 };
+
+        // CHAT_RENAMED
+        {
+            const { pendingRetryId } = await reachReviewBackoff({ count: 1, id: 'r6', answer: hiddenAnswer });
+            global.window.clearTimeout.mockClear();
+            global.window.setTimeout.mockClear();
+            eventListener('CHAT_RENAMED')();
+            await settle();
+            expect(global.window.clearTimeout).toHaveBeenCalledWith(pendingRetryId);
+            expect(global.window.setTimeout.mock.lastCall[1]).toBe(1500);
+        }
+
+        // Workspace state toggle
+        {
+            const { pendingRetryId } = await reachReviewBackoff({ count: 1, id: 'r6', answer: hiddenAnswer });
+            global.window.clearTimeout.mockClear();
+            global.window.setTimeout.mockClear();
+            global.window.dispatchEvent(new Event('sb:conversation-workspace-state-changed'));
+            await settle();
+            expect(global.window.clearTimeout).toHaveBeenCalledWith(pendingRetryId);
+            expect(global.window.setTimeout.mock.lastCall[1]).toBe(1500);
+        }
+
+        // Pending review set change in same chat and same generation
+        {
+            const { pendingRetryId } = await reachReviewBackoff({ count: 1, id: 'r6', answer: hiddenAnswer });
+            global.fetch = heldServer({ count: 1, id: 'r7', answer: hiddenAnswer });
+            global.window.clearTimeout.mockClear();
+            global.window.setTimeout.mockClear();
+            await refreshMewmory(undefined, { force: true });
+            await settle();
+            expect(global.window.clearTimeout).toHaveBeenCalledWith(pendingRetryId);
+            expect(global.window.setTimeout.mock.lastCall[1]).toBe(1500);
+        }
+
+        // Unannounced generation++ without CHAT_CHANGED
+        {
+            const { pendingRetryId } = await reachReviewBackoff({ count: 1, id: 'r6', answer: hiddenAnswer });
+            generation++;
+            global.window.clearTimeout.mockClear();
+            global.window.setTimeout.mockClear();
+            await refreshMewmory(undefined, { force: true });
+            await settle();
+            expect(global.window.clearTimeout).toHaveBeenCalledWith(pendingRetryId);
+            expect(global.window.setTimeout.mock.lastCall[1]).toBe(1500);
+
+            global.window.setTimeout.mock.lastCall[0]();
+            await settle();
+            expect(global.window.setTimeout.mock.lastCall[1]).toBe(3000);
+        }
+
+        // hidden <= 0 completion while reviewStillHiddenKey matches and a 3000 ms timer is pending
+        {
+            const { retryWait, pendingRetryId } = await reachReviewBackoff({ count: 1, id: 'r6', answer: hiddenAnswer }, 1);
+            expect(retryWait).toBe(3000);
+            global.fetch = heldServer({ count: 1, id: 'r6', answer: { write: null, shown: 0, hidden: 0 } });
+            global.window.clearTimeout.mockClear();
+            await refreshMewmory(undefined, { force: true });
+            await settle();
+            expect(global.window.clearTimeout).toHaveBeenCalledWith(pendingRetryId);
+        }
+    });
+});
+
+test('mid-read chat switch does not clobber backoff or re-arm a stale timer', async () => {
+    initMewmory();
+    await withReviewTimers(async () => {
+        heldChat();
+        const review = { count: 1, id: 'r6', answer: { write: null, shown: 1, hidden: 1 } };
+        global.fetch = heldServer(review);
+        const readGate = Promise.withResolvers();
+        refreshCurrentChatFromSaved.mockImplementationOnce(() => readGate.promise);
+
+        await refreshMewmory(undefined, { force: true });
+        await settle();
+
+        chatId = 'second';
+        eventListener('CHAT_CHANGED')('second');
+        await settle();
+
+        global.window.setTimeout.mockClear();
+        readGate.resolve();
+        await settle();
+        expect(global.window.setTimeout).not.toHaveBeenCalled();
+
+        review.answer = { write: null, shown: 0, hidden: 1 };
+        await refreshMewmory(undefined, { force: true });
+        await settle();
+        expect(global.window.setTimeout.mock.lastCall[1]).toBe(1500);
+    });
 });

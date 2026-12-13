@@ -45,6 +45,21 @@ test('the Notes editor has its own lazy bundle and cache signature', t => {
     assert.notEqual(getPublicLibCacheInfo({ forceDist: true, bundle: 'notes-editor' }).cacheVersion, editor.cacheVersion);
 });
 
+test('the lib bundle invalidates its cache signature when showdown-patch.js changes without affecting notes-editor', t => {
+    isolatedRoot(t);
+    const main = getPublicLibCacheInfo({ forceDist: true });
+    const editor = getPublicLibCacheInfo({ forceDist: true, bundle: 'notes-editor' });
+    const read = fs.readFileSync.bind(fs);
+    t.mock.method(fs, 'readFileSync', (filename, ...args) => {
+        const value = read(filename, ...args);
+        return String(filename).replace(/\\/g, '/').endsWith('/public/scripts/util/showdown-patch.js')
+            ? Buffer.concat([value, Buffer.from('\n/* new showdown patch */')])
+            : value;
+    });
+    assert.notEqual(getPublicLibCacheInfo({ forceDist: true }).cacheVersion, main.cacheVersion);
+    assert.equal(getPublicLibCacheInfo({ forceDist: true, bundle: 'notes-editor' }).cacheVersion, editor.cacheVersion);
+});
+
 test('pruning startup caches preserves the editor cache and unfamiliar directories', t => {
     isolatedRoot(t);
     const main = getPublicLibCacheInfo({ forceDist: true });

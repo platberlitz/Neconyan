@@ -6,6 +6,7 @@ import { getCurrentUserHandle } from '../user.js';
 import * as api from './api.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
 import { escapeHtml } from './escape-html.js';
+import { loadScratchpadStylesheet } from './stylesheet.js';
 
 const button = (text, onclick, options = {}) => h('button', { type: 'button', class: 'menu_button scratchpad-library-button', text, onclick, ...options });
 const field = (label, input) => h('label', { class: 'scratchpad-field' }, h('span', { text: label }), input);
@@ -28,7 +29,10 @@ export async function openAssistantLibrary({ assistants, portrait, selected, can
     const checkAccount = () => {
         if (getCurrentUserHandle() !== owner) throw new Error(t`The account changed. Reopen the editor.`);
     };
-    let { library } = await api.readAssistants();
+    let [{ library }] = await Promise.all([
+        api.readAssistants(),
+        loadScratchpadStylesheet().catch(() => null),
+    ]);
     checkAccount();
     onSave(library);
     let busy = false;

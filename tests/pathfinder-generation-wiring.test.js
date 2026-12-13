@@ -201,6 +201,7 @@ function createHost({ agentsExtension = false } = {}) {
     context.noteReportedGenerationFailure = () => {};
     context.readableBackendError = readableBackendError;
     context.changeChatChromeForReader = mutate => mutate();
+    context.refreshToolReplyGroups = () => {};
     context.chatChromeReleaseToken = 0;
     context.isChatScrollInMotion = () => false;
     context.runWhenChatScrollSettles = callback => callback();

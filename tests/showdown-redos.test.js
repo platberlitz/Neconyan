@@ -1,4 +1,7 @@
 /* global globalThis */
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import vm from 'node:vm';
 import { describe, expect, jest, test } from '@jest/globals';
 import { addShowdownPatch } from '../public/scripts/util/showdown-patch.js';
 
@@ -8,8 +11,8 @@ globalThis.document ??= { createElement: () => ({}) };
 await jest.unstable_mockModule('slidetoggle', () => ({ toggle: () => {} }));
 const { showdown, initLibraryShims } = await import('../public/lib.js');
 
-function createConverter(overrides = {}) {
-    return new showdown.Converter({
+function createConverterWith(showdownImpl, overrides = {}) {
+    return new showdownImpl.Converter({
         emoji: true,
         literalMidWordUnderscores: true,
         parseImgDimensions: true,
@@ -20,6 +23,31 @@ function createConverter(overrides = {}) {
         openLinksInNewWindow: true,
         ...overrides,
     });
+}
+
+function createConverter(overrides = {}) {
+    return createConverterWith(showdown, overrides);
+}
+
+function loadUnpatchedShowdown() {
+    const require = createRequire(new URL('../package.json', import.meta.url));
+    const showdownPath = require.resolve('showdown');
+    const src = fs.readFileSync(showdownPath, 'utf8');
+    const mod = { exports: {} };
+    vm.runInNewContext(src, { module: mod, exports: mod.exports });
+    return mod.exports;
+}
+
+function createSubParserGlobals() {
+    return {
+        gUrls: {},
+        gTitles: {},
+        gDimensions: {},
+        gHtmlSpans: [],
+        gHtmlBlocks: [],
+        hashLinkCounts: {},
+        converter: { _dispatch: (_name, value) => value },
+    };
 }
 
 // A busy machine can slow one run of a healthy pattern; a backtracking pattern is slow on every run.
@@ -66,9 +94,28 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
         ['stripLinkDefinitions repeated distinct unused reference definitions', distinctUnusedDefs(3000)],
         ['repeated unclosed tags', '<a '.repeat(2000)],
         ['repeated unclosed angle-bracket link URLs', '[a](<u'.repeat(6000)],
+        ['long space run on one line', 'a' + ' '.repeat(60000) + 'b\n'],
+        ['long tab run on one line', 'a' + '\t'.repeat(20000) + 'b\n'],
+        ['ATX heading with long spaces before text', '# a' + ' '.repeat(60000) + 'b\n'],
+        ['ATX heading with long hashes before text', '# a' + '#'.repeat(60000) + 'b\n'],
+        ['ATX heading with long tabs before text', '# a' + '\t'.repeat(20000) + 'b\n'],
+        ['Setext H1-like underline with long spaces', 'a\n' + '='.repeat(30000) + ' '.repeat(30000) + 'x\n'],
+        ['Setext H2-like underline with long spaces', 'a\n' + '-'.repeat(30000) + ' '.repeat(30000) + 'x\n'],
     ])('converts hostile input within 50ms of CPU time: %s', (_label, input) => {
         let html;
         const cpuMs = fastestCpuMs(() => { html = converter.makeHtml(input); });
+        expect(typeof html).toBe('string');
+        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
+    });
+
+    test.each([
+        ['long space run without hard break', 'a' + ' '.repeat(60000) + 'b\n'],
+        ['ATX heading with long spaces', '# a' + ' '.repeat(60000) + 'b\n'],
+    ])('converts hostile input with simpleLineBreaks false within 50ms of CPU time: %s', (_label, input) => {
+        const vanillaConverter = createConverter({ simpleLineBreaks: false });
+        vanillaConverter.makeHtml('warmup');
+        let html;
+        const cpuMs = fastestCpuMs(() => { html = vanillaConverter.makeHtml(input); });
         expect(typeof html).toBe('string');
         expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
     });
@@ -79,18 +126,36 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
         ['stripLinkDefinitions', 'ambiguous title quotes', '[a]: u' + ' '.repeat(6000) + '"' + '"'.repeat(6000) + 'x\n'],
         ['stripLinkDefinitions', 'base64 ambiguous title quotes', '[a]: data:a/b;base64,AA' + ' '.repeat(4000) + '"' + '"'.repeat(4000) + 'x\n'],
         ['stripLinkDefinitions', 'repeated distinct unused reference definitions', distinctUnusedDefs(6000)],
+        ['headers', 'long space run on one line', 'a' + ' '.repeat(60000) + 'b\n'],
+        ['headers', 'long tab run on one line', 'a' + '\t'.repeat(60000) + 'b\n'],
+        ['headers', 'ATX heading with long spaces', '# a' + ' '.repeat(60000) + 'b\n'],
+        ['headers', 'ATX heading with long hashes', '# a' + '#'.repeat(60000) + 'b\n'],
+        ['headers', 'ATX heading without trailing newline', '# a' + ' '.repeat(60000) + 'b'],
+        ['spanGamut', 'long space run without hard break', 'a' + ' '.repeat(60000) + 'b'],
     ])('runs %s alone on hostile input within 50ms of CPU time: %s', (subParserName, _label, input) => {
         const options = showdown.getDefaultOptions();
         let out;
         const cpuMs = fastestCpuMs(() => {
-            const globals = {
-                gUrls: {},
-                gTitles: {},
-                gDimensions: {},
-                gHtmlSpans: [],
-                converter: { _dispatch: (_name, value) => value },
-            };
+            const globals = createSubParserGlobals();
             out = showdown.subParser(subParserName)(input, options, globals);
+        });
+        expect(typeof out).toBe('string');
+        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
+    });
+
+    test.each([
+        ['long space run on one line', 'a' + ' '.repeat(60000) + 'b\n'],
+        ['ATX heading with custom id and long spaces', '# {id}' + ' '.repeat(60000) + 'x\n'],
+    ])('runs headers alone with smoothLivePreview and customizedHeaderId within 50ms of CPU time: %s', (_label, input) => {
+        const options = {
+            ...showdown.getDefaultOptions(),
+            smoothLivePreview: true,
+            customizedHeaderId: true,
+        };
+        let out;
+        const cpuMs = fastestCpuMs(() => {
+            const globals = createSubParserGlobals();
+            out = showdown.subParser('headers')(input, options, globals);
         });
         expect(typeof out).toBe('string');
         expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
@@ -181,5 +246,204 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
         expect(refHtml).toContain('<img src="https://example.com/pic(1).png" alt="Ref image" title="Image Ref Title" width="64" height="48" />');
         expect(refHtml).toContain(`<img src="${b64}" alt="B64 image" title="Multiline B64" width="8" height="8" />`);
         expect(refHtml).toContain('[unused-only-once]:');
+    });
+
+    test('preserves Setext, ATX, CRLF/CR, escaped hashes, header ID options, and vanilla hard breaks with exact unpatched Showdown parity', () => {
+        const oracleShowdown = loadUnpatchedShowdown();
+        const patched = createConverter();
+        const oracle = createConverterWith(oracleShowdown);
+
+        // Setext H1 & H2
+        expect(patched.makeHtml('Title\n===')).toBe('<h1 id="title">Title</h1>');
+        expect(patched.makeHtml('Title\n=')).toBe('<h1 id="title">Title</h1>');
+        expect(patched.makeHtml('Sub\n---')).toBe('<h2 id="sub">Sub</h2>');
+        expect(patched.makeHtml('Sub\n-')).toBe('<h2 id="sub">Sub</h2>');
+        expect(patched.makeHtml('Title  \t \n===  \t\nSub\t\n---\n\nMultiple  words\n===\nSecond\n---'))
+            .toBe(oracle.makeHtml('Title  \t \n===  \t\nSub\t\n---\n\nMultiple  words\n===\nSecond\n---'));
+
+        // smoothLivePreview Setext
+        const smoothPatched = createConverter({ smoothLivePreview: true });
+        const smoothOracle = createConverterWith(oracleShowdown, { smoothLivePreview: true });
+        expect(smoothPatched.makeHtml('Title\n=')).toBe('<p>Title<br />\n=</p>');
+        expect(smoothPatched.makeHtml('Sub\n-')).toBe('<p>Sub<br />\n-</p>');
+        expect(smoothPatched.makeHtml('Title\n==')).toBe('<h1 id="title">Title</h1>');
+        expect(smoothPatched.makeHtml('Sub\n--')).toBe('<h2 id="sub">Sub</h2>');
+        expect(smoothPatched.makeHtml('Title\n=\nTitle2\n==\nSub\n-\nSub2\n--'))
+            .toBe(smoothOracle.makeHtml('Title\n=\nTitle2\n==\nSub\n-\nSub2\n--'));
+
+        // ATX #..###### and edge cases
+        expect(patched.makeHtml('# H1\n## H2\n### H3\n#### H4\n##### H5\n###### H6'))
+            .toBe(oracle.makeHtml('# H1\n## H2\n### H3\n#### H4\n##### H5\n###### H6'));
+        expect(patched.makeHtml('## Title ##')).toBe('<h2 id="title">Title</h2>');
+        expect(patched.makeHtml('## Title##')).toBe('<h2 id="title">Title</h2>');
+        expect(patched.makeHtml('## Title ##  ')).toBe('<h2 id="title">Title ##</h2>');
+        expect(patched.makeHtml('####### Title')).toBe('<h6 id="title"># Title</h6>');
+        expect(patched.makeHtml('#\n##\n###\n# \n#  \n#   ###\n# **Bold** [Link](https://example.com)'))
+            .toBe(oracle.makeHtml('#\n##\n###\n# \n#  \n#   ###\n# **Bold** [Link](https://example.com)'));
+
+        // CRLF / CR and escaped hashes
+        for (const crlfInput of [
+            'Title\r\n===\r\n',
+            '# ATX ##\r\n',
+            'Title\r===\r',
+            '\\# Not a heading',
+            '# Heading \\#',
+        ]) {
+            expect(patched.makeHtml(crlfInput)).toBe(oracle.makeHtml(crlfInput));
+        }
+        expect(createConverter({ simpleLineBreaks: false }).makeHtml('foo  \r\nbar'))
+            .toBe(createConverterWith(oracleShowdown, { simpleLineBreaks: false }).makeHtml('foo  \r\nbar'));
+
+        // requireSpaceBeforeHeadingText: true vs false
+        const reqSpacePatched = createConverter({ requireSpaceBeforeHeadingText: true });
+        const reqSpaceOracle = createConverterWith(oracleShowdown, { requireSpaceBeforeHeadingText: true });
+        expect(reqSpacePatched.makeHtml('#NoSpace')).toBe('<p>#NoSpace</p>');
+        expect(reqSpacePatched.makeHtml('####### Title')).toBe('<p>####### Title</p>');
+        expect(reqSpacePatched.makeHtml('# Space')).toBe('<h1 id="space">Space</h1>');
+        expect(reqSpacePatched.makeHtml('# \n#  \n## \t\n#NoSpace\n# Space'))
+            .toBe(reqSpaceOracle.makeHtml('# \n#  \n## \t\n#NoSpace\n# Space'));
+
+        // headerLevelStart
+        expect(createConverter({ headerLevelStart: 2 }).makeHtml('Setext\n===\n\nSetext2\n---\n\n# ATX'))
+            .toBe('<h2 id="setext">Setext</h2>\n<h3 id="setext2">Setext2</h3>\n<h2 id="atx">ATX</h2>');
+        expect(createConverter({ headerLevelStart: '3' }).makeHtml('Setext\n===\n\n# ATX'))
+            .toBe('<h3 id="setext">Setext</h3>\n<h3 id="atx">ATX</h3>');
+        expect(createConverter({ headerLevelStart: 'invalid' }).makeHtml('Setext\n===\n\n# ATX'))
+            .toBe('<h1 id="setext">Setext</h1>\n<h1 id="atx">ATX</h1>');
+
+        // noHeaderId & duplicate IDs
+        expect(createConverter({ noHeaderId: true }).makeHtml('Setext\n===\n\n# ATX'))
+            .toBe('<h1>Setext</h1>\n<h1>ATX</h1>');
+        expect(patched.makeHtml('# Foo\n# Foo\n# Foo'))
+            .toBe('<h1 id="foo">Foo</h1>\n<h1 id="foo-1">Foo</h1>\n<h1 id="foo-2">Foo</h1>');
+
+        // customizedHeaderId (ATX strips {id}; Setext keeps {id} in visible text)
+        const customPatched = createConverter({ customizedHeaderId: true });
+        const customOracle = createConverterWith(oracleShowdown, { customizedHeaderId: true });
+        expect(customPatched.makeHtml('# Heading {custom-id}')).toBe('<h1 id="customid">Heading</h1>');
+        expect(customPatched.makeHtml('Setext {custom-id}\n===')).toBe(customOracle.makeHtml('Setext {custom-id}\n==='));
+        expect(createConverter({ customizedHeaderId: true, prefixHeaderId: 'sec-' }).makeHtml('# Heading {custom-id}'))
+            .toBe('<h1 id="seccustomid">Heading</h1>');
+
+        // prefixHeaderId & rawPrefixHeaderId
+        expect(createConverter({ prefixHeaderId: true }).makeHtml('# Title')).toBe('<h1 id="sectiontitle">Title</h1>');
+        expect(createConverter({ prefixHeaderId: 'My Prefix: ', rawPrefixHeaderId: false }).makeHtml('# Title'))
+            .toBe('<h1 id="myprefixtitle">Title</h1>');
+        expect(createConverter({ prefixHeaderId: 'My Prefix: ', rawPrefixHeaderId: true }).makeHtml('# Title'))
+            .toBe('<h1 id="My Prefix: title">Title</h1>');
+
+        // ghCompatibleHeaderId & rawHeaderId
+        const idCorpus = '# Hello, World! & $ ¨ "Quotes" \'Single\' / [Test]';
+        expect(createConverter({ ghCompatibleHeaderId: true }).makeHtml(idCorpus))
+            .toBe(createConverterWith(oracleShowdown, { ghCompatibleHeaderId: true }).makeHtml(idCorpus));
+        expect(createConverter({ rawHeaderId: true }).makeHtml(idCorpus))
+            .toBe(createConverterWith(oracleShowdown, { rawHeaderId: true }).makeHtml(idCorpus));
+
+        // Long space/tab run text fidelity
+        const longInline = 'a' + ' '.repeat(500) + 'b';
+        const longHeading = '# a' + ' '.repeat(500) + 'b';
+        expect(patched.makeHtml(longInline)).toBe(`<p>${longInline}</p>`);
+        expect(patched.makeHtml(longHeading)).toBe(oracle.makeHtml(longHeading));
+
+        // Vanilla hard breaks (simpleLineBreaks: false) vs simpleLineBreaks: true
+        const vanilla = createConverter({ simpleLineBreaks: false });
+        expect(vanilla.makeHtml('foo  \nbar')).toBe('<p>foo<br />\nbar</p>');
+        expect(vanilla.makeHtml('foo    \nbar')).toBe('<p>foo<br />\nbar</p>');
+        expect(vanilla.makeHtml('foo \nbar')).toBe('<p>foo \nbar</p>');
+        expect(vanilla.makeHtml('a  \nb   \nc')).toBe('<p>a<br />\nb<br />\nc</p>');
+        expect(patched.makeHtml('foo\nbar')).toBe('<p>foo<br />\nbar</p>');
+
+        // Option matrix parity against unpatched Showdown 2.1.0 oracle
+        const optionMatrix = [
+            {},
+            { smoothLivePreview: true, requireSpaceBeforeHeadingText: true },
+            { customizedHeaderId: true, prefixHeaderId: 'My Prefix: ', rawPrefixHeaderId: true },
+            { customizedHeaderId: true, prefixHeaderId: true, ghCompatibleHeaderId: true },
+            { rawHeaderId: true, headerLevelStart: 2, simpleLineBreaks: false },
+            { noHeaderId: true, headerLevelStart: 'invalid', simpleLineBreaks: false },
+        ];
+        const matrixInputs = [
+            'Title\n===\nSub\n---\n# H1\n###### H6\n####### H7',
+            'Single Eq\n=\nSingle Dash\n-\n## Closed ##  \n#NoSpace\n#  \n##\n#',
+            'Custom {my-id}\n===\n# ATX {atx-id}\n# & $ ¨ "Q" \'S\'',
+            'Line one  \nLine two    \nLine three \nLine four\n\nTitle\r\n===\r\n\\# Escaped\n# Tail \\#',
+        ];
+        for (const opts of optionMatrix) {
+            const pConv = createConverter(opts);
+            const oConv = createConverterWith(oracleShowdown, opts);
+            for (const input of matrixInputs) {
+                expect(pConv.makeHtml(input)).toBe(oConv.makeHtml(input));
+            }
+        }
+    });
+
+    test('matches unpatched Showdown subParser("headers") directly on literal-tab inputs', () => {
+        const oracleShowdown = loadUnpatchedShowdown();
+        const literalTabInputs = [
+            '#\t\n',
+            '##\t\n',
+            '##\t\t\n',
+            '# Title\t##\t\n',
+            'Title\t\n===\t\n',
+        ];
+
+        for (const requireSpaceBeforeHeadingText of [false, true]) {
+            const patchedOpts = { ...showdown.getDefaultOptions(), requireSpaceBeforeHeadingText };
+            const oracleOpts = { ...oracleShowdown.getDefaultOptions(), requireSpaceBeforeHeadingText };
+
+            for (const input of literalTabInputs) {
+                const pGlobals = createSubParserGlobals();
+                const oGlobals = createSubParserGlobals();
+                const pOut = showdown.subParser('headers')(input, patchedOpts, pGlobals);
+                const oOut = oracleShowdown.subParser('headers')(input, oracleOpts, oGlobals);
+                expect(pOut).toBe(oOut);
+                expect(pGlobals.gHtmlBlocks).toEqual(oGlobals.gHtmlBlocks);
+            }
+        }
+
+        const reqSpaceGlobals = createSubParserGlobals();
+        const reqSpaceOut = showdown.subParser('headers')(
+            '#\t\n',
+            { ...showdown.getDefaultOptions(), requireSpaceBeforeHeadingText: true },
+            reqSpaceGlobals,
+        );
+        expect(reqSpaceOut).toBe('#\t\n');
+        expect(reqSpaceGlobals.gHtmlBlocks).toEqual([]);
+
+        const doubleTabGlobals = createSubParserGlobals();
+        const doubleTabOut = showdown.subParser('headers')(
+            '##\t\t\n',
+            { ...showdown.getDefaultOptions(), requireSpaceBeforeHeadingText: true },
+            doubleTabGlobals,
+        );
+        expect(doubleTabOut).toBe('\n\n¨K0K\n\n');
+        expect(doubleTabGlobals.gHtmlBlocks).toEqual(['<h2 id="">\t</h2>']);
+    });
+
+    test('fires headers and spanGamut dispatch hooks and remains idempotent when re-patched', () => {
+        const events = [];
+        const converter = createConverter();
+        for (const hookName of ['headers.before', 'headers.after', 'spanGamut.before', 'spanGamut.after']) {
+            converter.listen(hookName, (_evtName, text) => {
+                events.push(hookName);
+                return text;
+            });
+        }
+
+        expect(converter.makeHtml('# Hook Title')).toBe('<h1 id="hooktitle">Hook Title</h1>');
+        expect(events).toEqual([
+            'headers.before',
+            'spanGamut.before',
+            'spanGamut.after',
+            'headers.after',
+        ]);
+
+        // Re-applying addShowdownPatch must be idempotent for both functionality and linear speed
+        addShowdownPatch(showdown);
+        const repatched = createConverter({ simpleLineBreaks: false });
+        expect(repatched.makeHtml('# Re-patched\n\nfoo  \nbar')).toBe('<h1 id="repatched">Re-patched</h1>\n<p>foo<br />\nbar</p>');
+
+        const cpuMs = fastestCpuMs(() => repatched.makeHtml('a' + ' '.repeat(60000) + 'b\n'));
+        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
     });
 });
