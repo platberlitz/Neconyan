@@ -1,1 +1,0 @@
-Opening the **?** help note beside **Web search** in **Catelier** (and the other **Reference context** and writing-format notes) now keeps the full explanation inside its card and on screen on both phones and desktops instead of clipping the right side.

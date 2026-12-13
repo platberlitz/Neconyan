@@ -106,6 +106,7 @@
 - OpenAI **GPT-6.1 Sol**, **GPT-6.2**, and reasoning-active **GPT-6** requests now omit unsupported sampling parameters, logprobs, and Chat Completions tool definitions and send `max_completion_tokens`, matching GPT-6 Astra and preventing HTTP 400 errors on native OpenAI and OpenAI Responses endpoints.
 - In **Mewmory**, automatic updates on an idle chat now retry when their busy-service backoff expires instead of waiting ten minutes for the next full scan.
 - The native xAI connection now sends the chosen Reasoning Effort to Grok 4.3, Grok 4.5, Grok 4.6, Grok 4.7 and Grok Build models instead of dropping it.
+- Opening the **?** help note beside **Web search** in **Catelier** (and the other **Reference context** and writing-format notes) now keeps the full explanation inside its card and on screen on both phones and desktops instead of clipping the right side.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -234,6 +235,7 @@
 - PR #1243 (2026-12-13) `fix(mewmory): retry busy idle chats at retryAt instead of waiting ten minutes`
 - PR #1244 (2026-12-13) `fix(xai): keep reasoning_effort for grok-4.3+, grok-build, and grok-5+ native models`
 - PR #1245 (2026-12-13) `fix(openai): apply GPT-6 sampler and tool constraints to gpt-6.1-sol and gpt-6.2 models`
+- PR #1248 (2026-12-13) `fix(catelier): keep Web Search help bubble inside card and viewport`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
