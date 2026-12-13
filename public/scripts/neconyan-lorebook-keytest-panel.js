@@ -19,6 +19,11 @@ function node(tag, text = '', className = '') {
     return element;
 }
 
+function asIs(element) {
+    element.setAttribute('data-i18n-ignore', '');
+    return element;
+}
+
 function stateText(row) {
     const matched = row.matched ? t`Matches` : t`No match`;
     const state = row.kind === 'invalid-regex'
@@ -84,8 +89,7 @@ export function createKeyTestSection(getEntry, getDefaults) {
         for (const row of [...result.primary, ...result.secondary]) {
             const item = node('li', '', `neco-lore-keytest-row${row.matched ? ' is-match' : ''}${row.kind === 'invalid-regex' ? ' is-invalid' : ''}`);
             const head = node('div', '', 'neco-lore-keytest-row-head');
-            const state = node('span', stateText(row), 'neco-lore-keytest-state');
-            state.setAttribute('data-i18n-ignore', '');
+            const state = asIs(node('span', stateText(row), 'neco-lore-keytest-state'));
             head.append(
                 state,
                 node('code', row.key),
@@ -93,12 +97,16 @@ export function createKeyTestSection(getEntry, getDefaults) {
             );
             if (row.kind === 'regex') head.append(node('span', 'Regex', 'neco-lore-chip'));
             item.append(head);
-            if (row.excerpt) item.append(node('q', row.excerpt, 'neco-lore-keytest-excerpt'));
+            if (row.excerpt) item.append(asIs(node('q', row.excerpt, 'neco-lore-keytest-excerpt')));
             rows.append(item);
         }
-        for (const segment of result.segments) {
-            if (segment.tone === 'none') preview.append(document.createTextNode(segment.text));
-            else preview.append(node('mark', segment.text, `neco-lore-mark-${segment.tone}`));
+        if (result.segments.length) {
+            const content = asIs(node('span'));
+            for (const segment of result.segments) {
+                if (segment.tone === 'none') content.append(document.createTextNode(segment.text));
+                else content.append(node('mark', segment.text, `neco-lore-mark-${segment.tone}`));
+            }
+            preview.append(content);
         }
         preview.hidden = !result.segments.length;
         clamped.hidden = !result.clamped;
