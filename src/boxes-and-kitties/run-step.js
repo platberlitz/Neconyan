@@ -10,6 +10,7 @@ import {
     normaliseConcurrency,
     withProviderScope,
 } from './concurrency.js';
+import { buildRouteNotice, roleForModuleId } from './model-routing.js';
 
 const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
@@ -27,14 +28,19 @@ export function createStepContext({
     directories = null,
     signal = null,
     onStep = null,
+    onRouteNotice = null,
     artifacts = new Map(),
     usage = null,
     decision = null,
     limits = null,
+    routes = null,
     concurrency = DEFAULT_CONCURRENCY_PROFILE,
     durableJob = null,
     providerScope = null,
     limiter = null,
+    attemptTimeoutMs = null,
+    deadlineAt = null,
+    checkFence = null,
 } = {}) {
     const profile = normaliseConcurrency(concurrency);
     const effectiveLimiter = limiter ?? (profile === 'single-slot' ? createSlotLimiter(1) : null);
@@ -43,16 +49,27 @@ export function createStepContext({
         signal,
         // Optional progress callback: ({ step, phase, label?, attempt? }) => void.
         onStep: typeof onStep === 'function' ? onStep : null,
+        // Optional route notice callback: (notice) => void.
+        onRouteNotice: typeof onRouteNotice === 'function' ? onRouteNotice : null,
+        // Recorded compact route notices emitted during this job.
+        routeHistory: [],
         // The Decision role connection (decision.js), or null when it is off.
         decision,
         // The connection's own output and context limits: { configured, context }.
         limits,
+        // Per-role resolved candidate chains: { story, proofreader, humaniser }.
+        routes,
         // Concurrency profile ('parallel' or 'single-slot') for turn and setup fan-out.
         concurrency: profile,
         // Optional durable job handle ({ directories, job, signal }) for providerScope reuse.
         durableJob,
         providerScope,
         limiter: effectiveLimiter,
+        // Optional per-attempt timeout and total operation deadline (ms).
+        attemptTimeoutMs: Number.isFinite(attemptTimeoutMs) && attemptTimeoutMs > 0 ? Math.floor(attemptTimeoutMs) : null,
+        deadlineAt: Number.isFinite(deadlineAt) && deadlineAt > 0 ? Math.floor(deadlineAt) : null,
+        // Optional fence check () => boolean; returning true stops immediately without launching fallbacks.
+        checkFence: typeof checkFence === 'function' ? checkFence : null,
         artifacts,
         usage: usage ?? { requests: 0, repairs: 0, fallbacks: 0, tokensIn: 0, tokensOut: 0 },
     };
@@ -64,19 +81,31 @@ function positive(value) {
 }
 
 /**
- * The output budget for one request: at least BK_OUTPUT_FLOOR, or the
- * connection's own higher limit. A known context window that cannot hold
- * the prompt plus that budget lowers it, so a small local model still runs.
+ * The output budget for one request: always at least BK_OUTPUT_FLOOR (16,384),
+ * or the connection's own higher limit. Never clamps below BK_OUTPUT_FLOOR even
+ * under context pressure; candidates whose context window cannot fit the prompt
+ * plus this reserve are skipped with `context_too_small`.
  */
-export function outputBudget(limits, moduleMax, messages = []) {
-    let budget = Math.max(BK_OUTPUT_FLOOR, positive(moduleMax) ?? 0, positive(limits?.configured) ?? 0);
+export function outputBudget(limits, moduleMax) {
+    return Math.max(BK_OUTPUT_FLOOR, positive(moduleMax) ?? 0, positive(limits?.configured) ?? 0);
+}
+
+/**
+ * Checks whether the prompt plus the reserved output floor fits a candidate's
+ * known context window. Unknown context windows always return `{ fits: true }`.
+ */
+export function contextFitsBudget(limits, messages = [], reservedOutput = BK_OUTPUT_FLOOR) {
     const context = positive(limits?.context);
-    if (context) {
-        const prompt = messageTokens(messages);
-        const room = context - Math.ceil(prompt * 1.1) - 64;
-        if (room < budget) budget = Math.max(room, Math.min(positive(moduleMax) ?? 256, budget));
-    }
-    return budget;
+    if (!context) return { fits: true, context: null, promptTokens: messageTokens(messages), reservedOutput };
+    const promptTokens = messageTokens(messages);
+    const required = Math.ceil(promptTokens * 1.1) + 64 + Math.max(BK_OUTPUT_FLOOR, positive(reservedOutput) ?? BK_OUTPUT_FLOOR);
+    return {
+        fits: required <= context,
+        context,
+        promptTokens,
+        reservedOutput: Math.max(BK_OUTPUT_FLOOR, positive(reservedOutput) ?? BK_OUTPUT_FLOOR),
+        required,
+    };
 }
 
 /** Visible reply text without thinking blocks some providers leave inline. */
@@ -88,20 +117,45 @@ export function visibleReply(text) {
 
 /**
  * The non-secret reason a step fell back, for the notice the player sees.
- * @returns {'no_connection'|'model_error'|'empty_reply'|'timeout'|'skipped'}
+ * @returns {'no_connection'|'model_error'|'empty_reply'|'timeout'|'skipped'|'context_too_small'}
  */
 export function fallbackReason(errors = []) {
     const list = Array.isArray(errors) ? errors : [];
-    if (list.includes('no-model')) return 'no_connection';
+    if (list.includes('no-model') || list.includes('profile_unavailable') || list.includes('no_connection')) return 'no_connection';
     if (list.includes('timeout')) return 'timeout';
     if (list.includes('skipped')) return 'skipped';
+    if (list.includes('context_too_small')) return 'context_too_small';
     if (list.includes('provider') || list.includes('prompt')) return 'model_error';
     if (list.includes('empty')) return 'empty_reply';
     return 'model_error';
 }
 
 function isAbort(error, signal) {
-    return Boolean(signal?.aborted) || error?.name === 'AbortError';
+    return Boolean(signal?.aborted) || error?.name === 'AbortError' || error?.code === 'CAMPAIGN_FENCED';
+}
+
+function isOutcomeUnknown(errorOrResult) {
+    if (!errorOrResult) return false;
+    return errorOrResult.code === 'PROVIDER_OUTCOME_UNKNOWN'
+        || errorOrResult.outcome === 'provider_outcome_unknown'
+        || errorOrResult.outcome === 'PROVIDER_OUTCOME_UNKNOWN';
+}
+
+function isTimeoutError(error) {
+    return error?.name === 'BkAttemptTimeout' || error?.code === 'BK_ATTEMPT_TIMEOUT' || error?.code === 'ETIMEDOUT';
+}
+
+function makeAbortError(reason = 'aborted') {
+    const error = new Error(typeof reason === 'string' ? reason : 'aborted');
+    error.name = 'AbortError';
+    return error;
+}
+
+function makeAttemptTimeoutError() {
+    const error = new Error('Model attempt timed out.');
+    error.name = 'BkAttemptTimeout';
+    error.code = 'BK_ATTEMPT_TIMEOUT';
+    return error;
 }
 
 function messageTokens(messages) {
@@ -123,7 +177,60 @@ export function reasoningOptions(binding) {
     return { overridePayload: { reasoning_effort: 'none' } };
 }
 
-async function callModel(jobContext, { generate, binding, messages, maxTokens, stepNamespace }) {
+function remainingDeadlineMs(jobContext) {
+    if (!jobContext?.deadlineAt) return null;
+    return jobContext.deadlineAt - Date.now();
+}
+
+function effectiveAttemptLimitMs(jobContext) {
+    const rem = remainingDeadlineMs(jobContext);
+    if (rem !== null && rem <= 0) return 0;
+    const perAttempt = jobContext?.attemptTimeoutMs ?? null;
+    if (perAttempt && rem !== null) return Math.min(perAttempt, rem);
+    return perAttempt ?? rem;
+}
+
+function withAttemptTimeout(limitMs, parentSignal, work) {
+    if (!limitMs || limitMs <= 0) return work(parentSignal ?? undefined);
+    const controller = new AbortController();
+    let timer = null;
+    let onParent = null;
+    const stop = new Promise((_resolve, reject) => {
+        timer = setTimeout(() => {
+            const timeoutErr = makeAttemptTimeoutError();
+            controller.abort(timeoutErr);
+            reject(timeoutErr);
+        }, limitMs);
+        timer.unref?.();
+        if (parentSignal) {
+            onParent = () => {
+                controller.abort(parentSignal.reason);
+                reject(makeAbortError(parentSignal.reason));
+            };
+            if (parentSignal.aborted) onParent();
+            else parentSignal.addEventListener('abort', onParent, { once: true });
+        }
+    });
+    stop.catch(() => undefined);
+    return Promise.race([work(controller.signal), stop]).finally(() => {
+        clearTimeout(timer);
+        if (parentSignal && onParent) parentSignal.removeEventListener('abort', onParent);
+    });
+}
+
+async function callModel(jobContext, { generate, binding, limits, messages, maxTokens, stepNamespace }) {
+    if (jobContext.signal?.aborted || jobContext.checkFence?.()) throw makeAbortError();
+    const budget = outputBudget(limits ?? jobContext.limits, maxTokens);
+    const fit = contextFitsBudget(limits ?? jobContext.limits, messages, budget);
+    if (!fit.fits) {
+        return { text: '', failed: true, failureReason: 'context_too_small', model: null };
+    }
+
+    const limitMs = effectiveAttemptLimitMs(jobContext);
+    if (limitMs === 0) {
+        return { text: '', failed: true, failureReason: 'deadline_expired', terminal: true, model: null };
+    }
+
     const usage = jobContext.usage;
     usage.requests += 1;
     usage.tokensIn += messageTokens(messages);
@@ -138,32 +245,41 @@ async function callModel(jobContext, { generate, binding, messages, maxTokens, s
             },
         }
         : {};
-    const request = {
-        context: { directories: jobContext.directories },
-        binding,
-        messages,
-        maxTokens: outputBudget(jobContext.limits, maxTokens, messages),
-        macroEnvironment: narratorMacroEnvironment(),
-        signal: jobContext.signal ?? undefined,
-        stepNamespace,
-        generationType: 'quiet',
-        ...(activeChat ? { preparedMessages: true } : {}),
-        ...durablePayload,
-        ...reasoningOptions(binding),
+
+    const invokeWithSignal = attemptSignal => {
+        const request = {
+            context: { directories: jobContext.directories },
+            binding,
+            messages,
+            maxTokens: budget,
+            macroEnvironment: narratorMacroEnvironment(),
+            signal: attemptSignal ?? undefined,
+            stepNamespace,
+            generationType: 'quiet',
+            ...(activeChat ? { preparedMessages: true } : {}),
+            ...durablePayload,
+            ...reasoningOptions(binding),
+        };
+        return generate(request);
     };
-    const invoke = () => generate(request);
+
+    const run = () => withAttemptTimeout(limitMs, jobContext.signal, invokeWithSignal);
     const result = jobContext.limiter
-        ? await jobContext.limiter.run(invoke, { signal: jobContext.signal })
-        : await invoke();
-    if (jobContext.signal?.aborted) {
-        const error = new Error('aborted');
-        error.name = 'AbortError';
-        throw error;
+        ? await jobContext.limiter.run(run, { signal: jobContext.signal })
+        : await run();
+
+    if (jobContext.signal?.aborted || jobContext.checkFence?.()) {
+        throw makeAbortError();
+    }
+    if (isOutcomeUnknown(result)) {
+        return { text: '', failed: true, failureReason: 'provider_outcome_unknown', terminal: true, model: result?.model ?? null };
     }
     const text = visibleReply(typeof result?.text === 'string' ? result.text : '');
     usage.tokensOut += Math.ceil(text.length / 4);
-    if (result?.outcome || !text.trim()) return { text: '', failed: true, model: result?.model ?? null };
-    return { text, failed: false, model: result?.model ?? result?.response?.model ?? null };
+    if (result?.outcome || !text.trim()) {
+        return { text: '', failed: true, failureReason: 'empty', model: result?.model ?? null };
+    }
+    return { text, failed: false, failureReason: null, model: result?.model ?? result?.response?.model ?? null };
 }
 
 function check(module, text, ctx) {
@@ -183,61 +299,204 @@ function withoutPrefill(messages) {
     return last?.role === 'assistant' ? messages.slice(0, -1) : messages;
 }
 
+function candidatesForStep(jobContext, module, explicitBinding, explicitRoute) {
+    const role = roleForModuleId(module?.id);
+    const route = explicitRoute ?? jobContext?.routes?.[role] ?? null;
+    if (route) {
+        if (route.offline) return { role, offline: true, candidates: [] };
+        const list = Array.isArray(route.candidates) ? route.candidates : [];
+        return { role, offline: false, candidates: list };
+    }
+    if (!explicitBinding) return { role, offline: false, candidates: [] };
+    return {
+        role,
+        offline: false,
+        candidates: [{
+            role,
+            choice: explicitBinding.kind === 'profile' ? { kind: 'profile', profileId: explicitBinding.profileId } : { kind: 'active' },
+            profileId: explicitBinding.kind === 'profile' ? (explicitBinding.profileId ?? null) : null,
+            label: explicitBinding.kind === 'profile' ? String(explicitBinding.profileId || 'profile') : 'active',
+            binding: explicitBinding,
+            limits: jobContext?.limits ?? null,
+            isFallback: false,
+            unavailableReason: null,
+        }],
+    };
+}
+
+function emitRouteNotice(jobContext, fields) {
+    const notice = buildRouteNotice(fields);
+    if (Array.isArray(jobContext?.routeHistory)) {
+        jobContext.routeHistory.push(notice);
+    }
+    jobContext?.onRouteNotice?.(notice);
+    return notice;
+}
+
+function stepNamespaceFor(namespace, moduleId, attemptIndex, suffix = '') {
+    const base = attemptIndex === 0 ? `${namespace}:${moduleId}` : `${namespace}:${moduleId}:fb${attemptIndex}`;
+    return suffix ? `${base}:${suffix}` : base;
+}
+
 /**
  * One rewrite of a value that passed the code checks but failed a later
  * check (the J3 narration check): the model sees its own reply and the hint,
- * and the rewrite is checked by the module again. The module's fallback
- * comes back when the rewrite cannot be used.
- * @param {{module: object, ctx: object, binding?: object|null, namespace: string, generate?: Function|null,
- *   previous: string, hint: string, tag?: string}} step
- * @returns {Promise<{value: object, source: 'repair'|'fallback', model: string|null, errors: string[], advisories: string[]}>}
+ * and the rewrite is checked by the module again. Bounded fallback candidates
+ * are tried in order when the primary candidate fails cleanly.
  */
-export async function runBkRewrite(jobContext, { module, ctx, binding = null, namespace, generate = null, previous, hint, tag = 'rewrite' }) {
+export async function runBkRewrite(jobContext, { module, ctx, binding = null, route = null, namespace, generate = null, previous, hint, tag = 'rewrite' }) {
     const key = `bk-step:${namespace}:${module.id}:${tag}`;
     if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
     const save = artifact => {
         jobContext.artifacts?.set(key, artifact);
         return artifact;
     };
-    const fallback = errors => {
+    const fallback = (errors, routeMeta = null) => {
         jobContext.usage.fallbacks += 1;
-        return save({ value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [] });
+        return save({
+            value: module.fallback(ctx),
+            source: 'fallback',
+            model: null,
+            errors,
+            advisories: [],
+            ...(routeMeta ? { route: routeMeta } : {}),
+        });
     };
-    if (!binding || typeof generate !== 'function') return fallback(['no-model']);
+
+    const resolved = candidatesForStep(jobContext, module, binding, route);
+    if (resolved.offline || !resolved.candidates.length || typeof generate !== 'function') {
+        return fallback(['no-model']);
+    }
+
     let built;
     try {
         built = module.buildMessages(ctx);
     } catch (error) {
         return fallback([error?.code ?? 'prompt']);
     }
+
     jobContext.usage.repairs += 1;
-    jobContext.onStep?.({ step: `${module.id}:rewrite`, phase: 'polishing', attempt: 1 });
     const messages = [
         ...withoutPrefill(built.messages),
         { role: 'assistant', content: String(previous ?? '').slice(0, 4000) },
         { role: 'user', content: hint },
         ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
     ];
-    let reply;
-    try {
-        reply = await callModel(jobContext, { generate, binding, messages, maxTokens: module.maxTokens, stepNamespace: `${namespace}:${module.id}:${tag}` });
-    } catch (error) {
-        if (isAbort(error, jobContext.signal)) throw error;
-        return fallback(['provider']);
+
+    const startedAt = Date.now();
+    const totalAttempts = resolved.candidates.length;
+    const allErrors = [];
+    const attempts = [];
+    let lastSkipReason = '';
+
+    for (let i = 0; i < totalAttempts; i += 1) {
+        if (jobContext.signal?.aborted || jobContext.checkFence?.()) throw makeAbortError();
+        if (remainingDeadlineMs(jobContext) !== null && remainingDeadlineMs(jobContext) <= 0) {
+            allErrors.push('timeout');
+            break;
+        }
+        const candidate = resolved.candidates[i];
+        const attemptNum = i + 1;
+        if (!candidate.binding || candidate.unavailableReason) {
+            const reason = candidate.unavailableReason || 'no_connection';
+            allErrors.push(reason);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
+            lastSkipReason = reason;
+            continue;
+        }
+        jobContext.onStep?.({ step: `${module.id}:rewrite`, phase: 'polishing', attempt: attemptNum, role: resolved.role });
+        let reply;
+        try {
+            reply = await callModel(jobContext, {
+                generate,
+                binding: candidate.binding,
+                limits: candidate.limits ?? jobContext.limits,
+                messages,
+                maxTokens: module.maxTokens,
+                stepNamespace: stepNamespaceFor(namespace, module.id, i, tag),
+            });
+        } catch (error) {
+            if (isAbort(error, jobContext.signal)) throw error;
+            if (isOutcomeUnknown(error)) {
+                allErrors.push('provider_outcome_unknown');
+                attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: 'provider_outcome_unknown' });
+                break;
+            }
+            const reason = isTimeoutError(error) ? 'timeout' : 'provider';
+            allErrors.push(reason);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
+            lastSkipReason = reason;
+            continue;
+        }
+        if (reply.terminal) {
+            const reason = reply.failureReason === 'deadline_expired' ? 'timeout' : reply.failureReason;
+            allErrors.push(reason);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
+            break;
+        }
+        if (reply.failed) {
+            const reason = reply.failureReason || 'empty';
+            allErrors.push(reason);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
+            lastSkipReason = reason;
+            continue;
+        }
+        const verdict = check(module, reply.text, ctx);
+        if (verdict.ok) {
+            const usedFallback = i > 0;
+            const routeMeta = {
+                role: resolved.role,
+                attempt: attemptNum,
+                totalAttempts,
+                usedFallback,
+                label: candidate.label,
+                profileId: candidate.profileId,
+                attempts: [...attempts, { attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: true }],
+            };
+            if (usedFallback) {
+                emitRouteNotice(jobContext, {
+                    role: resolved.role,
+                    step: `${module.id}:${tag}`,
+                    attempt: attemptNum,
+                    totalAttempts,
+                    reason: lastSkipReason || 'fallback',
+                    usedFallback: true,
+                    elapsedMs: Date.now() - startedAt,
+                    label: candidate.label,
+                    profileId: candidate.profileId,
+                });
+            }
+            return save({
+                value: verdict.value,
+                source: 'repair',
+                model: reply.model,
+                errors: [],
+                advisories: verdict.advisories,
+                route: routeMeta,
+            });
+        }
+        allErrors.push(...verdict.errors);
+        attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: verdict.errors[0] || 'invalid' });
+        lastSkipReason = verdict.errors[0] || 'invalid';
     }
-    if (reply.failed) return fallback(['empty']);
-    const verdict = check(module, reply.text, ctx);
-    if (!verdict.ok) return fallback(verdict.errors);
-    return save({ value: verdict.value, source: 'repair', model: reply.model, errors: [], advisories: verdict.advisories });
+
+    const dedupErrors = [...new Set(allErrors)];
+    return fallback(dedupErrors.length ? dedupErrors : ['provider'], {
+        role: resolved.role,
+        attempt: totalAttempts,
+        totalAttempts,
+        usedFallback: totalAttempts > 1,
+        label: '',
+        profileId: null,
+        attempts,
+    });
 }
 
 /**
- * Runs one module as a model step.
- * @param {{directories?: object, signal?: AbortSignal, artifacts: Map, usage: object}} jobContext
- * @param {{module: object, ctx: object, binding?: object|null, namespace: string, generate?: Function|null}} step
- * @returns {Promise<{value: object, source: 'model'|'repair'|'fallback', model: string|null, errors: string[], advisories: string[]}>}
+ * Runs one module as a model step across the role's bounded candidate chain.
+ * Never clamps maxTokens below BK_OUTPUT_FLOOR (16,384).
  */
-export async function runBkModelStep(jobContext, { module, ctx, binding = null, namespace, generate = null, allowRetry = true, countFallback = true }) {
+export async function runBkModelStep(jobContext, { module, ctx, binding = null, route = null, namespace, generate = null, allowRetry = true, countFallback = true }) {
     const key = `bk-step:${namespace}:${module.id}`;
     if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
 
@@ -245,12 +504,22 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
         jobContext.artifacts?.set(key, artifact);
         return artifact;
     };
-    const fallback = errors => {
+    const fallback = (errors, routeMeta = null) => {
         if (countFallback) jobContext.usage.fallbacks += 1;
-        return save({ value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [] });
+        return save({
+            value: module.fallback(ctx),
+            source: 'fallback',
+            model: null,
+            errors,
+            advisories: [],
+            ...(routeMeta ? { route: routeMeta } : {}),
+        });
     };
 
-    if (!binding || typeof generate !== 'function') return save({ value: module.fallback(ctx), source: 'fallback', model: null, errors: ['no-model'], advisories: [] });
+    const resolved = candidatesForStep(jobContext, module, binding, route);
+    if (resolved.offline || !resolved.candidates.length || typeof generate !== 'function') {
+        return save({ value: module.fallback(ctx), source: 'fallback', model: null, errors: ['no-model'], advisories: [] });
+    }
 
     let built;
     try {
@@ -259,42 +528,223 @@ export async function runBkModelStep(jobContext, { module, ctx, binding = null, 
         return fallback([error?.code ?? 'prompt']);
     }
 
-    jobContext.onStep?.({ step: module.id, phase: 'calling', attempt: 1 });
-    let first;
-    try {
-        first = await callModel(jobContext, { generate, binding, messages: built.messages, maxTokens: module.maxTokens, stepNamespace: `${namespace}:${module.id}` });
-    } catch (error) {
-        if (isAbort(error, jobContext.signal)) throw error;
-        return fallback(['provider']);
-    }
-    let errors = ['empty'];
-    if (!first.failed) {
-        const verdict = check(module, first.text, ctx);
-        if (verdict.ok) return save({ value: verdict.value, source: 'model', model: first.model, errors: [], advisories: verdict.advisories });
-        errors = verdict.errors;
+    const startedAt = Date.now();
+    const totalAttempts = resolved.candidates.length;
+    const allErrors = [];
+    const attempts = [];
+    let lastSkipReason = '';
+
+    for (let i = 0; i < totalAttempts; i += 1) {
+        if (jobContext.signal?.aborted || jobContext.checkFence?.()) throw makeAbortError();
+        if (remainingDeadlineMs(jobContext) !== null && remainingDeadlineMs(jobContext) <= 0) {
+            allErrors.push('timeout');
+            break;
+        }
+        const candidate = resolved.candidates[i];
+        const attemptNum = i + 1;
+        const usedFallback = i > 0;
+
+        if (!candidate.binding || candidate.unavailableReason) {
+            const reason = candidate.unavailableReason || 'no_connection';
+            allErrors.push(reason);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
+            lastSkipReason = reason;
+            continue;
+        }
+
+        jobContext.onStep?.({ step: module.id, phase: 'calling', attempt: attemptNum, role: resolved.role });
+        let first;
+        try {
+            first = await callModel(jobContext, {
+                generate,
+                binding: candidate.binding,
+                limits: candidate.limits ?? jobContext.limits,
+                messages: built.messages,
+                maxTokens: module.maxTokens,
+                stepNamespace: stepNamespaceFor(namespace, module.id, i),
+            });
+        } catch (error) {
+            if (isAbort(error, jobContext.signal)) throw error;
+            if (isOutcomeUnknown(error)) {
+                allErrors.push('provider_outcome_unknown');
+                attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: 'provider_outcome_unknown' });
+                break;
+            }
+            const reason = isTimeoutError(error) ? 'timeout' : 'provider';
+            allErrors.push(reason);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
+            lastSkipReason = reason;
+            continue;
+        }
+
+        if (first.terminal) {
+            const reason = first.failureReason === 'deadline_expired' ? 'timeout' : first.failureReason;
+            allErrors.push(reason);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
+            break;
+        }
+
+        if (first.failed && first.failureReason === 'context_too_small') {
+            allErrors.push('context_too_small');
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: 'context_too_small' });
+            lastSkipReason = 'context_too_small';
+            continue;
+        }
+
+        let candidateErrors = [first.failureReason || 'empty'];
+        if (!first.failed) {
+            const verdict = check(module, first.text, ctx);
+            if (verdict.ok) {
+                const routeMeta = {
+                    role: resolved.role,
+                    attempt: attemptNum,
+                    totalAttempts,
+                    usedFallback,
+                    label: candidate.label,
+                    profileId: candidate.profileId,
+                    attempts: [...attempts, { attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: true }],
+                };
+                if (usedFallback) {
+                    emitRouteNotice(jobContext, {
+                        role: resolved.role,
+                        step: module.id,
+                        attempt: attemptNum,
+                        totalAttempts,
+                        reason: lastSkipReason || 'fallback',
+                        usedFallback: true,
+                        elapsedMs: Date.now() - startedAt,
+                        label: candidate.label,
+                        profileId: candidate.profileId,
+                    });
+                }
+                return save({
+                    value: verdict.value,
+                    source: 'model',
+                    model: first.model,
+                    errors: [],
+                    advisories: verdict.advisories,
+                    route: routeMeta,
+                });
+            }
+            candidateErrors = verdict.errors;
+        }
+
+        if (!allowRetry) {
+            allErrors.push(...candidateErrors);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: candidateErrors[0] || 'invalid' });
+            lastSkipReason = candidateErrors[0] || 'invalid';
+            continue;
+        }
+
+        if (remainingDeadlineMs(jobContext) !== null && remainingDeadlineMs(jobContext) <= 0) {
+            allErrors.push(...candidateErrors, 'timeout');
+            break;
+        }
+
+        jobContext.usage.repairs += 1;
+        jobContext.onStep?.({ step: module.id, phase: 'retrying', attempt: attemptNum, role: resolved.role });
+        const repairMessages = [
+            ...withoutPrefill(built.messages),
+            ...(first.text ? [{ role: 'assistant', content: `${built.prefill ?? ''}${first.text}`.slice(0, 4000) }] : []),
+            { role: 'user', content: module.repairHint(candidateErrors) },
+            ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
+        ];
+        let second;
+        try {
+            second = await callModel(jobContext, {
+                generate,
+                binding: candidate.binding,
+                limits: candidate.limits ?? jobContext.limits,
+                messages: repairMessages,
+                maxTokens: module.maxTokens,
+                stepNamespace: stepNamespaceFor(namespace, module.id, i, 'repair'),
+            });
+        } catch (error) {
+            if (isAbort(error, jobContext.signal)) throw error;
+            if (isOutcomeUnknown(error)) {
+                allErrors.push(...candidateErrors, 'provider_outcome_unknown');
+                attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: 'provider_outcome_unknown' });
+                break;
+            }
+            const reason = isTimeoutError(error) ? 'timeout' : 'provider';
+            allErrors.push(...candidateErrors, reason);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
+            lastSkipReason = reason;
+            continue;
+        }
+
+        if (second.terminal) {
+            const reason = second.failureReason === 'deadline_expired' ? 'timeout' : second.failureReason;
+            allErrors.push(...candidateErrors, reason);
+            attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
+            break;
+        }
+
+        if (!second.failed) {
+            const verdict = check(module, second.text, ctx);
+            if (verdict.ok) {
+                const routeMeta = {
+                    role: resolved.role,
+                    attempt: attemptNum,
+                    totalAttempts,
+                    usedFallback,
+                    label: candidate.label,
+                    profileId: candidate.profileId,
+                    attempts: [...attempts, { attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: true }],
+                };
+                if (usedFallback) {
+                    emitRouteNotice(jobContext, {
+                        role: resolved.role,
+                        step: module.id,
+                        attempt: attemptNum,
+                        totalAttempts,
+                        reason: lastSkipReason || 'fallback',
+                        usedFallback: true,
+                        elapsedMs: Date.now() - startedAt,
+                        label: candidate.label,
+                        profileId: candidate.profileId,
+                    });
+                }
+                return save({
+                    value: verdict.value,
+                    source: 'repair',
+                    model: second.model,
+                    errors: candidateErrors,
+                    advisories: verdict.advisories,
+                    route: routeMeta,
+                });
+            }
+            candidateErrors = [...new Set([...candidateErrors, ...verdict.errors])];
+        } else if (second.failureReason === 'context_too_small') {
+            candidateErrors = [...new Set([...candidateErrors, 'context_too_small'])];
+        }
+
+        allErrors.push(...candidateErrors);
+        attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: candidateErrors[0] || 'invalid' });
+        lastSkipReason = candidateErrors[0] || 'invalid';
     }
 
-    if (!allowRetry) return fallback(errors);
-
-    jobContext.usage.repairs += 1;
-    jobContext.onStep?.({ step: module.id, phase: 'retrying', attempt: 2 });
-    const repairMessages = [
-        ...withoutPrefill(built.messages),
-        ...(first.text ? [{ role: 'assistant', content: `${built.prefill ?? ''}${first.text}`.slice(0, 4000) }] : []),
-        { role: 'user', content: module.repairHint(errors) },
-        ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
-    ];
-    let second;
-    try {
-        second = await callModel(jobContext, { generate, binding, messages: repairMessages, maxTokens: module.maxTokens, stepNamespace: `${namespace}:${module.id}:repair` });
-    } catch (error) {
-        if (isAbort(error, jobContext.signal)) throw error;
-        return fallback([...errors, 'provider']);
+    const dedupErrors = [...new Set(allErrors)];
+    if (totalAttempts > 1) {
+        emitRouteNotice(jobContext, {
+            role: resolved.role,
+            step: module.id,
+            attempt: totalAttempts,
+            totalAttempts,
+            reason: lastSkipReason || fallbackReason(dedupErrors),
+            usedFallback: true,
+            elapsedMs: Date.now() - startedAt,
+            label: '',
+            profileId: null,
+        });
     }
-    if (!second.failed) {
-        const verdict = check(module, second.text, ctx);
-        if (verdict.ok) return save({ value: verdict.value, source: 'repair', model: second.model, errors, advisories: verdict.advisories });
-        errors = [...new Set([...errors, ...verdict.errors])];
-    }
-    return fallback(errors);
+    return fallback(dedupErrors.length ? dedupErrors : ['provider'], {
+        role: resolved.role,
+        attempt: totalAttempts,
+        totalAttempts,
+        usedFallback: totalAttempts > 1,
+        label: '',
+        profileId: null,
+        attempts,
+    });
 }

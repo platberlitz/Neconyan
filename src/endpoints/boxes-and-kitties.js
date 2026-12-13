@@ -19,6 +19,12 @@ import {
     TROPE_GUARD_LIMITS,
     TROPE_GUARD_MODES,
 } from '../boxes-and-kitties/prompts/trope-guard.js';
+import {
+    STORY_CALL_MODES,
+    validateDecisionFallbacks,
+    validateEditorRole,
+    validateFallbackList,
+} from '../boxes-and-kitties/model-routing.js';
 
 export const router = express.Router();
 
@@ -111,17 +117,23 @@ const settingsPatch = closed({
     defaultLength: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
     showOdds: { check: value => typeof value === 'boolean' },
     narrator: { check: value => value === null || narratorShape(value), code: 'bad_narrator' },
+    narratorFallbacks: { check: value => validateFallbackList(value).ok, code: 'bad_narrator_fallbacks' },
+    proofreader: { check: value => validateEditorRole(value).ok, code: 'bad_proofreader' },
+    humaniser: { check: value => validateEditorRole(value).ok, code: 'bad_humaniser' },
     orchestration: { check: value => bk.ORCHESTRATION_MODES.includes(value), code: 'bad_orchestration' },
     concurrency: { check: value => bk.CONCURRENCY_PROFILES.includes(value), code: 'bad_concurrency' },
     spokenLinesWakeLore: { check: value => typeof value === 'boolean' },
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     // The Decision role: { source, presetId, endpoint, model, threshold, profileId }, closed.
     decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },
+    decisionFallbacks: { check: value => validateDecisionFallbacks(value).ok, code: 'bad_decision_fallbacks' },
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
     tropeGuard: { check: (value, key) => { tropeGuardShape(value, key); return true; }, code: 'bad_trope_guard' },
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
+    streamStory: { check: value => typeof value === 'boolean', code: 'bad_stream_story' },
+    storyCalls: { check: value => STORY_CALL_MODES.includes(value), code: 'bad_story_calls' },
 });
 
 function nested(validator) {

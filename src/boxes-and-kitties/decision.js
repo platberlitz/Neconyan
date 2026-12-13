@@ -221,7 +221,7 @@ export async function resolveDecision(directories, setting, options = {}) {
  * @param {{url: string, model: string, key?: string, threshold?: number, fetch?: Function,
  *   cache?: DecisionCache|null, limits?: object, source?: string}} options
  */
-export function createDecision({ url, model, key = '', threshold, fetch = null, cache = bkDecisionCache, limits = null, source = 'preset' }) {
+export function createDecision({ url, model, key = '', threshold, fetch = null, cache = bkDecisionCache, limits = null, source = 'preset', fallbacks = [], usedFallback = false, label = '', onRouteNotice = null }) {
     return Object.freeze({
         url,
         model,
@@ -231,7 +231,47 @@ export function createDecision({ url, model, key = '', threshold, fetch = null, 
         cache,
         limits: Object.freeze({ ...DECISION_LIMITS, ...(limits ?? {}) }),
         source,
+        fallbacks: Object.freeze(Array.isArray(fallbacks) ? fallbacks.filter(Boolean) : []),
+        usedFallback: Boolean(usedFallback),
+        label: String(label || model || source || ''),
+        onRouteNotice: typeof onRouteNotice === 'function' ? onRouteNotice : null,
     });
+}
+
+/**
+ * Resolves the primary decision configuration plus up to two fallback
+ * configurations into a single ordered chain. When the primary is explicitly
+ * `off`, no fallbacks run.
+ */
+export async function resolveDecisionChain(directories, primary, fallbacks = [], options = {}) {
+    const first = normaliseDecisionSetting(primary);
+    if (first.source === 'off') return { decision: null, reason: 'off' };
+    const list = [first, ...(Array.isArray(fallbacks) ? fallbacks.slice(0, 2).map(normaliseDecisionSetting).filter(entry => entry.source !== 'off') : [])];
+    const resolved = [];
+    const seen = new Set();
+    let firstReason = null;
+    for (let i = 0; i < list.length; i += 1) {
+        const entry = list[i];
+        const result = await resolveDecision(directories, entry, options);
+        if (!result.decision) {
+            firstReason ??= result.reason || 'unconfigured';
+            continue;
+        }
+        const key = `${result.decision.url}\0${result.decision.model}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        resolved.push({ decision: result.decision, isFallback: i > 0 });
+    }
+    if (!resolved.length) return { decision: null, reason: firstReason || 'unconfigured' };
+    const head = resolved[0];
+    const tail = resolved.slice(1).map(item => item.decision);
+    const chained = createDecision({
+        ...head.decision,
+        fallbacks: tail,
+        usedFallback: head.isFallback,
+        onRouteNotice: options?.onRouteNotice ?? head.decision.onRouteNotice ?? null,
+    });
+    return { decision: chained, reason: null };
 }
 
 /**
@@ -342,41 +382,88 @@ async function readScore() {
     return scoreReader;
 }
 
+async function askSingleDecision(callSite, candidate, { state, list, extract, signal, limit, timeoutMs }) {
+    const body = buildDecisionBody(candidate.model, state, list);
+    const cache = UNCACHED.has(callSite) ? null : candidate.cache;
+    const cacheKey = cache ? cache.key(['boxes-and-kitties', callSite, RULES_PROMPT_VERSION, candidate.url, candidate.model, body]) : null;
+    const hit = cacheKey ? cache.get(cacheKey) : undefined;
+    if (hit !== undefined) {
+        const answers = readAnswers(hit, list, candidate.threshold, extract);
+        if (answers) return { ok: true, cached: true, answers };
+    }
+    const ms = Number.isFinite(timeoutMs) ? timeoutMs : candidate.limits[limit] ?? DECISION_LIMITS.turn;
+    let data;
+    try {
+        data = await withLimit(ms, signal, requestSignal => requestDecisionBatches(candidate.url, body, batch => send(candidate, batch, requestSignal)));
+    } catch (error) {
+        if (signal?.aborted) return { ok: false, reason: 'aborted' };
+        return { ok: false, reason: error instanceof DecisionTimeout ? 'timeout' : 'error' };
+    }
+    const answers = readAnswers(data, list, candidate.threshold, extract);
+    if (!answers) return { ok: false, reason: 'no-answer' };
+    if (cacheKey) cache.set(cacheKey, data);
+    return { ok: true, cached: false, answers };
+}
+
 /**
- * Asks the decision model one batch of questions for a call site.
+ * Asks the decision model (and up to two configured fallbacks on failure) one
+ * batch of questions for a call site. Valid 'no' answers never trigger a
+ * fallback; only unavailable, error, timeout, or unreadable replies advance.
  * Never throws for a model problem: a fallback reason comes back instead.
  * @param {string} callSite one of CALL_SITES
  * @param {{decision?: object|null, state: string, questions: {key: string, instructions: string, true: string, false: string, hard?: boolean}[],
- *   signal?: AbortSignal|null, limit?: string, timeoutMs?: number}} options
- * @returns {Promise<{ok: boolean, cached?: boolean, reason?: string, answers?: Record<string, {score: number, yes: boolean, hard: boolean}>}>}
+ *   signal?: AbortSignal|null, limit?: string, timeoutMs?: number, onRouteNotice?: Function|null}} options
+ * @returns {Promise<{ok: boolean, cached?: boolean, reason?: string, usedFallback?: boolean, attempt?: number, answers?: Record<string, {score: number, yes: boolean, hard: boolean}>}>}
  */
-export async function askDecision(callSite, { decision = null, state = '', questions = [], signal = null, limit = 'turn', timeoutMs } = {}) {
+export async function askDecision(callSite, { decision = null, state = '', questions = [], signal = null, limit = 'turn', timeoutMs, onRouteNotice = null } = {}) {
     if (!CALL_SITES.includes(callSite)) throw new RangeError(`Unknown decision call site: ${callSite}`);
     if (!decision) return { ok: false, reason: 'off' };
     const list = (Array.isArray(questions) ? questions : []).filter(question => question?.key).slice(0, MAX_QUESTIONS);
     if (!list.length) return { ok: false, reason: 'empty' };
     if (new Set(list.map(question => question.key)).size !== list.length) throw new RangeError('Decision question keys must be unique.');
     const extract = await readScore();
-    const body = buildDecisionBody(decision.model, state, list);
-    const cache = UNCACHED.has(callSite) ? null : decision.cache;
-    const cacheKey = cache ? cache.key(['boxes-and-kitties', callSite, RULES_PROMPT_VERSION, decision.url, decision.model, body]) : null;
-    const hit = cacheKey ? cache.get(cacheKey) : undefined;
-    if (hit !== undefined) {
-        const answers = readAnswers(hit, list, decision.threshold, extract);
-        if (answers) return { ok: true, cached: true, answers };
+
+    const chain = [decision, ...(Array.isArray(decision.fallbacks) ? decision.fallbacks : [])].filter(Boolean);
+    const seen = new Set();
+    const candidates = [];
+    for (const item of chain) {
+        const key = `${item.url}\0${item.model}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        candidates.push(item);
     }
-    const ms = Number.isFinite(timeoutMs) ? timeoutMs : decision.limits[limit] ?? DECISION_LIMITS.turn;
-    let data;
-    try {
-        data = await withLimit(ms, signal, requestSignal => requestDecisionBatches(decision.url, body, batch => send(decision, batch, requestSignal)));
-    } catch (error) {
+
+    const startedAt = Date.now();
+    const notify = typeof onRouteNotice === 'function' ? onRouteNotice : decision.onRouteNotice;
+    let lastReason = 'error';
+
+    for (let i = 0; i < candidates.length; i += 1) {
         if (signal?.aborted) return { ok: false, reason: 'aborted' };
-        return { ok: false, reason: error instanceof DecisionTimeout ? 'timeout' : 'error' };
+        const candidate = candidates[i];
+        const result = await askSingleDecision(callSite, candidate, { state, list, extract, signal, limit, timeoutMs });
+        if (result.ok) {
+            const usedFallback = i > 0 || Boolean(candidate.usedFallback);
+            if (usedFallback && typeof notify === 'function') {
+                notify({
+                    role: 'decision',
+                    step: callSite,
+                    attempt: i + 1,
+                    totalAttempts: candidates.length,
+                    reason: lastReason || 'fallback',
+                    usedFallback: true,
+                    elapsedMs: Math.max(0, Date.now() - startedAt),
+                    label: String(candidate.label || candidate.model || candidate.source || '').slice(0, 80),
+                    profileId: null,
+                });
+            }
+            return usedFallback
+                ? { ...result, attempt: i + 1, usedFallback: true }
+                : result;
+        }
+        if (result.reason === 'aborted') return result;
+        lastReason = result.reason || 'error';
     }
-    const answers = readAnswers(data, list, decision.threshold, extract);
-    if (!answers) return { ok: false, reason: 'no-answer' };
-    if (cacheKey) cache.set(cacheKey, data);
-    return { ok: true, cached: false, answers };
+    return { ok: false, reason: lastReason };
 }
 
 /** Untrusted text inside a state: cleaned, capped and labelled as data. Line breaks stay. */

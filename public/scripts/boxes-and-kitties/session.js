@@ -4,7 +4,7 @@ const POLL_MS = 1500;
  * Follows one campaign: listens to the server stream and falls back to
  * polling while a narration job is pending.
  */
-export function followCampaign(api, id, { onView, onSealed, onProgress } = {}) {
+export function followCampaign(api, id, { onView, onSealed, onProgress, onRouteNotice } = {}) {
     let closed = false;
     let source = null;
     let timer = 0;
@@ -62,6 +62,15 @@ export function followCampaign(api, id, { onView, onSealed, onProgress } = {}) {
                 onProgress?.(payload?.progress || null);
             } catch {
                 /* ignore malformed progress frame */
+            }
+        });
+        source.addEventListener('route-notice', event => {
+            if (closed) return;
+            try {
+                const payload = JSON.parse(event.data);
+                onRouteNotice?.(payload?.notice || null);
+            } catch {
+                /* ignore malformed route notice frame */
             }
         });
         source.addEventListener('sealed', () => {

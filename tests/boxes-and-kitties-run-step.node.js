@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import narrationModule from '../src/boxes-and-kitties/modules/narration.js';
-import { BK_OUTPUT_FLOOR, createStepContext, fallbackReason, outputBudget, reasoningOptions, runBkModelStep, visibleReply } from '../src/boxes-and-kitties/run-step.js';
+import { BK_OUTPUT_FLOOR, contextFitsBudget, createStepContext, fallbackReason, outputBudget, reasoningOptions, runBkModelStep, visibleReply } from '../src/boxes-and-kitties/run-step.js';
 import { PLAIN_VOICE } from '../src/boxes-and-kitties/prompts/voice.js';
 import { rulesPromptTerms } from '../src/boxes-and-kitties/prompts/rules-core.js';
 
@@ -188,13 +188,13 @@ test('every step asks for at least the output floor and keeps a higher connectio
     assert.equal(calls[0].maxTokens, 40000);
 });
 
-test('a small local context window lowers the budget so the prompt still fits', () => {
+test('a small context window never clamps outputBudget below BK_OUTPUT_FLOOR and flags context_too_small instead', () => {
     const messages = [{ role: 'user', content: 'x'.repeat(8000) }];
-    const budget = outputBudget({ configured: null, context: 8192 }, 260, messages);
-    assert.ok(budget < BK_OUTPUT_FLOOR);
-    assert.ok(budget >= 260);
-    assert.ok(budget + 2000 <= 8192);
-    assert.equal(outputBudget({ configured: null, context: 1000 }, 260, messages), 260);
+    assert.equal(outputBudget({ configured: null, context: 8192 }, 260), BK_OUTPUT_FLOOR);
+    assert.equal(outputBudget({ configured: null, context: 1000 }, 260), BK_OUTPUT_FLOOR);
+    assert.equal(contextFitsBudget({ configured: null, context: 8192 }, messages, BK_OUTPUT_FLOOR).fits, false);
+    assert.equal(contextFitsBudget({ configured: null, context: 32768 }, messages, BK_OUTPUT_FLOOR).fits, true);
+    assert.equal(contextFitsBudget({ configured: null, context: null }, messages, BK_OUTPUT_FLOOR).fits, true);
 });
 
 test('a reasoning model\'s thinking never reaches the page and the prose counts as model narration', async () => {

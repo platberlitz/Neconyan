@@ -173,7 +173,20 @@ import {
     decisionSettingProblem,
     normaliseDecisionSetting,
     resolveDecision,
+    resolveDecisionChain,
 } from './decision.js';
+import {
+    DEFAULT_EDITOR_ROLE,
+    DEFAULT_STORY_CALLS,
+    STORY_CALL_MODES,
+    normaliseDecisionFallbacks,
+    normaliseEditorRole,
+    normaliseFallbackList,
+    resolveRoleCandidates,
+    validateDecisionFallbacks,
+    validateEditorRole,
+    validateFallbackList,
+} from './model-routing.js';
 import { askTactics, calloutLineFor, checkVoiceSheet, guardFreeAction, guardSpeech, selectSceneBackground, selectSpriteVisual, speechNudge } from './decision-sites.js';
 import {
     IMPORT_MAX_BYTES,
@@ -437,6 +450,15 @@ function clearProgress(root, id) {
     jobProgress.delete(streamKey(root, id));
 }
 
+function reportRouteNotice(root, id, notice) {
+    if (!notice || !id) return;
+    const key = streamKey(root, id);
+    const current = jobProgress.get(key) ?? {};
+    const next = { ...current, routeNotice: notice };
+    jobProgress.set(key, next);
+    publish(root, id, { type: 'route-notice', notice });
+}
+
 /**
  * The saved Storyteller model choice. A missing or unreadable choice (older
  * saves stored null) means the account's current chat connection.
@@ -449,12 +471,22 @@ export function narratorChoice(value) {
     return { kind: 'active' };
 }
 
+function activeSelectedProfileId(settings) {
+    const selected = settings?.extension_settings?.connectionManager?.selectedProfile;
+    return typeof selected === 'string' && NARRATOR_PROFILE_ID.test(selected) ? selected : null;
+}
+
 function narratorSetting(root) {
     const values = readSettings(root).values ?? {};
     return {
         ...narratorChoice(values.narrator),
+        narratorFallbacks: normaliseFallbackList(values.narratorFallbacks),
+        proofreader: normaliseEditorRole(values.proofreader),
+        humaniser: normaliseEditorRole(values.humaniser),
         orchestration: values.orchestration ?? 'auto',
         concurrency: normaliseConcurrency(values.concurrency),
+        streamStory: values.streamStory !== false,
+        storyCalls: STORY_CALL_MODES.includes(values.storyCalls) ? values.storyCalls : DEFAULT_STORY_CALLS,
     };
 }
 
@@ -524,15 +556,29 @@ function captureNarrator(modules, directories, choice, settings) {
     return profiles.captureGenerationBinding(directories, { kind: 'active' }, { settingsRevision: version.getSettingsRevision(settings) });
 }
 
+function labelForChoice(settings, choice) {
+    if (choice.kind === 'profile') {
+        const found = savedProfiles(settings).find(profile => profile.id === choice.profileId);
+        return sanitiseText(String(found?.name || choice.profileId)).slice(0, 80);
+    }
+    return 'Current chat connection';
+}
+
 /**
- * The model connection a job narrates with, and why there is none.
+ * The model connection and per-role fallback routes a job narrates with, and
+ * why there is none. Explicit offline mode (`narrator.kind === 'none'`)
+ * suppresses all text calls even when fallbacks or editor roles are saved.
  * @returns {Promise<{narrator: object|null, reason: 'offline_mode'|'no_connection'|null}>}
  */
 async function resolveNarrator(root) {
     const setting = narratorSetting(root);
     if (narratorOverride) {
         return {
-            narrator: { ...narratorOverride, concurrency: normaliseConcurrency(narratorOverride.concurrency ?? setting.concurrency) },
+            narrator: {
+                ...narratorOverride,
+                concurrency: normaliseConcurrency(narratorOverride.concurrency ?? setting.concurrency),
+                routes: narratorOverride.routes ?? null,
+            },
             reason: null,
         };
     }
@@ -540,19 +586,42 @@ async function resolveNarrator(root) {
     const directories = accountDirectories.get(root);
     if (!directories) return { narrator: null, reason: 'no_connection' };
     const settings = accountSettings(directories);
-    if (!connectionConfigured(settings, setting)) return { narrator: null, reason: 'no_connection' };
+    const storyConfigured = [setting, ...setting.narratorFallbacks].some(choice => connectionConfigured(settings, choice));
+    if (!storyConfigured) return { narrator: null, reason: 'no_connection' };
     try {
         const modules = await generationModules();
-        const binding = captureNarrator(modules, directories, setting, settings);
-        const limits = connectionLimits(modules.profiles, directories, binding);
+        const routingValues = {
+            narrator: narratorChoice(setting),
+            narratorFallbacks: setting.narratorFallbacks,
+            proofreader: setting.proofreader,
+            humaniser: setting.humaniser,
+        };
+        const routeOpts = {
+            values: routingValues,
+            accountSettings: settings,
+            isConfigured: choice => connectionConfigured(settings, choice),
+            capture: choice => captureNarrator(modules, directories, choice, settings),
+            limitsOf: binding => connectionLimits(modules.profiles, directories, binding),
+            labelOf: choice => labelForChoice(settings, choice),
+        };
+        const routes = {
+            story: resolveRoleCandidates('story', routeOpts),
+            proofreader: resolveRoleCandidates('proofreader', routeOpts),
+            humaniser: resolveRoleCandidates('humaniser', routeOpts),
+        };
+        const firstReady = routes.story.candidates.find(candidate => Boolean(candidate.binding));
+        if (!firstReady) return { narrator: null, reason: 'no_connection' };
         return {
             narrator: {
-                binding,
+                binding: firstReady.binding,
                 generate: modules.service.runChatProfile,
                 directories,
                 orchestration: setting.orchestration,
                 concurrency: setting.concurrency,
-                limits,
+                limits: firstReady.limits,
+                routes,
+                streamStory: setting.streamStory,
+                storyCalls: setting.storyCalls,
             },
             reason: null,
         };
@@ -662,22 +731,32 @@ function storytellerNotice(root, id, state = null, openingPending = false) {
  * The Decision role connection for a job or a check, or null when it is off,
  * unconfigured or unreadable. Keys are read now and never saved in a job.
  */
-async function decisionFor(root) {
+async function decisionFor(root, { onRouteNotice = null } = {}) {
     if (decisionOverride !== NO_OVERRIDE) return decisionOverride;
-    const setting = readSettings(root).values?.decision;
+    const values = readSettings(root).values ?? {};
+    const setting = values.decision;
     if (normaliseDecisionSetting(setting).source === 'off') return null;
-    const { decision } = await resolveDecision(accountDirectories.get(root), setting);
+    const fallbacks = normaliseDecisionFallbacks(values.decisionFallbacks);
+    const { decision } = fallbacks.length
+        ? await resolveDecisionChain(accountDirectories.get(root), setting, fallbacks, { onRouteNotice })
+        : await resolveDecision(accountDirectories.get(root), setting, { onRouteNotice });
     return decision;
 }
 
-async function stepContext(root, narrator, { signal = null, onStep = null } = {}) {
+async function stepContext(root, narrator, { signal = null, onStep = null, onRouteNotice = null, attemptTimeoutMs = null, deadlineAt = null, checkFence = null, durableJob = null } = {}) {
     return createStepContext({
         directories: narrator?.directories ?? null,
         signal,
         onStep,
-        decision: await decisionFor(root),
+        onRouteNotice,
+        decision: await decisionFor(root, { onRouteNotice }),
         limits: narrator?.limits ?? null,
+        routes: narrator?.routes ?? null,
         concurrency: normaliseConcurrency(narrator?.concurrency ?? readSettings(root).values?.concurrency),
+        attemptTimeoutMs,
+        deadlineAt,
+        checkFence,
+        durableJob,
     });
 }
 
@@ -776,7 +855,11 @@ async function executeJob(job) {
         if (job.abandoned) return;
         reportProgress(root, id, { ...patch, kind: job.kind, startedAt: job.startedAt });
     };
-    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep });
+    const onRouteNotice = notice => {
+        if (job.abandoned) return;
+        reportRouteNotice(root, id, notice);
+    };
+    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep, onRouteNotice });
     reportProgress(root, id, {
         kind: job.kind,
         step: job.kind,
@@ -905,7 +988,11 @@ async function executeOpening(job) {
         if (job.abandoned) return;
         reportProgress(root, id, { ...patch, kind: 'opening', startedAt: job.startedAt });
     };
-    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep });
+    const onRouteNotice = notice => {
+        if (job.abandoned) return;
+        reportRouteNotice(root, id, notice);
+    };
+    const jobContext = await stepContext(root, narrator, { signal: job.signal, onStep, onRouteNotice });
     reportProgress(root, id, {
         kind: 'opening',
         step: 'opening',
@@ -2892,18 +2979,24 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     // The Storyteller model: the account's current chat connection unless the
     // player picks a saved profile or offline preview.
     narrator: Object.freeze({ kind: 'active' }),
+    narratorFallbacks: Object.freeze([]),
+    proofreader: DEFAULT_EDITOR_ROLE,
+    humaniser: DEFAULT_EDITOR_ROLE,
     orchestration: 'auto',
     concurrency: DEFAULT_CONCURRENCY_PROFILE,
     spokenLinesWakeLore: true,
     webSearch: 'off',
     decision: DECISION_DEFAULTS,
+    decisionFallbacks: Object.freeze([]),
     customPrompt: '',
     writeForPlayer: false,
     prose: PROSE_DEFAULTS,
     tropeGuard: TROPE_GUARD_DEFAULTS,
     useArtPacks: true,
+    streamStory: true,
+    storyCalls: DEFAULT_STORY_CALLS,
 });
-export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, WEB_SEARCH_MODES };
+export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, STORY_CALL_MODES, WEB_SEARCH_MODES };
 
 function readSettings(root) {
     const saved = readJson(settingsPath(root), SETTINGS_SCHEMA, { optional: true });
@@ -2917,14 +3010,20 @@ function settingsView(settings) {
         values: {
             ...values,
             narrator: narratorChoice(values.narrator),
+            narratorFallbacks: normaliseFallbackList(values.narratorFallbacks),
+            proofreader: normaliseEditorRole(values.proofreader),
+            humaniser: normaliseEditorRole(values.humaniser),
             concurrency: normaliseConcurrency(values.concurrency),
             webSearch: normalizeWebSearchMode(values.webSearch),
             decision: normaliseDecisionSetting(values.decision),
+            decisionFallbacks: normaliseDecisionFallbacks(values.decisionFallbacks),
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
             writeForPlayer: values.writeForPlayer === true,
             prose: normaliseProseSettings(values.prose),
             tropeGuard: normaliseTropeGuardSettings(values.tropeGuard),
             useArtPacks: values.useArtPacks !== false,
+            streamStory: values.streamStory !== false,
+            storyCalls: STORY_CALL_MODES.includes(values.storyCalls) ? values.storyCalls : DEFAULT_STORY_CALLS,
         },
         ui: safeUi(settings.ui),
     };
@@ -2995,7 +3094,27 @@ export async function putSettings(accountRoot, body) {
         // The whole role is saved at once, every key present.
         patch.decision = normaliseDecisionSetting(patch.decision);
     }
+    if (patch.decisionFallbacks !== undefined) {
+        const check = validateDecisionFallbacks(patch.decisionFallbacks);
+        if (!check.ok) throw new StoreError(400, check.code, check.message);
+        patch.decisionFallbacks = check.value;
+    }
     if (patch.narrator !== undefined) patch.narrator = narratorChoice(patch.narrator);
+    if (patch.narratorFallbacks !== undefined) {
+        const check = validateFallbackList(patch.narratorFallbacks);
+        if (!check.ok) throw new StoreError(400, check.code, check.message);
+        patch.narratorFallbacks = check.value;
+    }
+    if (patch.proofreader !== undefined) {
+        const check = validateEditorRole(patch.proofreader);
+        if (!check.ok) throw new StoreError(400, check.code, check.message);
+        patch.proofreader = check.value;
+    }
+    if (patch.humaniser !== undefined) {
+        const check = validateEditorRole(patch.humaniser);
+        if (!check.ok) throw new StoreError(400, check.code, check.message);
+        patch.humaniser = check.value;
+    }
     if (patch.concurrency !== undefined) {
         if (!CONCURRENCY_PROFILES.includes(patch.concurrency)) {
             throw new StoreError(400, 'bad_concurrency', 'That concurrency setting is not valid.');
@@ -3017,13 +3136,43 @@ export async function putSettings(accountRoot, body) {
     if (patch.useArtPacks !== undefined) {
         patch.useArtPacks = Boolean(patch.useArtPacks);
     }
-    return writeSettings(accountRoot, body.revision, settings => {
+    if (patch.streamStory !== undefined) {
+        patch.streamStory = Boolean(patch.streamStory);
+    }
+    if (patch.storyCalls !== undefined) {
+        if (!STORY_CALL_MODES.includes(patch.storyCalls)) {
+            throw new StoreError(400, 'bad_story_calls', 'That story call mode is not valid.');
+        }
+    }
+    return writeSettings(accountRoot, body.revision, (settings, root) => {
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
         if (patch.prose !== undefined) {
             nextValues.prose = normaliseProseSettings(patch.prose, settings.values?.prose);
         }
         if (patch.tropeGuard !== undefined) {
             nextValues.tropeGuard = normaliseTropeGuardSettings(patch.tropeGuard, settings.values?.tropeGuard);
+        }
+        const directories = accountDirectories.get(root);
+        const activeId = directories ? activeSelectedProfileId(accountSettings(directories)) : null;
+        if (patch.narrator !== undefined || patch.narratorFallbacks !== undefined) {
+            const check = validateFallbackList(nextValues.narratorFallbacks, { primary: nextValues.narrator, activeSelectedProfileId: activeId });
+            if (!check.ok) throw new StoreError(400, check.code, check.message);
+            nextValues.narratorFallbacks = check.value;
+        }
+        if (patch.proofreader !== undefined) {
+            const check = validateEditorRole(nextValues.proofreader, { activeSelectedProfileId: activeId });
+            if (!check.ok) throw new StoreError(400, check.code, check.message);
+            nextValues.proofreader = check.value;
+        }
+        if (patch.humaniser !== undefined) {
+            const check = validateEditorRole(nextValues.humaniser, { activeSelectedProfileId: activeId });
+            if (!check.ok) throw new StoreError(400, check.code, check.message);
+            nextValues.humaniser = check.value;
+        }
+        if (patch.decision !== undefined || patch.decisionFallbacks !== undefined) {
+            const check = validateDecisionFallbacks(nextValues.decisionFallbacks, { primary: nextValues.decision });
+            if (!check.ok) throw new StoreError(400, check.code, check.message);
+            nextValues.decisionFallbacks = check.value;
         }
         return {
             ...settings,
