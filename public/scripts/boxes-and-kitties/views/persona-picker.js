@@ -50,7 +50,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
             role: 'radio',
             dataset: { bkPersona: NEW_ID },
             'aria-checked': String(selected === NEW_ID),
-            onclick: () => pick(NEW_ID),
+            onclick: () => pick(NEW_ID, 'activate'),
         }, [
             h('span', { class: 'bk-persona-thumb bk-persona-new', 'aria-hidden': 'true' }, [icon('fa-user-plus')]),
             h('span', { class: 'bk-persona-name', text: 'New adventurer' }),
@@ -61,7 +61,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
             role: 'radio',
             dataset: { bkPersona: persona.id },
             'aria-checked': String(selected === persona.id),
-            onclick: () => pick(persona.id),
+            onclick: () => pick(persona.id, 'activate'),
         }, [
             h('img', { class: 'bk-persona-thumb', src: thumbnail(persona), alt: '', decoding: 'async', draggable: 'false' }),
             h('span', { class: 'bk-persona-name', 'data-i18n-ignore': 'true', text: persona.name }),
@@ -84,13 +84,13 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
         };
     }
 
-    function pick(id) {
-        if (id === selected) return;
+    function pick(id, origin = 'programmatic') {
+        const changed = id !== selected;
         selected = id;
-        noteIds = [];
+        if (changed) noteIds = [];
         for (const option of options) option.setAttribute('aria-checked', String(option.dataset.bkPersona === id));
-        renderDetail();
-        onChange?.(current());
+        if (changed) renderDetail();
+        onChange?.(current(), { origin });
     }
 
     function noteCount(count) {

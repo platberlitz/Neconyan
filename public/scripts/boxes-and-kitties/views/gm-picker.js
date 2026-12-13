@@ -20,7 +20,7 @@ function gmCard(gm, selected, onPick, { useArtPacks = true } = {}) {
         role: 'radio',
         'aria-checked': String(gm.id === selected),
         dataset: { bkGm: gm.id, bkFrame: gm.frame === 'portrait' ? 'portrait' : 'sprite', bkStatus: adapting ? 'adapting' : 'ready' },
-        onclick: () => onPick(gm.id),
+        onclick: () => onPick(gm.id, 'activate'),
     }, [
         h('span', { class: 'bk-gm-card-art', 'aria-hidden': 'true' }, [
             portrait ? h('img', { class: 'bk-gm-card-portrait', src: portrait, alt: '', decoding: 'async', draggable: 'false' }) : null,
@@ -92,11 +92,11 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
         return all().find(gm => gm.id === selected) || null;
     }
 
-    function pick(id) {
+    function pick(id, origin = 'programmatic') {
         selected = id;
         for (const card of cards) card.setAttribute('aria-checked', String(card.dataset.bkGm === id));
         drawNotice();
-        onPick?.(current());
+        onPick?.(current(), { origin });
     }
 
     // A custom GM whose voice could not be learned from a model keeps the house voice.
@@ -193,7 +193,7 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
             remember(result.gm);
             selected = result.gm.id;
             showTab('mine');
-            onPick?.(current());
+            onPick?.(current(), { origin: 'activate' });
             drawNotice();
             if (result.gm.status === 'adapting') {
                 workingCard.setLabel(`${character.name} is learning the table...`);

@@ -1,5 +1,6 @@
 import { button, h, heading, sectionTitle } from '../ui.js';
 import { lengthLabel, tierLabel } from '../shared/labels.js';
+import { createSetupAdvance } from '../components/setup-advance.js';
 
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
@@ -102,13 +103,15 @@ function problemText(error) {
  * into the player's own scenarios first. Saving sends the whole scenario; the
  * server sanitises and caps every field again.
  */
-export function renderScenarioEditor({ scenario = null, genres = [], rules = null, api, onSaved, onCancel }) {
+export function renderScenarioEditor({ scenario = null, genres = [], rules = null, api, signal = null, onSaved, onCancel }) {
     const editing = Boolean(scenario?.id);
     const usable = genres.filter(genre => genre?.id);
     const startGenre = usable.some(genre => genre.id === scenario?.genre) ? scenario.genre : (usable[0]?.id || '');
     const genreLock = Boolean(scenario?.locks?.genre);
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
     const saved = h('p', { class: 'bk-quiet bk-scn-saved', role: 'status', 'aria-live': 'polite' });
+    let editorRoot = null;
+    const advance = createSetupAdvance({ root: () => editorRoot, signal });
 
     const title = textField({ name: 'title', label: 'Title', value: scenario?.title, max: 80, required: true });
     const pitch = textField({ name: 'pitch', label: 'Pitch', value: scenario?.pitch, max: 300, hint: 'One or two sentences on the gallery card.', multiline: true, rows: 2 });
@@ -121,6 +124,7 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
         onchange: () => {
             refreshSecondary();
             refreshIntensity();
+            advance.reveal([length.element, premise[0].field.element], { origin: 'activate', key: 'editor:genre' });
         },
     });
     genre.control.disabled = genreLock;
@@ -130,14 +134,28 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
         label: 'Length',
         options: ordered(rules?.lengths, LENGTH_ORDER).map(id => ({ id, label: lengthLabel(id) })),
         value: scenario?.length || 'standard',
+        onchange: () => {
+            advance.reveal([tier.element, intensity.element, premise[0].field.element], { origin: 'activate', key: 'editor:length' });
+        },
     });
     const tier = selectField({
         name: 'recommendedTier',
         label: 'Recommended difficulty',
         options: ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id) })),
         value: scenario?.recommendedTier || 'alley-cat',
+        onchange: () => {
+            advance.reveal([intensity.element, premise[0].field.element], { origin: 'activate', key: 'editor:tier' });
+        },
     });
-    const intensity = selectField({ name: 'intensity', label: 'Content level', options: [], value: '' });
+    const intensity = selectField({
+        name: 'intensity',
+        label: 'Content level',
+        options: [],
+        value: '',
+        onchange: () => {
+            advance.reveal([premise[0].field.element, save], { origin: 'activate', key: 'editor:intensity' });
+        },
+    });
     const premise = PREMISE.map(item => ({
         ...item,
         field: textField({ name: item.key, label: item.label, value: scenario?.premise?.[item.key], max: item.max, hint: item.hint, multiline: true, rows: 2, required: item.key === 'objective' }),
@@ -228,7 +246,7 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
         }
     });
 
-    return h('div', { class: 'bk-scn-editor', 'aria-label': editing ? 'Edit scenario' : 'Make your own scenario', role: 'form' }, [
+    editorRoot = h('div', { class: 'bk-scn-editor', 'aria-label': editing ? 'Edit scenario' : 'Make your own scenario', role: 'form' }, [
         heading(editing ? 'Edit scenario' : 'Make your own scenario', 2, 'bk-heading bk-scn-editor-title'),
         scenario?.basedOn ? h('p', { class: 'bk-quiet bk-scn-based', text: 'This is your copy. The bundled scenario stays as it was.' }) : null,
         title.element,
@@ -250,4 +268,5 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
             save,
         ]),
     ]);
+    return editorRoot;
 }

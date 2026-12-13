@@ -10,6 +10,7 @@ import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls, normaliseProseUi } from '../components/prose-controls.js';
 import { createTropeGuardControls, normaliseTropeGuardUi } from '../components/trope-guard-controls.js';
 import { createPager } from '../components/pager.js';
+import { createSetupAdvance } from '../components/setup-advance.js';
 import { createWorkingCard } from '../components/working.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
@@ -40,7 +41,7 @@ function choiceGroup(name, label, options, selected, onPick, control = null, not
         'aria-checked': String(option.id === selected),
         onclick: () => {
             for (const other of buttons) other.setAttribute('aria-checked', String(other === buttonFor(option.id)));
-            onPick(option.id);
+            onPick(option.id, { origin: 'activate' });
         },
     }, [
         h('span', { class: 'bk-option-label', text: option.label }),
@@ -55,7 +56,7 @@ function choiceGroup(name, label, options, selected, onPick, control = null, not
             const target = buttonFor(id);
             if (!target) return false;
             for (const other of buttons) other.setAttribute('aria-checked', String(other === target));
-            onPick(id);
+            onPick(id, { origin: 'programmatic' });
             return true;
         };
     }
@@ -141,9 +142,30 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         narratorField.element.scrollIntoView({ block: 'center' });
         narratorField.focus();
     } : null;
-    const picker = createGmPicker({ gms: overview?.gms, api, useArtPacks: draft.useArtPacks, onPick: () => refreshTerms(), onSettings: openStoryteller });
+    let wizardPager = null;
+    const pagerNextButton = () => wizardPager?.element?.querySelector?.('.bk-pager-next') || null;
+    let setupBody = null;
+    const advance = createSetupAdvance({ root: () => setupBody, signal });
+
+    const picker = createGmPicker({
+        gms: overview?.gms,
+        api,
+        useArtPacks: draft.useArtPacks,
+        onPick: (_gm, meta) => {
+            refreshTerms();
+            advance.reveal([inStoryField, pagerNextButton], { origin: meta?.origin, key: 'gm:choice' });
+        },
+        onSettings: openStoryteller,
+    });
     const begin = button('Begin', { variant: 'primary', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
-    const gallery = createScenarioGallery({ scenarios: listed, genres, api, useArtPacks: draft.useArtPacks, onPick: picked => pickScenario(picked), onEdit: scenario => void openEditor(scenario) });
+    const gallery = createScenarioGallery({
+        scenarios: listed,
+        genres,
+        api,
+        useArtPacks: draft.useArtPacks,
+        onPick: (picked, meta) => pickScenario(picked, meta),
+        onEdit: scenario => void openEditor(scenario),
+    });
 
     const useArtPacksInput = h('input', {
         type: 'checkbox',
@@ -204,7 +226,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         return INTENSITY_ORDER.filter(id => list.includes(id));
     }
 
-    function pickScenario(picked) {
+    function pickScenario(picked, meta = null) {
         card = picked || null;
         draft.scenarioId = card?.id || '';
         const locks = card?.locks || {};
@@ -218,6 +240,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         renderRules();
         refreshTerms();
         refreshBegin();
+        if (card && meta?.origin === 'activate') {
+            advance.reveal([useArtPacksRow, pagerNextButton], { origin: 'activate', key: 'story:scenario' });
+        }
     }
 
     function renderArtPrompt() {
@@ -241,11 +266,25 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const tierOptions = locks.tier ? tiers.filter(item => item.id === draft.tier) : tiers;
         const lengthOptions = locks.length ? lengths.filter(item => item.id === draft.length) : lengths;
         const intensityOptions = allowedIntensities().map(id => ({ id, label: INTENSITIES[id].label, note: INTENSITIES[id].note }));
-        rulesHost.replaceChildren(
-            choiceGroup('tier', 'Choose a difficulty', tierOptions, draft.tier, id => { draft.tier = id; refreshTerms(); powersPanel.setTier(id); }),
-            choiceGroup('length', 'Length', lengthOptions, draft.length, id => { draft.length = id; refreshTerms(); }),
-            choiceGroup('intensity', 'Content level', intensityOptions, draft.intensity, id => { draft.intensity = id; refreshTerms(); }),
-        );
+        let lengthGroup = null;
+        let intensityGroup = null;
+        const tierGroup = choiceGroup('tier', 'Choose a difficulty', tierOptions, draft.tier, (id, meta) => {
+            draft.tier = id;
+            refreshTerms();
+            powersPanel.setTier(id);
+            advance.reveal([lengthGroup, intensityGroup, pagerNextButton], { origin: meta?.origin, key: 'rules:tier' });
+        });
+        lengthGroup = choiceGroup('length', 'Length', lengthOptions, draft.length, (id, meta) => {
+            draft.length = id;
+            refreshTerms();
+            advance.reveal([intensityGroup, pagerNextButton], { origin: meta?.origin, key: 'rules:length' });
+        });
+        intensityGroup = choiceGroup('intensity', 'Content level', intensityOptions, draft.intensity, (id, meta) => {
+            draft.intensity = id;
+            refreshTerms();
+            advance.reveal([pagerNextButton], { origin: meta?.origin, key: 'rules:intensity' });
+        });
+        rulesHost.replaceChildren(tierGroup, lengthGroup, intensityGroup);
     }
 
     function refreshTerms() {
@@ -288,13 +327,18 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     });
 
     const archetypeControl = {};
+    let archetypeField = null;
     const personaPicker = createPersonaPicker({
         personas,
         notes,
         api,
-        onChange: chosen => {
+        onChange: (chosen, meta) => {
             nameField.hidden = Boolean(chosen);
             refreshBegin();
+            advance.reveal(
+                chosen ? [archetypeField, pagerNextButton] : [nameField, archetypeField],
+                { origin: meta?.origin, key: 'character:persona' },
+            );
         },
         onSuggest: id => archetypeControl.select?.(id),
     });
@@ -323,6 +367,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         onchange: event => {
             draft.accepted = event.target.checked;
             refreshBegin();
+            if (event.target.checked) {
+                advance.reveal(begin, { origin: 'activate', key: 'terms:accept' });
+            }
         },
     });
 
@@ -563,6 +610,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ]);
     }
 
+    archetypeField = choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, (id, meta) => {
+        draft.archetype = id;
+        advance.reveal([powersPanel.element, pagerNextButton], { origin: meta?.origin, key: 'character:archetype' });
+    }, archetypeControl);
+
     const stepDefs = [
         {
             id: 'story',
@@ -586,7 +638,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 sectionTitle('Who are you playing?'),
                 personaPicker.element,
                 nameField,
-                choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }, archetypeControl),
+                archetypeField,
                 powersPanel.element,
             ],
         },
@@ -635,7 +687,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     ]));
 
     const wizardSteps = h('nav', { class: 'bk-wizard-steps', 'aria-label': 'Setup steps' }, stepButtons);
-    const wizardPager = createPager({
+    wizardPager = createPager({
         label: 'Setup steps',
         className: 'bk-setup-pager',
         lazy: false,
@@ -651,10 +703,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         })),
         onChange: index => {
             stepButtons.forEach((btn, idx) => btn.setAttribute('aria-current', idx === index ? 'step' : 'false'));
+            advance.scrollStepTop(wizardSteps);
         },
     });
 
-    const setupBody = h('div', { class: 'bk-setup-body' }, [
+    setupBody = h('div', { class: 'bk-setup-body' }, [
         wizardSteps,
         wizardPager.element,
     ]);
@@ -675,6 +728,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             genres,
             rules,
             api,
+            signal,
             onCancel: closeEditor,
             onSaved: async detail => {
                 closeEditor();

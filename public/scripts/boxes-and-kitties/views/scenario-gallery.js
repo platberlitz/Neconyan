@@ -119,19 +119,19 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             surpriseCard = drawn;
             if (drawn) {
                 selected = drawn.id;
-                onPick?.(drawn);
+                onPick?.(drawn, { origin: 'activate' });
             } else if (wasSurprise) {
                 selected = '';
-                onPick?.(null);
+                onPick?.(null, { origin: 'programmatic' });
             }
         },
     }) : null;
 
-    function pick(id) {
+    function pick(id, origin = 'programmatic') {
         selected = id;
         confirming = '';
         render();
-        onPick?.(current());
+        onPick?.(current(), { origin });
     }
 
     function showTab(id) {
@@ -141,7 +141,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         render();
         if (tab === 'surprise' && surpriseCard && selected !== surpriseCard.id) {
             selected = surpriseCard.id;
-            onPick?.(surpriseCard);
+            onPick?.(surpriseCard, { origin: 'programmatic' });
         }
     }
 
@@ -152,7 +152,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         mine = Array.isArray(fresh?.mine) ? fresh.mine : [];
         selected = all().some(card => card.id === keepId) || (surpriseCard && keepId === surpriseCard.id) ? keepId : (bundled[0]?.id || '');
         render();
-        onPick?.(current());
+        onPick?.(current(), { origin: 'programmatic' });
     }
 
     async function guarded(work, failure) {
@@ -261,7 +261,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                 'aria-checked': String(entry.id === selected),
                 dataset: { bkScenario: entry.id },
                 style: hueStyle(entry.genre),
-                onclick: () => pick(entry.id),
+                onclick: () => pick(entry.id, 'activate'),
             }, [
                 h('span', { class: 'bk-scn-art', 'aria-hidden': 'true' }, [artImage(entry.genre, entry)]),
                 h('span', { class: 'bk-scn-body' }, [
