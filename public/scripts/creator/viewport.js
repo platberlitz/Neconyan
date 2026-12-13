@@ -102,3 +102,49 @@ export function rememberCreatorFocus(host, { samePlace = false } = {}) {
         return doc.activeElement === target;
     };
 }
+
+/**
+ * Computes logical placement and max width for a `.creator-info-tip` so it stays
+ * inside both its bounding card and the viewport, with the pointer arrow on `center`.
+ */
+export function computeCreatorTipPlacement({ bounds, anchor, center, tipWidth, viewportWidth, rtl = false, pad = 8, preferredLead = 24, arrowInset = 12 }) {
+    const safeViewportWidth = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : bounds.right;
+    const viewportMin = pad;
+    const viewportMax = Math.max(viewportMin, safeViewportWidth - pad);
+    const rawMinLeft = Math.max(bounds.left + pad, viewportMin);
+    const rawMaxRight = Math.min(bounds.right - pad, viewportMax);
+    const degenerate = rawMaxRight <= rawMinLeft;
+    const minLeft = degenerate ? viewportMin : rawMinLeft;
+    const maxRight = degenerate ? viewportMax : rawMaxRight;
+    const available = Math.max(0, Math.floor(maxRight - minLeft));
+    const maxInlineSize = available > 0 && tipWidth > available ? available : null;
+    const width = maxInlineSize ?? tipWidth;
+    const preferredLeft = rtl ? center + preferredLead - width : center - preferredLead;
+    const left = Math.max(minLeft, Math.min(preferredLeft, Math.max(minLeft, maxRight - width)));
+    const insetInlineStart = Math.round(rtl ? anchor.right - (left + width) : left - anchor.left);
+    const rawArrow = Math.round(rtl ? (left + width) - center : center - left);
+    const arrow = Math.max(arrowInset, Math.min(rawArrow, Math.max(arrowInset, Math.round(width) - arrowInset)));
+    return { insetInlineStart, arrow, maxInlineSize };
+}
+
+/** Positions an open `.creator-info-tip` relative to its `.creator-format-info` wrapper. */
+export function positionCreatorInfoTip(wrap, toggle, tip) {
+    if (!wrap || !toggle || !tip) return;
+    const doc = wrap.ownerDocument;
+    const view = doc?.defaultView;
+    tip.style.removeProperty('max-inline-size');
+    const container = wrap.closest('fieldset, .creator-reference-lore, .creator-content') ?? wrap.parentElement ?? wrap;
+    const bounds = container.getBoundingClientRect();
+    const anchor = wrap.getBoundingClientRect();
+    const toggleRect = toggle.getBoundingClientRect();
+    const center = toggleRect.left + toggleRect.width / 2;
+    const viewportWidth = doc?.documentElement?.clientWidth || view?.innerWidth || bounds.right;
+    const rtl = view?.getComputedStyle?.(wrap)?.direction === 'rtl';
+    let placement = computeCreatorTipPlacement({ bounds, anchor, center, tipWidth: tip.offsetWidth, viewportWidth, rtl });
+    if (placement.maxInlineSize !== null) {
+        tip.style.maxInlineSize = `${placement.maxInlineSize}px`;
+        placement = computeCreatorTipPlacement({ bounds, anchor, center, tipWidth: tip.offsetWidth, viewportWidth, rtl });
+    }
+    tip.style.insetInlineStart = `${placement.insetInlineStart}px`;
+    tip.style.setProperty('--creator-tip-arrow', `${placement.arrow}px`);
+}

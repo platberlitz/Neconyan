@@ -2,6 +2,7 @@ import { createSelectPicker } from '../select-picker.js';
 import { translate } from './captions.js';
 import { button, element } from './fields.js';
 import { creatorReferenceNames } from './lore-context.js';
+import { positionCreatorInfoTip } from './viewport.js';
 import { CREATOR_WEB_HELP, renderCreatorWeb } from './web-search.js';
 import { formatLocaleSlots } from '../localization-format.js';
 
@@ -92,21 +93,21 @@ function helpButton({ label, text, id, content = [], inline = true, className = 
         tip.hidden = true;
         toggle.setAttribute('aria-expanded', 'false');
         document.removeEventListener('pointerdown', outside, true);
+        window.removeEventListener('resize', reposition);
     };
     const outside = event => { if (!wrap.contains(event.target) || !wrap.isConnected) close(); };
+    const reposition = () => {
+        if (tip.hidden || !wrap.isConnected) return close();
+        positionCreatorInfoTip(wrap, toggle, tip);
+    };
     toggle.addEventListener('click', event => {
         event.stopPropagation();
         if (!tip.hidden) return close();
         tip.hidden = false;
         toggle.setAttribute('aria-expanded', 'true');
-        const bounds = (wrap.closest('fieldset') ?? wrap.parentElement ?? wrap).getBoundingClientRect();
-        const anchor = wrap.getBoundingClientRect();
-        const center = toggle.getBoundingClientRect().left + toggle.offsetWidth / 2;
-        const width = tip.offsetWidth;
-        const left = Math.max(bounds.left + 8, Math.min(center - 24, bounds.right - 8 - width));
-        tip.style.insetInlineStart = `${Math.round(left - anchor.left)}px`;
-        tip.style.setProperty('--creator-tip-arrow', `${Math.round(center - left)}px`);
+        positionCreatorInfoTip(wrap, toggle, tip);
         document.addEventListener('pointerdown', outside, true);
+        window.addEventListener('resize', reposition);
     });
     wrap.addEventListener('keydown', event => {
         if (event.key === 'Escape' && !tip.hidden) {
