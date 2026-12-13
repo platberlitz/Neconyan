@@ -2426,11 +2426,27 @@ function normalizeSize(settings) {
     return changed;
 }
 
+function dimensionsForAspect(value, base) {
+    const [w, h] = value.split(":").map(Number);
+    const longSide = Math.round(base * Math.max(w, h) / Math.min(w, h));
+    const rounded = Math.round(longSide / SIZE_STEP) * SIZE_STEP;
+    return w > h ? [rounded, base] : [base, rounded];
+}
+
 function syncSizeInputs(width, height) {
     const wEl = document.getElementById("qig-width");
     const hEl = document.getElementById("qig-height");
     if (wEl) wEl.value = width;
     if (hEl) hEl.value = height;
+    const aspect = document.getElementById("qig-aspect");
+    if (!aspect) return;
+    const base = Math.min(width, height);
+    const match = [...aspect.options].find(option => {
+        if (!option.value) return false;
+        const [w, h] = dimensionsForAspect(option.value, base);
+        return width === w && height === h;
+    });
+    aspect.value = match?.value || "";
 }
 
 function getNaiResolutionOptionValue(width, height) {
@@ -16024,6 +16040,7 @@ let charSettingsBaseState = null;
 let charSettingsBaseCharId = null;
 let charSettingsOverrideApplied = false;
 let charSettingsStateInitialized = false;
+let pendingConfigurationChanges = null;
 const runLatestCharSettingsLoad = createLatestWinsAsyncRunner();
 
 function getCurrentRefImages(s) {
@@ -16123,6 +16140,7 @@ function getScopedCharacterGenerationSettings(baseSettings, context) {
 }
 
 function rememberCharSettingsBaseState(state, s = getSettings()) {
+    delete pendingConfigurationChanges?._charSettingsBaseState;
     charSettingsBaseState = cloneCharScopedState(state);
     s._charSettingsBaseState = cloneCharScopedState(state);
 }
@@ -16185,6 +16203,8 @@ function applyCharScopedState(state, s = getSettings(), { forcePrompt = false } 
 }
 
 function getGlobalConfigurationSettings(s = getSettings()) {
+    // Until character initialisation, the saved values may still belong to a card.
+    if (charSettingsStateInitialized && !charSettingsOverrideApplied) return s;
     const persistedBase = s?._charSettingsBaseState;
     const base = charSettingsOverrideApplied && charSettingsBaseState
         ? charSettingsBaseState
@@ -16705,7 +16725,7 @@ async function performLoadCharSettings(isCurrent) {
         charSettingsBaseCharId = storageKey;
     }
     if (!hasSettings && !hasStoredRefs) {
-        if (charSettingsBaseState) applyCharScopedState(charSettingsBaseState, s);
+        if (charSettingsOverrideApplied && charSettingsBaseState) applyCharScopedState(charSettingsBaseState, s);
         rememberCharSettingsBaseState(s, s);
         charSettingsOverrideApplied = false;
         charSettingsStateInitialized = true;
@@ -16811,9 +16831,27 @@ async function commitConfigurationStore(nextStore, {
     activeId = getSettings()?.lastLoadedPresetId || "",
     errorMessage = "Failed to synchronize configurations with Neconyan.",
 } = {}) {
-    if (!await saveLocalStoreBackupNow("qig_configurations", nextStore, errorMessage, { lastLoadedPresetId: activeId })) return false;
-    configurations = nextStore;
-    return true;
+    const s = getSettings();
+    const previousBase = charSettingsBaseState;
+    const settingsChanges = { lastLoadedPresetId: activeId };
+    // Save As and Update commit the global base with the record. Delete only clears the selection.
+    if (activeId && !charSettingsOverrideApplied) {
+        settingsChanges._charSettingsBaseState = cloneCharScopedState(getGlobalConfigurationSettings(s));
+    }
+    // The shared persistence queue reads these changes only when our write starts.
+    // A newer selection or base can withdraw its field without cancelling the record.
+    pendingConfigurationChanges = settingsChanges;
+    try {
+        if (!await saveLocalStoreBackupNow("qig_configurations", nextStore, errorMessage, settingsChanges)) return false;
+        // Current settings clears the selection but keeps this global recipe.
+        if (settingsChanges._charSettingsBaseState && charSettingsBaseState === previousBase) {
+            charSettingsBaseState = settingsChanges._charSettingsBaseState;
+        }
+        configurations = nextStore;
+        return true;
+    } finally {
+        pendingConfigurationChanges = null;
+    }
 }
 
 // The selection means "configuration currently being edited", not a byte-for-byte
@@ -16959,6 +16997,7 @@ function setActiveConfigurationId(configId = "", { persist = true } = {}) {
     const s = getSettings();
     if (!s) return;
     const nextId = String(configId || "");
+    delete pendingConfigurationChanges?.lastLoadedPresetId;
     if (String(s.lastLoadedPresetId || "") !== nextId) {
         s.lastLoadedPresetId = nextId;
         if (persist) saveSettingsDebounced();
@@ -17004,8 +17043,10 @@ async function saveConfigurationAsNow() {
     setTimeout(hideStatus, 2000);
 }
 
+// A first character save still has the card's values live until it finishes.
+// Use the existing busy guard so neither global snapshot can capture them.
 function saveConfigurationAs() {
-    return runSynchronizedStoreMutation("qig_configurations", saveConfigurationAsNow);
+    return runSynchronizedStoreMutations(["qig_configurations", "qig_char_settings"], saveConfigurationAsNow);
 }
 
 async function updateSelectedConfigurationNow() {
@@ -17027,13 +17068,14 @@ async function updateSelectedConfigurationNow() {
 }
 
 function updateSelectedConfiguration() {
-    return runSynchronizedStoreMutation("qig_configurations", updateSelectedConfigurationNow);
+    return runSynchronizedStoreMutations(["qig_configurations", "qig_char_settings"], updateSelectedConfigurationNow);
 }
 
 async function loadConfiguration(id) {
     const p = cloneSynchronizedValue(configurations.find(entry => entry?.id === id));
     if (!p) return;
     normalizeGenerationPresetStore([p]);
+    delete pendingConfigurationChanges?.lastLoadedPresetId;
     const s = getSettings();
     const activeCharacterOverride = charSettingsOverrideApplied;
     const target = activeCharacterOverride ? { ...getGlobalConfigurationSettings(s) } : s;
@@ -17059,13 +17101,12 @@ async function loadConfiguration(id) {
     if (p.provider === "local" && hasComfyConnectionProfileSignals(p)) {
         Object.assign(target, normalizeComfyIntegrationSettings(target));
     }
+    normalizeGenerationNumericSettings(target);
     if (target !== s) Object.assign(s, target);
+    rememberCharSettingsBaseState(s, s);
     // Record review changes before character settings can yield to another configuration load.
     updateQigStatusLine();
-    if (activeCharacterOverride) {
-        rememberCharSettingsBaseState(s, s);
-        await loadCharSettings();
-    }
+    if (activeCharacterOverride) await loadCharSettings();
     ensureFilterPoolsState();
     renderContextualFilters();
     s.injectInsertMode = normalizeInjectInsertMode(s.injectInsertMode);
@@ -17399,7 +17440,6 @@ function refreshAllUI(s) {
     s.injectInsertMode = normalizeInjectInsertMode(s.injectInsertMode);
     const fields = {
         "qig-prompt": "prompt", "qig-negative": "negativePrompt", "qig-quality": "qualityTags",
-        "qig-width": "width", "qig-height": "height",
         "qig-batch": "batchCount", "qig-provider": "provider", "qig-style": "style",
         "qig-llm-style": "llmPromptStyle",
         "qig-llm-request-role": "llmRequestRole",
@@ -17431,6 +17471,7 @@ function refreshAllUI(s) {
         const el = document.getElementById(id);
         if (el) el.value = s[key] ?? "";
     });
+    syncSizeInputs(s.width, s.height);
     syncGenerationSettingsControls(s);
     const delayEl = document.getElementById("qig-auto-generate-delay");
     if (delayEl) delayEl.value = String((s.autoGenerateDelayMs ?? AUTO_GENERATE_DELAY_DEFAULT) / 1000);
@@ -17889,7 +17930,7 @@ function refreshProviderInputs(provider, { updateProviderVisibility = true } = {
     // before anything below can find them by id.
     ensureProviderSectionAttached(provider);
     const map = {
-        pollinations: [["qig-pollinations-model", "pollinationsModel"]],
+        pollinations: [["qig-pollinations-key", "pollinationsKey"], ["qig-pollinations-model", "pollinationsModel"]],
         novelai: [["qig-nai-key", "naiKey"], ["qig-nai-model", "naiModel"], ["qig-nai-proxy-url", "naiProxyUrl"], ["qig-nai-proxy-key", "naiProxyKey"]],
         gptimage: [["qig-gpt-image-key", "gptImageKey"], ["qig-gpt-image-model", "gptImageModel"], ["qig-gpt-image-proxy-url", "gptImageProxyUrl"], ["qig-gpt-image-proxy-key", "gptImageProxyKey"], ["qig-gpt-image-quality", "gptImageQuality"], ["qig-gpt-image-format", "gptImageFormat"], ["qig-gpt-image-background", "gptImageBackground"], ["qig-gpt-image-moderation", "gptImageModeration"]],
         arliai: [["qig-arli-key", "arliKey"], ["qig-arli-model", "arliModel"]],
@@ -21295,6 +21336,7 @@ function createUI() {
     };
     bind("qig-llm-override-max", "llmOverrideMaxTokens", true);
     bind("qig-llm-override-history", "llmOverrideChatDepth", true);
+    syncSizeInputs(s.width, s.height);
     const widthEl = document.getElementById("qig-width");
     const heightEl = document.getElementById("qig-height");
     const onSizeChange = () => {
@@ -21318,10 +21360,7 @@ function createUI() {
         if (!v) return;
         const s = getSettings();
         const base = Math.min(s.width, s.height) || 512;
-        const [w, h] = v.split(":").map(Number);
-        if (isNaN(w) || isNaN(h) || h === 0) return;
-        if (w > h) { s.width = Math.round(base * w / h); s.height = base; }
-        else { s.width = base; s.height = Math.round(base * h / w); }
+        [s.width, s.height] = dimensionsForAspect(v, base);
         normalizeSize(s);
         if (s.provider === "novelai") {
             syncNaiResolutionSelect();
