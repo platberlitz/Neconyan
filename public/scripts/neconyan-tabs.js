@@ -3111,8 +3111,20 @@ function buildIncludedToolPanel() {
         const root = getShellState('right')?.root;
         if (root) root.dataset.toolPage = key;
     };
+    const clearToolPageIntro = () => {
+        setToolPageKey('');
+        heading.querySelector('.neconyan-tool-page-intro')?.remove();
+        heading.querySelector('.neconyan-tool-tour-invite')?.remove();
+        const headerIntro = getShellState('right')?.headerIntro;
+        if (headerIntro) {
+            headerIntro.replaceChildren();
+            headerIntro.dataset.toolPage = '';
+        }
+        neconyanToolTourModule?.endToolTour?.({ restoreFocus: false });
+    };
     panelBundle.onActivate = async () => {
         const token = ++activationToken;
+        clearToolPageIntro();
         const tool = getSelectedIncludedTool();
         if (!tool) {
             neconyanIncludedToolRestore?.();
@@ -3143,7 +3155,6 @@ function buildIncludedToolPanel() {
             return globalThis.NeconyanExtensions?.mountUnit?.(tool.label, content, tool.id, tool.unit);
         }, 4000);
         if (token !== activationToken) return;
-        setToolPageKey('');
         withNeconyanToolTour(({ getToolPageKey, mountToolPage }) => {
             if (token !== activationToken) return;
             setToolPageKey(mounted ? getToolPageKey(tool.id) : '');
@@ -3166,8 +3177,7 @@ function buildIncludedToolPanel() {
     };
     panelBundle.onDeactivate = () => {
         activationToken += 1;
-        setToolPageKey('');
-        withNeconyanToolTour(({ endToolTour }) => endToolTour({ restoreFocus: false }));
+        clearToolPageIntro();
         neconyanIncludedToolRestore?.();
         neconyanIncludedToolRestore = null;
     };
