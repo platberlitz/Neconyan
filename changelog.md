@@ -99,6 +99,7 @@
 - Notes in **Notebooks** with headings containing a very long run of spaces, tabs or repeated hashes on one line no longer freeze the page while reading, editing or indexing.
 - Fixed **Lorebooks** keyword splitting so adjacent regex keys without spaces after commas and plain keywords with slashes such as 'and/or' no longer split or merge incorrectly.
 - Quick Image Gen now remembers the prompt, negative prompt, style and image size you save in each configuration.
+- Roleplay keeps the text and pictures of a tool reply together. Reveal its steps or the actions for each saved message when you need them.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -213,6 +214,7 @@
 - PR #1229 (2026-12-13) `fix(story-mode): re-enable Story bar Retry and clear Role routing note once chat save finishes`
 - PR #1230 (2026-12-13) `fix(mewmory): keep tabs responsive during refreshes and show Working status during panel actions`
 - PR #1231 (2026-12-13) `fix(qig): save the current prompt and size with each configuration`
+- PR #1233 (2026-12-13) `feat(chat): keep tool replies together in roleplay`
 - PR #1234 (2026-12-13) `fix(mewmory): reset review hold backoff when switching chats`
 - PR #1235 (2026-12-13) `fix(scratchpad): split comma-string proposed lorebook keys with regex awareness`
 - PR #1236 (2026-12-13) `fix(world-info): preserve adjacent regexes and plain slashes when splitting lorebook keywords`
