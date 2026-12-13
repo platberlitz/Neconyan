@@ -1,4 +1,5 @@
 import { DOMPurify, Bowser } from '../lib.js';
+import { revealToolReplyMember } from './tool-reply-view.js';
 import { CHAT_NAVIGATION_OWNS_LAUNCH } from './chat-navigation-flight.js';
 
 import {
@@ -1295,11 +1296,11 @@ export function initRossMods() {
             if (
                 hotkeyTargets.send_textarea.value === '' &&
                 chatbarInFocus === true &&
-                //$('.swipe_right:last').css('display') === 'flex' &&
-                $('.last_mes .mes_buttons').is(':visible') &&
                 $('#shadow_select_chat_popup').css('display') === 'none'
             ) {
                 const lastMes = document.querySelector('.last_mes');
+                revealToolReplyMember(lastMes);
+                if (!$('.last_mes .mes_buttons').is(':visible')) return;
                 const editMes = lastMes.querySelector('.mes_block .mes_edit');
                 if (editMes !== null) {
                     $(editMes).trigger('click');

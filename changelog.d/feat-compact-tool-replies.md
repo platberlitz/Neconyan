@@ -1,0 +1,1 @@
+- Roleplay keeps the text and pictures of a tool reply together. Reveal its steps or the actions for each saved message when you need them.

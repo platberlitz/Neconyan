@@ -27,6 +27,7 @@ export const refreshedKnowledgeCases = [
     ['Can I add a Gallery Quick Access shortcut?', 'images.quick-gallery', 'top-bar shortcut'],
     ['What does Generate image in an empty Gallery do?', 'images.quick-gallery', 'without making a request'],
     ['Where are my character gallery folders?', 'images.gallery', 'character-associated folders'],
+    ['What does steps hidden mean on a generate_image reply?', 'images.function-tool', 'keeping the original messages saved separately'],
     ['How do I let the AI generate images by itself during roleplay?', 'images.function-tool', 'Let the AI generate images, off by default'],
     ['Does the generate_image tool skip Review before generating on server replies?', 'images.function-tool', 'skip review'],
     ['Does Image Cooldown limit Let the AI generate images pictures in Conversation?', 'images.function-tool', 'do not limit tool pictures'],

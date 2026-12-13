@@ -44,7 +44,7 @@ export function refreshEchoHeader(message) {
     const plate = message.querySelector(':scope > .nn-echo-header-plate');
     const exempt = plate.getBoundingClientRect().height > chat.clientHeight
         || message.querySelector('.mes_reasoning_details[open], .edit_textarea, .reasoning_edit_textarea, .extraMesButtons.expanded, [aria-expanded="true"]')
-        || [message.querySelector('.mesAvatarWrapper'), message.querySelector('.ch_name'), message.querySelector('.mes_reasoning_details')]
+        || [message.querySelector('.mesAvatarWrapper'), message.querySelector('.ch_name'), message.querySelector('.mes_reasoning_details'), message.querySelector('.tool-reply-controls')]
             .some(member => member?.contains(document.activeElement));
     message.classList.toggle('nn-echo-cutoff', !exempt && sentinel.getBoundingClientRect().bottom > viewport.bottom);
 }
@@ -157,7 +157,7 @@ export function measureEchoMessage(message) {
             plate = documentRef.createElement('div'); plate.className = 'nn-echo-header-plate';
             plate.setAttribute('aria-hidden', 'true'); message.append(plate);
         }
-        const members = [message.querySelector(':scope > .mesAvatarWrapper'), message.querySelector('.ch_name'), message.querySelector('.mes_reasoning_details')];
+        const members = [message.querySelector(':scope > .mesAvatarWrapper'), message.querySelector('.ch_name'), message.querySelector('.mes_reasoning_details'), message.querySelector('.tool-reply-controls')];
         const boxes = members.filter(Boolean).map(el => el.getBoundingClientRect()).filter(box => box.width && box.height);
         if (boxes.length) {
             const left = Math.min(...boxes.map(b => b.left)), right = Math.max(...boxes.map(b => b.right));
@@ -308,7 +308,7 @@ export function resolveTideBox(message, windowRef) {
     const boxes = members.flatMap(element => tidePaintedBoxes(element, windowRef));
     if (!boxes.length) return null;
     // The top line is the vertical centre of the closed header alone, so open reasoning never moves it.
-    const header = [message.querySelector(':scope > .mesAvatarWrapper'), message.querySelector('.ch_name'), message.querySelector('.mes_reasoning_summary')]
+    const header = [message.querySelector(':scope > .mesAvatarWrapper'), message.querySelector('.ch_name'), message.querySelector('.mes_reasoning_summary'), message.querySelector('.tool-reply-controls')]
         .filter(element => tideBoxVisible(element, windowRef)).map(element => element.getBoundingClientRect());
     const top = header.length
         ? (Math.min(...header.map(box => box.top)) + Math.max(...header.map(box => box.bottom))) / 2
@@ -338,7 +338,7 @@ export function measureTideMessage(message) {
         plate.setAttribute('aria-hidden', 'true'); message.append(plate);
     }
     const row = message.getBoundingClientRect();
-    const members = [message.querySelector(':scope > .mesAvatarWrapper'), message.querySelector('.ch_name'), message.querySelector('.mes_reasoning_details')];
+    const members = [message.querySelector(':scope > .mesAvatarWrapper'), message.querySelector('.ch_name'), message.querySelector('.mes_reasoning_details'), message.querySelector('.tool-reply-controls')];
     const boxes = members.filter(Boolean).map(element => ({ element, box: element.getBoundingClientRect() }))
         .filter(({ element, box }) => tideBoxVisible(element, windowRef) && box.width && box.height);
     if (!boxes.length) {
