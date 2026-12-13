@@ -103,6 +103,9 @@
 - In a translated Neconyan, Lorebook Test keys sample previews and matched excerpts now keep the text you typed.
 - In **Story Mode**, **Try Again** in the rewrite preview now shows 'Wait for the current reply to finish.' and disables while another reply or rewrite is busy even when the selection toolbar is closed, and clears automatically once the reply finishes.
 - You can drag and resize Character Expressions in desktop Roleplay again with Movable panels enabled.
+- OpenAI **GPT-6.1 Sol**, **GPT-6.2**, and reasoning-active **GPT-6** requests now omit unsupported sampling parameters, logprobs, and Chat Completions tool definitions and send `max_completion_tokens`, matching GPT-6 Astra and preventing HTTP 400 errors on native OpenAI and OpenAI Responses endpoints.
+- In **Mewmory**, automatic updates on an idle chat now retry when their busy-service backoff expires instead of waiting ten minutes for the next full scan.
+- The native xAI connection now sends the chosen Reasoning Effort to Grok 4.3, Grok 4.5, Grok 4.6, Grok 4.7 and Grok Build models instead of dropping it.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -227,6 +230,10 @@
 - PR #1239 (2026-12-13) `fix(conversation): route stale group openers to the active group holder instead of a solo DM`
 - PR #1240 (2026-12-13) `fix(i18n): keep user sample text and match highlights verbatim in Lorebook Test keys`
 - PR #1241 (2026-12-13) `fix(story-mode): disable rewrite preview Try Again and show wait notice while busy`
+- PR #1242 (2026-12-13) `refactor(generation): remove unreachable Horde guards from Generate and swipe`
+- PR #1243 (2026-12-13) `fix(mewmory): retry busy idle chats at retryAt instead of waiting ten minutes`
+- PR #1244 (2026-12-13) `fix(xai): keep reasoning_effort for grok-4.3+, grok-build, and grok-5+ native models`
+- PR #1245 (2026-12-13) `fix(openai): apply GPT-6 sampler and tool constraints to gpt-6.1-sol and gpt-6.2 models`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

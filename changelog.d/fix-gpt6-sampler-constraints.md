@@ -1,1 +1,0 @@
-OpenAI **GPT-6.1 Sol**, **GPT-6.2**, and reasoning-active **GPT-6** requests now omit unsupported sampling parameters, logprobs, and Chat Completions tool definitions and send `max_completion_tokens`, matching GPT-6 Astra and preventing HTTP 400 errors on native OpenAI and OpenAI Responses endpoints.
