@@ -21,7 +21,7 @@ export function calloutPlaque(callout) {
         dataset: { bkCalloutLevel: String(level) },
     }, [
         h('div', { class: 'bk-callout-head' }, [
-            icon('fa-gavel'),
+            icon('fa-scale-balanced'),
             h('span', { class: 'bk-callout-badge', text: 'GM Call-out' }),
             h('span', { class: 'bk-callout-level', text: calloutLevelLabel(level) }),
             callout.lethalAllowed ? h('span', { class: 'bk-callout-lethal', text: 'Lethal in this fight' }) : null,

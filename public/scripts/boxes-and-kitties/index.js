@@ -7,10 +7,10 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261213-bk-free-actions';
-const PANELS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-panels.css?v=20261213-bk-free-actions';
-const LAYOUTS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-layouts.css?v=20261213-bk-free-actions';
-const STUDIO_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-studio.css?v=20261213-bk-free-actions';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261213-bk-mobile-scroll';
+const PANELS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-panels.css?v=20261213-bk-mobile-scroll';
+const LAYOUTS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-layouts.css?v=20261213-bk-mobile-scroll';
+const STUDIO_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-studio.css?v=20261213-bk-mobile-scroll';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,

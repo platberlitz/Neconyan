@@ -1001,9 +1001,8 @@ export const MOBILE_SWIPE_RAIL_SELECTOR = [
     '.sb-character-editor-subtabs',
     '.creator-sections',
     '.sb-settings-tabs-nav',
-    // The icons-only top bar is made entirely of buttons, so every swipe on it matches
-    // MOBILE_DOCUMENT_PAN_CONTROL_SELECTOR and the pan guard blocks it unless the rail is
-    // allowlisted here.
+    // The icons-only top bar is guarded fixed chrome, so the pan guard blocks horizontal
+    // swipes on it unless the rail is allowlisted here.
     '.sb-topbar-group-left',
     '.sb-conversation-channel-tabs',
     '.sb-conversation-quick-actions',
@@ -1040,22 +1039,9 @@ const MOBILE_DOCUMENT_PAN_EDITABLE_SELECTOR = [
     '[contenteditable="true"]',
 ].join(', ');
 
-const MOBILE_DOCUMENT_PAN_CONTROL_SELECTOR = [
-    'button',
-    '[role="button"]',
-    '.menu_button',
-    '.interactable',
-    '#dialogue_popup_controls',
-    '.popup-controls',
-    '.popup-button-close',
-    '.select2-selection',
-    '#ica--tracker-panel-handle',
-    '.ica--tpanel-handle',
-    // The window header is the drag target; a page pan would steal the gesture.
-    '.ica--cwin-head',
-].join(', ');
-
 const MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX = 3;
+const MOBILE_DOCUMENT_PAN_SCROLL_EDGE_PX = 0.5;
+const MOBILE_DOCUMENT_PAN_DIAGONAL_VERTICAL_RATIO = 1.5;
 const SCROLLABLE_OVERFLOW_VALUES = new Set(['auto', 'scroll', 'overlay']);
 
 function elementMatchesSelector(element, selector) {
@@ -1151,52 +1137,52 @@ function canElementScrollOnAxis(element, axis) {
         || (overflow === 'visible' && element.matches('textarea'));
 }
 
-function canElementScrollForGesture(element, delta, { requireAvailableScrollInDirection = false } = {}) {
-    if (!element || !delta) {
+function canElementScrollOnAxisInDirection(element, axis, direction = 0, { requireAvailableScrollInDirection = false } = {}) {
+    if (!element) {
         return false;
     }
 
-    const absX = Math.abs(delta.x);
-    const absY = Math.abs(delta.y);
-    const wantsHorizontalScroll = absX > absY;
-    const canScrollX = normalizeNumber(element.scrollWidth) - normalizeNumber(element.clientWidth) > MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX && canElementScrollOnAxis(element, 'x');
-    const canScrollY = normalizeNumber(element.scrollHeight) - normalizeNumber(element.clientHeight) > MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX && canElementScrollOnAxis(element, 'y');
-
-    if (!requireAvailableScrollInDirection) {
-        return wantsHorizontalScroll ? canScrollX : canScrollY;
-    }
-
-    if (wantsHorizontalScroll) {
-        if (!canScrollX) {
+    if (axis === 'x') {
+        const maxScrollLeft = normalizeNumber(element.scrollWidth) - normalizeNumber(element.clientWidth);
+        if (maxScrollLeft <= MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX || !canElementScrollOnAxis(element, 'x')) {
             return false;
         }
 
+        if (!requireAvailableScrollInDirection) {
+            return true;
+        }
+
         const scrollLeft = normalizeNumber(element.scrollLeft);
-        const maxScrollLeft = normalizeNumber(element.scrollWidth) - normalizeNumber(element.clientWidth);
-        return delta.x > 0
-            ? scrollLeft > MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX
-            : scrollLeft < maxScrollLeft - MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX;
+        return direction > 0
+            ? scrollLeft > MOBILE_DOCUMENT_PAN_SCROLL_EDGE_PX
+            : scrollLeft < maxScrollLeft - MOBILE_DOCUMENT_PAN_SCROLL_EDGE_PX;
     }
 
-    if (!canScrollY) {
+    const maxScrollTop = normalizeNumber(element.scrollHeight) - normalizeNumber(element.clientHeight);
+    if (maxScrollTop <= MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX || !canElementScrollOnAxis(element, 'y')) {
         return false;
     }
 
+    if (!requireAvailableScrollInDirection) {
+        return true;
+    }
+
     const scrollTop = normalizeNumber(element.scrollTop);
-    const maxScrollTop = normalizeNumber(element.scrollHeight) - normalizeNumber(element.clientHeight);
-    return delta.y > 0
-        ? scrollTop > MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX
-        : scrollTop < maxScrollTop - MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX;
+    return direction > 0
+        ? scrollTop > MOBILE_DOCUMENT_PAN_SCROLL_EDGE_PX
+        : scrollTop < maxScrollTop - MOBILE_DOCUMENT_PAN_SCROLL_EDGE_PX;
 }
 
-function closestScrollableElementForGesture(target, delta, {
+function closestScrollableElementOnAxis(target, axis, direction = 0, {
     requireAvailableScrollInDirection = false,
     boundary = null,
+    horizontalSelector = null,
 } = {}) {
     let element = target;
 
     while (element && typeof element === 'object') {
-        if (canElementScrollForGesture(element, delta, { requireAvailableScrollInDirection })) {
+        if ((axis !== 'x' || !horizontalSelector || elementMatchesSelector(element, horizontalSelector))
+            && canElementScrollOnAxisInDirection(element, axis, direction, { requireAvailableScrollInDirection })) {
             return element;
         }
 
@@ -1208,6 +1194,56 @@ function closestScrollableElementForGesture(target, delta, {
     }
 
     return null;
+}
+
+function hasAnyAllowedScrollableAncestor(target, boundary) {
+    if (!boundary) {
+        return false;
+    }
+
+    return Boolean(
+        closestScrollableElementOnAxis(target, 'y', 0, { requireAvailableScrollInDirection: false, boundary })
+        || closestScrollableElementOnAxis(target, 'x', 0, {
+            requireAvailableScrollInDirection: false,
+            boundary,
+            horizontalSelector: MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR,
+        }),
+    );
+}
+
+function canAllowScrollForGesture(target, delta, { boundary = null } = {}) {
+    if (!boundary || !delta) {
+        return false;
+    }
+
+    const absX = Math.abs(delta.x);
+    const absY = Math.abs(delta.y);
+    const isHorizontal = isHorizontalGesture(delta);
+
+    if (isHorizontal) {
+        if (closestScrollableElementOnAxis(target, 'x', delta.x, {
+            requireAvailableScrollInDirection: true,
+            boundary,
+            horizontalSelector: MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR,
+        })) {
+            return true;
+        }
+
+        // Allow mild diagonal one-handed vertical thumb swipes to scroll vertically instead of cancelling the touch sequence.
+        if (absY > MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX && absX <= absY * MOBILE_DOCUMENT_PAN_DIAGONAL_VERTICAL_RATIO) {
+            return Boolean(closestScrollableElementOnAxis(target, 'y', delta.y, {
+                requireAvailableScrollInDirection: true,
+                boundary,
+            }));
+        }
+
+        return false;
+    }
+
+    return Boolean(closestScrollableElementOnAxis(target, 'y', delta.y, {
+        requireAvailableScrollInDirection: true,
+        boundary,
+    }));
 }
 
 /**
@@ -1232,45 +1268,58 @@ export function shouldBlockMobileDocumentPan(event, { touchStart = null } = {}) 
     }
 
     const gestureDelta = getGestureDelta(event, touchStart);
+    const absX = gestureDelta ? Math.abs(gestureDelta.x) : 0;
+    const absY = gestureDelta ? Math.abs(gestureDelta.y) : 0;
+    const isSubThresholdMove = Boolean(gestureDelta) && Math.max(absX, absY) <= MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX;
+
     const editableElement = closestMatchingElement(target, MOBILE_DOCUMENT_PAN_EDITABLE_SELECTOR);
     if (editableElement) {
         const isScrollableEditable = elementMatchesSelector(editableElement, 'textarea, [contenteditable="true"]');
-        if (isScrollableEditable && gestureDelta && canElementScrollForGesture(editableElement, gestureDelta, { requireAvailableScrollInDirection: true })) {
-            return false;
+        const editableParent = getParentElementLike(editableElement);
+
+        if (isSubThresholdMove) {
+            if (isScrollableEditable && (
+                canElementScrollOnAxisInDirection(editableElement, 'y', 0, { requireAvailableScrollInDirection: false })
+                || canElementScrollOnAxisInDirection(editableElement, 'x', 0, { requireAvailableScrollInDirection: false })
+            )) {
+                return false;
+            }
+
+            if (hasAnyAllowedScrollableAncestor(editableParent, guardedElement)) {
+                return false;
+            }
+
+            return true;
         }
 
-        const ancestorScrollElement = guardedElement
-            ? closestScrollableElementForGesture(getParentElementLike(editableElement), gestureDelta, {
-                requireAvailableScrollInDirection: true,
-                boundary: guardedElement,
-            })
-            : null;
-        if (ancestorScrollElement && (!isHorizontalGesture(gestureDelta) || elementMatchesSelector(ancestorScrollElement, MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR))) {
+        if (isScrollableEditable && gestureDelta) {
+            const isHorizontal = isHorizontalGesture(gestureDelta);
+            if (!isHorizontal && canElementScrollOnAxisInDirection(editableElement, 'y', gestureDelta.y, { requireAvailableScrollInDirection: true })) {
+                return false;
+            }
+            if (isHorizontal && canElementScrollOnAxisInDirection(editableElement, 'x', gestureDelta.x, { requireAvailableScrollInDirection: true })) {
+                return false;
+            }
+            if (isHorizontal && absY > MOBILE_DOCUMENT_PAN_MIN_GESTURE_PX && absX <= absY * MOBILE_DOCUMENT_PAN_DIAGONAL_VERTICAL_RATIO
+                && canElementScrollOnAxisInDirection(editableElement, 'y', gestureDelta.y, { requireAvailableScrollInDirection: true })) {
+                return false;
+            }
+        }
+
+        if (canAllowScrollForGesture(editableParent, gestureDelta, { boundary: guardedElement })) {
             return false;
         }
 
         return true;
     }
 
-    const scrollElement = guardedElement
-        ? closestScrollableElementForGesture(target, gestureDelta, {
-            requireAvailableScrollInDirection: true,
-            boundary: guardedElement,
-        })
-        : null;
-    if (closestMatchingElement(target, MOBILE_DOCUMENT_PAN_CONTROL_SELECTOR)) {
-        if (scrollElement && (!isHorizontalGesture(gestureDelta) || elementMatchesSelector(scrollElement, MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR))) {
-            return false;
-        }
-
-        return true;
+    if (isSubThresholdMove) {
+        // Never cancel the first sub-threshold touchmove inside a scrollable container:
+        // calling preventDefault() on tiny initial thumb jitter kills native scroll for the entire touch sequence.
+        return !hasAnyAllowedScrollableAncestor(target, guardedElement);
     }
 
-    if (scrollElement) {
-        if (isHorizontalGesture(gestureDelta)) {
-            return !elementMatchesSelector(scrollElement, MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR);
-        }
-
+    if (canAllowScrollForGesture(target, gestureDelta, { boundary: guardedElement })) {
         return false;
     }
 

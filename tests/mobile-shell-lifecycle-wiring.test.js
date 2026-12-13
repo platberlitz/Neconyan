@@ -513,6 +513,56 @@ describe('mobile shell lifecycle wiring', () => {
         const horizontalFromTallPage = createTouchMove(tallPage, { x: -40, y: 2 });
         expect(shouldBlockMobileDocumentPan(pastEndSwipe.event, { touchStart: pastEndSwipe.touchStart })).toBe(true);
         expect(shouldBlockMobileDocumentPan(horizontalFromTallPage.event, { touchStart: horizontalFromTallPage.touchStart })).toBe(false);
+
+        // Sub-threshold initial touchmove micro-jitter (<= 3px) inside scrollable containers must
+        // never call preventDefault() on the first move, because doing so permanently cancels
+        // native scrolling for the rest of the touch sequence on mobile browsers.
+        const scrollableBkRoot = createElementStub({
+            matches: selector => selectorListIncludes(selector, '#bk-root'),
+            scrollHeight: 2400,
+            clientHeight: 800,
+            scrollTop: 0,
+        });
+        const bkPagesAtStart = createElementStub({
+            parentElement: scrollableBkRoot,
+            matches: selector => selectorListIncludes(selector, '#bk-root .bk-pages'),
+            scrollWidth: 900,
+            clientWidth: 300,
+            scrollLeft: 0,
+        });
+        const bkStepCard = createElementStub({
+            parentElement: bkPagesAtStart,
+            matches: selector => selectorListIncludes(selector, '.bk-card'),
+        });
+        const bkSubThresholdDiagonal = createTouchMove(bkStepCard, { x: 2, y: -1 });
+        const bkSubThresholdTopWobble = createTouchMove(bkStepCard, { x: 0, y: 1 });
+        const bkMildDiagonalVertical = createTouchMove(bkStepCard, { x: 6, y: -5 });
+        const bkPastStartHorizontal = createTouchMove(bkStepCard, { x: 40, y: 2 });
+        const bkAtTopPullDown = createTouchMove(bkStepCard, { x: 0, y: 20 });
+        expect(shouldBlockMobileDocumentPan(bkSubThresholdDiagonal.event, { touchStart: bkSubThresholdDiagonal.touchStart })).toBe(false);
+        expect(shouldBlockMobileDocumentPan(bkSubThresholdTopWobble.event, { touchStart: bkSubThresholdTopWobble.touchStart })).toBe(false);
+        expect(shouldBlockMobileDocumentPan(bkMildDiagonalVertical.event, { touchStart: bkMildDiagonalVertical.touchStart })).toBe(false);
+        expect(shouldBlockMobileDocumentPan(bkPastStartHorizontal.event, { touchStart: bkPastStartHorizontal.touchStart })).toBe(true);
+        expect(shouldBlockMobileDocumentPan(bkAtTopPullDown.event, { touchStart: bkAtTopPullDown.touchStart })).toBe(true);
+
+        // Near-edge scroll positions (1-2px from top or bottom) must still allow scrolling back to the edge.
+        const nearTopRoot = createElementStub({
+            matches: selector => selectorListIncludes(selector, '#bk-root'),
+            scrollHeight: 2400,
+            clientHeight: 800,
+            scrollTop: 2,
+        });
+        const nearTopPullDown = createTouchMove(nearTopRoot, { x: 0, y: 12 });
+        expect(shouldBlockMobileDocumentPan(nearTopPullDown.event, { touchStart: nearTopPullDown.touchStart })).toBe(false);
+
+        // Non-scrollable chrome still blocks even sub-threshold moves.
+        const fixedChrome = createElementStub({
+            matches: selector => selectorListIncludes(selector, '#sheld'),
+            scrollHeight: 800,
+            clientHeight: 800,
+        });
+        const fixedChromeMicroMove = createTouchMove(fixedChrome, { x: 2, y: -1 });
+        expect(shouldBlockMobileDocumentPan(fixedChromeMicroMove.event, { touchStart: fixedChromeMicroMove.touchStart })).toBe(true);
     });
 
     test('allows owned scrolling from controls while blocking edge overscroll in mobile drawers', () => {
