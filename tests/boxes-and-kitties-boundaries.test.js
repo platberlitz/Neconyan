@@ -170,6 +170,7 @@ describe('Boxes & Kitties boundaries', () => {
             path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-panels.css'),
             path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-layouts.css'),
             path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css'),
+            path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-effects.css'),
             ...fs.readdirSync(path.join(repoRoot, 'tests'))
                 .filter(name => name.includes('boxes-and-kitties'))
                 .map(name => path.join(repoRoot, 'tests', name))

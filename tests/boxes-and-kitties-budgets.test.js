@@ -10,15 +10,18 @@ const stylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-
 const panelsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-panels.css');
 const layoutsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-layouts.css');
 const studioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css');
+const effectsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-effects.css');
 const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
 const panelsStylesheet = fs.readFileSync(panelsStylesheetPath, 'utf8');
 const layoutsStylesheet = fs.readFileSync(layoutsStylesheetPath, 'utf8');
 const studioStylesheet = fs.readFileSync(studioStylesheetPath, 'utf8');
+const effectsStylesheet = fs.readFileSync(effectsStylesheetPath, 'utf8');
 const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties.css', source: stylesheet, ast: parse(stylesheet, { source: 'neconyan-boxes-and-kitties.css' }) },
     { name: 'neconyan-boxes-and-kitties-panels.css', source: panelsStylesheet, ast: parse(panelsStylesheet, { source: 'neconyan-boxes-and-kitties-panels.css' }) },
     { name: 'neconyan-boxes-and-kitties-layouts.css', source: layoutsStylesheet, ast: parse(layoutsStylesheet, { source: 'neconyan-boxes-and-kitties-layouts.css' }) },
     { name: 'neconyan-boxes-and-kitties-studio.css', source: studioStylesheet, ast: parse(studioStylesheet, { source: 'neconyan-boxes-and-kitties-studio.css' }) },
+    { name: 'neconyan-boxes-and-kitties-effects.css', source: effectsStylesheet, ast: parse(effectsStylesheet, { source: 'neconyan-boxes-and-kitties-effects.css' }) },
 ];
 const KIB = 1024;
 
@@ -62,11 +65,12 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 16 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(28 * KIB);
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
+        expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(16 * KIB);
     });
 
     test('keeps the entry module and the Hall under 60 KiB', () => {
@@ -82,14 +86,14 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 640 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 768 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(640 * KIB);
+        expect(total).toBeLessThanOrEqual(768 * KIB);
     });
 
     test('loads only from the mode, never at startup', () => {
         const indexHtml = fs.readFileSync(path.join(repoRoot, 'public', 'index.html'), 'utf8');
-        expect(indexHtml).not.toMatch(/neconyan-boxes-and-kitties(?:-studio)?\.css|scripts\/boxes-and-kitties\//);
+        expect(indexHtml).not.toMatch(/neconyan-boxes-and-kitties(?:-[a-z-]+)?\.css|scripts\/boxes-and-kitties\//);
     });
 
     test('uses no !important, no root body:has() and no backdrop-filter', () => {

@@ -11,7 +11,8 @@ const stylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconya
 const panelsStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-panels.css'), 'utf8');
 const layoutsStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-layouts.css'), 'utf8');
 const studioStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css'), 'utf8');
-const combinedStylesheet = `${stylesheet}\n${panelsStylesheet}\n${layoutsStylesheet}\n${studioStylesheet}`;
+const effectsStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-effects.css'), 'utf8');
+const combinedStylesheet = `${stylesheet}\n${panelsStylesheet}\n${layoutsStylesheet}\n${studioStylesheet}\n${effectsStylesheet}`;
 
 const BK_CSS_1 = Object.freeze({
     surfaces: ['--bk-table', '--bk-page', '--bk-plaque', '--bk-tray'],

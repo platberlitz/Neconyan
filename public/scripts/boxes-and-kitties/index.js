@@ -7,10 +7,14 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261213-bk-v4-complete';
-const PANELS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-panels.css?v=20261213-bk-v4-complete';
-const LAYOUTS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-layouts.css?v=20261213-bk-v4-complete';
-const STUDIO_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-studio.css?v=20261213-bk-v4-complete';
+const STYLESHEET_VERSION = '20261213-bk-v4-complete';
+const BASE_STYLESHEETS = Object.freeze([
+    ['bk-stylesheet', `css/neconyan-boxes-and-kitties.css?v=${STYLESHEET_VERSION}`],
+    ['bk-panels-stylesheet', `css/neconyan-boxes-and-kitties-panels.css?v=${STYLESHEET_VERSION}`],
+    ['bk-layouts-stylesheet', `css/neconyan-boxes-and-kitties-layouts.css?v=${STYLESHEET_VERSION}`],
+    ['bk-effects-stylesheet', `css/neconyan-boxes-and-kitties-effects.css?v=${STYLESHEET_VERSION}`],
+]);
+const STUDIO_STYLESHEET_HREF = `css/neconyan-boxes-and-kitties-studio.css?v=${STYLESHEET_VERSION}`;
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -47,15 +51,11 @@ function placeBeforeCustomStyle(node) {
 }
 
 function ensureStyles() {
-    const loading = loadStylesheetAsync(STYLESHEET_HREF, { id: 'bk-stylesheet', priority: 'high' });
-    const panelsLoading = loadStylesheetAsync(PANELS_STYLESHEET_HREF, { id: 'bk-panels-stylesheet', priority: 'high' });
-    const layoutsLoading = loadStylesheetAsync(LAYOUTS_STYLESHEET_HREF, { id: 'bk-layouts-stylesheet', priority: 'high' });
-    const link = document.getElementById('bk-stylesheet');
-    if (link) placeBeforeCustomStyle(link);
-    const panelsLink = document.getElementById('bk-panels-stylesheet');
-    if (panelsLink) placeBeforeCustomStyle(panelsLink);
-    const layoutsLink = document.getElementById('bk-layouts-stylesheet');
-    if (layoutsLink) placeBeforeCustomStyle(layoutsLink);
+    const loads = BASE_STYLESHEETS.map(([id, href]) => loadStylesheetAsync(href, { id, priority: 'high' }));
+    for (const [id] of BASE_STYLESHEETS) {
+        const link = document.getElementById(id);
+        if (link) placeBeforeCustomStyle(link);
+    }
     const studioLink = document.getElementById('bk-studio-stylesheet');
     if (studioLink) placeBeforeCustomStyle(studioLink);
     let vars = document.getElementById('bk-ui-vars');
@@ -64,7 +64,7 @@ function ensureStyles() {
         vars.id = 'bk-ui-vars';
     }
     placeBeforeCustomStyle(vars);
-    return Promise.all([loading, panelsLoading, layoutsLoading]);
+    return Promise.all(loads);
 }
 
 function ensureStudioStyles() {

@@ -1,0 +1,16 @@
+/* Boxes & Kitties V5 lazy effects and interactive polish stylesheet.
+ * Loaded only when Boxes & Kitties opens; zero startup bytes. */
+
+#bk-root .bk-step-highlight {
+    transition: box-shadow 0.24s ease, border-color 0.24s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #bk-root .bk-step-highlight {
+        transition: none;
+    }
+}
+
+body.reduced-motion #bk-root .bk-step-highlight {
+    transition: none;
+}
