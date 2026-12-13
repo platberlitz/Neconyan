@@ -20,7 +20,9 @@ import {
     event_types,
     getCurrentChatId,
     printCharactersDebounced,
-    setCharacterId,
+    isGenerating,
+    selectCharacterById,
+    this_chid,
     setEditedMessageId,
     chat,
     getFirstDisplayedMessageId,
@@ -50,7 +52,7 @@ import { isMobile, initMovingUI, favsToHotswap } from './RossAscends-mods.js';
 import { normalizeContextRetentionDepth } from './ooc-blocks.js';
 import {
     groups,
-    resetSelectedGroup,
+    selected_group,
 } from './group-chats.js';
 import {
     instruct_presets,
@@ -110,7 +112,7 @@ import {
 import { createBackgroundKeepAlive, isBackgroundKeepAliveDevice } from './background-keep-alive.js';
 import { getBackgroundMemorySaver } from './background-memory-saver.js';
 import { saveFailureKind, settingsSaveFailureMessage } from './save-failure-wording.js';
-import { claimChatOpenRequest } from './chat-open-requests.js';
+import { followRenamedCharacter, markChatOpenRequests } from './chat-open-requests.js';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -4659,11 +4661,11 @@ function findTagIdByName(name) {
 async function doRandomChat(_, tagName) {
     /**
      * Gets the ID of a random character.
-     * @returns {string} The order index of the randomly selected character.
+     * @returns {number|undefined} The order index of the randomly selected character.
      */
     function getRandomCharacterId() {
         if (!tagName) {
-            return Math.floor(Math.random() * characters.length).toString();
+            return characters.length ? Math.floor(Math.random() * characters.length) : undefined;
         }
 
         const tagId = findTagIdByName(tagName);
@@ -4676,22 +4678,25 @@ async function doRandomChat(_, tagName) {
         if (randomIndex === -1) {
             return;
         }
-        return randomIndex.toString();
+        return randomIndex;
     }
 
     const characterId = getRandomCharacterId();
-    if (!characterId) {
+    if (characterId === undefined) {
         toastr.error('No characters found');
         return;
     }
-    claimChatOpenRequest();
-    resetSelectedGroup();
-    setCharacterId(characterId);
-    setActiveCharacter(characters[characterId]?.avatar);
+    if (isGenerating()) return;
+
+    const avatar = characters[characterId].avatar;
+    const opening = selectCharacterById(characterId, { switchMenu: false });
+    const mark = markChatOpenRequests();
+    if (await opening !== true || mark.claimedSince() || selected_group) return;
+    const current = characters[this_chid];
+    if (!current || current.avatar !== followRenamedCharacter(avatar, key => characters.some(c => c.avatar === key))) return;
+    setActiveCharacter(current.avatar);
     setActiveGroup(null);
-    await delay(1);
-    await reloadCurrentChat();
-    return characters[characterId]?.name;
+    return current.name;
 }
 
 /**

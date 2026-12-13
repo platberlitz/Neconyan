@@ -5,8 +5,8 @@ import vm from 'node:vm';
 import { parse } from 'acorn';
 import { createHash, randomUUID } from 'node:crypto';
 import { getChatBackupSaveOptions } from '../public/scripts/chat-backup-sequence.js';
-import { getPendingChatNameCommit } from '../public/scripts/chat-label.js';
-import { getQueuedChatSaveAbortReason } from '../public/scripts/chat-save-guard.js';
+import { beginChatNameCommit, getPendingChatNameCommit } from '../public/scripts/chat-label.js';
+import { getDebouncedChatSaveAbortReason, getQueuedChatSaveAbortReason } from '../public/scripts/chat-save-guard.js';
 import { beginRoleplaySave, bindRoleplayAccount, confirmRoleplayOverwrite, finishRoleplaySave, parseRoleplayRead, rememberRoleplayRead, roleplayAccountStamp, sendRoleplaySave } from '../public/scripts/roleplay-save-chain.js';
 import { digestMessageFingerprints, fingerprintMessages } from '../public/scripts/chat-patch-save.js';
 import { chatSaveNoticeKey, groupChatSaveNoticeKey } from '../public/scripts/save-failure-notices.js';
@@ -75,6 +75,210 @@ function loadQueuedSaveRuntime(context, group = false) {
         } }) };
     } };
 }
+
+function navigationContext(context = saveContext()) {
+    const timers = new Set();
+    context.console.debug = jest.fn();
+    Object.assign(context, {
+        timers, setTimeout: callback => { timers.add(callback); return callback; }, clearTimeout: callback => timers.delete(callback),
+        DEFAULT_SAVE_EDIT_TIMEOUT: 1, debounce_timeout: { relaxed: 1 },
+        chatSaveTimeout: null, pendingChatSave: null, debouncedChatSave: null,
+        saveMetadataTimeout: null, pendingMetadataSave: null,
+        this_chid: context.selected_group ? undefined : 0, getCurrentUserHandle: () => 'story-test',
+        getContext: () => ({
+            groupId: context.selected_group, characterId: context.this_chid, chatId: context.getCurrentChatId(),
+            getCurrentUserHandle: context.getCurrentUserHandle, saveMetadata: context.saveMetadata,
+        }),
+        getDebouncedChatSaveAbortReason, waitForQueuedChatSaves: jest.fn(), waitForQueuedGroupChatSaves: jest.fn(),
+        flushCharacterSaveDebounced: jest.fn(async () => true),
+        toastr: { error: jest.fn() }, t: strings => strings.join(''),
+    });
+    load(context, 'script.js', ['getChatGeneration', 'captureChatRenderValidity', 'saveChatDebounced', 'cancelDebouncedChatSave',
+        'hasPendingChatSave', 'runDebouncedChatSave', 'drainDebouncedChatSave', 'flushPendingChatSavesForNavigation']);
+    load(context, 'scripts/extensions.js', ['saveMetadataDebounced', 'cancelDebouncedMetadataSave', 'hasPendingMetadataSave', 'flushDebouncedMetadataSave']);
+    return context;
+}
+
+describe('saving debounced edits before switching chats', () => {
+    test.each([false, true])('waits for automatic naming and accepts only a filename change (character changed: %s)', async changed => {
+        const context = navigationContext();
+        const naming = Promise.withResolvers();
+        context.getPendingChatNameCommit = () => naming.promise;
+        const navigation = context.flushPendingChatSavesForNavigation();
+        await new Promise(resolve => setImmediate(resolve));
+        expect(context.waitForQueuedChatSaves).not.toHaveBeenCalled();
+        context.getCurrentChatId = () => 'renamed';
+        if (changed) context.this_chid++;
+        naming.resolve({ from: 'story', to: 'renamed' });
+        await expect(navigation).resolves.toBe(!changed);
+        expect(context.saveChat).not.toHaveBeenCalled();
+    });
+
+    test.each(['saveChatDebounced', 'saveMetadataDebounced'])('saves %s edits made during automatic naming under the new filename', async schedule => {
+        const context = navigationContext();
+        const naming = Promise.withResolvers();
+        context.getPendingChatNameCommit = () => naming.promise;
+        const files = [];
+        context.saveChat.mockImplementation(async () => {
+            files.push(context.getCurrentChatId());
+            return true;
+        });
+        const navigation = context.flushPendingChatSavesForNavigation();
+        context[schedule]();
+        context.getCurrentChatId = () => 'renamed';
+        naming.resolve({ from: 'story', to: 'renamed' });
+        await expect(navigation).resolves.toBe(true);
+        expect(files).toEqual(['renamed']);
+        expect(context.saveChat).toHaveBeenCalledWith({ throwOnError: true });
+        expect(context.timers.size).toBe(0);
+    });
+
+    test.each(['before release', 'after release'])('a switch %s follows the confirmed rename even when the pointer already moved', async timing => {
+        const context = navigationContext();
+        const release = beginChatNameCommit();
+        context.saveMetadataDebounced();
+        context.getCurrentChatId = () => 'renamed';
+        const waiting = timing === 'before release' && context.flushPendingChatSavesForNavigation();
+        release({ from: 'story', to: 'renamed' });
+        await expect(waiting || context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.saveChat).toHaveBeenCalledTimes(1);
+        expect(context.saveChat).toHaveBeenCalledWith({ throwOnError: true });
+        expect(context.timers.size).toBe(0);
+    });
+
+    for (const schedule of ['saveChatDebounced', 'saveMetadataDebounced']) {
+        test.each(['before', 'after'])('a %s-pointer timer for ' + schedule + ' shares a refused save and retries under the new name', async timing => {
+            const context = navigationContext();
+            const release = beginChatNameCommit();
+            context.saveChat.mockResolvedValueOnce(false);
+            context[schedule]();
+            const [fire] = context.timers;
+            if (timing === 'after') context.getCurrentChatId = () => 'renamed';
+            const timer = fire();
+            context.getCurrentChatId = () => 'renamed';
+            const navigation = context.flushPendingChatSavesForNavigation();
+            const earlyWrites = context.saveChat.mock.calls.length;
+            release({ from: 'story', to: 'renamed' });
+            expect(earlyWrites).toBe(0);
+            await expect(Promise.all([timer, navigation])).resolves.toEqual([false, false]);
+            expect(context.saveChat).toHaveBeenCalledTimes(1);
+            await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+            expect(context.saveChat).toHaveBeenCalledTimes(2);
+            expect(context.saveChat).toHaveBeenLastCalledWith({ throwOnError: true });
+        });
+    }
+
+    test('a cancelled timer waiting on naming cannot take the place of the new edit', async () => {
+        const context = navigationContext();
+        const release = beginChatNameCommit();
+        context.saveMetadataDebounced();
+        const [fire] = context.timers;
+        const timer = fire();
+        context.saveMetadataDebounced();
+        context.saveChatDebounced({ deferBackup: true });
+        context.getCurrentChatId = () => 'renamed';
+        const navigation = context.flushPendingChatSavesForNavigation();
+        release({ from: 'story', to: 'renamed' });
+        await timer;
+        await expect(navigation).resolves.toBe(true);
+        expect(context.saveChat).toHaveBeenCalledTimes(1);
+        expect(context.saveChat).toHaveBeenCalledWith({ throwOnError: true, deferBackup: true });
+        expect(context.timers.size).toBe(0);
+    });
+
+    test('drains the queues without writing a clean chat and coalesces both timers into one strict save', async () => {
+        const context = navigationContext();
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.saveChat).not.toHaveBeenCalled();
+        expect(context.waitForQueuedChatSaves).toHaveBeenCalledTimes(1);
+        expect(context.waitForQueuedGroupChatSaves).toHaveBeenCalledTimes(1);
+        context.saveChatDebounced({ throwOnError: false, deferBackup: true });
+        context.saveMetadataDebounced();
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.timers.size).toBe(0);
+        expect(context.saveChat).toHaveBeenCalledWith({ throwOnError: true, deferBackup: true });
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.saveChat).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([true, false])('shares a fired metadata timer across both switches (saved: %s)', async saved => {
+        const context = navigationContext();
+        const write = Promise.withResolvers();
+        context.saveChat.mockReturnValueOnce(write.promise);
+        context.saveMetadataDebounced();
+        const [fire] = context.timers;
+        const saving = fire();
+        const first = context.flushPendingChatSavesForNavigation();
+        const second = context.flushPendingChatSavesForNavigation();
+        await new Promise(resolve => setImmediate(resolve));
+        expect(context.flushCharacterSaveDebounced).not.toHaveBeenCalled();
+        write.resolve(saved);
+        await expect(Promise.all([saving, first, second])).resolves.toEqual([saved, saved, saved]);
+        expect(context.saveChat).toHaveBeenCalledTimes(1);
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.saveChat).toHaveBeenCalledTimes(saved ? 1 : 2);
+    });
+
+    test('a rejected message save stops all waiting switches and the next attempt retries once', async () => {
+        const context = navigationContext();
+        context.saveChat.mockRejectedValueOnce(new Error('refused'));
+        context.saveChatDebounced({ allowShrink: true });
+        const first = context.flushPendingChatSavesForNavigation();
+        const second = context.flushPendingChatSavesForNavigation();
+        await expect(Promise.all([first, second])).resolves.toEqual([false, false]);
+        expect(context.saveChat).toHaveBeenCalledTimes(1);
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.saveChat).toHaveBeenCalledTimes(2);
+        expect(context.saveChat).toHaveBeenLastCalledWith({ allowShrink: true, throwOnError: true });
+    });
+
+    test.each(['saveChat', 'flushCharacterSaveDebounced'])('saves edits made during %s before leaving', async held => {
+        const context = navigationContext();
+        const write = Promise.withResolvers();
+        context[held].mockReturnValueOnce(write.promise);
+        context.saveChatDebounced();
+        const navigation = context.flushPendingChatSavesForNavigation();
+        await new Promise(resolve => setImmediate(resolve));
+        expect(context[held]).toHaveBeenCalledTimes(1);
+        context.saveMetadataDebounced();
+        write.resolve(true);
+        await expect(navigation).resolves.toBe(true);
+        expect(context.saveChat).toHaveBeenCalledTimes(2);
+        expect(context.saveChat).toHaveBeenLastCalledWith({ throwOnError: true });
+        expect(context.timers.size).toBe(0);
+    });
+
+    test('a generation change invalidates a waiting switch, a failed save and a later timer', async () => {
+        const context = navigationContext();
+        const write = Promise.withResolvers();
+        context.saveChat.mockReturnValueOnce(write.promise);
+        context.saveMetadataDebounced();
+        const navigation = context.flushPendingChatSavesForNavigation();
+        await new Promise(resolve => setImmediate(resolve));
+        context.saveChatDebounced();
+        context.chatGeneration++;
+        write.resolve(false);
+        await expect(navigation).resolves.toBe(false);
+        for (const fire of context.timers) await fire();
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.saveChat).toHaveBeenCalledTimes(1);
+    });
+
+    test('a temporary chat without a file neither blocks the first character nor saves into it', async () => {
+        const context = navigationContext();
+        context.getCurrentChatId = () => undefined;
+        context.saveChatDebounced();
+        context.saveMetadataDebounced();
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.flushCharacterSaveDebounced).toHaveBeenCalledTimes(1);
+        expect(context.waitForQueuedChatSaves).toHaveBeenCalledTimes(1);
+        expect(context.waitForQueuedGroupChatSaves).toHaveBeenCalledTimes(1);
+        expect(context.timers.size).toBe(0);
+        context.getCurrentChatId = () => 'first';
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.saveChat).not.toHaveBeenCalled();
+    });
+});
 
 describe('strict host chat saves', () => {
     test.each([false, true])('returns success and forwards strict options (group: %s)', async group => {
@@ -153,7 +357,7 @@ describe('strict host chat saves', () => {
     });
 
     test.each(['group', 123])('waits for group metadata and rejects its HTTP failure instead of scheduling success: %s', async id => {
-        const context = saveContext(true);
+        const context = navigationContext(saveContext(true));
         Object.assign(context, {
             structuredClone,
             groupChatSaveQueue: Promise.resolve(),
@@ -161,7 +365,6 @@ describe('strict host chat saves', () => {
             pendingGroupMetadataSaves: new Map(),
             groupSaveStates: new Map(),
             groupBackgroundState: new WeakMap(), queuedGroupMetadataById: new Map(),
-            clearTimeout,
             selected_group: String(id),
             groups: [{ id, chat_id: 'story', chats: ['story'] }],
             chat: [{ mes: 'original', extra: {} }],
@@ -193,6 +396,14 @@ describe('strict host chat saves', () => {
         await expect(context.saveMetadata({ throwOnError: true })).rejects.toThrow('Could not save group');
         expect(context.fetch).toHaveBeenCalledWith('/api/chats/group/save', expect.any(Object));
         expect(context.fetch).toHaveBeenCalledWith('/api/groups/edit', expect.any(Object));
+        expect(context.saveGroupDebounced).not.toHaveBeenCalled();
+        context.fetch.mockClear();
+        context.saveMetadataDebounced();
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(false);
+        expect(context.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/chats/group/save', '/api/groups/edit']);
+        context.fetch.mockClear().mockImplementation(async (url, init) => url === '/api/groups/edit' ? { ok: true } : acknowledge(init));
+        await expect(context.flushPendingChatSavesForNavigation()).resolves.toBe(true);
+        expect(context.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/chats/group/save', '/api/groups/edit']);
         expect(context.saveGroupDebounced).not.toHaveBeenCalled();
         await expect(context.saveMetadata()).resolves.toBe(true);
         expect(context.saveGroupDebounced).toHaveBeenCalledTimes(typeof id === 'string' ? 1 : 0);

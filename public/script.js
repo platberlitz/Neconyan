@@ -277,7 +277,7 @@ import {
 } from './scripts/tooling-ui-hydration/index.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
-import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, hasPendingMetadataSave, initExtensions, loadExtensionSettings, runGenerationInterceptors, UNSET_VALUE, writeExtensionField } from './scripts/extensions.js';
+import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, flushDebouncedMetadataSave, hasPendingMetadataSave, initExtensions, loadExtensionSettings, runGenerationInterceptors, UNSET_VALUE, writeExtensionField } from './scripts/extensions.js';
 import { createClassicCastEditor } from './scripts/character-cast-classic.js';
 import { initialiseCrashActivity } from './scripts/crash-diagnostics-context.js';
 import { CONVERSATION_STORE_KEY } from './scripts/neconyan-conversation/constants.js';
@@ -685,7 +685,8 @@ export let chat = [];
  */
 export let swipeState = SWIPE_STATE.NONE;
 let chatSaveTimeout = null;
-let chatSavePromise = null;
+let pendingChatSave = null;
+let debouncedChatSave = null;
 let chatSaveQueue = Promise.resolve();
 const queuedChatIntegrityByFile = new Map();
 let chatGeneration = 0;
@@ -4478,10 +4479,11 @@ function captureChatRenderValidity() {
     const owner = getCurrentUserHandle();
     let account;
     try { account = roleplayAccountStamp(); } catch { /* The account may still be loading. */ }
-    return () => {
+    return renamed => {
         let currentAccount;
         try { currentAccount = roleplayAccountStamp(); } catch { /* A changed account invalidates an earlier stamp. */ }
-        return generation === getChatGeneration() && chatId === getCurrentChatId()
+        const expectedId = renamed && renamed.from === chatId ? renamed.to : chatId;
+        return generation === getChatGeneration() && expectedId === getCurrentChatId()
             && groupId === selected_group && (groupId || characterId === this_chid)
             && owner === getCurrentUserHandle() && account === currentAccount;
     };
@@ -4815,6 +4817,7 @@ export function cancelDebouncedChatSave() {
         console.debug('Debounced chat save cancelled');
         clearTimeout(chatSaveTimeout);
         chatSaveTimeout = null;
+        pendingChatSave = null;
     }
 }
 
@@ -14830,6 +14833,8 @@ async function renamePastChats(oldAvatar, newAvatar, newName) {
 }
 
 export function saveChatDebounced(options = {}) {
+    const account = getCurrentUserHandle();
+    const naming = getPendingChatNameCommit();
     const chid = this_chid;
     const selectedGroup = selected_group;
     const chatId = getCurrentChatId();
@@ -14837,16 +14842,20 @@ export function saveChatDebounced(options = {}) {
 
     cancelDebouncedChatSave();
 
-    chatSaveTimeout = setTimeout(async () => {
-        chatSaveTimeout = null;
+    const save = async overrides => {
+        // The pointer can change before the new file's read evidence is ready.
+        const commit = naming ?? getPendingChatNameCommit();
+        const renamed = commit ? await commit : null;
+        if (pendingChatSave !== save) return;
+        cancelDebouncedChatSave();
 
         // Neconyan: keep debounced saves bound to the file they were scheduled for.
-        const abortReason = getDebouncedChatSaveAbortReason({
+        const abortReason = account !== getCurrentUserHandle() ? 'account' : getDebouncedChatSaveAbortReason({
             scheduledGroupId: selectedGroup,
             currentGroupId: selected_group,
             scheduledCharacterId: chid,
             currentCharacterId: this_chid,
-            scheduledChatId: chatId,
+            scheduledChatId: renamed && renamed.from === chatId ? renamed.to : chatId,
             currentChatId: getCurrentChatId(),
             scheduledGeneration: generation,
             currentGeneration: chatGeneration,
@@ -14857,19 +14866,28 @@ export function saveChatDebounced(options = {}) {
             return;
         }
 
-        console.debug('Chat save timeout triggered');
-        chatSavePromise = saveChatConditional(options);
-        try {
-            await chatSavePromise;
-            console.debug('Chat saved');
-        } finally {
-            chatSavePromise = null;
-        }
-    }, DEFAULT_SAVE_EDIT_TIMEOUT);
+        return runDebouncedChatSave({ ...options, ...overrides });
+    };
+    pendingChatSave = save;
+    chatSaveTimeout = setTimeout(save, DEFAULT_SAVE_EDIT_TIMEOUT);
+}
+
+// Both timers write the entire chat. Keep a failed attempt for the next switch,
+// but never clear a newer snapshot when an older request finishes.
+async function runDebouncedChatSave(options) {
+    const attempt = { isCurrent: captureChatRenderValidity(), options, promise: saveChatConditional(options) };
+    debouncedChatSave = attempt;
+    try {
+        const saved = await attempt.promise;
+        if (saved && debouncedChatSave === attempt) debouncedChatSave = null;
+        return saved;
+    } finally {
+        attempt.promise = null;
+    }
 }
 
 function hasPendingChatSave() {
-    return chatSaveTimeout !== null || chatSavePromise !== null;
+    return pendingChatSave !== null || Boolean(debouncedChatSave?.promise);
 }
 
 /**
@@ -14887,24 +14905,57 @@ async function waitForQueuedChatSaves() {
     }
 }
 
+function drainDebouncedChatSave(retry) {
+    if (!getCurrentChatId()) {
+        // A temporary chat has no file. Its timers must not follow the first real selection.
+        cancelDebouncedChatSave();
+        cancelDebouncedMetadataSave();
+        debouncedChatSave = null;
+        return true;
+    }
+    if (debouncedChatSave && !debouncedChatSave.isCurrent()) debouncedChatSave = null;
+    if (debouncedChatSave?.promise) return debouncedChatSave.promise;
+    if (debouncedChatSave && debouncedChatSave !== retry) return false;
+
+    const strict = { throwOnError: true };
+    if (pendingChatSave) return pendingChatSave(strict);
+    if (hasPendingMetadataSave()) return flushDebouncedMetadataSave(strict);
+    if (debouncedChatSave) return runDebouncedChatSave({ ...debouncedChatSave.options, ...strict });
+    return true;
+}
+
 export async function flushPendingChatSavesForNavigation() {
-    await getPendingChatNameCommit();
-    if (hasPendingChatSave()) {
-        // Neconyan: preserve swipe/message edits before navigation clears the active chat.
-        const didFlush = await flushPendingChatSaves({ silent: true });
-        if (!didFlush) {
+    // Only retry a failure that predates this switch, including when two opens overlap.
+    const retry = debouncedChatSave?.promise ? null : debouncedChatSave;
+    const naming = getPendingChatNameCommit();
+    if (naming) {
+        const sameOwner = captureChatRenderValidity();
+        if (!sameOwner(await naming)) return false;
+    }
+    const isCurrent = captureChatRenderValidity();
+    do {
+        let didFlush;
+        try {
+            didFlush = await drainDebouncedChatSave(retry);
+        } catch (error) {
+            console.error('Error saving chat before navigation', error);
+            didFlush = false;
+        }
+        if (!isCurrent()) return false;
+        if (didFlush === false) {
             toastr.error(t`Could not save the current chat before switching chats. Try again in a moment.`, t`Chat save failed`);
             return false;
         }
-    }
 
-    // Neconyan: let queued saves land instead of refusing to navigate while one is in flight.
-    await waitForQueuedChatSaves();
-    await waitForQueuedGroupChatSaves();
-    if (await flushCharacterSaveDebounced() === false) {
-        toastr.error(t`Could not save the character. Open the editor and try Save now before switching chats.`);
-        return false;
-    }
+        await waitForQueuedChatSaves();
+        await waitForQueuedGroupChatSaves();
+        if (!isCurrent()) return false;
+        if (await flushCharacterSaveDebounced() === false) {
+            toastr.error(t`Could not save the character. Open the editor and try Save now before switching chats.`);
+            return false;
+        }
+        if (!isCurrent()) return false;
+    } while (hasPendingChatSave() || hasPendingMetadataSave() || debouncedChatSave);
     return true;
 }
 
@@ -14924,9 +14975,10 @@ export async function flushPendingChatSaves({ silent = false } = {}) {
 
     cancelDebouncedChatSave();
 
-    if (chatSavePromise) {
+    const attempt = debouncedChatSave;
+    if (attempt?.promise) {
         try {
-            await chatSavePromise;
+            await attempt.promise;
         } catch (error) {
             console.error('Error waiting for pending chat save', error);
         }
@@ -14947,6 +14999,7 @@ export async function flushPendingChatSaves({ silent = false } = {}) {
             return false;
         }
 
+        if (debouncedChatSave === attempt) debouncedChatSave = null;
         saveTokenCache();
         await saveItemizedPrompts(chatId);
         if (!silent) {
@@ -20229,8 +20282,8 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
 }
 
 
-export async function saveMetadata(options = {}) {
-    return await saveChatConditional(options);
+export async function saveMetadata({ debounced, ...options } = {}) {
+    return debounced ? await runDebouncedChatSave(options) : await saveChatConditional(options);
 }
 
 /** @type {{ fingerprint: string, written: Promise<boolean> } | null} */
@@ -21871,7 +21924,7 @@ export async function renameGroupOrCharacterChat({ characterId, groupId, oldFile
         }
 
         // Event listeners may save the chat, so release the save gate first.
-        releaseNamingCommit?.();
+        releaseNamingCommit?.(wasActiveTarget && isStillActiveTarget ? { from: currentChatId, to: actualNewFileName } : undefined);
         releaseNamingCommit = null;
         const eventData = {
             avatarId: body.avatar_url,
