@@ -219,7 +219,6 @@ import {
     getStatusHorde,
     getHordeModels,
     adjustHordeGenerationParams,
-    isHordeGenerationNotAllowed,
     MIN_LENGTH,
     initHorde,
 } from './scripts/horde.js';
@@ -10714,11 +10713,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         if (main_api == 'kobold' && kai_settings.streaming_kobold && !kai_flags.can_use_streaming) {
             toastr.error(t`Streaming is turned on, but your version of Kobold cannot stream replies word by word. Turn streaming off, or update Kobold.`, undefined, { timeOut: 10000, preventDuplicates: true });
-            unblockGeneration(type);
-            return Promise.resolve();
-        }
-
-        if (isHordeGenerationNotAllowed()) {
             unblockGeneration(type);
             return Promise.resolve();
         }
@@ -21362,10 +21356,6 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
         if (isStreamingEnabled() && streamingProcessor) {
             streamingProcessor.onStopStreaming();
-        }
-
-        if (isHordeGenerationNotAllowed()) {
-            return unblockGeneration();
         }
 
         //If the swipe is not being deleted.

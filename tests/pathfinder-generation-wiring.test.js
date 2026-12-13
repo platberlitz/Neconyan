@@ -126,7 +126,7 @@ function createHost({ agentsExtension = false } = {}) {
         unshallowCharacter: jest.fn(async () => {}), processCommands: jest.fn(async () => false),
         getBiasStrings: () => ({ messageBias: '', promptBias: '', isUserPromptBias: false }),
         hasPendingFileAttachment: () => false, shouldBatchMobileChatRendering: () => false,
-        isHordeGenerationNotAllowed: jest.fn(() => false), pingServer: jest.fn(async () => true),
+        pingServer: jest.fn(async () => true),
         getCharacterCardFields: () => ({ description: '', personality: '', persona: '', scenario: '', mesExamples: '', system: '', jailbreak: '' }),
         getGroupDepthPrompts: () => [],
         getExtensionPromptRoleByName: role => role,
@@ -469,7 +469,7 @@ describe('Pathfinder integration with the real extracted host generation flow', 
     });
 
     test.each([
-        ['blocked provider', host => host.context.isHordeGenerationNotAllowed.mockReturnValue(true)],
+        ['aborted interceptor', host => host.context.runGenerationInterceptors.mockResolvedValueOnce(true)],
         ['no connection', host => { host.context.online_status = 'no_connection'; }],
     ])('emits one terminal event for %s, including before the Stop button becomes visible', async (_name, setup) => {
         const host = createHost();
