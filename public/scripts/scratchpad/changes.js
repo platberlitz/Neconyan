@@ -35,7 +35,7 @@ import {
     describeLorebookSettingChanges,
     snapshotLorebookEntry,
 } from './lorebook-fields.js';
-import { DIALOGUE_COLOR, describeChange, fail, formatEntry, formatField, normaliseChange, parseEntry, parseField } from './proposals.js';
+import { DIALOGUE_COLOR, capSingleLine, capText, describeChange, fail, formatEntry, formatField, normaliseChange, parseEntry, parseField } from './proposals.js';
 import { characterField, characterFieldPatch, readCharacterField } from './character-fields.js';
 import { characterFieldPhrase } from './field-phrases.js';
 import { changeTitleInputs, titleInputsForTarget } from './change-captions.js';
@@ -239,7 +239,7 @@ function authorsNotePlan(change, source) {
         async commit(edited) {
             requireSource(source);
             if (read() !== before) conflict();
-            const value = String(edited ?? '');
+            const value = capText(String(edited ?? ''));
             chat_metadata.note_prompt = value;
             let saved = false;
             try {
@@ -338,7 +338,7 @@ async function cssSnippetPlan(change) {
         after: change.value,
         editable: true,
         async commit(edited) {
-            const value = change.field === 'name' ? String(edited ?? '').replace(/\s+/g, ' ').trim() : String(edited ?? '');
+            const value = change.field === 'name' ? capSingleLine(edited) : capText(String(edited ?? ''));
             if (change.field === 'name' && !value) fail(t`A CSS snippet needs a name.`);
             if (change.field === 'content' && value.trim() && globalThis.document && runtime.hasNoReadableRules(value)) {
                 fail(t`The browser cannot read any rule in that CSS, so nothing was saved.`);
@@ -374,7 +374,7 @@ async function regexPlan(change) {
         after: change.value,
         editable: true,
         async commit(edited) {
-            const value = change.field === 'scriptName' ? String(edited ?? '').replace(/\s+/g, ' ').trim() : String(edited ?? '');
+            const value = change.field === 'scriptName' ? capSingleLine(edited) : capText(String(edited ?? ''));
             if (change.field === 'scriptName' && !value) fail(t`A regex script needs a name.`);
             if (change.field === 'findRegex' && value) {
                 const { regexFromString } = await import('../utils.js');
@@ -412,7 +412,7 @@ async function agentPlan(change) {
         after: change.value,
         editable: true,
         async commit(edited) {
-            const value = change.field === 'name' ? String(edited ?? '').replace(/\s+/g, ' ').trim() : String(edited ?? '');
+            const value = change.field === 'name' ? capSingleLine(edited) : capText(String(edited ?? ''));
             if (change.field === 'name' && !value) fail(t`An Agent needs a name.`);
             if (String(read()[change.field] ?? '') !== before) conflict();
             let stale = false;
@@ -558,7 +558,7 @@ function chatPlan(change, source) {
             async commit(edited) {
                 if (!isCurrentSource(source)) conflict();
                 if (messageSnapshot(change.after) !== anchor) conflict();
-                const message = buildInsertedMessage(change, source, edited);
+                const message = buildInsertedMessage(change, source, capText(String(edited ?? '')));
                 chat_metadata.tainted = true;
                 chat.splice(change.after + 1, 0, message);
                 await saveMessages(source);
@@ -582,7 +582,8 @@ function chatPlan(change, source) {
                 if (!isCurrentSource(source) || messageSnapshot(change.message) !== before) conflict();
                 const live = requireMessage(change.message);
                 const previous = String(live.mes ?? '');
-                live.mes = edited;
+                const value = capText(String(edited ?? ''));
+                live.mes = value;
                 syncMesToSwipe(change.message);
                 await eventSource.emit(event_types.MESSAGE_EDITED, change.message);
                 if (!isCurrentSource(source) || chat[change.message] !== live) conflict();
@@ -591,7 +592,7 @@ function chatPlan(change, source) {
                 await eventSource.emit(event_types.MESSAGE_UPDATED, change.message);
                 if (chat[change.message] !== live) conflict();
                 await saveMessages(source);
-                return { undo: { kind: 'chat-edit', chatKey: source.key, index: change.message, name: String(live.name ?? ''), before: previous, after: String(edited ?? '') } };
+                return { undo: { kind: 'chat-edit', chatKey: source.key, index: change.message, name: String(live.name ?? ''), before: previous, after: value } };
             },
         };
     }
