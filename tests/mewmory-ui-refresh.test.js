@@ -60,7 +60,7 @@ jest.unstable_mockModule('../public/scripts/events.js', () => ({
     eventSource: { on },
 }));
 
-const { act, manualHideDisabled } = await import('../public/scripts/mewmory/ui.js');
+const { act, manualHideDisabled, panelStatus, switchTab } = await import('../public/scripts/mewmory/ui.js');
 const { getMewmoryScope, initMewmory, MEWMORY_CONFIG_CHANGED_KEY, mewmory, prepareMewmoryGeneration,
     refreshMewmory, validateMewmoryGeneration } = await import('../public/scripts/mewmory/index.js');
 const { mewmoryConfigAutosave } = await import('../public/scripts/mewmory/config-autosave.js');
@@ -483,4 +483,33 @@ test('an answer that keeps reporting hidden messages is asked about again ever m
     }
     expect(asked()).toBe(6);
     expect(waits).toEqual([1500, 3000, 6000, 12000, 15000]);
+});
+
+test('panelStatus shows busy Working... while an action runs even when Mewmory is off or up to date', () => {
+    expect(panelStatus({ enabled: false, running: true })).toEqual({ text: 'Working...', state: 'busy' });
+    expect(panelStatus({ enabled: true, extractorOn: true, readyStatus: 'Up to date', running: true }))
+        .toEqual({ text: 'Working...', state: 'busy' });
+    expect(panelStatus({ enabled: false, running: false })).toEqual({ text: 'Off', state: 'off' });
+    expect(panelStatus({ error: 'Sync failed.', running: true })).toEqual({ text: 'Sync failed.', state: 'error' });
+    expect(panelStatus({ loading: true, running: true })).toEqual({ text: 'Loading this chat’s memory…', state: 'busy' });
+    expect(panelStatus({ busy: true, running: true })).toEqual({ text: 'Updating memories…', state: 'busy' });
+    expect(panelStatus({ preparing: true, running: true })).toEqual({ text: 'Updating memories…', state: 'busy' });
+});
+
+test('switching tabs while an earlier tab refresh is in flight does not block the later tab', async () => {
+    initMewmory();
+    const first = switchTab('archive');
+    await settle();
+    expect(inspects).toBe(1);
+    expect(mewmory.filters.kind).toBe('objective');
+
+    const second = switchTab('pawspective');
+    await settle();
+    expect(inspects).toBe(2);
+    expect(mewmory.filters.kind).toBe('interview');
+
+    gate.resolve();
+    await Promise.all([first, second]);
+    expect(mewmory.view.revision).toBe(2);
+    expect(mewmory.filters.kind).toBe('interview');
 });
