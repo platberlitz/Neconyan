@@ -241,6 +241,24 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         ].filter(Boolean);
         keepLoadedImages(previous, nextNodes);
         stage.replaceChildren(...nextNodes);
+        syncBattleMotion(battle);
+    }
+
+    let battleMotion = null;
+    let battleMotionLoading = null;
+    function syncBattleMotion(battle) {
+        if (!battle) return;
+        const root = document.getElementById('bk-root');
+        if (battleMotion) {
+            battleMotion.update({ stage, battle });
+            return;
+        }
+        battleMotionLoading ??= import('../components/stage-motion.js').then(({ createBattleMotion }) => {
+            battleMotion = createBattleMotion(root);
+            battleMotion.update({ stage, battle, isInitial: true });
+        }).catch(() => {
+            battleMotionLoading = null;
+        });
     }
 
     function partyList(battle) {
@@ -367,5 +385,21 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         return buildReportBeats(next?.state?.battle?.report, { ...options, callout });
     }
 
-    return { stage, side, update, report, reportBeats, deck, close: closeInspect };
+    return {
+        stage,
+        side,
+        update,
+        report,
+        reportBeats,
+        deck,
+        close() {
+            closeInspect();
+            battleMotion?.stop();
+        },
+        destroy() {
+            closeInspect();
+            battleMotion?.destroy();
+            battleMotion = null;
+        },
+    };
 }

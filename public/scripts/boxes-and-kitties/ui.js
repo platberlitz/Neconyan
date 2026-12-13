@@ -155,6 +155,7 @@ export function applyLook(root, values, preset) {
         bkCorners: surface.corners,
         bkTint: surface.tint,
         bkAtmosphere: surface.genreAtmosphere ? 'on' : 'off',
+        bkMotion: surface.motion ?? 'follow',
         bkBubble: bubbleTheme,
         bkComicCues: comicCuesOn ? 'on' : 'off',
         bkDialogueMode: dialogue.mode ?? 'off',

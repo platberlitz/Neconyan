@@ -109,6 +109,7 @@ export const UI_FIELDS = Object.freeze({
         shadow: choice('flat', 'soft', 'deep'),
         genreAtmosphere: flag,
         grain: flag,
+        motion: choice('follow', 'off'),
     }),
     battle: Object.freeze({
         layout: choice('folio', 'compact'),
@@ -137,7 +138,7 @@ const FOLIO = Object.freeze({
     type: { font: 'follow', size: 'follow', lineHeight: 1.65, measure: 'comfortable', voiceStyling: 'standard', flow: 'pages' },
     plaques: { layout: 'stacked', stakes: 'always', seal: 'struck', odds: 'exact-and-band', diceTheatre: 'animated-die', speech: 'pill', freeAction: 'pill' },
     widgets: { vitals: 'pinned', secondWinds: 'sheet', clocks: 'pinned', people: 'sheet', persona: 'pinned', sceneTags: 'hidden', rerollCounter: 'pinned', statuses: 'pinned' },
-    surface: { tint: 'off', tintStrength: 0, density: 'comfortable', corners: 'soft', shadow: 'soft', genreAtmosphere: false, grain: false },
+    surface: { tint: 'off', tintStrength: 0, density: 'comfortable', corners: 'soft', shadow: 'soft', genreAtmosphere: false, grain: false, motion: 'follow' },
     battle: { layout: 'folio', partyStrip: 'pinned', report: 'full', harm: 'exact', deck: 'grouped', enemies: 'sprites' },
     bubble: { theme: 'storybook', autoComic: 'auto' },
     dialogue: { mode: 'off', theme: 'pastel', brightness: 0, themeMode: 'auto', highlight: false, narrator: false },
@@ -532,9 +533,13 @@ export function applyPerfCaps(values, { perf = 'balanced', reducedMotion = false
             capped[`${group}.${key}`] = note;
         }
     };
-    if (reducedMotion) cap('plaques', 'diceTheatre', capAt(DICE_ORDER, drawn.plaques.diceTheatre, 'crisp-stamp'), 'Limited by reduced motion');
+    if (reducedMotion) {
+        cap('plaques', 'diceTheatre', capAt(DICE_ORDER, drawn.plaques.diceTheatre, 'crisp-stamp'), 'Limited by reduced motion');
+        cap('surface', 'motion', 'off', 'Limited by reduced motion');
+    }
     if (perf === 'lite') {
         cap('plaques', 'diceTheatre', capAt(DICE_ORDER, drawn.plaques.diceTheatre, 'crisp-stamp'), PERF_NOTE.lite);
+        cap('surface', 'motion', 'off', PERF_NOTE.lite);
         cap('stage', 'ornaments', capAt(ORNAMENT_ORDER, drawn.stage.ornaments, 'light'), PERF_NOTE.lite);
         cap('surface', 'shadow', 'flat', PERF_NOTE.lite);
         cap('surface', 'grain', false, PERF_NOTE.lite);

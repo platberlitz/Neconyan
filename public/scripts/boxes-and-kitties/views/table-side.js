@@ -4,6 +4,23 @@ import { setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { gmName, personaSpriteOf } from '../shared/gm-face.js';
 import { personaNameOf } from '../shared/beats.js';
+import { clockLine, rerollLabel, statusLabel } from '../shared/labels.js';
+
+function compactVitals(view) {
+    const sheet = view.state.sheet;
+    const now = Number(sheet.health?.now) || 0;
+    const max = Number(sheet.health?.max) || 0;
+    return h('span', {
+        class: 'bk-strip-vitals',
+        text: `Health ${now} of ${max}`,
+        dataset: { bkWidget: 'vitals', bkSurface: max > 0 && now <= max * 0.25 ? 'true' : 'false' },
+    });
+}
+
+function clockUrgent(clock) {
+    const max = Number(clock?.max) || 0;
+    return max > 0 && (Number(clock?.now) || 0) >= max * 0.75;
+}
 
 function inBattle(state) {
     return state?.mode === 'battle' && Boolean(state.battle);
@@ -33,6 +50,7 @@ function avatarPanel(avatar, gm) {
 }
 
 export function createTableSide({
+    strip,
     sheetHolder,
     journal,
     logTabs,
@@ -332,8 +350,31 @@ export function createTableSide({
         await intent(() => api.forfeit(view.id, { seq: view.state.seq, confirm: 'forfeit' }));
     }
 
+    function renderStrip() {
+        if (!strip) return;
+        const view = getView();
+        const state = view.state;
+        const limits = view.frozen?.limits || {};
+        const choosing = state.phase === 'awaiting-choice' || state.phase === 'rerolling';
+        clear(strip);
+        const winds = Number(state.sheet?.secondWinds);
+        const statuses = Array.isArray(state.sheet?.statuses) ? state.sheet.statuses : [];
+        strip.append(...[
+            compactVitals(view),
+            h('span', {
+                class: 'bk-strip-clock',
+                text: clockLine('Doom', state.clocks?.doom),
+                dataset: { bkWidget: 'clocks', bkSurface: clockUrgent(state.clocks?.doom) ? 'true' : 'false' },
+            }),
+            Number.isFinite(winds) ? h('span', { class: 'bk-strip-winds', text: `Second Winds ${winds}`, dataset: { bkWidget: 'second-winds' } }) : null,
+            statuses.length ? h('span', { class: 'bk-strip-statuses', text: statuses.map(entry => entry?.label || statusLabel(entry?.id)).join(', '), dataset: { bkWidget: 'statuses' } }) : null,
+            choosing ? h('span', { class: 'bk-strip-reroll', text: rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 }), dataset: { bkWidget: 'reroll-counter' } }) : null,
+        ].filter(Boolean));
+    }
+
     return Object.freeze({
         renderSide,
+        renderStrip,
         renderLog,
         renderPartyPips,
         renderNotice,

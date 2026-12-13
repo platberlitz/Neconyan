@@ -11,7 +11,6 @@ import {
     clockLine,
     rerollLabel,
     rulingSummary,
-    statusLabel,
     tierDisplayLabel,
 } from '../shared/labels.js';
 
@@ -35,17 +34,6 @@ function speakerFor(view) {
 function latestTurn(view) {
     const turns = Array.isArray(view.state?.turns) ? view.state.turns : [];
     return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
-}
-
-function compactVitals(view) {
-    const sheet = view.state.sheet;
-    const now = Number(sheet.health?.now) || 0;
-    const max = Number(sheet.health?.max) || 0;
-    return h('span', {
-        class: 'bk-strip-vitals',
-        text: `Health ${now} of ${max}`,
-        dataset: { bkWidget: 'vitals', bkSurface: max > 0 && now <= max * 0.25 ? 'true' : 'false' },
-    });
 }
 
 function inBattle(state) {
@@ -364,6 +352,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const dismissedPropIds = new Set();
     let stagePropMod = null;
     let stagePropLoading = null;
+    let stageMotion = null;
+    let stageMotionLoading = null;
+    let tableMotionBaseline = true;
+    let lastResolvedActors = { primary: null, secondary: null };
     const partyPips = h('div', { class: 'bk-party-pips', 'aria-hidden': 'true' });
     let activeBeat = null;
     let activePageKind = 'beat';
@@ -771,23 +763,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderStrip() {
-        const state = view.state;
-        const limits = view.frozen?.limits || {};
-        const choosing = state.phase === 'awaiting-choice' || state.phase === 'rerolling';
-        clear(strip);
-        const winds = Number(state.sheet?.secondWinds);
-        const statuses = Array.isArray(state.sheet?.statuses) ? state.sheet.statuses : [];
-        strip.append(...[
-            compactVitals(view),
-            h('span', {
-                class: 'bk-strip-clock',
-                text: clockLine('Doom', state.clocks?.doom),
-                dataset: { bkWidget: 'clocks', bkSurface: clockUrgent(state.clocks?.doom) ? 'true' : 'false' },
-            }),
-            Number.isFinite(winds) ? h('span', { class: 'bk-strip-winds', text: `Second Winds ${winds}`, dataset: { bkWidget: 'second-winds' } }) : null,
-            statuses.length ? h('span', { class: 'bk-strip-statuses', text: statuses.map(entry => entry?.label || statusLabel(entry?.id)).join(', '), dataset: { bkWidget: 'statuses' } }) : null,
-            choosing ? h('span', { class: 'bk-strip-reroll', text: rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 }), dataset: { bkWidget: 'reroll-counter' } }) : null,
-        ].filter(Boolean));
+        if (!sideController) {
+            ensureSide();
+            return;
+        }
+        sideController.renderStrip();
     }
 
     function openStoryLog(trigger) {
@@ -1030,6 +1010,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         sideLoading ??= import('./table-side.js').then(({ createTableSide }) => {
             if (destroyed) return null;
             sideController = createTableSide({
+                strip,
                 sheetHolder,
                 journal,
                 logTabs,
@@ -1056,6 +1037,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 onRefetch: refetch,
             });
             sideController.renderSide();
+            sideController.renderStrip();
             sideController.renderPartyPips();
             sideController.renderNotice();
             sideController.syncSaveMenuItems();
@@ -1189,6 +1171,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             pictureless,
         });
         previousOtherActor = resolved.nextOther;
+        lastResolvedActors = { primary: resolved.primary || null, secondary: resolved.secondary || null };
         applyActorSlot(primaryActorSlot, primaryActorImg, resolved.primary);
         applyActorSlot(secondaryActorSlot, secondaryActorImg, resolved.secondary);
         stage.dataset.bkHasPrimaryActor = resolved.primary ? 'true' : 'false';
@@ -1196,6 +1179,38 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         stageActors.dataset.bkDuo = (resolved.primary && resolved.secondary) ? 'true' : 'false';
         stage.dataset.bkActorRole = resolved.primary?.role || '';
         stage.dataset.bkPersonaVisible = (resolved.primary?.role === 'player' || resolved.secondary?.role === 'player') ? 'true' : 'false';
+        syncStageMotion();
+    }
+
+    function syncStageMotion(isHistory = false) {
+        const activeCueEl = story.querySelector('.bk-bubble[data-bk-tone]:not([data-bk-tone="normal"])');
+        const tone = activeCueEl?.dataset?.bkTone || '';
+        const snap = {
+            campaignId: view.id,
+            stagePlate,
+            stageBg,
+            backdropUrl: shownStageBg,
+            primarySlot: primaryActorSlot,
+            secondarySlot: secondaryActorSlot,
+            primaryActor: lastResolvedActors.primary,
+            secondaryActor: lastResolvedActors.secondary,
+            cueEl: activeCueEl,
+            cueKey: tone ? `${view.id}:${view.state?.seq || 0}:${activeBeat?.text || ''}:${tone}` : '',
+            isInitial: tableMotionBaseline,
+            isHistory: Boolean(isHistory || activePageKind === 'history' || view.state?.status === 'archived'),
+            isReplay: Boolean(view.frozen?.origin?.continuedFromSave && tableMotionBaseline),
+        };
+        if (stageMotion) {
+            stageMotion.update(snap);
+            tableMotionBaseline = false;
+            return;
+        }
+        stageMotionLoading ??= import('../components/stage-motion.js').then(({ createTableStageMotion }) => {
+            if (destroyed) return;
+            stageMotion = createTableStageMotion(bkRoot || document.getElementById('bk-root'));
+            stageMotion.update({ ...snap, isInitial: true });
+            tableMotionBaseline = false;
+        }).catch(() => { stageMotionLoading = null; });
     }
 
     function currentStageProp() {
@@ -1217,7 +1232,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         stage.dataset.bkHasProp = 'true';
-        const plain = (bkRoot?.dataset.bkProps === 'plain') || (bkRoot?.dataset.bkPictureless === 'true');
         const mount = (mod) => {
             if (destroyed) return;
             mod.mountStagePropDock({
@@ -1225,26 +1239,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 dock: stagePropDock,
                 stage,
                 prop: currentStageProp(),
-                plain: (bkRoot?.dataset.bkProps === 'plain') || (bkRoot?.dataset.bkPictureless === 'true'),
+                plain: bkRoot?.dataset.bkProps === 'plain' || bkRoot?.dataset.bkPictureless === 'true',
                 dismissedIds: dismissedPropIds,
             });
         };
-        if (stagePropMod) {
-            mount(stagePropMod);
-            return;
-        }
+        if (stagePropMod) return mount(stagePropMod);
         stagePropLoading ??= import('../components/stage-prop.js').then((mod) => {
             stagePropMod = mod;
             mount(mod);
-        }).catch(() => {
-            stagePropLoading = null;
-            if (!destroyed) {
-                stagePropDock.hidden = false;
-                clear(stagePropDock);
-                stagePropDock.append(h('p', { class: 'bk-prop-line', text: `${prop.title || 'Stage prop'}` }));
-            }
-        });
-        void plain;
+        }).catch(() => { stagePropLoading = null; });
     }
 
     function renderGm() {
@@ -1499,6 +1502,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             }
             workingCard?.destroy();
             workingCard = null;
+            battleView?.destroy?.();
+            stageMotion?.destroy();
+            stageMotion = null;
             storyPages.destroy();
             choicesWatch?.disconnect();
             follower?.close();

@@ -1436,3 +1436,40 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
         padding: 0.5rem;
     }
 }
+
+/* Wave 4: Stage & Battle Animations (§2.1) */
+#bk-root .bk-stage-bg-prev {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    z-index: 0;
+}
+
+#bk-root[data-bk-motion='follow']:not([data-bk-perf='lite']) .bk-medallion[data-bk-motion-cue] {
+    transition: box-shadow 160ms ease-out;
+}
+
+#bk-root .bk-medallion[data-bk-motion-cue='hit'] {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--neco-ginger) 85%, var(--neco-ink));
+}
+
+#bk-root .bk-medallion[data-bk-motion-cue='guard'] {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--neco-ink) 55%, var(--neco-border));
+}
+
+#bk-root .bk-medallion[data-bk-motion-cue='status'] {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--neco-ginger) 62%, var(--neco-border));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #bk-root[data-bk-motion='follow']:not([data-bk-perf='lite']) .bk-medallion[data-bk-motion-cue] {
+        transition: none;
+    }
+}
+
+body.reduced-motion #bk-root[data-bk-motion='follow']:not([data-bk-perf='lite']) .bk-medallion[data-bk-motion-cue] {
+    transition: none;
+}
