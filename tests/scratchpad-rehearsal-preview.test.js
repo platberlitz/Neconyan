@@ -61,7 +61,7 @@ jest.unstable_mockModule('../public/scripts/scratchpad/preset.js', () => ({ read
 
 const preview = await import('../public/scripts/scratchpad/rehearsal-preview.js');
 const { MAX_REHEARSAL_LABEL, REHEARSAL_INSTRUCTIONS, REHEARSAL_REQUEST, normaliseRehearsalLabel } = await import('../public/scripts/scratchpad/rehearsal.js');
-const { describeChange } = await import('../public/scripts/scratchpad/proposals.js');
+const { describeChange, normaliseChange } = await import('../public/scripts/scratchpad/proposals.js');
 const { buildContext, currentSource, setNotebookSource } = await import('../public/scripts/scratchpad/context.js');
 const {
     TRYABLE_CHANGE_TYPES, applyAuthorsNoteChangeToSnapshot, applyCharacterChangeToSnapshot, applyChatChangeToMessages, applyLoreChangeToEntries,
@@ -271,6 +271,14 @@ describe('overlays leave their inputs untouched', () => {
             ]);
             const draft = applyLoreChangeToEntries(stored, frozen(PROPOSALS.lore_edit), 'Title: Harbour\nKeys: /me, /gm, dock\nAlways active: no\n\nThe docks creak.');
             expect(draft[0]).toMatchObject({ comment: 'Harbour', key: ['/me', '/gm', 'dock'], content: 'The docks creak.' });
+        });
+
+        test('create keeps a comma-string regex proposal intact in untouched and edited rehearsal', () => {
+            const proposal = normaliseChange({ type: 'lorebook', action: 'add', book: 'Roleplay lore', title: 'Fog', keys: '/fog{1,3}/, pier', content: 'Mist rolls in.' });
+            const untouched = applyLoreChangeToEntries(entries, frozen(proposal));
+            expect(untouched[3]).toMatchObject({ comment: 'Fog', key: ['/fog{1,3}/', 'pier'] });
+            const edited = applyLoreChangeToEntries(entries, frozen(proposal), 'Title: Fog\nKeys: /fog{1,3}/, dock\nAlways active: no\n\nMist rolls in.');
+            expect(edited[3]).toMatchObject({ comment: 'Fog', key: ['/fog{1,3}/', 'dock'] });
         });
 
         test('toggle changes the switch without touching the text', () => {
