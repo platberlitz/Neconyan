@@ -200,7 +200,7 @@ export function renderStagePropSurface(prop, { plain = false, preview = false, c
     }, [
         createEl('header', { class: 'bk-prop-head' }, [
             createEl('span', { class: 'bk-prop-kind', text: kindLabel }, [], doc),
-            createEl('h4', { class: 'bk-prop-title', text: prop.title }, [], doc),
+            createEl('div', { class: 'bk-prop-title', role: 'heading', 'aria-level': '4', text: prop.title }, [], doc),
         ], doc),
         body,
     ], doc);
@@ -283,7 +283,7 @@ export function openStagePropDrawer({ root, prop, plain = false, dismissed = fal
     }, [
         createEl('div', { class: 'bk-prop-drawer-head' }, [
             createEl('span', { class: 'bk-kicker', text: kindLabel }),
-            createEl('h3', { class: 'bk-prop-drawer-title', text: prop.title }),
+            createEl('div', { class: 'bk-prop-drawer-title', role: 'heading', 'aria-level': '3', text: prop.title }),
         ]),
         card || createEl('p', { class: 'bk-prop-line', text: prop.title }),
         createEl('div', { class: 'bk-prop-drawer-actions' }, [dismissBtn, closeBtn]),

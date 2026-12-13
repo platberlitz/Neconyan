@@ -18,7 +18,9 @@ const TIMING = Object.freeze({
 
 function resolveRoot(root) {
     if (root && typeof root === 'object') return root;
-    if (typeof document !== 'undefined') return document.getElementById('bk-root');
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        return document.getElementById('bk-root');
+    }
     return null;
 }
 
@@ -97,7 +99,7 @@ export function createTableStageMotion(root) {
             return;
         }
         if (!prevFp || prevFp.id !== nextFp.id) {
-            // Animate inner figure only — never touch outer .bk-actor-slot translate.
+            // Animate inner figure only: never touch outer .bk-actor-slot translate.
             finishUiMotion(inner);
             revealUi(inner, { distance: 6, duration: TIMING.speakerEnterMs });
             return;

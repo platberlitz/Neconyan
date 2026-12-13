@@ -947,7 +947,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 ]);
             })),
             h('div', { class: 'bk-as-actions' }, [
-                button(`Create expression pack (${packExpressions.length} ${packExpressions.length === 1 ? 'request' : 'requests'})`, {
+                button(packExpressions.length === 1 ? 'Create expression pack (1 request)' : `Create expression pack (${packExpressions.length} requests)`, {
                     iconName: 'fa-layer-group',
                     className: 'bk-as-persona-pack-btn',
                     disabled: !canMutate() || !ready || busy || !packExpressions.length,

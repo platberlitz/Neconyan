@@ -248,7 +248,9 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
     let battleMotionLoading = null;
     function syncBattleMotion(battle) {
         if (!battle) return;
-        const root = document.getElementById('bk-root');
+        const root = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('bk-root')
+            : null;
         if (battleMotion) {
             battleMotion.update({ stage, battle });
             return;

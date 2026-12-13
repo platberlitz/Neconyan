@@ -950,4 +950,12 @@ export const refreshedKnowledgeCases = [
     ['How do live streaming and Write in smaller parts work in Boxes & Kitties?', 'bk.streaming-roles-delete', 'Show the story as it arrives'],
     ['Can I assign separate Proofreader model or Dialogue humaniser model connections and fallbacks in Boxes & Kitties?', 'bk.streaming-roles-delete', 'Model roles and fallbacks'],
     ['How do I delete an active or archived Boxes & Kitties campaign?', 'bk.streaming-roles-delete', 'type the exact campaign title to enable Delete permanently'],
+    ['Who is Mecha-Kris and do Beau and Bella use kaomojis in Boxes & Kitties?', 'bk.overview', 'Mecha-Kris as the Support GM'],
+    ['How do Bubble style, Match the line and Safe look work in Boxes & Kitties?', 'bk.looks-bubbles-motion', 'Safe look / Reset CSS'],
+    ['How do Stage props and Stage animations work in Boxes & Kitties?', 'bk.looks-bubbles-motion', 'Stage props (Show or Plain text)'],
+    ['How do I customise Dialogue colours in Boxes & Kitties?', 'bk.looks-bubbles-motion', 'Dialogue colours sets contrast-checked speaker name'],
+    ['Can I invite unlimited library characters to a Boxes & Kitties cast?', 'bk.cast-persona-sprites', 'no 3-character cap'],
+    ['How do I create Persona sprites or an expression pack in Boxes & Kitties?', 'bk.cast-persona-sprites', 'Create expression pack'],
+    ['How does Save once and Load save work after archiving a Boxes & Kitties campaign?', 'bk.saves-decisions', 'even after the original run has ended or been archived'],
+    ['How do I pick Nano-GPT Jev Latest or Open-Jev 9B in the Boxes & Kitties Decisions picker?', 'bk.saves-decisions', 'Nano-GPT Jev Latest, OpenRouter Jev Latest and Open-Jev 9B'],
 ];

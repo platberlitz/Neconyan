@@ -75,7 +75,9 @@ function chroniclePropSlot(prop) {
     if (!prop || typeof prop !== 'object' || !prop.title) return null;
     const holder = h('div', { class: 'bk-chronicle-prop-slot' });
     import('../components/stage-prop.js').then(({ renderChronicleProp }) => {
-        const root = document.getElementById('bk-root');
+        const root = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('bk-root')
+            : null;
         const plain = root?.dataset.bkProps === 'plain' || root?.dataset.bkPictureless === 'true';
         const card = renderChronicleProp(prop, { plain });
         if (card) holder.replaceChildren(card);

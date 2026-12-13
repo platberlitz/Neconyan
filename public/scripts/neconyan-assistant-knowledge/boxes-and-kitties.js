@@ -4,8 +4,8 @@ const bkServer = 'src/boxes-and-kitties/';
 export default [
     {
         id: 'bk.overview',
-        title: 'Boxes & Kitties: Game Masters, difficulty and permadeath',
-        keys: ['Boxes & Kitties', 'Boxes and Kitties', 'Beau', 'Bella', 'Game Master', 'custom GM', 'Housecat', 'Alley Cat', 'Feral', 'Ironcat', 'permadeath', 'Cosy Mystery', 'broken ending', 'New game'],
+        title: 'Boxes & Kitties: Game Masters, difficulty, setup and permadeath',
+        keys: ['Boxes & Kitties', 'Boxes and Kitties', 'Beau', 'Bella', 'Mecha-Kris', 'Support GM', 'kaomoji', 'kaomojis', 'Game Master', 'custom GM', 'Housecat', 'Alley Cat', 'Feral', 'Ironcat', 'permadeath', 'Cosy Mystery', 'broken ending', 'New game', 'setup scroll', 'auto-scroll'],
         covers: ['mode:boxes-and-kitties'],
         sources: [
             bk + 'views/setup.js',
@@ -15,8 +15,8 @@ export default [
             bkServer + 'rules/constants.js',
             bkServer + 'rules/signature.js',
         ],
-        anchors: ['New game', 'Beau', 'Bella', 'Put your Game Master in the story', 'Housecat', 'Alley Cat', 'Feral', 'Ironcat', 'Permadeath and broken archive lock', 'healthZeroEnding: \'broken\''],
-        content: 'Boxes & Kitties is a server-judged tabletop adventure mode. Open it from the workspace modes and choose New game to pick a scenario, a Game Master and your rules. Built-in Game Masters are Beau and Bella, and you can also adapt any character card as a custom GM; optional Put your Game Master in the story places them beside you where they can be hurt or killed. Difficulty tiers are Housecat, Alley Cat, Feral and Ironcat, scaling stakes and reroll caps. Campaigns cannot be rewound or edited: reaching zero health ends the campaign with permadeath and seals it in the archive, except Cosy Mystery which ends in a non-lethal broken ending that still locks the archive permanently.',
+        anchors: ['New game', 'Beau', 'Bella', 'Mecha-Kris', 'Put your Game Master in the story', 'Housecat', 'Alley Cat', 'Feral', 'Ironcat', 'Permadeath and broken archive lock', 'healthZeroEnding: \'broken\'', 'Never uses kaomojis or emoticons', 'scrollIntoView'],
+        content: 'Boxes & Kitties is a server-judged tabletop adventure mode. Open it from the workspace modes and choose New game to pick a scenario, a Game Master and your rules (the setup flow smoothly scrolls each opened section into view). Built-in Game Masters are Beau and Bella, plus Mecha-Kris as the Support GM: Beau is expressive with Japanese kaomojis, Bella is strictly dry with zero kaomojis, and Mecha-Kris is a literal, patient synthetic tutor with zero kaomojis. You can also adapt any character card as a custom GM, and optional Put your Game Master in the story places them beside you where they can be hurt or killed. Difficulty tiers are Housecat, Alley Cat, Feral and Ironcat, scaling stakes and reroll caps. Campaigns cannot be rewound or edited: reaching zero health ends the campaign with permadeath and seals it in the archive, except Cosy Mystery which ends in a non-lethal broken ending that still locks the archive permanently.',
     },
     {
         id: 'bk.play-combat',
@@ -107,5 +107,49 @@ export default [
         ],
         anchors: ['Pura Director', 'Grounded Prose Rules', 'Proofreader pass', 'Dialogue Humaniser pass', 'Ban 55 default overused LLM names (Pura list + Mara)', 'Ban 35 extended overused LLM names (on by default)', 'Trope Guard (optional)', 'Auto-rewrite when Slipped (opt-in, max 1 pass; rulings stay locked)'],
         content: 'Under Rules & narrator notes (in setup and Table Studio), Boxes & Kitties layers Pura Director prose craft, Grounded Prose Rules and 90 default banned names (55 Pura + Mara and 35 extended cliché names, plus custom banned names, phrases and allow-list exceptions) strictly below Immutable hard rules. Post-narration Proofreader pass and Dialogue Humaniser pass default to off on Swift and Proofreader on Careful, with one-click toggles; every rewrite is mechanically re-checked so rolls and rulings never shift. Optional Trope Guard injects watched tropes before writing, shows a collapsible Verdict card below beats, and offers opt-in one-pass auto-rewrite. Map, Sheet, Cast and Journal panels render parchment cartography, vitals cards, portrait medallions and clue logs.',
+    },
+    {
+        id: 'bk.looks-bubbles-motion',
+        title: 'Boxes & Kitties: custom looks, bubbles, dialogue colours, stage props and animations',
+        keys: ['Safe look', 'Safe look / Reset CSS', 'custom UI look', 'Boxes & Kitties custom CSS', 'Bubble style', 'Storybook', 'Classic VN', 'Crisp Pill', 'Comic / Manga', 'Parchment', 'Match the line', 'comic cues', 'exclamation bubble', 'question bubble', 'Boxes & Kitties dialogue colours', 'Dialogue colours', 'Stage props', 'Inspect poster', 'stage object', 'Stage animations', 'battle animations', 'Follow app'],
+        sources: [
+            bk + 'views/table-studio.js',
+            bk + 'views/table.js',
+            bk + 'components/look-editor.js',
+            bk + 'components/dialogue-colours.js',
+            bk + 'shared/stage-prop.js',
+            bk + 'components/stage-prop.js',
+            bk + 'components/stage-motion.js',
+        ],
+        anchors: ['Safe look', 'Safe look / Reset CSS', 'Bubble style', 'Storybook', 'Classic VN', 'Crisp Pill', 'Comic / Manga', 'Parchment', 'Match the line', 'Dialogue colours', 'Stage props', 'Inspect poster', 'Stage animations', 'Follow app'],
+        content: 'Table Studio lets you customise Boxes & Kitties looks with scoped Custom CSS that only styles the play stage and bubbles while keeping studio controls and Safe look / Reset CSS untouched; tap Safe look at any time to pause custom CSS immediately. Bubble style switches between five speech bubble themes (Storybook, Classic VN, Crisp Pill, Comic / Manga and Parchment), and Match the line adds automatic comic cues for exclamations and questions. Dialogue colours sets contrast-checked speaker name and spoken-text colours per account or campaign (including Beau, Bella, Mecha-Kris and companions). Stage props (Show or Plain text) displays safe sanitised stage notices such as posters, letters, flyers, terminals and clues with an Inspect poster drawer and plain-text Chronicle export. Stage animations (Follow app or Off) animates speaker entrances, expression fades, backdrop crossfades and battle medallions while honouring Reduced Motion and Lite performance mode.',
+    },
+    {
+        id: 'bk.cast-persona-sprites',
+        title: 'Boxes & Kitties: unlimited cast picker and Persona sprites',
+        keys: ['Boxes & Kitties cast picker', 'unlimited library characters', 'unlimited cast', 'My Persona', 'Persona sprite', 'Persona sprites', 'Create Persona sprite', 'Create expression pack', 'Create neutral', 'Use my Persona portrait as reference', 'persona sprite placement'],
+        sources: [
+            bk + 'components/cast-picker.js',
+            bk + 'views/asset-studio.js',
+            bk + 'views/table.js',
+            bk + 'views/table-studio.js',
+        ],
+        anchors: ['Selected only', 'Add all', 'My Persona', 'Create Persona sprite', 'Persona sprite', 'Use my Persona portrait as reference', 'Create neutral (1 request)', 'Create expression pack'],
+        content: 'When setting up a Boxes & Kitties campaign, the cast picker lets you pick as many character cards as you want with live search, tag filters, Selected only and Add all (no 3-character cap) without altering your Roleplay characters. For your own character, open Create Persona sprite from the table menu or pick My Persona under Sprites in Sprite & Background Studio to generate or upload expression sprites using Quick Image Gen. You can optionally tick Use my Persona portrait as reference, run Create neutral (1 request) or Create expression pack (up to 4 faces with the exact request count shown before starting), and your original Persona portrait stays untouched. In Table Studio, Persona sprite switches stage placement between Auto, Always and Off.',
+    },
+    {
+        id: 'bk.saves-decisions',
+        title: 'Boxes & Kitties: one-time Save and Load and Decisions model picker',
+        keys: ['Save once', 'Load save', 'one-time save', 'load after archive', 'save campaign', 'Decisions picker', 'Nano-GPT Jev Latest', 'OpenRouter Jev Latest', 'Open-Jev 9B', 'per-role profile', 'per-role connection'],
+        sources: [
+            bk + 'views/table.js',
+            bk + 'views/table-side.js',
+            bk + 'views/hall.js',
+            bk + 'views/chronicle.js',
+            bk + 'components/decision-picker.js',
+            bk + 'components/storyteller.js',
+        ],
+        anchors: ['Save once', 'Save used', 'Load save', 'Nano-GPT Jev Latest', 'OpenRouter Jev Latest', 'Open-Jev 9B', 'Model roles and fallbacks'],
+        content: 'Each Boxes & Kitties campaign allows a single one-time snapshot through Save once in the table menu (the button switches to Save used after you spend it). You can click Load save at any time from the table, the Hall, the ending screen or an archived Chronicle to continue from that saved turn even after the original run has ended or been archived. For models, each role under Model roles and fallbacks can use its own saved connection profile, and the Decisions picker offers one-tap presets including Nano-GPT Jev Latest, OpenRouter Jev Latest and Open-Jev 9B alongside Mewmory or Off.',
     },
 ];

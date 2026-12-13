@@ -284,12 +284,15 @@ export function describeAvailableSlots(campaign, world, state, persona = null) {
         backgrounds.push({ slot: `location:${locId}`, label: `Place: ${name}`, kind: 'background' });
     }
 
-    const pcName = String(persona?.name || state?.character?.name || 'My Persona').trim() || 'My Persona';
+    const pcName = String(persona?.name || state?.character?.name || '').trim();
+    const pcPrefix = pcName && pcName.toLowerCase() !== 'my persona'
+        ? `My Persona: ${pcName}`
+        : 'My Persona';
     const gmName = campaign?.frozen?.gm?.displayName || 'Narrator';
     const sprites = [
         ...CANONICAL_PERSONA_EXPRESSIONS.map(expr => ({
             slot: `pc:${expr}`,
-            label: expr === 'neutral' ? `My Persona: ${pcName} (neutral)` : `My Persona: ${pcName} (${expr})`,
+            label: `${pcPrefix} (${expr})`,
             kind: 'sprite',
             group: 'pc',
             expression: expr,
