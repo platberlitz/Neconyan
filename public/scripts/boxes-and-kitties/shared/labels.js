@@ -309,12 +309,19 @@ export function calloutLevelLabel(level) {
 
 export function rulingSummary(ruling, choice, names = {}) {
     const skill = skillLabel(ruling?.skill ?? choice?.skill);
+    const outcome = outcomeWord(ruling?.outcome);
     const lines = effectLines(ruling?.effects, names);
-    const prefix = ruling?.callout ? `GM Call-out (${calloutLevelLabel(Number(ruling.callout.level) || 1)}). ` : '';
-    const head = Number.isInteger(ruling?.roll)
-        ? `${prefix}${skill}, target ${ruling?.target}, rolled ${ruling?.roll}. ${outcomeWord(ruling?.outcome)}.`
-        : `${prefix}${skill}. ${outcomeWord(ruling?.outcome)}.`;
-    return lines.length ? `${head} ${lines.join('. ')}.` : head;
+    const parts = [];
+    if (ruling?.callout) parts.push(`GM Call-out (${calloutLevelLabel(Number(ruling.callout.level) || 1)})`);
+    if (Number.isInteger(ruling?.roll)) {
+        parts.push(`${skill}, target ${ruling?.target}, rolled ${ruling?.roll}`);
+        if (outcome) parts.push(outcome);
+    } else {
+        if (skill) parts.push(skill);
+        if (outcome) parts.push(outcome);
+    }
+    parts.push(...lines);
+    return parts.length ? `${parts.join('. ')}.` : '';
 }
 
 export function chosenChoice(turn) {

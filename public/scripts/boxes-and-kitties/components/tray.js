@@ -2,7 +2,9 @@ import { h, icon } from '../ui.js';
 import { calloutLevelLabel, chosenChoice, effectLines, outcomeKey, outcomeWord, skillLabel } from '../shared/labels.js';
 
 export function stamp(outcome) {
-    return h('span', { class: 'bk-stamp', dataset: { bkOutcome: outcomeKey(outcome) }, text: outcomeWord(outcome) });
+    const word = outcomeWord(outcome);
+    if (!word) return null;
+    return h('span', { class: 'bk-stamp', dataset: { bkOutcome: outcomeKey(outcome) }, text: word });
 }
 
 export function calloutPlaque(callout) {
@@ -41,10 +43,11 @@ export function tray(turn, names = {}) {
         dataset.bkCalloutLevel = String(Math.max(1, Math.min(3, Number(turn.callout.level) || 1)));
     }
     return h('section', { class: 'bk-tray bk-ruling', dataset, 'aria-label': 'Ruling' }, [
-        h('div', { class: 'bk-die', 'aria-hidden': 'true' }, [h('span', { text: hasRoll ? String(turn.roll).padStart(2, '0') : '--' })]),
+        hasRoll ? h('div', { class: 'bk-die', 'aria-hidden': 'true' }, [h('span', { text: String(turn.roll).padStart(2, '0') })]) : null,
         h('div', { class: 'bk-die-line' }, [
             freeText ? h('div', { class: 'bk-ruling-free-action' }, [
                 h('span', { class: 'bk-free-action-badge', text: 'Your own move' }),
+                ' ',
                 h('span', { class: 'bk-free-action-text', 'data-i18n-ignore': 'true', text: freeText }),
             ]) : null,
             hasRoll ? h('span', { class: 'bk-ruling-check', text: `${skill} check, target ${turn.target}` }) : null,

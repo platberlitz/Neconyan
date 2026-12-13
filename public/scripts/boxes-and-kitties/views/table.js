@@ -497,12 +497,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return false;
         }
         composer?.sent();
+        const settled = view.state.seq > sentSeq && view.state.phase === 'awaiting-choice';
         const callout = result.callout || result.ruling?.callout || null;
-        if (callout) {
+        if (settled) {
+            liveProgress = null;
+        } else if (callout) {
             liveProgress = { phase: 'calling', label: `${gmName(gm)} spots a tall tale...` };
             if (workingCard) workingCard.setProgress(liveProgress);
         }
-        if (said.spoken && view.state.seq > sentSeq) renderChoices();
+        renderChoices();
         if (result.battle?.report) {
             if (callout) {
                 announcer.textContent = `${gmName(gm)} calls out the attempt. ${result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.'}`;
@@ -514,7 +517,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (result.ruling || callout) {
             const turnNum = result.ruling?.turn ?? (Number(view.state.turn) || 0) + 1;
             const freeChoice = result.ruling?.freeAction || { text: cleaned, origin: 'free-action' };
-            pendingRuling = {
+            const alreadyShown = Number(latestTurn(view)?.n || 0) >= turnNum;
+            const rulingData = {
                 ...(result.ruling || {}),
                 n: turnNum,
                 chosen: result.ruling?.chosen || freeChoice.id || 'free-action',
@@ -523,8 +527,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 spoken: said.spoken,
                 choiceSets: [],
             };
-            announceRuling(turnNum, pendingRuling, freeChoice);
-            renderStory();
+            announceRuling(turnNum, rulingData, freeChoice);
+            if (!alreadyShown) {
+                pendingRuling = rulingData;
+                renderStory();
+            }
         }
         return true;
     }

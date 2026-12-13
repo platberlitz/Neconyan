@@ -941,4 +941,7 @@ export const refreshedKnowledgeCases = [
     ['What can I do if the Boxes & Kitties Game Master is taking a long time to finish a turn?', 'bk.play-combat', 'Use the house template'],
     ['How do Proofreader pass, Dialogue Humaniser pass and banned names work in Boxes & Kitties?', 'bk.prose-trope-panels', 'default to off on Swift and Proofreader on Careful'],
     ['How does optional Trope Guard work in Boxes & Kitties?', 'bk.prose-trope-panels', 'collapsible Verdict card below beats'],
+    ['Can I write my own free action in Boxes & Kitties and how does Act or speak work?', 'bk.free-actions', 'Act or speak'],
+    ['What happens if I try a deus ex machina stunt or get a GM Call-out in Boxes & Kitties?', 'bk.free-actions', 'GM Call-out plaque with scaled mechanical consequences'],
+    ['Can I hide Own action control in Boxes & Kitties Table Studio?', 'bk.free-actions', 'free actions are always available and can never be hidden'],
 ];

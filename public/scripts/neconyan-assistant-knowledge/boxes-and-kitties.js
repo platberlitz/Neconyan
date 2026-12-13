@@ -21,7 +21,7 @@ export default [
     {
         id: 'bk.play-combat',
         title: 'Boxes & Kitties: pages, choices, speech, persona voice, powers and battles',
-        keys: ['Reroll choices', 'Add a spoken line', 'spoken dialogue', 'no free actions', 'critical failure', 'Compile my powers', 'Power Compiler', 'Boxes & Kitties battle', 'Boxes & Kitties party', 'Stance', 'Book pages', 'Classic scroll', 'Story log', 'Game Master writes for your persona', 'Persona voice', 'write dialogue for my persona', 'write for my persona', 'persona dialogue', 'Use the house template', 'house template', 'taking a long time', 'taking longer'],
+        keys: ['Reroll choices', 'Add a spoken line', 'spoken dialogue', 'critical failure', 'Compile my powers', 'Power Compiler', 'Boxes & Kitties battle', 'Boxes & Kitties party', 'Stance', 'Book pages', 'Classic scroll', 'Story log', 'Game Master writes for your persona', 'Persona voice', 'write dialogue for my persona', 'write for my persona', 'persona dialogue', 'Use the house template', 'house template', 'taking a long time', 'taking longer'],
         sources: [
             bk + 'views/table.js',
             bk + 'views/story-pages.js',
@@ -35,8 +35,23 @@ export default [
             bk + 'components/party.js',
             bkServer + 'rules/constants.js',
         ],
-        anchors: ['Reroll choices', 'Add a spoken line', 'Compile my powers', 'Battle moves', 'Your party', 'No free actions', 'Story log', 'Game Master writes for your persona', 'Use the house template'],
-        content: 'Boxes & Kitties turns through each scene one speaker bubble per page by default, with Story log for re-reading earlier turns and a live status card while the Game Master writes (including Use the house template to finish a settled turn if a model runs slow). Every turn uses the offered choice plaques with no free actions; critical failures are permanent. Reroll choices replaces the hand up to your difficulty tier\'s cap (Ironcat allows zero). Add a spoken line lets your character speak alongside your move for story flavour only: spoken dialogue never changes dice, odds or effects. Optional Game Master writes for your persona (off by default, toggleable in setup or Table Studio) lets the GM write short persona lines without changing rolls or choices. Compile my powers turns freeform abilities into balanced server-checked moves, and combat opens Battle moves alongside Your party companions.',
+        anchors: ['Reroll choices', 'Add a spoken line', 'Compile my powers', 'Battle moves', 'Your party', 'Fair free actions under server dice', 'Story log', 'Game Master writes for your persona', 'Use the house template'],
+        content: 'Boxes & Kitties turns through each scene one speaker bubble per page by default, with Story log for re-reading earlier turns and a live status card while the Game Master writes (including Use the house template to finish a settled turn if a model runs slow). Each turn lets you pick an offered choice plaque or write your own free action, while server dice still decide every outcome and critical failures stay permanent. Reroll choices replaces the hand up to your difficulty tier\'s cap (Ironcat allows zero). Add a spoken line lets your character speak alongside your move for story flavour only: spoken dialogue never changes dice, odds or effects. Optional Game Master writes for your persona (off by default, toggleable in setup or Table Studio) lets the GM write short persona lines without changing rolls or choices. Compile my powers turns freeform abilities into balanced server-checked moves, and combat opens Battle moves alongside Your party companions.',
+    },
+    {
+        id: 'bk.free-actions',
+        title: 'Boxes & Kitties: free actions and in-character GM call-outs',
+        keys: ['free actions', 'free action', 'own action', 'Own action', 'Act or speak', 'Write action', 'Act now', 'GM Call-out', 'GM call-out', 'call-out', 'deus ex machina', 'Own action control', 'no free actions', 'impossible stunt', 'tall tale'],
+        sources: [
+            bk + 'components/action-composer.js',
+            bk + 'components/tray.js',
+            bk + 'views/table-studio.js',
+            bk + 'views/chronicle.js',
+            bkServer + 'rules/constants.js',
+            bkServer + 'rules/free-action-callout.js',
+        ],
+        anchors: ['Act or speak', 'Own action', 'Write action', 'Act now', 'GM Call-out', 'Own action control', 'Fair free actions under server dice', 'GM call-outs'],
+        content: 'Boxes & Kitties lets you write your own free action up to 400 characters alongside the offered choices. On phones tap Act or speak to open the tabbed sheet (Write action and Say a line) without scrolling the stage; on desktop use the Own action pill or switch Own action control in Table Studio to an inline bar (free actions are always available and can never be hidden). Pressing Act now commits immediately under Fair free actions under server dice, so the server still judges the skill check and rolls the outcome. If you try an impossible stunt or unearned shortcut (deus ex machina), the game continues instead of blocking you: the GM delivers an in-character GM Call-out plaque with scaled mechanical consequences (recorded as GM call-outs in the Chronicle). Call-out levels 1 and 2 keep a 1 Health safety floor, level 3 repeated blatant stunts can be lethal in Ironcat fights, and Cosy Mystery stays strictly non-lethal.',
     },
     {
         id: 'bk.lore-web-art',
