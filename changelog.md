@@ -110,6 +110,7 @@
 - In **Agents**, **Starter kits** count pills now stay on one line beside long kit names on phones.
 - Notes in **Notebooks** with very long runs of backticks or thousands of blank lines no longer freeze indexing, embed previews or Read view rendering.
 - Switching chats now saves your latest message edits, **Author’s Note** and chat variables, even when you switch with **/go**, **/char** or **/random**.
+- In **Story Mode**, the **Codex** now clears the previous card's entries and notes when you switch cards, even with **Highlight names** off.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -243,6 +244,7 @@
 - PR #1248 (2026-12-13) `fix(catelier): keep Web Search help bubble inside card and viewport`
 - PR #1249 (2026-12-13) `fix(agents): keep starter kit count pills on one line on phones`
 - PR #1250 (2026-12-13) `fix(chat): save pending edits before switching chats`
+- PR #1251 (2026-12-13) `fix(story-mode): refresh the Codex when switching cards`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
