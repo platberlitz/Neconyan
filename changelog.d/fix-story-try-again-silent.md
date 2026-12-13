@@ -1,1 +1,0 @@
-In **Story Mode**, **Try Again** in the rewrite preview now shows 'Wait for the current reply to finish.' and disables while another reply or rewrite is busy even when the selection toolbar is closed, and clears automatically once the reply finishes.

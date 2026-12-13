@@ -100,6 +100,8 @@
 - Fixed **Lorebooks** keyword splitting so adjacent regex keys without spaces after commas and plain keywords with slashes such as 'and/or' no longer split or merge incorrectly.
 - Quick Image Gen now remembers the prompt, negative prompt, style and image size you save in each configuration.
 - Roleplay keeps the text and pictures of a tool reply together. Reveal its steps or the actions for each saved message when you need them.
+- In a translated Neconyan, Lorebook Test keys sample previews and matched excerpts now keep the text you typed.
+- In **Story Mode**, **Try Again** in the rewrite preview now shows 'Wait for the current reply to finish.' and disables while another reply or rewrite is busy even when the selection toolbar is closed, and clears automatically once the reply finishes.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -221,6 +223,8 @@
 - PR #1237 (2026-12-13) `fix(notebooks): replace super-linear heading and fence regexes with linear-time parsers`
 - PR #1238 (2026-12-13) `fix(deep-swipe): preserve swipes, surface real error, and detach Stop listener on failure`
 - PR #1239 (2026-12-13) `fix(conversation): route stale group openers to the active group holder instead of a solo DM`
+- PR #1240 (2026-12-13) `fix(i18n): keep user sample text and match highlights verbatim in Lorebook Test keys`
+- PR #1241 (2026-12-13) `fix(story-mode): disable rewrite preview Try Again and show wait notice while busy`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
