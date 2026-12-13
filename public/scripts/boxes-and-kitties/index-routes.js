@@ -262,6 +262,7 @@ export function renderAssetStudioRoute(ctx, state, from = {}) {
         if (!isCurrent()) return;
         ctx.show(state, 'asset-studio', renderAssetStudio({
             campaignId: from.campaignId || '',
+            initialSlot: from.slot || '',
             initial,
             qigStatus,
             api: state.api,

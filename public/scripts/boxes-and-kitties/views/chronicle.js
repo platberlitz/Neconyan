@@ -28,9 +28,28 @@ function tally(summary = {}, turns = []) {
 }
 
 function chronicleViewShape(chronicle) {
+    const actorSprites = {};
+    const frozenAssets = chronicle?.assets && typeof chronicle.assets === 'object' ? chronicle.assets : null;
+    if (frozenAssets) {
+        for (const [slot, entry] of Object.entries(frozenAssets)) {
+            const url = typeof entry === 'string' ? entry : (entry?.url || entry?.path || '');
+            if (!url) continue;
+            if (slot.startsWith('pc:')) {
+                const expr = slot.slice(3);
+                if (!actorSprites.pc || typeof actorSprites.pc !== 'object') actorSprites.pc = {};
+                actorSprites.pc[expr] = url;
+                actorSprites[slot] = url;
+            } else if (slot.startsWith('party:') || slot.startsWith('cast:') || slot.startsWith('enemy:')) {
+                actorSprites[slot] = url;
+                const key = slot.slice(slot.indexOf(':') + 1);
+                if (key && !actorSprites[key]) actorSprites[key] = url;
+            }
+        }
+    }
     return {
         frozen: { gm: chronicle.gm || {} },
         persona: chronicle.persona || null,
+        art: Object.keys(actorSprites).length ? { actorSprites } : undefined,
         state: {
             sheet: chronicle.character || {},
             npcs: Array.isArray(chronicle.npcs) ? chronicle.npcs : [],

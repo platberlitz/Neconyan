@@ -18,6 +18,7 @@ import {
     poolLabel,
 } from '../shared/battle-labels.js';
 import { frameLabel, roleLabel, stanceLabel } from '../shared/labels.js';
+import { personaSpriteOf } from '../shared/gm-face.js';
 
 // Section 8.20: the battle view. The table keeps its top bar, story column and tabs;
 // this module draws the plate, the battle sheet, the report and the grouped deck.
@@ -133,6 +134,11 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
             const trimmed = raw.trim();
             return trimmed.startsWith('api/') ? `/${trimmed}` : trimmed;
         };
+        if (actor.side === 'party' && (actor.kind === 'pc' || actor.id === 'pc')) {
+            const pcExpr = Number(actor.hp) < Number(actor.hpMax) * 0.4 ? 'wince' : 'neutral';
+            const pcSprite = normalize(personaSpriteOf(view, pcExpr));
+            if (pcSprite) return pcSprite;
+        }
         if (actorSprites) {
             if (actor.side === 'party') {
                 if (actor.kind === 'gm') {

@@ -21,9 +21,10 @@ import {
     beatsForOpening,
     beatsForTurn,
     collectPortraitUrls,
+    hasPersonaSpriteArt,
     paginateBeats,
     personaNameOf,
-    personaPortraitOf,
+    personaSpriteOf,
     phoneCharLimitForPreset,
 } from '../shared/beats.js';
 
@@ -220,7 +221,8 @@ export function createStoryPages({
                     speakerName: personaNameOf(view),
                     roleLabel: 'Your character',
                     expression: 'neutral',
-                    portraitUrl: personaPortraitOf(view),
+                    portraitUrl: personaSpriteOf(view, 'neutral'),
+                    isSpriteArt: hasPersonaSpriteArt(view),
                     isCatArt: false,
                     text: pendingRuling.spoken,
                     badge: 'You said',

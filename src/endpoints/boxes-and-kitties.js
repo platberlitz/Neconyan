@@ -453,7 +453,15 @@ export const SCHEMAS = Object.freeze({
         chromaKey: { check: value => value === 'magenta' || value === 'green', code: 'bad_chroma_key' },
         cutout: { check: isBoolean, code: 'bad_cutout' },
         useReference: { check: isBoolean, code: 'bad_request' },
+        referenceSource: { check: value => value === null || value === 'persona' || value === 'asset', code: 'bad_reference' },
         referenceAssetId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,40}$/.test(value)), code: 'bad_asset_id' },
+        expressions: {
+            check: value => Array.isArray(value)
+                && value.length >= 1
+                && value.length <= 4
+                && value.every(item => typeof item === 'string' && /^[a-z]{1,24}$/.test(item)),
+            code: 'invalid_expression_pack',
+        },
         backgroundJob: { check: isBoolean, code: 'bad_request' },
         autoAssign: { check: isBoolean, code: 'bad_request' },
         auto: { check: isBoolean, code: 'bad_request' },
@@ -1088,7 +1096,7 @@ router.get('/campaigns/:id/assets/:assetId', route(QUERIES.portrait, async (requ
 
 router.post('/campaigns/:id/assets/generate', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.artGenerate(request.body);
-    if (body.backgroundJob) {
+    if (body.backgroundJob || Array.isArray(body.expressions)) {
         const result = await bk.generateCampaignArtAsset(accountRoot(request), request.params.id, body);
         response.status(202).json(result);
         return;

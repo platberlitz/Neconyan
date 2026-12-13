@@ -71,6 +71,7 @@ export const UI_FIELDS = Object.freeze({
         spriteBaseline: range(-8, 8),
         portraitFrame: choice('crest', 'cameo', 'round', 'tile'),
         ornaments: choice('full', 'light', 'off'),
+        persona: choice('auto', 'always', 'off'),
     }),
     type: Object.freeze({
         font: choice('follow', 'storybook-serif', 'crisp-sans'),
@@ -131,7 +132,7 @@ export const UI_FIELDS = Object.freeze({
 });
 
 const FOLIO = Object.freeze({
-    stage: { height: 'standard', fit: 'smart-centre', scrim: 35, vignette: true, spriteScale: 100, spriteBias: 'centre', spriteBaseline: 0, portraitFrame: 'crest', ornaments: 'full' },
+    stage: { height: 'standard', fit: 'smart-centre', scrim: 35, vignette: true, spriteScale: 100, spriteBias: 'centre', spriteBaseline: 0, portraitFrame: 'crest', ornaments: 'full', persona: 'auto' },
     type: { font: 'follow', size: 'follow', lineHeight: 1.65, measure: 'comfortable', voiceStyling: 'standard', flow: 'pages' },
     plaques: { layout: 'stacked', stakes: 'always', seal: 'struck', odds: 'exact-and-band', diceTheatre: 'animated-die', speech: 'pill', freeAction: 'pill' },
     widgets: { vitals: 'pinned', secondWinds: 'sheet', clocks: 'pinned', people: 'sheet', persona: 'pinned', sceneTags: 'hidden', rerollCounter: 'pinned', statuses: 'pinned' },

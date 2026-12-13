@@ -4305,6 +4305,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
         assets: listed.assets,
         slots,
         availableSlots: listed.availableSlots,
+        persona: listed.persona ?? null,
         packDefaults,
         qig,
         autoArt,
@@ -4433,11 +4434,31 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         expression: body?.expression ?? '',
         chromaKey: body?.chromaKey === 'green' ? 'green' : 'magenta',
         cutout: body?.cutout !== false,
-        useReference: Boolean(body?.useReference || body?.referenceAssetId),
+        useReference: body?.useReference !== undefined ? Boolean(body.useReference) : Boolean(body?.referenceAssetId),
+        referenceSource: body?.referenceSource ?? null,
         referenceAssetId: body?.referenceAssetId ?? null,
         focal: body?.focal,
         autoAssign: body?.autoAssign !== false,
     };
+
+    if (body?.expressions !== undefined) {
+        let autoLimit = BK_AUTO_ART_MAX;
+        try {
+            const loaded = loadCampaign(root, id);
+            autoLimit = normaliseAutoArtSettings(loaded.state?.table?.autoArt).limit;
+        } catch { /* validate inside enqueueExpressionPack */ }
+        const queued = await artQueue.enqueueExpressionPack({
+            root,
+            directories,
+            campaignId: id,
+            payload,
+            expressions: body.expressions,
+            autoLimit,
+            qigRunner: options.qigRunner ?? qigOverride?.runner ?? null,
+            settingsOverride: options.settingsOverride ?? qigOverride?.settings ?? null,
+        });
+        return { background: true, accepted: true, ...queued };
+    }
 
     if (body?.backgroundJob === true) {
         let autoLimit = BK_AUTO_ART_MAX;

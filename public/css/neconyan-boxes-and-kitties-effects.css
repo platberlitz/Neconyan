@@ -1129,3 +1129,115 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
         font-size: 0.875rem;
     }
 }
+
+/* Wave 4: Persona Sprites (stage placement + Asset Studio My Persona) */
+#bk-root[data-bk-persona='off'] .bk-stage-actor[data-bk-persona-actor='true'],
+#bk-root[data-bk-pictureless='true'] .bk-stage-actor[data-bk-persona-actor='true'] {
+    display: none;
+}
+
+#bk-root .bk-stage-actors[data-bk-duo='true'] .bk-stage-actor[data-bk-persona-actor='true'] {
+    max-width: 48%;
+}
+
+#bk-root .bk-stage-actor[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-stage-actor-img {
+    max-height: 112px;
+    max-width: 112px;
+    border-radius: 0.75rem;
+    object-fit: cover;
+    border: 2px solid color-mix(in srgb, var(--neco-ginger) 55%, var(--neco-border));
+    background: var(--neco-surface);
+}
+
+#bk-root .bk-as-persona-exprs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: -0.25rem;
+}
+
+#bk-root .bk-as-persona-expr-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    margin-right: 0.25rem;
+}
+
+#bk-root .bk-as-persona-ref {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--neco-border);
+    border-radius: 0.7rem;
+    background: var(--neco-surface);
+}
+
+#bk-root .bk-as-persona-ref-img {
+    width: 56px;
+    height: 56px;
+    border-radius: 0.55rem;
+    object-fit: cover;
+    flex: 0 0 auto;
+    border: 1px solid var(--neco-border);
+}
+
+#bk-root .bk-as-persona-ref-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+}
+
+#bk-root .bk-as-pack-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.75rem;
+    border: 1px solid var(--neco-border);
+    border-radius: 0.75rem;
+    background: var(--neco-surface);
+}
+
+#bk-root .bk-as-pack-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.4rem;
+}
+
+#bk-root .bk-as-pack-opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 44px;
+    padding: 0.35rem 0.55rem;
+    border: 1px solid var(--neco-border);
+    border-radius: 0.55rem;
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+#bk-root .bk-as-pack-opt[data-bk-selected='true'] {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 14%, var(--neco-raised));
+}
+
+#bk-root .bk-as-group-progress {
+    padding-top: 0.35rem;
+    border-top: 1px solid var(--neco-border);
+}
+
+@media (max-width: 768px) {
+    #bk-root .bk-stage-actors[data-bk-duo='true'] .bk-stage-actor[data-bk-persona-actor='true'] {
+        max-width: 44%;
+    }
+    #bk-root .bk-stage-actor[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-stage-actor-img {
+        max-height: 76px;
+        max-width: 76px;
+    }
+    #bk-root .bk-as-pack-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

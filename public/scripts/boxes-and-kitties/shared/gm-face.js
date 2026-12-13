@@ -24,6 +24,7 @@ const ENDING_FACES = Object.freeze({
 });
 
 const SPRITE_PATH = /^(?:img\/boxes-and-kitties\/[\w./-]{1,160}\.webp|api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}|api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]{1,64}|\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/assets\/[a-z0-9-]{1,40})$/;
+const PORTRAIT_PATH = /^\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/(?:portrait|cast\/c-[a-f0-9]{20}\/portrait)(?:\?v=[a-z0-9._-]{1,64})?$/i;
 
 function newestTurn(turns) {
     if (!Array.isArray(turns)) return null;
@@ -77,4 +78,62 @@ export function distinctSprites(sprites) {
         if (url) files.add(url);
     }
     return [...files];
+}
+
+export function safePortraitUrl(url) {
+    if (typeof url !== 'string' || !url.trim()) return '';
+    const trimmed = url.trim();
+    const sprite = spriteUrl(trimmed) || spriteUrl(trimmed.replace(/^\/+/, ''));
+    if (sprite) return sprite;
+    if (PORTRAIT_PATH.test(trimmed)) return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+    return '';
+}
+
+export function personaPortraitOf(view) {
+    return safePortraitUrl(view?.persona?.portraitUrl || view?.state?.persona?.portraitUrl || view?.frozen?.persona?.portraitUrl);
+}
+
+/**
+ * Resolve generated/assigned Persona sprite art (`pc:<expr>` -> `pc:neutral` -> any approved `pc:*`).
+ */
+export function personaSpriteArtOf(view, expression = 'neutral') {
+    const expr = String(expression ?? '').trim().toLowerCase() || 'neutral';
+    const actorSprites = view?.art?.actorSprites;
+    if (actorSprites && typeof actorSprites === 'object') {
+        const pcMap = actorSprites.pc && typeof actorSprites.pc === 'object' ? actorSprites.pc : null;
+        const candidates = [
+            pcMap?.[expr],
+            actorSprites[`pc:${expr}`],
+            pcMap?.neutral,
+            actorSprites['pc:neutral'],
+        ];
+        if (pcMap) {
+            for (const value of Object.values(pcMap)) candidates.push(value);
+        }
+        for (const [key, value] of Object.entries(actorSprites)) {
+            if (key.startsWith('pc:')) candidates.push(value);
+        }
+        for (const candidate of candidates) {
+            const safe = safePortraitUrl(candidate);
+            if (safe) return safe;
+        }
+    }
+    const assets = view?.assets;
+    if (assets && typeof assets === 'object') {
+        const direct = [assets[`pc:${expr}`], assets['pc:neutral']];
+        for (const entry of direct) {
+            const url = typeof entry === 'string' ? entry : (entry?.url || entry?.path || '');
+            const safe = safePortraitUrl(url);
+            if (safe) return safe;
+        }
+    }
+    return '';
+}
+
+export function hasPersonaSpriteArt(view) {
+    return Boolean(personaSpriteArtOf(view));
+}
+
+export function personaSpriteOf(view, expression = 'neutral') {
+    return personaSpriteArtOf(view, expression) || personaPortraitOf(view);
 }

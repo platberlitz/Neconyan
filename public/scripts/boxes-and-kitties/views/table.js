@@ -2,7 +2,7 @@ import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
-import { personaNameOf, personaPortraitOf, stageActorsForBeat } from '../shared/beats.js';
+import { personaNameOf, personaPortraitOf, personaSpriteArtOf, stageActorsForBeat } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
 import { createStoryPages } from './story-pages.js';
 import {
@@ -78,7 +78,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let battleLoading = null;
     let sheetChoice = 'battle';
     let tab = 'story';
-    let logPage = '';
     let follower = null;
     let liveProgress = firstView?.storyteller?.progress || null;
     let submittingFreeAction = false;
@@ -249,6 +248,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             onclick: () => {
                 toggleMenu(false);
                 actions.assetStudio();
+            },
+        }) : null,
+        actions.assetStudio && !sealed ? button('Create Persona sprite', {
+            iconName: 'fa-user-pen',
+            className: 'bk-menu-item bk-menu-persona-sprite',
+            role: 'menuitem',
+            onclick: () => {
+                toggleMenu(false);
+                actions.assetStudio('pc:neutral');
             },
         }) : null,
         !sealed ? button('Create scene art', {
@@ -509,8 +517,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }, [topbar, strip, scroller, pill, tabs, announcer]);
 
     function setTab(id) {
-        if (id === 'journal' && trackersMod && !trackersMod.logPages(view).length) id = 'story';
-        if (id === 'journal' && !trackersMod) ensureTrackers();
+        if (id === 'journal') {
+            if (!sideController) ensureSide();
+            else if (!sideController.hasJournalPages()) id = 'story';
+        }
         tab = id;
         element.dataset.bkTab = id;
         element.dataset.bkDrawer = id === 'story' ? 'closed' : id;
@@ -1053,138 +1063,65 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (currentFlow === 'pages') renderStory();
     }
 
-    function avatarPanel(avatar) {
-        const name = String(avatar.name || gmName(gm));
-        const rows = avatar.alive
-            ? [
-                h('li', { text: `Health ${avatar.health.now} of ${avatar.health.max}` }),
-                h('li', { text: avatar.assist.max ? `Help left: ${avatar.assist.left} of ${avatar.assist.max}` : 'Cannot help on this difficulty' }),
-            ]
-            : [h('li', { text: 'Fallen. They will not return.' })];
-        return h('section', { class: 'bk-avatar', 'aria-label': 'Your Game Master in the story', dataset: { bkAlive: String(Boolean(avatar.alive)) } }, [
-            sectionTitle('Beside you'),
-            h('strong', { class: 'bk-avatar-name', text: name, 'data-i18n-ignore': 'true' }),
-            h('ul', { class: 'bk-avatar-stats' }, rows),
-        ]);
-    }
+    let sideController = null;
+    let sideLoading = null;
 
-    let partyMod = null;
-    let partyLoading = null;
-
-    function hasPartyMembers(party) {
-        if (!party) return false;
-        const members = Array.isArray(party) ? party : party.members;
-        if (Array.isArray(members)) return members.length > 0;
-        if (members && typeof members === 'object') return Object.keys(members).length > 0;
-        return false;
-    }
-
-    function ensurePartyPanel() {
-        if (partyMod) return;
-        partyLoading ??= import('../components/party.js').then(mod => {
-            partyMod = mod;
-            if (!destroyed) renderSide();
+    function ensureSide() {
+        if (sideController) return;
+        sideLoading ??= import('./table-side.js').then(({ createTableSide }) => {
+            if (destroyed) return;
+            sideController = createTableSide({
+                sheetHolder,
+                journal,
+                logTabs,
+                logBody,
+                tabButtons,
+                partyPips,
+                noticeHost,
+                gm,
+                kittyless,
+                api,
+                actions,
+                getView: () => view,
+                getTab: () => tab,
+                getBattleView: () => battleView,
+                isDestroyed: () => destroyed,
+                canRetryOpening,
+                onRetryOpening: retryOpening,
+                onShowSheet: showSheet,
+                onSetTab: setTab,
+                onRefetch: refetch,
+            });
+            sideController.renderSide();
+            sideController.renderPartyPips();
+            sideController.renderNotice();
         }).catch(() => {
-            partyLoading = null;
-        });
-    }
-
-    let sheetMod = null;
-    let sheetLoading = null;
-
-    function ensureSheetPanel() {
-        if (sheetMod) return;
-        sheetLoading ??= import('../components/sheet.js').then(mod => {
-            sheetMod = mod;
-            if (!destroyed) renderSide();
-        }).catch(() => {
-            sheetLoading = null;
+            sideLoading = null;
         });
     }
 
     function renderSide() {
-        const previous = [...sheetHolder.childNodes];
-        clear(sheetHolder);
-        if (inBattle(view.state) && battleView) {
-            sheetHolder.append(button('Battle sheet', { iconName: 'fa-hand-fist', className: 'bk-sheet-switch', onclick: () => showSheet('battle') }));
-        }
-        if (sheetMod) {
-            sheetHolder.append(sheetMod.sheetPanel(view, { kittyless, previous, people: true }));
-        } else {
-            ensureSheetPanel();
-        }
-        const avatar = view.state.avatar;
-        if (avatar) sheetHolder.append(avatarPanel(avatar));
-        if (hasPartyMembers(view.state.party)) {
-            if (partyMod) {
-                const party = partyMod.partyPanel(view.state.party);
-                if (party) sheetHolder.append(party);
-            } else {
-                ensurePartyPanel();
-            }
-        }
-        renderLog();
-    }
-
-    // The Journal tab holds the views kept at setup: the Journal and Clues, the Cast and the Map.
-    let trackersMod = null;
-    let trackersLoading = null;
-
-    function ensureTrackers() {
-        if (trackersMod) return;
-        trackersLoading ??= Promise.all([
-            import('../components/trackers.js'),
-            import('../components/world-status.js'),
-        ]).then(([tMod, wsMod]) => {
-            trackersMod = { ...tMod, logPages: wsMod.logPages };
-            if (!destroyed) renderLog();
-        }).catch(() => {
-            trackersLoading = null;
-        });
-    }
-
-    function renderLog() {
-        if (!trackersMod) {
-            ensureTrackers();
+        if (!sideController) {
+            ensureSide();
             return;
         }
-        const pages = trackersMod.logPages(view);
-        if (!pages.some(page => page.id === logPage)) logPage = pages[0]?.id || '';
-        journal.hidden = !pages.length;
-        const journalTab = tabButtons.find(node => node.dataset.bkTab === 'journal');
-        if (journalTab) journalTab.hidden = !pages.length;
-        if (!pages.length && tab === 'journal') setTab('story');
-        clear(logTabs);
-        logTabs.hidden = pages.length < 2;
-        logTabs.append(...pages.map(page => h('button', {
-            type: 'button',
-            class: 'bk-gm-tab bk-log-tab',
-            role: 'tab',
-            'aria-selected': String(page.id === logPage),
-            'aria-controls': 'bk-log-body',
-            dataset: { bkLogTab: page.id },
-            onclick: () => showLogPage(page.id),
-        }, [icon(page.icon), h('span', { text: page.label })])));
-        if (!pages.length) {
-            logBody.replaceChildren();
-            return;
-        }
-        if (!trackersMod) {
-            ensureTrackers();
-            return;
-        }
-        const draw = { notes: trackersMod.notesPanel, cast: trackersMod.castPanel, map: trackersMod.mapPanel }[logPage];
-        const drawOpts = logPage === 'cast'
-            ? { api, onPriorityChange: () => { void refetch(); } }
-            : undefined;
-        logBody.replaceChildren(...(draw ? [draw(view, drawOpts)] : []));
-        logBody.setAttribute('aria-label', pages.find(page => page.id === logPage)?.label || 'Journal');
+        sideController.renderSide();
     }
 
-    function showLogPage(id) {
-        logPage = id;
-        renderLog();
-        logTabs.querySelector(`[data-bk-log-tab="${id}"]`)?.focus({ preventScroll: true });
+    function renderPartyPips() {
+        if (!sideController) {
+            ensureSide();
+            return;
+        }
+        sideController.renderPartyPips();
+    }
+
+    function renderNotice() {
+        if (!sideController) {
+            ensureSide();
+            return;
+        }
+        sideController.renderNotice();
     }
 
     // Section 8.20: while a battle runs, the lazy battle view takes the plate, the sheet and the deck.
@@ -1245,17 +1182,25 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             slot.dataset.bkActorState = 'empty';
             delete slot.dataset.bkRole;
             delete slot.dataset.bkKind;
+            delete slot.dataset.bkPersonaActor;
             return;
         }
         setImageSource(img, actor.portraitUrl);
         slot.hidden = false;
         slot.dataset.bkActorState = actor.state || 'active';
         slot.dataset.bkRole = actor.role || 'gm';
-        slot.dataset.bkKind = actor.isCatArt ? 'sprite' : 'portrait';
+        slot.dataset.bkKind = (actor.isCatArt || actor.isSpriteArt) ? 'sprite' : 'portrait';
         slot.dataset.bkSpeaker = actor.id || actor.role || 'gm';
+        if (actor.role === 'player') slot.dataset.bkPersonaActor = 'true';
+        else delete slot.dataset.bkPersonaActor;
     }
 
     function renderStageActors(gmUrl, expression) {
+        const personaMode = bkRoot?.dataset.bkPersona || 'auto';
+        const pictureless = bkRoot?.dataset.bkPictureless === 'true';
+        const pcExpr = activeBeat?.role === 'player' ? (activeBeat.expression || 'neutral') : 'neutral';
+        const pcSprite = personaSpriteArtOf(view, pcExpr);
+        const pcUrl = pcSprite || personaPortraitOf(view);
         const resolved = stageActorsForBeat(activeBeat, {
             gm: {
                 name: gmName(gm),
@@ -1263,9 +1208,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 isCatArt: gm.frame !== 'portrait',
                 expression,
             },
+            persona: pcUrl ? {
+                name: personaNameOf(view),
+                portraitUrl: pcUrl,
+                isSpriteArt: Boolean(pcSprite),
+                expression: pcExpr,
+            } : null,
             previousOther: previousOtherActor,
             pageKind: activePageKind,
             kittyless,
+            personaMode,
+            pictureless,
         });
         previousOtherActor = resolved.nextOther;
         applyActorSlot(primaryActorSlot, primaryActorImg, resolved.primary);
@@ -1273,56 +1226,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         stage.dataset.bkHasPrimaryActor = resolved.primary ? 'true' : 'false';
         stage.dataset.bkHasSecondaryActor = resolved.secondary ? 'true' : 'false';
         stage.dataset.bkActorRole = resolved.primary?.role || '';
-    }
-
-    function renderPartyPips() {
-        const sheet = view.state?.sheet;
-        const tiles = [];
-        const pcNow = Number(sheet?.health?.now) || 0;
-        const pcMax = Number(sheet?.health?.max) || 0;
-        const pcRatio = pcMax > 0 ? Math.max(0, Math.min(100, Math.round((pcNow / pcMax) * 100))) : 100;
-        const pcUrl = personaPortraitOf(view);
-        const pcName = personaNameOf(view);
-        tiles.push({ name: pcName, url: pcUrl, ratio: pcRatio, low: pcMax > 0 && pcNow <= pcMax * 0.25 });
-        const rawParty = view.state?.party;
-        const members = Array.isArray(rawParty)
-            ? rawParty
-            : [...(rawParty?.active ?? []), ...(rawParty?.reserve ?? [])];
-        const actorSprites = view.art?.actorSprites || {};
-        for (const member of members.slice(0, 2)) {
-            const mNow = Number(member?.health?.now);
-            const mMax = Number(member?.health?.max);
-            const hasHp = Number.isFinite(mNow) && Number.isFinite(mMax) && mMax > 0;
-            const ratio = hasHp ? Math.max(0, Math.min(100, Math.round((mNow / mMax) * 100))) : 100;
-            const rawUrl = (typeof member?.portrait === 'string' && member.portrait)
-                || (member?.id ? (actorSprites[`party:${member.id}`] || actorSprites[member.id] || '') : '');
-            const url = rawUrl && !rawUrl.startsWith('/') && rawUrl.startsWith('api/') ? `/${rawUrl}` : rawUrl;
-            tiles.push({
-                name: String(member?.name || 'Ally'),
-                url,
-                ratio,
-                low: hasHp && mNow <= mMax * 0.25,
-            });
-        }
-        clear(partyPips);
-        for (const tile of tiles) {
-            const media = tile.url
-                ? (() => {
-                    const img = h('img', { class: 'bk-pip-portrait', alt: '', decoding: 'async', draggable: 'false' });
-                    setImageSource(img, tile.url);
-                    return img;
-                })()
-                : h('span', { class: 'bk-pip-mono', text: tile.name.slice(0, 2).toUpperCase() });
-            const fill = h('span', { class: 'bk-pip-fill' });
-            fill.style.width = `${tile.ratio}%`;
-            partyPips.append(h('div', {
-                class: 'bk-pip-tile',
-                dataset: { bkLow: tile.low ? 'true' : 'false' },
-            }, [
-                media,
-                h('span', { class: 'bk-pip-bar' }, [fill]),
-            ]));
-        }
+        stage.dataset.bkPersonaVisible = (resolved.primary?.role === 'player' || resolved.secondary?.role === 'player') ? 'true' : 'false';
     }
 
     function renderGm() {
@@ -1395,40 +1299,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             preloadAllSprites();
         }
         renderGm();
-    }
-
-    let storytellerMod = null;
-    let storytellerLoading = null;
-    let noticeKey = '';
-
-    function ensureStorytellerNotice() {
-        if (storytellerMod) return;
-        storytellerLoading ??= import('../components/storyteller.js').then(mod => {
-            storytellerMod = mod;
-            noticeKey = '';
-            if (!destroyed) renderNotice();
-        }).catch(() => {
-            storytellerLoading = null;
-        });
-    }
-
-    function renderNotice() {
-        const notice = view.storyteller?.notice ?? null;
-        const allowRetry = canRetryOpening();
-        const key = notice ? `${notice.step}:${notice.reason}:${allowRetry ? 'retry' : 'plain'}` : '';
-        if (key === noticeKey) return;
-        noticeKey = key;
-        clear(noticeHost);
-        if (!notice) return;
-        if (!storytellerMod) {
-            ensureStorytellerNotice();
-            return;
-        }
-        const card = storytellerMod.storytellerNotice(notice, {
-            onSettings: actions.studio ? () => actions.studio('storyteller') : null,
-            onRetry: allowRetry ? () => retryOpening() : null,
-        });
-        if (card) noticeHost.append(card);
     }
 
     let renderedStateKey = '';

@@ -496,7 +496,7 @@ async function showTable(state, view) {
             studio: focus => void showStudio(state, { campaignId: view.id, focus: typeof focus === 'string' ? focus : '' }),
             safeLook: () => void lookControls(state).resetCustomCss(view.id),
             artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
-            assetStudio: () => void showAssetStudio(state, { campaignId: view.id }),
+            assetStudio: (slot = '') => void showAssetStudio(state, { campaignId: view.id, slot }),
         },
     });
     show(state, 'table', table.element, { campaignId: view.id });

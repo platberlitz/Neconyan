@@ -1,0 +1,265 @@
+/* Lazy side-rail & secondary stage controller for the table view. */
+
+import { setImageSource } from '../../loaded-images.js';
+import { button, clear, h, icon, sectionTitle } from '../ui.js';
+import { gmName, personaSpriteOf } from '../shared/gm-face.js';
+import { personaNameOf } from '../shared/beats.js';
+
+function inBattle(state) {
+    return state?.mode === 'battle' && Boolean(state.battle);
+}
+
+function hasPartyMembers(party) {
+    if (!party) return false;
+    const members = Array.isArray(party) ? party : party.members;
+    if (Array.isArray(members)) return members.length > 0;
+    if (members && typeof members === 'object') return Object.keys(members).length > 0;
+    return false;
+}
+
+function avatarPanel(avatar, gm) {
+    const name = String(avatar.name || gmName(gm));
+    const rows = avatar.alive
+        ? [
+            h('li', { text: `Health ${avatar.health.now} of ${avatar.health.max}` }),
+            h('li', { text: avatar.assist.max ? `Help left: ${avatar.assist.left} of ${avatar.assist.max}` : 'Cannot help on this difficulty' }),
+        ]
+        : [h('li', { text: 'Fallen. They will not return.' })];
+    return h('section', { class: 'bk-avatar', 'aria-label': 'Your Game Master in the story', dataset: { bkAlive: String(Boolean(avatar.alive)) } }, [
+        sectionTitle('Beside you'),
+        h('strong', { class: 'bk-avatar-name', text: name, 'data-i18n-ignore': 'true' }),
+        h('ul', { class: 'bk-avatar-stats' }, rows),
+    ]);
+}
+
+export function createTableSide({
+    sheetHolder,
+    journal,
+    logTabs,
+    logBody,
+    tabButtons,
+    partyPips,
+    noticeHost,
+    gm,
+    kittyless,
+    api,
+    actions,
+    getView,
+    getTab,
+    getBattleView,
+    isDestroyed,
+    canRetryOpening,
+    onRetryOpening,
+    onShowSheet,
+    onSetTab,
+    onRefetch,
+}) {
+    let partyMod = null;
+    let partyLoading = null;
+    let sheetMod = null;
+    let sheetLoading = null;
+    let trackersMod = null;
+    let trackersLoading = null;
+    let storytellerMod = null;
+    let storytellerLoading = null;
+    let noticeKey = '';
+    let logPage = '';
+
+    function ensurePartyPanel() {
+        if (partyMod) return;
+        partyLoading ??= import('../components/party.js').then(mod => {
+            partyMod = mod;
+            if (!isDestroyed()) renderSide();
+        }).catch(() => {
+            partyLoading = null;
+        });
+    }
+
+    function ensureSheetPanel() {
+        if (sheetMod) return;
+        sheetLoading ??= import('../components/sheet.js').then(mod => {
+            sheetMod = mod;
+            if (!isDestroyed()) renderSide();
+        }).catch(() => {
+            sheetLoading = null;
+        });
+    }
+
+    function ensureTrackers() {
+        if (trackersMod) return;
+        trackersLoading ??= Promise.all([
+            import('../components/trackers.js'),
+            import('../components/world-status.js'),
+        ]).then(([tMod, wsMod]) => {
+            trackersMod = { ...tMod, logPages: wsMod.logPages };
+            if (!isDestroyed()) renderLog();
+        }).catch(() => {
+            trackersLoading = null;
+        });
+    }
+
+    function ensureStorytellerNotice() {
+        if (storytellerMod) return;
+        storytellerLoading ??= import('../components/storyteller.js').then(mod => {
+            storytellerMod = mod;
+            noticeKey = '';
+            if (!isDestroyed()) renderNotice();
+        }).catch(() => {
+            storytellerLoading = null;
+        });
+    }
+
+    function renderNotice() {
+        const view = getView();
+        const notice = view.storyteller?.notice ?? null;
+        const allowRetry = canRetryOpening();
+        const key = notice ? `${notice.step}:${notice.reason}:${allowRetry ? 'retry' : 'plain'}` : '';
+        if (key === noticeKey) return;
+        noticeKey = key;
+        clear(noticeHost);
+        if (!notice) return;
+        if (!storytellerMod) {
+            ensureStorytellerNotice();
+            return;
+        }
+        const card = storytellerMod.storytellerNotice(notice, {
+            onSettings: actions?.studio ? () => actions.studio('storyteller') : null,
+            onRetry: allowRetry ? () => onRetryOpening() : null,
+        });
+        if (card) noticeHost.append(card);
+    }
+
+    function renderPartyPips() {
+        const view = getView();
+        const sheet = view.state?.sheet;
+        const tiles = [];
+        const pcNow = Number(sheet?.health?.now) || 0;
+        const pcMax = Number(sheet?.health?.max) || 0;
+        const pcRatio = pcMax > 0 ? Math.max(0, Math.min(100, Math.round((pcNow / pcMax) * 100))) : 100;
+        const pcUrl = personaSpriteOf(view, 'neutral');
+        const pcName = personaNameOf(view);
+        tiles.push({ name: pcName, url: pcUrl, ratio: pcRatio, low: pcMax > 0 && pcNow <= pcMax * 0.25 });
+        const rawParty = view.state?.party;
+        const members = Array.isArray(rawParty)
+            ? rawParty
+            : [...(rawParty?.active ?? []), ...(rawParty?.reserve ?? [])];
+        const actorSprites = view.art?.actorSprites || {};
+        for (const member of members.slice(0, 2)) {
+            const mNow = Number(member?.health?.now);
+            const mMax = Number(member?.health?.max);
+            const hasHp = Number.isFinite(mNow) && Number.isFinite(mMax) && mMax > 0;
+            const ratio = hasHp ? Math.max(0, Math.min(100, Math.round((mNow / mMax) * 100))) : 100;
+            const rawUrl = (typeof member?.portrait === 'string' && member.portrait)
+                || (member?.id ? (actorSprites[`party:${member.id}`] || actorSprites[member.id] || '') : '');
+            const url = rawUrl && !rawUrl.startsWith('/') && rawUrl.startsWith('api/') ? `/${rawUrl}` : rawUrl;
+            tiles.push({
+                name: String(member?.name || 'Ally'),
+                url,
+                ratio,
+                low: hasHp && mNow <= mMax * 0.25,
+            });
+        }
+        clear(partyPips);
+        for (const tile of tiles) {
+            const media = tile.url
+                ? (() => {
+                    const img = h('img', { class: 'bk-pip-portrait', alt: '', decoding: 'async', draggable: 'false' });
+                    setImageSource(img, tile.url);
+                    return img;
+                })()
+                : h('span', { class: 'bk-pip-mono', text: tile.name.slice(0, 2).toUpperCase() });
+            const fill = h('span', { class: 'bk-pip-fill' });
+            fill.style.width = `${tile.ratio}%`;
+            partyPips.append(h('div', {
+                class: 'bk-pip-tile',
+                dataset: { bkLow: tile.low ? 'true' : 'false' },
+            }, [
+                media,
+                h('span', { class: 'bk-pip-bar' }, [fill]),
+            ]));
+        }
+    }
+
+    function showLogPage(id) {
+        logPage = id;
+        renderLog();
+        logTabs.querySelector(`[data-bk-log-tab="${id}"]`)?.focus({ preventScroll: true });
+    }
+
+    function renderLog() {
+        const view = getView();
+        if (!trackersMod) {
+            ensureTrackers();
+            return;
+        }
+        const pages = trackersMod.logPages(view);
+        if (!pages.some(page => page.id === logPage)) logPage = pages[0]?.id || '';
+        journal.hidden = !pages.length;
+        const journalTab = tabButtons.find(node => node.dataset.bkTab === 'journal');
+        if (journalTab) journalTab.hidden = !pages.length;
+        if (!pages.length && getTab() === 'journal') onSetTab('story');
+        clear(logTabs);
+        logTabs.hidden = pages.length < 2;
+        logTabs.append(...pages.map(page => h('button', {
+            type: 'button',
+            class: 'bk-gm-tab bk-log-tab',
+            role: 'tab',
+            'aria-selected': String(page.id === logPage),
+            'aria-controls': 'bk-log-body',
+            dataset: { bkLogTab: page.id },
+            onclick: () => showLogPage(page.id),
+        }, [icon(page.icon), h('span', { text: page.label })])));
+        if (!pages.length) {
+            logBody.replaceChildren();
+            return;
+        }
+        const draw = { notes: trackersMod.notesPanel, cast: trackersMod.castPanel, map: trackersMod.mapPanel }[logPage];
+        const drawOpts = logPage === 'cast'
+            ? { api, onPriorityChange: () => { void onRefetch(); } }
+            : undefined;
+        logBody.replaceChildren(...(draw ? [draw(view, drawOpts)] : []));
+        logBody.setAttribute('aria-label', pages.find(page => page.id === logPage)?.label || 'Journal');
+    }
+
+    function renderSide() {
+        const view = getView();
+        const previous = [...sheetHolder.childNodes];
+        clear(sheetHolder);
+        if (inBattle(view.state) && getBattleView()) {
+            sheetHolder.append(button('Battle sheet', { iconName: 'fa-hand-fist', className: 'bk-sheet-switch', onclick: () => onShowSheet('battle') }));
+        }
+        if (sheetMod) {
+            sheetHolder.append(sheetMod.sheetPanel(view, { kittyless, previous, people: true }));
+        } else {
+            ensureSheetPanel();
+        }
+        const avatar = view.state.avatar;
+        if (avatar) sheetHolder.append(avatarPanel(avatar, gm));
+        if (hasPartyMembers(view.state.party)) {
+            if (partyMod) {
+                const party = partyMod.partyPanel(view.state.party);
+                if (party) sheetHolder.append(party);
+            } else {
+                ensurePartyPanel();
+            }
+        }
+        renderLog();
+    }
+
+    function hasJournalPages() {
+        if (!trackersMod) {
+            ensureTrackers();
+            return true;
+        }
+        return trackersMod.logPages(getView()).length > 0;
+    }
+
+    return Object.freeze({
+        renderSide,
+        renderLog,
+        renderPartyPips,
+        renderNotice,
+        ensureTrackers,
+        hasJournalPages,
+    });
+}

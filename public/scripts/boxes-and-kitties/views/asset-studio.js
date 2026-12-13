@@ -82,7 +82,23 @@ function defaultSlotsList(data) {
     ];
 }
 
-export function renderAssetStudio({ campaignId = '', initial = null, qigStatus = null, api, actions = {} }) {
+const PERSONA_EXPRESSIONS = Object.freeze([
+    'neutral', 'pleased', 'worried', 'grim',
+    'smug', 'flustered', 'shocked', 'wince',
+    'laughing', 'thinking', 'proud', 'mourning',
+]);
+const DEFAULT_PACK_EXPRESSIONS = Object.freeze(['pleased', 'worried', 'shocked', 'smug']);
+
+function isPersonaSlot(slot) {
+    return typeof slot === 'string' && slot.startsWith('pc:');
+}
+
+function expressionTitle(expr) {
+    const clean = String(expr || 'neutral').trim();
+    return clean ? `${clean.slice(0, 1).toUpperCase()}${clean.slice(1)}` : 'Neutral';
+}
+
+export function renderAssetStudio({ campaignId = '', initial = null, qigStatus = null, initialSlot = '', api, actions = {} }) {
     let data = initial || {
         campaignId: campaignId || null,
         archived: false,
@@ -91,12 +107,14 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         slots: {},
         availableSlots: defaultSlotsList(null),
         packDefaults: null,
+        persona: null,
         qig: qigStatus || null,
     };
-    let category = 'background';
-    let sourceTab = 'pack';
+    const requestedSlot = String(initialSlot || '').trim();
+    let category = requestedSlot && requestedSlot !== 'scene' && !requestedSlot.startsWith('location:') ? 'sprite' : 'background';
+    let sourceTab = isPersonaSlot(requestedSlot) ? 'qig' : 'pack';
     let viewTab = 'make';
-    let selectedSlot = 'scene';
+    let selectedSlot = requestedSlot || 'scene';
     let busy = false;
     let pendingDataUrl = '';
     let pendingFileName = '';
@@ -104,7 +122,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     let qigCutout = true;
     let qigKeyColour = 'magenta';
     let qigUseEdit = false;
+    let qigRefSource = 'none';
     let qigDetails = '';
+    let packExpressions = [...DEFAULT_PACK_EXPRESSIONS];
     let focalX = 50;
     let focalY = 50;
     let assetVersion = 0;
@@ -116,12 +136,14 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     const viewTabs = h('div', { class: 'bk-as-tabs bk-as-mode-tabs', role: 'tablist', 'aria-label': 'Studio section' });
     const catTabs = h('div', { class: 'bk-as-tabs', role: 'tablist', 'aria-label': 'Artwork type' });
     const slotList = h('div', { class: 'bk-as-slots', role: 'group', 'aria-label': 'Artwork slots' });
+    const personaExprBar = h('div', { class: 'bk-as-persona-exprs', role: 'group', 'aria-label': 'My Persona expressions', hidden: true });
     const previewHost = h('div', { class: 'bk-as-previews' });
     const sourceTabs = h('div', { class: 'bk-as-tabs bk-as-source-tabs', role: 'tablist', 'aria-label': 'Artwork source' });
     const sourceBody = h('div', { class: 'bk-as-panel', role: 'tabpanel', 'aria-label': 'Artwork source options' });
     const libraryHost = h('div', { class: 'bk-as-library' });
     const makePanel = h('div', { class: 'bk-as-section', role: 'tabpanel', dataset: { bkAsSection: 'make' } }, [
         slotList,
+        personaExprBar,
         previewHost,
         sourceTabs,
         sourceBody,
@@ -189,12 +211,19 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             };
         }
 
+        const personaFallbackUrl = isPersonaSlot(selectedSlot)
+            ? (data.slots?.['pc:neutral']?.url ? withVersion(data.slots['pc:neutral'].url) : (data.persona?.portraitUrl || ''))
+            : '';
         const spriteUrl = pendingDataUrl && sourceTab === 'upload'
             ? pendingDataUrl
-            : (assigned?.url ? withVersion(assigned.url) : packUrl);
+            : (assigned?.url ? withVersion(assigned.url) : (personaFallbackUrl || packUrl));
         const activeSource = pendingDataUrl && sourceTab === 'upload'
             ? 'Unsaved preview'
-            : (assigned?.url ? sourceBadgeLabel(assigned.source) : 'Pack default');
+            : (assigned?.url
+                ? sourceBadgeLabel(assigned.source)
+                : (isPersonaSlot(selectedSlot)
+                    ? (data.slots?.['pc:neutral']?.url ? 'Neutral fallback' : (data.persona?.portraitUrl ? 'Persona portrait' : 'No sprite yet'))
+                    : 'Pack default'));
         return {
             bgUrl: sceneBgUrl ? withVersion(sceneBgUrl) : '',
             spriteUrl,
@@ -247,7 +276,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                     disabled: busy,
                     onclick: () => void handleAssignSlot(info.assigned.assetId),
                 }),
-                button('Revert to pack default', {
+                button(isPersonaSlot(selectedSlot) ? 'Clear custom sprite' : 'Revert to pack default', {
                     iconName: 'fa-rotate-left',
                     className: 'bk-as-revert',
                     disabled: busy,
@@ -405,6 +434,19 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         }, 1400);
     }
 
+    function resolvePersonaReference(targetSlot) {
+        const qig = activeQig();
+        if (!qig.supportsEdit || !isPersonaSlot(targetSlot)) return null;
+        if (qigRefSource === 'persona' && data.persona?.hasPortrait) {
+            return { useReference: true, referenceSource: 'persona' };
+        }
+        const neutralAssetId = data.slots?.['pc:neutral']?.assetId || data.slots?.[targetSlot]?.assetId || '';
+        if (qigRefSource === 'asset' && neutralAssetId) {
+            return { useReference: true, referenceSource: 'asset', referenceAssetId: neutralAssetId };
+        }
+        return null;
+    }
+
     async function handleGenerateQig({ slotOverride = null, quick = false } = {}) {
         if (!canMutate()) return;
         const targetSlot = slotOverride || selectedSlot;
@@ -412,7 +454,8 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         const targetKind = slotInfo?.kind || category;
         const qig = activeQig();
         const assigned = data.slots?.[targetSlot] || null;
-        const useEdit = Boolean(!quick && qigUseEdit && qig.supportsEdit && assigned?.assetId);
+        const personaTarget = isPersonaSlot(targetSlot);
+        const useEdit = Boolean(!quick && !personaTarget && qigUseEdit && qig.supportsEdit && assigned?.assetId);
         await runAction('Queueing artwork with Quick Image Gen...', async () => {
             const payload = {
                 kind: targetKind,
@@ -425,8 +468,16 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             if (targetKind === 'sprite') {
                 payload.cutout = qigCutout;
                 payload.chromaKey = qigKeyColour;
-                if (useEdit && assigned?.assetId) {
+                if (personaTarget) {
+                    const ref = quick ? null : resolvePersonaReference(targetSlot);
+                    if (ref) {
+                        Object.assign(payload, ref);
+                    } else {
+                        payload.useReference = false;
+                    }
+                } else if (useEdit && assigned?.assetId) {
                     payload.useReference = true;
+                    payload.referenceSource = 'asset';
                     payload.referenceAssetId = assigned.assetId;
                 }
             }
@@ -436,12 +487,46 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 scheduleJobPoll();
                 status.textContent = targetKind === 'background'
                     ? 'Queued scene background in the background. You can keep playing while it draws.'
-                    : 'Queued character sprite in the background. You can keep playing while it draws.';
+                    : (personaTarget
+                        ? 'Queued Persona sprite in the background. You can keep playing while it draws.'
+                        : 'Queued character sprite in the background. You can keep playing while it draws.');
             } else {
                 status.textContent = targetKind === 'background'
                     ? 'Generated a new scene background and assigned it to this slot.'
                     : 'Generated a new sprite and assigned it to this slot.';
             }
+        });
+    }
+
+    async function handleGeneratePersonaPack() {
+        if (!canMutate()) return;
+        const chosen = packExpressions.filter(expr => PERSONA_EXPRESSIONS.includes(expr)).slice(0, 4);
+        if (!chosen.length) {
+            status.textContent = 'Select 1 to 4 Persona expressions first.';
+            return;
+        }
+        await runAction(`Queueing ${chosen.length} Persona expression${chosen.length === 1 ? '' : 's'}...`, async () => {
+            const payload = {
+                kind: 'sprite',
+                slot: 'pc:neutral',
+                expressions: chosen,
+                cutout: qigCutout,
+                chromaKey: qigKeyColour,
+                focal: { x: focalX, y: focalY },
+                backgroundJob: true,
+            };
+            const subject = qigDetails.trim();
+            if (subject) payload.subject = subject;
+            const ref = resolvePersonaReference('pc:neutral');
+            if (ref) {
+                Object.assign(payload, ref);
+            } else {
+                payload.useReference = false;
+            }
+            await api.generateCampaignAsset(campaignId, payload);
+            await refreshAssets();
+            scheduleJobPoll();
+            status.textContent = `Queued ${chosen.length} Persona expression ${chosen.length === 1 ? 'request' : 'requests'} in the background. Completed faces stay saved if you cancel the rest.`;
         });
     }
 
@@ -549,8 +634,35 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
 
     function renderSlotButtons() {
         clear(slotList);
+        clear(personaExprBar);
         const slots = slotsForCategory(category);
-        slotList.append(...slots.map(entry => {
+        const personaSlots = slots.filter(entry => isPersonaSlot(entry.slot));
+        const otherSlots = slots.filter(entry => !isPersonaSlot(entry.slot));
+        const personaSelected = category === 'sprite' && isPersonaSlot(selectedSlot);
+
+        if (category === 'sprite' && personaSlots.length) {
+            const savedFaces = personaSlots.filter(entry => Boolean(data.slots?.[entry.slot]?.url)).length;
+            const personaBtn = h('button', {
+                type: 'button',
+                class: 'bk-chip bk-as-slot bk-as-persona-entry',
+                'aria-pressed': String(personaSelected),
+                dataset: { bkActive: String(personaSelected), bkSlot: 'pc:neutral', bkGroup: 'pc' },
+                onclick: () => {
+                    if (!isPersonaSlot(selectedSlot)) selectedSlot = 'pc:neutral';
+                    pendingDataUrl = '';
+                    pendingFileName = '';
+                    ensureSelectedSlot();
+                    renderAll();
+                },
+            }, [
+                icon('fa-user'),
+                h('span', { text: 'My Persona' }),
+                savedFaces ? h('span', { class: 'bk-badge', text: savedFaces === 1 ? '1 face' : `${savedFaces} faces` }) : null,
+            ]);
+            slotList.append(personaBtn);
+        }
+
+        slotList.append(...otherSlots.map(entry => {
             const assigned = data.slots?.[entry.slot] || null;
             const active = entry.slot === selectedSlot;
             return h('button', {
@@ -570,6 +682,34 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 assigned?.url ? h('span', { class: 'bk-badge', text: assigned.source === 'qig' ? 'QIG' : 'Custom' }) : null,
             ]);
         }));
+
+        personaExprBar.hidden = !personaSelected;
+        if (personaSelected) {
+            personaExprBar.append(
+                h('span', { class: 'bk-quiet bk-as-persona-expr-label', text: 'Persona expression:' }),
+                ...personaSlots.map(entry => {
+                    const expr = entry.slot.slice(3);
+                    const assigned = data.slots?.[entry.slot] || null;
+                    const active = entry.slot === selectedSlot;
+                    return h('button', {
+                        type: 'button',
+                        class: 'bk-chip bk-as-slot bk-as-expr-chip',
+                        'aria-pressed': String(active),
+                        dataset: { bkActive: String(active), bkSlot: entry.slot },
+                        onclick: () => {
+                            selectedSlot = entry.slot;
+                            pendingDataUrl = '';
+                            pendingFileName = '';
+                            ensureSelectedSlot();
+                            renderAll();
+                        },
+                    }, [
+                        h('span', { text: expressionTitle(expr) }),
+                        assigned?.url ? h('span', { class: 'bk-badge', text: assigned.source === 'qig' ? 'QIG' : 'Custom' }) : null,
+                    ]);
+                }),
+            );
+        }
     }
 
     function renderSourceTabs() {
@@ -599,22 +739,25 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
     function renderPackTab() {
         const packUrl = packUrlForSlot(data.packDefaults, selectedSlot);
         const assigned = data.slots?.[selectedSlot] || null;
+        const personaTarget = isPersonaSlot(selectedSlot);
         return h('div', { class: 'bk-as-source-body', dataset: { bkSourcePanel: 'pack' } }, [
             h('p', {
                 class: 'bk-quiet',
-                text: packUrl
-                    ? 'Installed Art Packs supply matching backgrounds and portraits for this genre.'
-                    : 'No Art Pack picture is installed for this slot yet. You can download a pack or use Quick Image Gen or Custom Upload.',
+                text: personaTarget
+                    ? 'Persona sprites are created with Quick Image Gen or Custom Upload. Without a custom sprite, your campaign Persona portrait stays visible untouched.'
+                    : (packUrl
+                        ? 'Installed Art Packs supply matching backgrounds and portraits for this genre.'
+                        : 'No Art Pack picture is installed for this slot yet. You can download a pack or use Quick Image Gen or Custom Upload.'),
             }),
             h('div', { class: 'bk-as-actions', dataset: canMutate() && assigned?.url && actions.artPacks ? { bkPair: 'true' } : undefined }, [
-                canMutate() && assigned?.url ? button('Use pack default', {
+                canMutate() && assigned?.url ? button(personaTarget ? 'Clear custom sprite' : 'Use pack default', {
                     variant: 'primary',
                     iconName: 'fa-rotate-left',
                     className: 'bk-as-primary',
                     disabled: busy,
                     onclick: () => void handleAssignSlot(null),
                 }) : null,
-                actions.artPacks ? button('Manage Art Packs', {
+                !personaTarget && actions.artPacks ? button('Manage Art Packs', {
                     iconName: 'fa-images',
                     dataset: { bkPeer: 'true' },
                     onclick: () => actions.artPacks(data.packDefaults?.sceneBgChapter || ''),
@@ -627,7 +770,13 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         const qig = activeQig();
         const ready = Boolean(qig.available);
         const assigned = data.slots?.[selectedSlot] || null;
-        const canEditRef = Boolean(ready && qig.supportsEdit && assigned?.assetId);
+        const personaTarget = isPersonaSlot(selectedSlot);
+        const pcNeutralAssigned = data.slots?.['pc:neutral'] || null;
+        const canEditRef = Boolean(ready && qig.supportsEdit && !personaTarget && assigned?.assetId);
+        const canUsePersonaRef = Boolean(ready && qig.supportsEdit && personaTarget && data.persona?.hasPortrait);
+        const canUseNeutralRef = Boolean(ready && qig.supportsEdit && personaTarget && (pcNeutralAssigned?.assetId || assigned?.assetId));
+        if (qigRefSource === 'persona' && !canUsePersonaRef) qigRefSource = 'none';
+        if (qigRefSource === 'asset' && !canUseNeutralRef) qigRefSource = 'none';
 
         const target = [qig.provider || 'configured provider', qig.model ? `(${qig.model})` : ''].filter(Boolean).join(' ');
         const summary = ready
@@ -638,19 +787,62 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             ? 'Quick Image Gen is currently unavailable in this browser session.'
             : '';
 
+        const personaRefCard = personaTarget ? h('div', { class: 'bk-as-persona-ref' }, [
+            data.persona?.hasPortrait && data.persona?.portraitUrl ? (() => {
+                const refImg = h('img', {
+                    class: 'bk-as-persona-ref-img',
+                    alt: `${data.persona.name || 'My Persona'} reference portrait`,
+                    decoding: 'async',
+                    draggable: 'false',
+                });
+                setImageSource(refImg, data.persona.portraitUrl);
+                return refImg;
+            })() : null,
+            h('div', { class: 'bk-as-persona-ref-copy' }, [
+                h('strong', { text: data.persona?.name ? `My Persona: ${data.persona.name}` : 'My Persona' }),
+                h('p', {
+                    class: 'bk-quiet',
+                    text: data.persona?.hasPortrait
+                        ? 'Your original Persona portrait stays untouched. Portraits are only sent to your image provider when you opt in below.'
+                        : 'Sprites are generated from your Persona sheet and optional visual details below.',
+                }),
+            ]),
+        ]) : null;
+
         const detailsInput = h('textarea', {
             class: 'bk-as-textarea',
             rows: '2',
             maxlength: '400',
             placeholder: category === 'background'
                 ? 'Optional scene cues, such as rain-slick cobblestones, lantern light or mist...'
-                : 'Optional appearance or mood cues, such as weathered cloak, warm smile or brass goggles...',
+                : (personaTarget
+                    ? 'Optional visual details for your Persona, such as coat colour, hairstyle, accessories or pose...'
+                    : 'Optional appearance or mood cues, such as weathered cloak, warm smile or brass goggles...'),
             disabled: !canMutate() || !ready || busy,
             oninput: event => {
                 qigDetails = event.target.value;
             },
         });
         detailsInput.value = qigDetails;
+
+        const personaRefSelect = personaTarget && ready && qig.supportsEdit && (canUsePersonaRef || canUseNeutralRef)
+            ? h('label', { class: 'bk-as-select-row' }, [
+                h('span', { text: 'Image reference (opt-in)' }),
+                h('select', {
+                    class: 'bk-as-select bk-as-persona-ref-select',
+                    disabled: !canMutate() || !ready || busy,
+                    onchange: event => {
+                        const val = event.target.value;
+                        qigRefSource = (val === 'persona' || val === 'asset') ? val : 'none';
+                        renderSourceBody();
+                    },
+                }, [
+                    h('option', { value: 'none', selected: qigRefSource === 'none', text: 'Text cues only (do not send portrait)' }),
+                    canUsePersonaRef ? h('option', { value: 'persona', selected: qigRefSource === 'persona', text: 'Use my Persona portrait as reference' }) : null,
+                    canUseNeutralRef ? h('option', { value: 'asset', selected: qigRefSource === 'asset', text: 'Use assigned neutral sprite as reference' }) : null,
+                ]),
+            ])
+            : null;
 
         const spriteOptions = category === 'sprite' ? h('div', { class: 'bk-as-checks' }, [
             h('label', { class: 'bk-as-check' }, [
@@ -673,6 +865,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                     h('option', { value: 'green', selected: qigKeyColour === 'green', text: 'Flat green backdrop' }),
                 ]),
             ]),
+            personaRefSelect,
             canEditRef ? h('label', { class: 'bk-as-check' }, [
                 h('input', {
                     type: 'checkbox',
@@ -684,7 +877,10 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             ]) : null,
         ]) : null;
 
+        const allJobs = Array.isArray(data.artJobs?.jobs) ? data.artJobs.jobs : [];
         const activeJobs = activeArtJobs();
+        const activeGroupIds = [...new Set(activeJobs.map(item => item.groupId).filter(Boolean))];
+        const ungroupedActive = activeJobs.filter(item => !item.groupId);
         const autoArt = data.autoArt || { backgrounds: false, sprites: false, limit: 4 };
         const autoUsed = Number(data.artJobs?.autoUsed) || 0;
         const autoLimit = Number(data.artJobs?.autoLimit) || 4;
@@ -693,13 +889,71 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 h('strong', { text: activeJobs.length === 1 ? 'Drawing 1 image in background' : `Drawing ${activeJobs.length} images in background` }),
                 h('span', { class: 'bk-badge', text: 'Non-blocking' }),
             ]),
-            ...activeJobs.map(job => h('div', { class: 'bk-as-actions' }, [
+            ...activeGroupIds.map(groupId => {
+                const groupJobs = allJobs.filter(item => item.groupId === groupId);
+                const doneCount = groupJobs.filter(item => item.status === 'done').length;
+                return h('div', { class: 'bk-as-group-progress', dataset: { bkGroupId: groupId } }, [
+                    h('div', { class: 'bk-as-actions' }, [
+                        h('span', { class: 'bk-quiet', text: `Expression pack: ${doneCount}/${groupJobs.length} ready (${groupJobs.map(item => `${item.expression || item.slot}: ${item.status}`).join(', ')})` }),
+                        button('Cancel remaining', {
+                            iconName: 'fa-xmark',
+                            className: 'bk-as-cancel-group',
+                            onclick: () => void handleCancelArtJob(groupId),
+                        }),
+                    ]),
+                ]);
+            }),
+            ...ungroupedActive.map(job => h('div', { class: 'bk-as-actions' }, [
                 h('span', { class: 'bk-quiet', text: `${job.slot || job.kind} (${job.status})` }),
                 button('Cancel', {
                     iconName: 'fa-xmark',
                     onclick: () => void handleCancelArtJob(job.jobId),
                 }),
             ])),
+        ]) : null;
+
+        const packPicker = personaTarget ? h('div', { class: 'bk-as-pack-box' }, [
+            h('div', { class: 'bk-as-status-head' }, [
+                h('strong', { text: 'Expression pack (up to 4 faces)' }),
+                h('span', {
+                    class: 'bk-badge bk-as-pack-count',
+                    text: packExpressions.length === 1 ? '1 image request' : `${packExpressions.length} image requests`,
+                }),
+            ]),
+            h('p', {
+                class: 'bk-quiet',
+                text: 'Pick up to 4 faces to queue one after another. Each face uses 1 image request; finished faces stay saved if you cancel the rest.',
+            }),
+            h('div', { class: 'bk-as-pack-grid', role: 'group', 'aria-label': 'Expression pack faces' }, PERSONA_EXPRESSIONS.map(expr => {
+                const checked = packExpressions.includes(expr);
+                const maxed = !checked && packExpressions.length >= 4;
+                return h('label', { class: 'bk-as-pack-opt', dataset: { bkSelected: String(checked) } }, [
+                    h('input', {
+                        type: 'checkbox',
+                        checked,
+                        disabled: !canMutate() || !ready || busy || maxed,
+                        onchange: event => {
+                            if (event.target.checked) {
+                                if (!packExpressions.includes(expr) && packExpressions.length < 4) {
+                                    packExpressions = [...packExpressions, expr];
+                                }
+                            } else {
+                                packExpressions = packExpressions.filter(item => item !== expr);
+                            }
+                            renderSourceBody();
+                        },
+                    }),
+                    h('span', { text: expressionTitle(expr) }),
+                ]);
+            })),
+            h('div', { class: 'bk-as-actions' }, [
+                button(`Create expression pack (${packExpressions.length} ${packExpressions.length === 1 ? 'request' : 'requests'})`, {
+                    iconName: 'fa-layer-group',
+                    className: 'bk-as-persona-pack-btn',
+                    disabled: !canMutate() || !ready || busy || !packExpressions.length,
+                    onclick: () => void handleGeneratePersonaPack(),
+                }),
+            ]),
         ]) : null;
 
         const autoArtControls = canMutate() && ready ? h('div', { class: 'bk-as-checks' }, [
@@ -727,6 +981,12 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             ]),
         ]) : null;
 
+        const primaryGenerateLabel = category === 'background'
+            ? 'Generate scene background'
+            : (personaTarget
+                ? (selectedSlot === 'pc:neutral' ? 'Create neutral (1 request)' : `Create ${expressionTitle(selectedSlot.slice(3)).toLowerCase()} (1 request)`)
+                : (qigUseEdit && canEditRef ? 'Refine sprite with Quick Image Gen' : 'Generate sprite'));
+
         return h('div', { class: 'bk-as-source-body', dataset: { bkSourcePanel: 'qig' } }, [
             h('div', { class: 'bk-as-status-card', dataset: { bkReady: String(ready) } }, [
                 h('div', { class: 'bk-as-status-head' }, [
@@ -736,17 +996,18 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 h('p', { class: 'bk-quiet', text: summary }),
                 capabilityHint ? h('p', { class: 'bk-quiet', text: capabilityHint }) : null,
             ]),
+            personaRefCard,
             queueCard,
             autoArtControls,
             !campaignId ? h('p', { class: 'bk-quiet', text: 'Start or open a campaign to generate and save artwork for its scenes and characters.' }) : null,
             h('label', { class: 'bk-as-field' }, [
-                h('span', { text: 'Extra art cues (optional)' }),
+                h('span', { text: personaTarget ? 'Optional visual details' : 'Extra art cues (optional)' }),
                 detailsInput,
             ]),
             spriteOptions,
             focalControls(),
             h('div', { class: 'bk-as-actions', dataset: { bkPair: 'true' } }, [
-                button(category === 'background' ? 'Generate scene background' : (qigUseEdit && canEditRef ? 'Refine sprite with Quick Image Gen' : 'Generate sprite'), {
+                button(primaryGenerateLabel, {
                     variant: 'primary',
                     iconName: 'fa-wand-magic-sparkles',
                     className: 'bk-as-primary bk-as-qig-generate',
@@ -760,6 +1021,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                     onclick: () => void handleGenerateQig({ quick: true }),
                 }),
             ]),
+            packPicker,
         ]);
     }
 

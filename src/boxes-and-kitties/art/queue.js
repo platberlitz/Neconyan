@@ -7,12 +7,13 @@ import {
     normaliseAutoArtSettings,
     prepareCampaignQigRequest,
     runCampaignQigProvider,
+    validatePersonaExpressionPack,
 } from './qig.js';
 import {
     assignCampaignAssetSlot,
     listCampaignAssets,
 } from './store.js';
-import { loadCampaign, readWorld } from '../store/campaign-store.js';
+import { loadCampaign, readPersona, readWorld } from '../store/campaign-store.js';
 import { StoreError } from '../store/paths.js';
 
 const MAX_RECENT_JOBS = 12;
@@ -24,6 +25,8 @@ function campaignKey(root, campaignId) {
 function safePublicJob(entry) {
     return {
         jobId: entry.jobId,
+        groupId: entry.groupId ?? null,
+        expression: entry.expression ?? null,
         campaignId: entry.campaignId,
         kind: entry.kind,
         slot: entry.slot,
@@ -47,6 +50,23 @@ function countSavedAutoAssets(root, campaignId) {
         return items.filter(item => item.auto).length;
     } catch {
         return 0;
+    }
+}
+
+function hasSavedAutoPersonaSprite(root, campaignId, pcName = '') {
+    try {
+        const listed = listCampaignAssets(root, campaignId);
+        const items = Array.isArray(listed?.assets) ? listed.assets : [];
+        const slots = listed?.slots && typeof listed.slots === 'object' ? listed.slots : {};
+        if (slots['pc:neutral']?.assetId) return true;
+        const cleanPc = String(pcName || '').trim().toLowerCase();
+        return items.some(item => {
+            if (!item.auto || item.kind !== 'sprite') return false;
+            const label = String(item.label || '').toLowerCase();
+            return cleanPc ? (label.includes(cleanPc) && label.includes('(neutral)')) : false;
+        });
+    } catch {
+        return false;
     }
 }
 
@@ -123,6 +143,27 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
             actorRole: 'Game Master',
             expression: 'neutral',
         };
+    }
+
+    // At most one auto-QIG Persona neutral sprite per campaign (text traits only, never Persona portrait reference).
+    if (!slots['pc:neutral']?.assetId) {
+        let persona = null;
+        try {
+            const loaded = loadCampaign(root, campaignId);
+            persona = readPersona(loaded.dir);
+        } catch { /* ignore */ }
+        const pcName = String(persona?.name || state?.character?.name || '').trim();
+        if (pcName && !hasSavedAutoPersonaSprite(root, campaignId, pcName)) {
+            return {
+                kind: 'sprite',
+                slot: 'pc:neutral',
+                label: `${pcName} (neutral)`,
+                actorName: pcName,
+                actorRole: String(persona?.title || state?.character?.archetype || 'Protagonist').trim() || 'Protagonist',
+                expression: 'neutral',
+                useReference: false,
+            };
+        }
     }
 
     return null;
@@ -260,6 +301,8 @@ export function createCampaignArtQueue({
 
             const entry = {
                 jobId: `bkart_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
+                groupId: null,
+                expression: prepared.slot?.startsWith('pc:') ? prepared.slot.slice(3) : null,
                 root,
                 directories,
                 campaignId,
@@ -305,6 +348,112 @@ export function createCampaignArtQueue({
         return {
             queued: true,
             ...safePublicJob(entry),
+            pendingCount: getQueue(key).filter(item => item.status === 'queued' || item.status === 'running').length,
+            budget: planned.budget,
+        };
+    }
+
+    async function enqueueExpressionPack({
+        root,
+        directories = null,
+        campaignId,
+        payload = {},
+        expressions = [],
+        autoLimit = BK_AUTO_ART_MAX,
+        qigRunner = null,
+        settingsOverride = null,
+    } = {}) {
+        const key = campaignKey(root, campaignId);
+        if (isFenced?.(root, campaignId)) {
+            throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
+        }
+
+        const faces = validatePersonaExpressionPack({
+            slot: payload.slot,
+            kind: payload.kind,
+            expressions,
+        });
+        const cap = Math.max(1, Math.min(BK_AUTO_ART_MAX, Number.isInteger(autoLimit) ? autoLimit : BK_AUTO_ART_MAX));
+        const groupId = `bkgrp_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+
+        const planned = await withCampaignLock(root, campaignId, () => {
+            if (isFenced?.(root, campaignId)) {
+                throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
+            }
+            const preparedList = faces.map(expr => {
+                const faceSlot = `pc:${expr}`;
+                const prepared = prepareCampaignQigRequest({
+                    root,
+                    directories,
+                    campaignId,
+                    ...payload,
+                    slot: faceSlot,
+                    expression: expr,
+                    auto: false,
+                    settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
+                });
+                return { expr, prepared };
+            });
+
+            const list = getQueue(key);
+            const created = [];
+            const allEntries = [];
+            for (const { expr, prepared } of preparedList) {
+                const existing = list.find(
+                    item => (item.status === 'queued' || item.status === 'running')
+                        && item.slot === prepared.slot
+                        && item.kind === prepared.kind,
+                );
+                if (existing) {
+                    allEntries.push(existing);
+                    continue;
+                }
+                const entry = {
+                    jobId: `bkart_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
+                    groupId,
+                    expression: expr,
+                    root,
+                    directories,
+                    campaignId,
+                    kind: prepared.kind,
+                    slot: prepared.slot,
+                    label: prepared.label,
+                    auto: false,
+                    autoLimit: cap,
+                    status: 'queued',
+                    prepared,
+                    qigRunner: qigRunner ?? getQigRunner?.() ?? null,
+                    controller: new AbortController(),
+                    assetId: null,
+                    assigned: false,
+                    deferred: false,
+                    error: null,
+                    createdAt: new Date().toISOString(),
+                    startedAt: null,
+                    finishedAt: null,
+                };
+                list.push(entry);
+                recordRecent(key, entry);
+                created.push(entry);
+                allEntries.push(entry);
+            }
+            return { created, allEntries, budget: autoStats(root, campaignId, cap) };
+        });
+
+        for (const entry of planned.created) {
+            emitProgress(root, campaignId, entry, cap);
+        }
+        if (planned.created.length > 0) {
+            ensureDraining(key);
+        }
+        const jobs = planned.allEntries.map(safePublicJob);
+        return {
+            queued: planned.created.length > 0,
+            groupId,
+            jobId: jobs[0]?.jobId ?? null,
+            total: jobs.length,
+            jobs,
+            ...(jobs[0] || {}),
             pendingCount: getQueue(key).filter(item => item.status === 'queued' || item.status === 'running').length,
             budget: planned.budget,
         };
@@ -467,6 +616,30 @@ export function createCampaignArtQueue({
     function cancelJob(root, campaignId, jobId) {
         const key = campaignKey(root, campaignId);
         const list = getQueue(key);
+        if (typeof jobId === 'string' && jobId.startsWith('bkgrp_')) {
+            const matches = list.filter(item => item.groupId === jobId);
+            if (!matches.length) return { cancelled: false, groupId: jobId, cancelledCount: 0, jobs: [] };
+            const cancelledJobs = [];
+            for (const entry of matches) {
+                entry.controller.abort();
+                if (entry.status === 'queued') {
+                    const idx = list.indexOf(entry);
+                    if (idx >= 0) list.splice(idx, 1);
+                    entry.status = 'cancelled';
+                    entry.finishedAt = new Date().toISOString();
+                    recordRecent(key, entry);
+                    emitProgress(root, campaignId, entry, entry.autoLimit);
+                }
+                cancelledJobs.push(safePublicJob(entry));
+            }
+            return {
+                cancelled: true,
+                groupId: jobId,
+                cancelledCount: cancelledJobs.length,
+                jobs: cancelledJobs,
+                job: cancelledJobs[0] ?? null,
+            };
+        }
         const idx = list.findIndex(item => item.jobId === jobId);
         if (idx < 0) return { cancelled: false, job: null };
         const entry = list[idx];
@@ -608,6 +781,7 @@ export function createCampaignArtQueue({
 
     return Object.freeze({
         enqueue,
+        enqueueExpressionPack,
         listJobs,
         cancelJob,
         cancelCampaignJobs,

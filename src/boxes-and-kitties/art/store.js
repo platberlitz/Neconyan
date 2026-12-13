@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { clone } from '../rules/canonical.js';
-import { commitEvents, loadCampaign, readWorld } from '../store/campaign-store.js';
+import { commitEvents, loadCampaign, readPersona, readWorld } from '../store/campaign-store.js';
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../store/files.js';
 import {
     StoreError,
@@ -22,6 +22,7 @@ export const CANONICAL_GM_EXPRESSIONS = Object.freeze([
     'neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked',
     'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning',
 ]);
+export const CANONICAL_PERSONA_EXPRESSIONS = CANONICAL_GM_EXPRESSIONS;
 export const GM_COMBAT_SLOTS = Object.freeze(['combat-ready', 'combat-struck']);
 export const GM_EXPRESSION_ALIASES = Object.freeze({
     dramatic: 'shocked',
@@ -35,6 +36,7 @@ export const GM_EXPRESSIONS = Object.freeze([
     ...Object.keys(GM_EXPRESSION_ALIASES),
 ]);
 const GM_EXPRESSION_SET = new Set(GM_EXPRESSIONS);
+const PERSONA_EXPRESSION_SET = new Set(CANONICAL_PERSONA_EXPRESSIONS);
 const SLOT_KEY_PATTERN = /^[a-z0-9_-]{1,48}$/;
 
 export function assertAssetId(assetId) {
@@ -68,6 +70,10 @@ export function validateSlot(slot) {
     }
     if (group === 'gm') {
         if (!GM_EXPRESSION_SET.has(key)) throw new StoreError(400, 'bad_slot', 'That narrator expression slot is not valid.');
+        return { slot, group, key, kind: 'sprite' };
+    }
+    if (group === 'pc') {
+        if (!PERSONA_EXPRESSION_SET.has(key)) throw new StoreError(400, 'bad_slot', 'That Persona expression slot is not valid.');
         return { slot, group, key, kind: 'sprite' };
     }
     if (group === 'party' || group === 'cast' || group === 'enemy') {
@@ -266,7 +272,7 @@ export function readCampaignAssetById(root, id, assetId) {
     }
 }
 
-export function describeAvailableSlots(campaign, world, state) {
+export function describeAvailableSlots(campaign, world, state, persona = null) {
     const backgrounds = [
         { slot: 'scene', label: 'Current scene', kind: 'background' },
     ];
@@ -278,16 +284,26 @@ export function describeAvailableSlots(campaign, world, state) {
         backgrounds.push({ slot: `location:${locId}`, label: `Place: ${name}`, kind: 'background' });
     }
 
+    const pcName = String(persona?.name || state?.character?.name || 'My Persona').trim() || 'My Persona';
     const gmName = campaign?.frozen?.gm?.displayName || 'Narrator';
     const sprites = [
-        { slot: 'gm:default', label: `${gmName} (default)`, kind: 'sprite' },
+        ...CANONICAL_PERSONA_EXPRESSIONS.map(expr => ({
+            slot: `pc:${expr}`,
+            label: expr === 'neutral' ? `My Persona: ${pcName} (neutral)` : `My Persona: ${pcName} (${expr})`,
+            kind: 'sprite',
+            group: 'pc',
+            expression: expr,
+        })),
+        { slot: 'gm:default', label: `${gmName} (default)`, kind: 'sprite', group: 'gm' },
         ...CANONICAL_GM_EXPRESSIONS.map(expr => ({
             slot: `gm:${expr}`,
             label: `${gmName} (${expr})`,
             kind: 'sprite',
+            group: 'gm',
+            expression: expr,
         })),
-        { slot: 'gm:combat-ready', label: `${gmName} (combat ready)`, kind: 'sprite' },
-        { slot: 'gm:combat-struck', label: `${gmName} (combat struck)`, kind: 'sprite' },
+        { slot: 'gm:combat-ready', label: `${gmName} (combat ready)`, kind: 'sprite', group: 'gm' },
+        { slot: 'gm:combat-struck', label: `${gmName} (combat struck)`, kind: 'sprite', group: 'gm' },
     ];
 
     const partyMembers = state?.party?.members ?? {};
@@ -336,12 +352,24 @@ export function listCampaignAssets(root, id) {
 
     const loaded = loadCampaign(root, id);
     const world = readWorld(loaded.dir);
+    const persona = readPersona(loaded.dir);
     return {
         campaignId: id,
         archived: false,
         assets: items,
         slots: clone(loaded.state?.assets ?? {}),
-        availableSlots: describeAvailableSlots(loaded.campaign, world, loaded.state),
+        availableSlots: describeAvailableSlots(loaded.campaign, world, loaded.state, persona),
+        persona: (() => {
+            const avatarTag = String(persona?.sourceHashes?.avatar || persona?.portraitHash || '').replace(/[^a-z0-9._-]/gi, '').slice(0, 12);
+            return {
+                name: String(persona?.name || loaded.state?.character?.name || 'My Persona').trim() || 'My Persona',
+                title: String(persona?.title || '').trim(),
+                hasPortrait: Boolean(persona?.portrait),
+                portraitUrl: persona?.portrait
+                    ? `/api/boxes-and-kitties/campaigns/${encodeURIComponent(id)}/portrait${avatarTag ? `?v=${encodeURIComponent(avatarTag)}` : ''}`
+                    : null,
+            };
+        })(),
     };
 }
 
@@ -452,14 +480,28 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites }) {
         nextArt.sceneBgInstalled = true;
     }
 
+    const pcSprites = nextArt.actorSprites.pc && typeof nextArt.actorSprites.pc === 'object'
+        ? { ...nextArt.actorSprites.pc }
+        : {};
     for (const [slotKey, ref] of Object.entries(slots)) {
         if (!ref?.url) continue;
+        if (slotKey.startsWith('pc:')) {
+            const expr = slotKey.slice(3);
+            if (PERSONA_EXPRESSION_SET.has(expr)) {
+                pcSprites[expr] = ref.url;
+                nextArt.actorSprites[slotKey] = ref.url;
+            }
+            continue;
+        }
         if (slotKey.startsWith('party:') || slotKey.startsWith('cast:') || slotKey.startsWith('enemy:')) {
             nextArt.actorSprites[slotKey] = ref.url;
             if (slotKey.startsWith('cast:')) {
                 nextArt.actorSprites[slotKey.slice(5)] = ref.url;
             }
         }
+    }
+    if (Object.keys(pcSprites).length > 0) {
+        nextArt.actorSprites.pc = pcSprites;
     }
 
     const nextSprites = { ...(gmSprites ?? {}) };
