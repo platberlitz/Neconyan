@@ -391,6 +391,26 @@ describe('Scratchpad reviewed saves', () => {
         expect(saveWorldInfo).toHaveBeenCalledTimes(1);
         expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toEqual(['/me', '/gm', 'dock']);
     });
+    test('saves a comma-string regex proposal intact on add, activation-only edit and edited Review', async () => {
+        const addPlan = await prepareChange({ type: 'lorebook', action: 'add', book: 'Garden', title: 'Fog', keys: '/fog{1,3}/, pier', content: 'Mist rolls in.' }, source);
+        expect(addPlan.after).toContain('Keys: /fog{1,3}/, pier');
+        await addPlan.commit(addPlan.after);
+        expect(saveWorldInfo.mock.calls[0][1].entries[1].key).toEqual(['/fog{1,3}/', 'pier']);
+
+        const addEdited = addPlan.after.replace(/^Keys:.*$/m, 'Keys: /fog{1,3}/, dock');
+        expect(() => addPlan.validateEdit(addEdited)).not.toThrow();
+        await addPlan.commit(addEdited);
+        expect(saveWorldInfo.mock.calls[1][1].entries[1].key).toEqual(['/fog{1,3}/', 'dock']);
+
+        const keysOnly = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, keys: '/fog{1,3}/, pier' }, source);
+        expect(keysOnly.editable).toBe(false);
+        await keysOnly.commit();
+        expect(saveWorldInfo.mock.calls[2][1].entries[0].key).toEqual(['/fog{1,3}/', 'pier']);
+
+        const textAndKeys = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, keys: '/fog{1,3}/, pier', content: 'New lore.' }, source);
+        await textAndKeys.commit(textAndKeys.after.replace(/^Keys:.*$/m, 'Keys: /fog{1,3}/, dock'));
+        expect(saveWorldInfo.mock.calls[3][1].entries[0].key).toEqual(['/fog{1,3}/', 'dock']);
+    });
     test('preserves an unchanged over-long keyword on a body-only save', async () => {
         const long = 'y'.repeat(600);
         book.entries[0].key = [long];
@@ -758,5 +778,125 @@ describe('Scratchpad reviewed saves', () => {
         saveChatConditional.mockResolvedValue(false);
         await expect(addReplyVersion(source, replyVersionTarget(source), 'From Scratchpad.')).rejects.toThrow('not saved');
         expect(reloadCurrentChat).not.toHaveBeenCalled();
+    });
+
+    test('caps reviewed lorebook title and content edits while preserving untouched over-cap live fields', async () => {
+        const addPlan = await prepareChange({ type: 'lorebook', action: 'add', book: 'Garden', title: 'Lamp', keys: ['flower'], content: 'Proposed.' }, source);
+        const addDraft = `Title: ${'t'.repeat(305)}\nKeys: flower\nAlways active: no\n\n${'c'.repeat(200_005)}`;
+        const addResult = await addPlan.commit(addDraft);
+        const addedEntry = saveWorldInfo.mock.calls[0][1].entries[1];
+        expect(addedEntry.comment).toBe('t'.repeat(300));
+        expect(addedEntry.content).toBe('c'.repeat(200_000));
+        expect(JSON.parse(addResult.receipt.undo.afterSnapshot)).toMatchObject({
+            title: 't'.repeat(300),
+            content: 'c'.repeat(200_000),
+        });
+
+        const longLiveTitle = 'L'.repeat(310);
+        const longLiveContent = 'C'.repeat(200_005);
+        book = { entries: { 0: { uid: 0, comment: longLiveTitle, key: ['flower'], content: longLiveContent } } };
+
+        const bodyOnlyPlan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'Updated.' }, source);
+        await bodyOnlyPlan.commit(bodyOnlyPlan.after);
+        expect(saveWorldInfo.mock.calls[1][1].entries[0]).toMatchObject({ comment: longLiveTitle, content: 'Updated.' });
+
+        const titleOnlyPlan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, title: 'Short title' }, source);
+        await titleOnlyPlan.commit(titleOnlyPlan.after);
+        expect(saveWorldInfo.mock.calls[2][1].entries[0]).toMatchObject({ comment: 'Short title', content: longLiveContent });
+
+        const bothEditedPlan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, title: 'Next', content: 'Next.' }, source);
+        const editDraft = `Title: ${'n'.repeat(305)}\nKeys: flower\nAlways active: no\n\n${'b'.repeat(200_005)}`;
+        const editResult = await bothEditedPlan.commit(editDraft);
+        const editedEntry = saveWorldInfo.mock.calls[3][1].entries[0];
+        expect(editedEntry.comment).toBe('n'.repeat(300));
+        expect(editedEntry.content).toBe('b'.repeat(200_000));
+        expect(JSON.parse(editResult.receipt.undo.afterSnapshot)).toMatchObject({
+            title: 'n'.repeat(300),
+            content: 'b'.repeat(200_000),
+        });
+    });
+
+    test('caps reviewed character tags, greetings and text fields on save', async () => {
+        const expected200Tags = Array.from({ length: 200 }, (_, index) => `tag-${index}`);
+        const overTags = Array.from({ length: 205 }, (_, index) => `tag-${index}`).join(', ');
+        const tagsPlan = await prepareChange({ type: 'character', character: 'Nova', field: 'tags', value: ['initial'] }, source);
+        await tagsPlan.commit(overTags);
+        expect(JSON.parse(globalThis.fetch.mock.calls[1][1].body).data.tags).toEqual(expected200Tags);
+
+        const expected200Greetings = Array.from({ length: 200 }, (_, index) => `Greeting ${index}`);
+        const overGreetings = Array.from({ length: 205 }, (_, index) => `Greeting ${index}`).join('\n---\n');
+        const altPlan = await prepareChange({ type: 'character', character: 'Nova', field: 'alternate_greetings', value: ['One'] }, source);
+        await altPlan.commit(overGreetings);
+        expect(JSON.parse(globalThis.fetch.mock.calls[3][1].body).data.alternate_greetings).toEqual(expected200Greetings);
+
+        const groupPlan = await prepareChange({ type: 'character', character: 'Nova', field: 'group_only_greetings', value: ['One'] }, source);
+        await groupPlan.commit(overGreetings);
+        expect(JSON.parse(globalThis.fetch.mock.calls[5][1].body).data.group_only_greetings).toEqual(expected200Greetings);
+
+        const existing = structuredClone(character.data.alternate_greetings);
+        const appendPlan = await prepareChange({ type: 'character', action: 'append', character: 'Nova', field: 'alternate_greetings', value: ['One'] }, source);
+        expect(appendPlan.getAfterText(overGreetings)).toBe([...existing, ...expected200Greetings].join('\n\n---\n\n'));
+        await appendPlan.commit(overGreetings);
+        expect(JSON.parse(globalThis.fetch.mock.calls[7][1].body).data.alternate_greetings).toEqual([...existing, ...expected200Greetings]);
+
+        const descPlan = await prepareChange({ type: 'character', character: 'Nova', field: 'description', value: 'Short' }, source);
+        const descResult = await descPlan.commit('d'.repeat(200_005));
+        const descPatch = JSON.parse(globalThis.fetch.mock.calls[9][1].body);
+        expect(descPatch.description).toBe('d'.repeat(200_000));
+        expect(descPatch.data.description).toBe('d'.repeat(200_000));
+        expect(descResult.receipt.undo.after).toBe('d'.repeat(200_000));
+    });
+
+    test('caps reviewed Author\'s Note, Agent, regex, CSS snippet and Roleplay chat commits with matching undo records', async () => {
+        const { chat_metadata } = await import('../public/script.js');
+        chat_metadata.note_prompt = 'Old note.';
+        try {
+            const notePlan = await prepareChange({ type: 'authors-note', action: 'replace', value: 'New note.' }, source, { authorsNoteShared: true });
+            const noteResult = await notePlan.commit('n'.repeat(200_005));
+            expect(chat_metadata.note_prompt).toBe('n'.repeat(200_000));
+            expect(noteResult.receipt.undo.after).toBe('n'.repeat(200_000));
+        } finally {
+            delete chat_metadata.note_prompt;
+        }
+
+        agents = [{ id: 'a-1', name: 'Scene Keeper', description: 'Desc', prompt: 'Old', enabled: true }];
+        const agentNamePlan = await prepareChange({ type: 'agent', action: 'replace', agent: 'a-1', field: 'name', value: 'Keeper' }, source, { agentsShared: true });
+        const agentNameResult = await agentNamePlan.commit(`${' '.repeat(205)}${'a'.repeat(205)}`);
+        expect(agents[0].name).toBe('a'.repeat(200));
+        expect(agentNameResult.receipt.undo.after).toBe('a'.repeat(200));
+        const agentPromptPlan = await prepareChange({ type: 'agent', action: 'replace', agent: 'a-1', field: 'prompt', value: 'New' }, source, { agentsShared: true });
+        const agentPromptResult = await agentPromptPlan.commit('p'.repeat(200_005));
+        expect(agents[0].prompt).toBe('p'.repeat(200_000));
+        expect(agentPromptResult.receipt.undo.after).toBe('p'.repeat(200_000));
+
+        regexScripts = [{ id: 'tidy', scriptName: 'Tidy', findRegex: '/a/g', replaceString: 'b', disabled: false }];
+        const regexNamePlan = await prepareChange({ type: 'regex', action: 'replace', script: 'tidy', field: 'scriptName', value: 'Neat' }, source, { regexShared: true });
+        const regexNameResult = await regexNamePlan.commit('r'.repeat(205));
+        expect(regexScripts[0].scriptName).toBe('r'.repeat(200));
+        expect(regexNameResult.receipt.undo.after).toBe('r'.repeat(200));
+        const regexReplacePlan = await prepareChange({ type: 'regex', action: 'replace', script: 'tidy', field: 'replaceString', value: 'c' }, source, { regexShared: true });
+        const regexReplaceResult = await regexReplacePlan.commit('s'.repeat(200_005));
+        expect(regexScripts[0].replaceString).toBe('s'.repeat(200_000));
+        expect(regexReplaceResult.receipt.undo.after).toBe('s'.repeat(200_000));
+
+        cssSnippets = [{ id: 'tidy', name: 'Tidy', content: '.a {}', isDisabled: false, modifiedOn: 1 }];
+        const cssNamePlan = await prepareChange({ type: 'css-snippet', action: 'replace', snippet: 'tidy', field: 'name', value: 'Neat' }, source, { cssSnippetsShared: true });
+        const cssNameResult = await cssNamePlan.commit('c'.repeat(205));
+        expect(cssSnippets[0].name).toBe('c'.repeat(200));
+        expect(cssNameResult.receipt.undo.after).toBe('c'.repeat(200));
+        const cssContentPlan = await prepareChange({ type: 'css-snippet', action: 'replace', snippet: 'tidy', field: 'content', value: '.b {}' }, source, { cssSnippetsShared: true });
+        const cssContentResult = await cssContentPlan.commit('x'.repeat(200_005));
+        expect(cssSnippets[0].content).toBe('x'.repeat(200_000));
+        expect(cssContentResult.receipt.undo.after).toBe('x'.repeat(200_000));
+
+        const insertPlan = await prepareChange({ type: 'chat', action: 'insert', after: 0, text: 'Inserted.' }, source);
+        const insertResult = await insertPlan.commit('i'.repeat(200_005));
+        expect(chat[1].mes).toBe('i'.repeat(200_000));
+        expect(insertResult.receipt.undo.message.mes).toBe('i'.repeat(200_000));
+
+        const editPlan = await prepareChange({ type: 'chat', action: 'edit', message: 0, text: 'Edited.' }, source);
+        const editResult = await editPlan.commit('e'.repeat(200_005));
+        expect(chat[0].mes).toBe('e'.repeat(200_000));
+        expect(editResult.receipt.undo.after).toBe('e'.repeat(200_000));
     });
 });

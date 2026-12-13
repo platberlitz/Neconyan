@@ -166,14 +166,29 @@ test.describe('Mewmory phone scroll controls', () => {
 
         const actionState = await page.evaluate(async () => {
             const { act } = await import('/scripts/mewmory/ui.js');
+            const readStatus = () => {
+                const status = document.querySelector('#mewmory-workspace .mewmory-heading .mewmory-status');
+                return { state: status.dataset.state, text: status.textContent.trim() };
+            };
             let finish;
             const action = act(() => new Promise(resolve => { finish = resolve; }), { refresh: false });
             const disabledDuringAction = [...document.querySelectorAll('.mewmory-tab')].every(tab => tab.disabled);
+            const statusDuringAction = readStatus();
             finish();
             await action;
-            return { disabledDuringAction, enabledAfterAction: [...document.querySelectorAll('.mewmory-tab')].every(tab => !tab.disabled) };
+            return {
+                disabledDuringAction,
+                statusDuringAction,
+                enabledAfterAction: [...document.querySelectorAll('.mewmory-tab')].every(tab => !tab.disabled),
+                statusAfterAction: readStatus(),
+            };
         });
-        expect(actionState).toEqual({ disabledDuringAction: true, enabledAfterAction: true });
+        expect(actionState).toEqual({
+            disabledDuringAction: true,
+            statusDuringAction: { state: 'busy', text: 'Working...' },
+            enabledAfterAction: true,
+            statusAfterAction: { state: 'off', text: 'Off' },
+        });
     });
 
     test('shared arrows and scroll line follow sticky tabs and survive panel redraws', async ({ context, page }) => {
@@ -236,4 +251,124 @@ test.describe('Mewmory phone scroll controls', () => {
         await page.setViewportSize({ width: 1280, height: 900 });
         await expect(chrome).toBeHidden();
     });
+});
+
+test('Mewmory tabs stay clickable during opening and tab-switch refreshes and show busy during actions', async ({ page }) => {
+    let holdGate = null;
+    let releaseGate = () => {};
+    const armGate = () => {
+        let resolveGate;
+        let resolveSeen;
+        const promise = new Promise(done => { resolveGate = done; });
+        const seen = new Promise(done => { resolveSeen = done; });
+        holdGate = { promise, markSeen: () => resolveSeen() };
+        releaseGate = () => {
+            if (holdGate?.promise === promise) holdGate = null;
+            resolveGate();
+        };
+        return { seen, release: releaseGate };
+    };
+    const configHandler = async route => {
+        const gate = holdGate;
+        if (gate) {
+            gate.markSeen();
+            await gate.promise;
+        }
+        await route.continue();
+    };
+    await page.route('**/api/mewmory/config/get', configHandler);
+
+    const workspace = page.locator('#mewmory-workspace');
+    const rail = workspace.locator('.mewmory-tabs');
+    const chrome = workspace.locator('.sb-mobile-rail-chrome');
+    const nowTab = workspace.locator('#mewmory-tab-now');
+    const storyTab = workspace.locator('#mewmory-tab-story');
+    const settingsTab = workspace.locator('#mewmory-tab-settings');
+    const settingsPane = workspace.locator('#mewmory-pane-settings');
+
+    try {
+        for (const width of [393, 1280]) {
+            await page.setViewportSize({ width, height: width <= 393 ? 852 : 900 });
+
+            const openGate = armGate();
+            await page.evaluate(() => window.NeconyanShell.openTab('left', 'mewmory'));
+            await openGate.seen;
+
+            await expect(settingsTab).toBeEnabled();
+            if (width <= 393) {
+                await rail.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+                await expect(chrome.locator('.sb-mobile-rail-right')).toBeHidden();
+            }
+            await settingsTab.click();
+            await expect(settingsTab).toHaveAttribute('aria-selected', 'true');
+
+            const openResponse = page.waitForResponse('**/api/mewmory/config/get');
+            openGate.release();
+            await openResponse;
+            await expect(settingsPane).toBeVisible();
+            await expect.poll(() => settingsPane.evaluate(el => el.children.length)).toBeGreaterThan(0);
+
+            if (width <= 393) {
+                await rail.evaluate(el => { el.scrollLeft = 0; });
+                await expect(chrome.locator('.sb-mobile-rail-left')).toBeHidden();
+            }
+            const switchGate = armGate();
+            await storyTab.click();
+            await switchGate.seen;
+
+            await expect(settingsTab).toBeEnabled();
+            if (width <= 393) {
+                await rail.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+                await expect(chrome.locator('.sb-mobile-rail-right')).toBeHidden();
+            }
+            await settingsTab.click();
+            await expect(settingsTab).toHaveAttribute('aria-selected', 'true');
+
+            const switchResponse = page.waitForResponse('**/api/mewmory/config/get');
+            switchGate.release();
+            await switchResponse;
+            await expect(settingsPane).toBeVisible();
+            await expect.poll(() => settingsPane.evaluate(el => el.children.length)).toBeGreaterThan(0);
+
+            const actionState = await page.evaluate(async () => {
+                const { act } = await import('/scripts/mewmory/ui.js');
+                const readStatus = () => {
+                    const status = document.querySelector('#mewmory-workspace .mewmory-heading .mewmory-status');
+                    return { state: status.dataset.state, text: status.textContent.trim() };
+                };
+                let finish;
+                const action = act(() => new Promise(resolve => { finish = resolve; }), { refresh: false });
+                const disabledDuringAction = [...document.querySelectorAll('.mewmory-tab')].every(tab => tab.disabled);
+                const statusDuringAction = readStatus();
+                finish();
+                await action;
+                return {
+                    disabledDuringAction,
+                    statusDuringAction,
+                    enabledAfterAction: [...document.querySelectorAll('.mewmory-tab')].every(tab => !tab.disabled),
+                    statusAfterAction: readStatus(),
+                };
+            });
+            expect(actionState).toEqual({
+                disabledDuringAction: true,
+                statusDuringAction: { state: 'busy', text: 'Working...' },
+                enabledAfterAction: true,
+                statusAfterAction: { state: 'off', text: 'Off' },
+            });
+
+            if (width <= 393) {
+                await rail.evaluate(el => { el.scrollLeft = 0; });
+                await expect(chrome.locator('.sb-mobile-rail-left')).toBeHidden();
+                const resetResponse = page.waitForResponse('**/api/mewmory/config/get');
+                await nowTab.click();
+                await expect(nowTab).toHaveAttribute('aria-selected', 'true');
+                await resetResponse;
+                await page.evaluate(() => window.NeconyanShell.closeWorkspace());
+                await expect(workspace).toBeHidden();
+            }
+        }
+    } finally {
+        releaseGate();
+        await page.unroute('**/api/mewmory/config/get', configHandler);
+    }
 });

@@ -31,7 +31,13 @@ import {
     setActiveConversationBranch,
 } from './context.js';
 import { editConversationMessage } from './generation.js';
-import { computeConversationGroupMemberEdit, describeConversationGroupMemberError, pickConversationGroupFollowTarget } from './group-member-edits.js';
+import {
+    computeConversationGroupMemberEdit,
+    describeConversationGroupMemberError,
+    isConversationGroupMemberActive,
+    pickConversationGroupFollowTarget,
+    resolveConversationGroupOpenTarget,
+} from './group-member-edits.js';
 import {
     applySettingsToPanel,
     handleCharacterMessagePolish,
@@ -366,15 +372,87 @@ function showConversationZoomedAvatar(target) {
     }
 }
 
+function resolveConversationOpenTarget(avatar, { groupId = null, personaId = getConversationPersonaId(), savedOnly = false } = {}) {
+    const requestedGroupId = groupId ? String(groupId).trim() : '';
+    const character = avatar ? getCharacterForAvatar(avatar) : null;
+    const characterAvatar = character?.avatar || '';
+    if (!requestedGroupId) {
+        return { valid: true, character, avatar: characterAvatar || null, groupId: null };
+    }
+
+    const group = getConversationGroupById(requestedGroupId, { personaId });
+    if (!group) {
+        return { valid: false, character: null, avatar: null, groupId: null };
+    }
+
+    const isActive = Boolean(characterAvatar) && isConversationGroupMemberActive(group, characterAvatar);
+    const anchor = !isActive && !savedOnly
+        ? getConversationGroupThreadAnchor(group, { personaId })
+        : null;
+    const resolved = resolveConversationGroupOpenTarget({
+        avatar: characterAvatar,
+        groupId: requestedGroupId,
+        hasCharacterCard: Boolean(characterAvatar),
+        group,
+        anchorAvatar: anchor?.avatar || '',
+        savedOnly,
+    });
+    if (!resolved.valid || !resolved.avatar) {
+        return { valid: false, character: null, avatar: null, groupId: null };
+    }
+
+    const resolvedCharacter = resolved.avatar === characterAvatar
+        ? character
+        : (anchor?.character || getCharacterForAvatar(resolved.avatar));
+    if (!resolvedCharacter?.avatar) {
+        return { valid: false, character: null, avatar: null, groupId: null };
+    }
+
+    return {
+        valid: true,
+        character: resolvedCharacter,
+        avatar: resolvedCharacter.avatar,
+        groupId: resolved.groupId,
+    };
+}
+
 export async function selectConversationThread(avatar, { branchId = '', groupId = null, personaId = getConversationPersonaId(), showToast = false, savedOnly = false, expectedNavigationId = '', navigationGuard = () => true } = {}) {
-    if (!avatar) {
+    const requestedGroupId = groupId ? String(groupId).trim() : '';
+    if (!avatar && !requestedGroupId) {
         return false;
     }
 
     if (!navigationGuard()) return false;
+    const targetPersonaId = personaId || getConversationPersonaId();
+    const resolvedBeforeSwitch = resolveConversationOpenTarget(avatar, {
+        groupId: requestedGroupId || null,
+        personaId: targetPersonaId,
+        savedOnly,
+    });
+    if (!resolvedBeforeSwitch.valid) {
+        return false;
+    }
+    if (branchId && resolvedBeforeSwitch.avatar) {
+        const requestedBranch = getActiveConversationBranch(resolvedBeforeSwitch.avatar, {
+            branchId: String(branchId),
+            groupId: resolvedBeforeSwitch.groupId,
+            personaId: targetPersonaId,
+            create: false,
+        });
+        if (!requestedBranch) {
+            return false;
+        }
+    }
     if (savedOnly) {
-        const branch = getActiveConversationBranch(avatar, { branchId, groupId, personaId, create: false });
-        if (!branch?.navigationId || (expectedNavigationId && branch.navigationId !== expectedNavigationId) || !getCharacterForAvatar(avatar)) return false;
+        const branch = resolvedBeforeSwitch.avatar
+            ? getActiveConversationBranch(resolvedBeforeSwitch.avatar, {
+                branchId,
+                groupId: resolvedBeforeSwitch.groupId,
+                personaId: targetPersonaId,
+                create: false,
+            })
+            : null;
+        if (!resolvedBeforeSwitch.avatar || !branch?.navigationId || (expectedNavigationId && branch.navigationId !== expectedNavigationId)) return false;
         // Persona events must not refresh the old workspace under the new persona.
         conversationState.conversationWorkspaceOpen = false;
     }
@@ -382,11 +460,10 @@ export async function selectConversationThread(avatar, { branchId = '', groupId 
         return false;
     }
 
-    const normalizedGroupId = groupId ? String(groupId) : '';
     if (!navigationGuard()) return false;
-    return openConversationWorkspaceForAvatar(avatar, {
+    return openConversationWorkspaceForAvatar(requestedGroupId ? resolvedBeforeSwitch.avatar : avatar, {
         branchId,
-        groupId: normalizedGroupId || null,
+        groupId: resolvedBeforeSwitch.groupId,
         showToast,
         savedOnly,
         expectedNavigationId,
@@ -1200,15 +1277,17 @@ function emitConversationWorkspaceStateChange() {
 }
 
 export function openConversationWorkspaceForAvatar(avatar, { branchId = '', groupId = null, showToast = true, enable = false, savedOnly = false, expectedNavigationId = '' } = {}) {
-    closeConversationSettings();
-    const character = avatar ? getCharacterForAvatar(avatar) : null;
-    const targetAvatar = character?.avatar || null;
-    const targetGroupId = groupId && targetAvatar && isAvatarInConversationGroup(targetAvatar, groupId) ? String(groupId) : null;
+    const resolved = resolveConversationOpenTarget(avatar, { groupId, savedOnly });
+    if (!resolved.valid) return false;
+    const character = resolved.character;
+    const targetAvatar = resolved.avatar;
+    const targetGroupId = resolved.groupId;
     if (expectedNavigationId && getActiveConversationBranch(targetAvatar, { branchId, groupId: targetGroupId, create: false })?.navigationId !== expectedNavigationId) return false;
     if (savedOnly && (!targetAvatar || (groupId && !targetGroupId) || !getSettings(targetAvatar, { groupId: targetGroupId }).enabled)) return false;
     if (branchId && targetAvatar && !getConversationBranches(targetAvatar, { groupId: targetGroupId }).some(branch => branch.id === String(branchId))) {
         return false;
     }
+    closeConversationSettings();
     const threadChanged = conversationState.conversationSelectedAvatar !== targetAvatar || conversationState.conversationSelectedGroupId !== targetGroupId;
     conversationState.conversationWorkspaceOpen = true;
     conversationState.conversationSelectedAvatar = targetAvatar;

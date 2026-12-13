@@ -1,3 +1,4 @@
+import { formatLocaleSlots } from './localization-format.js';
 import { detectMalformedWrapper, entryDelimiterName, entryDelimiterNameFromKey, malformedWrapperLabel } from './neconyan-lorebook-delimiters.js';
 import { classifyKey, findKeyMatches } from './neconyan-lorebook-keytest.js';
 import { lorebookEntryTitle } from './neconyan-lorebook-tools-core.js';
@@ -28,6 +29,7 @@ export const HEALTH_SEVERITIES = Object.freeze([
 
 const SEVERITY_RANK = { error: 0, warning: 1, info: 2 };
 const GRAPH_RULES = ['recursion-cycle', 'self-trigger'];
+const asWritten = text => text;
 const ALTERNATE_SOURCES = [
     'matchPersonaDescription',
     'matchCharacterDescription',
@@ -77,39 +79,39 @@ function hasAlternateActivation(entry) {
         || ALTERNATE_SOURCES.some(flag => Boolean(entry[flag]));
 }
 
-function entryRules(entry, index, emit) {
+function entryRules(entry, index, emit, translate = asWritten) {
     const title = lorebookEntryTitle(entry);
     const id = String(entry.uid ?? index);
     for (const key of [...usableKeys(entry.key), ...usableKeys(entry.keysecondary)]) {
         if (classifyKey(key) === 'invalid-regex') {
             emit({ rule: 'invalid-regex', severity: 'error', entryIds: [id], details: key.trim(),
-                message: `Entry "${title}" has a regex-shaped key that is not a valid regex - SillyTavern will not treat it as a regex.` }, index);
+                message: formatLocaleSlots(translate('Entry "${0}" has a regex-shaped key that is not a valid regex - SillyTavern will not treat it as a regex.'), title) }, index);
         }
     }
     const malformed = detectMalformedWrapper(String(entry.content ?? ''), [entryDelimiterName(entry), entryDelimiterNameFromKey(entry)]);
     if (malformed) {
         emit({ rule: 'malformed-wrapper', severity: malformed.kind === 'mismatched' ? 'error' : 'warning', entryIds: [id],
-            details: malformedWrapperLabel(malformed), message: `Entry "${title}" content has a malformed whole-content wrapper.` }, index);
+            details: malformedWrapperLabel(malformed), message: formatLocaleSlots(translate('Entry "${0}" content has a malformed whole-content wrapper.'), title) }, index);
     }
     const secondary = Array.isArray(entry.keysecondary) ? entry.keysecondary : [];
     if (secondary.length && entry.constant) {
         emit({ rule: 'secondary-keys-ignored', severity: 'warning', entryIds: [id],
-            message: `Entry "${title}" is constant - SillyTavern ignores all of its keys, including these secondary keys.` }, index);
+            message: formatLocaleSlots(translate('Entry "${0}" is constant - SillyTavern ignores all of its keys, including these secondary keys.'), title) }, index);
     } else if (secondary.length && !entry.selective) {
         emit({ rule: 'secondary-keys-ignored', severity: 'warning', entryIds: [id],
-            message: `Entry "${title}" is not selective - SillyTavern ignores its secondary keys.` }, index);
+            message: formatLocaleSlots(translate('Entry "${0}" is not selective - SillyTavern ignores its secondary keys.'), title) }, index);
     }
     if (entry.selective === true && !secondary.length) {
         emit({ rule: 'selective-without-secondary', severity: 'info', entryIds: [id],
-            message: `Entry "${title}" is selective but has no secondary keys to match against.` }, index);
+            message: formatLocaleSlots(translate('Entry "${0}" is selective but has no secondary keys to match against.'), title) }, index);
     }
     if (!entry.constant && !usableKeys(entry.key).length && !hasAlternateActivation(entry)) {
         emit({ rule: 'never-activatable', severity: 'warning', entryIds: [id],
-            message: `Entry "${title}" has no primary keys and no alternate activation source - it can never activate.` }, index);
+            message: formatLocaleSlots(translate('Entry "${0}" has no primary keys and no alternate activation source - it can never activate.'), title) }, index);
     }
 }
 
-function duplicateKeyRules(entries, emit, defaults) {
+function duplicateKeyRules(entries, emit, defaults, translate = asWritten) {
     const buckets = new Map();
     entries.forEach((entry, index) => {
         if (entry.disable) return;
@@ -150,8 +152,8 @@ function duplicateKeyRules(entries, emit, defaults) {
                 entryIds: members.map(item => String(item.entry.uid ?? item.index)),
                 details,
                 message: sharedGroup
-                    ? `Entries ${names} share the primary key '${details}' - they compete for the same activation, but their shared inclusion group makes the tie intentional.`
-                    : `Entries ${names} share the primary key '${details}' - they compete for the same activation.`,
+                    ? formatLocaleSlots(translate('Entries ${0} share the primary key \'${1}\' - they compete for the same activation, but their shared inclusion group makes the tie intentional.'), names, details)
+                    : formatLocaleSlots(translate('Entries ${0} share the primary key \'${1}\' - they compete for the same activation.'), names, details),
             }, members[0].index);
         }
     }
@@ -210,7 +212,7 @@ function cyclePath(component) {
     return walk(start) ? path : ordered;
 }
 
-function* recursionRules(entries, emit, defaults) {
+function* recursionRules(entries, emit, defaults, translate = asWritten) {
     const nodes = entries.map((entry, index) => ({ entry, index, successors: [], tarjanIndex: -1, lowlink: 0, onStack: false }));
     const targets = nodes.filter(({ entry }) => !entry.disable && !entry.constant && !entry.excludeRecursion && usableKeys(entry.key).length);
     const sources = nodes.filter(({ entry }) => !entry.disable && !entry.preventRecursion);
@@ -227,7 +229,7 @@ function* recursionRules(entries, emit, defaults) {
                 if (matched === undefined) continue;
                 if (target === source) {
                     emit({ rule: 'self-trigger', severity: 'info', entryIds: [String(source.entry.uid ?? source.index)], details: matched.trim(),
-                        message: `Entry "${lorebookEntryTitle(source.entry)}" content contains its own keys - it may activate itself during recursion.` }, source.index);
+                        message: formatLocaleSlots(translate('Entry "${0}" content contains its own keys - it may activate itself during recursion.'), lorebookEntryTitle(source.entry)) }, source.index);
                 } else {
                     source.successors.push(target);
                 }
@@ -240,7 +242,7 @@ function* recursionRules(entries, emit, defaults) {
         const path = cyclePath(component);
         const titles = path.map(node => lorebookEntryTitle(node.entry));
         emit({ rule: 'recursion-cycle', severity: 'warning', entryIds: path.map(node => String(node.entry.uid ?? node.index)),
-            details: [...titles, titles[0]].join(' → '), message: `Entries ${quotedList(titles)} may activate during recursion in a loop.` },
+            details: [...titles, titles[0]].join(' → '), message: formatLocaleSlots(translate('Entries ${0} may activate during recursion in a loop.'), quotedList(titles)) },
         Math.min(...path.map(node => node.index)));
     }
 }
@@ -248,10 +250,11 @@ function* recursionRules(entries, emit, defaults) {
 /**
  * Runs the Health check in steps so a large lorebook does not freeze the page. Yields progress from 0 to 1.
  * @param {object} book Native lorebook
- * @param {{prefs?: object, includeGraphRules?: boolean, defaults?: {caseSensitive?: boolean, matchWholeWords?: boolean}}} options Options
+ * @param {{prefs?: object, includeGraphRules?: boolean, defaults?: {caseSensitive?: boolean, matchWholeWords?: boolean}, translate?: (text: string) => string}} options Options
  * @returns {Generator<number, {diagnostics: object[], hidden: number}>}
  */
-export function* healthCheckSteps(book, { prefs, includeGraphRules = true, defaults = {} } = {}) {
+export function* healthCheckSteps(book, { prefs, includeGraphRules = true, defaults = {}, translate: translator } = {}) {
+    const translate = typeof translator === 'function' ? translator : asWritten;
     const slots = Object.entries(book?.entries ?? {});
     const entries = [];
     const clean = sanitizeHealthPrefs(prefs) ?? { ignoredSignatures: [], mutedRules: [] };
@@ -260,24 +263,24 @@ export function* healthCheckSteps(book, { prefs, includeGraphRules = true, defau
     for (let offset = 0; offset < slots.length; offset += ENTRIES_PER_STEP) {
         slots.slice(offset, offset + ENTRIES_PER_STEP).forEach(([slot, entry], step) => {
             if (hasEditableWorldInfoId(slot, entry)) {
-                entryRules(entry, entries.length, emit);
+                entryRules(entry, entries.length, emit, translate);
                 entries.push(entry);
             } else {
                 emit({ rule: 'damaged-entry', severity: 'error', entryIds: [], details: slot,
-                    message: 'The editor cannot open this entry because its record or ID is damaged.' }, offset + step);
+                    message: translate('The editor cannot open this entry because its record or ID is damaged.') }, offset + step);
             }
         });
         yield 0.05 * Math.min(1, (offset + ENTRIES_PER_STEP) / slots.length);
     }
-    duplicateKeyRules(entries, emit, defaults);
+    duplicateKeyRules(entries, emit, defaults, translate);
     yield 0.1;
     const graphMuted = GRAPH_RULES.every(rule => clean.mutedRules.includes(rule));
     if (includeGraphRules && !graphMuted) {
         if (entries.length > HEALTH_LARGE_BOOK_THRESHOLD) {
             emit({ rule: 'recursion-cycle', severity: 'info', entryIds: [],
-                message: `Lorebook has ${entries.length} entries - the recursion cycle and self-trigger checks are skipped above ${HEALTH_LARGE_BOOK_THRESHOLD} for performance.` }, 0);
+                message: formatLocaleSlots(translate('Lorebook has ${0} entries - the recursion cycle and self-trigger checks are skipped above ${1} for performance.'), entries.length, HEALTH_LARGE_BOOK_THRESHOLD) }, 0);
         } else {
-            for (const progress of recursionRules(entries, emit, defaults)) yield 0.1 + 0.9 * progress;
+            for (const progress of recursionRules(entries, emit, defaults, translate)) yield 0.1 + 0.9 * progress;
         }
     }
     found.sort((a, b) => SEVERITY_RANK[a.diagnostic.severity] - SEVERITY_RANK[b.diagnostic.severity] || a.index - b.index || a.seq - b.seq);

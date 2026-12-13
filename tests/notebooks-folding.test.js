@@ -193,3 +193,127 @@ describe('fold preferences', () => {
         expect(fixture.get()).toEqual(['h_0000000000000000']);
     });
 });
+
+describe('ReDoS hardening', () => {
+    const CPU_LIMIT_MS = 100;
+    const MAX_RUNS = 3;
+
+    function fastestCpuMs(run) {
+        run();
+        let fastest = Infinity;
+        for (let attempt = 0; attempt < MAX_RUNS; attempt++) {
+            const before = process.threadCpuUsage();
+            run();
+            const usage = process.threadCpuUsage(before);
+            const elapsed = (usage.user + usage.system) / 1000;
+            if (elapsed < fastest) fastest = elapsed;
+        }
+        return fastest;
+    }
+
+    function foldInReader(source, headingTags) {
+        const onFold = jest.fn();
+        const host = element('div');
+        host.append(...headingTags);
+        const context = vm.createContext({ headingSections, host, source, onFold });
+        vm.runInContext(functionSource(renderSource, 'decorateHeadingFolds'), context);
+        const elapsed = fastestCpuMs(() => vm.runInContext('decorateHeadingFolds(host, source, { foldedKeys: [], onFold })', context));
+        return { host, onFold, elapsed };
+    }
+
+    test('headingSections and decorateHeadingFolds handle 60k-character ATX, Setext, and fence inputs in linear time', () => {
+        const atxSpacesTitle = 'a' + ' '.repeat(60000) + 'b';
+        const atxTabsTitle = 'a' + '\t'.repeat(60000) + 'b';
+        const atxHashesTitle = 'a' + ' '.repeat(30000) + '#'.repeat(30000) + 'b';
+        const setextTitle = 'a' + ' '.repeat(60000) + 'b';
+
+        for (const [source, expectedLevel, expectedTitle] of [
+            [`# ${atxSpacesTitle}\nBody`, 1, atxSpacesTitle],
+            [`# ${atxTabsTitle}\nBody`, 1, atxTabsTitle],
+            [`# ${atxHashesTitle}\nBody`, 1, atxHashesTitle],
+            [`${setextTitle}\n===\nBody`, 1, setextTitle],
+        ]) {
+            const parseMs = fastestCpuMs(() => headingSections(source));
+            expect(parseMs).toBeLessThan(CPU_LIMIT_MS);
+            const parsed = headingSections(source);
+            expect(parsed).toHaveLength(1);
+            expect(parsed[0].level).toBe(expectedLevel);
+            expect(parsed[0].text).toBe(expectedTitle);
+
+            const { host, elapsed } = foldInReader(source, [element('h1', expectedTitle), element('p', 'Body')]);
+            expect(elapsed).toBeLessThan(CPU_LIMIT_MS);
+            const control = host.children[0].children[0].children[1];
+            expect(control.tagName).toBe('BUTTON');
+            expect(control.getAttribute('aria-expanded')).toBe('true');
+            expect(host.children[0].children[0].children[0].textContent).toBe(expectedTitle);
+            expect(host.children[0].children[1].textContent).toBe('Body');
+        }
+
+        const fenceSource = '`'.repeat(60000) + '\u2028\n# Inside\n';
+        const fenceMs = fastestCpuMs(() => headingSections(fenceSource));
+        expect(fenceMs).toBeLessThan(CPU_LIMIT_MS);
+        expect(headingSections(fenceSource)).toEqual([]);
+        const fenced = foldInReader(fenceSource, [element('pre', fenceSource)]);
+        expect(fenced.elapsed).toBeLessThan(CPU_LIMIT_MS);
+        expect(fenced.host.children.filter(node => node.tagName === 'BUTTON')).toHaveLength(0);
+    });
+
+    test('restoreTaskBoxes handles 60k blank and whitespace lines in linear time', () => {
+        const makeListItem = text => {
+            const classes = new Set();
+            const childNodes = [{ nodeType: 3, nodeValue: text }];
+            return {
+                childNodes,
+                classSet: classes,
+                classList: {
+                    contains: name => classes.has(name),
+                    add: name => classes.add(name),
+                },
+                get firstChild() {
+                    return this.childNodes[0] ?? null;
+                },
+                prepend(...nodes) {
+                    this.childNodes.unshift(...nodes.map(node => typeof node === 'string' ? { nodeType: 3, nodeValue: node } : node));
+                },
+            };
+        };
+
+        for (const [body, itemText, expectedChecked, expectedLabel, expectedText] of [
+            ['\n'.repeat(60000) + '- [x] done', '[x] done', true, 'Done', 'done'],
+            [' \n'.repeat(60000) + '1. [ ] todo', '[ ] todo', false, 'Not done', 'todo'],
+        ]) {
+            let lastItem = null;
+            const context = vm.createContext({
+                readerControl: el => el,
+                container: null,
+                body,
+            });
+            vm.runInContext(functionSource(renderSource, 'restoreTaskBoxes'), context);
+            const elapsed = fastestCpuMs(() => {
+                lastItem = makeListItem(itemText);
+                context.container = {
+                    ownerDocument: {
+                        createElement: tag => ({
+                            tagName: tag.toUpperCase(),
+                            type: '',
+                            checked: false,
+                            disabled: false,
+                            attributes: {},
+                            setAttribute(name, value) { this.attributes[name] = value; },
+                            getAttribute(name) { return this.attributes[name]; },
+                        }),
+                    },
+                    querySelectorAll: selector => (selector === 'li' ? [lastItem] : []),
+                };
+                vm.runInContext('restoreTaskBoxes(container, body)', context);
+            });
+            expect(elapsed).toBeLessThan(CPU_LIMIT_MS);
+            expect(lastItem.classSet.has('notes-task')).toBe(true);
+            expect(lastItem.childNodes[0].type).toBe('checkbox');
+            expect(lastItem.childNodes[0].checked).toBe(expectedChecked);
+            expect(lastItem.childNodes[0].disabled).toBe(true);
+            expect(lastItem.childNodes[0].attributes['aria-label']).toBe(expectedLabel);
+            expect(lastItem.childNodes[2].nodeValue).toBe(expectedText);
+        }
+    });
+});

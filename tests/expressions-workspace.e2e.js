@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead, settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { createMockRoleplayStore } from './roleplay-browser-fixture.js';
 import { waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
 
@@ -16,7 +16,7 @@ const requestJson = request => JSON.parse((request.headers()['content-encoding']
 // A settings read sent just before a test ends is still being fetched when the context closes.
 test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'wait' }));
 
-async function fixture(page, palette = theme) {
+async function fixture(page, palette = theme, preferences = {}) {
     let settings;
     const envelope = Promise.withResolvers();
     const storage = createMockRoleplayStore(async () => (await envelope.promise).roleplayAccount);
@@ -29,12 +29,14 @@ async function fixture(page, palette = theme) {
         if (isScopedSettingsRead(route.request())) return route.continue();
         const data = await (await route.fetch()).json();
         envelope.resolve(data);
+        const firstLoad = !settings;
         settings ??= JSON.parse(data.settings);
         settings.firstRun = false;
         settings.accountStorage = { ...settings.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped' };
         // Other suites persist Shell Styles with translucent/gradient buttons.
         // This fixture measures the opaque Calico palette, so own both appearance settings.
-        Object.assign(settings.power_user, palette, { theme: palette.name, neconyan_shell_style: 'calico', chat_display: 6 });
+        Object.assign(settings.power_user, palette, { theme: palette.name, neconyan_shell_style: 'calico', chat_display: preferences.chat_display ?? 6 });
+        if (firstLoad) Object.assign(settings.power_user, preferences);
         settings.power_user.personas = { 'robin.png': 'Robin', 'robin-alt.png': 'Robin' };
         settings.power_user.persona_descriptions = { 'robin.png': { description: 'Blue eyes and a green coat.' }, 'robin-alt.png': { description: 'Red hair and a blue jacket.' } };
         settings.extension_settings.expressions = { ...settings.extension_settings.expressions, api: 99, showDefault: true };
@@ -57,7 +59,10 @@ async function fixture(page, palette = theme) {
     });
     await page.route('**/api/groups/all', route => storage.readGroups(route, []));
     await page.route('**/api/chats/get', route => storage.read(route));
-    await page.route('**/api/chats/save', route => storage.save(route));
+    await page.route('**/api/chats/save', async route => {
+        await storage.save(route);
+        state.savedChat = requestJson(route.request()).chat;
+    });
     await page.route('**/api/sprites/get?**', route => {
         const folder = new URL(route.request().url()).searchParams.get('name');
         state.folders.push(folder);
@@ -94,6 +99,126 @@ async function fixture(page, palette = theme) {
     await expect(page.locator('#expression_api')).toBeVisible();
     return state;
 }
+
+async function expectJoy(page) {
+    const sprite = page.locator('#expression-image');
+    await expect(sprite).toHaveAttribute('src', /\/joy\.png$/);
+    await expect(sprite).toBeVisible();
+    await sprite.evaluate(image => image.decode());
+    expect(await sprite.evaluate(image => image.naturalWidth > 0 && image.naturalHeight > 0)).toBe(true);
+    await settleCssTransitions(page);
+}
+
+async function setSidebar(page, expanded) {
+    const toggle = page.locator('#neconyan-sidebar-toggle');
+    if (await toggle.getAttribute('aria-expanded') !== String(expanded)) await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', String(expanded));
+}
+
+async function editSprite(page, action, dx, dy) {
+    const holder = page.locator('#expression-holder');
+    const before = await holder.boundingBox();
+    const grip = await page.locator('#expression-holderheader').boundingBox();
+    const drag = action === 'drag';
+    const x = drag ? grip.x + grip.width / 2 : before.x + before.width - 4;
+    const y = drag ? grip.y + grip.height / 2 : before.y + before.height - 4;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 10 });
+    await page.mouse.up();
+    await settleCssTransitions(page);
+    const after = await holder.boundingBox();
+    const expected = drag ? { x: dx, y: dy, width: 0, height: 0 } : { x: 0, y: 0, width: dx, height: dy };
+    for (const [key, delta] of Object.entries(expected)) {
+        expect(Math.abs(after[key] - before[key] - delta), [action, key, JSON.stringify({ before, after })].join(' ')).toBeLessThanOrEqual(2);
+    }
+    return after;
+}
+
+test.describe('MoveUI expression grip and resize', () => {
+    test.use({ serviceWorkers: 'block', viewport: { width: 1280, height: 900 }, contextOptions: { reducedMotion: 'reduce' } });
+    test('saved sprite clears Send and pinned Characters without changing the saved bounds', async ({ page }) => {
+        await page.addInitScript(() => window.localStorage.setItem('neconyan-moving-ui-device', 'sprite-test'));
+        const movingUIViewport = await page.evaluate(() => ({
+            device: 'sprite-test', width: window.innerWidth, height: window.innerHeight,
+            screenWidth: window.screen.width, screenHeight: window.screen.height, pixelRatio: window.devicePixelRatio,
+        }));
+        const original = { left: 956, top: 70, width: 196, height: 810, right: 128, bottom: 20, margin: 'unset' };
+        const state = await fixture(page, theme, { movingUI: true, movingUIState: { 'expression-holder': original }, movingUIViewport, waifuMode: false, chat_display: 0 });
+        await page.locator('#image_list [data-filename="joy.png"]').click();
+        await page.getByRole('button', { name: 'Close Settings', exact: true }).click();
+        await expect(page.locator('#expression_api')).toBeHidden();
+        await setSidebar(page, true);
+        await expectJoy(page);
+
+        const holder = page.locator('#expression-holder');
+        const form = page.locator('#form_sheld');
+        const send = page.locator('#send_but');
+        await send.evaluate(button => button.style.setProperty('display', 'inline-flex', 'important'));
+        await settleCssTransitions(page);
+        const box = await holder.boundingBox();
+        expect(box.x).toBe(original.left);
+        expect(box.y + box.height).toBeLessThanOrEqual((await form.boundingBox()).y);
+        await send.hover();
+
+        await page.locator('#neconyan-workspace-rail [data-neconyan-route="characters"]').click();
+        const dock = page.locator('#sb_character_dock_toggle');
+        await dock.click();
+        const pinned = page.locator('#right-nav-panel.pinnedOpen');
+        await expect(pinned).toBeVisible();
+        await settleCssTransitions(page);
+        const moved = await holder.boundingBox();
+        expect(moved.x + moved.width).toBeLessThanOrEqual((await pinned.boundingBox()).x);
+        await page.locator('#expression-holderheader').hover();
+        await dock.click();
+        await page.locator('#sb_character_shell_close').click();
+        await expect(page.locator('#right-nav-panel')).toBeHidden();
+        await form.evaluate(element => element.style.setProperty('display', 'none', 'important'));
+        await settleCssTransitions(page);
+        expect(await holder.boundingBox()).toEqual({ x: original.left, y: original.top, width: original.width, height: original.height });
+        await expect.poll(() => state.savedSettings?.power_user.movingUIState['expression-holder']).toEqual(original);
+    });
+
+    for (const rail of ['expanded', 'collapsed']) {
+        for (const first of ['resize', 'drag']) {
+            const gestures = first === 'resize' ? [['resize', -18, -18], ['drag', 100, -210]] : [['drag', 100, -210]];
+            test(`${rail} ${first} first`, async ({ page }) => {
+                const state = await fixture(page, theme, { movingUI: true, movingUIState: {}, movingUIViewport: null, waifuMode: false, chat_display: 0 });
+                await page.locator('#image_list [data-filename="joy.png"]').click();
+                await expectJoy(page);
+                await page.getByRole('button', { name: 'Close Settings', exact: true }).click();
+                await expect(page.locator('#expression_api')).toBeHidden();
+                await setSidebar(page, rail === 'expanded');
+                await expectJoy(page);
+
+                for (const gesture of gestures) await editSprite(page, ...gesture);
+                const edited = await editSprite(page, 'resize', 40, 30);
+                const saved = () => state.savedSettings?.power_user.movingUIState['expression-holder'];
+                await expect.poll(() => saved()?.width).toBe(edited.width);
+                expect(saved()).toMatchObject({ left: edited.x, top: edited.y, height: edited.height });
+                const viewport = () => page.evaluate(() => ({
+                    device: window.localStorage.getItem('neconyan-moving-ui-device'),
+                    width: window.innerWidth, height: window.innerHeight,
+                    screenWidth: window.screen.width, screenHeight: window.screen.height, pixelRatio: window.devicePixelRatio,
+                }));
+                const identity = await viewport();
+                expect(identity.device).toBeTruthy();
+                expect(state.savedSettings.power_user.movingUIViewport).toEqual(identity);
+                await expect.poll(() => state.savedChat?.at(-1).extra?.neconyanExpression?.src).toMatch(/\/joy\.png$/);
+                await page.reload();
+                await page.waitForFunction(() => window.SillyTavern?.getContext().characters.length);
+                await page.evaluate(() => window.SillyTavern.getContext().selectCharacterById(0, { switchMenu: false }));
+                await expectJoy(page);
+                expect(await viewport()).toEqual(identity);
+                const restored = await page.locator('#expression-holder').boundingBox();
+                for (const [key, value] of Object.entries(edited)) expect(Math.abs(restored[key] - value)).toBeLessThanOrEqual(2);
+                await editSprite(page, 'drag', 60, -40);
+                await editSprite(page, 'resize', 20, 20);
+                expect(state.errors).toEqual([]);
+            });
+        }
+    }
+});
 
 async function inputPopup(page, value) {
     const popup = page.locator('dialog[open]').last();

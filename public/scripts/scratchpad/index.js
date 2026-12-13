@@ -6,7 +6,7 @@
 import { getActiveGenerationAcknowledgement, messageFormatting, saveSettings } from '../../script.js';
 import { escapeHtml } from './escape-html.js';
 import { stripForeignPortraitUrls, strictReplySanitizerOverrides } from '../neconyan-conversation/reply-sanitizer.js';
-import { loadStylesheetAsync } from '../dynamic-styles.js';
+import { loadScratchpadStylesheet } from './stylesheet.js';
 import { event_types, eventSource } from '../events.js';
 import { extension_settings } from '../extensions.js';
 import * as i18n from '../i18n.js';
@@ -89,7 +89,6 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261208-scratchpad-fullscreen-2';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;
@@ -5433,7 +5432,7 @@ export async function openScratchpad({ tab = '', note = null, assistant = '', ca
             console.warn('[Scratchpad]', error);
             return null;
         }),
-        loadStylesheetAsync(STYLESHEET, { id: 'neconyan-scratchpad-css' }).catch(() => null),
+        loadScratchpadStylesheet().catch(() => null),
     ]);
     if (!isLatest() || !canOpen()) return false;
     app.library = library ?? { assistants: [], revision: 0 };

@@ -350,6 +350,67 @@ describe('Scratchpad reply parsing', () => {
         expect(normaliseChange({ type: 'chat', action: 'insert', after: 3, speaker: 'narrator', text: 'Rain.' })).toMatchObject({ speaker: 'character' });
     });
 
+    test('keeps comma-bearing regex keywords whole in comma-separated string proposals on add and edit', () => {
+        const add = normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', title: 'Fog', keys: '/fog{1,3}/, pier', content: 'Mist rolls in.' });
+        expect(add.keys).toEqual(['/fog{1,3}/', 'pier']);
+        const edit = normaliseChange({ type: 'lorebook', action: 'edit', book: 'Harbour', uid: 0, keys: '/fog{1,3}/, pier' });
+        expect(edit.keys).toEqual(['/fog{1,3}/', 'pier']);
+        const [part] = splitReply(fence({ type: 'lorebook', action: 'add', book: 'Harbour', title: 'Fog', keys: '/fog{1,3}/, pier', content: 'Mist rolls in.' }));
+        expect(part).toMatchObject({ error: '', change: { keys: ['/fog{1,3}/', 'pier'] } });
+    });
+
+    test('splits adjacent comma-bearing regexes, escaped slashes and character classes in proposed key strings', () => {
+        const keysOf = value => normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: value }).keys;
+        expect(keysOf('/a,b/g, /c,d/g')).toEqual(['/a,b/g', '/c,d/g']);
+        expect(keysOf('/a,b/g,/c,d/g')).toEqual(['/a,b/g', '/c,d/g']);
+        expect(keysOf('/a\\/b,c/i, pier')).toEqual(['/a\\/b,c/i', 'pier']);
+        expect(keysOf('/a\\\\\\/,b/, pier')).toEqual(['/a\\\\\\/,b/', 'pier']);
+        expect(keysOf('x/y, /a,b/g')).toEqual(['x/y', '/a,b/g']);
+        expect(keysOf('/[\\/,]/, /[,]/, /[a,b]{1,2}/g, pier')).toEqual(['/[\\/,]/', '/[,]/', '/[a,b]{1,2}/g', 'pier']);
+        expect(keysOf(' , , /fog{1,3}/ , , pier , ')).toEqual(['/fog{1,3}/', 'pier']);
+        expect(keysOf('\n /fog{1,3}/ \t,\n pier ')).toEqual(['/fog{1,3}/', 'pier']);
+    });
+
+    test('handles plain slashes, empty strings, arrays and unescaped character-class slashes consistently in proposals', () => {
+        const keysOf = value => normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: value }).keys;
+        expect(keysOf('and/or, x, y')).toEqual(['and/or', 'x', 'y']);
+        expect(keysOf('')).toEqual([]);
+        expect(keysOf('   ')).toEqual([]);
+        expect(keysOf(',,,')).toEqual([]);
+        expect(keysOf(['/fog{1,3}/', '/me', '/gm', 'pier'])).toEqual(['/fog{1,3}/', '/me', '/gm', 'pier']);
+        // World Info requires `/` to be escaped as `\/` even inside `[...]` (parseWorldInfoKeyRegex rejects unescaped `/`).
+        expect(keysOf('/[/,]/, pier')).toEqual(['/[/', ']/', 'pier']);
+        expect(normaliseChange({ type: 'lorebook', action: 'edit', book: 'Harbour', uid: 0, keysecondary: ['/fog{1,3}/', 'pier'] }).keysecondary)
+            .toEqual(['/fog{1,3}/', 'pier']);
+        expect(() => normaliseChange({ type: 'lorebook', action: 'edit', book: 'Harbour', uid: 0, keysecondary: '/fog{1,3}/, pier' }))
+            .toThrow('Lorebook keysecondary must be a list of strings.');
+    });
+
+    test('applies the 200-key count limit and 500-char length limit after regex-aware splitting of proposed key strings', () => {
+        const atLimit = [...Array.from({ length: 199 }, (_, index) => `k${index}`), '/fog{1,3}/'].join(', ');
+        const parsed = normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: atLimit });
+        expect(parsed.keys).toHaveLength(200);
+        expect(parsed.keys[199]).toBe('/fog{1,3}/');
+
+        const overCount = [...Array.from({ length: 200 }, (_, index) => `k${index}`), '/fog{1,3}/'].join(', ');
+        expect(() => normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: overCount }))
+            .toThrow('Lorebook keys cannot have more than 200 items.');
+
+        const overLengthRegex = `/${'a'.repeat(250)},${'b'.repeat(250)}/i`;
+        let caption;
+        try { normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: overLengthRegex }); } catch (error) { caption = error.caption; }
+        expect(caption).toEqual({ kind: 'keyword-length', field: 'keys', limit: 500 });
+        expect(() => normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', content: 'Body', keys: overLengthRegex }))
+            .toThrow('Each keyword in Lorebook keys must be 500 characters or fewer.');
+    });
+
+    test('keeps a proposed comma-string regex intact on both untouched and edited Review lines after M144', () => {
+        const proposal = normaliseChange({ type: 'lorebook', action: 'add', book: 'Harbour', title: 'Fog', keys: '/fog{1,3}/, pier', content: 'Mist rolls in.' });
+        const shown = formatEntry(proposal);
+        expect(parseEntry(shown, proposal, 0).keys).toEqual(['/fog{1,3}/', 'pier']);
+        expect(parseEntry(shown.replace('pier', 'dock'), proposal, 0).keys).toEqual(['/fog{1,3}/', 'dock']);
+    });
+
     test('rejects changes that cannot be applied safely', () => {
         expect(() => normaliseChange([])).toThrow('not a JSON object');
         expect(() => normaliseChange({ type: 'lorebook', action: 'add', content: 'x' })).toThrow('which lorebook');
@@ -504,6 +565,93 @@ describe('Scratchpad reply parsing', () => {
         expect(parseField('tags', formatField('tags', ['a', 'b']))).toEqual(['a', 'b']);
         expect(parseField('description', 'Text')).toBe('Text');
     });
+
+    test('parseEntry caps edited lorebook titles at 300 chars and edited content at 200,000 chars', () => {
+        const fallback = { title: 'Old', keys: ['k'], constant: false, content: 'Old body' };
+        const atTitleLimit = 't'.repeat(300);
+        const overTitle = 't'.repeat(301);
+        const cutSpaceTitle = `${'a'.repeat(299)} b`;
+        expect(parseEntry(`Title: ${atTitleLimit}\nKeys: k\nAlways active: no\n\nBody`, fallback).title).toBe(atTitleLimit);
+        expect(parseEntry(`Title: ${overTitle}\nKeys: k\nAlways active: no\n\nBody`, fallback).title).toBe(atTitleLimit);
+        expect(parseEntry(`Title: ${cutSpaceTitle}\nKeys: k\nAlways active: no\n\nBody`, fallback).title).toBe('a'.repeat(299));
+
+        const atContentLimit = 'c'.repeat(200_000);
+        const overContent = 'c'.repeat(200_005);
+        expect(parseEntry(`Title: Old\nKeys: k\nAlways active: no\n\n${atContentLimit}`, fallback).content).toBe(atContentLimit);
+        expect(parseEntry(`Title: Old\nKeys: k\nAlways active: no\n\n${overContent}`, fallback).content).toBe(atContentLimit);
+    });
+
+    test('parseEntry caps edited header-less fallback content at 200,000 chars', () => {
+        const fallback = { title: 'Kept', keys: ['k'], constant: false, content: 'Old body' };
+        const shortFallback = 'x'.repeat(200_005);
+        expect(parseEntry(shortFallback, fallback).content).toBe('x'.repeat(200_000));
+
+        const missingHeader = `${'y'.repeat(200_005)}\nline2\nline3\nline4`;
+        expect(parseEntry(missingHeader, fallback).content).toBe('y'.repeat(200_000));
+
+        const untouchedLong = 'f'.repeat(200_005);
+        expect(parseEntry(untouchedLong, { ...fallback, content: untouchedLong }).content).toBe(untouchedLong);
+    });
+
+    test('parseEntry preserves untouched live lorebook titles and content that exceed proposal caps', () => {
+        const longTitle = 'L'.repeat(310);
+        const bodyEdit = parseEntry(
+            `Title: ${longTitle}\nKeys: k\nAlways active: no\n\nEdited body`,
+            { title: longTitle, keys: ['k'], constant: false, content: 'Old body' },
+        );
+        expect(bodyEdit).toMatchObject({ title: longTitle, content: 'Edited body' });
+
+        const longContent = 'c'.repeat(200_005);
+        const titleEdit = parseEntry(
+            `Title: New title\nKeys: k\nAlways active: no\n\n${longContent}`,
+            { title: 'Old', keys: ['k'], constant: false, content: longContent },
+        );
+        expect(titleEdit).toMatchObject({ title: 'New title', content: longContent });
+
+        const longCrlfContent = `${'c\r\n'.repeat(66_669)}tail`;
+        const normalizedLongCrlf = longCrlfContent.replaceAll('\r\n', '\n');
+        const crlfTitleEdit = parseEntry(
+            `Title: New title\nKeys: k\nAlways active: no\n\n${normalizedLongCrlf}`,
+            { title: 'Old', keys: ['k'], constant: false, content: longCrlfContent },
+        );
+        expect(crlfTitleEdit).toMatchObject({ title: 'New title', content: normalizedLongCrlf });
+    });
+
+    test('parseEntry still rejects >500-char edited keywords even when the title also exceeds 300 chars', () => {
+        const fallback = { title: 'Old', keys: ['k'], constant: false };
+        const draft = `Title: ${'t'.repeat(305)}\nKeys: ${'x'.repeat(501)}\nAlways active: no\n\nBody`;
+        let caption;
+        try {
+            parseEntry(draft, fallback, 1);
+        } catch (error) {
+            caption = error.caption;
+        }
+        expect(caption).toEqual({ kind: 'keyword-length', field: 'keys', limit: 500 });
+        expect(() => parseEntry(draft, fallback, 1)).toThrow('500 characters or fewer');
+    });
+
+    test('parseField caps tags and greeting lists at 200 items', () => {
+        const exactTags = Array.from({ length: 200 }, (_, index) => `tag-${index}`);
+        expect(parseField('tags', exactTags.join(', '))).toEqual(exactTags);
+        const overTags = ['', ' ', ...Array.from({ length: 205 }, (_, index) => ` tag-${index} `)];
+        expect(parseField('tags', overTags.join(','))).toEqual(exactTags);
+
+        const exactGreetings = Array.from({ length: 200 }, (_, index) => `Greeting ${index}`);
+        expect(parseField('alternate_greetings', exactGreetings.join('\n---\n'))).toEqual(exactGreetings);
+        const overGreetings = ['   ', ...Array.from({ length: 205 }, (_, index) => `  Greeting ${index}  `)];
+        expect(parseField('alternate_greetings', overGreetings.join('\n---\n'))).toEqual(exactGreetings);
+        expect(parseField('group_only_greetings', overGreetings.join('\n---\n'))).toEqual(exactGreetings);
+    });
+
+    test('parseField caps character text fields at 200,000 chars', () => {
+        const atLimit = 'd'.repeat(200_000);
+        const overLimit = 'd'.repeat(200_005);
+        expect(parseField('description', atLimit)).toBe(atLimit);
+        expect(parseField('description', overLimit)).toBe(atLimit);
+        expect(parseField('name', atLimit)).toBe(atLimit);
+        expect(parseField('name', overLimit)).toBe(atLimit);
+        expect(() => parseField('name', `${' '.repeat(200_001)}Nova`)).toThrow('The character name cannot be empty.');
+    });
 });
 
 describe('M145 lorebook draft vocabulary', () => {
@@ -577,6 +725,21 @@ describe('M145 lorebook draft vocabulary', () => {
         expect(parseEntry(unchanged, fallback, 2, german).keys).toEqual([' spaced ', '/a,b/c']);
         expect(() => parseEntry(formatEntry({ ...fallback, keys: ['x'.repeat(501)] }, german), fallback, 2, german)).toThrow(/500/);
         expect(parseEntry(formatEntry({ ...fallback, keys: ['x'.repeat(500)] }, german), fallback, 2, german).keys).toEqual(['x'.repeat(500)]);
+    });
+
+    test('caps edited German-header titles at 300 chars without counting the prefix and content at 200,000 chars', () => {
+        const fallback = { title: 'Alt', keys: ['k'], constant: false, content: 'Alt' };
+        const exactTitle = 'g'.repeat(300);
+        const exactDraft = `Titel: ${exactTitle}\nSchlüssel: k\nImmer aktiv: nein\n\nInhalt`;
+        expect(parseEntry(exactDraft, fallback, 1, german).title).toBe(exactTitle);
+
+        const overDraft = `Titel: ${'g'.repeat(305)}\nSchlüssel: k\nImmer aktiv: ja\n\n${'b'.repeat(200_005)}`;
+        expect(parseEntry(overDraft, fallback, 1, german)).toEqual({
+            title: exactTitle,
+            keys: ['k'],
+            constant: true,
+            content: 'b'.repeat(200_000),
+        });
     });
 
     const m144Cases = [

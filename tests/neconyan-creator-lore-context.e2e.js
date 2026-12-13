@@ -155,9 +155,24 @@ for (const phone of [false, true]) {
         await expect(creator.getByRole('checkbox', { name: 'Include active global lorebooks', exact: true })).toBeChecked();
 
         // 'Attach existing' is a searchable list too; a ticked row becomes one of the card's own books.
-        await pickFrom(creator, page, 'creator-attach-picker-button', 'creator-attach-picker-panel', 'Crew Roster');
+        await creator.locator('#creator-attach-picker-button').click();
+        const attachPanel = page.locator('#creator-attach-picker-panel');
+        await expect(attachPanel).toBeVisible();
+        await expect(attachPanel.locator('.sb-chat-picker-row')).toHaveCount(3);
+        await expect(attachPanel.locator('.sb-chat-picker-count')).toHaveText('3');
+        await expect(attachPanel.locator('.sb-chat-picker-owner')).toHaveText('3 library lorebooks');
+        await attachPanel.locator('input').first().fill('Crew ');
+        await attachPanel.locator('.sb-chat-picker-row', { hasText: 'Crew Roster' }).click();
+        await expect(attachPanel).toBeHidden();
         await expect(creator.locator('section.creator-book').filter({ hasText: 'Crew Roster' })).toHaveCount(1);
         await expect(creator.locator('.creator-reference-chip')).toHaveText(['Harbour Setting']);
+        await creator.locator('#creator-attach-picker-button').click();
+        await expect(attachPanel).toBeVisible();
+        await expect(attachPanel.locator('.sb-chat-picker-row')).toHaveCount(2);
+        await expect(attachPanel.locator('.sb-chat-picker-count')).toHaveText('2');
+        await expect(attachPanel.locator('.sb-chat-picker-owner')).toHaveText('2 library lorebooks');
+        await attachPanel.locator('.sb-chat-picker-close').click();
+        await expect(attachPanel).toBeHidden();
         await shot(page, `creator-lore-context-lorebooks-${size}`);
 
         // The model receives the card's book, the reference book and the global book, each marked by who owns it.

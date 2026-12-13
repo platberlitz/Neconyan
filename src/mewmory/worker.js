@@ -26,7 +26,8 @@ const atCapacity = (directories, automatic) => running.size >= MAX_RUNNING
         || [...running.values()].filter(entry => entry.root === directories.root).length >= 2));
 // Reconciling a story re-reads its chat, cards, lorebooks and files, and with dozens of enabled
 // chats that kept the server busy for most of every scan while nothing had changed. A story is
-// reconciled again only when one of those files changes, or every ten minutes as a safety net.
+// reconciled again only when one of those files changes, once a pending automatic retry becomes due,
+// or every ten minutes as a safety net.
 const RECONCILE_REFRESH_MS = 10 * 60_000;
 const reconciled = new Map();
 const attemptedVisibilityRestores = new Set();
@@ -71,6 +72,14 @@ const automaticRetryAllowed = (previous, state, config, now = Date.now()) => {
     if (previous.settings && previous.settings !== settingsFingerprint(config)) return true;
     if (Number(previous.retryAt) > now) return false;
     return Boolean(previous.busy) || previous.fingerprint !== fingerprint(state, config);
+};
+// When an automatic update is held back only by its backoff timer, return the timestamp when it becomes due.
+const nextAutomaticRetryAt = (previous, state, config, now = Date.now()) => {
+    if (previous?.status !== 'failed') return null;
+    if (previous.settings && previous.settings !== settingsFingerprint(config)) return null;
+    const retryAt = Number(previous.retryAt);
+    if (!Number.isFinite(retryAt) || retryAt <= now) return null;
+    return Boolean(previous.busy) || previous.fingerprint !== fingerprint(state, config) ? retryAt : null;
 };
 // Automatic updates follow the chat being played. Reading every enabled chat in the background spent
 // most of the day's tokens on chats nobody had open; the others catch up when they are next replied in,
@@ -253,6 +262,10 @@ export async function scanProcessing(directories, call, { reconcile = true } = {
     const stories = (await listStoriesGradually(directories)).sort((a, b) => b.updatedAt - a.updatedAt);
     const seen = new Set();
     const followed = mostRecentChat(directories, stories);
+    let nextRetryAt = null;
+    const rememberRetry = at => {
+        if (Number.isFinite(at) && (nextRetryAt === null || at < nextRetryAt)) nextRetryAt = at;
+    };
     for (const [index, story] of stories.entries()) {
         const key = statePath(directories, story.locator);
         seen.add(key);
@@ -280,17 +293,24 @@ export async function scanProcessing(directories, call, { reconcile = true } = {
                 continue;
             }
             if (!story.enabled) continue;
-            const canProcess = story.processing?.status === 'running' || (automaticAllowed && config.roles.extractor.enabled);
+            const checkAutomatic = automaticAllowed && config.roles.extractor.enabled;
+            const canProcess = story.processing?.status === 'running' || checkAutomatic;
             if (!canProcess && !story.reviewing && !running.has(reviewKey(key))) continue;
             let state;
             let chat;
             if (reconcile) {
                 chat = fileStamp(chatPath(directories, story.locator));
                 const last = reconciled.get(key);
-                if (last?.idle && Date.now() - last.at < RECONCILE_REFRESH_MS
-                    && last.stamp === hash([shared, chat, fileStamp(key)])) continue;
+                const now = Date.now();
+                const pendingRetry = checkAutomatic && Number.isFinite(last?.retryAt) ? last.retryAt : null;
+                const retryDue = pendingRetry !== null && now >= pendingRetry;
+                if (last?.idle && now - last.at < RECONCILE_REFRESH_MS && !retryDue
+                    && last.stamp === hash([shared, chat, fileStamp(key)])) {
+                    rememberRetry(pendingRetry);
+                    continue;
+                }
                 // The periodic pass is the safety net for an input nothing noticed changing, so it reconciles from scratch.
-                state = await loadCurrentState(directories, story.locator, { fresh: Boolean(last?.idle) && Date.now() - last.at >= RECONCILE_REFRESH_MS });
+                state = await loadCurrentState(directories, story.locator, { fresh: Boolean(last?.idle) && now - last.at >= RECONCILE_REFRESH_MS });
             } else {
                 state = readStateShared(directories, story.locator);
             }
@@ -306,22 +326,28 @@ export async function scanProcessing(directories, call, { reconcile = true } = {
             }
             const previous = state.processing;
             let idle = false;
+            let retryAt = null;
             if (atCapacity(directories, previous?.status !== 'running' || previous.automatic)) continue;
+            const decisionNow = Date.now();
+            const hasPending = checkAutomatic
+                && pendingSources(state, config, { checkpoint: config.excludeHistory, unreadOnly: true }).length > 0;
             if (previous?.status === 'running' && (!previous.automatic || automaticAllowed)) {
                 await startProcessing(directories, story.locator, previous, call);
-            } else if (automaticAllowed && config.roles.extractor.enabled
-                && pendingSources(state, config, { checkpoint: config.excludeHistory, unreadOnly: true }).length
-                && automaticRetryAllowed(previous, state, config)) {
+            } else if (hasPending && automaticRetryAllowed(previous, state, config, decisionNow)) {
                 await startProcessing(directories, story.locator, { all: true, checkpoint: config.excludeHistory, automatic: true }, call);
-            } else if (automaticAllowed && config.roles.extractor.enabled
+            } else if (checkAutomatic
                 && !running.has(reviewKey(key)) && state.reviewBatches?.some(batch => batch.automatic)) {
                 const job = state.reviewBatches.find(batch => batch.automatic);
                 await startPendingReview(directories, story.locator, { id: job.id, automatic: true }, call);
             } else {
                 idle = true;
+                if (hasPending) {
+                    retryAt = nextAutomaticRetryAt(previous, state, config, decisionNow);
+                    rememberRetry(retryAt);
+                }
             }
             // The chat is stamped as it was before the read, so a save during it is noticed next time.
-            if (reconcile) reconciled.set(key, { idle, at: Date.now(), stamp: hash([shared, chat, fileStamp(key)]) });
+            if (reconcile) reconciled.set(key, { idle, at: Date.now(), stamp: hash([shared, chat, fileStamp(key)]), retryAt });
         } catch (error) {
             reconciled.delete(key);
             console.warn('[Mewmory] Could not schedule story:', error.message);
@@ -331,6 +357,7 @@ export async function scanProcessing(directories, call, { reconcile = true } = {
     for (const key of reconciled.keys()) {
         if (path.dirname(key) === directory && !seen.has(key)) reconciled.delete(key);
     }
+    return nextRetryAt;
 }
 
 /** Safe start: stop interrupted processing from resuming by itself; its saved memory is kept for a manual retry. */
@@ -379,19 +406,35 @@ export function startMewmoryWorker(getDirectories, call, { firstScanDelayMs = 0 
     let scanning = false;
     let pending = false;
     let scheduled;
+    let retryTimer = null;
     let firstUser = 0;
     let started = false;
+    const scheduleRetry = at => {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+        if (!started || !Number.isFinite(at)) return;
+        const delayMs = Math.min(2 ** 31 - 1, Math.max(0, at - Date.now()));
+        retryTimer = setTimeout(() => {
+            retryTimer = null;
+            void scan();
+        }, delayMs);
+        retryTimer.unref();
+    };
     const scan = async (reconcile = true) => {
         if (scanning) {
             pending = true;
             return;
         }
         scanning = true;
+        let earliestRetryAt = null;
         try {
             const users = await getDirectories();
             for (let index = 0; index < users.length; index++) {
                 try {
-                    await scanProcessing(users[(firstUser + index) % users.length], call, { reconcile });
+                    const nextRetryAt = await scanProcessing(users[(firstUser + index) % users.length], call, { reconcile });
+                    if (Number.isFinite(nextRetryAt) && (earliestRetryAt === null || nextRetryAt < earliestRetryAt)) {
+                        earliestRetryAt = nextRetryAt;
+                    }
                 } catch (error) {
                     console.warn('[Mewmory] Could not scan an account’s saved stories:', error.message);
                 }
@@ -401,6 +444,7 @@ export function startMewmoryWorker(getDirectories, call, { firstScanDelayMs = 0 
             console.warn('[Mewmory] Could not scan saved stories:', error.message);
         } finally {
             scanning = false;
+            scheduleRetry(earliestRetryAt);
             if (pending) {
                 pending = false;
                 wake();
@@ -430,6 +474,8 @@ export function startMewmoryWorker(getDirectories, call, { firstScanDelayMs = 0 
     return () => {
         started = false;
         clearTimeout(delay);
+        clearTimeout(retryTimer);
+        retryTimer = null;
         clearInterval(timer);
         clearImmediate(scheduled);
         wake = () => {};

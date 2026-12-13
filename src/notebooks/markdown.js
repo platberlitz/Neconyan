@@ -1,9 +1,72 @@
 import { parseDocument, isMap, isScalar, isSeq } from 'yaml';
 
 export const FRONTMATTER_LIMIT = 64 * 1024;
-const FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
-const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const BLOCK_ID = /[ \t]\^([A-Za-z0-9][A-Za-z0-9-]{0,63})[ \t]*$/;
+
+function isSpaceOrTab(char) {
+    return char === ' ' || char === '\t';
+}
+
+function parseFenceLine(line) {
+    let index = 0;
+    while (index < 3 && index < line.length && line[index] === ' ') index++;
+    const char = line[index];
+    if (char !== '`' && char !== '~') return null;
+    let end = index;
+    while (end < line.length && line[end] === char) end++;
+    const length = end - index;
+    if (length < 3) return null;
+    return { char, length, rest: line.slice(end) };
+}
+
+function stripClosingAtxHashes(text) {
+    let end = text.length;
+    while (end > 0 && isSpaceOrTab(text[end - 1])) end--;
+    const hashEnd = end;
+    while (end > 0 && text[end - 1] === '#') end--;
+    if (end === hashEnd || end === 0 || !isSpaceOrTab(text[end - 1])) return text;
+    while (end > 0 && isSpaceOrTab(text[end - 1])) end--;
+    return text.slice(0, end);
+}
+
+function parseAtxHeading(line) {
+    let index = 0;
+    while (index < 3 && index < line.length && line[index] === ' ') index++;
+    const hashStart = index;
+    while (index < line.length && line[index] === '#' && index - hashStart < 6) index++;
+    const level = index - hashStart;
+    if (level === 0) return null;
+    if (index < line.length && !isSpaceOrTab(line[index])) return null;
+    while (index < line.length && isSpaceOrTab(line[index])) index++;
+    return { level, text: stripClosingAtxHashes(line.slice(index)) };
+}
+
+function trimEdgeBlankLines(text) {
+    let start = 0;
+    const length = text.length;
+    while (start < length) {
+        let cursor = start;
+        while (cursor < length && isSpaceOrTab(text[cursor])) cursor++;
+        if (cursor < length && text[cursor] === '\r' && cursor + 1 < length && text[cursor + 1] === '\n') {
+            start = cursor + 2;
+        } else if (cursor < length && text[cursor] === '\n') {
+            start = cursor + 1;
+        } else {
+            break;
+        }
+    }
+    let end = length;
+    while (end > start) {
+        let cursor = end;
+        while (cursor > start && isSpaceOrTab(text[cursor - 1])) cursor--;
+        if (cursor > start && text[cursor - 1] === '\n') {
+            end = (cursor - 1 > start && text[cursor - 2] === '\r') ? cursor - 2 : cursor - 1;
+        } else {
+            break;
+        }
+    }
+    return text.slice(start, end);
+}
 
 /**
  * Splits YAML frontmatter from the body without changing either side.
@@ -142,15 +205,15 @@ export function scanLines(text, base = 0) {
         let kind = 'text';
         if (fence) {
             kind = 'code';
-            const close = FENCE.exec(raw);
-            if (close && close[2][0] === fence[0] && close[2].length >= fence.length && !close[3].trim()) fence = null;
+            const close = parseFenceLine(raw);
+            if (close && close.char === fence.char && close.length >= fence.length && !close.rest.trim()) fence = null;
         } else if (comment) {
             kind = 'comment';
             if (raw.includes('-->')) comment = false;
         } else {
-            const open = FENCE.exec(raw);
-            if (open && !(open[2][0] === '`' && open[3].includes('`'))) {
-                fence = open[2];
+            const open = parseFenceLine(raw);
+            if (open && !(open.char === '`' && open.rest.includes('`'))) {
+                fence = { char: open.char, length: open.length };
                 kind = 'code';
             } else if (/^ {0,3}<!--/.test(raw) && !raw.includes('-->')) {
                 comment = true;
@@ -177,12 +240,12 @@ export function headingsOf(text) {
     const headings = [];
     for (const line of lines) {
         if (line.kind !== 'text') continue;
-        const match = HEADING.exec(line.text);
-        if (!match) continue;
-        let title = (match[2] ?? '').trim();
+        const parsed = parseAtxHeading(line.text);
+        if (!parsed) continue;
+        let title = parsed.text.trim();
         const block = BLOCK_ID.exec(title);
         if (block) title = title.slice(0, block.index).trim();
-        headings.push({ level: match[1].length, text: title, blockId: block?.[1] ?? null, start: line.start, lineEnd: line.end });
+        headings.push({ level: parsed.level, text: title, blockId: block?.[1] ?? null, start: line.start, lineEnd: line.end });
     }
     const stack = [];
     headings.forEach((heading, index) => {
@@ -219,22 +282,97 @@ export function resolveSection(text, selector) {
 
 /** The exact text under a heading, without the heading line, with only edge blank lines removed. */
 export function sectionBody(text, heading) {
-    return String(text).slice(heading.bodyStart, heading.end).replace(/^(?:[ \t]*\r?\n)+/, '').replace(/(?:\r?\n[ \t]*)+$/, '');
+    return trimEdgeBlankLines(String(text).slice(heading.bodyStart, heading.end));
 }
 
 export function noteBody(text) {
-    return splitFrontmatter(text).body.replace(/^(?:[ \t]*\r?\n)+/, '').replace(/(?:\r?\n[ \t]*)+$/, '');
+    return trimEdgeBlankLines(splitFrontmatter(text).body);
 }
 
 function codeSpans(line) {
+    if (!line.includes('`')) return [];
+    const runs = [];
+    for (let i = 0; i < line.length;) {
+        if (line.charCodeAt(i) !== 96) { i++; continue; }
+        const start = i;
+        while (i < line.length && line.charCodeAt(i) === 96) i++;
+        runs.push({ start, end: i, len: i - start });
+    }
+    if (runs.length < 2) return [];
+
+    const positionsByLen = new Map();
+    for (let r = 0; r < runs.length; r++) {
+        const len = runs[r].len;
+        let list = positionsByLen.get(len);
+        if (!list) {
+            list = [];
+            positionsByLen.set(len, list);
+        }
+        list.push(r);
+    }
+
+    const activeLengths = [...positionsByLen.keys()].sort((a, b) => a - b);
+    const cursors = new Map();
+    for (const len of activeLengths) cursors.set(len, 0);
+
+    let consumedThrough = -1;
+    function consumeUpTo(target) {
+        while (consumedThrough < target) {
+            consumedThrough++;
+            const len = runs[consumedThrough].len;
+            const next = cursors.get(len) + 1;
+            cursors.set(len, next);
+            if (next >= positionsByLen.get(len).length) {
+                const idx = activeLengths.indexOf(len);
+                if (idx !== -1) activeLengths.splice(idx, 1);
+            }
+        }
+    }
+
+    function largestActiveAtMost(limit) {
+        if (!activeLengths.length || limit < activeLengths[0]) return -1;
+        const last = activeLengths[activeLengths.length - 1];
+        if (limit >= last) return last;
+        let lo = 0;
+        let hi = activeLengths.length - 1;
+        let best = -1;
+        while (lo <= hi) {
+            const mid = (lo + hi) >>> 1;
+            if (activeLengths[mid] <= limit) {
+                best = activeLengths[mid];
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return best;
+    }
+
     const spans = [];
-    const pattern = /(`+)([\s\S]*?[^`])\1(?!`)/g;
-    let match;
-    while ((match = pattern.exec(line))) spans.push([match.index, match.index + match[0].length]);
+    for (let r = 0; r < runs.length;) {
+        consumeUpTo(r);
+        if (!activeLengths.length) break;
+        const k = largestActiveAtMost(runs[r].len);
+        if (k === -1) { r++; continue; }
+        const closeRun = positionsByLen.get(k)[cursors.get(k)];
+        spans.push([runs[r].start, runs[closeRun].end]);
+        r = closeRun + 1;
+    }
     return spans;
 }
 
-const insideSpan = (spans, index) => spans.some(([start, end]) => index >= start && index < end);
+function insideSpan(spans, index) {
+    let lo = 0;
+    let hi = spans.length - 1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        const [start, end] = spans[mid];
+        if (index < start) hi = mid - 1;
+        else if (index >= end) lo = mid + 1;
+        else return true;
+    }
+    return false;
+}
 const escaped = (line, index) => {
     let count = 0;
     for (let i = index - 1; i >= 0 && line[i] === '\\'; i--) count++;

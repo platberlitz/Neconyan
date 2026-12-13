@@ -5,6 +5,7 @@ import {
     isConversationGroupMemberActive,
     orderConversationGroupPickerAvatars,
     pickConversationGroupFollowTarget,
+    resolveConversationGroupOpenTarget,
 } from '../public/scripts/neconyan-conversation/group-member-edits.js';
 
 const autoName = members => `Group: ${members.map(member => member.replace('.png', '')).join(', ')}`;
@@ -129,5 +130,94 @@ describe('isConversationGroupMemberActive', () => {
         expect(isConversationGroupMemberActive(group, 'B.png')).toBe(false);
         expect(isConversationGroupMemberActive(group, 'C.png')).toBe(false);
         expect(isConversationGroupMemberActive(null, 'A.png')).toBe(false);
+    });
+});
+
+describe('resolveConversationGroupOpenTarget', () => {
+    const ownedGroup = { id: 'G', is_conversation_group: true, members: ['A.png', 'B.png', 'C.png'], disabled_members: ['C.png'] };
+    const roleplayGroup = { id: 'rp-G', is_conversation_group: false, members: ['A.png', 'B.png'], disabled_members: [] };
+
+    test('preserves solo and empty-workspace opens when groupId is empty', () => {
+        expect(resolveConversationGroupOpenTarget({ avatar: 'A.png', groupId: '', hasCharacterCard: true })).toEqual({
+            valid: true,
+            avatar: 'A.png',
+            groupId: null,
+        });
+        expect(resolveConversationGroupOpenTarget({ avatar: 'missing.png', groupId: '', hasCharacterCard: false })).toEqual({
+            valid: true,
+            avatar: null,
+            groupId: null,
+        });
+        expect(resolveConversationGroupOpenTarget({ avatar: '', groupId: '   ', hasCharacterCard: false })).toEqual({
+            valid: true,
+            avatar: null,
+            groupId: null,
+        });
+    });
+
+    test('keeps an active member with a card in either an owned or Roleplay group', () => {
+        expect(resolveConversationGroupOpenTarget({
+            avatar: 'B.png',
+            groupId: 'G',
+            hasCharacterCard: true,
+            group: ownedGroup,
+            anchorAvatar: 'A.png',
+        })).toEqual({ valid: true, avatar: 'B.png', groupId: 'G' });
+        expect(resolveConversationGroupOpenTarget({
+            avatar: 'B.png',
+            groupId: 'rp-G',
+            hasCharacterCard: true,
+            group: roleplayGroup,
+            anchorAvatar: 'A.png',
+        })).toEqual({ valid: true, avatar: 'B.png', groupId: 'rp-G' });
+    });
+
+    test('resolves removed, muted, missing-card, or blank members to the live group anchor', () => {
+        for (const params of [
+            { avatar: 'D.png', hasCharacterCard: true },
+            { avatar: 'C.png', hasCharacterCard: true },
+            { avatar: 'B.png', hasCharacterCard: false },
+            { avatar: '', hasCharacterCard: false },
+        ]) {
+            expect(resolveConversationGroupOpenTarget({
+                ...params,
+                groupId: 'G',
+                group: ownedGroup,
+                anchorAvatar: 'A.png',
+            })).toEqual({ valid: true, avatar: 'A.png', groupId: 'G' });
+        }
+    });
+
+    test('refuses missing groups, groups with no eligible anchor, and savedOnly mismatches', () => {
+        expect(resolveConversationGroupOpenTarget({
+            avatar: 'B.png',
+            groupId: 'deleted-G',
+            hasCharacterCard: true,
+            group: null,
+            anchorAvatar: 'A.png',
+        })).toEqual({ valid: false, avatar: null, groupId: null });
+        expect(resolveConversationGroupOpenTarget({
+            avatar: 'D.png',
+            groupId: 'G',
+            hasCharacterCard: true,
+            group: ownedGroup,
+            anchorAvatar: '',
+        })).toEqual({ valid: false, avatar: null, groupId: null });
+        expect(resolveConversationGroupOpenTarget({
+            avatar: 'D.png',
+            groupId: 'G',
+            hasCharacterCard: true,
+            group: ownedGroup,
+            anchorAvatar: 'A.png',
+            savedOnly: true,
+        })).toEqual({ valid: false, avatar: null, groupId: null });
+        expect(resolveConversationGroupOpenTarget({
+            avatar: 'B.png',
+            groupId: 'G',
+            hasCharacterCard: true,
+            group: ownedGroup,
+            anchorAvatar: '',
+            savedOnly: true,
+        })).toEqual({ valid: true, avatar: 'B.png', groupId: 'G' });
     });
 });

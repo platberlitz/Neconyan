@@ -2469,6 +2469,16 @@ body.neconyan-home-visible > .sbstory-float,
     margin-top: 8px;
 }
 
+.sbstory-diff-availability {
+    margin-top: 6px;
+    font-size: 0.86em;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-diff-availability:empty {
+    display: none;
+}
+
 .sbstory-notice {
     display: flex;
     flex-wrap: wrap;

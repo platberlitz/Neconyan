@@ -1409,7 +1409,20 @@ function retryOrigin(message) {
     return { role: ROLE_BEATS, beatId: last.beatId, direction: last.direction };
 }
 
-export function storyRetryAvailability() {
+export const RETRY_SAVE_REASON = 'Wait for the passage to finish saving before retrying.';
+export const RETRY_AVAILABILITY_EVENT = 'sbstory:retry-availability-changed';
+const RETRY_SAVE_POLL_MS = 100;
+
+let retrySaveWatch = null;
+
+export function stopRetrySaveWatch() {
+    if (retrySaveWatch !== null) {
+        clearTimeout(retrySaveWatch);
+        retrySaveWatch = null;
+    }
+}
+
+function evaluateRetryAvailability() {
     const context = ctx();
     const index = context.chat?.length - 1;
     const message = context.chat?.[index];
@@ -1453,6 +1466,37 @@ export function storyRetryAvailability() {
         assertRoleRoute(context, route);
     } catch (error) { return refuse(error.message); }
     return { available: true, reason: '', role };
+}
+
+function watchRetrySave() {
+    if (retrySaveWatch !== null || typeof globalThis.window?.dispatchEvent !== 'function') return;
+    const tick = () => {
+        retrySaveWatch = null;
+        if (!globalThis.SillyTavern?.getContext) return;
+        let next;
+        try {
+            next = evaluateRetryAvailability();
+        } catch {
+            return;
+        }
+        if (!next.available && next.reason === RETRY_SAVE_REASON) {
+            watchRetrySave();
+            return;
+        }
+        globalThis.window?.dispatchEvent(new Event(RETRY_AVAILABILITY_EVENT));
+    };
+    retrySaveWatch = setTimeout(tick, RETRY_SAVE_POLL_MS);
+    retrySaveWatch.unref?.();
+}
+
+export function storyRetryAvailability() {
+    const result = evaluateRetryAvailability();
+    if (!result.available && result.reason === RETRY_SAVE_REASON) {
+        watchRetrySave();
+    } else {
+        stopRetrySaveWatch();
+    }
+    return result;
 }
 
 export function retry() {
@@ -2089,6 +2133,7 @@ export function clearSelectionHistory(key = captureSource(ctx()).key) {
 }
 
 export function forgetSourceHistory() {
+    stopRetrySaveWatch();
     selectionHistory.clear();
     redoByChat.clear();
 }

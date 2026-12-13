@@ -43,6 +43,7 @@ async function stream(type = 'normal') {
         chat: [], chat_metadata: { tainted: true }, chatId: 'original', chatGeneration: 1, activeGenerationRun: {}, streamingProcessor: null,
         saveChatConditional: jest.fn(async () => true),
         chatElement: { find: () => element }, addCopyToCodeBlocks() {}, renderGenerationOutcome() {},
+        noteInterruptedToolReply() {},
         saveLogprobsForActiveMessage() {}, updateSwipeCounter() {}, acknowledgeHeldGeneration: async () => {},
         document: { querySelector: () => element }, HTMLElement: Element,
         power_user: { streaming_fps: 30 }, main_api: 'openai', scrollLock: false, scrollLockImmunityUntil: 0,

@@ -251,6 +251,26 @@ describe('in-chat agents workspace redesign', () => {
         expect(browserSource).not.toContain('<span class="ica--card-pill">${count} agents</span>');
     });
 
+    test('keeps starter-kit count pills on one line without breaking base card pill wrapping', () => {
+        const groupCardRule = styleSource.match(/\n\.ica--group-card \{[^}]*\}/)?.[0] ?? '';
+        const headerStrongRule = styleSource.match(/\n\.ica--group-card-header strong \{[^}]*\}/)?.[0] ?? '';
+        const headerPillRule = styleSource.match(/\n\.ica--group-card-header \.ica--card-pill \{[^}]*\}/)?.[0] ?? '';
+        const basePillRules = [...styleSource.matchAll(/\n\.ica--card-pill \{[^}]*\}/g)].map(match => match[0]);
+
+        expect(groupCardRule).toMatch(/min-width:\s*0;/);
+        expect(headerStrongRule).toMatch(/min-width:\s*0;/);
+        expect(headerStrongRule).toMatch(/overflow-wrap:\s*anywhere;/);
+        expect(headerPillRule).toMatch(/flex-shrink:\s*0;/);
+        expect(headerPillRule).toMatch(/white-space:\s*nowrap;/);
+        expect(basePillRules.length).toBeGreaterThan(0);
+        for (const rule of basePillRules) {
+            expect(rule).not.toMatch(/white-space:\s*nowrap/);
+        }
+        expect(indexSource).toContain('<div class="ica--group-card-header">');
+        expect(indexSource).toContain('<strong${group.builtin ? \'\' : \' data-i18n-ignore\'}>${escapeHtml(group.name)}</strong>');
+        expect(indexSource).toContain('<span class="ica--card-pill" data-i18n-ignore>${escapeHtml(countLabel)}</span>');
+    });
+
     test('promotes Library to a top-level workspace tab with horizontal phone category pills and Switched on default', () => {
         expect(indexSource).toContain('const AGENT_WORKSPACE_VIEWS = [\'manage\', \'library\', \'connections\'];');
         expect(settingsSource).toContain('data-workspace-view="manage"');

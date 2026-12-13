@@ -2869,6 +2869,7 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
     padding: 14px 16px;
     border-radius: var(--sb-radius-lg, 16px);
     border: 1px solid color-mix(in srgb, var(--SmartThemeQuoteColor, #8b8) 40%, transparent);
@@ -2892,6 +2893,16 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+}
+
+.ica--group-card-header strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.ica--group-card-header .ica--card-pill {
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .ica--group-card-desc {

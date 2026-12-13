@@ -219,7 +219,6 @@ import {
     getStatusHorde,
     getHordeModels,
     adjustHordeGenerationParams,
-    isHordeGenerationNotAllowed,
     MIN_LENGTH,
     initHorde,
 } from './scripts/horde.js';
@@ -448,6 +447,7 @@ import {
     settleVisibleMessageAnchor,
     shouldApplyChatBottomScrollAction,
 } from './scripts/chat-render-lifecycle/index.js';
+import { initToolReplyGroups, noteInterruptedToolReply, refreshToolReplyGroups, revealToolReplyMember, scheduleToolReplyUpdate, stripToolReplyView } from './scripts/tool-reply-view.js';
 import { changeRowsForReader } from './scripts/chat-render-lifecycle/anchor.js';
 import {
     resolveGenerationUiLockState,
@@ -1715,6 +1715,13 @@ async function firstLoadInit() {
         // The top bar was first built before the translations loaded, and its title is protected from the localiser, so rebuild its label now.
         globalThis.NeconyanShell?.refreshTopBarLabel?.();
         initChatUtilities();
+        initToolReplyGroups({
+            getChat: () => chat,
+            busy: () => isGenerating() || Boolean(activeGenerationRun || streamingProcessor),
+            deleting: () => is_delete_mode,
+            onNavigate: clearChatLoadBottomLock,
+            eventSource, events: event_types,
+        });
         initDefaultSlashCommands();
         await import('./scripts/group-chat-scene-commands.js')
             .then(module => module.registerGroupSceneSlashCommands())
@@ -6913,6 +6920,7 @@ export function getMediaIndex(mes) {
 export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROLL_BEHAVIOR.ADJUST) {
     ensureMessageMediaIsArray(mes);
 
+    scheduleToolReplyUpdate(messageElement[0]);
     const fileWrapper = messageElement.find('.mes_file_wrapper');
     const mediaWrapper = messageElement.find('.mes_media_wrapper');
 
@@ -9642,6 +9650,7 @@ class StreamingProcessor {
             });
         }
         if (!isCurrent()) return;
+        noteInterruptedToolReply(this.message ?? chat.at(-1));
         if (this.outcome?.reason === 'connection_lost') toastr.warning(generationBlockedNotice(true, this.outcome));
         // A broken connection can leave a longer reply on the server; an explicit Stop cannot.
         await saveChatWithHeldReply(this.recoveryContext, isCurrent, { keepHeld: this.outcome?.reason === 'connection_lost' });
@@ -10704,11 +10713,6 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         if (main_api == 'kobold' && kai_settings.streaming_kobold && !kai_flags.can_use_streaming) {
             toastr.error(t`Streaming is turned on, but your version of Kobold cannot stream replies word by word. Turn streaming off, or update Kobold.`, undefined, { timeOut: 10000, preventDuplicates: true });
-            unblockGeneration(type);
-            return Promise.resolve();
-        }
-
-        if (isHordeGenerationNotAllowed()) {
             unblockGeneration(type);
             return Promise.resolve();
         }
@@ -12557,6 +12561,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         eventSource.removeListener(event_types.CHAT_CHANGED, onChatChanged);
         if (run && activeGenerationRun === run) {
             activeGenerationRun = null;
+            // Streaming emits its final render and end events before awaiting the chat save.
+            // The view can fold this turn only once the active run has released it.
+            if (activeStream) refreshToolReplyGroups();
             if (!run.terminal && getCurrentChatId() === originChatId && chatGeneration === originChatGeneration) {
                 unblockGeneration(type, { emitGenerationEnded: false, force: true });
                 await eventSource.emit(event_types.GENERATION_ENDED, chat.length, agentGenerationContext);
@@ -17009,11 +17016,12 @@ function closeExpandedMessageActionMenus() {
         .css('opacity', '');
 }
 
-function sanitizeMessageElementForScreenshot(messageElement) {
+function sanitizeMessageElementForScreenshot(messageElement, liveMessage) {
     if (!(messageElement instanceof HTMLElement)) {
         return;
     }
 
+    stripToolReplyView(messageElement, liveMessage);
     const removableSelector = [
         '.mes_button',
         '.mes_buttons',
@@ -17036,7 +17044,7 @@ function sanitizeMessageElementForScreenshot(messageElement) {
     messageElement.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
     messageElement.querySelectorAll(removableSelector).forEach(element => element.remove());
     messageElement.querySelectorAll('details:not([open])').forEach(details => {
-        Array.from(details.children).forEach(child => {
+        Array.from(details.childNodes).forEach(child => {
             if (child.tagName !== 'SUMMARY') {
                 child.remove();
             }
@@ -17060,7 +17068,7 @@ function buildMessageScreenshotElements(startId, endId) {
             continue;
         }
 
-        sanitizeMessageElementForScreenshot(messageElement);
+        sanitizeMessageElementForScreenshot(messageElement, liveMessage);
         screenshotElements.push(messageElement);
     }
 
@@ -17730,6 +17738,7 @@ function finishMessageDeleteMode() {
     rangeDeleteOfferUndo = false;
     is_delete_mode = false;
     showSwipeButtons();
+    refreshToolReplyGroups();
 }
 
 function openMessageDelete(fromSlashCommand) {
@@ -17754,6 +17763,7 @@ function openMessageDelete(fromSlashCommand) {
     pendingRangeDeleteSelection = null;
     rangeDeleteOfferUndo = !fromSlashCommand;
     is_delete_mode = true;
+    refreshToolReplyGroups();
 }
 
 const messageEditPreviewDebounced = debounce((mesBlock, messageId, bias) => {
@@ -17787,6 +17797,7 @@ export async function messageEdit(editMessageId) {
     }
     // Keyboard shortcuts dispatch synthetic clicks, which bypass native inert.
     if (messageElement[0]?.inert) return;
+    revealToolReplyMember(messageElement[0]);
 
     this_edit_mes_id = editMessageId;
     destroySandbox(editMessageId, { reason: 'edit' });
@@ -21345,10 +21356,6 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
         if (isStreamingEnabled() && streamingProcessor) {
             streamingProcessor.onStopStreaming();
-        }
-
-        if (isHordeGenerationNotAllowed()) {
-            return unblockGeneration();
         }
 
         //If the swipe is not being deleted.

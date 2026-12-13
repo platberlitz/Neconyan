@@ -17,6 +17,7 @@ import { applyGrokModelParameterConstraints, applyKimiK3ModelParameterConstraint
 import { applyGenerationRequestControls, requestUsesReasoning } from '../../../public/scripts/generation-request-controls.js';
 import { checkChatReasoningEffort, getNativeReasoningRoute, GOOGLE_IMAGE_GENERATION_MODELS, resolveKnownInvalidNoneEffort, stripModelBracketTags } from '../../../public/scripts/chat-reasoning-capabilities.js';
 import { coerceRequestBoolean } from '../../../public/scripts/chat-preset-request.js';
+import { applyOpenAiGpt6RequestConstraints } from './openai-gpt6-constraints.js';
 
 import {
     AIMLAPI_HEADERS,
@@ -3299,19 +3300,10 @@ async function handleChatCompletionsGenerateOnce(request, response) {
         request.reasoningCapabilities = reasoningSupport;
         filterChatCompletionSamplingParameters(request.body, { stripMetadata: true });
 
-        // Neconyan: apply Astra's reasoning-model request constraints before dispatch so
+        // Neconyan: apply GPT-6 reasoning-model request constraints before dispatch so
         // profile overrides and Conversation REST requests follow the same native OpenAI path.
-        if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.OPENAI_RESPONSES].includes(request.body.chat_completion_source)
-            && request.body.model === 'gpt-6-astra') {
-            // A profile override can supply max_tokens after a preset set max_completion_tokens.
-            request.body.max_completion_tokens = request.body.max_tokens ?? request.body.max_completion_tokens;
-            for (const key of ['max_tokens', 'temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'logit_bias', 'stop', 'logprobs', 'top_logprobs']) {
-                delete request.body[key];
-            }
-            if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENAI) {
-                delete request.body.tools;
-                delete request.body.tool_choice;
-            }
+        if ([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.OPENAI_RESPONSES].includes(request.body.chat_completion_source)) {
+            applyOpenAiGpt6RequestConstraints(request.body);
         }
 
         console.log(`[ChatCompletions] generate: type=${request.body.type} source=${request.body.chat_completion_source} model=${request.body.model} stream=${request.body.stream}`);

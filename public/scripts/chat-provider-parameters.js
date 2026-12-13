@@ -1,6 +1,6 @@
 import { applyClaudeModelParameterConstraints, applyKimiK3ModelParameterConstraints, filterChatCompletionSamplingParameters, isKimiK3Model } from './openai-model-capabilities.js';
 import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
-import { getChatReasoningCapabilities, getNativeReasoningRoute } from './chat-reasoning-capabilities.js';
+import { getChatReasoningCapabilities, getNativeReasoningRoute, stripModelBracketTags } from './chat-reasoning-capabilities.js';
 
 /** Copy settings once so every field of one request comes from the same moment. */
 function snapshotSettings(settings) {
@@ -158,7 +158,7 @@ export function applyChatProviderParameters(data, settings, {
     }
     if (source === 'deepseek') data.top_p = data.top_p || Number.EPSILON;
     if (source === 'xai') {
-        if (!['grok-3-mini', 'grok-4.20-multi-agent'].some(value => model.includes(value))) delete data.reasoning_effort;
+        if (!xaiSupportsReasoningEffort(model)) delete data.reasoning_effort;
         if (model.includes('grok-3-mini') || model.includes('grok-4') || model.includes('grok-code')) {
             delete data.presence_penalty;
             delete data.frequency_penalty;
@@ -256,4 +256,18 @@ export function preserveClaudeReasoning(source, model, metadata, route) {
     const pendingMakerRoute = source === 'makersuite' && !route.reverseProxy && route.googleApiVersion == null;
     return ['claude', 'linkapi', 'custom'].includes(source) || declaredOpenRouterReasoning || reasoningCapabilities.nativeFallback
         || pendingMakerRoute || declaredNanoGptReasoning;
+}
+
+/**
+ * Whether a native xAI model accepts the `reasoning_effort` parameter.
+ * Allows grok-3-mini, grok-4.20-multi-agent, grok-build* and Grok 4.3+ / 5+
+ * text reasoning models while excluding grok-2/3/4/4-fast/4.1/4.20-reasoning
+ * and non-reasoning or media variants.
+ */
+export function xaiSupportsReasoningEffort(model) {
+    if (typeof model !== 'string') return false;
+    const segment = stripModelBracketTags(model).toLowerCase().split('/').pop();
+    if (!segment || /(?:^|[-:])(?:non-reasoning|image|imagine|video)(?:[-.:@]|$)/.test(segment)) return false;
+    // Decimal minor check: 4.3..4.9+ support reasoning_effort; 4.1 and 4.20 (4.2) do not.
+    return /(?:^|:)grok-(?:3-mini|4\.20-multi-agent|build|4\.[3-9]\d*|[5-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)(?:[-.:@]|$)/.test(segment);
 }

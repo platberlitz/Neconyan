@@ -1,0 +1,166 @@
+/* Compact Roleplay replies keep native rows and all action ownership. */
+#sheld #chat > .mes[data-tool-reply='hidden'],
+#sheld #chat > .mes[data-tool-reply] .mes_block > .mes_reasoning_details,
+#sheld #chat > .mes[data-tool-reply] .mes_block > .ch_name > .mes_buttons,
+#sheld #chat > .mes[data-tool-caption] .mes_block > .mes_text,
+#sheld #chat > .mes[data-tool-reply]:not([data-tool-final]) :is(.swipe_left, .swipeRightBlock, .nn-response-controls, .nn-response-controls-spacer, .deep-swipe-left-outer, .deep-swipe-right),
+#sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']) > .neconyan-message-sleeper,
+#sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']):not([is_system='true']) .mes_block > .ch_name,
+#sheld #chat > .mes[data-tool-reply='middle'][is_system='true'] .ch_name :is(.name_text, .neconyan-message-metadata),
+#sheld #chat > .mes .tool-reply-actions[hidden] {
+    display: none !important;
+}
+
+/* The paper shell otherwise paints a shadow and an inset edge at each join. */
+#sheld #chat > .mes[data-tool-reply]:not([data-tool-final][data-tool-reply='head']) {
+    box-shadow: none !important;
+}
+
+/* Fractional media heights can leave a one-device-pixel seam between
+   independently painted cards. Extend the backing, never the row boxes. */
+body.bubblechat #sheld #chat > .mes:is([data-tool-reply='head'], [data-tool-reply='middle']):not([data-tool-final]) {
+    box-shadow: 0 1px var(--moonlit-sb-bot-message-bg) !important;
+}
+
+/* Keep the avatar column for a continuous text edge. */
+#sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']) > .mesAvatarWrapper {
+    visibility: hidden;
+    height: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+#sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']) {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
+    border-top-width: 0 !important;
+    border-top-left-radius: 0 !important;
+    border-top-right-radius: 0 !important;
+}
+
+body.neconyan #sheld #chat > .mes[data-tool-reply]:not([data-tool-final]) {
+    margin-bottom: 0 !important;
+    padding-bottom: 0 !important;
+    border-bottom-width: 0 !important;
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+}
+
+#sheld #chat > .mes .tool-reply-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin: 4px 0;
+}
+
+#sheld #chat > .mes :is(.tool-reply-steps, .tool-reply-actions) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: max-content;
+    max-width: 100%;
+    min-height: 32px;
+    margin: 0;
+    padding: 4px 8px;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 45%, var(--neco-border));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--neco-ginger) 6%, var(--neco-surface));
+    color: var(--neco-ink);
+    font: 600 13px/1.3 var(--mainFontFamily);
+    cursor: pointer;
+}
+
+#sheld #chat > .mes .tool-reply-steps::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    rotate: 45deg;
+    translate: 0 -1px;
+}
+
+#sheld #chat > .mes .tool-reply-steps[aria-expanded='true']::after {
+    rotate: 225deg;
+    translate: 0 1px;
+}
+
+#sheld #chat > .mes :is(.tool-reply-steps, .tool-reply-actions):is(:hover, :active, [aria-expanded='true']) {
+    background: color-mix(in srgb, var(--neco-ginger) 18%, var(--neco-surface));
+    border-color: var(--neco-ginger);
+}
+
+#sheld #chat > .mes :is(.tool-reply-steps, .tool-reply-actions):focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+
+/* Echo and Whisper paint a second portrait even when the avatar column is hidden. */
+body.whisperstyle #sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail'])::before,
+body.echostyle #sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']) .mes_text::before,
+#sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']) > .nn-echo-header-plate {
+    display: none !important;
+}
+
+body.echostyle #sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']) .mes_text {
+    min-height: 0 !important;
+    margin-top: 0 !important;
+}
+
+/* These styles paint the block rather than the outer message. */
+body.flatchat #sheld #chat > .mes[data-tool-reply]:not([data-tool-final]) > .mes_block {
+    border-bottom-width: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    padding-bottom: 3px;
+    box-shadow: none;
+}
+body.flatchat #sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']) > .mes_block {
+    border-top-width: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    padding-top: 3px;
+}
+body.nnchat-messenger #sheld #chat > .mes[data-tool-reply] > .mes_block {
+    width: min(80%, 640px);
+}
+body.nnchat-compact #sheld #chat > .mes[data-tool-reply] > .mesAvatarWrapper {
+    min-inline-size: calc(var(--mainFontSize) * 3.4);
+}
+body:is(.nnchat-script, .nnchat-storybook) #sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']) {
+    gap: 0;
+}
+
+@media (min-width: 769px) {
+    #sheld #chat > .mes.nn-tide-layout .tool-reply-controls {
+        clear: both;
+        width: fit-content;
+        margin-inline-start: calc(var(--custom-echo-avatar) + var(--moonlit-sb-stats-room, 0px) + 8px);
+    }
+    #sheld #chat > .mes:is(.nn-echo-layout, .nn-tide-layout):is([data-tool-reply='middle'], [data-tool-reply='tail']) > .mes_block {
+        padding-top: 0;
+    }
+}
+
+@media (min-width: 1001px) {
+    /* Whisper normally lifts the block over a full-height portrait column. */
+    body.whisperstyle #sheld #chat > .mes:is([data-tool-reply='middle'], [data-tool-reply='tail']) > .mes_block {
+        transform: none !important;
+        margin-bottom: 0 !important;
+    }
+
+    #sheld #chat > .mes.nn-echo-layout .tool-reply-controls {
+        clear: both;
+        width: fit-content;
+        margin-inline-start: calc(var(--custom-echo-avatar) + var(--moonlit-sb-stats-room, 0px) + 8px);
+    }
+}
+
+@media (max-width: 768px) {
+    #sheld #chat > .mes :is(.tool-reply-steps, .tool-reply-actions) {
+        min-height: 44px;
+        border-radius: 14px;
+    }
+}

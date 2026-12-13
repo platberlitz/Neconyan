@@ -89,6 +89,26 @@
 - In **Termeownal UI**, the main slash command is now /nnterm; saved Quick Replies and earlier habits keep working.
 - Arabic pop-ups and short notifications containing English or Latin names now keep right-to-left sentence order and punctuation placement instead of reordering around the name.
 - Messages containing a very long run of spaces, tabs or repeated hashes on one line no longer freeze the page while rendering.
+- Fixed the **Add a character or assistant** picker in **Catelier** → **Interview** opening unstyled when **Scratchpad** had not been opened yet.
+- In **Catelier**, the **Attach existing** lorebook picker now shows the real count of library lorebooks the first time it opens instead of '0 library lorebooks'.
+- Switching between tool pages now clears the previous tool's introduction, tour invitation and active tour straight away instead of leaving them under the new tool's title while it loads.
+- In a translated Neconyan, Lorebook health findings and version history messages now keep the entry names, keywords and commit messages you typed.
+- In **Mewmory**, switching tabs right after opening the panel or moving from another tab no longer drops your tap, and the status indicator now shows **Working...** while a Mewmory action is running.
+- In **Story Mode**, **Retry** in the Story bar and its note in **Role routing** now re-enable automatically once a chat save finishes, instead of staying stuck on 'Wait for the passage to finish saving before retrying.'
+- A failed browser **Deep Swipe** (such as in group chats) no longer deletes an existing swipe, hides the real error, or leaves a later **Stop** redrawing the chat with a stray stopped notice.
+- Notes in **Notebooks** with headings containing a very long run of spaces, tabs or repeated hashes on one line no longer freeze the page while reading, editing or indexing.
+- Fixed **Lorebooks** keyword splitting so adjacent regex keys without spaces after commas and plain keywords with slashes such as 'and/or' no longer split or merge incorrectly.
+- Quick Image Gen now remembers the prompt, negative prompt, style and image size you save in each configuration.
+- Roleplay keeps the text and pictures of a tool reply together. Reveal its steps or the actions for each saved message when you need them.
+- In a translated Neconyan, Lorebook Test keys sample previews and matched excerpts now keep the text you typed.
+- In **Story Mode**, **Try Again** in the rewrite preview now shows 'Wait for the current reply to finish.' and disables while another reply or rewrite is busy even when the selection toolbar is closed, and clears automatically once the reply finishes.
+- You can drag and resize Character Expressions in desktop Roleplay again with Movable panels enabled.
+- OpenAI **GPT-6.1 Sol**, **GPT-6.2**, and reasoning-active **GPT-6** requests now omit unsupported sampling parameters, logprobs, and Chat Completions tool definitions and send `max_completion_tokens`, matching GPT-6 Astra and preventing HTTP 400 errors on native OpenAI and OpenAI Responses endpoints.
+- In **Mewmory**, automatic updates on an idle chat now retry when their busy-service backoff expires instead of waiting ten minutes for the next full scan.
+- The native xAI connection now sends the chosen Reasoning Effort to Grok 4.3, Grok 4.5, Grok 4.6, Grok 4.7 and Grok Build models instead of dropping it.
+- Opening the **?** help note beside **Web search** in **Catelier** (and the other **Reference context** and writing-format notes) now keeps the full explanation inside its card and on screen on both phones and desktops instead of clipping the right side.
+- In **Agents**, **Starter kits** count pills now stay on one line beside long kit names on phones.
+- Notes in **Notebooks** with very long runs of backticks or thousands of blank lines no longer freeze indexing, embed previews or Read view rendering.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -196,6 +216,31 @@
 - PR #1222 (2026-12-12) `fix(terminal-ui): renamed terminal slash command to /nnterm with silent alias`
 - PR #1223 (2026-12-12) `fix(mewmory): let the open page bring back messages held for review`
 - PR #1224 (2026-12-12) `fix(markdown): stop long runs of spaces, tabs or hashes freezing Showdown headings`
+- PR #1225 (2026-12-13) `fix(catelier): show real library count when Attach existing opens`
+- PR #1226 (2026-12-13) `fix(catelier): load Scratchpad styles before opening the Interview assistant picker`
+- PR #1227 (2026-12-13) `fix(tools): clear stale tool page intro and tour immediately when switching tools`
+- PR #1228 (2026-12-13) `fix(i18n): keep user-typed names verbatim in Lorebook health findings and version history`
+- PR #1229 (2026-12-13) `fix(story-mode): re-enable Story bar Retry and clear Role routing note once chat save finishes`
+- PR #1230 (2026-12-13) `fix(mewmory): keep tabs responsive during refreshes and show Working status during panel actions`
+- PR #1231 (2026-12-13) `fix(qig): save the current prompt and size with each configuration`
+- PR #1232 (2026-12-13) `fix(expressions): keep desktop drag and resize handles in reach`
+- PR #1233 (2026-12-13) `feat(chat): keep tool replies together in roleplay`
+- PR #1234 (2026-12-13) `fix(mewmory): reset review hold backoff when switching chats`
+- PR #1235 (2026-12-13) `fix(scratchpad): split comma-string proposed lorebook keys with regex awareness`
+- PR #1236 (2026-12-13) `fix(world-info): preserve adjacent regexes and plain slashes when splitting lorebook keywords`
+- PR #1237 (2026-12-13) `fix(notebooks): replace super-linear heading and fence regexes with linear-time parsers`
+- PR #1238 (2026-12-13) `fix(deep-swipe): preserve swipes, surface real error, and detach Stop listener on failure`
+- PR #1239 (2026-12-13) `fix(conversation): route stale group openers to the active group holder instead of a solo DM`
+- PR #1240 (2026-12-13) `fix(i18n): keep user sample text and match highlights verbatim in Lorebook Test keys`
+- PR #1241 (2026-12-13) `fix(story-mode): disable rewrite preview Try Again and show wait notice while busy`
+- PR #1242 (2026-12-13) `refactor(generation): remove unreachable Horde guards from Generate and swipe`
+- PR #1243 (2026-12-13) `fix(mewmory): retry busy idle chats at retryAt instead of waiting ten minutes`
+- PR #1244 (2026-12-13) `fix(xai): keep reasoning_effort for grok-4.3+, grok-build, and grok-5+ native models`
+- PR #1245 (2026-12-13) `fix(openai): apply GPT-6 sampler and tool constraints to gpt-6.1-sol and gpt-6.2 models`
+- PR #1246 (2026-12-13) `fix(notebooks): avoid freezes on long backtick runs and blank lines`
+- PR #1247 (2026-12-13) `fix(scratchpad): enforce proposal field caps in review edits`
+- PR #1248 (2026-12-13) `fix(catelier): keep Web Search help bubble inside card and viewport`
+- PR #1249 (2026-12-13) `fix(agents): keep starter kit count pills on one line on phones`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

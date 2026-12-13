@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, jest, test } from '@jest/globals';
 import { existsSync, readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -491,5 +492,302 @@ describe('Notebooks opens as a page led by Miso', () => {
                 expect(disclosures.has(selector) || /^\.notes-(pane|detail)-tabs \[data-(pane|tab)="[a-z]+"\]$/.test(selector)).toBe(true);
             }
         }
+    });
+});
+
+describe('included tool panel intro cleanup and race safety', () => {
+    const createDeferred = () => {
+        let resolve;
+        const promise = new Promise(done => {
+            resolve = done;
+        });
+        return { promise, resolve };
+    };
+
+    const createStubElement = (tag, options = {}) => {
+        const element = {
+            tagName: tag.toUpperCase(),
+            parentNode: null,
+            children: [],
+            className: options.className ?? '',
+            dataset: {},
+            hidden: false,
+            textContent: options.text ?? '',
+            scrollTop: 0,
+            attrs: options.attrs ?? {},
+            append(...nodes) {
+                for (const node of nodes) {
+                    if (!node) continue;
+                    node.remove?.();
+                    node.parentNode = element;
+                    element.children.push(node);
+                }
+            },
+            remove() {
+                if (!element.parentNode) return;
+                element.parentNode.children = element.parentNode.children.filter(child => child !== element);
+                element.parentNode = null;
+            },
+            replaceChildren(...nodes) {
+                for (const child of element.children) {
+                    child.parentNode = null;
+                }
+                element.children = [];
+                element.append(...nodes);
+            },
+            matches(selector) {
+                if (!selector.startsWith('.')) return false;
+                return String(element.className).split(/\s+/).includes(selector.slice(1));
+            },
+            querySelector(selector) {
+                for (const child of element.children) {
+                    if (child.matches(selector)) return child;
+                    const nested = child.querySelector(selector);
+                    if (nested) return nested;
+                }
+                return null;
+            },
+            addEventListener() {},
+        };
+        return element;
+    };
+
+    const createIncludedToolHarness = () => {
+        const source = read('../public/scripts/neconyan-tabs.js').replace(/\r\n/g, '\n');
+        const match = source.match(/^function buildIncludedToolPanel\(\) \{[\s\S]*?\n\}/m);
+        expect(match).not.toBeNull();
+
+        const shell = {
+            root: createStubElement('div'),
+            headerTitle: createStubElement('h2'),
+            headerIntro: createStubElement('div', { className: 'neconyan-shell-page-intro' }),
+            tabs: new Map([['included-tool', { label: 'Included tool' }]]),
+        };
+        let selectedTool = null;
+        const endToolTour = jest.fn();
+        const getKey = toolId => ({
+            'third-party/MacroEnhanced': 'macro-enhanced',
+            'quick-image-gen': 'quick-image-gen',
+            regex: 'regex',
+        }[toolId] ?? '');
+        const mountToolPage = jest.fn((toolId, headingEl, _hostEl, headerIntroEl) => {
+            headingEl.querySelector('.neconyan-tool-page-intro')?.remove();
+            headingEl.querySelector('.neconyan-tool-tour-invite')?.remove();
+            headerIntroEl?.replaceChildren();
+            if (headerIntroEl) headerIntroEl.dataset.toolPage = '';
+            if (toolId === 'third-party/MacroEnhanced') {
+                headingEl.append(createStubElement('div', { className: 'neconyan-tool-page-intro' }));
+            } else if (toolId === 'quick-image-gen' || toolId === 'regex') {
+                headerIntroEl?.append(createStubElement('div', { className: 'neconyan-tool-page-intro' }));
+                if (headerIntroEl) headerIntroEl.dataset.toolPage = toolId;
+                headingEl.append(createStubElement('div', { className: 'neconyan-tool-tour-invite' }));
+            }
+        });
+        const tourApi = {
+            getToolPageKey: getKey,
+            mountToolPage,
+            endToolTour,
+        };
+        const waitForNeconyanNativeReady = jest.fn(async probe => Boolean(probe()));
+        const withNeconyanToolTour = jest.fn(callback => callback(tourApi));
+
+        const sandbox = {
+            createShellPanel: ({ id }) => ({
+                id,
+                scroller: createStubElement('div'),
+                searchRoot: null,
+                onActivate: null,
+                onDeactivate: null,
+            }),
+            createElement: createStubElement,
+            getShellState: key => (key === 'right' ? shell : null),
+            getSelectedIncludedTool: () => selectedTool,
+            neconyanIncludedToolRestore: null,
+            waitForNeconyanNativeReady,
+            withNeconyanToolTour,
+            neconyanToolTourModule: { endToolTour },
+            openNeconyanNativeManage: jest.fn(),
+            setInlineDrawerExpanded: jest.fn(),
+            NeconyanExtensions: {
+                restoreMountedUnits: jest.fn(),
+                mountUnit: jest.fn((_label, contentEl, toolId) => {
+                    if (toolId === 'neconyan-chats-archive') return false;
+                    contentEl.append(createStubElement('div'));
+                    return true;
+                }),
+            },
+            NeconyanAgents: {
+                mountPathfinderSettings: jest.fn(() => true),
+            },
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(`${match[0]}\nthis.panelBundle = buildIncludedToolPanel();`, sandbox);
+
+        const host = sandbox.panelBundle.scroller.children[0];
+        const heading = host.children[0];
+        return {
+            panelBundle: sandbox.panelBundle,
+            shell,
+            host,
+            heading,
+            sandbox,
+            endToolTour,
+            mountToolPage,
+            tourApi,
+            waitForNeconyanNativeReady,
+            withNeconyanToolTour,
+            setSelectedTool: tool => {
+                selectedTool = tool;
+            },
+        };
+    };
+
+    test('clears previous compact intro, header intro, tour invite, keys, and active tour before waitForNeconyanNativeReady resolves', async () => {
+        const harness = createIncludedToolHarness();
+        const { panelBundle, shell, host, heading, endToolTour, waitForNeconyanNativeReady, setSelectedTool } = harness;
+
+        setSelectedTool({ id: 'third-party/MacroEnhanced', label: 'Macro Enhanced', present: true, unit: '#me-settings-drawer' });
+        await panelBundle.onActivate();
+        expect(heading.querySelector('.neconyan-tool-page-intro')).not.toBeNull();
+        expect(host.dataset.toolPage).toBe('macro-enhanced');
+        expect(shell.root.dataset.toolPage).toBe('macro-enhanced');
+
+        endToolTour.mockClear();
+        const pendingMacro = createDeferred();
+        waitForNeconyanNativeReady.mockImplementationOnce(() => pendingMacro.promise);
+        setSelectedTool({ id: 'neconyan-chats-archive', label: 'Chat Archive', present: true, unit: '' });
+        const archiveActivation1 = panelBundle.onActivate();
+
+        expect(heading.querySelector('.neconyan-tool-page-intro')).toBeNull();
+        expect(host.dataset.toolPage).toBe('');
+        expect(shell.root.dataset.toolPage).toBe('');
+        expect(endToolTour).toHaveBeenCalledWith({ restoreFocus: false });
+
+        pendingMacro.resolve(false);
+        await archiveActivation1;
+
+        setSelectedTool({ id: 'quick-image-gen', label: 'Quick Image Gen', present: true, unit: '#qig-settings' });
+        await panelBundle.onActivate();
+        expect(heading.querySelector('.neconyan-tool-tour-invite')).not.toBeNull();
+        expect(shell.headerIntro.children).toHaveLength(1);
+        expect(shell.headerIntro.dataset.toolPage).toBe('quick-image-gen');
+
+        endToolTour.mockClear();
+        const pendingQig = createDeferred();
+        waitForNeconyanNativeReady.mockImplementationOnce(() => pendingQig.promise);
+        setSelectedTool({ id: 'neconyan-chats-archive', label: 'Chat Archive', present: true, unit: '' });
+        const archiveActivation2 = panelBundle.onActivate();
+
+        expect(heading.querySelector('.neconyan-tool-tour-invite')).toBeNull();
+        expect(shell.headerIntro.children).toHaveLength(0);
+        expect(shell.headerIntro.dataset.toolPage).toBe('');
+        expect(host.dataset.toolPage).toBe('');
+        expect(shell.root.dataset.toolPage).toBe('');
+        expect(endToolTour).toHaveBeenCalledWith({ restoreFocus: false });
+
+        pendingQig.resolve(false);
+        await archiveActivation2;
+    });
+
+    test('clears previous intro, header intro, keys, and active tour when selected tool is unavailable', async () => {
+        const harness = createIncludedToolHarness();
+        const { panelBundle, shell, host, heading, endToolTour, setSelectedTool } = harness;
+
+        setSelectedTool({ id: 'quick-image-gen', label: 'Quick Image Gen', present: true, unit: '#qig-settings' });
+        await panelBundle.onActivate();
+        expect(heading.querySelector('.neconyan-tool-tour-invite')).not.toBeNull();
+        expect(shell.headerIntro.children).toHaveLength(1);
+
+        endToolTour.mockClear();
+        setSelectedTool(null);
+        await panelBundle.onActivate();
+
+        expect(heading.querySelector('.neconyan-tool-page-intro')).toBeNull();
+        expect(heading.querySelector('.neconyan-tool-tour-invite')).toBeNull();
+        expect(shell.headerIntro.children).toHaveLength(0);
+        expect(shell.headerIntro.dataset.toolPage).toBe('');
+        expect(host.dataset.toolPage).toBe('');
+        expect(shell.root.dataset.toolPage).toBe('');
+        expect(endToolTour).toHaveBeenCalledWith({ restoreFocus: false });
+    });
+
+    test('ignores stale waitForNeconyanNativeReady and deferred withNeconyanToolTour callbacks after switching or deactivation', async () => {
+        const harness = createIncludedToolHarness();
+        const { panelBundle, shell, host, mountToolPage, tourApi, waitForNeconyanNativeReady, withNeconyanToolTour, setSelectedTool } = harness;
+
+        const staleReady = createDeferred();
+        waitForNeconyanNativeReady.mockImplementationOnce(() => staleReady.promise);
+        setSelectedTool({ id: 'third-party/MacroEnhanced', label: 'Macro Enhanced', present: true, unit: '#me-settings-drawer' });
+        const staleActivation = panelBundle.onActivate();
+
+        setSelectedTool({ id: 'regex', label: 'Regexes', present: true, unit: '#regex_container' });
+        await panelBundle.onActivate();
+        expect(host.dataset.toolPage).toBe('regex');
+        expect(mountToolPage).toHaveBeenCalledTimes(1);
+        expect(mountToolPage).toHaveBeenCalledWith('regex', expect.anything(), host, shell.headerIntro);
+
+        mountToolPage.mockClear();
+        staleReady.resolve(true);
+        await staleActivation;
+        expect(mountToolPage).not.toHaveBeenCalled();
+        expect(host.dataset.toolPage).toBe('regex');
+        expect(shell.root.dataset.toolPage).toBe('regex');
+        expect(shell.headerIntro.dataset.toolPage).toBe('regex');
+
+        const queuedTourCallbacks = [];
+        withNeconyanToolTour.mockImplementation(callback => {
+            queuedTourCallbacks.push(callback);
+        });
+        mountToolPage.mockClear();
+
+        setSelectedTool({ id: 'third-party/MacroEnhanced', label: 'Macro Enhanced', present: true, unit: '#me-settings-drawer' });
+        await panelBundle.onActivate();
+        setSelectedTool({ id: 'regex', label: 'Regexes', present: true, unit: '#regex_container' });
+        await panelBundle.onActivate();
+
+        queuedTourCallbacks[0](tourApi);
+        expect(mountToolPage).not.toHaveBeenCalled();
+        expect(host.dataset.toolPage).toBe('');
+
+        queuedTourCallbacks[1](tourApi);
+        expect(mountToolPage).toHaveBeenCalledTimes(1);
+        expect(host.dataset.toolPage).toBe('regex');
+
+        mountToolPage.mockClear();
+        setSelectedTool({ id: 'quick-image-gen', label: 'Quick Image Gen', present: true, unit: '#qig-settings' });
+        await panelBundle.onActivate();
+        panelBundle.onDeactivate();
+        queuedTourCallbacks[2](tourApi);
+        expect(mountToolPage).not.toHaveBeenCalled();
+        expect(host.dataset.toolPage).toBe('');
+        expect(shell.root.dataset.toolPage).toBe('');
+        expect(shell.headerIntro.dataset.toolPage).toBe('');
+    });
+
+    test('onDeactivate clears intro, invite, keys, and active tour synchronously without triggering lazy tour import', async () => {
+        const harness = createIncludedToolHarness();
+        const { panelBundle, shell, host, heading, sandbox, endToolTour, withNeconyanToolTour, setSelectedTool } = harness;
+
+        setSelectedTool({ id: 'quick-image-gen', label: 'Quick Image Gen', present: true, unit: '#qig-settings' });
+        await panelBundle.onActivate();
+        expect(heading.querySelector('.neconyan-tool-tour-invite')).not.toBeNull();
+        expect(shell.headerIntro.children).toHaveLength(1);
+
+        endToolTour.mockClear();
+        withNeconyanToolTour.mockClear();
+        panelBundle.onDeactivate();
+
+        expect(heading.querySelector('.neconyan-tool-page-intro')).toBeNull();
+        expect(heading.querySelector('.neconyan-tool-tour-invite')).toBeNull();
+        expect(shell.headerIntro.children).toHaveLength(0);
+        expect(shell.headerIntro.dataset.toolPage).toBe('');
+        expect(host.dataset.toolPage).toBe('');
+        expect(shell.root.dataset.toolPage).toBe('');
+        expect(endToolTour).toHaveBeenCalledWith({ restoreFocus: false });
+        expect(withNeconyanToolTour).not.toHaveBeenCalled();
+
+        sandbox.neconyanToolTourModule = null;
+        expect(() => panelBundle.onDeactivate()).not.toThrow();
+        expect(withNeconyanToolTour).not.toHaveBeenCalled();
     });
 });

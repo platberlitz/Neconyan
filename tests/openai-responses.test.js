@@ -455,6 +455,187 @@ describe('OpenAI Responses integration', () => {
         }
     });
 
+    test.each([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.OPENAI_RESPONSES])('applies always-reasoning GPT-6 constraints through %s', async (source) => {
+        const isResponses = source === CHAT_COMPLETION_SOURCES.OPENAI_RESPONSES;
+        const manager = new SecretManager(userDirectories);
+        const secretId = manager.writeSecret(SECRET_KEYS.OPENAI, 'gpt6-always-key', 'GPT-6 always test');
+        const messages = [
+            { role: 'system', content: 'Be concise.' },
+            { role: 'user', content: 'Test GPT-6 constraints.' },
+        ];
+        const providerFetch = createProviderFetchSpy((_url, options) => {
+            const body = JSON.parse(options.body);
+            return Promise.resolve(jsonResponse(isResponses ? upstream.handleResponses(body) : upstream.handleChatCompletions(body)));
+        });
+
+        const cases = [
+            { model: 'gpt-6.1-sol', reasoningEffort: 'high', expectedEffort: 'high' },
+            { model: 'gpt-6.1-sol', reasoningEffort: 'none', expectedEffort: undefined },
+            { model: 'gpt-6.1-sol-2026-10-15', reasoningEffort: 'high', expectedEffort: 'high' },
+            { model: 'gpt-6.2-astra', reasoningEffort: 'high', expectedEffort: 'high' },
+            { model: 'gpt-6.2-astra', reasoningEffort: 'min', expectedEffort: 'minimal' },
+            { model: 'gpt-6.2-astra', reasoningEffort: 'none', expectedEffort: undefined },
+            { model: 'gpt-6.2-astra-2026-11-23', reasoningEffort: 'high', expectedEffort: 'high' },
+            { model: 'gpt-6.2-sol', reasoningEffort: 'high', expectedEffort: 'high' },
+            { model: 'gpt-6.2-sol', reasoningEffort: 'min', expectedEffort: 'minimal' },
+            { model: 'gpt-6.2-sol', reasoningEffort: 'none', expectedEffort: undefined },
+        ];
+
+        try {
+            for (const { model, reasoningEffort, expectedEffort } of cases) {
+                const response = await fetch('http://127.0.0.1:3010/api/backends/chat-completions/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        chat_completion_source: source,
+                        secret_id: secretId,
+                        model,
+                        messages,
+                        reasoning_effort: reasoningEffort,
+                        stream: false,
+                        max_tokens: 32,
+                        max_completion_tokens: 64,
+                        temperature: 0.7,
+                        top_p: 0.9,
+                        frequency_penalty: 0.2,
+                        presence_penalty: 0.3,
+                        logit_bias: { 42: 1 },
+                        stop: ['STOP'],
+                        logprobs: 5,
+                        top_logprobs: 5,
+                        seed: 7,
+                        tools: [{ type: 'function', function: { name: 'test', parameters: { type: 'object', properties: {} } } }],
+                        tool_choice: 'auto',
+                    }),
+                });
+
+                expect(response.status).toBe(200);
+                expect((await response.json()).model).toBe(model);
+                const [url, options] = providerFetch.mock.calls.at(-1);
+                const body = JSON.parse(options.body);
+                expect(url).toBe(`https://api.openai.com/v1/${isResponses ? 'responses' : 'chat/completions'}`);
+                expect(body[isResponses ? 'max_output_tokens' : 'max_completion_tokens']).toBe(32);
+                expect(isResponses ? body.reasoning?.effort : body.reasoning_effort).toBe(expectedEffort);
+                expect(body.seed).toBe(isResponses ? undefined : 7);
+                for (const key of ['max_tokens', 'temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'logit_bias', 'stop', 'logprobs', 'top_logprobs', 'tools', 'tool_choice']) {
+                    expect(body).not.toHaveProperty(key);
+                }
+            }
+            expect(providerFetch).toHaveBeenCalledTimes(cases.length);
+        } finally {
+            resetNodeFetchMock();
+        }
+    });
+
+    test.each([CHAT_COMPLETION_SOURCES.OPENAI, CHAT_COMPLETION_SOURCES.OPENAI_RESPONSES])('gates future gpt-6.2-* and hybrid GPT-6 samplers and tools through %s', async (source) => {
+        const isResponses = source === CHAT_COMPLETION_SOURCES.OPENAI_RESPONSES;
+        const manager = new SecretManager(userDirectories);
+        const secretId = manager.writeSecret(SECRET_KEYS.OPENAI, 'gpt6-hybrid-key', 'GPT-6 hybrid test');
+        const messages = [
+            { role: 'system', content: 'Be concise.' },
+            { role: 'user', content: 'Test GPT-6 hybrid constraints.' },
+        ];
+        const providerFetch = createProviderFetchSpy((_url, options) => {
+            const body = JSON.parse(options.body);
+            return Promise.resolve(jsonResponse(isResponses ? upstream.handleResponses(body) : upstream.handleChatCompletions(body)));
+        });
+
+        const models = [
+            { model: 'gpt-6.2-luna', keepsToolsAtNone: true },
+            { model: 'gpt-6.2-terra', keepsToolsAtNone: true },
+            { model: 'gpt-6-sol', keepsToolsAtNone: true },
+            { model: 'gpt-6-luna', keepsToolsAtNone: true },
+            { model: 'gpt-6.1-terra', keepsToolsAtNone: false },
+        ];
+
+        try {
+            let expectedCalls = 0;
+            for (const { model, keepsToolsAtNone } of models) {
+                for (const activeEffort of ['medium', undefined]) {
+                    const response = await fetch('http://127.0.0.1:3010/api/backends/chat-completions/generate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            chat_completion_source: source,
+                            secret_id: secretId,
+                            model,
+                            messages,
+                            ...(activeEffort !== undefined ? { reasoning_effort: activeEffort } : {}),
+                            stream: false,
+                            max_tokens: 32,
+                            max_completion_tokens: 64,
+                            temperature: 0.7,
+                            top_p: 0.9,
+                            frequency_penalty: 0.2,
+                            presence_penalty: 0.3,
+                            logit_bias: { 42: 1 },
+                            stop: ['STOP'],
+                            logprobs: 5,
+                            top_logprobs: 5,
+                            seed: 7,
+                            tools: [{ type: 'function', function: { name: 'test', parameters: { type: 'object', properties: {} } } }],
+                            tool_choice: 'auto',
+                        }),
+                    });
+
+                    expectedCalls++;
+                    expect(response.status).toBe(200);
+                    const [, options] = providerFetch.mock.calls.at(-1);
+                    const body = JSON.parse(options.body);
+                    expect(body[isResponses ? 'max_output_tokens' : 'max_completion_tokens']).toBe(32);
+                    for (const key of ['max_tokens', 'temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'logit_bias', 'stop', 'logprobs', 'top_logprobs', 'tools', 'tool_choice']) {
+                        expect(body).not.toHaveProperty(key);
+                    }
+                }
+
+                const noneResponse = await fetch('http://127.0.0.1:3010/api/backends/chat-completions/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        chat_completion_source: source,
+                        secret_id: secretId,
+                        model,
+                        messages,
+                        reasoning_effort: 'none',
+                        stream: false,
+                        max_tokens: 32,
+                        max_completion_tokens: 64,
+                        temperature: 0.7,
+                        top_p: 0.9,
+                        frequency_penalty: 0.2,
+                        presence_penalty: 0.3,
+                        logit_bias: { 42: 1 },
+                        stop: ['STOP'],
+                        logprobs: 5,
+                        top_logprobs: 5,
+                        seed: 7,
+                        tools: [{ type: 'function', function: { name: 'test', parameters: { type: 'object', properties: {} } } }],
+                        tool_choice: 'auto',
+                    }),
+                });
+
+                expectedCalls++;
+                expect(noneResponse.status).toBe(200);
+                const [, noneOptions] = providerFetch.mock.calls.at(-1);
+                const noneBody = JSON.parse(noneOptions.body);
+                expect(noneBody[isResponses ? 'max_output_tokens' : 'max_completion_tokens']).toBe(32);
+                expect(noneBody).not.toHaveProperty('max_tokens');
+                expect(noneBody.temperature).toBe(0.7);
+                expect(noneBody.top_p).toBe(0.9);
+                expect(noneBody.logprobs).toBe(isResponses ? undefined : true);
+                expect(noneBody.top_logprobs).toBe(isResponses ? undefined : 5);
+                const expectsChatTools = !isResponses && keepsToolsAtNone;
+                expect(Array.isArray(noneBody.tools)).toBe(expectsChatTools);
+                expect(noneBody.tool_choice).toBe(expectsChatTools ? 'auto' : undefined);
+                expect('tools' in noneBody).toBe(expectsChatTools);
+                expect('tool_choice' in noneBody).toBe(expectsChatTools);
+            }
+            expect(providerFetch).toHaveBeenCalledTimes(expectedCalls);
+        } finally {
+            resetNodeFetchMock();
+        }
+    });
+
     test('uses the GPT-5 token-count estimate for Astra', async () => {
         const { getTokenizerModel } = await import('../src/endpoints/tokenizers.js');
         expect(getTokenizerModel('gpt-6-astra')).toBe(getTokenizerModel('gpt-5.6-sol'));
