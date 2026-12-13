@@ -102,6 +102,7 @@
 - Roleplay keeps the text and pictures of a tool reply together. Reveal its steps or the actions for each saved message when you need them.
 - In a translated Neconyan, Lorebook Test keys sample previews and matched excerpts now keep the text you typed.
 - In **Story Mode**, **Try Again** in the rewrite preview now shows 'Wait for the current reply to finish.' and disables while another reply or rewrite is busy even when the selection toolbar is closed, and clears automatically once the reply finishes.
+- You can drag and resize Character Expressions in desktop Roleplay again with Movable panels enabled.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -216,6 +217,7 @@
 - PR #1229 (2026-12-13) `fix(story-mode): re-enable Story bar Retry and clear Role routing note once chat save finishes`
 - PR #1230 (2026-12-13) `fix(mewmory): keep tabs responsive during refreshes and show Working status during panel actions`
 - PR #1231 (2026-12-13) `fix(qig): save the current prompt and size with each configuration`
+- PR #1232 (2026-12-13) `fix(expressions): keep desktop drag and resize handles in reach`
 - PR #1233 (2026-12-13) `feat(chat): keep tool replies together in roleplay`
 - PR #1234 (2026-12-13) `fix(mewmory): reset review hold backoff when switching chats`
 - PR #1235 (2026-12-13) `fix(scratchpad): split comma-string proposed lorebook keys with regex awareness`
