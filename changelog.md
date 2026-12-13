@@ -95,6 +95,9 @@
 - In a translated Neconyan, Lorebook health findings and version history messages now keep the entry names, keywords and commit messages you typed.
 - In **Mewmory**, switching tabs right after opening the panel or moving from another tab no longer drops your tap, and the status indicator now shows **Working...** while a Mewmory action is running.
 - In **Story Mode**, **Retry** in the Story bar and its note in **Role routing** now re-enable automatically once a chat save finishes, instead of staying stuck on 'Wait for the passage to finish saving before retrying.'
+- A failed browser **Deep Swipe** (such as in group chats) no longer deletes an existing swipe, hides the real error, or leaves a later **Stop** redrawing the chat with a stray stopped notice.
+- Notes in **Notebooks** with headings containing a very long run of spaces, tabs or repeated hashes on one line no longer freeze the page while reading, editing or indexing.
+- Fixed **Lorebooks** keyword splitting so adjacent regex keys without spaces after commas and plain keywords with slashes such as 'and/or' no longer split or merge incorrectly.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -208,6 +211,12 @@
 - PR #1228 (2026-12-13) `fix(i18n): keep user-typed names verbatim in Lorebook health findings and version history`
 - PR #1229 (2026-12-13) `fix(story-mode): re-enable Story bar Retry and clear Role routing note once chat save finishes`
 - PR #1230 (2026-12-13) `fix(mewmory): keep tabs responsive during refreshes and show Working status during panel actions`
+- PR #1234 (2026-12-13) `fix(mewmory): reset review hold backoff when switching chats`
+- PR #1235 (2026-12-13) `fix(scratchpad): split comma-string proposed lorebook keys with regex awareness`
+- PR #1236 (2026-12-13) `fix(world-info): preserve adjacent regexes and plain slashes when splitting lorebook keywords`
+- PR #1237 (2026-12-13) `fix(notebooks): replace super-linear heading and fence regexes with linear-time parsers`
+- PR #1238 (2026-12-13) `fix(deep-swipe): preserve swipes, surface real error, and detach Stop listener on failure`
+- PR #1239 (2026-12-13) `fix(conversation): route stale group openers to the active group holder instead of a solo DM`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
