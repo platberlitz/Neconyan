@@ -107,6 +107,7 @@
 - In **Mewmory**, automatic updates on an idle chat now retry when their busy-service backoff expires instead of waiting ten minutes for the next full scan.
 - The native xAI connection now sends the chosen Reasoning Effort to Grok 4.3, Grok 4.5, Grok 4.6, Grok 4.7 and Grok Build models instead of dropping it.
 - Opening the **?** help note beside **Web search** in **Catelier** (and the other **Reference context** and writing-format notes) now keeps the full explanation inside its card and on screen on both phones and desktops instead of clipping the right side.
+- In **Agents**, **Starter kits** count pills now stay on one line beside long kit names on phones.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -235,7 +236,9 @@
 - PR #1243 (2026-12-13) `fix(mewmory): retry busy idle chats at retryAt instead of waiting ten minutes`
 - PR #1244 (2026-12-13) `fix(xai): keep reasoning_effort for grok-4.3+, grok-build, and grok-5+ native models`
 - PR #1245 (2026-12-13) `fix(openai): apply GPT-6 sampler and tool constraints to gpt-6.1-sol and gpt-6.2 models`
+- PR #1247 (2026-12-13) `fix(scratchpad): enforce proposal field caps in review edits`
 - PR #1248 (2026-12-13) `fix(catelier): keep Web Search help bubble inside card and viewport`
+- PR #1249 (2026-12-13) `fix(agents): keep starter kit count pills on one line on phones`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
