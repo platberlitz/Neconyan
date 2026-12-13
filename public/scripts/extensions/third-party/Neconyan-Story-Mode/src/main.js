@@ -291,7 +291,11 @@ export function start() {
                 ui.reportGenerationResult(action);
                 scheduleStamp();
             },
-            busyChanged: (busy) => active && ui.setBusy(busy),
+            busyChanged: (busy) => {
+                if (!active) return;
+                ui.setBusy(busy);
+                selection.onBusyChanged();
+            },
         });
         subscribe(context, events.CHAT_CHANGED, (_id, change) => {
             if (change?.sameChat === true) {

@@ -154,6 +154,17 @@ export function selectionSnapshot(selection) {
     };
 }
 
+/** Disabled state and status text shared by the rewrite toolbar and preview's Try Again control. */
+export function rewriteControlState({ running = false, saving = false, label = '', waiting = false, available = true, reason = '', statusText: message = '' } = {}) {
+    const isSaving = Boolean(running && saving);
+    const disabled = Boolean(running || isSaving || waiting || !available);
+    let status = '';
+    if (isSaving) status = 'Waiting for the story to save...';
+    else if (running) status = `Working on the ${String(label || 'rewrite').toLowerCase()}...`;
+    else status = reason || (waiting ? 'Wait for the current reply to finish.' : String(message ?? ''));
+    return { disabled, status };
+}
+
 // ---------------------------------------------------------------- state
 
 let toolbar = null;
@@ -182,6 +193,9 @@ let lastSelection = null;  // the newest stored-passage selection of this chat, 
 let opener = null;         // 'tone' | 'custom' | null
 let instruction = '';      // the text of the custom instruction box
 let statusText = '';
+let lastToolbarStatus = '';
+let previewStatus = '';
+let lastPreviewStatus = '';
 let job = null;            // the running request
 let accepting = false;     // an Accept is saving
 let versions = [];
@@ -373,6 +387,7 @@ function chip(label, options) {
 }
 
 function buildToolbar() {
+    lastToolbarStatus = '';
     toolbar = floatRoot('sbstory-toolbar', { role: 'toolbar', 'aria-label': 'Change the selected text' });
     // A press on the toolbar must not move focus or clear the selection it acts on.
     toolbar.addEventListener('pointerdown', (event) => {
@@ -586,10 +601,19 @@ function renderToolbar() {
     const running = job !== null;
     const waiting = !running && api.isBusy();
     const { available, reason } = api.storyRewriteControls(current?.target);
+    const { disabled, status } = rewriteControlState({
+        running,
+        saving: Boolean(job?.saving),
+        label: job?.label ?? '',
+        waiting,
+        available,
+        reason,
+        statusText,
+    });
     if (running || waiting) closeMore();
     for (const [kind, node] of toolbarChips) {
         node.setAttribute('aria-pressed', String(kind === 'more' ? isFloatOpen(more) : kind === opener));
-        node.disabled = running || waiting || !available;
+        node.disabled = disabled;
         node.setAttribute('aria-describedby', toolbarStatus.id);
     }
     if (toolbarWorkshop) {
@@ -601,10 +625,16 @@ function renderToolbar() {
         toolbarExtra.replaceChildren();
         renderExtra();
     }
-    toolbarStatus.textContent = job?.saving ? 'Waiting for the story to save...' : running ? `Working on the ${job.label.toLowerCase()}...`
-        : (reason || (waiting ? 'Wait for the current reply to finish.' : statusText));
     toolbarStop.hidden = !running;
     toolbarUndo.hidden = !(current && !isEditorSurface(current) && !running && !waiting && Boolean(api.canUndoSelectionEdit?.()));
+    if (status !== lastToolbarStatus) {
+        lastToolbarStatus = status;
+        toolbarStatus.textContent = status;
+        if (isFloatOpen(toolbar)) {
+            placeToolbar();
+            if (isFloatOpen(preview)) placePreview();
+        }
+    }
 }
 
 /** The row under the chips: tone chips for Tone Shift, the instruction box for Custom. */
@@ -717,6 +747,13 @@ export function refreshToolbar() {
     showToolbar();
 }
 
+/** Keeps open rewrite surfaces in step when a reply or another rewrite starts or finishes. */
+export function onBusyChanged() {
+    if (!mounted) return;
+    if (isFloatOpen(toolbar)) renderToolbar();
+    if (isFloatOpen(preview)) syncPreviewControls();
+}
+
 function schedule(delay = 0) {
     if (!mounted) return;
     if (frame) cancelAnimationFrame(frame);
@@ -738,11 +775,18 @@ function schedule(delay = 0) {
  * Rewrites the current selection with `kind`. Tone Shift takes `tone`, Custom takes `instruction`.
  * The result opens in the preview as a new version; a second run adds an alternative.
  */
-export async function run(kind, { tone = '', instruction: text = instruction } = {}) {
-    const selection = current;
+export async function run(kind, { tone = '', instruction: text = instruction, selection = current } = {}) {
     if (job || !selection || !PRESET_BY_KIND.has(kind)) return;
-    if (!selection.target || !api.storyRewriteControls(selection.target).available) { renderToolbar(); return; }
-    if (api.isBusy()) { renderToolbar(); return; }
+    if (!selection.target || !api.storyRewriteControls(selection.target).available) {
+        renderToolbar();
+        if (isFloatOpen(preview)) syncPreviewControls();
+        return;
+    }
+    if (api.isBusy()) {
+        renderToolbar();
+        if (isFloatOpen(preview)) syncPreviewControls();
+        return;
+    }
     const params = transformParams(kind, { tone, instruction: text });
     if (kind === 'custom' && !params.instruction) {
         statusText = 'Write an instruction first.';
@@ -761,9 +805,11 @@ export async function run(kind, { tone = '', instruction: text = instruction } =
     job = request;
     opener = null;
     statusText = '';
+    previewStatus = '';
     api.setTransformBusy(true);
     renderToolbar();
     placeToolbar();
+    if (isFloatOpen(preview)) syncPreviewControls();
     try {
         const result = await api.transformSelection({
             ...params, value: selection.value, start: selection.start, end: selection.end, target: selection.target, signal: request.controller.signal,
@@ -772,13 +818,16 @@ export async function run(kind, { tone = '', instruction: text = instruction } =
                 request.saving = saving;
                 renderToolbar();
                 placeToolbar();
+                if (isFloatOpen(preview)) syncPreviewControls();
             },
         });
         if (job !== request || !api.rewriteTargetCurrent(selection.target)) return;
         const version = makeVersion(result, params);
         if (!version.text) {
             statusText = 'Nothing came back. Try again.';
+            if (isFloatOpen(preview)) previewStatus = statusText;
         } else {
+            previewStatus = '';
             versions = appendVersion(versions, version);
             versionIndex = versions.length - 1;
             previewSelection = { ...selection, rect: selection.rect ?? null };
@@ -787,13 +836,17 @@ export async function run(kind, { tone = '', instruction: text = instruction } =
     } catch (error) {
         if (job === request) {
             statusText = request.controller.signal.aborted ? 'Stopped. No text was replaced.' : (error?.message?.trim() || 'The rewrite failed. Try again.');
+            if (isFloatOpen(preview)) previewStatus = statusText;
         }
     } finally {
         if (job === request) {
             job = null;
             api.setTransformBusy(false);
             if (isFloatOpen(toolbar)) showToolbar();
-            if (isFloatOpen(preview)) placePreview();
+            if (isFloatOpen(preview)) {
+                syncPreviewControls();
+                placePreview();
+            }
         }
     }
 }
@@ -880,12 +933,33 @@ async function copyVersion(node) {
     }, COPY_FEEDBACK_MS);
 }
 
+function syncPreviewControls() {
+    if (!preview) return;
+    const running = job !== null;
+    const waiting = !running && api.isBusy();
+    const availability = api.storyRewriteControls(previewSelection?.target);
+    const { disabled, status } = rewriteControlState({
+        running,
+        saving: Boolean(job?.saving),
+        label: job?.label ?? '',
+        waiting,
+        available: availability.available,
+        reason: availability.reason,
+        statusText: previewStatus,
+    });
+    preview.querySelector('.sbstory-diff-again').disabled = disabled;
+    const node = preview.querySelector('.sbstory-diff-availability');
+    if (status !== lastPreviewStatus) {
+        lastPreviewStatus = status;
+        node.textContent = status;
+        if (isFloatOpen(preview)) placePreview();
+    }
+}
+
 function renderPreview() {
     const version = versions[versionIndex];
     const count = versions.length;
-    const availability = api.storyRewriteControls(previewSelection?.target);
-    preview.querySelector('.sbstory-diff-again').disabled = !availability.available;
-    preview.querySelector('.sbstory-diff-availability').textContent = availability.reason;
+    syncPreviewControls();
     preview.querySelector('.sbstory-diff-title').textContent = versionLabel(version, versionIndex, count);
     const stats = diffStats(versionDiff(previewSelection?.text, version));
     preview.querySelector('.sbstory-diff-stats').textContent = `${stats.added} added, ${stats.removed} removed`;
@@ -901,6 +975,7 @@ function renderPreview() {
 }
 
 function buildPreview() {
+    lastPreviewStatus = '';
     preview = floatRoot('sbstory-diff', { role: 'dialog', 'aria-label': 'Rewrite preview' });
     preview.addEventListener('pointerdown', (event) => event.preventDefault());
     preview.addEventListener('keydown', (event) => event.stopPropagation());
@@ -938,6 +1013,7 @@ function buildPreview() {
 export function cycleVersion(delta) {
     versionIndex = stepVersion(versionIndex, delta, versions.length);
     previewMode = 'diff';
+    previewStatus = '';
     renderPreview();
     placePreview();
 }
@@ -946,12 +1022,14 @@ export function cycleVersion(delta) {
 export async function retry() {
     const last = versions[versionIndex];
     if (job || !previewSelection || !last) return;
-    current = { ...previewSelection, rect: previewSelection.rect ?? undefined };
-    await run(last.kind, { tone: last.tone, instruction: last.instruction });
+    const selection = { ...previewSelection, rect: previewSelection.rect ?? undefined };
+    if (isFloatOpen(toolbar)) current = selection;
+    await run(last.kind, { tone: last.tone, instruction: last.instruction, selection });
 }
 
 function openPreview() {
     const wasOpen = isFloatOpen(preview);
+    previewStatus = '';
     renderPreview();
     showFloat(preview);
     placePreview();
@@ -964,6 +1042,7 @@ function openPreview() {
 /** Closes the preview without changing any text. The versions stay for the same selection. */
 export function dismissPreview() {
     if (!preview) return;
+    previewStatus = '';
     hideFloat(preview);
     stopPreviewDismiss?.();
     stopPreviewDismiss = null;
@@ -1074,7 +1153,7 @@ export function mount() {
     const settle = () => schedule(coarsePointer() ? TOUCH_SETTLE_MS : 0);
     globalThis.addEventListener?.('sbstory:role-routing-changed', () => {
         if (isFloatOpen(toolbar)) renderToolbar();
-        if (isFloatOpen(preview)) renderPreview();
+        if (isFloatOpen(preview)) syncPreviewControls();
     }, { signal });
     document.addEventListener('selectionchange', settle, { signal });
     for (const type of ['mouseup', 'touchend', 'keyup', 'select']) {
@@ -1120,6 +1199,9 @@ export function reset() {
     versionIndex = 0;
     previewSelection = null;
     instruction = '';
+    lastToolbarStatus = '';
+    previewStatus = '';
+    lastPreviewStatus = '';
 }
 
 /** Removes the surfaces and stops listening. */
@@ -1146,6 +1228,9 @@ export function unmount() {
     preview = null;
     notice = null;
     povName = '';
+    lastToolbarStatus = '';
+    previewStatus = '';
+    lastPreviewStatus = '';
     toolbarChips = new Map();
     mounted = false;
 }
