@@ -167,14 +167,14 @@ function openingFixture({ delayedLibrary = false } = {}) {
     const app = { open: false, opening: 0, layout: 'beside', ticket: 0, tab: 'chat', openMenus: new Set(),
         el: { root: { hidden: true, contains: () => false }, heading: { focus: jest.fn() }, composer: { focus: jest.fn() } } };
     const runtime = vm.createContext({ markFollowUpsAway() {}, endTalk() {}, checkTalkSession() {}, app, sameSourceBucket, document: {}, clearJobRecovery() {},
-        getCurrentUserHandle: () => 'reader', loadStylesheetAsync: async () => {}, isPhone: () => true,
+        getCurrentUserHandle: () => 'reader', loadScratchpadStylesheet: async () => {}, isPhone: () => true,
         api: {
             readAssistants: () => delayedLibrary ? library.promise : Promise.resolve({}),
             readQuickPrompts: async () => ({}), readContextSetups: async () => ({}), readBucket: jest.fn(() => bucket.promise),
         },
         build() {}, readPrefs() {}, setNotebookSource() {}, applyLayout() {}, selectTab() {}, currentSource: () => scope,
         warnMissingPersona() {}, render() {}, applyBucket: jest.fn(), wireSource: value => value,
-        STYLESHEET: 'scratchpad.css', SOURCE_POLL_MS: 800, checkSource() {}, setInterval: jest.fn(() => 1), clearInterval() {}, closeComposeMenu() {},
+        SOURCE_POLL_MS: 800, checkSource() {}, setInterval: jest.fn(() => 1), clearInterval() {}, closeComposeMenu() {},
         stopWatchers() {}, cancelFollowMessages() {}, stopReadAloud() {}, cancelDictation() {}, refreshImageAvailability() {}, refreshWebSearchConfig() {},
     });
     const code = ['openScratchpad', 'hideScratchpad', 'onWorkspaceRoute', 'reload'].map(name =>
