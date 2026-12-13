@@ -12,6 +12,7 @@ import {
     acceptedText,
     appendVersion,
     makeVersion,
+    rewriteControlState,
     selectionSnapshot,
     stepVersion,
     transformParams,
@@ -360,5 +361,69 @@ describe('request routing contracts', () => {
         expect(css).toContain('body.reduced-motion .sbstory-float .menu_button.sbstory-chip');
         expect(css).not.toMatch(/transition-duration:\s*0\.01ms/);
         expect(css).not.toMatch(/body:has\(/);
+        expect(css).toContain('.sbstory-diff-availability {');
+        expect(css).toContain('.sbstory-diff-availability:empty {');
+    });
+});
+
+describe('rewrite control state and busy sync', () => {
+    it('computes disabled state and status precedence across idle, busy, unavailable, running, saving, and failure states', () => {
+        expect(rewriteControlState()).toEqual({ disabled: false, status: '' });
+        expect(rewriteControlState({ waiting: true })).toEqual({
+            disabled: true,
+            status: 'Wait for the current reply to finish.',
+        });
+        expect(rewriteControlState({
+            available: false,
+            reason: 'The passage changed. Select it again.',
+            waiting: true,
+            statusText: 'The rewrite failed. Try again.',
+        })).toEqual({
+            disabled: true,
+            status: 'The passage changed. Select it again.',
+        });
+        expect(rewriteControlState({ running: true, label: 'Rewrite' })).toEqual({
+            disabled: true,
+            status: 'Working on the rewrite...',
+        });
+        expect(rewriteControlState({ running: true })).toEqual({
+            disabled: true,
+            status: 'Working on the rewrite...',
+        });
+        expect(rewriteControlState({ running: true, saving: true, label: 'Rewrite' })).toEqual({
+            disabled: true,
+            status: 'Waiting for the story to save...',
+        });
+        expect(rewriteControlState({ running: false, saving: true })).toEqual({
+            disabled: false,
+            status: '',
+        });
+        expect(rewriteControlState({ statusText: 'The rewrite failed. Try again.' })).toEqual({
+            disabled: false,
+            status: 'The rewrite failed. Try again.',
+        });
+        expect(rewriteControlState({ waiting: true, statusText: 'The rewrite failed. Try again.' })).toEqual({
+            disabled: true,
+            status: 'Wait for the current reply to finish.',
+        });
+        expect(rewriteControlState({ waiting: false })).toEqual({
+            disabled: false,
+            status: '',
+        });
+    });
+
+    it('wires busy transitions and guards toolbar/preview DOM status writes and retry selection', () => {
+        const main = source('src/main.js');
+        expect(main).toMatch(/busyChanged:\s*\(busy\)\s*=>\s*\{[\s\S]*?ui\.setBusy\(busy\);[\s\S]*?selection\.onBusyChanged\(\);[\s\S]*?\}/);
+
+        const selection = source('src/selection.js');
+        expect(selection).toContain('export function onBusyChanged()');
+        expect(selection).toContain('if (status !== lastToolbarStatus)');
+        expect(selection).toContain('if (status !== lastPreviewStatus)');
+        expect(selection).toMatch(/if \(status !== lastToolbarStatus\) \{[\s\S]*?placeToolbar\(\);[\s\S]*?if \(isFloatOpen\(preview\)\) placePreview\(\);/);
+        expect(selection).toMatch(/if \(status !== lastPreviewStatus\) \{[\s\S]*?if \(isFloatOpen\(preview\)\) placePreview\(\);/);
+        expect(selection).toMatch(/if \(api\.isBusy\(\)\) \{\s*renderToolbar\(\);\s*if \(isFloatOpen\(preview\)\) syncPreviewControls\(\);\s*return;\s*\}/);
+        expect(selection).toMatch(/addEventListener\?\.\('sbstory:role-routing-changed',[\s\S]*?if \(isFloatOpen\(preview\)\) syncPreviewControls\(\);/);
+        expect(selection).toMatch(/export async function retry\(\) \{[\s\S]*?if \(isFloatOpen\(toolbar\)\) current = selection;[\s\S]*?await run\(last\.kind, \{ tone: last\.tone, instruction: last\.instruction, selection \}\);/);
     });
 });
