@@ -10,7 +10,8 @@ const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
 const PARTIAL_OPEN_TAG = /<\/?(?:t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?|r(?:e(?:a(?:s(?:o(?:n(?:i(?:n(?:g)?)?)?)?)?)?)?)?|g(?:m(?:_[a-z_]*)?)?|[a-z_]{1,20})?$/i;
 const REASONING_LEAD = /^\s*(?:(?:reasoning|thought|thinking|analysis|plan)\s*:|(?:okay|ok|alright|so|hmm)[,.]?\s+(?:the user|let me|i need|i should|i will|i'll|we need|first)\b)/i;
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
-const SAY_HEAD = /^([a-z0-9][a-z0-9_-]{0,47})(?:\s*\(\s*([a-z]+)\s*\))?$/i;
+const SAY_HEAD = /^([a-z0-9][a-z0-9 _'-]{0,47}?)(?:\s*\(\s*([a-z]+)\s*\))?$/i;
+const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z]+)\s*\))?$/i;
 const RAW_STRUCTURED_START = /^\s*(?:\{|\[|```|<[a-z_][\w-]*[\s>])/i;
 const SAFE_INLINE_XML = /<\/?[a-z_][\w-]*[^>]*>/gi;
 
@@ -77,8 +78,9 @@ function hasMember(setOrArr, value) {
 
 function resolveSayMeta(head, { speakers = {}, names = {}, aliases = {}, silenced = [], writeForPlayer = false } = {}) {
     const say = String(head ?? '').trim().match(SAY_HEAD);
-    const named = say ? say[1].toLowerCase() : '';
-    const aliasHit = lookupMap(aliases, named);
+    const named = say ? say[1].replace(/[ \t]+/g, ' ').trim().toLowerCase() : '';
+    const slugged = named.replace(/\s+/g, '-');
+    const aliasHit = lookupMap(aliases, named) || lookupMap(aliases, slugged);
     const speaker = aliasHit || named;
     if (!speaker) return null;
     if (speaker === 'pc' || speaker === 'player') {
@@ -165,6 +167,24 @@ function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex) {
                     speaker: '',
                     speakerName: '',
                     expression: '',
+                    text: body,
+                    done: !isLast,
+                };
+                beats.push(activeBeat);
+                continue;
+            }
+            if (tag === 'player' || tag === 'pc') {
+                if (!opts.writeForPlayer) continue;
+                const exprMatch = head.match(EXPR_HEAD);
+                const rawExpr = exprMatch?.[1]?.toLowerCase() ?? '';
+                const expression = rawExpr && EXPRESSIONS.includes(rawExpr) ? rawExpr : 'neutral';
+                activeBeat = {
+                    beatIndex: startBeatIndex + beats.length,
+                    pieceIndex,
+                    tag: 'player',
+                    speaker: 'pc',
+                    speakerName: lookupMap(opts.names, 'pc') || lookupMap(opts.names, 'player') || 'You',
+                    expression,
                     text: body,
                     done: !isLast,
                 };

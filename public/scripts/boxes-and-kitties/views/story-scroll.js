@@ -51,7 +51,7 @@ function turnEntry(turn, view, names, speaker, kittyless) {
         : narrationBlock(turn?.narration);
     return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) } }, [
         tray(turn, names),
-        !beats.some(beat => beat.tag === 'spoken') ? spokenLine(speaker, turn.spoken) : null,
+        !beats.some(beat => beat.kind === 'spoken' || beat.tag === 'spoken') ? spokenLine(speaker, turn.spoken) : null,
         body,
         webCitations(turn.webSources),
     ].filter(Boolean));
@@ -92,7 +92,7 @@ export function renderScrollStory({
         return;
     }
     if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
-        const openingBeats = beatsForOpening(state.opening, view);
+        const openingBeats = beatsForOpening(view);
         const openingNode = openingBeats.length
             ? scrollBeats(openingBeats, { kittyless, className: 'bk-scroll-beats bk-opening' })
             : narrationBlock(state.opening.text, 'bk-narration bk-opening');

@@ -103,4 +103,13 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(res.primary).toMatchObject({ name: 'Rook', state: 'active' });
         expect(res.secondary).toBeNull();
     });
+
+    test('never promotes the GM as primary actor on a player beat without persona art', () => {
+        const gmUrl = '/img/boxes-and-kitties/core/gm-neutral.webp';
+        const gm = { name: 'Beau', portraitUrl: gmUrl, isCatArt: true };
+        const pcBeat = { role: 'player', tag: 'player', speakerId: 'pc', speakerName: 'Lady Sera', portraitUrl: '', text: 'Wait here.' };
+        const res = stageActorsForBeat(pcBeat, { gm, persona: null, personaMode: 'auto' });
+        expect(res.primary).toBeNull();
+        expect(res.secondary).toMatchObject({ role: 'gm', state: 'dimmed' });
+    });
 });

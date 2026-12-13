@@ -218,6 +218,48 @@ test('Layer A rejects narration that validates smuggled spoken actions, allows f
     assert.equal(findSpokenActionObeyed('You say "I will stab you," yet you stay put.', ctx), false);
 });
 
+test('Layer A rejects quoted player persona speech inside @narrate lines (persona-speech-in-narration)', () => {
+    const ctx = {
+        kind: 'turn',
+        persona: { name: 'Lady Sera' },
+        names: { pc: 'Lady Sera', 'npc-ambrose': 'Father Ambrose' },
+        speakers: { pc: { alive: true }, 'npc-ambrose': { alive: true } },
+        writeForPlayer: true,
+    };
+
+    const youSay = verifyNarrationText(
+        '@narrate: Rain beats on the roof. You say, "Open the vestry door at once, Father." The bellrope sways overhead.',
+        ctx,
+    );
+    assert.equal(youSay.ok, false);
+    assert.ok(youSay.errors.includes('persona-speech-in-narration'));
+
+    const nameSay = verifyNarrationText(
+        '@narrate: The candle flickers as Lady Sera whispers, "Nobody moves until we check the register." Dust drifts in the nave.',
+        ctx,
+    );
+    assert.equal(nameSay.ok, false);
+    assert.ok(nameSay.errors.includes('persona-speech-in-narration'));
+
+    const trailQuote = verifyNarrationText(
+        '@narrate: "Hold the lantern higher," you snap, stepping over the threshold into the cellar.',
+        ctx,
+    );
+    assert.equal(trailQuote.ok, false);
+    assert.ok(trailQuote.errors.includes('persona-speech-in-narration'));
+
+    const properTag = verifyNarrationText(
+        [
+            '@narrate: Rain beats on the roof while the bellrope sways overhead. You study the inscription that reads, "Mind the tide."',
+            '@say pc (grim): "Open the vestry door at once, Father."',
+            '@say npc-ambrose (worried): "You must leave before the bell strikes."',
+        ].join('\n'),
+        ctx,
+    );
+    assert.equal(properTag.ok, true);
+    assert.match(repairHintFor(['persona-speech-in-narration']), /@say pc/);
+});
+
 test('Layer B J3 questions include dead_acting when dead characters exist and skip gracefully on error/timeout', async () => {
     const withDead = narrationQuestions({ bad: true, deadNames: ['Clara'] });
     assert.ok(withDead.some(question => question.key === 'dead_acting' && question.hard));

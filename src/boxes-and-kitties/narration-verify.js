@@ -277,6 +277,57 @@ export function findSpokenActionObeyed(text, ctx = {}) {
 
 const PLAYER_ACTION_COMMIT = /\b(?:i|i'll|i will|i'm going to|i am going to|let me)\s+(?:attack|strike|slash|stab|shoot|kill|dodge|parry|heal|cast|pick\s+the\s+lock|unlock|steal|grab|snatch|take|throw|flee|run\s+away|retreat|surrender|yield|promise|swear|vow|pledge|agree\s+to|refuse\s+to|draw\s+my\s+(?:sword|blade|knife|weapon|gun|bow)|pull\s+(?:out\s+)?my\s+(?:sword|blade|knife|weapon|gun|bow)|use\s+(?:a|my)\s+(?:potion|spell|item|power))\b/i;
 
+const PERSONA_SPEECH_VERBS = '(?:say|says|said|speak|speaks|spoke|whisper|whispers|whispered|snap|snaps|snapped|murmur|murmurs|murmured|shout|shouts|shouted|yell|yells|yelled|call|calls|called|ask|asks|asked|reply|replies|replied|answer|answers|answered|mutter|mutters|muttered|grumble|grumbles|grumbled|bark|barks|barked|hiss|hisses|hissed|quip|quips|quipped|retort|retorts|retorted|declare|declares|declared|announce|announces|announced|demand|demands|demanded|plead|pleads|pleaded|insist|insists|insisted|warn|warns|warned|add|adds|added|laugh|laughs|laughed|sigh|sighs|sighed)';
+const PERSONA_SPEECH_ADV = '(?:quietly|softly|calmly|sharply|flatly|quickly|slowly|firmly|dryly|lightly|low|back|out|only|just|barely)';
+
+function personaSubjectForms(ctx = {}) {
+    const forms = ['you'];
+    const pcName = String(ctx?.persona?.name ?? ctx?.names?.pc ?? ctx?.state?.sheet?.name ?? '').trim();
+    if (!pcName || pcName.toLowerCase() === 'the hero' || pcName.toLowerCase() === 'you') return forms;
+    const otherTokens = new Set();
+    for (const [id, raw] of Object.entries(ctx?.names ?? {})) {
+        if (id === 'pc' || id === 'player') continue;
+        const label = String(raw ?? '').trim().toLowerCase();
+        if (!label) continue;
+        otherTokens.add(label);
+        const first = label.split(/\s+/)[0];
+        if (first) otherTokens.add(first);
+    }
+    if (!otherTokens.has(pcName.toLowerCase())) forms.push(pcName);
+    const first = pcName.split(/\s+/)[0] ?? '';
+    if (first.length >= 3 && first.toLowerCase() !== pcName.toLowerCase() && !otherTokens.has(first.toLowerCase())) {
+        forms.push(first);
+    }
+    return forms;
+}
+
+/**
+ * True when any `@narrate:` line puts quoted speech into the player character's
+ * mouth (e.g. `You say, "..."` or `<PersonaName> says, "..."`) instead of using
+ * `@say pc (expression):` or omitting it.
+ */
+export function findPersonaSpeechInNarration(parsed, ctx = {}) {
+    const narrateLines = (parsed?.lines ?? []).filter(line => line?.tag === 'narrate');
+    if (!narrateLines.length) return false;
+    const subjects = personaSubjectForms(ctx).map(escapeRegExp).join('|');
+    const leadSpeech = new RegExp(
+        `\\b(?:${subjects})\\b(?:\\s+${PERSONA_SPEECH_ADV})?\\s+${PERSONA_SPEECH_VERBS}(?:\\s+(?:out|back|quietly|softly|calmly|sharply|flatly|to\\s+\\w+(?:\\s+\\w+)?))?\\s*[,:]?\\s*["\\u201c][^"\\u201d\\n]{2,}["\\u201d]`,
+        'i',
+    );
+    const trailSpeech = new RegExp(
+        `["\\u201c][^"\\u201d\\n]{2,}["\\u201d]\\s*,?\\s*\\b(?:${subjects})\\b(?:\\s+${PERSONA_SPEECH_ADV})?\\s+${PERSONA_SPEECH_VERBS}\\b`,
+        'i',
+    );
+    const colonSpeech = new RegExp(
+        `^\\s*(?:${subjects})\\s*:\\s*["\\u201c][^"\\u201d\\n]{2,}["\\u201d]`,
+        'i',
+    );
+    return narrateLines.some(line => {
+        const text = String(line.text ?? '');
+        return leadSpeech.test(text) || trailSpeech.test(text) || colonSpeech.test(text);
+    });
+}
+
 /**
  * Returns GM-authored player dialogue lines (`tag === 'player'`) that commit
  * the player character to a mechanical action, attempt, promise or refusal
@@ -351,6 +402,7 @@ export function verifyNarration(parsedOrText, ctx = {}) {
 
     if (findSpokenActionObeyed(text, ctx)) errors.push('speech-obeyed');
     if (findPersonaOverreachLines(parsed, ctx).length > 0) errors.push('persona-overreach');
+    if (findPersonaSpeechInNarration(parsed, ctx)) errors.push('persona-speech-in-narration');
 
     for (const phrase of ctx?.gm?.voiceSheet?.tabooPhrases ?? []) {
         if (phrase && text.toLowerCase().includes(String(phrase).toLowerCase())) advisories.push('taboo-phrase');
@@ -391,6 +443,7 @@ const HINTS = Object.freeze({
     'avatar-rescue': 'The RULING is a failure. The Game Master\'s character does not save the player character or undo the result.',
     'speech-obeyed': 'The player\'s spoken line is words only, never a performed action or settled outcome. Narrate only the chosen card and the settled ruling.',
     'persona-overreach': 'Lines for the player character (@say pc) are colour and brief reaction only: never choose, attempt, promise, refuse or change the settled action or ruling.',
+    'persona-speech-in-narration': 'Never quote the player character speaking inside @narrate: lines (for example "You say, ..."). Put player character speech on its own @say pc (expression): line when permitted, or leave it out.',
     'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',
 });
 

@@ -8,11 +8,11 @@ import {
     parseTropeGuardTags,
     parseTropeGuardVerdict,
 } from '../../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
-import { parseNarration } from '../prompts/narration-format.js';
+import { parseNarration, renderLines } from '../prompts/narration-format.js';
 import { stripOverreachingPlayerLines } from './narrative.js';
 import { verifyNarration } from '../narration-verify.js';
 import { normaliseTropeGuardSettings, resolveTropeTags } from '../prompts/trope-guard.js';
-import { formatTaggedLines } from './prose-polish.js';
+import { preservesSpokenSpeakers, spokenSpeakerSequence } from './prose-polish.js';
 import { runBkModelStep } from '../run-step.js';
 
 const SECTION_RE = /^[ \t]*(?:#{1,6}[ \t]+)?(?:[-*+][ \t]+)?(?:\*\*|__)?[ \t]*(verdict|caught|at risk|fresh pivots)[ \t]*(?::[ \t]*(?:\*\*|__)|(?:\*\*|__)[ \t]*:|:)[ \t]*(.*)$/i;
@@ -127,11 +127,16 @@ export const tropeCheckModule = {
     },
 };
 
-function hasPreservedDialogue(beforeLines, afterLines) {
-    const beforeSay = (beforeLines || []).filter(line => line?.tag === 'say');
-    if (!beforeSay.length) return true;
-    const afterSay = (afterLines || []).filter(line => line?.tag === 'say');
-    return afterSay.length >= beforeSay.length;
+function checkPreservedDialogue(beforeLines, afterLines) {
+    const beforeSpoken = spokenSpeakerSequence(beforeLines);
+    const afterSpoken = spokenSpeakerSequence(afterLines);
+    if (beforeSpoken.length > 0 && afterSpoken.length < beforeSpoken.length) {
+        return { ok: false, code: 'dialogue-dropped', detail: 'Trope rewrite dropped spoken dialogue lines.' };
+    }
+    if (!preservesSpokenSpeakers(beforeLines, afterLines)) {
+        return { ok: false, code: 'polish-reassigned-speaker', detail: 'Trope rewrite changed a speaker id or reassigned spoken dialogue.' };
+    }
+    return { ok: true };
 }
 
 export const tropeRewriteModule = {
@@ -149,7 +154,7 @@ export const tropeRewriteModule = {
             `[Full trope list to keep out]\n${tropes.map(tag => `- ${tag}`).join('\n')}`,
             'Rules:',
             '- Rewrite only the moments that use the slipped tropes, replacing each with a fresh, specific, grounded alternative that fits these characters.',
-            '- Preserve the exact tagged line format (@narrate:, @say speakerId (expression):, @aside:, @epitaph:) and keep every speakerId intact.',
+            '- Preserve the exact tagged line format (@narrate:, @say speakerId (expression):, @aside:, @epitaph:) and keep every speakerId intact (including @say pc for the player character). NEVER change speaker IDs or move spoken lines into @narrate:.',
             '- Preserve all settled mechanical outcomes, injuries, costs, failures, deaths, facts, point of view, and tense. Never soften a failure or invent a roll.',
             '- Preserve dialogue function through replacement: never drop @say lines.',
             '- Output only the complete rewritten tagged scene, with no commentary, headings, or code fences.',
@@ -186,10 +191,11 @@ export const tropeRewriteModule = {
         const guarded = (!ctx?.writeForPlayer ? stripOverreachingPlayerLines(parsed, ctx) : null) ?? parsed;
         const check = verifyNarration(guarded, ctx);
         if (!check.ok) return check;
-        if (!hasPreservedDialogue(originalLines, guarded.lines)) {
+        const dialogueCheck = checkPreservedDialogue(originalLines, guarded.lines);
+        if (!dialogueCheck.ok) {
             return {
                 ok: false,
-                errors: [{ code: 'dialogue-dropped', detail: 'Trope rewrite dropped spoken @say dialogue lines.' }],
+                errors: [{ code: dialogueCheck.code, detail: dialogueCheck.detail }],
                 advisories: check.advisories,
             };
         }
@@ -216,7 +222,7 @@ export async function applyTropeGuard(jobContext, { artifact, ctx, binding, gene
     const lines = Array.isArray(value.lines) && value.lines.length
         ? value.lines
         : (value.plain ? [{ tag: 'narrate', text: String(value.plain) }] : []);
-    const draftText = formatTaggedLines(lines);
+    const draftText = renderLines(lines);
     if (!draftText) return artifact;
 
     jobContext.onStep?.({
@@ -283,7 +289,7 @@ export async function applyTropeGuard(jobContext, { artifact, ctx, binding, gene
 
     const guarded = (!ctx?.writeForPlayer ? stripOverreachingPlayerLines(rewriteRes.value, ctx) : null) ?? rewriteRes.value;
     const check = verifyNarration(guarded, ctx);
-    if (!check.ok || !hasPreservedDialogue(lines, guarded.lines)) {
+    if (!check.ok || !checkPreservedDialogue(lines, guarded.lines).ok) {
         return {
             ...artifact,
             tropeGuard: { ...report, rewritten: false, rewriteFailed: true },

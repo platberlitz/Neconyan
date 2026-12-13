@@ -10,7 +10,7 @@
 
 import { normaliseProseSettings, PROSE_DEFAULTS } from '../prompts/banned-names.js';
 import { enforceHouseVoiceOnLines, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
-import { NARRATION_LIMITS, parseNarration, plainNarration } from '../prompts/narration-format.js';
+import { NARRATION_LIMITS, parseNarration, plainNarration, renderLines } from '../prompts/narration-format.js';
 import { runBkModelStep } from '../run-step.js';
 import { verifyNarration } from '../narration-verify.js';
 import { NARRATE_PREFILL, StepParseError, stripOverreachingPlayerLines } from './narrative.js';
@@ -23,13 +23,23 @@ export const POLISH_STEP_LABELS = Object.freeze({
 });
 
 export function formatTaggedLines(lines) {
-    return (Array.isArray(lines) ? lines : []).map(line => {
-        if (line.tag === 'say') {
-            const expr = line.expression ? ` (${line.expression})` : '';
-            return `@say ${line.speaker}${expr}: ${line.text}`;
-        }
-        return `@${line.tag}: ${line.text}`;
-    }).join('\n');
+    return renderLines(Array.isArray(lines) ? lines : []);
+}
+
+export function spokenSpeakerSequence(lines) {
+    return (Array.isArray(lines) ? lines : [])
+        .filter(line => line?.tag === 'say' || line?.tag === 'player')
+        .map(line => (line.tag === 'player' ? 'player:pc' : `say:${String(line.speaker ?? '')}`));
+}
+
+export function preservesSpokenSpeakers(beforeLines, afterLines) {
+    const before = spokenSpeakerSequence(beforeLines);
+    const after = spokenSpeakerSequence(afterLines);
+    if (before.length !== after.length) return false;
+    for (let i = 0; i < before.length; i += 1) {
+        if (before[i] !== after[i]) return false;
+    }
+    return true;
 }
 
 /**
@@ -38,7 +48,7 @@ export function formatTaggedLines(lines) {
  */
 export function resolvePolishPasses({ prose: proseInput = PROSE_DEFAULTS, orchestration = 'swift', lines = [] } = {}) {
     const prose = normaliseProseSettings(proseInput);
-    const hasDialogue = Array.isArray(lines) && lines.some(line => line.tag === 'say');
+    const hasDialogue = Array.isArray(lines) && lines.some(line => line.tag === 'say' || line.tag === 'player');
     let mode = prose.polishMode;
     if (mode === 'auto') {
         mode = orchestration === 'careful' ? 'proofreader' : 'off';
@@ -56,7 +66,8 @@ const PROOFREADER_SYSTEM_PROMPT = [
     '',
     '# Format lock',
     '- Preserve the tagged line format exactly: @narrate:, @say <speakerId> (<expression>):, @aside:, @epitaph:.',
-    '- Keep every speakerId and expression tag intact unless a line is tightened in place.',
+    '- NEVER change any speakerId, reassign a line to another speaker, or convert @say (including @say pc for the player character) into @narrate:.',
+    '- Keep every speakerId and expression tag intact; tighten wording only in place.',
     '- Never drop a @say line or make following dialogue incoherent.',
     '',
     '# Priority: Preserve Function, Replace Wording',
@@ -118,7 +129,7 @@ const DIALOGUE_HUMANISER_SYSTEM_PROMPT = [
     '',
     '# Format lock',
     '- Leave every @narrate:, @aside:, and @epitaph: line completely untouched, word for word.',
-    '- Keep every @say <speakerId> (<expression>): prefix and line count intact.',
+    '- Keep every @say <speakerId> (<expression>): prefix (including @say pc for the player character) and line count intact; NEVER change speaker IDs or move spoken lines into @narrate:.',
     '- Replace weak dialogue in place; NEVER delete a @say line or leave later lines orphaned.',
     '',
     '# Protected (NEVER alter)',
@@ -183,10 +194,12 @@ function rulingContextBlock(ctx) {
 }
 
 function speakerDirectoryBlock(ctx) {
-    const names = ctx?.names && typeof ctx.names === 'object' ? ctx.names : {};
-    const entries = Object.entries(names);
+    const names = ctx?.names && typeof ctx.names === 'object' ? { ...ctx.names } : {};
+    const pcName = String(names.pc || ctx?.persona?.name || ctx?.state?.sheet?.name || '').trim();
+    if (pcName && !names.pc) names.pc = pcName;
+    const entries = Object.entries(names).map(([id, label]) => (id === 'pc' ? `- pc: ${label} (player character)` : `- ${id}: ${label}`));
     if (!entries.length) return '';
-    return `# Speakers\n${entries.map(([id, label]) => `- ${id}: ${label}`).join('\n')}`;
+    return `# Speakers\n${entries.join('\n')}`;
 }
 
 function buildPolishUserMessage(draftText, ctx) {
@@ -262,18 +275,21 @@ function makePolishModule({ id, sourceTemplateId, systemPrompt, epilogue = false
                 return { ok: false, errors: verdict.errors };
             }
             const beforeLines = Array.isArray(ctx.draftLines) ? ctx.draftLines : [];
-            const beforeSay = beforeLines.filter(line => line.tag === 'say');
-            const afterSay = parsed.lines.filter(line => line.tag === 'say');
+            const beforeSpoken = spokenSpeakerSequence(beforeLines);
+            const afterSpoken = spokenSpeakerSequence(parsed.lines);
             // Dialogue function preservation: never silently wipe out spoken lines.
-            if (beforeSay.length > 0 && afterSay.length === 0) {
+            if (beforeSpoken.length > 0 && afterSpoken.length === 0) {
                 return { ok: false, errors: ['polish-dropped-dialogue'] };
             }
+            if (preserveNonDialogue && afterSpoken.length < beforeSpoken.length) {
+                return { ok: false, errors: ['humaniser-dropped-say'] };
+            }
+            if (!preservesSpokenSpeakers(beforeLines, parsed.lines)) {
+                return { ok: false, errors: ['polish-reassigned-speaker'] };
+            }
             if (preserveNonDialogue) {
-                if (afterSay.length < beforeSay.length) {
-                    return { ok: false, errors: ['humaniser-dropped-say'] };
-                }
-                const beforeNonSay = beforeLines.filter(line => line.tag !== 'say');
-                const afterNonSay = parsed.lines.filter(line => line.tag !== 'say');
+                const beforeNonSay = beforeLines.filter(line => line.tag !== 'say' && line.tag !== 'player');
+                const afterNonSay = parsed.lines.filter(line => line.tag !== 'say' && line.tag !== 'player');
                 if (beforeNonSay.length !== afterNonSay.length) {
                     return { ok: false, errors: ['humaniser-altered-narration-count'] };
                 }

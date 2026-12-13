@@ -39,10 +39,32 @@ describe('parseNarration', () => {
         ]);
     });
 
-    it('turns unknown tags and unknown or dead speakers into narration', () => {
+    it('drops unknown and dead speakers cleanly instead of converting them into GM narration, while unknown tags fall back', () => {
         const parsed = parseNarration('@shout: Run!\n@say npc-nobody (grim): Hello.\n@say npc-hob (pleased): I live.', { speakers: SPEAKERS });
-        expect(parsed.lines.map(line => line.tag)).toEqual(['narrate', 'narrate', 'narrate']);
+        expect(parsed.lines).toEqual([{ tag: 'narrate', text: 'Run!' }]);
         expect(parsed.flags).toEqual(expect.arrayContaining(['unknown-tag', 'unknown-speaker', 'dead-speaker']));
+    });
+
+    it('parses @player, @pc, and persona name aliases cleanly without misattributing to narration', () => {
+        const aliases = { player: 'pc', you: 'pc', 'lady sera': 'pc', 'lady-sera': 'pc', sera: 'pc' };
+        const speakers = { ...SPEAKERS, pc: { alive: true } };
+        const names = { 'npc-mira': 'Mira', pc: 'Lady Sera' };
+        const raw = [
+            '@narrate: Rain rattles the shutters.',
+            '@player (pleased): "Keep the lantern high."',
+            '@say Lady Sera (grim): "Stay close."',
+        ].join('\n');
+        const allowed = parseNarration(raw, { speakers, names, aliases, writeForPlayer: true });
+        expect(allowed.ok).toBe(true);
+        expect(allowed.lines).toEqual([
+            { tag: 'narrate', text: 'Rain rattles the shutters.' },
+            { tag: 'player', speaker: 'pc', expression: 'pleased', text: '"Keep the lantern high."' },
+            { tag: 'player', speaker: 'pc', expression: 'grim', text: '"Stay close."' },
+        ]);
+        expect(renderLines(allowed.lines)).toContain('@say pc (pleased): "Keep the lantern high."');
+        const disallowed = parseNarration(raw, { speakers, names, aliases, writeForPlayer: false });
+        expect(disallowed.lines).toEqual([{ tag: 'narrate', text: 'Rain rattles the shutters.' }]);
+        expect(disallowed.flags).toContain('pc-say');
     });
 
     it('removes lines spoken for the player character', () => {

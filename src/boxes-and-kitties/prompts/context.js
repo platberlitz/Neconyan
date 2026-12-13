@@ -198,7 +198,7 @@ function avatarText(state, world) {
     ].join('\n');
 }
 
-function sceneText(state, world) {
+function sceneText(state, world, pcName = '') {
     const cast = castById(world);
     const lines = [];
     if (state?.scene?.location) lines.push(`Location: ${locationName(world, state.scene.location)}`);
@@ -210,6 +210,7 @@ function sceneText(state, world) {
             return `${person?.name ?? humanise(id)} (speaker id ${id}${person?.role ? `, ${person.role}` : ''})`;
         });
     lines.push(present.length ? `Present: ${present.join('; ')}` : 'Present: nobody else');
+    if (pcName) lines.push(`Player character: ${pcName} (speaker id pc)`);
     const facts = (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean);
     if (facts.length) lines.push(`Known so far: ${facts.slice(-6).join(' ')}`);
     const avatar = avatarText(state, world);
@@ -298,6 +299,39 @@ export function allowNamesFor(state, world, persona = null, cast = null) {
     return nameTokensFrom(names);
 }
 
+function personaAliasesFor(pcName, speakers, names, existingAliases = {}) {
+    const taken = new Set([
+        ...Object.keys(speakers ?? {}).map(key => key.toLowerCase()),
+        ...Object.keys(existingAliases ?? {}).map(key => key.toLowerCase()),
+    ]);
+    const otherNameTokens = new Set();
+    for (const [id, label] of Object.entries(names ?? {})) {
+        if (id === 'pc' || id === 'player') continue;
+        const cleanLabel = String(label ?? '').trim().toLowerCase();
+        if (!cleanLabel) continue;
+        otherNameTokens.add(cleanLabel);
+        otherNameTokens.add(cleanLabel.replace(/\s+/g, '-'));
+        const first = cleanLabel.split(/\s+/)[0];
+        if (first) otherNameTokens.add(first);
+    }
+    const aliases = {};
+    const addAlias = raw => {
+        const key = String(raw ?? '').trim().toLowerCase();
+        if (!key || key === 'pc' || taken.has(key) || otherNameTokens.has(key)) return;
+        aliases[key] = 'pc';
+    };
+    addAlias('player');
+    addAlias('you');
+    const full = String(pcName ?? '').trim();
+    if (full && full.toLowerCase() !== 'the hero') {
+        addAlias(full);
+        addAlias(full.replace(/\s+/g, '-'));
+        const first = full.split(/\s+/)[0] ?? '';
+        if (first.length >= 2) addAlias(first);
+    }
+    return aliases;
+}
+
 /**
  * Shared compiler input for a campaign moment.
  * @param {{campaign: object, world: object, state: object, persona?: object, gm?: object, cast?: object|null}} loaded
@@ -307,8 +341,8 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
     const resolvedPersona = personaFor(state, world, persona);
     const tropeGuard = tropeGuardFor(state);
     const pcName = resolvedPersona?.name || state?.sheet?.name || '';
-    const sceneLine = sceneText(state, world);
-    const recent = recentTurns(state, names);
+    const sceneLine = sceneText(state, world, pcName);
+    const recent = recentTurns(state, { ...names, pc: pcName || 'You' });
     const recentText = recent.map(entry => (typeof entry === 'string' ? entry : `${entry.text} ${entry.spoken || ''}`)).join('\n');
     const guests = cast?.members?.length
         ? selectPromptGuests(cast, state, { sceneText: sceneLine, recentText })
@@ -320,6 +354,14 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
                 names[guest.id] = guest.name;
             }
         }
+    }
+    const avatarInfo = avatarSpeech(state);
+    const personaAliases = personaAliasesFor(pcName, speakers, names, avatarInfo.speakerAliases);
+    if (!speakers.pc) {
+        speakers.pc = { alive: !isDeath(state) };
+    }
+    if (!names.pc) {
+        names.pc = pcName || 'You';
     }
     return {
         campaign,
@@ -336,7 +378,8 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         speakers,
         names,
         deadNames: deadNamesFor(state, world),
-        ...avatarSpeech(state),
+        ...avatarInfo,
+        speakerAliases: { ...personaAliases, ...(avatarInfo.speakerAliases ?? {}) },
         history: {
             summary: state?.summary?.text ?? '',
             recent,

@@ -108,11 +108,7 @@ export function stakeCost(stake, choice, critical, ctx) {
     }
 }
 
-/**
- * A partial success pays half the failure cost of the first stake, rounded up.
- */
-export function partialCost(choice, ctx) {
-    const stake = choice.stakes[0];
+function partialStakeCost(stake, choice, ctx) {
     switch (stake) {
         case 'harm':
             return [{ type: 'health', value: -Math.ceil(harmAmount(choice.risk, false, ctx.tierId) / 2), source: 'physical' }];
@@ -133,6 +129,55 @@ export function partialCost(choice, ctx) {
         default:
             throw new RangeError(`Unknown stake: ${stake}`);
     }
+}
+
+/**
+ * A partial success pays half the failure cost of the first stake, rounded up.
+ * When the choice already rewards disposition with the same NPC (`ally`) and
+ * the leading stake is `relationship`, avoid emitting contradictory `+1` and
+ * `-1` trust deltas for that NPC on the same roll: pick another stake from the
+ * choice when available, or charge social strain (`resolve -1`).
+ */
+export function partialCost(choice, ctx) {
+    const stakes = Array.isArray(choice.stakes) ? choice.stakes : [];
+    const rewards = Array.isArray(choice.reward) ? choice.reward : [];
+    let stake = stakes[0];
+    if (stake === 'relationship' && rewards.includes('ally') && choice.npc) {
+        const alternate = stakes.find(entry => entry !== 'relationship');
+        if (alternate) {
+            stake = alternate;
+        } else {
+            return [{ type: 'resolve', value: -1, source: 'nerve' }];
+        }
+    }
+    return partialStakeCost(stake, choice, ctx);
+}
+
+/**
+ * Nets multiple `npc.disposition` effects targeting the same NPC within one
+ * outcome row so a single roll never produces contradictory trust deltas.
+ */
+export function reconcileOutcomeEffects(effects) {
+    const list = Array.isArray(effects) ? effects : [];
+    const totals = new Map();
+    const firstIndex = new Map();
+    const out = [];
+    for (const effect of list) {
+        if (effect?.type === 'npc.disposition' && effect.npc) {
+            const npc = effect.npc;
+            const nextVal = (totals.get(npc) ?? 0) + (Number(effect.value) || 0);
+            totals.set(npc, nextVal);
+            if (!firstIndex.has(npc)) {
+                firstIndex.set(npc, out.length);
+                out.push({ ...effect, value: nextVal });
+            } else {
+                out[firstIndex.get(npc)] = { ...out[firstIndex.get(npc)], value: nextVal };
+            }
+            continue;
+        }
+        out.push(effect);
+    }
+    return out.filter(effect => !(effect?.type === 'npc.disposition' && (Number(effect.value) || 0) === 0));
 }
 
 function itemRank(item) {
@@ -267,13 +312,13 @@ export function sealChoice(choice, ctx) {
     const successFlag = choice.flagOnSuccess ? [{ type: 'flag.set', id: choice.flagOnSuccess }] : [];
     const failureFlag = choice.flagOnFailure ? [{ type: 'flag.set', id: choice.flagOnFailure }] : [];
 
-    const criticalSuccess = [...always, ...onSuccess, ...rewards(true), ...successFlag, { type: 'momentum' }];
+    const criticalSuccess = reconcileOutcomeEffects([...always, ...onSuccess, ...rewards(true), ...successFlag, { type: 'momentum' }]);
     if (choice.stakes.includes('time')) criticalSuccess.push({ type: 'doom', value: -1, rule: 'time-crit' });
-    const success = [...always, ...onSuccess, ...rewards(false), ...successFlag];
-    const partial = [...always, ...onSuccess, ...rewards(false), ...partialCost(choice, ctx), ...successFlag];
-    const failure = [...always, ...costs(false), ...failureFlag];
+    const success = reconcileOutcomeEffects([...always, ...onSuccess, ...rewards(false), ...successFlag]);
+    const partial = reconcileOutcomeEffects([...always, ...onSuccess, ...rewards(false), ...partialCost(choice, ctx), ...successFlag]);
+    const failure = reconcileOutcomeEffects([...always, ...costs(false), ...failureFlag]);
     if (ctx.overBudget) failure.push({ type: 'doom', value: 1, source: 'overtime' });
-    const criticalFailure = [...always, ...costs(true), ...failureFlag];
+    const criticalFailure = reconcileOutcomeEffects([...always, ...costs(true), ...failureFlag]);
     if (tier.critFailExtraDoom) criticalFailure.push({ type: 'doom', value: tier.critFailExtraDoom, source: 'critical' });
     for (let card = 0; card < tier.calamity.cards; card++) {
         criticalFailure.push({ type: 'calamity', slot: `calamity:${ctx.turn * 10 + card}`, stakes: [...choice.stakes] });

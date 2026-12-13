@@ -1,11 +1,13 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { effectLines } from '../public/scripts/boxes-and-kitties/shared/labels.js';
 import {
     choiceId,
     drawLoot,
     harmAmount,
     intentKey,
     partialCost,
+    reconcileOutcomeEffects,
     rewardEffects,
     sealChoice,
     stakeCost,
@@ -422,5 +424,42 @@ describe('Boxes & Kitties stakes: choice sets', () => {
     it('builds ids and strips bracket tags', () => {
         expect(choiceId(12, 1, 3)).toBe('t12s1c3');
         expect(stripCheckTags('  Climb [Athletics, hard]   the   rope ')).toBe('Climb the rope');
+    });
+
+    it('never emits contradictory same-NPC disposition lines on a partial success', () => {
+        const state = makeState();
+        const ctx = makeCtx(state);
+        const soloStake = sealChoice(proposal({
+            skill: 'persuade',
+            stakes: ['relationship'],
+            reward: ['ally'],
+            npc: 'ada',
+        }), ctx);
+        const dispSolo = soloStake.sealed.partial.filter(effect => effect.type === 'npc.disposition' && effect.npc === 'ada');
+        expect(dispSolo).toEqual([{ type: 'npc.disposition', npc: 'ada', value: 1 }]);
+        expect(soloStake.sealed.partial).toContainEqual({ type: 'resolve', value: -1, source: 'nerve' });
+        const linesSolo = effectLines(soloStake.sealed.partial, { ada: 'Father Ambrose Bellamy' });
+        expect(linesSolo).toContain('Father Ambrose Bellamy feels better about you');
+        expect(linesSolo).not.toContain('Father Ambrose Bellamy feels worse about you');
+
+        const twoStakes = sealChoice(proposal({
+            skill: 'persuade',
+            stakes: ['relationship', 'time'],
+            reward: ['ally'],
+            npc: 'ada',
+        }), ctx);
+        expect(twoStakes.sealed.partial.filter(effect => effect.type === 'npc.disposition')).toEqual([
+            { type: 'npc.disposition', npc: 'ada', value: 1 },
+        ]);
+        expect(twoStakes.sealed.partial).toContainEqual({ type: 'doom', value: 1, source: 'time' });
+
+        // Defensive reconciliation also nets opposite same-NPC disposition deltas in both rules and UI labels.
+        const rawOpposite = [
+            { type: 'npc.disposition', npc: 'ada', value: 1 },
+            { type: 'npc.disposition', npc: 'ada', value: -1 },
+            { type: 'doom', value: 1 },
+        ];
+        expect(reconcileOutcomeEffects(rawOpposite)).toEqual([{ type: 'doom', value: 1 }]);
+        expect(effectLines(rawOpposite, { ada: 'Father Ambrose Bellamy' })).toEqual(['Doom plus 1']);
     });
 });

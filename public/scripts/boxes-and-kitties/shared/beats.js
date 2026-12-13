@@ -135,18 +135,24 @@ export function speakerOf(line, view) {
     const gmExpr = line?.expression || expressionFor(view);
     const gmKey = gmPackKey(gm);
 
-    if (tag === 'player' || line?.speaker === 'pc') {
+    const speakerId = clean(line?.speaker);
+    const pcName = personaNameOf(view);
+    const isPlayer = tag === 'player'
+        || speakerId === 'pc'
+        || speakerId === 'player'
+        || line?.role === 'player'
+        || (tag === 'say' && speakerId && pcName !== 'You' && speakerId.toLowerCase() === pcName.toLowerCase());
+    if (isPlayer) {
         const expr = clean(line?.expression) || 'neutral';
         const sprite = personaSpriteArtOf(view, expr);
-        const url = sprite || personaPortraitOf(view);
         return {
             role: 'player',
             id: 'pc',
             speakerKey: 'pc',
-            name: personaNameOf(view),
+            name: pcName,
             roleLabel: 'Your character',
             expression: expr,
-            portraitUrl: url,
+            portraitUrl: sprite || personaPortraitOf(view),
             isSpriteArt: Boolean(sprite),
             isCatArt: false,
         };
@@ -166,7 +172,6 @@ export function speakerOf(line, view) {
         };
     }
 
-    const speakerId = clean(line?.speaker);
     const expr = line?.expression || 'neutral';
     const avatar = view?.state?.avatar;
     if (avatar && ((avatar.id && speakerId === avatar.id) || speakerId === 'gm-avatar' || speakerId === 'npc-gm-avatar')) {
@@ -437,23 +442,21 @@ export function stageActorsForBeat(beat, {
     const tag = beat.tag || 'narrate';
     const beatUrl = safePortraitUrl(beat.portraitUrl);
     if (role === 'player') {
-        if (mode === 'off') return fallback('dimmed');
-        const activeUrl = beatUrl || pcActor?.portraitUrl || '';
-        if (activeUrl) {
-            const active = {
-                id: 'pc',
-                name: clean(beat.speakerName) || pcActor?.name || 'You',
-                role: 'player',
-                portraitUrl: activeUrl,
-                isCatArt: false,
-                isSpriteArt: Boolean(beat.isSpriteArt || pcActor?.isSpriteArt),
-                expression: clean(beat.expression) || 'neutral',
-                state: 'active',
-            };
-            const partner = (other && other.role !== 'player') ? { ...other, state: 'dimmed' } : (gmActor ? { ...gmActor, state: 'dimmed' } : null);
-            return { primary: active, secondary: partner, nextOther: (other && other.role !== 'player') ? other : { ...active, state: 'dimmed' } };
-        }
-        return fallback('dimmed');
+        const partner = (other && other.role !== 'player') ? { ...other, state: 'dimmed' } : (gmActor ? { ...gmActor, state: 'dimmed' } : null);
+        const keepOther = other && other.role !== 'player' ? other : null;
+        const activeUrl = mode !== 'off' ? (beatUrl || pcActor?.portraitUrl || '') : '';
+        if (!activeUrl) return { primary: null, secondary: partner, nextOther: keepOther };
+        const active = {
+            id: 'pc',
+            name: clean(beat.speakerName) || pcActor?.name || 'You',
+            role: 'player',
+            portraitUrl: activeUrl,
+            isCatArt: false,
+            isSpriteArt: Boolean(beat.isSpriteArt || pcActor?.isSpriteArt),
+            expression: clean(beat.expression) || 'neutral',
+            state: 'active',
+        };
+        return { primary: active, secondary: partner, nextOther: keepOther || { ...active, state: 'dimmed' } };
     }
     if (role === 'npc' || role === 'party') {
         if (beatUrl && !(kittyless && beat.isCatArt)) {

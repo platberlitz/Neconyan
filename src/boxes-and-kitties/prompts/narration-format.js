@@ -47,7 +47,8 @@ function isPlayerSpokenEcho(lineText, spokenText) {
 }
 
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
-const SAY_HEAD = /^([a-z0-9][a-z0-9_-]{0,47})(?:\s*\(\s*([a-z]+)\s*\))?$/i;
+const SAY_HEAD = /^([a-z0-9][a-z0-9 _'-]{0,47}?)(?:\s*\(\s*([a-z]+)\s*\))?$/i;
+const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z]+)\s*\))?$/i;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
 const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
 const REASONING_LEAD = /^\s*(?:okay|ok|alright|so|hmm)[,.]?\s+(?:the user|let me|i need|i should|i will|i'll|we need|first)\b/i;
@@ -190,6 +191,28 @@ export function parseNarration(text, options = {}) {
     let playerLines = 0;
     let seenNonEmpty = 0;
     let sawBlank = false;
+
+    const pushPlayerLine = (rawBody, rawExpr = '') => {
+        if (!writeForPlayer) {
+            flags.push('pc-say');
+            return;
+        }
+        const trimmedBody = clean(rawBody).slice(0, NARRATION_LIMITS.playerLineChars);
+        if (!trimmedBody) return;
+        if (spoken && isPlayerSpokenEcho(trimmedBody, spoken)) {
+            flags.push('pc-echo');
+            return;
+        }
+        if (playerLines >= NARRATION_LIMITS.playerLinesPerTurn) {
+            flags.push('pc-over-limit');
+            return;
+        }
+        playerLines += 1;
+        const exprKey = String(rawExpr ?? '').toLowerCase();
+        const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
+        lines.push({ tag: 'player', speaker: 'pc', expression, text: trimmedBody });
+    };
+
     for (const source of rawWithBreaks) {
         if (!source.trim()) {
             if (lines.length) sawBlank = true;
@@ -204,7 +227,13 @@ export function parseNarration(text, options = {}) {
             const hasSpeakerSplit = split.some(entry => entry.tag === 'say');
             const last = lines[lines.length - 1];
             if (hasSpeakerSplit) {
-                lines.push(...split);
+                for (const entry of split) {
+                    if (entry.tag === 'say' && (entry.speaker === 'pc' || entry.speaker === 'player')) {
+                        pushPlayerLine(entry.text, entry.expression);
+                    } else {
+                        lines.push(entry);
+                    }
+                }
             } else if (last && !sawBlank) {
                 last.text = clean(`${last.text} ${source}`);
             } else {
@@ -226,28 +255,20 @@ export function parseNarration(text, options = {}) {
             lines.push({ tag, text: body });
             continue;
         }
+        if (tag === 'player' || tag === 'pc') {
+            const exprMatch = head.match(EXPR_HEAD);
+            pushPlayerLine(body, exprMatch?.[1] ?? '');
+            continue;
+        }
         if (tag === 'say') {
             const say = head.match(SAY_HEAD);
-            const named = say ? say[1].toLowerCase() : '';
-            const speaker = Object.hasOwn(aliases, named) ? aliases[named] : named;
+            const named = say ? clean(say[1]).toLowerCase() : '';
+            const slugged = named.replace(/\s+/g, '-');
+            const speaker = Object.hasOwn(aliases, named)
+                ? aliases[named]
+                : (Object.hasOwn(aliases, slugged) ? aliases[slugged] : named);
             if (speaker === 'pc' || speaker === 'player') {
-                if (!writeForPlayer) {
-                    flags.push('pc-say');
-                    continue;
-                }
-                const trimmedBody = clean(body).slice(0, NARRATION_LIMITS.playerLineChars);
-                if (!trimmedBody) continue;
-                if (spoken && isPlayerSpokenEcho(trimmedBody, spoken)) {
-                    flags.push('pc-echo');
-                    continue;
-                }
-                if (playerLines >= NARRATION_LIMITS.playerLinesPerTurn) {
-                    flags.push('pc-over-limit');
-                    continue;
-                }
-                playerLines += 1;
-                const expression = say?.[2] && EXPRESSIONS.includes(say[2].toLowerCase()) ? say[2].toLowerCase() : 'neutral';
-                lines.push({ tag: 'player', speaker: 'pc', expression, text: trimmedBody });
+                pushPlayerLine(body, say?.[2] ?? '');
                 continue;
             }
             if (silenced.includes(speaker)) {
@@ -257,12 +278,10 @@ export function parseNarration(text, options = {}) {
             const known = Object.hasOwn(speakers, speaker) ? speakers[speaker] : null;
             if (!known) {
                 flags.push('unknown-speaker');
-                lines.push({ tag: 'narrate', text: body });
                 continue;
             }
             if (known.alive === false) {
                 flags.push('dead-speaker');
-                lines.push({ tag: 'narrate', text: body });
                 continue;
             }
             const expression = say[2] && EXPRESSIONS.includes(say[2].toLowerCase()) ? say[2].toLowerCase() : 'neutral';

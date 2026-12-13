@@ -10,8 +10,8 @@ import { narrativeModule, stripOverreachingPlayerLines } from './narrative.js';
 
 const FORMAT = [
     'Write every line with a tag:',
-    '@narrate: story text in the second person',
-    '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster',
+    '@narrate: story text in the second person (never quote the player character speaking inside @narrate:)',
+    '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster (or @say pc for the player character when permitted below)',
     '@aside: one short remark in your own voice, at most one',
     'Example:',
     '@narrate: Your blade finds the gap under the Warden\'s arm and its guard folds.',

@@ -189,3 +189,44 @@ test('Dialogue Humaniser skips when there are no spoken lines and runs after Pro
     });
     assert.deepEqual(calls, [], 'Dialogue Humaniser skips turns with no spoken @say lines');
 });
+
+test('Proofreader serialises player lines as @say pc, lists pc in speakers, and rejects speaker reassignment', async () => {
+    const playerArtifact = baseArtifact([
+        { tag: 'narrate', text: 'Your boot slips on the wet quay stone and your ribs slam hard into the bollard.' },
+        { tag: 'player', speaker: 'pc', expression: 'wince', text: 'Still standing, barely.' },
+        { tag: 'say', speaker: 'ada', expression: 'worried', text: 'Hold the rail while the wave passes.' },
+    ]);
+    const formatted = formatTaggedLines(playerArtifact.value.lines);
+    assert.match(formatted, /@say pc \(wince\): Still standing, barely\./);
+    assert.ok(!formatted.includes('@player:'), 'never serialises player lines as @player:');
+
+    const ctx = baseCtx({
+        prose: { polishMode: 'proofreader' },
+        persona: { name: 'Lady Sera' },
+        speakers: { ada: { alive: true }, pc: { alive: true } },
+        names: { ada: 'Ada Marsh', pc: 'Lady Sera' },
+        writeForPlayer: true,
+    });
+    const built = proofreaderModule.buildMessages({ ...ctx, draftText: formatted });
+    assert.match(built.messages[1].content, /- pc: Lady Sera \(player character\)/);
+
+    // Model attempts to convert @say pc into @narrate (= Beau). Must be rejected!
+    const reassigned = await polishArtifact(createStepContext(), {
+        artifact: playerArtifact,
+        ctx,
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async () => ({
+            text: [
+                '@narrate: Your boot slips on the wet quay stone and your ribs slam hard into the bollard.',
+                '@narrate: Still standing, barely.',
+                '@say ada (worried): Hold the rail while the wave passes.',
+            ].join('\n'),
+            model: 'mock',
+        }),
+        namespace: 'bk:test:turn-reassign',
+        orchestration: 'careful',
+    });
+    assert.equal(reassigned.value.lines[1].tag, 'player');
+    assert.equal(reassigned.value.lines[1].speaker, 'pc');
+    assert.equal(reassigned.polishes[0].status, 'kept-draft');
+});

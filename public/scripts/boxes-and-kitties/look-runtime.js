@@ -97,7 +97,7 @@ export function extractSpeakersFromView(view) {
         if (!byKey.has(key)) byKey.set(key, { key, name: cleanName || key, role: role || 'npc' });
         else if (cleanName && byKey.get(key).name === key) byKey.get(key).name = cleanName;
     };
-    const pcName = view?.character?.name || view?.frozen?.characterName || 'Player';
+    const pcName = view?.persona?.name || view?.state?.sheet?.name || view?.character?.name || view?.frozen?.characterName || 'Player';
     push('pc', pcName, 'player');
 
     const gmId = view?.gm?.id || view?.frozen?.gmPackId || 'beau';
@@ -116,9 +116,12 @@ export function extractSpeakersFromView(view) {
     const recent = view?.latestTurn ? [...turns, view.latestTurn] : turns;
     for (const turn of recent) {
         for (const line of turn?.lines ?? []) {
-            const role = line?.role || (line?.speaker === 'gm' ? 'gm' : line?.speaker === 'player' ? 'player' : 'npc');
-            const key = speakerKeyFor({ role, id: line?.id || line?.speaker, name: line?.name }, view);
-            push(key, line?.name || line?.speaker, role);
+            const isPlayer = line?.tag === 'player' || line?.speaker === 'pc' || line?.speaker === 'player' || line?.role === 'player';
+            const role = line?.role || (isPlayer ? 'player' : (line?.speaker === 'gm' || line?.tag === 'narrate' || line?.tag === 'aside' ? 'gm' : 'npc'));
+            const id = isPlayer ? 'pc' : (line?.id || line?.speaker);
+            const name = isPlayer ? pcName : (line?.name || line?.speaker);
+            const key = speakerKeyFor({ role, id, name }, view);
+            push(key, name, role);
         }
     }
     for (const def of DEFAULT_HOUSE_SPEAKERS) {

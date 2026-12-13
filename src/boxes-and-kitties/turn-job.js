@@ -31,6 +31,7 @@ import sceneExtractModule from './modules/scene-extract.js';
 import scenePlanModule from './modules/scene-plan.js';
 import { readBattleBlock } from './prompts/battle-block.js';
 import { baseContext, battleContext, epilogueContext, loreScanText, openingContext, sheetSummary, turnContext } from './prompts/context.js';
+import { renderLines } from './prompts/narration-format.js';
 import { battleTemplate } from './templates/battle-narration.js';
 import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
 import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
@@ -77,9 +78,7 @@ function report(artifact) {
 }
 
 function taggedText(lines) {
-    return (lines ?? []).map(line => (line.tag === 'say'
-        ? `@say ${line.speaker} (${line.expression || 'neutral'}): ${line.text}`
-        : `@${line.tag}: ${line.text}`)).join('\n');
+    return renderLines(lines);
 }
 
 function templateArtifact(jobContext, module, ctx, errors) {

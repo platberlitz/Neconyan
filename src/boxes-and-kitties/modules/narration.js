@@ -5,8 +5,8 @@ import { narrativeModule } from './narrative.js';
 
 const FORMAT = [
     'Write every line with a tag:',
-    '@narrate: story text in the second person',
-    '@say speakerId (expression): a line spoken by someone in the PRESENT list',
+    '@narrate: story text in the second person (never quote the player character speaking inside @narrate:)',
+    '@say speakerId (expression): a line spoken by someone in the PRESENT list (or @say pc for the player character only when permitted below)',
     '@aside: one short remark in your own voice, at most one',
     'Example:',
     '@narrate: The lock gives with a click that sounds far too loud. Then the floor gives as well.',

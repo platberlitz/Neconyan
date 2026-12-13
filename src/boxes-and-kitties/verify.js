@@ -5,6 +5,7 @@
 export {
     findDeadActorAlive,
     findInventedRollError,
+    findPersonaSpeechInNarration,
     findSpokenActionObeyed,
     hasJsonLeak,
     hasThinkingLeak,

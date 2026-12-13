@@ -118,10 +118,10 @@ function fallbackSpeakerKey(beat, role, speakerId) {
  */
 export function renderBubble(beat, options = {}) {
     const { kittyless = false, compact = false } = options;
-    const role = beat?.role || beat?.speaker?.role || 'gm';
     const tag = beat?.tag || 'narrate';
-    const speakerName = beat?.speakerName || beat?.speaker?.name || 'Game Master';
-    const speakerId = beat?.speakerId || beat?.speaker?.id || role;
+    const role = beat?.role || beat?.speaker?.role || (tag === 'player' || beat?.speakerId === 'pc' || beat?.speaker?.id === 'pc' ? 'player' : 'gm');
+    const speakerName = beat?.speakerName || beat?.speaker?.name || (role === 'player' ? 'You' : 'Game Master');
+    const speakerId = beat?.speakerId || beat?.speaker?.id || (role === 'player' ? 'pc' : role);
     const roleLabel = beat?.roleLabel || beat?.speaker?.roleLabel || '';
     const portraitUrl = beat?.portraitUrl || beat?.speaker?.portraitUrl || '';
     const isCatArt = Boolean(beat?.isCatArt ?? beat?.speaker?.isCatArt);

@@ -36,21 +36,22 @@ export function createLiveStoryPresenter(container) {
         beatsEl = null;
     }
 
-    function ensureBeat(index, { kind = 'narrate', speaker = null } = {}) {
+    function ensureBeat(index, { kind = 'narrate', speaker = null, speakerName = null } = {}) {
         let entry = beats.get(index);
         if (entry) return entry;
         const p = document.createElement('p');
         let speakerEl = null;
-        if (kind === 'say' && speaker) {
+        const label = String(speakerName || (kind === 'player' ? 'You' : speaker) || '').trim();
+        if ((kind === 'say' || kind === 'player') && label) {
             speakerEl = document.createElement('strong');
             speakerEl.className = 'bk-ruling-check';
-            speakerEl.textContent = `${speaker}: `;
+            speakerEl.textContent = `${label}: `;
             p.append(speakerEl);
         }
         const textNode = document.createTextNode('');
         p.append(textNode);
         ensureBeatsBox().append(p);
-        entry = { index, kind, speaker, element: p, speakerEl, textNode };
+        entry = { index, kind, speaker, speakerName: label, element: p, speakerEl, textNode };
         beats.set(index, entry);
         return entry;
     }
@@ -71,7 +72,7 @@ export function createLiveStoryPresenter(container) {
             clearBeats();
         } else if (type === 'beat-start') {
             const idx = Number.isInteger(event.beatIndex) ? event.beatIndex : beats.size;
-            ensureBeat(idx, { kind: event.kind, speaker: event.speaker });
+            ensureBeat(idx, { kind: event.kind, speaker: event.speaker, speakerName: event.speakerName });
         } else if (type === 'story-chunk') {
             const idx = Number.isInteger(event.beatIndex) ? event.beatIndex : Math.max(0, beats.size - 1);
             const entry = ensureBeat(idx, {});
@@ -80,7 +81,7 @@ export function createLiveStoryPresenter(container) {
             }
         } else if (type === 'beat-end') {
             const idx = Number.isInteger(event.beatIndex) ? event.beatIndex : Math.max(0, beats.size - 1);
-            const entry = ensureBeat(idx, { kind: event.kind, speaker: event.speaker });
+            const entry = ensureBeat(idx, { kind: event.kind, speaker: event.speaker, speakerName: event.speakerName });
             if (typeof event.text === 'string') {
                 entry.textNode.data = event.text;
             }
@@ -90,7 +91,7 @@ export function createLiveStoryPresenter(container) {
             if (Array.isArray(event.beats)) {
                 for (const beat of event.beats) {
                     const idx = Number.isInteger(beat?.beatIndex) ? beat.beatIndex : beats.size;
-                    const entry = ensureBeat(idx, { kind: beat?.kind, speaker: beat?.speaker });
+                    const entry = ensureBeat(idx, { kind: beat?.kind, speaker: beat?.speaker, speakerName: beat?.speakerName });
                     entry.textNode.data = String(beat?.text || '');
                 }
             }

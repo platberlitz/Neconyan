@@ -100,7 +100,7 @@ function freezeChronicleAssets(assets) {
  * Replays the whole log to recover every turn (state keeps only the last 30)
  * and builds the chronicle from what the log says, nothing else.
  */
-export function buildChronicle({ campaign, world, records, seedReveal }) {
+export function buildChronicle({ campaign, world, records, seedReveal, persona = null }) {
     let state = null;
     const turns = [];
     let resolvedTurns = 0;
@@ -139,12 +139,19 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
         : (sawPersonaVoiceOn ? 'on' : (sawPersonaVoiceOff ? 'off' : (state.table?.writeForPlayer ? 'on' : 'off')));
     const frozen = campaign.frozen ?? {};
     const ending = state.ending ?? {};
+    const personaName = String(persona?.name ?? state.sheet?.name ?? '').trim();
+    const personaSummary = personaName ? {
+        name: personaName,
+        title: String(persona?.title ?? '').trim(),
+        pronouns: String(persona?.pronouns ?? '').trim(),
+    } : null;
     return {
         schema: CHRONICLE_SCHEMA,
         campaignId: campaign.id,
         title: campaign.title,
         scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
         gm: frozen.gm ? { id: frozen.gm.id ?? null, kind: frozen.gm.kind ?? null, displayName: frozen.gm.displayName ?? null } : null,
+        ...(personaSummary ? { persona: personaSummary } : {}),
         genre: frozen.genre ?? null,
         difficulty: frozen.tier ?? state.tierId ?? null,
         ...(frozen.tier === 'ironcat' && frozen.origin?.continuedFromSave === true ? { tierDisplayLabel: 'Ironcat · Continued from save' } : {}),
@@ -248,7 +255,7 @@ export function sealCampaign(root, id, { at = new Date().toISOString(), shadowDi
 
     const seedReveal = campaignSeed(dir);
     const log = readLog(eventsPath(dir), id);
-    const chronicle = buildChronicle({ campaign, world: readWorld(dir), records: log.events, seedReveal });
+    const chronicle = buildChronicle({ campaign, world: readWorld(dir), records: log.events, seedReveal, persona: loaded.persona ?? null });
     const chronicleText = jsonText(chronicle);
     writeFileAtomic(campaignFile(dir, 'chronicle.json'), chronicleText);
     crashPoint('seal:after-chronicle');

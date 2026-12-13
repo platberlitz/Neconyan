@@ -53,8 +53,8 @@ function personLine(voice) {
 
 function agencyLine(writeForPlayer) {
     return writeForPlayer
-        ? 'You may write at most two brief spoken lines for the player character with @say pc (expression) as colour only; never decide their actions, invent new attempts, or contradict what they chose or spoke.'
-        : 'Leave the player character\'s dialogue, decisions, unchosen actions, and inner monologue to the player; narrate only what they chose and how the scene answers it.';
+        ? 'Player character speech MUST use @say pc (expression): (at most two brief lines, colour only); NEVER quote the player character speaking inside @narrate: or attribute their words to the Game Master, and never decide their actions, invent new attempts, or contradict what they chose or spoke.'
+        : 'Leave the player character\'s dialogue, decisions, unchosen actions, and inner monologue to the player; NEVER quote the player character speaking inside @narrate: or attribute their words to the Game Master, and narrate only what they chose and how the scene answers it.';
 }
 
 /**

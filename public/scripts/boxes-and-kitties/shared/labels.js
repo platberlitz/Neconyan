@@ -269,17 +269,25 @@ function cluesLine(count) {
     return count > 2 ? 'Several clues come to light' : 'A clue comes to light';
 }
 
-// Reveals fold into one line: a repeated clue is not news, and several new
-// clues read as one plaque line rather than the same sentence twice.
 export function effectLines(effects, names = {}) {
     const list = effects || [];
-    const clues = new Set(list.filter(effect => effect?.type === 'fact.reveal').map(effect => effect.id ?? null));
-    let cluesShown = false;
-    return list.map(effect => {
-        if (effect?.type !== 'fact.reveal') return effectLine(effect, names);
-        if (cluesShown) return '';
-        cluesShown = true;
-        return cluesLine(clues.size);
+    const clues = new Set();
+    const disp = new Map();
+    for (const e of list) {
+        if (e?.type === 'fact.reveal') clues.add(e.id ?? null);
+        else if (e?.type === 'npc.disposition' && e.npc) disp.set(e.npc, (disp.get(e.npc) ?? 0) + (Number(e.value) || 0));
+    }
+    let clueDone = false;
+    const dispDone = new Set();
+    return list.map(e => {
+        if (e?.type === 'fact.reveal') return clueDone ? '' : (clueDone = true, cluesLine(clues.size));
+        if (e?.type === 'npc.disposition' && e.npc) {
+            if (dispDone.has(e.npc)) return '';
+            dispDone.add(e.npc);
+            const net = disp.get(e.npc) ?? 0;
+            return net ? effectLine({ ...e, value: net }, names) : '';
+        }
+        return effectLine(e, names);
     }).filter(Boolean);
 }
 
