@@ -77,7 +77,7 @@ import { hideChatMessageRange } from './chats.js';
 import { appendManualSwipe, selectManualSwipe } from './manual-swipe.js';
 import { getContext, saveMetadataDebounced } from './extensions.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
-import { findGroupMemberId, groups, is_group_generating, openGroupById, regenerateGroup, resetSelectedGroup, saveGroupChat, selected_group, getGroupMembers, getGroupMessageAudience, noteLateGroupMember } from './group-chats.js';
+import { findGroupMemberId, groups, is_group_generating, openGroupById, regenerateGroup, saveGroupChat, selected_group, getGroupMembers, getGroupMessageAudience, noteLateGroupMember } from './group-chats.js';
 import { chat_completion_sources, MINIMAX_ENDPOINT, oai_settings, promptManager, SILICONFLOW_ENDPOINT, ZAI_ENDPOINT } from './openai.js';
 import { user_avatar } from './personas.js';
 import { addEphemeralStoppingString, chat_styles, context_presets, flushEphemeralStoppingStrings, playMessageSound, power_user } from './power-user.js';
@@ -109,7 +109,7 @@ import { t, translate } from './i18n.js';
 import { kai_settings } from './kai-settings.js';
 import { instruct_presets, selectContextPreset, selectInstructPreset } from './instruct-mode.js';
 import { debounce_timeout, SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
-import { claimChatOpenRequest } from './chat-open-requests.js';
+import { followRenamedCharacter, markChatOpenRequests } from './chat-open-requests.js';
 export {
     executeSlashCommands, executeSlashCommandsWithOptions, getSlashCommandsHelp, registerSlashCommand,
 };
@@ -5209,32 +5209,35 @@ async function goToCharacterCallback(_, name) {
         console.warn('WARN: No character name provided for /go command');
         return;
     }
+    if (isGenerating()) {
+        return '';
+    }
 
     const character = findChar({ name: name });
     if (character) {
-        const chid = getCharIndex(character);
-        await openChat(String(chid));
-        setActiveCharacter(character.avatar);
+        const avatar = character.avatar;
+        const opening = selectCharacterById(getCharIndex(character), { switchMenu: false });
+        const mark = markChatOpenRequests();
+        if (await opening !== true || mark.claimedSince() || selected_group) return '';
+        const current = characters[this_chid];
+        if (!current || current.avatar !== followRenamedCharacter(avatar, key => characters.some(c => c.avatar === key))) return '';
+        setActiveCharacter(current.avatar);
         setActiveGroup(null);
-        return character.name;
+        return current.name;
     }
     const group = groups.find(it => equalsIgnoreCaseAndAccents(it.name, name));
     if (group) {
-        await openGroupById(group.id);
+        const opening = openGroupById(group.id);
+        const mark = markChatOpenRequests();
+        if (await opening !== true || mark.claimedSince() || selected_group !== group.id) return '';
+        const current = groups.find(it => it.id === selected_group);
+        if (!current) return '';
         setActiveCharacter(null);
-        setActiveGroup(group.id);
-        return group.name;
+        setActiveGroup(current.id);
+        return current.name;
     }
     console.warn(`No matches found for name "${name}"`);
     return '';
-}
-
-async function openChat(chid) {
-    claimChatOpenRequest();
-    resetSelectedGroup();
-    setCharacterId(chid);
-    await delay(1);
-    await reloadCurrentChat();
 }
 
 /**

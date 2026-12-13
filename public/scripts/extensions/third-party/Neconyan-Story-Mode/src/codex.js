@@ -953,7 +953,14 @@ async function storyCharacters() {
     return out.slice(0, 200);
 }
 
+/** The inspector stays mounted even when another tab is selected or Story Mode is off. */
+export function syncCodexPanel() {
+    const container = mountOf('codex');
+    if (container && !sourceIsCurrent(codexNodes?.source, api.ctx())) renderCodex(container);
+}
+
 function renderCodex(container) {
+    const who = source();
     const context = api.ctx();
     container.replaceChildren();
     const books = bookRows(
@@ -993,10 +1000,21 @@ function renderCodex(container) {
     const cardInstruction = h('textarea', 'sbstory-codex-card-instruction');
     cardInstruction.value = api.getCardConfig()?.instruction ?? '';
     cardInstruction.placeholder = 'Notes about how this character plays in Story Mode. They join every reply.';
+    function saveCardInstruction() {
+        // Auto-naming can change the chat ID in place. These notes belong to the card.
+        const current = captureSource(api.ctx());
+        const avatar = who.locator.characterAvatar;
+        if (who.signal.aborted || current.handle !== who.handle || !avatar || current.locator.characterAvatar !== avatar) return;
+        const target = api.currentCharacter();
+        if (target?.avatar !== avatar) return;
+        window.clearTimeout(cardNoteTimer);
+        void run('Saving the character notes', () => api.setCardConfig({ instruction: cardInstruction.value }, target));
+    }
     cardInstruction.addEventListener('input', () => {
         window.clearTimeout(cardNoteTimer);
-        cardNoteTimer = window.setTimeout(() => void run('Saving the character notes', () => api.setCardConfig({ instruction: cardInstruction.value })), NOTE_SAVE_DELAY);
+        cardNoteTimer = window.setTimeout(saveCardInstruction, NOTE_SAVE_DELAY);
     });
+    cardInstruction.addEventListener('blur', saveCardInstruction);
 
     const traceHeading = h('h4', 'sbstory-codex-heading sbstory-codex-trace-heading', 'Estimated next send');
     const traceNote = h('p', 'sbstory-codex-note sbstory-codex-trace-note', 'Estimated from the end of the manuscript. The full World Info scan runs when you send.');
@@ -1016,11 +1034,18 @@ function renderCodex(container) {
     );
     container.firstElementChild.append(search, highlightLabel);
     container.querySelector('.sbstory-codex-list-head').append(count);
-    codexNodes = { list, trace, count, traceHeading, traceNote };
-    if (character) cardInstruction.addEventListener('blur', () => { window.clearTimeout(cardNoteTimer); void api.setCardConfig({ instruction: cardInstruction.value }).catch(toastError); });
+    const nodes = { source: who, list, trace, count, traceHeading, traceNote };
+    codexNodes = nodes;
     listCodexRows();
     updateTrace();
-    if (!entriesLoaded && !entriesRequest) void loadEntries().then(() => { syncEntities(); listCodexRows(); updateTrace(); }).catch(() => {});
+    if (!entriesLoaded) {
+        void loadEntries().then(() => {
+            if (codexNodes !== nodes || !sourceIsCurrent(who, api.ctx())) return;
+            syncEntities();
+            listCodexRows();
+            updateTrace();
+        }).catch(() => {});
+    }
 }
 
 async function setHighlight(value) {
