@@ -78,8 +78,17 @@ function readAccountTagMap(directories) {
 function mergeTags(cardTags, accountTags) {
     const out = [];
     const seen = new Set();
-    for (const raw of [...(accountTags ?? []), ...(cardTags ?? [])]) {
-        const clean = String(raw ?? '').trim().slice(0, TAG_CHARS);
+    const sources = [
+        ...(Array.isArray(accountTags) ? accountTags : []),
+        ...(Array.isArray(cardTags) ? cardTags : []),
+    ];
+    for (const raw of sources) {
+        const text = typeof raw === 'string'
+            ? raw
+            : raw && typeof raw === 'object' && typeof raw.tag === 'string'
+                ? raw.tag
+                : '';
+        const clean = text.trim().slice(0, TAG_CHARS);
         if (!clean) continue;
         const folded = foldSearchText(clean);
         if (!folded || seen.has(folded)) continue;
@@ -174,7 +183,7 @@ async function buildLibraryIndex(directories) {
     const allTags = [...tagCounts.entries()]
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
         .slice(0, 60)
-        .map(([tag, count]) => ({ tag, count }));
+        .map(([tag]) => tag);
 
     const revSeed = `${existing.settingsMtime}|${entries.map(e => `${e.avatar}:${nextFiles.get(e.avatar)?.sig}:${e.tags.join(',')}`).join('|')}`;
     const revision = sha256Hex(revSeed).slice(0, 16);
@@ -285,6 +294,7 @@ export async function readSafeCastCard(directories, avatar) {
     if (!portrait) {
         throw new StoreError(400, 'bad_card', 'That character portrait could not be cleaned.');
     }
+    const rawTags = Array.isArray(parsed.fields.tags) ? parsed.fields.tags : [];
     return {
         id: castGuestIdForAvatar(avatar),
         key: avatar,
@@ -293,7 +303,10 @@ export async function readSafeCastCard(directories, avatar) {
         description,
         personality,
         voiceSample,
-        tags: parsed.fields.tags.slice(0, TAG_LIMIT).map(t => String(t).slice(0, TAG_CHARS)),
+        tags: rawTags
+            .map(t => (typeof t === 'string' ? t.trim().slice(0, TAG_CHARS) : ''))
+            .filter(Boolean)
+            .slice(0, TAG_LIMIT),
         spec: parsed.spec,
         cardHash: parsed.cardHash,
         portraitBytes: portrait,

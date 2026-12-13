@@ -8,8 +8,10 @@ import express from 'express';
 
 import { router } from '../src/endpoints/boxes-and-kitties.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
+import { readSafeCastCard } from '../src/boxes-and-kitties/cast-library.js';
 import { selectPromptGuests } from '../src/boxes-and-kitties/store/cast.js';
 import { compilePrompt } from '../src/boxes-and-kitties/prompts/compiler.js';
+import { normaliseTagList, tagLabel } from '../public/scripts/boxes-and-kitties/components/cast-picker.js';
 
 // Minimal valid 1x1 PNG with an injected V2 `chara` tEXt chunk.
 function crc32(buf) {
@@ -128,6 +130,9 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
     assert.equal(page1.data.total, 25);
     assert.equal(page1.data.items.length, 10);
     assert.ok(page1.data.next);
+    assert.ok(Array.isArray(page1.data.allTags) && page1.data.allTags.length >= 2);
+    assert.ok(page1.data.allTags.every(tag => typeof tag === 'string' && tag.length > 0), 'allTags must be clean strings');
+    assert.deepEqual([...page1.data.allTags].sort(), ['catfolk', 'detective']);
 
     const page2 = await call(srv.url, 'GET', `/cast-library?limit=10&cursor=${encodeURIComponent(page1.data.next)}`);
     assert.equal(page2.status, 200);
@@ -295,4 +300,42 @@ test('selectPromptGuests & compilePrompt bound 25+ invited cards to <=768 tokens
     assert.ok(combinedAll.includes('# Voice'), 'GM voice block intact');
     assert.ok(combinedAll.includes('# Rules of the table'), 'L0/L1 rules block intact');
     assert.ok((compiled.prosePlan?.outputTokens ?? compiled.outputTokens ?? 16384) >= 16384, 'output token floor must stay >= 16,384');
+});
+
+test('cast picker tag helpers and readSafeCastCard handle object tags, strings, and malformed tag fields safely', async t => {
+    assert.equal(tagLabel('  detective  '), 'detective');
+    assert.equal(tagLabel({ tag: '  catfolk  ', count: 12 }), 'catfolk');
+    assert.equal(tagLabel({ count: 5 }), '');
+    assert.equal(tagLabel(null), '');
+    assert.equal(tagLabel(42), '');
+
+    assert.deepEqual(
+        normaliseTagList([
+            { tag: 'Mystery', count: 5 },
+            'mystery',
+            '  lantern  ',
+            { tag: 'ally', count: 2 },
+            null,
+            '',
+            123,
+            { bad: true },
+        ]),
+        ['Mystery', 'lantern', 'ally'],
+    );
+    assert.deepEqual(normaliseTagList('not-an-array'), []);
+
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-malformed-tags-'));
+    const charactersDir = path.join(base, 'characters');
+    fs.mkdirSync(charactersDir, { recursive: true });
+    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+
+    const avatar = 'malformed-tags.png';
+    fs.writeFileSync(path.join(charactersDir, avatar), makeCharacterPng({
+        name: 'Stray Tag Cat',
+        description: 'A calm wanderer with odd card metadata.',
+        personality: 'Steady and curious.',
+        tags: { notAnArray: true },
+    }));
+    const safeCard = await readSafeCastCard({ root: base, characters: charactersDir }, avatar);
+    assert.deepEqual(safeCard.tags, []);
 });

@@ -175,6 +175,25 @@ async function beginCampaignWithCastAndTier(page, { phone, tier = 'ironcat', sel
         await expect(picker).toBeVisible({ timeout: 15000 });
         await expect(picker.locator('.bk-cast-picker-row').first()).toBeVisible({ timeout: 15000 });
 
+        // Regression check: tag chips render cleanly with zero feedback error text.
+        const tagRail = picker.locator('.bk-cast-picker-tags');
+        await expect(tagRail).toBeVisible({ timeout: 10000 });
+        const tagChips = tagRail.locator('.bk-cast-tag-chip');
+        await expect.poll(() => tagChips.count(), { timeout: 10000 }).toBeGreaterThanOrEqual(5);
+        await expect(tagChips.filter({ hasText: 'mystery' })).toHaveCount(1);
+        const feedback = picker.locator('.bk-cast-picker-feedback');
+        await expect(feedback).toBeHidden();
+        await expect(feedback).toHaveText('');
+
+        // Tapping a tag chip filters cleanly and All tags restores the list with zero errors.
+        await press(page, tagChips.filter({ hasText: 'mystery' }).first(), phone);
+        await expect.poll(() => picker.locator('.bk-cast-picker-row').count(), { timeout: 10000 }).toBeLessThan(20);
+        await expect(feedback).toBeHidden();
+        await expect(feedback).toHaveText('');
+        await press(page, tagChips.filter({ hasText: 'All tags' }).first(), phone);
+        await expect.poll(() => picker.locator('.bk-cast-picker-row').count(), { timeout: 10000 }).toBeGreaterThanOrEqual(20);
+        await expect(feedback).toBeHidden();
+
         // Verify 44px phone/desktop tap target on option rows.
         const rowHeight = await picker.locator('.bk-cast-picker-option').first().evaluate(node => node.getBoundingClientRect().height);
         expect(rowHeight).toBeGreaterThanOrEqual(43.5);

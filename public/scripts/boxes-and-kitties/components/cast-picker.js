@@ -27,6 +27,27 @@ function initialsFor(name) {
     return `${words[0][0] || ''}${words[1][0] || ''}`.toUpperCase();
 }
 
+export function tagLabel(entry) {
+    if (typeof entry === 'string') return entry.trim();
+    if (entry && typeof entry === 'object' && typeof entry.tag === 'string') return entry.tag.trim();
+    return '';
+}
+
+export function normaliseTagList(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const entry of list) {
+        const label = tagLabel(entry);
+        if (!label) continue;
+        const folded = label.toLowerCase();
+        if (seen.has(folded)) continue;
+        seen.add(folded);
+        out.push(label);
+    }
+    return out;
+}
+
 export function createCastPicker({
     api,
     signal = null,
@@ -209,11 +230,13 @@ export function createCastPicker({
 
     function renderTags() {
         clear(tagRail);
-        if (!allTags.length) {
+        const visibleTags = normaliseTagList(allTags);
+        if (!visibleTags.length) {
             tagRail.hidden = true;
             return;
         }
         tagRail.hidden = false;
+        const activeLower = String(activeTag || '').toLowerCase();
         const allChip = el('button', {
             className: `bk-cast-tag-chip${activeTag ? '' : ' is-active'}`,
             text: 'All tags',
@@ -225,8 +248,8 @@ export function createCastPicker({
             loadLibrary({ append: false });
         });
         tagRail.append(allChip);
-        for (const tag of allTags.slice(0, 18)) {
-            const pressed = activeTag.toLowerCase() === tag.toLowerCase();
+        for (const tag of visibleTags.slice(0, 18)) {
+            const pressed = activeLower === tag.toLowerCase();
             const chip = el('button', {
                 className: `bk-cast-tag-chip${pressed ? ' is-active' : ''}`,
                 text: tag,
@@ -351,9 +374,10 @@ export function createCastPicker({
                 text: `${item.name} (${item.avatar})`,
                 attrs: { 'data-i18n-ignore': 'true' },
             }));
-            if (Array.isArray(item.tags) && item.tags.length > 0) {
+            const rowTags = normaliseTagList(item.tags);
+            if (rowTags.length > 0) {
                 const tagsLine = el('span', { className: 'bk-cast-picker-row-tags' });
-                for (const tag of item.tags.slice(0, 3)) {
+                for (const tag of rowTags.slice(0, 3)) {
                     tagsLine.append(el('span', {
                         className: 'bk-cast-picker-row-tag',
                         text: tag,
@@ -445,7 +469,7 @@ export function createCastPicker({
             matched = Number(page.matched || 0);
             nextCursor = page.next || null;
             if (!append && Array.isArray(page.allTags)) {
-                allTags = page.allTags;
+                allTags = normaliseTagList(page.allTags);
                 renderTags();
             }
         } catch (error) {

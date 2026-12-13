@@ -3770,7 +3770,7 @@ function uiProfileRow(profile) {
     const checked = safeUi(profile.ui);
     return {
         id: profile.id,
-        name: profile.name,
+        name: typeof profile?.name === 'string' ? profile.name : '',
         preset: checked.preset,
         hasCustomCss: Boolean(checked.style?.css),
         customCssEnabled: Boolean(checked.style?.enabled),
@@ -3787,15 +3787,20 @@ function uiProfileRows(root) {
 }
 
 function uniqueProfileName(root, baseName) {
-    const existing = new Set(uiProfileRows(root).map(row => row.name.toLowerCase()));
-    if (!existing.has(baseName.toLowerCase())) return baseName;
+    const safeBase = (typeof baseName === 'string' ? baseName : String(baseName ?? '')).trim() || 'Saved Look';
+    const existing = new Set(
+        uiProfileRows(root)
+            .map(row => (typeof row?.name === 'string' ? row.name.toLowerCase() : ''))
+            .filter(Boolean),
+    );
+    if (!existing.has(safeBase.toLowerCase())) return safeBase;
     for (let n = 2; n <= 99; n += 1) {
         const suffix = ` (${n})`;
-        const trimmed = baseName.slice(0, Math.max(1, UI_PROFILE_NAME_MAX - suffix.length)).trim();
+        const trimmed = safeBase.slice(0, Math.max(1, UI_PROFILE_NAME_MAX - suffix.length)).trim();
         const candidate = `${trimmed}${suffix}`;
         if (!existing.has(candidate.toLowerCase())) return candidate;
     }
-    return baseName.slice(0, UI_PROFILE_NAME_MAX);
+    return safeBase.slice(0, UI_PROFILE_NAME_MAX);
 }
 
 function profileName(value) {
@@ -3844,7 +3849,8 @@ export async function duplicateUiProfile(accountRoot, id, body = {}) {
             throw new StoreError(409, 'too_many_profiles', `You can keep up to ${UI_PROFILE_LIMIT} saved looks. Delete one first.`);
         }
         const source = readUiProfile(root, id);
-        const rawCopyName = customName ?? `${source.name.slice(0, Math.max(1, UI_PROFILE_NAME_MAX - 7)).trim()} (Copy)`;
+        const sourceName = (typeof source.name === 'string' && source.name.trim()) ? source.name.trim() : 'Saved Look';
+        const rawCopyName = customName ?? `${sourceName.slice(0, Math.max(1, UI_PROFILE_NAME_MAX - 7)).trim()} (Copy)`;
         const finalName = uniqueProfileName(root, rawCopyName);
         const stamp = now();
         const profile = writeUiProfile(root, {
