@@ -51,8 +51,9 @@ let showingReview = false;
 let reviewReading = null;
 let reviewRetry = 0;
 let reviewWarned = '';
-/** How many answers in a row still reported held messages hidden. */
+/** How many answers in a row still reported held messages hidden, and the review set they belonged to. */
 let reviewStillHidden = 0;
+let reviewStillHiddenKey = '';
 /** Settles once automatic hiding's own save and reload of the chat have ended; null when none is running. */
 let hideWrite = null;
 
@@ -301,8 +302,17 @@ const hidesHere = row => (row.key.id === undefined ? chat[row.index]
 const mayShowHeldBeforeReply = () => Boolean(currentView()?.enabled) && holdsMewmoryHidden()
     && chat.at(-1)?.extra?.mewmoryKeepHidden !== true && !restoringVisibility;
 
+function resetReviewHoldBackoff() {
+    if (reviewRetry) {
+        window.clearTimeout(reviewRetry);
+        reviewRetry = 0;
+    }
+    reviewStillHidden = 0;
+    reviewStillHiddenKey = '';
+}
+
 function retryHeldReview(scope, delay = REVIEW_RETRY_MS) {
-    if (reviewRetry) return;
+    if (reviewRetry || scope !== getMewmoryScope()) return;
     reviewRetry = window.setTimeout(() => {
         reviewRetry = 0;
         if (scope === getMewmoryScope()) void showHeldForReview(scope);
@@ -373,14 +383,19 @@ async function showHeldForReview(scope = getMewmoryScope(), { beforeReply = fals
                 reviewReading = null;
             }
         }
+        if (scope !== getMewmoryScope()) return false;
         reviewReadPending = '';
         // Another chat write was still settling, so some held messages are hidden still; the next ask shows them. An
         // answer that keeps saying so is asked about again ever more slowly, up to every 15 s.
+        if (reviewStillHiddenKey !== key) {
+            resetReviewHoldBackoff();
+            reviewStillHiddenKey = key;
+        }
         if (hidden > 0) {
             retryHeldReview(scope, Math.min(REVIEW_RETRY_MS * 2 ** reviewStillHidden++, REVIEW_FAILED_RETRY_MS));
             return false;
         }
-        reviewStillHidden = 0;
+        resetReviewHoldBackoff();
         if (view.health?.pendingReview > 0) shownReviewKey = key;
         return true;
     } catch (error) {
@@ -993,6 +1008,8 @@ export function initMewmory() {
     const changed = () => {
         lastRecall = null;
         selectionVersion++;
+        reviewReadPending = '';
+        resetReviewHoldBackoff();
         stopPendingEnableWait();
         pendingEnable = null;
         mewmory.busy = false;
