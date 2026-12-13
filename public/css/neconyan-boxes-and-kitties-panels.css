@@ -1006,6 +1006,11 @@
 #bk-root .bk-entry-free-action { border: 1px solid var(--neco-border); background: var(--neco-raised); color: var(--neco-ink); }
 #bk-root .bk-entry-callout { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); }
 #bk-root .bk-entry-callout-summary { margin: 0.25rem 0 0; padding-inline-start: 0.75rem; border-inline-start: 3px solid var(--neco-ginger); color: var(--neco-muted); font-size: 0.875rem; }
+#bk-root .bk-card-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 0.375rem; min-width: 0; }
+#bk-root .bk-card-delete { align-self: center; }
+#bk-root .bk-spine-wrap { display: grid; grid-template-rows: 1fr auto; gap: 0.375rem; flex: 0 0 auto; }
+#bk-root .bk-spine-delete { width: 100%; justify-content: center; }
+#bk-root .bk-chronicle-delete { display: inline-flex; align-items: center; gap: 0.375rem; }
 
 @keyframes bk-vm-pulse {
     0%, 100% { opacity: 0.75; }

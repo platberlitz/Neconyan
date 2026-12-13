@@ -14,6 +14,7 @@ import {
     newId,
 } from '../store/paths.js';
 import { readArchive } from '../store/seal.js';
+import { readRegister } from '../store/register.js';
 
 export const ASSETS_MANIFEST_SCHEMA = 'bk-assets/1';
 export const ASSET_ID_PATTERN = /^[a-z0-9-]{4,36}$/;
@@ -80,8 +81,16 @@ export function campaignAssetUrl(campaignId, assetId) {
     return `api/boxes-and-kitties/campaigns/${assertCampaignId(campaignId)}/assets/${assertAssetId(assetId)}`;
 }
 
+function assertNotRemoved(root, id) {
+    const row = readRegister(root)?.campaigns?.[id];
+    if (row?.status === 'removed' || row?.removedFromDevice === true) {
+        throw new StoreError(410, 'campaign_removed', 'That campaign was removed from this device.');
+    }
+}
+
 export function resolveCampaignOrArchiveDir(root, id) {
     assertCampaignId(id);
+    assertNotRemoved(root, id);
     const live = campaignDir(root, id);
     if (exists(live)) return { dir: live, archived: false };
     const sealed = archiveDir(root, id);
@@ -91,6 +100,7 @@ export function resolveCampaignOrArchiveDir(root, id) {
 
 export function assertWritableCampaign(root, id) {
     assertCampaignId(id);
+    assertNotRemoved(root, id);
     const sealed = archiveDir(root, id);
     if (exists(sealed)) {
         throw new StoreError(409, 'campaign_archived', 'Archived campaigns are read-only and cannot change artwork.');

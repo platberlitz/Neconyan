@@ -388,6 +388,8 @@ export const SCHEMAS = Object.freeze({
     }),
     remove: closed({
         confirm: { required: true, check: isString(400), code: 'confirm_mismatch' },
+        status: { check: value => value === 'active' || value === 'ending' || value === 'archived', code: 'bad_status' },
+        seq: { check: value => Number.isInteger(value) && value >= 0, code: 'bad_seq' },
     }),
     adaptGm: closed({
         avatar: { required: true, check: value => typeof value === 'string' && /^[^/\\]{1,200}\.png$/i.test(value) && !value.startsWith('.'), code: 'bad_avatar' },
@@ -940,6 +942,16 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
     response.on('close', close);
 }));
 
+router.delete('/campaigns/:id', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.remove(request.body);
+    response.json(await bk.removeCampaign(accountRoot(request), request.params.id, body));
+}));
+
+router.post('/campaigns/:id/remove', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.remove(request.body);
+    response.json(await bk.removeCampaign(accountRoot(request), request.params.id, body));
+}));
+
 router.post('/campaigns/:id/choose', playRoute(SCHEMAS.choose, bk.choose));
 
 router.get('/campaigns/:id/battle', route(QUERIES.none, async (request, response) => {
@@ -1102,6 +1114,8 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /campaigns/:id/portrait',
     'GET /campaigns/:id/turns',
     'GET /campaigns/:id/stream',
+    'DELETE /campaigns/:id',
+    'POST /campaigns/:id/remove',
     'POST /campaigns/:id/choose',
     'GET /campaigns/:id/battle',
     'POST /campaigns/:id/party',

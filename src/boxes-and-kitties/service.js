@@ -66,6 +66,7 @@ import {
     reconcileCheckpoint,
     writeCheckpoint,
 } from './store/checkpoints.js';
+import { executeDeleteRollForward, writeDeleteIntent } from './store/delete.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { normaliseCustomPrompt, sanitiseText } from './prompts/sanitise.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
@@ -138,7 +139,7 @@ import {
 import { publicCampaign, publicTurn } from './store/public.js';
 import { ensureRecovered, resetRecoveryMemo } from './store/recover.js';
 import { reduce } from './store/reducer.js';
-import { countActive, emptyRegister, readRegister, tombstone, writeRegister } from './store/register.js';
+import { countActive, emptyRegister, readRegister } from './store/register.js';
 import { SETTINGS_SCHEMA } from './store/schemas.js';
 import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
 import { campaignSeed } from './store/secret.js';
@@ -3830,21 +3831,111 @@ export async function exportArchive(accountRoot, id, format = 'json') {
     });
 }
 
-// The one way to delete a chronicle: the player types its title, and a tombstone stays.
-export async function removeArchive(accountRoot, id, body) {
+function inspectRemovableCampaign(root, id, { requireArchived = false } = {}) {
+    const row = registerRow(root, id);
+    if (row?.status === 'removed' || row?.removedFromDevice === true) {
+        throw new StoreError(410, 'campaign_removed', 'That campaign was removed from this device.');
+    }
+    const liveExists = fs.existsSync(campaignDir(root, id));
+    const archiveExists = fs.existsSync(archiveDir(root, id));
+    if (requireArchived) {
+        if (!archiveExists) {
+            throw new StoreError(404, 'not_found', 'No chronicle has that id.');
+        }
+        const { chronicle } = readArchive(root, id);
+        return {
+            kind: 'archived',
+            status: 'archived',
+            title: chronicle?.title || row?.title || '',
+            seq: row?.seq ?? null,
+        };
+    }
+    if (liveExists) {
+        const loaded = loadCampaign(root, id);
+        const status = loaded.state?.status === 'ending' ? 'ending' : 'active';
+        return {
+            kind: 'live',
+            status,
+            title: loaded.campaign?.title || loaded.campaign?.frozen?.title || row?.title || '',
+            seq: loaded.state?.seq ?? 0,
+        };
+    }
+    if (archiveExists) {
+        const { chronicle } = readArchive(root, id);
+        return {
+            kind: 'archived',
+            status: 'archived',
+            title: chronicle?.title || row?.title || '',
+            seq: row?.seq ?? null,
+        };
+    }
+    throw new StoreError(404, 'not_found', 'No campaign has that id.');
+}
+
+/**
+ * Durably deletes either a live (`active` / `ending`) or `archived` campaign:
+ * verifies exact title confirmation, fences & cancels all active narration and
+ * QIG work, writes a durable delete intent under `runtime/deletions/`, moves
+ * files out of discoverable roots, tombstones primary + shadow registers,
+ * purges quarantined trees + assets + checkpoints, and broadcasts `removed`.
+ */
+export async function removeCampaign(accountRoot, id, body = {}, { requireArchived = false } = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
-    return withLock(campaignLockKey(root, id), () => withLock(accountLockKey(root), () => {
-        const { chronicle } = openArchive(root, id);
-        if (body.confirm !== chronicle.title) {
-            throw new StoreError(400, 'confirm_mismatch', 'Type the chronicle title exactly to remove it.');
+
+    const inspected = await withLock(campaignLockKey(root, id), () => {
+        const target = inspectRemovableCampaign(root, id, { requireArchived });
+        if (body?.confirm !== target.title) {
+            const label = target.kind === 'archived' ? 'chronicle' : 'campaign';
+            throw new StoreError(400, 'confirm_mismatch', `Type the ${label} title exactly to remove it.`);
         }
-        fs.rmSync(archiveDir(root, id), { recursive: true, force: true });
-        const register = readRegister(root) ?? emptyRegister();
-        const row = tombstone(register, id, { at: now() });
-        writeRegister(root, register);
-        return { removed: true, id, tombstone: row };
-    }));
+        if (body?.status && body.status !== target.status) {
+            throw new StoreError(409, 'campaign_status_changed', 'That campaign changed state before it could be removed.');
+        }
+        if (target.kind === 'live' && body?.seq !== undefined && body.seq !== target.seq) {
+            throw new StoreError(409, 'stale_seq', 'That campaign advanced while you were confirming removal.');
+        }
+        return target;
+    });
+
+    // Fence and stop all active narration & background QIG work before touching disk.
+    await cancelCampaignWork(accountRoot, id, { fence: true, reason: 'campaign_removed' });
+
+    let result;
+    try {
+        result = await withLock(campaignLockKey(root, id), () => withLock(accountLockKey(root), () => {
+            const current = inspectRemovableCampaign(root, id, { requireArchived });
+            if (body?.confirm !== current.title) {
+                throw new StoreError(400, 'confirm_mismatch', 'Type the campaign title exactly to remove it.');
+            }
+            if (body?.status && body.status !== current.status) {
+                throw new StoreError(409, 'campaign_status_changed', 'That campaign changed state before it could be removed.');
+            }
+            if (current.kind === 'live' && body?.seq !== undefined && body.seq !== current.seq) {
+                throw new StoreError(409, 'stale_seq', 'That campaign advanced while you were confirming removal.');
+            }
+            const when = now();
+            const intent = writeDeleteIntent(root, id, {
+                kind: current.kind,
+                title: current.title,
+                requestedAt: when,
+                seq: current.seq,
+                status: current.status,
+            });
+            return executeDeleteRollForward(root, id, { at: when, intent });
+        }));
+    } finally {
+        unfenceCampaignWork(accountRoot, id);
+    }
+
+    publish(root, id, { type: 'removed', id });
+    streamHub.clearCampaign(root, id);
+    return { removed: true, id, kind: inspected.kind, status: inspected.status, tombstone: result.tombstone };
+}
+
+// Compatibility endpoint for archived chronicle deletion; shares durable roll-forward engine.
+export async function removeArchive(accountRoot, id, body) {
+    return removeCampaign(accountRoot, id, body, { requireArchived: true });
 }
 
 let qigOverride = null;

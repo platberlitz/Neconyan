@@ -155,6 +155,18 @@ export function checkpointPath(root, id) {
     return inside(root, 'runtime', 'checkpoints', `${assertCampaignId(id)}.json`);
 }
 
+export function deletionsDir(root) {
+    return inside(root, 'runtime', 'deletions');
+}
+
+export function deletionIntentPath(root, id) {
+    return inside(root, 'runtime', 'deletions', `${assertCampaignId(id)}.json`);
+}
+
+export function deletionQuarantineDir(root, id) {
+    return inside(root, 'runtime', 'deletions', `${assertCampaignId(id)}.quarantine`);
+}
+
 export function campaignAsset(dir, name) {
     if (!/^[a-z0-9-]{1,40}\.(webp|png|jpe?g)$/.test(String(name))) {
         throw new StoreError(400, 'bad_id', 'That picture name is not valid.');

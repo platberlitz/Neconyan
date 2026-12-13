@@ -151,6 +151,7 @@ export function createApi({ signal } = {}) {
         resume: (id, body) => request('POST', campaignPath(id, '/resume'), body),
         retryOpening: id => request('POST', campaignPath(id, '/retry-opening'), {}),
         skipNarration: id => request('POST', campaignPath(id, '/skip-narration'), {}),
+        removeCampaign: (id, body) => request('DELETE', campaignPath(id), body),
         gms: () => request('GET', '/gms'),
         gm: id => request('GET', `/gms/${encodeURIComponent(String(id))}`),
         adaptGm: avatar => request('POST', '/gms', { avatar: String(avatar) }),

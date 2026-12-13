@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { clearCheckpoint, listCheckpointIds, reconcileCheckpoint } from './checkpoints.js';
 import { CREATING_PREFIX, listLiveCampaignIds, loadCampaign } from './campaign-store.js';
+import { replayPendingDeletions } from './delete.js';
 import { accountLockKey, withLock } from './lock.js';
 import { campaignsDir } from './paths.js';
 import { reconcileRegister } from './register.js';
@@ -37,6 +38,7 @@ function removeStaging(root, actions) {
 export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilogue, isJobLive = () => false } = {}) {
     const actions = [];
     const needsJob = [];
+    actions.push(...replayPendingDeletions(root, { at, shadowDir }));
     removeStaging(root, actions);
 
     const liveIds = new Set(listLiveCampaignIds(root));
@@ -66,8 +68,8 @@ export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilo
             continue;
         }
         const checkpointRec = reconcileCheckpoint(root, id, state);
-        if (checkpointRec.status === 'discarded') {
-            actions.push({ id, action: 'discarded-checkpoint', reason: checkpointRec.reason });
+        if (checkpointRec.action?.startsWith('discarded')) {
+            actions.push({ id, action: 'discarded-checkpoint', reason: checkpointRec.action });
         }
         if (JOB_PHASES.has(state.phase) && !(state.pending?.jobId && isJobLive(state.pending.jobId))) {
             needsJob.push({
@@ -75,7 +77,7 @@ export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilo
                 kind: state.pending?.kind ?? (state.phase === 'rerolling' ? 'reroll' : 'turn'),
                 phase: state.phase,
                 seq: state.seq,
-                ...(checkpointRec.status === 'resumable' ? { checkpoint: checkpointRec.checkpoint } : {}),
+                ...(checkpointRec.action === 'resumable' ? { checkpoint: checkpointRec.checkpoint } : {}),
             });
         }
     }

@@ -2,10 +2,10 @@ import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { endingClassLabel, formatDate, lengthLabel, tierLabel } from '../shared/hall-labels.js';
 
-function campaignCard(row, { kittyless, onOpen }) {
+function campaignCard(row, { kittyless, onOpen, onRemove }) {
     const turn = Number.isInteger(row.turn) ? `Turn ${row.turn}` : '';
     const meta = [tierLabel(row.tier, { kittyless }), lengthLabel(row.length), turn].filter(Boolean).join(' · ');
-    return h('button', {
+    const card = h('button', {
         type: 'button',
         class: 'bk-card',
         dataset: { campaignId: row.id },
@@ -19,12 +19,27 @@ function campaignCard(row, { kittyless, onOpen }) {
         ]),
         h('span', { class: 'bk-card-go' }, [icon('fa-chevron-right')]),
     ]);
+    if (!onRemove) return card;
+    const removeBtn = h('button', {
+        type: 'button',
+        class: 'menu_button bk-icon-btn bk-card-delete',
+        dataset: { deleteCampaignId: row.id },
+        'aria-label': `Delete ${row.title}`,
+        title: `Delete ${row.title}`,
+        onclick: event => onRemove({
+            id: row.id,
+            title: row.title,
+            status: row.status || 'active',
+            seq: row.seq,
+        }, event.currentTarget),
+    }, [icon('fa-trash-can')]);
+    return h('div', { class: 'bk-card-row' }, [card, removeBtn]);
 }
 
-function spine(item, { onOpen }) {
+function spine(item, { onOpen, onRemove }) {
     const ending = item.ending?.class ? endingClassLabel(item.ending.class) : '';
     const date = formatDate(item.endedAt);
-    return h('button', {
+    const card = h('button', {
         type: 'button',
         class: 'bk-spine',
         dataset: { chronicleId: item.id, bkEnding: item.ending?.class || 'none' },
@@ -34,6 +49,20 @@ function spine(item, { onOpen }) {
         h('span', { class: 'bk-spine-title', text: item.title }),
         h('span', { class: 'bk-spine-meta', text: [ending, date].filter(Boolean).join(' · ') }),
     ]);
+    if (!onRemove) return card;
+    const removeBtn = h('button', {
+        type: 'button',
+        class: 'menu_button bk-icon-btn bk-spine-delete',
+        dataset: { deleteCampaignId: item.id },
+        'aria-label': `Delete ${item.title}`,
+        title: `Delete ${item.title}`,
+        onclick: event => onRemove({
+            id: item.id,
+            title: item.title,
+            status: 'archived',
+        }, event.currentTarget),
+    }, [icon('fa-trash-can')]);
+    return h('div', { class: 'bk-spine-wrap' }, [card, removeBtn]);
 }
 
 export function renderHall({ overview, archive, kittyless = false, actions }) {
@@ -77,11 +106,11 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
         full ? h('p', { class: 'bk-quiet bk-limit', text: `You have ${limit} campaigns in progress. Finish one to start another.` }) : null,
         sectionTitle('Continue'),
         active.length
-            ? h('div', { class: 'bk-cards' }, active.map(row => campaignCard(row, { kittyless, onOpen: actions.openCampaign })))
+            ? h('div', { class: 'bk-cards' }, active.map(row => campaignCard(row, { kittyless, onOpen: actions.openCampaign, onRemove: actions.removeCampaign })))
             : h('p', { class: 'bk-quiet bk-empty', text: 'No campaigns in progress.' }),
         sectionTitle('Hall of Records'),
         items.length
-            ? h('div', { class: 'bk-rail', role: 'group', 'aria-label': 'Hall of Records' }, items.map(item => spine(item, { onOpen: actions.openChronicle })))
+            ? h('div', { class: 'bk-rail', role: 'group', 'aria-label': 'Hall of Records' }, items.map(item => spine(item, { onOpen: actions.openChronicle, onRemove: actions.removeCampaign })))
             : h('p', { class: 'bk-quiet bk-empty', text: 'Finished stories will rest here.' }),
     ]);
 }

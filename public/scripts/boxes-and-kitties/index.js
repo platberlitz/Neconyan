@@ -7,10 +7,10 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261213-bk-mobile-scroll';
-const PANELS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-panels.css?v=20261213-bk-mobile-scroll';
-const LAYOUTS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-layouts.css?v=20261213-bk-mobile-scroll';
-const STUDIO_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-studio.css?v=20261213-bk-mobile-scroll';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261213-bk-wave2';
+const PANELS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-panels.css?v=20261213-bk-wave2';
+const LAYOUTS_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-layouts.css?v=20261213-bk-wave2';
+const STUDIO_STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties-studio.css?v=20261213-bk-wave2';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -409,6 +409,25 @@ async function load(state, task) {
     }
 }
 
+async function removeCampaignAction(state, campaign, trigger = null) {
+    if (session !== state) return;
+    setBusy(state, true);
+    try {
+        const { confirmAndRemoveCampaign } = await import('./components/delete-campaign.js');
+        if (session !== state) return;
+        const outcome = await confirmAndRemoveCampaign({ api: state.api, campaign, trigger });
+        if (session !== state) return;
+        if (outcome.deleted) {
+            await showHall(state);
+        } else if (outcome.error) {
+            console.error('Boxes & Kitties delete:', outcome.error);
+            await callGenericPopup(messageFor(outcome.error), POPUP_TYPE.TEXT, '', { okButton: 'OK' });
+        }
+    } finally {
+        setBusy(state, false);
+    }
+}
+
 function showHall(state) {
     return load(state, async isCurrent => {
         const [overview, archive] = await Promise.all([state.api.overview(), state.api.archive()]);
@@ -422,6 +441,7 @@ function showHall(state) {
                 close: () => leaveMode(),
                 openCampaign: id => void openCampaign(state, id),
                 openChronicle: id => void openChronicle(state, id),
+                removeCampaign: (campaign, trigger) => void removeCampaignAction(state, campaign, trigger),
                 studio: () => void showStudio(state, {}),
                 artPacks: () => void showArtPacks(state, {}),
             },
@@ -606,7 +626,10 @@ function openChronicle(state, id, known = null) {
             api: state.api,
             kittyless: isKittyless(),
             signal: state.signal,
-            actions: { back: () => void showHall(state) },
+            actions: {
+                back: () => void showHall(state),
+                remove: (campaign, trigger) => void removeCampaignAction(state, campaign, trigger),
+            },
         }), { campaignId: id });
     });
 }

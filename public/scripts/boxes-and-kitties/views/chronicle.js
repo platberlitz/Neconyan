@@ -300,10 +300,22 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         },
     });
 
+    const removeBtn = actions.remove
+        ? button('Delete campaign', {
+            iconName: 'fa-trash-can',
+            className: 'bk-chronicle-delete',
+            onclick: event => actions.remove({
+                id: campaignId,
+                title: chronicle.title || chronicle.world?.title || 'Untitled',
+                status: 'archived',
+            }, event.currentTarget),
+        })
+        : null;
+
     return h('section', { class: 'bk-chronicle', 'aria-label': 'Chronicle' }, [
         h('header', { class: 'bk-page-head' }, [
             button('Back to the Hall', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
-            h('div', { class: 'bk-chronicle-actions' }, [copy, exportLink]),
+            h('div', { class: 'bk-chronicle-actions' }, [copy, exportLink, removeBtn].filter(Boolean)),
         ]),
         h('div', { class: 'bk-folio bk-chronicle-folio' }, [
             bookPager.element,
