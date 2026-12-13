@@ -155,6 +155,7 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
         epilogue: state.epilogue ? { text: state.epilogue.text, source: state.epilogue.source } : null,
         epitaph: state.epilogue?.epitaph ?? '',
         customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
+        ...(typeof state.table?.useArtPacks === 'boolean' ? { useArtPacks: state.table.useArtPacks } : {}),
         rulesMeta: {
             rulesVersion: frozen.rulesVersion ?? RULES_VERSION,
             rulesHash: frozen.rulesHash ?? RULES_HASH,

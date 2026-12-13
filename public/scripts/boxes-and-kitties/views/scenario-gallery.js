@@ -33,9 +33,10 @@ function slug(text) {
  * the player's own. Bundled ones are read-only; Customise makes an editable
  * copy. Picking a card only selects it; nothing is written until Begin.
  */
-export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit }) {
+export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit, useArtPacks = true }) {
     let bundled = Array.isArray(scenarios?.bundled) ? scenarios.bundled : [];
     let mine = Array.isArray(scenarios?.mine) ? scenarios.mine : [];
+    let artPacksEnabled = useArtPacks !== false;
     const limits = scenarios?.limits || {};
     const genreLabels = new Map(genres.map(genre => [genre.id, genre]));
     let tab = 'bundled';
@@ -96,10 +97,12 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
 
     function artImage(genreId, entry = null) {
         const isPhone = typeof window !== 'undefined' && window.innerWidth <= 768;
-        const art = (isPhone && entry?.art?.coverPhoneUrl)
-            || entry?.art?.coverUrl
-            || entry?.art?.bgUrl
-            || artFor(genreId);
+        const art = artPacksEnabled
+            ? ((isPhone && entry?.art?.coverPhoneUrl)
+                || entry?.art?.coverUrl
+                || entry?.art?.bgUrl
+                || artFor(genreId))
+            : artFor(genreId);
         if (!art) return null;
         const image = h('img', { class: 'bk-scn-art-img', alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
         setImageSource(image, art);
@@ -302,6 +305,13 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         current,
         refresh,
         setStatus,
+        setUseArtPacks(enabled) {
+            const next = enabled !== false;
+            if (next === artPacksEnabled) return;
+            artPacksEnabled = next;
+            render();
+            surprise?.refreshArt?.();
+        },
         showMine(id) {
             tab = 'mine';
             for (const other of tabButtons) other.setAttribute('aria-selected', String(other.dataset.bkScnTab === tab));

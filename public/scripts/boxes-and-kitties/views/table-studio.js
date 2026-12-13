@@ -222,6 +222,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     const proseHost = h('div', { class: 'bk-studio-prose-host' });
     const tropeGuardHost = h('div', { class: 'bk-studio-trope-guard-host' });
     const personaVoiceHost = h('div', { class: 'bk-studio-persona-voice-host' });
+    const artPacksHost = h('div', { class: 'bk-studio-art-packs-host' });
     const decisionHost = h('div', { class: 'bk-studio-decision-host' });
 
     const STUDIO_TABS = [
@@ -255,6 +256,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'persona-voice' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Persona voice')]),
                 personaVoiceHost,
+            ]),
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'art-packs' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Downloaded art')]),
+                artPacksHost,
             ]),
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'decision' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Decision checks')]),
@@ -1195,6 +1200,94 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         );
     }
 
+    async function saveDefaultUseArtPacks(next) {
+        await flush();
+        const enabled = Boolean(next);
+        try {
+            look.adopt(await api.putSettings(look.get().revision, { useArtPacks: enabled }));
+            say(enabled ? 'Downloaded art will match new campaigns automatically.' : 'Downloaded art turned off for new campaigns.');
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                look.adopt(error.data.settings);
+                look.adopt(await api.putSettings(look.get().revision, { useArtPacks: enabled }));
+                say(enabled ? 'Downloaded art will match new campaigns automatically.' : 'Downloaded art turned off for new campaigns.');
+                return;
+            }
+            say(error?.message || 'That setting could not be saved.');
+            throw error;
+        }
+    }
+
+    async function saveCampaignUseArtPacks(next) {
+        if (!campaignId || !api.putTable) return saveDefaultUseArtPacks(next);
+        const enabled = Boolean(next);
+        const adoptCampaign = payload => {
+            if (payload?.campaign) {
+                activeCampaign = payload.campaign;
+            } else if (payload?.state) {
+                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
+            }
+            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
+            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
+        };
+        try {
+            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, useArtPacks: enabled }));
+            say(enabled ? 'Downloaded art packs enabled for this campaign.' : 'Downloaded art packs disabled for this campaign.');
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (error?.code === 'stale_seq') {
+                adoptCampaign(await api.campaign(campaignId));
+                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, useArtPacks: enabled }));
+                say(enabled ? 'Downloaded art packs enabled for this campaign.' : 'Downloaded art packs disabled for this campaign.');
+                return;
+            }
+            say(error?.message || 'That setting could not be saved.');
+            throw error;
+        }
+    }
+
+    function mountArtPacks(savedSettings) {
+        const isCampaign = Boolean(activeCampaign && campaignId);
+        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        let current = isCampaign
+            ? (activeCampaign.state?.table?.useArtPacks !== false)
+            : ((savedSettings?.values?.useArtPacks ?? look.get().values?.useArtPacks) !== false);
+        const toggle = h('input', {
+            type: 'checkbox',
+            id: 'bk-studio-use-art-packs',
+            class: 'bk-accept-box',
+            checked: current,
+            disabled: isSealed,
+            onchange: async event => {
+                const next = Boolean(event.target.checked);
+                toggle.disabled = true;
+                try {
+                    await (isCampaign ? saveCampaignUseArtPacks(next) : saveDefaultUseArtPacks(next));
+                    current = next;
+                } catch {
+                    toggle.checked = current;
+                } finally {
+                    toggle.disabled = isSealed;
+                }
+            },
+        });
+        const noteText = isSealed
+            ? 'This campaign is sealed in the archive. Downloaded art can no longer be changed.'
+            : (isCampaign
+                ? 'Applies to this campaign. Automatically matches installed art packs to scenes, companions and foes; explicit Asset Studio choices stay intact.'
+                : 'Default for new campaigns (on by default). Automatically matches installed art packs to scenes, companions and foes.');
+        artPacksHost.replaceChildren(
+            h('div', { class: 'bk-studio-field bk-studio-art-packs' }, [
+                h('label', { class: 'bk-accept', for: 'bk-studio-use-art-packs' }, [
+                    toggle,
+                    h('span', { text: 'Use downloaded art' }),
+                ]),
+                h('p', { class: 'bk-quiet bk-studio-note', text: noteText }),
+            ]),
+        );
+    }
+
     async function saveDefaultProse(next) {
         await flush();
         try {
@@ -1362,6 +1455,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     activeCampaign = loadedCampaign?.campaign || loadedCampaign || null;
     activeSeq = Number(activeCampaign?.state?.seq) || 0;
     mountPersonaVoice(loadedSettings);
+    mountArtPacks(loadedSettings);
     mountProsePanel(loadedSettings);
     mountTropeGuardPanel(loadedSettings);
     mountPromptPanel(loadedSettings);

@@ -26,9 +26,11 @@ function packUrlForSlot(packDefaults, slot) {
     if (slot.startsWith('gm:')) {
         const expr = slot.slice(3);
         const sprites = packDefaults.gmSprites || {};
-        return sprites[expr] || sprites.neutral || '';
+        const direct = sprites[expr] || packDefaults.actorSprites?.[slot] || sprites.neutral || '';
+        return direct.startsWith('api/') ? `/${direct}` : direct;
     }
-    return '';
+    const actorUrl = packDefaults.actorSprites?.[slot] || '';
+    return actorUrl.startsWith('api/') ? `/${actorUrl}` : actorUrl;
 }
 
 function sourceBadgeLabel(source) {

@@ -9,8 +9,9 @@ const NOTICE = 'Parts of this card read like instructions. They are used as desc
 const POLL_MS = 1500;
 const POLL_LIMIT = 80;
 
-function gmCard(gm, selected, onPick) {
-    const portrait = spriteUrl(gm.portrait || gm.sprites?.neutral);
+function gmCard(gm, selected, onPick, { useArtPacks = true } = {}) {
+    const gmSprites = (!useArtPacks && gm.kind === 'house' && gm.coreSprites) ? gm.coreSprites : gm.sprites;
+    const portrait = spriteUrl(gm.portrait || gmSprites?.neutral);
     const adapting = gm.status === 'adapting';
     return h('button', {
         type: 'button',
@@ -56,9 +57,10 @@ function characterRow(character, onAdapt) {
  * The Game Master picker on the New game page: the house GMs, the player's
  * adapted characters and any character card. Every GM runs the same rules.
  */
-export function createGmPicker({ gms, api, onPick, onSettings = null }) {
+export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPacks = true }) {
     const house = Array.isArray(gms?.house) ? gms.house : [];
     let custom = Array.isArray(gms?.custom) ? gms.custom : [];
+    let artPacksEnabled = useArtPacks !== false;
     const tabs = [
         { id: 'house', label: 'House GMs' },
         ...(api ? [{ id: 'mine', label: 'My GMs' }, { id: 'characters', label: 'Choose a character' }] : []),
@@ -118,7 +120,7 @@ export function createGmPicker({ gms, api, onPick, onSettings = null }) {
     }
 
     function renderCards(items, empty) {
-        const fresh = items.map(gm => gmCard(gm, selected, pick));
+        const fresh = items.map(gm => gmCard(gm, selected, pick, { useArtPacks: artPacksEnabled }));
         const previous = cards;
         cards = fresh;
         list.setAttribute('role', 'radiogroup');
@@ -247,5 +249,14 @@ export function createGmPicker({ gms, api, onPick, onSettings = null }) {
     drawNotice();
     for (const gm of custom) if (gm.status === 'adapting') void follow(gm.id);
 
-    return Object.freeze({ element, current });
+    return Object.freeze({
+        element,
+        current,
+        setUseArtPacks(enabled) {
+            const next = enabled !== false;
+            if (next === artPacksEnabled) return;
+            artPacksEnabled = next;
+            if (tab === 'house') render();
+        },
+    });
 }

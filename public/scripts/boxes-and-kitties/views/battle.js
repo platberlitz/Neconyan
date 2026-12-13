@@ -127,6 +127,28 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
     }
 
     function spriteForActor(actor, index) {
+        const actorSprites = view?.art?.actorSprites || null;
+        const normalize = raw => {
+            if (typeof raw !== 'string' || !raw.trim()) return null;
+            const trimmed = raw.trim();
+            return trimmed.startsWith('api/') ? `/${trimmed}` : trimmed;
+        };
+        if (actorSprites) {
+            if (actor.side === 'party') {
+                if (actor.kind === 'gm') {
+                    const key = Number(actor.hp) < Number(actor.hpMax) ? 'gm:combat-struck' : 'gm:combat-ready';
+                    const pose = normalize(actorSprites[key] || actorSprites['gm:combat-ready']);
+                    if (pose) return pose;
+                }
+                if (actor.kind === 'member' && actor.id) {
+                    const matched = normalize(actorSprites[`party:${actor.id}`] || actorSprites[`cast:${actor.id}`] || actorSprites[actor.id]);
+                    if (matched) return matched;
+                }
+            } else if (actor.id) {
+                const matched = normalize(actorSprites[`enemy:${actor.id}`] || actorSprites[actor.id]);
+                if (matched) return matched;
+            }
+        }
         const sprites = view?.art?.battleSprites;
         if (!sprites) return null;
         if (actor.side === 'party') {
@@ -138,7 +160,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
             }
             return null;
         }
-        if ((actor.boss || actor.tier === 'boss') && sprites.boss) return sprites.boss;
+        if ((actor.role === 'boss' || actor.boss || actor.tier === 'boss') && sprites.boss) return sprites.boss;
         if (sprites.foes?.length) return sprites.foes[index % sprites.foes.length];
         return null;
     }

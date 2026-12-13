@@ -17,7 +17,22 @@ import { readArchive } from '../store/seal.js';
 
 export const ASSETS_MANIFEST_SCHEMA = 'bk-assets/1';
 export const ASSET_ID_PATTERN = /^[a-z0-9-]{4,36}$/;
-export const GM_EXPRESSIONS = Object.freeze(['default', 'neutral', 'pleased', 'dramatic', 'worried', 'mischievous', 'battle']);
+export const CANONICAL_GM_EXPRESSIONS = Object.freeze([
+    'neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked',
+    'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning',
+]);
+export const GM_COMBAT_SLOTS = Object.freeze(['combat-ready', 'combat-struck']);
+export const GM_EXPRESSION_ALIASES = Object.freeze({
+    dramatic: 'shocked',
+    mischievous: 'smug',
+    battle: 'combat-ready',
+});
+export const GM_EXPRESSIONS = Object.freeze([
+    'default',
+    ...CANONICAL_GM_EXPRESSIONS,
+    ...GM_COMBAT_SLOTS,
+    ...Object.keys(GM_EXPRESSION_ALIASES),
+]);
 const GM_EXPRESSION_SET = new Set(GM_EXPRESSIONS);
 const SLOT_KEY_PATTERN = /^[a-z0-9_-]{1,48}$/;
 
@@ -252,12 +267,14 @@ export function describeAvailableSlots(campaign, world, state) {
 
     const gmName = campaign?.frozen?.gm?.displayName || 'Narrator';
     const sprites = [
-        { slot: 'gm:neutral', label: `${gmName} (neutral)`, kind: 'sprite' },
-        { slot: 'gm:pleased', label: `${gmName} (pleased)`, kind: 'sprite' },
-        { slot: 'gm:dramatic', label: `${gmName} (dramatic)`, kind: 'sprite' },
-        { slot: 'gm:worried', label: `${gmName} (worried)`, kind: 'sprite' },
-        { slot: 'gm:mischievous', label: `${gmName} (mischievous)`, kind: 'sprite' },
-        { slot: 'gm:battle', label: `${gmName} (battle)`, kind: 'sprite' },
+        { slot: 'gm:default', label: `${gmName} (default)`, kind: 'sprite' },
+        ...CANONICAL_GM_EXPRESSIONS.map(expr => ({
+            slot: `gm:${expr}`,
+            label: `${gmName} (${expr})`,
+            kind: 'sprite',
+        })),
+        { slot: 'gm:combat-ready', label: `${gmName} (combat ready)`, kind: 'sprite' },
+        { slot: 'gm:combat-struck', label: `${gmName} (combat struck)`, kind: 'sprite' },
     ];
 
     const partyMembers = state?.party?.members ?? {};
@@ -272,6 +289,14 @@ export function describeAvailableSlots(campaign, world, state) {
         if (!SLOT_KEY_PATTERN.test(npcId) || !castMap.has(npcId)) continue;
         const npc = castMap.get(npcId);
         sprites.push({ slot: `cast:${npcId}`, label: `Cast: ${npc.name || npcId}`, kind: 'sprite' });
+    }
+
+    const battleActors = state?.battle?.actors && typeof state.battle.actors === 'object'
+        ? Object.values(state.battle.actors)
+        : [];
+    for (const actor of battleActors) {
+        if (!actor || actor.side !== 'enemy' || !SLOT_KEY_PATTERN.test(String(actor.id || ''))) continue;
+        sprites.push({ slot: `enemy:${actor.id}`, label: `Foe: ${actor.name || actor.id}`, kind: 'sprite' });
     }
 
     return { backgrounds, sprites };
@@ -395,33 +420,77 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites }) {
     const location = state?.scene?.location;
     const locSlot = location ? slots[`location:${location}`] : null;
     const bgSlot = locSlot || slots.scene || null;
+    const baseArt = art ?? {};
+    const baseFocal = baseArt.sceneBgFocal && typeof baseArt.sceneBgFocal === 'object'
+        ? { x: clampFocal(baseArt.sceneBgFocal.x, 50), y: clampFocal(baseArt.sceneBgFocal.y, 50) }
+        : { x: 50, y: 50 };
     const nextArt = {
-        ...(art ?? {}),
-        sceneBgSource: bgSlot ? bgSlot.source : 'pack',
-        sceneBgAssetId: bgSlot ? bgSlot.assetId : null,
+        ...baseArt,
+        sceneBgSource: bgSlot ? bgSlot.source : (baseArt.sceneBgSource || (baseArt.sceneBg ? 'pack' : 'none')),
+        sceneBgAssetId: bgSlot ? bgSlot.assetId : (baseArt.sceneBgAssetId ?? null),
         sceneBgFocal: bgSlot
             ? { x: clampFocal(bgSlot.focalX, 50), y: clampFocal(bgSlot.focalY, 50) }
-            : { x: 50, y: 50 },
+            : baseFocal,
         assignedSlots: clone(slots),
+        actorSprites: { ...(baseArt.actorSprites ?? {}) },
     };
     if (bgSlot?.url) {
         nextArt.sceneBg = bgSlot.url;
         nextArt.sceneBgInstalled = true;
     }
 
+    for (const [slotKey, ref] of Object.entries(slots)) {
+        if (!ref?.url) continue;
+        if (slotKey.startsWith('party:') || slotKey.startsWith('cast:') || slotKey.startsWith('enemy:')) {
+            nextArt.actorSprites[slotKey] = ref.url;
+            if (slotKey.startsWith('cast:')) {
+                nextArt.actorSprites[slotKey.slice(5)] = ref.url;
+            }
+        }
+    }
+
     const nextSprites = { ...(gmSprites ?? {}) };
     const defaultGm = slots['gm:default'];
-    for (const expr of GM_EXPRESSIONS) {
-        if (expr === 'default') continue;
+    const reverseAlias = new Map(Object.entries(GM_EXPRESSION_ALIASES).map(([alias, canonical]) => [canonical, alias]));
+
+    for (const expr of CANONICAL_GM_EXPRESSIONS) {
         const specific = slots[`gm:${expr}`];
+        const aliasName = reverseAlias.get(expr);
+        const aliased = aliasName ? slots[`gm:${aliasName}`] : null;
         if (specific?.url) {
             nextSprites[expr] = specific.url;
-        } else if (defaultGm?.url && !nextSprites[expr]) {
+        } else if (aliased?.url) {
+            nextSprites[expr] = aliased.url;
+        } else if (defaultGm?.url) {
             nextSprites[expr] = defaultGm.url;
         }
     }
-    if (defaultGm?.url) {
-        nextSprites.neutral = slots['gm:neutral']?.url || defaultGm.url;
+    for (const [alias, canonical] of Object.entries(GM_EXPRESSION_ALIASES)) {
+        const specific = slots[`gm:${alias}`];
+        if (specific?.url) {
+            nextSprites[alias] = specific.url;
+        } else if (nextSprites[canonical]) {
+            nextSprites[alias] = nextSprites[canonical];
+        }
+    }
+
+    const readyOverride = slots['gm:combat-ready']?.url || slots['gm:battle']?.url || null;
+    const struckOverride = slots['gm:combat-struck']?.url || null;
+    if (readyOverride) {
+        nextSprites['combat-ready'] = readyOverride;
+        nextArt.actorSprites['gm:combat-ready'] = readyOverride;
+    }
+    if (struckOverride) {
+        nextSprites['combat-struck'] = struckOverride;
+        nextArt.actorSprites['gm:combat-struck'] = struckOverride;
+    }
+    if (readyOverride || struckOverride) {
+        const existingBattle = nextArt.battleSprites ? { ...nextArt.battleSprites } : { boss: null, foes: [], allies: [], gmCombat: null };
+        existingBattle.gmCombat = {
+            ready: readyOverride || existingBattle.gmCombat?.ready || null,
+            struck: struckOverride || existingBattle.gmCombat?.struck || null,
+        };
+        nextArt.battleSprites = existingBattle;
     }
 
     return { art: nextArt, gmSprites: nextSprites };

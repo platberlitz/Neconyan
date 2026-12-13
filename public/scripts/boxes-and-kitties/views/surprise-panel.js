@@ -85,9 +85,11 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
             title: draft.scenario.title,
             pitch: draft.scenario.pitch,
             genre: draft.scenario.genre,
+            secondaryGenre: draft.scenario.secondaryGenre || '',
             length: draft.scenario.length,
             recommendedTier: picks.tier || draft.scenario.recommendedTier,
             content: draft.scenario.content || null,
+            art: draft.art || null,
             picks,
             locks: { genre: true, tier: Boolean(picks.tier), length: false },
         };
@@ -112,7 +114,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         }
         result.replaceChildren(h('div', { class: 'bk-scn-card bk-srp-card', dataset: { scenarioId: ready.id, bkSource: 'surprise' } }, [
             h('div', { class: 'bk-scn-pick bk-srp-sealed', style: describe?.hue(ready.genre) }, [
-                h('span', { class: 'bk-scn-art', 'aria-hidden': 'true' }, [describe?.art(ready.genre)]),
+                h('span', { class: 'bk-scn-art', 'aria-hidden': 'true' }, [describe?.art(ready.genre, ready)]),
                 h('span', { class: 'bk-scn-body' }, [
                     h('strong', { class: 'bk-scn-title', 'data-i18n-ignore': 'true', text: ready.title }),
                     h('span', { class: 'bk-scn-meta', text: describe?.meta(ready) || '' }),
@@ -187,5 +189,5 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         result,
     ]);
 
-    return { element, card };
+    return { element, card, refreshArt: render };
 }

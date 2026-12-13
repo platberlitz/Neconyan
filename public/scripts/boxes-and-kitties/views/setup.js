@@ -83,13 +83,16 @@ const WEB_SEARCH_MODES = Object.freeze([
 
 const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, signal = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
     const maxLorebooks = Number(lorebooks?.maxAttached) || 6;
     const webStatus = overview?.webSearch || null;
     const savedWebMode = settings?.webSearch === 'auto' || settings?.webSearch === 'always' ? settings.webSearch : 'off';
+    const initialArtPacks = typeof initialUseArtPacks === 'boolean'
+        ? initialUseArtPacks
+        : (settings?.useArtPacks !== false);
     const draft = {
         scenarioId: '',
         tier: settings?.defaultTier || 'alley-cat',
@@ -100,6 +103,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         accepted: false,
         gmInStory: false,
         writeForPlayer: Boolean(settings?.writeForPlayer),
+        useArtPacks: initialArtPacks,
         loreBooks: [],
         lorePathfinder: true,
         webSearch: savedWebMode,
@@ -135,9 +139,28 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         narratorField.element.scrollIntoView({ block: 'center' });
         narratorField.focus();
     } : null;
-    const picker = createGmPicker({ gms: overview?.gms, api, onPick: () => refreshTerms(), onSettings: openStoryteller });
+    const picker = createGmPicker({ gms: overview?.gms, api, useArtPacks: draft.useArtPacks, onPick: () => refreshTerms(), onSettings: openStoryteller });
     const begin = button('Begin', { variant: 'menu', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
-    const gallery = createScenarioGallery({ scenarios: listed, genres, api, onPick: picked => pickScenario(picked), onEdit: scenario => void openEditor(scenario) });
+    const gallery = createScenarioGallery({ scenarios: listed, genres, api, useArtPacks: draft.useArtPacks, onPick: picked => pickScenario(picked), onEdit: scenario => void openEditor(scenario) });
+
+    const useArtPacksInput = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-use-art-packs',
+        class: 'bk-accept-box',
+        checked: draft.useArtPacks,
+        onchange: event => {
+            draft.useArtPacks = Boolean(event.target.checked);
+            onUseArtPacksChange?.(draft.useArtPacks);
+            gallery.setUseArtPacks(draft.useArtPacks);
+            picker.setUseArtPacks(draft.useArtPacks);
+            renderArtPrompt();
+            refreshTerms();
+        },
+    });
+    const useArtPacksRow = h('label', { class: 'bk-accept', for: 'bk-setup-use-art-packs' }, [
+        useArtPacksInput,
+        h('span', { text: 'Use downloaded art' }),
+    ]);
 
     const tiers = ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id, { kittyless }), note: tierNote(id) }));
     const lengths = ordered(rules?.lengths, LENGTH_ORDER).map(id => ({ id, label: lengthLabel(id) }));
@@ -412,6 +435,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
             writeForPlayer: Boolean(draft.writeForPlayer),
+            useArtPacks: Boolean(draft.useArtPacks),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
@@ -507,7 +531,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         {
             id: 'story',
             label: 'Story',
-            nodes: [sectionTitle('Scenario'), gallery.element, artPrompt],
+            nodes: [sectionTitle('Scenario'), gallery.element, useArtPacksRow, artPrompt],
         },
         {
             id: 'gm',

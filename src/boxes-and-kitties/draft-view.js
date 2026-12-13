@@ -43,12 +43,28 @@ export function surpriseView(surprise) {
     };
 }
 
+function publicDraftArt(art) {
+    if (!art || typeof art !== 'object') return null;
+    return {
+        coverUrl: art.coverUrl ?? null,
+        coverPhoneUrl: art.coverPhoneUrl ?? null,
+        bgUrl: art.bgUrl ?? null,
+        focus: art.focus && typeof art.focus === 'object' ? { x: Number(art.focus.x) || 50, y: Number(art.focus.y) || 50 } : { x: 50, y: 50 },
+        chapter: art.chapter ?? null,
+        installed: Boolean(art.installed),
+        chapterInstalled: Boolean(art.chapterInstalled),
+        coversInstalled: Boolean(art.coversInstalled),
+        useArtPacks: art.useArtPacks !== false,
+    };
+}
+
 /**
  * @param {object} draft bk.draft/1 as stored
  * @param {object|null} world the draft's world, when it is ready
  * @param {{id: string, status: string, progress?: object}|null} job
+ * @param {object|null} art optional sanitised preview art
  */
-export function publicDraftView(draft, world, job) {
+export function publicDraftView(draft, world, job, art = null) {
     const sealed = draft.scenario.spoilerSealed === true;
     const scenario = scenarioView(draft.scenario);
     if (draft.surprise && !draft.surprise.ready) {
@@ -65,6 +81,7 @@ export function publicDraftView(draft, world, job) {
             worldReady: Boolean(world),
             stockUsed: draft.stockUsed ?? [],
             updatedAt: draft.updatedAt,
+            ...(art ? { art: publicDraftArt(art) } : {}),
         },
         world: world ? (sealed ? sealedWorldView(world) : clone(world.public)) : null,
         job: job ? { id: job.id, status: job.status, progress: job.progress ?? null } : null,

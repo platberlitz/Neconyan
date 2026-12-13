@@ -53,8 +53,17 @@ function initialOf(name) {
 }
 
 function spriteUrlFor(person, view) {
-    const url = person?.sprite || view?.art?.sprites?.[person?.id];
-    return typeof url === 'string' && /^(?:https?:\/\/|\/|data:image\/)/i.test(url) ? url : '';
+    const id = person?.id;
+    const raw = person?.portrait
+        || person?.sprite
+        || (id ? (view?.art?.actorSprites?.[`cast:${id}`] || view?.art?.actorSprites?.[id] || view?.art?.sprites?.[id]) : '');
+    if (typeof raw !== 'string' || !raw.trim()) return '';
+    const trimmed = raw.trim();
+    if (/^(?:https?:\/\/|\/|data:image\/)/i.test(trimmed)) return trimmed;
+    if (/^api\/boxes-and-kitties\/(?:art\/asset\/[a-z0-9-]{1,64}|campaigns\/[a-z2-7]{20}\/assets\/[a-z0-9._-]{1,80})/i.test(trimmed)) {
+        return `/${trimmed}`;
+    }
+    return '';
 }
 
 function personMedallion(person, view, alive) {

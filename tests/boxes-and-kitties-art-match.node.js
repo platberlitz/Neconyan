@@ -1,0 +1,443 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+    fnv1a,
+    focusToPercent,
+    matchActorSprite,
+    matchBackdrop,
+    matchCampaignArt,
+    matchScenarioArt,
+    normaliseTokens,
+} from '../src/boxes-and-kitties/art/match.js';
+import {
+    ART_MANIFEST,
+    PACK_RECEIPT_FILE,
+    artPacksRoot,
+    artTesting,
+    chapterDir,
+    installedChaptersSet,
+    invalidateChapterCache,
+    resolveArtAsset,
+} from '../src/boxes-and-kitties/art/packs.js';
+import {
+    applyCampaignAssetOverrides,
+    CANONICAL_GM_EXPRESSIONS,
+    describeAvailableSlots,
+    validateSlot,
+} from '../src/boxes-and-kitties/art/store.js';
+import { buildChronicle } from '../src/boxes-and-kitties/store/seal.js';
+import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
+import {
+    beginCampaign,
+    getSettings,
+    overview as getOverview,
+    rememberDirectories,
+    setTable,
+    testing as serviceTesting,
+} from '../src/boxes-and-kitties/service.js';
+
+function tmpDir(prefix = 'bk-art-match-') {
+    return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function installFakeChapter(dataRoot, chapterId) {
+    const chapter = ART_MANIFEST.chapters.find(c => c.id === chapterId);
+    assert.ok(chapter, `Unknown chapter ${chapterId}`);
+    const dir = chapterDir(chapterId, dataRoot);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const file of chapter.files) {
+        fs.writeFileSync(path.join(dir, file.file), Buffer.alloc(file.bytes, 0x41));
+    }
+    fs.writeFileSync(path.join(dir, PACK_RECEIPT_FILE), JSON.stringify({
+        version: ART_MANIFEST.artVersion,
+        chapterId,
+        installedAt: new Date().toISOString(),
+    }));
+    invalidateChapterCache(dataRoot, chapterId);
+    return dir;
+}
+
+test('focusToPercent converts manifest fractions and clamps percentages', () => {
+    assert.deepEqual(focusToPercent({ x: 0.5, y: 0.25 }), { x: 50, y: 25 });
+    assert.deepEqual(focusToPercent({ x: 0.0, y: 1.0 }), { x: 0, y: 100 });
+    assert.deepEqual(focusToPercent({ x: 72, y: 34 }), { x: 72, y: 34 });
+    assert.deepEqual(focusToPercent(null), { x: 50, y: 50 });
+});
+
+test('normaliseTokens applies NFKD normalisation and alias expansion', () => {
+    const tokens = normaliseTokens('Café Tearoom & Harbours');
+    assert.ok(tokens.has('tea'));
+    assert.ok(tokens.has('shop'));
+    assert.ok(tokens.has('harbour'));
+    assert.ok(tokens.has('dock'));
+});
+
+test('matchBackdrop selects semantically matching backdrop deterministically across primary and secondary genres', () => {
+    const installed = new Set(['genre-high-fantasy', 'genre-cosy-mystery']);
+    const marketMatch = matchBackdrop({
+        descriptor: {
+            id: 'cmp-1',
+            genre: 'high-fantasy',
+            locationName: 'Bazaar of Lanterns',
+            artCue: 'lively cobbled market stalls with fruit and fountain',
+        },
+        installedChapters: installed,
+        useArtPacks: true,
+    });
+    assert.ok(marketMatch);
+    assert.equal(marketMatch.source, 'pack');
+    assert.equal(marketMatch.genre, 'high-fantasy');
+    assert.equal(marketMatch.assetId, 'bg-hf-market-square');
+    assert.ok(marketMatch.focus.x >= 0 && marketMatch.focus.x <= 100);
+
+    // Secondary genre matches when descriptor explicitly matches a secondary-genre location
+    const teaMatch = matchBackdrop({
+        descriptor: {
+            id: 'cmp-2',
+            genre: 'high-fantasy',
+            secondaryGenre: 'cosy-mystery',
+            locationName: 'Willow Tearoom & Bakery',
+            artCue: 'Cosy village teahouse parlour',
+        },
+        installedChapters: installed,
+        useArtPacks: true,
+    });
+    assert.ok(teaMatch);
+    assert.equal(teaMatch.source, 'pack');
+    assert.equal(teaMatch.genre, 'cosy-mystery');
+    assert.equal(teaMatch.assetId, 'bg-cm-tea-shop');
+
+    // Deterministic across repeated invocations
+    const repeat = matchBackdrop({
+        descriptor: {
+            id: 'cmp-2',
+            genre: 'high-fantasy',
+            secondaryGenre: 'cosy-mystery',
+            locationName: 'Willow Tearoom & Bakery',
+            artCue: 'Cosy village teahouse parlour',
+        },
+        installedChapters: installed,
+        useArtPacks: true,
+    });
+    assert.equal(repeat.assetId, teaMatch.assetId);
+    assert.equal(fnv1a('same'), fnv1a('same'));
+});
+
+test('matchBackdrop falls back to core when packs are missing or useArtPacks is false, and null for unknown genres', () => {
+    const installed = new Set(['genre-high-fantasy', 'genre-cyberpunk']);
+
+    // Opt-out skips downloaded pack even when installed
+    const optedOut = matchBackdrop({
+        descriptor: { id: 'cmp-optout', genre: 'high-fantasy', locationName: 'Tavern' },
+        installedChapters: installed,
+        useArtPacks: false,
+    });
+    assert.ok(optedOut);
+    assert.equal(optedOut.source, 'core');
+    assert.equal(optedOut.installed, false);
+    assert.match(optedOut.url, /^\/img\/boxes-and-kitties\/core\//);
+
+    // Unmatched custom genre never grabs a random unrelated installed genre
+    const customGenre = matchBackdrop({
+        descriptor: { id: 'cmp-custom', genre: 'clockwork-cheese-opera', locationName: 'Tavern' },
+        installedChapters: installed,
+        useArtPacks: true,
+    });
+    assert.equal(customGenre, null);
+});
+
+test('matchActorSprite enforces ally/enemy side isolation and boss precedence', () => {
+    const installed = new Set(['genre-high-fantasy']);
+    const descriptor = { id: 'cmp-actors', genre: 'high-fantasy' };
+
+    const ally = matchActorSprite({
+        actor: { id: 'npc-1', name: 'Pip the Scholar', side: 'ally', role: 'scholar' },
+        descriptor,
+        installedChapters: installed,
+        useArtPacks: true,
+    });
+    assert.ok(ally);
+    assert.equal(ally.asset.kind, 'companion-portrait');
+    assert.match(ally.url, /^api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]+$/);
+
+    const foe = matchActorSprite({
+        actor: { id: 'foe-1', name: 'Ash Necromancer', side: 'enemy', role: 'caster' },
+        descriptor,
+        installedChapters: installed,
+        useArtPacks: true,
+    });
+    assert.ok(foe);
+    assert.equal(foe.asset.kind, 'archetype-sprite');
+    assert.equal(foe.role, 'caster');
+
+    const boss = matchActorSprite({
+        actor: { id: 'boss-1', name: 'Dread Sovereign', side: 'enemy', role: 'boss' },
+        descriptor,
+        installedChapters: installed,
+        useArtPacks: true,
+    });
+    assert.ok(boss);
+    assert.equal(boss.asset.kind, 'boss-sprite');
+
+    // Opt-out disables actor pack sprites completely
+    const disabled = matchActorSprite({
+        actor: { id: 'boss-1', name: 'Dread Sovereign', side: 'enemy', role: 'boss' },
+        descriptor,
+        installedChapters: installed,
+        useArtPacks: false,
+    });
+    assert.equal(disabled, null);
+});
+
+test('matchCampaignArt resolves GM combat poses independently of genre installation and respects useArtPacks', () => {
+    const campaign = {
+        id: 'cmp-gm-only',
+        frozen: {
+            genre: 'high-fantasy',
+            scenario: { id: 'hollow-crown' },
+            gm: { kind: 'house', id: 'beau', companion: 'beau' },
+        },
+    };
+    const state = {
+        scene: { location: 'loc-1', locationName: 'Sunlit Tavern' },
+        party: {
+            active: ['ally-1'],
+            reserve: [],
+            members: { 'ally-1': { id: 'ally-1', name: 'Bran', role: 'ally' } },
+        },
+        battle: {
+            actors: {
+                'foe-boss': { id: 'foe-boss', name: 'Iron Warden', side: 'enemy', role: 'boss' },
+            },
+        },
+    };
+
+    // Only GM pack installed (no genre pack, no covers pack)
+    const gmOnly = matchCampaignArt({
+        campaign,
+        state,
+        installedChapters: new Set(['gm']),
+        useArtPacks: true,
+    });
+    assert.equal(gmOnly.sceneBgSource, 'core');
+    assert.equal(gmOnly.actorSprites['gm:combat-ready'], 'api/boxes-and-kitties/art/asset/gm-beau-combat-ready');
+    assert.equal(gmOnly.actorSprites['gm:combat-struck'], 'api/boxes-and-kitties/art/asset/gm-beau-combat-struck');
+    assert.ok(gmOnly.battleSprites?.gmCombat?.ready);
+    assert.ok(gmOnly.battleSprites?.gmCombat?.struck);
+
+    // Opt-out disables GM combat poses, actorSprites, cover, and battleSprites
+    const optedOut = matchCampaignArt({
+        campaign,
+        state,
+        installedChapters: new Set(['gm', 'covers', 'genre-high-fantasy']),
+        useArtPacks: false,
+    });
+    assert.equal(optedOut.useArtPacks, false);
+    assert.equal(optedOut.sceneBgSource, 'core');
+    assert.equal(optedOut.cover, null);
+    assert.equal(optedOut.battleSprites, null);
+    assert.deepEqual(optedOut.actorSprites, {});
+});
+
+test('matchScenarioArt uses bundled cover only for bundled scenarios and respects useArtPacks', () => {
+    const installed = new Set(['covers', 'genre-high-fantasy']);
+    const bundled = matchScenarioArt({
+        scenario: { id: 'crown-of-thistles', genre: 'high-fantasy', title: 'Crown of Thistles' },
+        installedChapters: installed,
+        useArtPacks: true,
+    });
+    assert.match(bundled.coverUrl, /cover-crown-of-thistles/);
+    assert.ok(bundled.coverPhoneUrl);
+
+    const custom = matchScenarioArt({
+        scenario: { id: 'surprise-xyz', genre: 'high-fantasy', title: 'Market on the Moor', pitch: 'A lively cobbled market square at dawn' },
+        installedChapters: installed,
+        useArtPacks: true,
+    });
+    assert.equal(custom.coverAssetId, null);
+    assert.match(custom.bgUrl, /\/api\/boxes-and-kitties\/art\/asset\/bg-hf-/);
+
+    const disabled = matchScenarioArt({
+        scenario: { id: 'crown-of-thistles', genre: 'high-fantasy', title: 'Crown of Thistles' },
+        installedChapters: installed,
+        useArtPacks: false,
+    });
+    assert.equal(disabled.coverAssetId, null);
+    assert.match(disabled.bgUrl, /^\/img\/boxes-and-kitties\/core\//);
+});
+
+test('art store supports all 12 GM expressions, legacy aliases, combat poses, and preserves manifest focal point', () => {
+    for (const expr of CANONICAL_GM_EXPRESSIONS) {
+        assert.ok(validateSlot(`gm:${expr}`), `gm:${expr} should be valid`);
+    }
+    assert.ok(validateSlot('gm:default'));
+    assert.ok(validateSlot('gm:combat-ready'));
+    assert.ok(validateSlot('gm:combat-struck'));
+    assert.ok(validateSlot('gm:dramatic'));
+    assert.ok(validateSlot('gm:mischievous'));
+    assert.ok(validateSlot('gm:battle'));
+
+    const slots = describeAvailableSlots(
+        { frozen: { gm: { displayName: 'Beau' } } },
+        { sealed: { locations: [{ id: 'loc-1', name: 'Bridge' }], cast: [] } },
+        {
+            scene: { location: 'loc-1' },
+            battle: { actors: { 'foe-1': { id: 'foe-1', name: 'Goblin', side: 'enemy' } } },
+        },
+    );
+    assert.ok(slots.sprites.some(s => s.slot === 'gm:smug'));
+    assert.ok(slots.sprites.some(s => s.slot === 'gm:combat-ready'));
+    assert.ok(slots.sprites.some(s => s.slot === 'enemy:foe-1'));
+
+    const baseArt = {
+        sceneBg: '/api/boxes-and-kitties/art/asset/bg-hf-royal-road?v=1.0.3',
+        sceneBgSource: 'pack',
+        sceneBgAssetId: 'bg-hf-royal-road',
+        sceneBgFocal: { x: 35, y: 20 },
+        actorSprites: { 'party:p1': 'api/boxes-and-kitties/art/asset/comp-hf-knight' },
+    };
+    const out = applyCampaignAssetOverrides({
+        state: { scene: { location: 'loc-1' }, assets: {} },
+        art: baseArt,
+        gmSprites: { neutral: 'img/boxes-and-kitties/core/gm-beau-neutral.webp' },
+    });
+    assert.deepEqual(out.art.sceneBgFocal, { x: 35, y: 20 });
+    assert.equal(out.art.sceneBgSource, 'pack');
+    assert.equal(out.art.sceneBgAssetId, 'bg-hf-royal-road');
+    assert.equal(out.art.actorSprites['party:p1'], 'api/boxes-and-kitties/art/asset/comp-hf-knight');
+
+    // Exact gm:smug wins over legacy gm:mischievous, and gm:default fills unspecified expressions
+    const overridden = applyCampaignAssetOverrides({
+        state: {
+            scene: { location: 'loc-1' },
+            assets: {
+                'gm:default': { url: '/api/boxes-and-kitties/campaigns/c1/assets/a0' },
+                'gm:mischievous': { url: '/api/boxes-and-kitties/campaigns/c1/assets/a1' },
+                'gm:smug': { url: '/api/boxes-and-kitties/campaigns/c1/assets/a2' },
+                'gm:dramatic': { url: '/api/boxes-and-kitties/campaigns/c1/assets/a3' },
+                'gm:battle': { url: '/api/boxes-and-kitties/campaigns/c1/assets/a4' },
+            },
+        },
+        art: baseArt,
+        gmSprites: { neutral: 'img/boxes-and-kitties/core/gm-beau-neutral.webp' },
+    });
+    assert.equal(overridden.gmSprites.smug, '/api/boxes-and-kitties/campaigns/c1/assets/a2');
+    assert.equal(overridden.gmSprites.shocked, '/api/boxes-and-kitties/campaigns/c1/assets/a3');
+    assert.equal(overridden.gmSprites.pleased, '/api/boxes-and-kitties/campaigns/c1/assets/a0');
+    assert.equal(overridden.art.actorSprites['gm:combat-ready'], '/api/boxes-and-kitties/campaigns/c1/assets/a4');
+});
+
+test('chapter availability cache ignores staging dirs and evicts on missing file in resolveArtAsset', () => {
+    const dataRoot = tmpDir('bk-art-cache-');
+    try {
+        // Staging directory must never register as installed
+        const staging = path.join(artPacksRoot(dataRoot), '.tmp-gm-123');
+        fs.mkdirSync(staging, { recursive: true });
+        assert.equal(installedChaptersSet(dataRoot).has('gm'), false);
+
+        const chapterDirPath = installFakeChapter(dataRoot, 'gm');
+        assert.equal(installedChaptersSet(dataRoot).has('gm'), true);
+
+        // Delete one pack file underneath the cache and verify resolveArtAsset evicts cache & falls back cleanly
+        const gmAsset = ART_MANIFEST.assets.find(a => a.chapter === 'gm' && a.coreFile);
+        assert.ok(gmAsset);
+        fs.unlinkSync(path.join(chapterDirPath, gmAsset.file));
+        const resolved = resolveArtAsset(gmAsset.id, { dataRoot });
+        assert.equal(resolved.source, 'core');
+        assert.equal(installedChaptersSet(dataRoot).has('gm'), false);
+    } finally {
+        artTesting.reset();
+        fs.rmSync(dataRoot, { recursive: true, force: true });
+    }
+});
+
+test('buildChronicle omits useArtPacks for legacy saves without it and records boolean for new saves', () => {
+    const world = { sealed: { locations: [{ id: 'start', name: 'Start' }], cast: [] } };
+    const sheet = { name: 'Pip', archetype: 'scout', stats: {} };
+    const legacyState = createInitialState({ sheet, world, tierId: 'housecat', lengthId: 'short' });
+    delete legacyState.table.useArtPacks;
+    const legacyChronicle = buildChronicle({
+        campaign: { id: 'legacy', frozen: { title: 'Legacy', genre: 'high-fantasy' } },
+        world,
+        records: [{ seq: 0, type: 'campaign.begun', data: { state: legacyState } }],
+    });
+    assert.equal(Object.prototype.hasOwnProperty.call(legacyChronicle, 'useArtPacks'), false);
+
+    const optOutState = createInitialState({
+        sheet,
+        world,
+        tierId: 'housecat',
+        lengthId: 'short',
+        useArtPacks: false,
+    });
+    const newChronicle = buildChronicle({
+        campaign: { id: 'new-optout', frozen: { title: 'No Packs', genre: 'high-fantasy' } },
+        world,
+        records: [{ seq: 0, type: 'campaign.begun', data: { state: optOutState } }],
+    });
+    assert.equal(newChronicle.useArtPacks, false);
+});
+
+test('service wires useArtPacks default, explicit begin opt-out, live table toggle, and distinct house coreSprites', async () => {
+    const dataRoot = tmpDir('bk-service-art-');
+    const accountRoot = path.join(dataRoot, 'default-user');
+    fs.mkdirSync(accountRoot, { recursive: true });
+    const prevDataRoot = global.DATA_ROOT;
+    global.DATA_ROOT = dataRoot;
+    rememberDirectories(accountRoot, { root: accountRoot });
+    installFakeChapter(dataRoot, 'gm');
+    installFakeChapter(dataRoot, 'covers');
+    installFakeChapter(dataRoot, 'genre-high-fantasy');
+
+    try {
+        // Overview preserves distinct coreSprites alongside upgraded sprites for house GMs
+        const overview = await getOverview(accountRoot);
+        const beau = overview.gms.house.find(g => g.id === 'beau');
+        assert.ok(beau);
+        assert.ok(beau.coreSprites?.neutral);
+        assert.match(beau.coreSprites.neutral, /^img\/boxes-and-kitties\//);
+        assert.match(beau.sprites.neutral, /^api\/boxes-and-kitties\/art\/asset\/gm-beau-neutral$/);
+
+        // Default account setting is useArtPacks: true
+        const settingsRes = await getSettings(accountRoot);
+        assert.equal(settingsRes.values.useArtPacks, true);
+
+        // Begin with explicit useArtPacks: false overrides account default true
+        const begun = await beginCampaign(accountRoot, {
+            scenarioId: 'crown-of-thistles',
+            tier: 'housecat',
+            length: 'short',
+            companion: 'beau',
+            character: { name: 'Pip', archetype: 'scout' },
+            accept: true,
+            useArtPacks: false,
+        });
+        assert.equal(begun.status, 201, JSON.stringify(begun.body));
+        await serviceTesting.idle();
+        const cmpId = begun.body.campaign.id;
+        assert.equal(begun.body.campaign.state.table.useArtPacks, false);
+        assert.equal(begun.body.campaign.art.useArtPacks, false);
+        assert.equal(begun.body.campaign.art.sceneBgSource, 'core');
+        assert.equal(begun.body.campaign.art.cover, null);
+        assert.match(begun.body.campaign.frozen.gm.sprites.neutral, /^img\/boxes-and-kitties\//);
+
+        // Toggle useArtPacks ON via setTable -> returns updated campaign view with pack art active
+        const toggled = await setTable(accountRoot, cmpId, {
+            seq: begun.body.campaign.state.seq,
+            useArtPacks: true,
+        });
+        assert.equal(toggled.status, 200, JSON.stringify(toggled.body));
+        assert.equal(toggled.body.state.table.useArtPacks, true);
+        assert.equal(toggled.body.campaign.art.useArtPacks, true);
+        assert.equal(toggled.body.campaign.art.sceneBgSource, 'pack');
+        assert.match(toggled.body.campaign.frozen.gm.sprites.neutral, /^api\/boxes-and-kitties\/art\/asset\/gm-beau-neutral$/);
+    } finally {
+        await serviceTesting.idle();
+        global.DATA_ROOT = prevDataRoot;
+        artTesting.reset();
+        fs.rmSync(dataRoot, { recursive: true, force: true });
+    }
+});

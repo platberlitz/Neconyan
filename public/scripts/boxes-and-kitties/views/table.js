@@ -1112,15 +1112,22 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const pcUrl = personaPortraitOf(view);
         const pcName = personaNameOf(view);
         tiles.push({ name: pcName, url: pcUrl, ratio: pcRatio, low: pcMax > 0 && pcNow <= pcMax * 0.25 });
-        const members = Array.isArray(view.state?.party) ? view.state.party : [];
+        const rawParty = view.state?.party;
+        const members = Array.isArray(rawParty)
+            ? rawParty
+            : [...(rawParty?.active ?? []), ...(rawParty?.reserve ?? [])];
+        const actorSprites = view.art?.actorSprites || {};
         for (const member of members.slice(0, 2)) {
             const mNow = Number(member?.health?.now);
             const mMax = Number(member?.health?.max);
             const hasHp = Number.isFinite(mNow) && Number.isFinite(mMax) && mMax > 0;
             const ratio = hasHp ? Math.max(0, Math.min(100, Math.round((mNow / mMax) * 100))) : 100;
+            const rawUrl = (typeof member?.portrait === 'string' && member.portrait)
+                || (member?.id ? (actorSprites[`party:${member.id}`] || actorSprites[member.id] || '') : '');
+            const url = rawUrl && !rawUrl.startsWith('/') && rawUrl.startsWith('api/') ? `/${rawUrl}` : rawUrl;
             tiles.push({
                 name: String(member?.name || 'Ally'),
-                url: typeof member?.portrait === 'string' ? member.portrait : '',
+                url,
                 ratio,
                 low: hasHp && mNow <= mMax * 0.25,
             });

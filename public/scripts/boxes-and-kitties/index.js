@@ -297,6 +297,7 @@ function createSession() {
         cleanup: [],
         current: null,
         genre: '',
+        setupUseArtPacks: null,
         look: { schema: null, revision: 0, values: null, ui: null, device: null, drawn: null },
     };
 
@@ -454,14 +455,20 @@ function showSetup(state, overview) {
             kittyless: isKittyless(),
             api: state.api,
             signal: state.signal,
+            initialUseArtPacks: state.setupUseArtPacks,
+            onUseArtPacksChange: value => { state.setupUseArtPacks = Boolean(value); },
             actions: {
-                back: () => void showHall(state),
+                back: () => {
+                    state.setupUseArtPacks = null;
+                    void showHall(state);
+                },
                 artPacks: chapter => void showArtPacks(state, { setup: true, highlightChapter: chapter || '' }),
                 assetStudio: () => void showAssetStudio(state, { setup: true }),
                 begin: async body => {
                     setBusy(state, true);
                     try {
                         const result = await state.api.begin(body);
+                        state.setupUseArtPacks = null;
                         await showTable(state, result.campaign);
                     } finally {
                         setBusy(state, false);
@@ -471,6 +478,7 @@ function showSetup(state, overview) {
                     setBusy(state, true);
                     try {
                         const result = await beginThroughDraft(state, scenarioId, body, onProgress);
+                        state.setupUseArtPacks = null;
                         if (session === state) await showTable(state, result.campaign);
                     } finally {
                         setBusy(state, false);
@@ -480,6 +488,7 @@ function showSetup(state, overview) {
                     setBusy(state, true);
                     try {
                         const result = await waitAndBegin(state, await state.api.draft(draftId), body, onProgress);
+                        state.setupUseArtPacks = null;
                         if (session === state) await showTable(state, result.campaign);
                     } finally {
                         setBusy(state, false);

@@ -481,6 +481,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             table: {
                 voice: state.table?.voice ?? null,
                 art: state.table?.art ?? null,
+                useArtPacks: state.table?.useArtPacks !== false,
                 customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
                 writeForPlayer: state.table?.writeForPlayer === true,
                 prose: normaliseProseSettings(state.table?.prose),

@@ -46,26 +46,56 @@ function castLookup(view) {
 function partyLookup(view) {
     const map = new Map();
     const raw = view?.state?.party;
-    const members = Array.isArray(raw) ? raw : (raw?.members ?? {});
-    if (Array.isArray(members)) {
-        for (const member of members) {
+    if (Array.isArray(raw)) {
+        for (const member of raw) {
             if (member?.id) map.set(member.id, member);
         }
-    } else if (members && typeof members === 'object') {
-        for (const [id, member] of Object.entries(members)) {
-            if (member) map.set(member.id || id, { id, ...member });
+        return map;
+    }
+    if (raw && typeof raw === 'object') {
+        for (const bucket of [raw.active, raw.reserve, raw.fallen, raw.parted]) {
+            if (!Array.isArray(bucket)) continue;
+            for (const member of bucket) {
+                if (member?.id) map.set(member.id, member);
+            }
+        }
+        const members = raw.members;
+        if (Array.isArray(members)) {
+            for (const member of members) {
+                if (member?.id && !map.has(member.id)) map.set(member.id, member);
+            }
+        } else if (members && typeof members === 'object') {
+            for (const [id, member] of Object.entries(members)) {
+                if (member && !map.has(member.id || id)) map.set(member.id || id, { id, ...member });
+            }
         }
     }
     return map;
 }
 
-function assetPortraitFor(view, speakerId) {
+export function assetPortraitFor(view, speakerId, slotPrefix = '') {
+    if (!speakerId) return '';
     const assets = view?.assets;
-    if (!assets || typeof assets !== 'object') return '';
-    const direct = assets.portraits?.[speakerId] ?? assets.sprites?.[speakerId];
-    if (typeof direct === 'string') return safePortraitUrl(direct);
-    if (direct && typeof direct === 'object') {
-        return safePortraitUrl(direct.url || direct.path || direct.neutral);
+    if (assets && typeof assets === 'object') {
+        const direct = assets.portraits?.[speakerId] ?? assets.sprites?.[speakerId];
+        if (typeof direct === 'string') {
+            const safe = safePortraitUrl(direct);
+            if (safe) return safe;
+        }
+        if (direct && typeof direct === 'object') {
+            const safe = safePortraitUrl(direct.url || direct.path || direct.neutral);
+            if (safe) return safe;
+        }
+    }
+    const actorSprites = view?.art?.actorSprites;
+    if (actorSprites && typeof actorSprites === 'object') {
+        const candidates = slotPrefix
+            ? [actorSprites[`${slotPrefix}:${speakerId}`], actorSprites[speakerId]]
+            : [actorSprites[`party:${speakerId}`], actorSprites[`cast:${speakerId}`], actorSprites[`enemy:${speakerId}`], actorSprites[speakerId]];
+        for (const candidate of candidates) {
+            const safe = safePortraitUrl(candidate);
+            if (safe) return safe;
+        }
     }
     return '';
 }

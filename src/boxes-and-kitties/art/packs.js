@@ -12,6 +12,7 @@ import yauzl from 'yauzl';
 
 import { safeFetchFollowRedirects } from '../../safe-http.js';
 import { sharedCacheDir, StoreError } from '../store/paths.js';
+import { matchCampaignArt, matchScenarioArt } from './match.js';
 
 export const ALLOWED_DOWNLOAD_HOSTS = Object.freeze([
     'github.com',
@@ -187,26 +188,116 @@ function readReceipt(dir) {
     }
 }
 
+const chapterAvailabilityCache = new Map();
+
+function availabilityCacheKey(chapterId, dataRoot) {
+    return `${path.resolve(String(dataRoot || ''))}::${ART_MANIFEST.artVersion}::${chapterId}`;
+}
+
+export function invalidateChapterCache(dataRoot = null, chapterId = null) {
+    if (!dataRoot && !chapterId) {
+        chapterAvailabilityCache.clear();
+        return;
+    }
+    const resolvedRoot = dataRoot ? `${path.resolve(String(dataRoot))}::${ART_MANIFEST.artVersion}::` : null;
+    if (resolvedRoot && chapterId) {
+        chapterAvailabilityCache.delete(`${resolvedRoot}${chapterId}`);
+        return;
+    }
+    for (const key of chapterAvailabilityCache.keys()) {
+        if (resolvedRoot && !key.startsWith(resolvedRoot)) continue;
+        if (chapterId && !key.endsWith(`::${chapterId}`)) continue;
+        chapterAvailabilityCache.delete(key);
+    }
+}
+
 export function isChapterInstalled(chapterId, dataRoot = globalThis.DATA_ROOT) {
     const chapter = chapterSpecFor(chapterId);
-    if (!chapter) return false;
+    if (!chapter || !dataRoot) return false;
     let dir;
     try {
         dir = chapterDir(chapterId, dataRoot);
     } catch {
         return false;
     }
-    if (!fs.existsSync(dir)) return false;
+    const key = availabilityCacheKey(chapterId, dataRoot);
+    let dirStat;
+    try {
+        dirStat = fs.statSync(dir);
+        if (!dirStat.isDirectory()) {
+            chapterAvailabilityCache.delete(key);
+            return false;
+        }
+    } catch {
+        chapterAvailabilityCache.delete(key);
+        return false;
+    }
+
+    let receiptMtimeMs = null;
+    try {
+        const receiptStat = fs.statSync(path.join(dir, PACK_RECEIPT_FILE));
+        if (receiptStat.isFile()) receiptMtimeMs = receiptStat.mtimeMs;
+    } catch {
+        receiptMtimeMs = null;
+    }
+
+    const cached = chapterAvailabilityCache.get(key);
+    if (cached
+        && cached.dirMtimeMs === dirStat.mtimeMs
+        && cached.receiptMtimeMs === receiptMtimeMs
+        && cached.fileCount === chapter.files.length) {
+        return true;
+    }
+
+    if (receiptMtimeMs !== null) {
+        const receipt = readReceipt(dir);
+        if (receipt && receipt.version && receipt.version !== ART_MANIFEST.artVersion) {
+            chapterAvailabilityCache.delete(key);
+            return false;
+        }
+    }
+
     for (const file of chapter.files) {
         const full = path.join(dir, file.file);
         try {
             const stat = fs.statSync(full);
-            if (!stat.isFile() || stat.size !== file.bytes) return false;
+            if (!stat.isFile() || stat.size !== file.bytes) {
+                chapterAvailabilityCache.delete(key);
+                return false;
+            }
         } catch {
+            chapterAvailabilityCache.delete(key);
             return false;
         }
     }
+
+    chapterAvailabilityCache.set(key, {
+        dirMtimeMs: dirStat.mtimeMs,
+        receiptMtimeMs,
+        fileCount: chapter.files.length,
+    });
     return true;
+}
+
+export function installedChaptersSet(dataRoot = globalThis.DATA_ROOT) {
+    const installed = new Set();
+    if (!dataRoot) return installed;
+    const rootDir = artPacksRoot(dataRoot);
+    let entries;
+    try {
+        entries = fs.readdirSync(rootDir, { withFileTypes: true });
+    } catch {
+        return installed;
+    }
+    for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        if (entry.name.startsWith('.tmp-') || entry.name.startsWith('.')) continue;
+        if (!CHAPTER_MAP.has(entry.name)) continue;
+        if (isChapterInstalled(entry.name, dataRoot)) {
+            installed.add(entry.name);
+        }
+    }
+    return installed;
 }
 
 function packSummary(chapter, dataRoot) {
@@ -474,6 +565,7 @@ async function runChapterDownload(chapter, options = {}) {
         await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => {});
         throw error;
     }
+    invalidateChapterCache(dataRoot, chapter.id);
 
     return {
         ok: true,
@@ -507,6 +599,7 @@ export async function removeChapter(chapterId, { dataRoot = globalThis.DATA_ROOT
     if (existed) {
         await fs.promises.rm(dir, { recursive: true, force: true });
     }
+    invalidateChapterCache(dataRoot, chapterId);
     return {
         ok: true,
         chapter: chapterId,
@@ -554,34 +647,6 @@ const GM_EXPRESSION_LIST = Object.freeze([
     'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning',
 ]);
 
-const GENRE_ASSETS = (() => {
-    const byGenre = new Map();
-    for (const asset of ART_MANIFEST.assets) {
-        if (!asset.genre) continue;
-        let bucket = byGenre.get(asset.genre);
-        if (!bucket) {
-            bucket = { backgrounds: [], foes: [], allies: [], boss: null };
-            byGenre.set(asset.genre, bucket);
-        }
-        if (asset.kind === 'background') bucket.backgrounds.push(asset.id);
-        else if (asset.kind === 'archetype-sprite') bucket.foes.push(asset.id);
-        else if (asset.kind === 'companion-portrait') bucket.allies.push(asset.id);
-        else if (asset.kind === 'boss-sprite') bucket.boss = asset.id;
-    }
-    return byGenre;
-})();
-
-function stableIndex(seed, length) {
-    if (!length) return 0;
-    const text = String(seed || '');
-    let hash = 2166136261;
-    for (let i = 0; i < text.length; i += 1) {
-        hash ^= text.charCodeAt(i);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0) % length;
-}
-
 function assetUrl(assetId, variant = null) {
     const params = new URLSearchParams();
     if (variant) params.set('variant', variant);
@@ -589,7 +654,8 @@ function assetUrl(assetId, variant = null) {
     return `/api/boxes-and-kitties/art/asset/${assetId}?${params.toString()}`;
 }
 
-export function houseGmArtSprites(gmId, { dataRoot = globalThis.DATA_ROOT } = {}) {
+export function houseGmArtSprites(gmId, { dataRoot = globalThis.DATA_ROOT, useArtPacks = true } = {}) {
+    if (useArtPacks === false) return null;
     if (gmId !== 'beau' && gmId !== 'bella') return null;
     if (!dataRoot || !isChapterInstalled('gm', dataRoot)) return null;
     return Object.fromEntries(
@@ -597,37 +663,18 @@ export function houseGmArtSprites(gmId, { dataRoot = globalThis.DATA_ROOT } = {}
     );
 }
 
-export function scenarioArt(scenario, { dataRoot = globalThis.DATA_ROOT } = {}) {
-    const id = scenario?.id || '';
-    const genre = scenario?.genre || '';
-    const chapter = genre && CHAPTER_MAP.has(`genre-${genre}`) ? `genre-${genre}` : null;
-    const coversInstalled = Boolean(dataRoot && isChapterInstalled('covers', dataRoot));
-    const chapterInstalled = Boolean(dataRoot && chapter && isChapterInstalled(chapter, dataRoot));
-    const coverId = SCENARIO_COVER_IDS[id] || null;
-    const genreBucket = GENRE_ASSETS.get(genre);
-    const coreBg = GENRE_CORE_BG.get(genre) || null;
-
-    let coverUrl = null;
-    let coverPhoneUrl = null;
-    if (coversInstalled && coverId) {
-        coverUrl = assetUrl(coverId);
-        coverPhoneUrl = assetUrl(coverId, 'phone');
-    } else if (chapterInstalled && genreBucket?.backgrounds?.length) {
-        coverUrl = assetUrl(genreBucket.backgrounds[0]);
-    } else if (coreBg) {
-        coverUrl = `/img/boxes-and-kitties/core/${coreBg}`;
-    }
-
-    return {
-        coverUrl,
-        coverPhoneUrl,
-        chapter,
-        chapterInstalled,
-        coversInstalled,
-    };
+export function scenarioArt(scenario, { dataRoot = globalThis.DATA_ROOT, useArtPacks = true } = {}) {
+    const installedChapters = dataRoot ? installedChaptersSet(dataRoot) : new Set();
+    return matchScenarioArt({ scenario, installedChapters, useArtPacks: useArtPacks !== false });
 }
 
-export function endingPlateArt(endingClass, { dataRoot = globalThis.DATA_ROOT } = {}) {
+export function endingPlateArt(endingClass, { dataRoot = globalThis.DATA_ROOT, useArtPacks = true } = {}) {
+    if (useArtPacks === false) {
+        return {
+            coversInstalled: false,
+            plateUrl: null,
+        };
+    }
     const coversInstalled = Boolean(dataRoot && isChapterInstalled('covers', dataRoot));
     const endingId = ENDING_PLATE_IDS[String(endingClass || '')] || null;
     return {
@@ -647,58 +694,10 @@ export function hallArt({ dataRoot = globalThis.DATA_ROOT } = {}) {
     };
 }
 
-export function campaignArt(campaign, state, { dataRoot = globalThis.DATA_ROOT } = {}) {
-    const genre = campaign?.frozen?.genre || '';
-    const chapter = genre && CHAPTER_MAP.has(`genre-${genre}`) ? `genre-${genre}` : null;
-    const chapterInstalled = Boolean(dataRoot && chapter && isChapterInstalled(chapter, dataRoot));
-    const gmInstalled = Boolean(dataRoot && isChapterInstalled('gm', dataRoot));
-    const coversInstalled = Boolean(dataRoot && isChapterInstalled('covers', dataRoot));
-    const genreBucket = GENRE_ASSETS.get(genre);
-    const coreBg = GENRE_CORE_BG.get(genre) || null;
-
-    let sceneBg = null;
-    if (chapterInstalled && genreBucket?.backgrounds?.length) {
-        const key = `${state?.scene?.location || ''}|${state?.scene?.title || ''}|${state?.act || 1}`;
-        const picked = genreBucket.backgrounds[stableIndex(key, genreBucket.backgrounds.length)];
-        sceneBg = assetUrl(picked);
-    } else if (coreBg) {
-        sceneBg = `/img/boxes-and-kitties/core/${coreBg}`;
-    }
-
-    const endingClass = state?.ending?.class || '';
-    const endingId = ENDING_PLATE_IDS[endingClass] || null;
-    const endingPlate = coversInstalled && endingId ? assetUrl(endingId) : null;
-
-    const scenarioId = campaign?.frozen?.scenario?.id || '';
-    const coverId = SCENARIO_COVER_IDS[scenarioId] || null;
-    const cover = coversInstalled && coverId ? assetUrl(coverId) : null;
-
-    let battleSprites = null;
-    if (chapterInstalled && genreBucket) {
-        const companion = campaign?.frozen?.gm?.companion;
-        battleSprites = {
-            boss: genreBucket.boss ? assetUrl(genreBucket.boss) : null,
-            foes: genreBucket.foes.map(id => assetUrl(id)),
-            allies: genreBucket.allies.map(id => assetUrl(id)),
-            gmCombat: gmInstalled && (companion === 'beau' || companion === 'bella')
-                ? {
-                    ready: assetUrl(`gm-${companion}-combat-ready`),
-                    struck: assetUrl(`gm-${companion}-combat-struck`),
-                }
-                : null,
-        };
-    }
-
-    return {
-        sceneBg,
-        sceneBgChapter: chapter,
-        sceneBgInstalled: chapterInstalled,
-        gmInstalled,
-        coversInstalled,
-        endingPlate,
-        cover,
-        battleSprites,
-    };
+export function campaignArt(campaign, state, { dataRoot = globalThis.DATA_ROOT, useArtPacks = true } = {}) {
+    const effectiveUseArtPacks = useArtPacks !== false && state?.table?.useArtPacks !== false;
+    const installedChapters = dataRoot ? installedChaptersSet(dataRoot) : new Set();
+    return matchCampaignArt({ campaign, state, installedChapters, useArtPacks: effectiveUseArtPacks });
 }
 
 export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalThis.DATA_ROOT } = {}) {
@@ -743,6 +742,7 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
                 asset,
             };
         }
+        invalidateChapterCache(dataRoot, asset.chapter);
     }
 
     if (asset.coreFile && SAFE_WEBP_NAME.test(asset.coreFile)) {
@@ -806,6 +806,7 @@ export const artTesting = Object.freeze({
     },
     setChapterOverrides(overrides) {
         testChapterOverrides = overrides ? { ...overrides } : null;
+        chapterAvailabilityCache.clear();
     },
     reset() {
         testDownloadOverride = null;
@@ -813,5 +814,6 @@ export const artTesting = Object.freeze({
         cachedEnvChaptersPath = null;
         cachedEnvChapters = null;
         inflightDownloads.clear();
+        chapterAvailabilityCache.clear();
     },
 });

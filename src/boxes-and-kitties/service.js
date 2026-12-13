@@ -252,20 +252,22 @@ function gameFor(loaded, world, at = now()) {
 
 function housePackView(pack, dataRoot) {
     const view = publicPack(pack);
-    const upgraded = houseGmArtSprites(pack.id, { dataRoot });
+    const coreSprites = { ...(view.sprites ?? {}) };
+    const upgraded = houseGmArtSprites(pack.id, { dataRoot, useArtPacks: true });
     if (upgraded) {
-        return { ...view, sprites: upgraded };
+        return { ...view, coreSprites, sprites: upgraded, packSprites: upgraded };
     }
-    return view;
+    return { ...view, coreSprites };
 }
 
 function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
     const dataRoot = resolveArtDataRoot(root);
-    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot });
+    const useArtPacks = loaded.state?.table?.useArtPacks !== false;
+    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks });
     const campaignForView = { ...loaded.campaign, art };
     const gm = loaded.campaign?.frozen?.gm;
-    if (gm?.kind === 'house') {
-        const upgraded = houseGmArtSprites(gm.id, { dataRoot });
+    if ((gm?.kind === 'bundled' || gm?.kind === 'house') && useArtPacks) {
+        const upgraded = houseGmArtSprites(gm.id, { dataRoot, useArtPacks });
         if (upgraded) {
             campaignForView.frozen = { ...loaded.campaign.frozen, gm: { ...gm, sprites: upgraded } };
         }
@@ -1730,13 +1732,16 @@ function tableCommand(state, game, body) {
     if (body.tropeGuard !== undefined) {
         table.tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, table.tropeGuard);
     }
+    if (body.useArtPacks !== undefined) {
+        table.useArtPacks = Boolean(body.useArtPacks);
+    }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
     return { events: changed ? [{ type: 'table.changed', turn: state.turn, data: { table } }] : [] };
 }
 
 export async function setTable(accountRoot, id, body) {
     const { view } = await play(accountRoot, id, tableCommand, body);
-    return { status: 200, body: { seq: view.state.seq, state: view.state } };
+    return { status: 200, body: { seq: view.state.seq, state: view.state, campaign: view } };
 }
 
 // Checks a spoken line before the player taps a card. Writes nothing and locks
@@ -2086,6 +2091,9 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             : Boolean(accountSettingsValues.writeForPlayer);
         const prose = normaliseProseSettings(body.prose, accountSettingsValues.prose);
         const tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, accountSettingsValues.tropeGuard);
+        const useArtPacks = body.useArtPacks !== undefined
+            ? Boolean(body.useArtPacks)
+            : (accountSettingsValues.useArtPacks !== false);
         const frozen = {
             ...rulesTerms(),
             ...rulesPromptTerms(),
@@ -2113,7 +2121,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
                 hardRulesLocked: true,
             },
         };
-        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer, prose, tropeGuard });
+        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer, prose, tropeGuard, useArtPacks });
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,
@@ -2214,7 +2222,19 @@ function draftWorld(root, draft) {
 
 function draftView(root, draft) {
     const job = draft.worldJobId ? runner.get(draft.worldJobId) : null;
-    return publicDraftView(draft, draftWorld(root, draft), job);
+    const dataRoot = resolveArtDataRoot(root);
+    const useArtPacks = readSettings(root).values?.useArtPacks !== false;
+    const publicScenario = draft.surprise && !draft.surprise.ready
+        ? { id: draft.scenario?.id, genre: draft.scenario?.genre, secondaryGenre: draft.scenario?.secondaryGenre }
+        : {
+            id: draft.scenario?.id,
+            genre: draft.scenario?.genre,
+            secondaryGenre: draft.scenario?.secondaryGenre,
+            title: draft.scenario?.title,
+            pitch: draft.scenario?.pitch,
+        };
+    const art = scenarioArt(publicScenario, { dataRoot, useArtPacks });
+    return publicDraftView(draft, draftWorld(root, draft), job, art);
 }
 
 function checkRevision(draft, revision) {
@@ -2881,6 +2901,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     writeForPlayer: false,
     prose: PROSE_DEFAULTS,
     tropeGuard: TROPE_GUARD_DEFAULTS,
+    useArtPacks: true,
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, WEB_SEARCH_MODES };
 
@@ -2903,6 +2924,7 @@ function settingsView(settings) {
             writeForPlayer: values.writeForPlayer === true,
             prose: normaliseProseSettings(values.prose),
             tropeGuard: normaliseTropeGuardSettings(values.tropeGuard),
+            useArtPacks: values.useArtPacks !== false,
         },
         ui: safeUi(settings.ui),
     };
@@ -2991,6 +3013,9 @@ export async function putSettings(accountRoot, body) {
     }
     if (patch.writeForPlayer !== undefined) {
         patch.writeForPlayer = Boolean(patch.writeForPlayer);
+    }
+    if (patch.useArtPacks !== undefined) {
+        patch.useArtPacks = Boolean(patch.useArtPacks);
     }
     return writeSettings(accountRoot, body.revision, settings => {
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
@@ -3182,7 +3207,10 @@ export async function getArchive(accountRoot, id) {
     return withLock(campaignLockKey(root, id), () => {
         const { chronicle } = openArchive(root, id);
         const verification = verifyArchive(root, id);
-        const art = endingPlateArt(chronicle?.ending?.class, { dataRoot: resolveArtDataRoot(accountRoot) });
+        const art = endingPlateArt(chronicle?.ending?.class, {
+            dataRoot: resolveArtDataRoot(accountRoot),
+            useArtPacks: chronicle?.useArtPacks !== false,
+        });
         return { chronicle, art, verified: verification.verified, verification: verification.status, problems: verification.problems };
     });
 }
@@ -3274,16 +3302,19 @@ export async function listCampaignArtAssets(accountRoot, id) {
         const loaded = loadCampaign(root, id);
         slots = clone(loaded.state?.assets ?? {});
         const dataRoot = resolveArtDataRoot(root);
-        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot });
+        const useArtPacks = loaded.state?.table?.useArtPacks !== false;
+        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks });
         const gm = loaded.campaign?.frozen?.gm;
-        const baseGmSprites = gm?.kind === 'house'
-            ? { ...(gm.sprites ?? {}), ...houseGmArtSprites(gm.id, { dataRoot }) }
+        const baseGmSprites = (gm?.kind === 'bundled' || gm?.kind === 'house')
+            ? { ...(gm.sprites ?? {}), ...(houseGmArtSprites(gm.id, { dataRoot, useArtPacks }) ?? {}) }
             : { ...(gm?.sprites ?? {}) };
         packDefaults = {
             sceneBg: baseArt?.sceneBg ?? null,
             sceneBgChapter: baseArt?.sceneBgChapter ?? null,
             sceneBgInstalled: Boolean(baseArt?.sceneBgInstalled),
             gmSprites: baseGmSprites,
+            actorSprites: baseArt?.actorSprites ?? {},
+            useArtPacks,
         };
     }
     const qig = await getQigArtStatus(accountRoot);

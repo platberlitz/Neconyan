@@ -121,6 +121,7 @@ const settingsPatch = closed({
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
     tropeGuard: { check: (value, key) => { tropeGuardShape(value, key); return true; }, code: 'bad_trope_guard' },
+    useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
 });
 
 function nested(validator) {
@@ -224,6 +225,7 @@ const BEGIN_FIELDS = {
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     prose: { check: nested(proseShape), code: 'bad_prose' },
     tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
+    useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
 };
 
 const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };
@@ -336,6 +338,7 @@ export const SCHEMAS = Object.freeze({
         writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
         prose: { check: nested(proseShape), code: 'bad_prose' },
         tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
+        useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
     }),
     settings: closed({
         revision: SETTINGS_REVISION,
