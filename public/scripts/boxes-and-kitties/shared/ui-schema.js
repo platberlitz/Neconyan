@@ -17,6 +17,7 @@ export { oddsBandLabel as oddsBand } from './labels.js';
 // Closed Table Studio schema: fixed enums, clamped numbers and booleans only.
 
 import { checkLookStyle, normalizeLookStyle } from './look-css.js';
+import { AUTO_COMIC_MODES, BUBBLE_THEMES } from './bubble-tone.js';
 
 export const UI_SCHEMA = 'bk.ui/1';
 export const UI_PROFILE_SCHEMA = 'bk.ui-profile/1';
@@ -43,7 +44,7 @@ export const LEGACY_PRESET_MAP = Object.freeze({
     'full-bleed-table': 'standing-stage',
     'full-bleed': 'standing-stage',
 });
-export const UI_GROUPS = Object.freeze(['stage', 'type', 'plaques', 'widgets', 'surface', 'battle']);
+export const UI_GROUPS = Object.freeze(['stage', 'type', 'plaques', 'widgets', 'surface', 'battle', 'bubble']);
 const PROFILE_ID = /^[a-z2-7]{20}$/;
 
 const choice = (...values) => Object.freeze({ kind: 'choice', values: Object.freeze(values) });
@@ -107,6 +108,10 @@ export const UI_FIELDS = Object.freeze({
         deck: choice('grouped', 'list'),
         enemies: choice('sprites', 'medallions'),
     }),
+    bubble: Object.freeze({
+        theme: choice(...BUBBLE_THEMES),
+        autoComic: choice(...AUTO_COMIC_MODES),
+    }),
 });
 
 const FOLIO = Object.freeze({
@@ -116,6 +121,7 @@ const FOLIO = Object.freeze({
     widgets: { vitals: 'pinned', secondWinds: 'sheet', clocks: 'pinned', people: 'sheet', persona: 'pinned', sceneTags: 'hidden', rerollCounter: 'pinned', statuses: 'pinned' },
     surface: { tint: 'off', tintStrength: 0, density: 'comfortable', corners: 'soft', shadow: 'soft', genreAtmosphere: false, grain: false },
     battle: { layout: 'folio', partyStrip: 'pinned', report: 'full', harm: 'exact', deck: 'grouped', enemies: 'sprites' },
+    bubble: { theme: 'storybook', autoComic: 'auto' },
 });
 
 const PRESET_CHANGES = Object.freeze({

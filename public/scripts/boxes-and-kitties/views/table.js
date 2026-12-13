@@ -1,7 +1,6 @@
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
-import { sheetPanel } from '../components/sheet.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { personaNameOf, personaPortraitOf, stageActorsForBeat } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
@@ -601,76 +600,50 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     async function chooseFreeAction(freeActionText) {
-        if (view.state.phase !== 'awaiting-choice' || submittingFreeAction) return false;
-        const cleaned = String(freeActionText ?? '').trim();
-        if (!cleaned) return false;
-        const said = composer ? composer.takeSpeech() : { ok: true, spoken: null };
-        if (!said.ok) {
-            announcer.textContent = said.reason;
-            choicesBox.querySelector('#bk-say-input')?.focus();
-            return false;
-        }
-        confirmId = '';
-        submittingFreeAction = true;
-        composer?.setBusy(true);
-        for (const node of choicesBox.querySelectorAll('.bk-plaque')) {
-            node.dataset.bkState = 'locked';
-            node.disabled = true;
-        }
-        liveProgress = { phase: 'calling', label: 'Weighing your move...' };
-        announcer.textContent = 'Weighing your move...';
-        renderChoices();
-        const sentSeq = view.state.seq;
-        const body = { seq: sentSeq, freeAction: cleaned };
-        if (said.spoken) body.say = said.spoken;
-        const changed = stanceChanges();
-        if (changed) body.stances = changed;
-        const result = await intent(() => api.choose(view.id, body));
-        submittingFreeAction = false;
-        composer?.setBusy(false);
-        if (!result) {
-            liveProgress = null;
-            renderChoices();
-            return false;
-        }
-        composer?.sent();
-        const settled = view.state.seq > sentSeq && view.state.phase === 'awaiting-choice';
-        const callout = result.callout || result.ruling?.callout || null;
-        if (settled) {
-            liveProgress = null;
-        } else if (callout) {
-            liveProgress = { phase: 'calling', label: `${gmName(gm)} spots a tall tale...` };
-            if (workingCard) workingCard.setProgress(liveProgress);
-        }
-        renderChoices();
-        if (result.battle?.report) {
-            if (callout) {
-                announcer.textContent = `${gmName(gm)} calls out the attempt. ${result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.'}`;
-            } else {
-                announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
-            }
-            return true;
-        }
-        if (result.ruling || callout) {
-            const turnNum = result.ruling?.turn ?? (Number(view.state.turn) || 0) + 1;
-            const freeChoice = result.ruling?.freeAction || { text: cleaned, origin: 'free-action' };
-            const alreadyShown = Number(latestTurn(view)?.n || 0) >= turnNum;
-            const rulingData = {
-                ...(result.ruling || {}),
-                n: turnNum,
-                chosen: result.ruling?.chosen || freeChoice.id || 'free-action',
-                freeAction: freeChoice,
-                callout,
-                spoken: said.spoken,
-                choiceSets: [],
-            };
-            announceRuling(turnNum, rulingData, freeChoice);
-            if (!alreadyShown) {
-                pendingRuling = rulingData;
-                renderStory();
-            }
-        }
-        return true;
+        const { runFreeAction } = await import('./table-free-action.js');
+        return runFreeAction({
+            gm,
+            getView: () => view,
+            getComposer: () => composer,
+            isSubmitting: () => submittingFreeAction,
+            announce: msg => { announcer.textContent = msg; },
+            focusSayInput: () => choicesBox.querySelector('#bk-say-input')?.focus(),
+            beginSubmit: () => {
+                confirmId = '';
+                submittingFreeAction = true;
+                composer?.setBusy(true);
+                for (const node of choicesBox.querySelectorAll('.bk-plaque')) {
+                    node.dataset.bkState = 'locked';
+                    node.disabled = true;
+                }
+                liveProgress = { phase: 'calling', label: 'Weighing your move...' };
+                announcer.textContent = 'Weighing your move...';
+                renderChoices();
+            },
+            stanceChanges,
+            submitIntent: (id, body) => intent(() => api.choose(id, body)),
+            endSubmit: () => {
+                submittingFreeAction = false;
+                composer?.setBusy(false);
+            },
+            clearProgressAndRender: () => {
+                liveProgress = null;
+                renderChoices();
+            },
+            setLiveProgress: next => {
+                liveProgress = next;
+                if (next && workingCard) workingCard.setProgress(next);
+            },
+            renderChoices,
+            handleFreeActionRuling: (turnNum, rulingData, freeChoice) => {
+                const alreadyShown = Number(latestTurn(view)?.n || 0) >= turnNum;
+                announceRuling(turnNum, rulingData, freeChoice);
+                if (!alreadyShown) {
+                    pendingRuling = rulingData;
+                    renderStory();
+                }
+            },
+        }, freeActionText);
     }
 
     // Only stances that differ from what each member already holds travel with the move.
@@ -973,6 +946,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 isOpeningWaiting: isOpeningWaiting(),
                 scroller,
                 workingNode,
+                kittyless,
             });
             return;
         }
@@ -1068,10 +1042,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const key = `${view.state.seq}:${view.state.advance?.act}`;
         if (actBreak && actBreakKey === key) return;
         actBreakKey = key;
-        const { renderActBreak: draw } = await import('./act-break.js');
+        const [{ renderActBreak: draw }, { partyPicker }] = await Promise.all([
+            import('./act-break.js'),
+            import('../components/party.js'),
+        ]);
         if (destroyed || actBreakKey !== key || view.state.phase !== 'awaiting-advance') return;
         clear(choicesBox);
-        actBreak = draw(view, { onAdvance: advance, onParty: setParty });
+        actBreak = draw(view, { onAdvance: advance, onParty: setParty, partyPicker });
         choicesBox.append(actBreak);
         if (currentFlow === 'pages') renderStory();
     }
@@ -1112,13 +1089,30 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         });
     }
 
+    let sheetMod = null;
+    let sheetLoading = null;
+
+    function ensureSheetPanel() {
+        if (sheetMod) return;
+        sheetLoading ??= import('../components/sheet.js').then(mod => {
+            sheetMod = mod;
+            if (!destroyed) renderSide();
+        }).catch(() => {
+            sheetLoading = null;
+        });
+    }
+
     function renderSide() {
         const previous = [...sheetHolder.childNodes];
         clear(sheetHolder);
         if (inBattle(view.state) && battleView) {
             sheetHolder.append(button('Battle sheet', { iconName: 'fa-hand-fist', className: 'bk-sheet-switch', onclick: () => showSheet('battle') }));
         }
-        sheetHolder.append(sheetPanel(view, { kittyless, previous, people: true }));
+        if (sheetMod) {
+            sheetHolder.append(sheetMod.sheetPanel(view, { kittyless, previous, people: true }));
+        } else {
+            ensureSheetPanel();
+        }
         const avatar = view.state.avatar;
         if (avatar) sheetHolder.append(avatarPanel(avatar));
         if (hasPartyMembers(view.state.party)) {
@@ -1470,6 +1464,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (device) element.dataset.bkDevice = device;
         storyPages.setLayout({ layout, device });
         syncSafeLookControl();
+        renderStory();
         renderGm();
     }
 

@@ -12,6 +12,8 @@ import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls } from '../components/prose-controls.js';
 import { createTropeGuardControls } from '../components/trope-guard-controls.js';
 import { createLookEditor } from '../components/look-editor.js';
+import { renderBubble } from '../components/bubble.js';
+import { classifyBubbleToneDetail, isAutoComicEnabled } from '../shared/bubble-tone.js';
 import {
     DEFAULT_DESKTOP_PRESET,
     DEFAULT_PHONE_PRESET,
@@ -39,6 +41,7 @@ const SAVE_DELAY_MS = 400;
 const GROUP_LABELS = Object.freeze({
     stage: 'Stage',
     type: 'Type',
+    bubble: 'Bubbles',
     plaques: 'Plaques',
     widgets: 'Widgets',
     surface: 'Surface',
@@ -52,19 +55,44 @@ const PREVIEW_GMS = Object.freeze([
         name: 'Beau',
         sprite: 'img/boxes-and-kitties/core/gm-beau-neutral.webp',
         line: 'Rain needles the lantern quay, my lord. The gate guard squints up at the bell tower, hand on his whistle (´• ω •`)ゞ',
+        lines: {
+            normal: 'Rain needles the lantern quay, my lord. The gate guard squints up at the bell tower, hand on his whistle (´• ω •`)ゞ',
+            exclaim: 'Watch out, my lord! The gate bell is about to ring!! (>_<)',
+            question: 'Wait... did the ferryman just slip the lantern key into your coat?',
+            whisper: '(Keep low behind the rain barrel, my lord... two guards just turned the corner.)',
+        },
     },
     {
         id: 'bella',
         name: 'Bella',
         sprite: 'img/boxes-and-kitties/core/gm-bella-neutral.webp',
         line: 'Rain needles the lantern quay. The gate guard checks the bell tower and keeps his hand on the whistle. Two exits remain.',
+        lines: {
+            normal: 'Rain needles the lantern quay. The gate guard checks the bell tower and keeps his hand on the whistle. Two exits remain.',
+            exclaim: 'Move now! The harbour chain is rising!',
+            question: 'Which gate did the ferryman unlock before midnight?',
+            whisper: '(Stay quiet. The guard stops for breath every six seconds.)',
+        },
     },
     {
         id: 'mecha-kris',
         name: 'Mecha-Kris',
         sprite: 'api/boxes-and-kitties/art/asset/gm-mecha-kris-neutral',
         line: 'Rain on the lantern quay. The gate guard is watching the bell tower, hand on the whistle. Uh, do not sprint yet, man.',
+        lines: {
+            normal: 'Rain on the lantern quay. The gate guard is watching the bell tower, hand on the whistle. Uh, do not sprint yet, man.',
+            exclaim: 'Whoa, duck!! That lantern hook just swung loose!',
+            question: 'Wait, did that guard actually see us or is he just squinting at a seagull?',
+            whisper: '(Psst... keep your boots off the wet planks, man.)',
+        },
     },
+]);
+
+const PREVIEW_TONES = Object.freeze([
+    { id: 'normal', label: 'Normal' },
+    { id: 'exclaim', label: 'Shout !' },
+    { id: 'question', label: 'Question ?' },
+    { id: 'whisper', label: 'Whisper' },
 ]);
 
 const FIELD_LABELS = Object.freeze({
@@ -86,6 +114,10 @@ const FIELD_LABELS = Object.freeze({
         measure: 'Line length',
         voiceStyling: 'Voice styling',
         flow: 'Reading flow',
+    },
+    bubble: {
+        theme: 'Bubble style',
+        autoComic: 'Match the line',
     },
     plaques: {
         layout: 'Choice layout',
@@ -143,10 +175,18 @@ const VALUE_LABELS = Object.freeze({
     list: 'One list',
     pages: 'Book pages',
     scroll: 'Classic scroll',
+    storybook: 'Storybook',
+    'classic-vn': 'Classic VN',
+    'crisp-pill': 'Crisp Pill',
+    'comic-manga': 'Comic / Manga',
+    parchment: 'Parchment',
+    auto: 'Auto',
+    on: 'On',
 });
 
 const FIELD_NOTES = Object.freeze({
     'type.flow': 'Book pages show one speaker per page. Classic scroll lists the whole story down one column.',
+    'bubble.autoComic': 'Default on in Comic / Manga. Choose On to turn automatic shout, question, whisper, and thought cues on in any bubble style.',
     'widgets.rerollCounter': 'The reroll counter always stays in view or in the sheet.',
     'plaques.layout': 'Two columns apply on wide screens only.',
     'plaques.speech': 'Phones always keep the pill.',
@@ -184,6 +224,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     let editDevice = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)')?.matches ? 'phone' : 'desktop';
     let previewMode = 'dialogue';
     let previewGmId = 'beau';
+    let previewTone = 'normal';
     let profiles = [];
     let saveTimer = 0;
     let dirty = false;
@@ -858,6 +899,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             surface: surfaceGroups,
             stage: stageTypeGroups,
             type: stageTypeGroups,
+            bubble: stageTypeGroups,
             plaques: choicesGroups,
             widgets: choicesGroups,
             battle: choicesGroups,
@@ -888,7 +930,18 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     function drawPreview() {
         const activePreset = activePresetFor(editDevice);
         const values = resolveUi(ui, { device: editDevice });
+        const bubbleTheme = values.bubble?.theme || 'storybook';
+        const autoComic = values.bubble?.autoComic || 'auto';
+        const comicActive = isAutoComicEnabled({ theme: bubbleTheme, autoComic });
         const previewGm = PREVIEW_GMS.find(entry => entry.id === previewGmId) || PREVIEW_GMS[0];
+        const sampleText = previewGm.lines?.[previewTone] || previewGm.line;
+        const sampleTag = previewTone === 'whisper' ? 'aside' : 'say';
+        const sampleTone = classifyBubbleToneDetail({
+            kind: 'line',
+            tag: sampleTag,
+            role: 'gm',
+            text: sampleText,
+        });
         const previewBar = h('div', { class: 'bk-studio-preview-bar' }, [
             h('span', {
                 class: 'bk-quiet bk-studio-preview-label',
@@ -902,6 +955,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                     'aria-pressed': previewGm.id === entry.id ? 'true' : 'false',
                     onclick: () => { previewGmId = entry.id; drawPreview(); },
                     text: entry.name,
+                }))),
+                h('div', { class: 'bk-studio-segments bk-studio-preview-tones', role: 'group', 'aria-label': 'Preview line tone' }, PREVIEW_TONES.map(entry => h('button', {
+                    type: 'button',
+                    class: 'bk-studio-segment bk-studio-preview-mode',
+                    dataset: { bkPreviewTone: entry.id },
+                    'aria-pressed': previewTone === entry.id ? 'true' : 'false',
+                    onclick: () => { previewMode = 'dialogue'; previewTone = entry.id; drawPreview(); },
+                    text: entry.label,
                 }))),
                 h('div', { class: 'bk-studio-segments bk-studio-preview-modes', role: 'group', 'aria-label': 'Preview page', dataset: { bkPair: 'true' } }, [
                     h('button', {
@@ -932,21 +993,24 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 decoding: 'async',
             })
             : null;
-        const dialogueCard = h('article', {
-            class: 'bk-bubble bk-studio-bubble',
-            dataset: { bkRole: 'gm', bkHasPortrait: kittyless ? 'false' : 'true' },
-        }, [
-            !kittyless ? h('div', { class: 'bk-bubble-media', 'aria-hidden': 'true' }, [
-                h('img', { class: 'bk-bubble-portrait', dataset: { bkKind: 'sprite' }, src: previewGm.sprite, alt: '' }),
-            ]) : null,
-            h('div', { class: 'bk-bubble-body' }, [
-                h('header', { class: 'bk-bubble-head' }, [
-                    h('span', { class: 'bk-bubble-name', text: previewGm.name }),
-                    h('span', { class: 'bk-bubble-role', text: 'Game Master' }),
-                ]),
-                h('p', { class: 'bk-bubble-text', 'data-i18n-ignore': 'true', text: previewGm.line }),
-            ]),
-        ]);
+        const dialogueCard = renderBubble({
+            kind: 'line',
+            tag: sampleTag,
+            role: 'gm',
+            speakerId: `gm:${previewGm.id}`,
+            speakerName: previewGm.name,
+            roleLabel: 'Game Master',
+            portraitUrl: previewGm.sprite,
+            isCatArt: true,
+            text: sampleText,
+            tone: sampleTone.tone,
+            toneMixed: sampleTone.mixed,
+        }, {
+            kittyless,
+            bubbleTheme,
+            autoComic: comicActive,
+        });
+        dialogueCard.classList.add('bk-studio-bubble');
         const previewActions = editDevice === 'phone'
             ? [
                 actSpeakPill({ disabled: true, showSpeech: values.plaques.speech !== 'hidden' }),

@@ -1,6 +1,8 @@
 import { clear, h } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { spokenLine } from '../components/speech.js';
+import { renderBubble } from '../components/bubble.js';
+import { beatsForOpening, beatsForTurn } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
 
 export function narrationBlock(text, className = 'bk-narration') {
@@ -37,29 +39,20 @@ export function webCitations(sources) {
     ]);
 }
 
-function scrollNarration(turn, speaker) {
-    const lines = Array.isArray(turn?.lines) ? turn.lines.filter(line => line && typeof line.text === 'string' && line.text.trim()) : [];
-    const hasPlayerLine = lines.some(line => line.tag === 'player');
-    if (!hasPlayerLine) return narrationBlock(turn?.narration);
-    return h('div', { class: 'bk-narration', 'data-i18n-ignore': 'true' }, lines.map(line => {
-        if (line.tag === 'player') {
-            return h('div', { class: 'bk-scroll-player-line', dataset: { bkTag: 'player' } }, [
-                h('div', { class: 'bk-scroll-player-head' }, [
-                    h('strong', { text: speaker || 'You' }),
-                    h('span', { class: 'bk-bubble-badge', text: 'Written by the Game Master' }),
-                ]),
-                h('p', { text: line.text }),
-            ]);
-        }
-        return h('p', { text: line.text });
-    }));
+function scrollBeats(beats, { kittyless = false, className = 'bk-scroll-beats' } = {}) {
+    if (!beats.length) return null;
+    return h('div', { class: className }, beats.map(beat => renderBubble(beat, { kittyless, compact: true })));
 }
 
-function turnEntry(turn, names, speaker) {
+function turnEntry(turn, view, names, speaker, kittyless) {
+    const beats = beatsForTurn(turn, view);
+    const body = beats.length
+        ? scrollBeats(beats, { kittyless })
+        : narrationBlock(turn?.narration);
     return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) } }, [
         tray(turn, names),
-        spokenLine(speaker, turn.spoken),
-        scrollNarration(turn, speaker),
+        !beats.some(beat => beat.tag === 'spoken') ? spokenLine(speaker, turn.spoken) : null,
+        body,
         webCitations(turn.webSources),
     ].filter(Boolean));
 }
@@ -81,6 +74,7 @@ export function renderScrollStory({
     clearPending,
     isOpeningWaiting,
     workingNode = null,
+    kittyless = false,
 }) {
     const state = view.state;
     const turns = Array.isArray(state.turns) ? state.turns : [];
@@ -98,11 +92,15 @@ export function renderScrollStory({
         return;
     }
     if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
-        story.append(narrationBlock(state.opening.text, 'bk-narration bk-opening'));
+        const openingBeats = beatsForOpening(state.opening, view);
+        const openingNode = openingBeats.length
+            ? scrollBeats(openingBeats, { kittyless, className: 'bk-scroll-beats bk-opening' })
+            : narrationBlock(state.opening.text, 'bk-narration bk-opening');
+        if (openingNode) story.append(openingNode);
         const openingSources = webCitations(state.opening.webSources);
         if (openingSources) story.append(openingSources);
     }
-    for (const turn of turns) story.append(turnEntry(turn, names, speaker));
+    for (const turn of turns) story.append(turnEntry(turn, view, names, speaker, kittyless));
     if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
         const ruling = tray(pendingRuling, names);
         if (rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';

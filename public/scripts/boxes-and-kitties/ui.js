@@ -129,6 +129,9 @@ export function lookCss(values, preset, genreHue = null) {
 
 export function applyLook(root, values, preset) {
     const { stage, type, plaques, widgets, surface } = values;
+    const bubbleTheme = values.bubble?.theme ?? 'storybook';
+    const bubbleAutoComic = values.bubble?.autoComic ?? 'auto';
+    const comicCuesOn = bubbleAutoComic === 'on' || (bubbleAutoComic === 'auto' && bubbleTheme === 'comic-manga');
     Object.assign(root.dataset, {
         bkLayout: preset,
         bkFont: type.font,
@@ -149,6 +152,8 @@ export function applyLook(root, values, preset) {
         bkCorners: surface.corners,
         bkTint: surface.tint,
         bkAtmosphere: surface.genreAtmosphere ? 'on' : 'off',
+        bkBubble: bubbleTheme,
+        bkComicCues: comicCuesOn ? 'on' : 'off',
     });
     for (const [name, place] of Object.entries(widgets)) root.dataset[`bkW${name[0].toUpperCase()}${name.slice(1)}`] = place;
     for (const [name, value] of Object.entries(values.battle ?? {})) root.dataset[`bkB${name[0].toUpperCase()}${name.slice(1)}`] = value;

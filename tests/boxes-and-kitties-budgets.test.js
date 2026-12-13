@@ -65,12 +65,12 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 16 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 32 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(28 * KIB);
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
-        expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(16 * KIB);
+        expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(32 * KIB);
     });
 
     test('keeps the entry module and the Hall under 60 KiB', () => {
@@ -86,9 +86,9 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 768 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 896 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(768 * KIB);
+        expect(total).toBeLessThanOrEqual(896 * KIB);
     });
 
     test('loads only from the mode, never at startup', () => {

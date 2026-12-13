@@ -1,6 +1,5 @@
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { clock } from '../components/clocks.js';
-import { partyPicker } from '../components/party.js';
 import { advanceLabel, skillLabel } from '../shared/labels.js';
 
 const REST_MAX_SUPPLIES = 2;
@@ -19,7 +18,7 @@ function offerDetail(offer) {
     return '';
 }
 
-export function renderActBreak(view, { onAdvance, onParty }) {
+export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
     const state = view.state;
     const advance = state.advance || { act: state.act, offers: [] };
     const supplies = Math.max(0, Number(state.sheet?.supplies) || 0);
@@ -74,7 +73,9 @@ export function renderActBreak(view, { onAdvance, onParty }) {
     refresh();
 
     const act = Number(advance.act ?? state.act) || 1;
-    const picker = typeof onParty === 'function' ? partyPicker(state.party, { onParty }) : null;
+    const picker = typeof onParty === 'function' && typeof partyPicker === 'function'
+        ? partyPicker(state.party, { onParty })
+        : null;
     return h('section', { class: 'bk-act-break', 'aria-label': `End of Act ${act}` }, [
         h('div', { class: 'bk-act-banner' }, [
             h('span', { class: 'bk-ornament', 'aria-hidden': 'true' }),

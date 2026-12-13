@@ -1,6 +1,7 @@
 /* Speaker and page-beat helpers shared by Table, Battle, Re-read Log and Chronicle. */
 
 import { expressionFor, gmName, spriteFor, spriteUrl } from './gm-face.js';
+import { classifyBubbleToneDetail } from './bubble-tone.js';
 
 const PORTRAIT_PATH = /^\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/(?:portrait|cast\/c-[a-f0-9]{20}\/portrait)(?:\?v=[a-z0-9._-]{1,64})?$/i;
 
@@ -214,6 +215,7 @@ export function beatsForLines(lines, fallbackText, view, { spoken = '', source =
     const spokenText = clean(spoken);
     if (spokenText) {
         const pc = speakerOf({ tag: 'player' }, view);
+        const spokenDetail = classifyBubbleToneDetail({ kind: 'spoken', tag: 'player', role: 'player', text: spokenText });
         beats.push({
             kind: 'spoken',
             tag: 'player',
@@ -225,6 +227,8 @@ export function beatsForLines(lines, fallbackText, view, { spoken = '', source =
             portraitUrl: pc.portraitUrl,
             isCatArt: false,
             text: spokenText,
+            tone: spokenDetail.tone,
+            toneMixed: spokenDetail.mixed,
             badge: 'You said',
             badgeTone: 'player',
         });
@@ -236,8 +240,16 @@ export function beatsForLines(lines, fallbackText, view, { spoken = '', source =
         if (!text) continue;
         const tag = entry.tag || 'narrate';
         const speaker = speakerOf(entry, view);
+        const detail = classifyBubbleToneDetail({
+            kind: entry.kind || 'line',
+            tag,
+            role: speaker.role,
+            expression: speaker.expression,
+            callout: entry.callout === true,
+            text,
+        });
         beats.push({
-            kind: 'line',
+            kind: entry.kind || 'line',
             tag,
             role: speaker.role,
             speakerId: speaker.id,
@@ -247,6 +259,8 @@ export function beatsForLines(lines, fallbackText, view, { spoken = '', source =
             portraitUrl: speaker.portraitUrl,
             isCatArt: speaker.isCatArt,
             text,
+            tone: detail.tone,
+            toneMixed: detail.mixed,
             badge: tag === 'player' ? 'Written by the Game Master' : '',
             badgeTone: tag === 'player' ? 'gm-voice' : '',
             source,

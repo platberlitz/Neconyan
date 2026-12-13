@@ -665,3 +665,197 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
         width: 100%;
     }
 }
+
+/* Wave 3: Bubble Themes & Automatic Comic-Style Speech Cues */
+
+#bk-root .bk-scroll-beats {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+#bk-root .bk-bubble {
+    position: relative;
+}
+
+#bk-root .bk-bubble-cue {
+    position: absolute;
+    top: 0.45rem;
+    inset-inline-end: 0.55rem;
+    width: 1.45rem;
+    height: 1.45rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--neco-ginger);
+    pointer-events: none;
+    user-select: none;
+    z-index: 1;
+}
+
+#bk-root .bk-bubble-cue-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+#bk-root .bk-bubble:is([data-bk-tone='exclaim'], [data-bk-tone='question'], [data-bk-tone='whisper'], [data-bk-tone='thought'], [data-bk-tone='callout']) .bk-bubble-head {
+    padding-inline-end: 1.85rem;
+}
+
+/* Bubble theme: Classic VN */
+#bk-root .bk-bubble[data-bk-bubble='classic-vn'] {
+    border-radius: 0.25rem;
+    border: 2px solid color-mix(in srgb, var(--neco-ink) 32%, var(--neco-border));
+    border-inline-start: 2px solid color-mix(in srgb, var(--neco-ink) 32%, var(--neco-border));
+    background: color-mix(in srgb, var(--neco-surface) 94%, var(--neco-ink) 6%);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-ginger) 26%, transparent), 0 4px 14px color-mix(in srgb, var(--neco-ink) 14%, transparent);
+}
+
+#bk-root .bk-bubble[data-bk-bubble='classic-vn'] .bk-bubble-name {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.55rem;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 55%, var(--neco-border));
+    border-radius: 0.2rem;
+    background: color-mix(in srgb, var(--neco-ginger) 16%, var(--neco-surface));
+}
+
+/* Bubble theme: Crisp Pill */
+#bk-root .bk-bubble[data-bk-bubble='crisp-pill'] {
+    border-radius: 1.35rem;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 30%, var(--neco-border));
+    border-inline-start: 1px solid color-mix(in srgb, var(--neco-ginger) 30%, var(--neco-border));
+    background: color-mix(in srgb, var(--neco-ginger) 5%, var(--neco-surface));
+    box-shadow: 0 3px 12px color-mix(in srgb, var(--neco-ink) 8%, transparent);
+}
+
+#bk-root .bk-bubble[data-bk-bubble='crisp-pill'] .bk-bubble-media {
+    border-radius: 999px;
+}
+
+#bk-root .bk-bubble[data-bk-bubble='crisp-pill'] .bk-bubble-role {
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ink) 8%, var(--neco-raised));
+}
+
+/* Bubble theme: Comic / Manga */
+#bk-root .bk-bubble[data-bk-bubble='comic-manga'] {
+    border-radius: 0.3rem;
+    border: 2px solid color-mix(in srgb, var(--neco-ink) 74%, var(--neco-border));
+    border-inline-start: 2px solid color-mix(in srgb, var(--neco-ink) 74%, var(--neco-border));
+    background: var(--neco-surface);
+    box-shadow: 3px 3px 0 color-mix(in srgb, var(--neco-ink) 26%, transparent);
+}
+
+#bk-root .bk-bubble[data-bk-bubble='comic-manga'] .bk-bubble-name {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.08rem 0.5rem;
+    border-radius: 0.15rem;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    letter-spacing: 0.02em;
+}
+
+/* Bubble theme: Parchment */
+#bk-root .bk-bubble[data-bk-bubble='parchment'] {
+    border-radius: 0.45rem;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 42%, var(--neco-border));
+    border-inline-start: 3px double color-mix(in srgb, var(--neco-ginger) 68%, var(--neco-border));
+    background: color-mix(in srgb, var(--neco-ginger) 8%, var(--neco-surface));
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--neco-ginger) 14%, transparent);
+}
+
+#bk-root .bk-bubble[data-bk-bubble='parchment'] .bk-bubble-name {
+    letter-spacing: 0.03em;
+    border-bottom: 1px solid color-mix(in srgb, var(--neco-ginger) 40%, transparent);
+}
+
+/* Automatic comic-style speech cues (active when data-bk-tone != normal) */
+#bk-root .bk-bubble[data-bk-tone='exclaim'] {
+    border-color: var(--neco-ginger);
+    border-width: 2px;
+    background: color-mix(in srgb, var(--neco-ginger) 11%, var(--neco-surface));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--neco-ginger) 34%, transparent), 3px 3px 0 color-mix(in srgb, var(--neco-ginger) 28%, transparent);
+}
+
+#bk-root .bk-bubble[data-bk-tone='exclaim'] .bk-bubble-cue {
+    color: var(--neco-ginger);
+}
+
+#bk-root .bk-bubble[data-bk-tone='exclaim'] .bk-bubble-text {
+    font-weight: 600;
+}
+
+#bk-root .bk-bubble[data-bk-tone='question'] {
+    border-color: color-mix(in srgb, var(--neco-ginger) 68%, var(--neco-ink));
+    border-inline-start-width: 4px;
+    background: color-mix(in srgb, var(--neco-ginger) 7%, var(--neco-surface));
+}
+
+#bk-root .bk-bubble[data-bk-tone='question'] .bk-bubble-cue {
+    color: color-mix(in srgb, var(--neco-ginger) 78%, var(--neco-ink));
+}
+
+#bk-root .bk-bubble[data-bk-tone='whisper'] {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--neco-muted) 68%, var(--neco-border));
+    background: color-mix(in srgb, var(--neco-raised) 86%, var(--neco-surface));
+    box-shadow: none;
+}
+
+#bk-root .bk-bubble[data-bk-tone='whisper'] .bk-bubble-cue {
+    color: var(--neco-muted);
+}
+
+#bk-root .bk-bubble[data-bk-tone='whisper'] .bk-bubble-text {
+    font-style: italic;
+    color: color-mix(in srgb, var(--neco-ink) 86%, var(--neco-muted));
+}
+
+#bk-root .bk-bubble[data-bk-tone='thought'] {
+    border-style: dotted;
+    border-width: 2px;
+    border-radius: 1.2rem;
+    border-color: color-mix(in srgb, var(--neco-ginger) 48%, var(--neco-muted));
+    background: color-mix(in srgb, var(--neco-raised) 80%, var(--neco-surface));
+    box-shadow: none;
+}
+
+#bk-root .bk-bubble[data-bk-tone='thought'] .bk-bubble-cue {
+    color: color-mix(in srgb, var(--neco-ginger) 65%, var(--neco-muted));
+}
+
+#bk-root .bk-bubble[data-bk-tone='thought'] .bk-bubble-text {
+    font-style: italic;
+}
+
+#bk-root .bk-bubble[data-bk-tone='callout'] {
+    border-color: var(--neco-ginger);
+    border-inline-start: 6px double var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 13%, var(--neco-surface));
+}
+
+#bk-root .bk-bubble[data-bk-tone='callout'] .bk-bubble-cue {
+    color: var(--neco-ginger);
+}
+
+#bk-root[data-bk-perf='lite'] .bk-bubble[data-bk-bubble='comic-manga'],
+#bk-root[data-bk-perf='lite'] .bk-bubble[data-bk-tone='exclaim'] {
+    box-shadow: none;
+}
+
+@media (max-width: 768px) {
+    #bk-root .bk-bubble-cue {
+        top: 0.35rem;
+        inset-inline-end: 0.4rem;
+        width: 1.25rem;
+        height: 1.25rem;
+    }
+    #bk-root .bk-bubble:is([data-bk-tone='exclaim'], [data-bk-tone='question'], [data-bk-tone='whisper'], [data-bk-tone='thought'], [data-bk-tone='callout']) .bk-bubble-head {
+        padding-inline-end: 1.55rem;
+    }
+}
