@@ -487,7 +487,7 @@ export function decorateHeadingFolds(container, text, { foldedKeys = [], onFold,
 }
 
 function restoreTaskBoxes(container, body) {
-    const tasks = [...body.matchAll(/^\s*(?:[-*+]|\d+[.)])\s+\[( |x|X)\]/gm)].map(match => match[1] !== ' ');
+    const tasks = [...body.matchAll(/^[^\S\r\n\u2028\u2029]*(?:[-*+]|\d+[.)])\s+\[( |x|X)\]/gm)].map(match => match[1] !== ' ');
     let index = 0;
     for (const item of container.querySelectorAll('li')) {
         const text = item.firstChild;

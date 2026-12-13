@@ -290,14 +290,89 @@ export function noteBody(text) {
 }
 
 function codeSpans(line) {
+    if (!line.includes('`')) return [];
+    const runs = [];
+    for (let i = 0; i < line.length;) {
+        if (line.charCodeAt(i) !== 96) { i++; continue; }
+        const start = i;
+        while (i < line.length && line.charCodeAt(i) === 96) i++;
+        runs.push({ start, end: i, len: i - start });
+    }
+    if (runs.length < 2) return [];
+
+    const positionsByLen = new Map();
+    for (let r = 0; r < runs.length; r++) {
+        const len = runs[r].len;
+        let list = positionsByLen.get(len);
+        if (!list) {
+            list = [];
+            positionsByLen.set(len, list);
+        }
+        list.push(r);
+    }
+
+    const activeLengths = [...positionsByLen.keys()].sort((a, b) => a - b);
+    const cursors = new Map();
+    for (const len of activeLengths) cursors.set(len, 0);
+
+    let consumedThrough = -1;
+    function consumeUpTo(target) {
+        while (consumedThrough < target) {
+            consumedThrough++;
+            const len = runs[consumedThrough].len;
+            const next = cursors.get(len) + 1;
+            cursors.set(len, next);
+            if (next >= positionsByLen.get(len).length) {
+                const idx = activeLengths.indexOf(len);
+                if (idx !== -1) activeLengths.splice(idx, 1);
+            }
+        }
+    }
+
+    function largestActiveAtMost(limit) {
+        if (!activeLengths.length || limit < activeLengths[0]) return -1;
+        const last = activeLengths[activeLengths.length - 1];
+        if (limit >= last) return last;
+        let lo = 0;
+        let hi = activeLengths.length - 1;
+        let best = -1;
+        while (lo <= hi) {
+            const mid = (lo + hi) >>> 1;
+            if (activeLengths[mid] <= limit) {
+                best = activeLengths[mid];
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return best;
+    }
+
     const spans = [];
-    const pattern = /(`+)([\s\S]*?[^`])\1(?!`)/g;
-    let match;
-    while ((match = pattern.exec(line))) spans.push([match.index, match.index + match[0].length]);
+    for (let r = 0; r < runs.length;) {
+        consumeUpTo(r);
+        if (!activeLengths.length) break;
+        const k = largestActiveAtMost(runs[r].len);
+        if (k === -1) { r++; continue; }
+        const closeRun = positionsByLen.get(k)[cursors.get(k)];
+        spans.push([runs[r].start, runs[closeRun].end]);
+        r = closeRun + 1;
+    }
     return spans;
 }
 
-const insideSpan = (spans, index) => spans.some(([start, end]) => index >= start && index < end);
+function insideSpan(spans, index) {
+    let lo = 0;
+    let hi = spans.length - 1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        const [start, end] = spans[mid];
+        if (index < start) hi = mid - 1;
+        else if (index >= end) lo = mid + 1;
+        else return true;
+    }
+    return false;
+}
 const escaped = (line, index) => {
     let count = 0;
     for (let i = index - 1; i >= 0 && line[i] === '\\'; i--) count++;
