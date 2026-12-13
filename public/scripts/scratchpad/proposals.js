@@ -40,8 +40,17 @@ export function fail(message, caption) {
     throw new ScratchpadChangeError(message, caption);
 }
 
-function text(value, limit = 200_000) {
+export const MAX_TEXT_LENGTH = 200_000;
+export const MAX_LOREBOOK_TITLE_LENGTH = 300;
+export const MAX_SHORT_NAME_LENGTH = 200;
+export const MAX_LIST_ITEMS = 200;
+
+export function capText(value, limit = MAX_TEXT_LENGTH) {
     return typeof value === 'string' ? value.slice(0, limit) : '';
+}
+
+export function capSingleLine(value, limit = MAX_SHORT_NAME_LENGTH) {
+    return capText(String(value ?? '').replace(/\s+/g, ' ').trim(), limit).trim();
 }
 
 function messageNumber(value) {
@@ -69,7 +78,7 @@ export function stringList(value) {
 export function normaliseChange(value) {
     if (value?.type === 'creator') return normaliseScratchpadCreator(value);
     if (!value || typeof value !== 'object' || Array.isArray(value)) fail('This change is not a JSON object.');
-    const reason = text(value.reason, 1000).trim();
+    const reason = capText(value.reason, 1000).trim();
     if (value.type === 'preset') {
         if (value.action !== 'replace' || typeof value.preset !== 'string' || !value.preset.trim() || value.preset.length > 300
             || !validPresetValue(value.api, value.field, value.value)) fail('This preset change needs a shared preset, a supported field and a valid value.');
@@ -123,18 +132,18 @@ export function normaliseChange(value) {
         return { type: 'notebook', action: value.action, args: clean, reason };
     }
     if (value.type === 'lorebook') {
-        const book = text(value.book, 300).trim();
+        const book = capText(value.book, MAX_LOREBOOK_TITLE_LENGTH).trim();
         if (!book) fail('This lorebook change does not say which lorebook.');
         if (!['add', 'edit', 'delete'].includes(value.action)) fail('This lorebook change has an unknown action.');
         assertAllowedLorebookKeys(value, value.action, fail);
         if (value.action === 'add') {
             if (value.content !== undefined && typeof value.content !== 'string') fail('Lorebook content must be text.');
-            const content = text(value.content);
+            const content = capText(value.content);
             if (!content.trim()) fail('This new lorebook entry has no content.');
             if (value.title !== undefined && typeof value.title !== 'string') fail('Lorebook title must be text.');
             const change = {
                 type: 'lorebook', action: 'add', book, reason,
-                title: value.title === undefined ? '' : text(value.title, 300).trim(),
+                title: value.title === undefined ? '' : capText(value.title, MAX_LOREBOOK_TITLE_LENGTH).trim(),
                 keys: value.keys === undefined ? [] : validateLorebookField('keys', value.keys, fail),
                 content,
                 constant: value.constant === undefined ? false : validateLorebookField('constant', value.constant, fail),
@@ -152,11 +161,11 @@ export function normaliseChange(value) {
         const change = { type: 'lorebook', action: 'edit', book, uid, reason };
         if (Object.hasOwn(value, 'title') && value.title !== undefined) {
             if (typeof value.title !== 'string') fail('Lorebook title must be text.');
-            change.title = text(value.title, 300).trim();
+            change.title = capText(value.title, MAX_LOREBOOK_TITLE_LENGTH).trim();
         }
         if (Object.hasOwn(value, 'content') && value.content !== undefined) {
             if (typeof value.content !== 'string') fail('Lorebook content must be text.');
-            change.content = text(value.content);
+            change.content = capText(value.content);
         }
         for (const field of LOREBOOK_ACTIVATION_FIELDS) {
             if (Object.hasOwn(value, field) && value[field] !== undefined) {
@@ -191,7 +200,7 @@ export function normaliseChange(value) {
                 return { type: 'character', action: 'create', ...normaliseCharacterDraft(value), reason };
             } catch (error) { fail(error.message); }
         }
-        const character = text(value.character, 200).trim();
+        const character = capText(value.character, MAX_SHORT_NAME_LENGTH).trim();
         const field = characterFieldName(String(value.field ?? ''));
         if (!character) fail('This character change does not say which character.');
         const append = value.action === 'append' || value.action === 'add';
@@ -199,14 +208,14 @@ export function normaliseChange(value) {
         if (!append && ![undefined, 'replace', 'edit'].includes(value.action)) fail('This character change has an unknown action.');
         if (Object.hasOwn(TEXT_FIELDS, field)) {
             if (typeof value.value !== 'string') fail('This character change has no new text.');
-            return { type: 'character', character, field, value: parseField(field, text(value.value)), reason };
+            return { type: 'character', character, field, value: parseField(field, capText(value.value)), reason };
         }
         if (Object.hasOwn(LIST_FIELDS, field)) {
             const list = Array.isArray(value.value)
                 ? value.value.map(item => String(item ?? '')).filter(item => item.trim())
                 : field === 'tags' ? stringList(value.value) : String(value.value ?? '').split(/\n\s*---\s*\n/).filter(item => item.trim());
             if (append && !list.length) fail('This addition has no new greetings.');
-            return { type: 'character', character, field, value: list.slice(0, 200), reason, ...(append ? { action: 'append' } : {}) };
+            return { type: 'character', character, field, value: list.slice(0, MAX_LIST_ITEMS), reason, ...(append ? { action: 'append' } : {}) };
         }
         if (characterField(field)) {
             return { type: 'character', character, field, value: validateScalar(field, value.value), reason };
@@ -218,35 +227,38 @@ export function normaliseChange(value) {
         if (typeof value.agent !== 'string' || !value.agent.trim() || value.agent.length > 200) fail('This Agent change needs the exact ID of a shared Agent.');
         if (!AGENT_FIELDS.includes(value.field)) fail('Scratchpad can only change an Agent\'s name, description or prompt.');
         if (typeof value.value !== 'string') fail('This Agent change has no new text.');
-        const next = value.field === 'name' ? text(value.value, 200).replace(/\s+/g, ' ').trim() : text(value.value);
+        const next = value.field === 'name' ? capSingleLine(value.value) : capText(value.value);
         if (value.field === 'name' && !next) fail('An Agent needs a name.');
+        const displayName = typeof value.name === 'string' ? capSingleLine(value.name) : '';
         return { type: 'agent', action: 'replace', agent: value.agent.trim(), field: value.field, value: next, reason,
-            ...(typeof value.name === 'string' && value.name.trim() ? { name: text(value.name, 200).replace(/\s+/g, ' ').trim() } : {}) };
+            ...(displayName ? { name: displayName } : {}) };
     }
     if (value.type === 'authors-note') {
         if (![undefined, 'replace', 'edit'].includes(value.action)) fail('Scratchpad can only replace the text of this chat\'s Author\'s Note.');
         if (typeof value.value !== 'string') fail('This Author\'s Note change has no new text.');
-        return { type: 'authors-note', action: 'replace', value: text(value.value), reason };
+        return { type: 'authors-note', action: 'replace', value: capText(value.value), reason };
     }
     if (value.type === 'regex') {
         if (![undefined, 'replace', 'edit'].includes(value.action)) fail('Scratchpad can only replace a regex script\'s name, Find pattern or replacement.');
         if (typeof value.script !== 'string' || !value.script.trim() || value.script.length > 200) fail('This regex change needs the exact ID of a shared script.');
         if (!REGEX_FIELDS.includes(value.field)) fail('Scratchpad can only change a regex script\'s name, Find pattern or replacement.');
         if (typeof value.value !== 'string') fail('This regex change has no new text.');
-        const next = value.field === 'scriptName' ? text(value.value, 200).replace(/\s+/g, ' ').trim() : text(value.value);
+        const next = value.field === 'scriptName' ? capSingleLine(value.value) : capText(value.value);
         if (value.field === 'scriptName' && !next) fail('A regex script needs a name.');
+        const displayName = typeof value.name === 'string' ? capSingleLine(value.name) : '';
         return { type: 'regex', action: 'replace', script: value.script.trim(), field: value.field, value: next, reason,
-            ...(typeof value.name === 'string' && value.name.trim() ? { name: text(value.name, 200).replace(/\s+/g, ' ').trim() } : {}) };
+            ...(displayName ? { name: displayName } : {}) };
     }
     if (value.type === 'css-snippet') {
         if (![undefined, 'replace', 'edit'].includes(value.action)) fail('Scratchpad can only replace a CSS snippet\'s name or CSS.');
         if (typeof value.snippet !== 'string' || !value.snippet.trim() || value.snippet.length > 200) fail('This CSS snippet change needs the exact ID of a shared snippet.');
         if (!CSS_SNIPPET_FIELDS.includes(value.field)) fail('Scratchpad can only change a CSS snippet\'s name or CSS.');
         if (typeof value.value !== 'string') fail('This CSS snippet change has no new text.');
-        const next = value.field === 'name' ? text(value.value, 200).replace(/\s+/g, ' ').trim() : text(value.value);
+        const next = value.field === 'name' ? capSingleLine(value.value) : capText(value.value);
         if (value.field === 'name' && !next) fail('A CSS snippet needs a name.');
+        const displayName = typeof value.name === 'string' ? capSingleLine(value.name) : '';
         return { type: 'css-snippet', action: 'replace', snippet: value.snippet.trim(), field: value.field, value: next, reason,
-            ...(typeof value.name === 'string' && value.name.trim() ? { name: text(value.name, 200).replace(/\s+/g, ' ').trim() } : {}) };
+            ...(displayName ? { name: displayName } : {}) };
     }
     if (value.type === 'dialogue-color') {
         if (![undefined, 'replace', 'edit'].includes(value.action)) fail('Scratchpad can only replace a character\'s dialogue colour.');
@@ -279,7 +291,7 @@ export function normaliseChange(value) {
         if (typeof value.record !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/.test(value.record.trim())) fail('This memory correction needs the exact ID of a shared memory.');
         if (!['text', 'status'].includes(value.field)) fail('Scratchpad can only correct a memory\'s text or status.');
         if (typeof value.value !== 'string' || !value.value.trim()) fail('This memory correction has no new value.');
-        const next = value.field === 'status' ? value.value.trim().toLowerCase() : text(value.value).trim();
+        const next = value.field === 'status' ? value.value.trim().toLowerCase() : capText(value.value).trim();
         if (value.field === 'status' && !MEWMORY_STATUSES.includes(next)) fail('A memory status must be active, background, resolved, uncertain or invalidated.');
         return { type: 'mewmory', action: 'replace', record: value.record.trim(), field: value.field, value: next, reason };
     }
@@ -287,16 +299,16 @@ export function normaliseChange(value) {
         if (value.action === 'insert') {
             const after = String(value.after ?? '').trim() === '-1' ? -1 : messageNumber(value.after);
             if (after === null) fail('This new message does not say where it goes.');
-            const body = text(value.text);
+            const body = capText(value.text);
             if (!body.trim()) fail('This new message has no text.');
             const speaker = value.speaker === 'user' ? 'user' : 'character';
-            return { type: 'chat', action: 'insert', after, speaker, name: text(value.name, 200).trim(), text: body, reason };
+            return { type: 'chat', action: 'insert', after, speaker, name: capText(value.name, MAX_SHORT_NAME_LENGTH).trim(), text: body, reason };
         }
         if (['edit', 'hide', 'unhide', 'delete'].includes(value.action)) {
             const message = messageNumber(value.message);
             if (message === null) fail('This chat change does not say which message.');
             if (value.action === 'edit') {
-                const body = text(value.text);
+                const body = capText(value.text);
                 if (!body.trim()) fail('This message rewrite has no text.');
                 return { type: 'chat', action: 'edit', message, text: body, reason };
             }
@@ -417,13 +429,20 @@ function draftHeaderValue(line, labels) {
 }
 
 function parseEntryWithVocabulary(source, fallback, storedCount, vocabulary) {
-    const value = String(source ?? '').replace(/\r\n/g, '\n');
+    const rawSource = String(source ?? '');
+    const fallbackContent = typeof fallback?.content === 'string' ? fallback.content : '';
+    const fallbackNormalizedContent = fallbackContent.replace(/\r\n/g, '\n');
+    const fallbackResult = () => ({
+        ...fallback,
+        content: rawSource === fallbackContent ? rawSource : capText(rawSource, MAX_TEXT_LENGTH),
+    });
+    const value = rawSource.replace(/\r\n/g, '\n');
     const lines = value.split('\n');
-    if (lines.length < 4) return { ...fallback, content: String(source ?? '') };
+    if (lines.length < 4) return fallbackResult();
     const title = draftHeaderValue(lines[0], [DRAFT_HEADER.title, vocabulary.title]);
     const keys = draftHeaderValue(lines[1], [DRAFT_HEADER.keys, vocabulary.keys]);
     const active = draftHeaderValue(lines[2], [DRAFT_HEADER.active, vocabulary.active]);
-    if (title === null || keys === null || active === null) return { ...fallback, content: String(source ?? '') };
+    if (title === null || keys === null || active === null) return fallbackResult();
     const fallbackKeys = Array.isArray(fallback?.keys) ? fallback.keys : [];
     // An untouched Keys line keeps the stored array exactly; regex keywords and trailing spaces may not round-trip.
     // On an edited line only keywords the user added or changed face the proposed-key limit. The keys shown when
@@ -432,9 +451,16 @@ function parseEntryWithVocabulary(source, fallback, storedCount, vocabulary) {
     const keyList = keys === ` ${fallbackKeys.join(', ')}`
         ? [...fallbackKeys]
         : validateEditedLorebookKeywords(splitLorebookKeywords(keys, fallbackKeys), fallbackKeys, storedCount, fail);
-    const content = lines.slice(3).join('\n').replace(/^\n/, '');
+    // Untouched live titles and content may already exceed proposal caps; only edited values are cut.
+    const trimmedTitle = title.trim();
+    const fallbackTitle = typeof fallback?.title === 'string' ? fallback.title.trim() : '';
+    const parsedTitle = trimmedTitle === fallbackTitle
+        ? trimmedTitle
+        : capText(trimmedTitle, MAX_LOREBOOK_TITLE_LENGTH).trim();
+    const rawContent = lines.slice(3).join('\n').replace(/^\n/, '');
+    const content = rawContent === fallbackNormalizedContent ? rawContent : capText(rawContent, MAX_TEXT_LENGTH);
     return {
-        title: title.trim(),
+        title: parsedTitle,
         keys: keyList,
         constant: affirmative(active, vocabulary),
         content,
@@ -455,20 +481,23 @@ export function formatField(field, value) {
 
 export function parseField(field, edited) {
     field = characterFieldName(field);
-    if (field === 'tags') return stringList(edited);
-    if (characterField(field)?.type === 'greetings') return String(edited ?? '').split(/\n\s*---\s*\n/).map(item => item.trim()).filter(Boolean);
-    if (field === 'name' && !String(edited ?? '').trim()) fail('The character name cannot be empty.');
+    if (field === 'tags') return stringList(edited).slice(0, MAX_LIST_ITEMS);
+    if (characterField(field)?.type === 'greetings') {
+        return String(edited ?? '').split(/\n\s*---\s*\n/).map(item => item.trim()).filter(Boolean).slice(0, MAX_LIST_ITEMS);
+    }
     const type = characterField(field)?.type;
     if (type === 'number') {
-        const text = String(edited ?? '').trim();
-        return validateScalar(field, text ? Number(text) : NaN);
+        const raw = String(edited ?? '').trim();
+        return validateScalar(field, raw ? Number(raw) : NaN);
     }
     if (type === 'boolean') {
-        const text = String(edited ?? '').trim();
-        return validateScalar(field, text === 'true' ? true : text === 'false' ? false : text);
+        const raw = String(edited ?? '').trim();
+        return validateScalar(field, raw === 'true' ? true : raw === 'false' ? false : raw);
     }
     if (type === 'role') return validateScalar(field, String(edited ?? '').trim());
-    return String(edited ?? '');
+    const raw = capText(String(edited ?? ''), MAX_TEXT_LENGTH);
+    if (field === 'name' && !raw.trim()) fail('The character name cannot be empty.');
+    return raw;
 }
 
 function validateScalar(field, value) {

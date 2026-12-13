@@ -5,7 +5,7 @@
  */
 import { characterField, characterFieldName, readCharacterField } from './character-fields.js';
 import { applyLorebookActivationFields } from './lorebook-fields.js';
-import { parseEntry, parseField } from './proposals.js';
+import { MAX_LOREBOOK_TITLE_LENGTH, MAX_SHORT_NAME_LENGTH, capText, parseEntry, parseField } from './proposals.js';
 import { canRehearse, normaliseRehearsalLabel } from './rehearsal.js';
 import { loreDraftVocabulary } from './lore-draft-vocabulary.js';
 
@@ -71,7 +71,7 @@ export function buildTryRehearsalRequest(label) {
 }
 
 function draftText(proposal, value, fallback) {
-    return typeof value === 'string' ? value : String(fallback ?? '');
+    return typeof value === 'string' ? capText(value) : String(fallback ?? '');
 }
 
 /** True when a character snapshot is the one this proposal names. */
@@ -108,7 +108,8 @@ export function applyCharacterChangeToSnapshot(person, proposal, value) {
 export function applyPersonaChangeToSnapshot(persona, proposal, value) {
     if (rehearsalChangeKind(proposal) !== 'persona' || !persona || typeof persona !== 'object') return persona;
     const field = proposal.field;
-    const next = draftText(proposal, value, proposal.value);
+    const rawNext = draftText(proposal, value, proposal.value);
+    const next = field === 'name' ? capText(rawNext, MAX_SHORT_NAME_LENGTH) : rawNext;
     const copy = { ...persona, [field]: field === 'name' ? next.trim() || String(persona.name ?? '') : next };
     if (field === 'description') {
         const text = String(persona.text ?? '');
@@ -227,7 +228,7 @@ export function applyPresetChangeToSnapshot(preset, proposal, value) {
             module.content = String(next ?? '');
             break;
         case 'name':
-            module.name = textValue(next) || module.name;
+            module.name = textValue(capText(next, MAX_LOREBOOK_TITLE_LENGTH)) || module.name;
             break;
         case 'role':
             if (module.marker) return preset;

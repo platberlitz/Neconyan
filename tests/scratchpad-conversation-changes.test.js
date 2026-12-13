@@ -185,4 +185,18 @@ describe('Conversation message changes', () => {
             extra: { partner_avatar: 'Kip.png' },
         });
     });
+
+    test('caps inserted and edited Conversation message text at 200,000 chars and rejects empty-after-cap text', async () => {
+        const insertPlan = await plan({ type: 'chat', action: 'insert', after: 0, speaker: 'character', text: 'Draft.' });
+        await expect(insertPlan.commit(`${' '.repeat(200_001)}Hi`)).rejects.toThrow('A new message needs some text.');
+        const inserted = await insertPlan.commit('i'.repeat(200_005));
+        expect(messages()[1].mes).toBe('i'.repeat(200_000));
+        expect(inserted.undo.message.mes).toBe('i'.repeat(200_000));
+
+        const editPlan = await plan({ type: 'chat', action: 'edit', message: 0, text: 'Draft.' });
+        await expect(editPlan.commit(`${' '.repeat(200_001)}Hi`)).rejects.toThrow('A message cannot be left empty.');
+        const edited = await editPlan.commit('e'.repeat(200_005));
+        expect(messages()[0].mes).toBe('e'.repeat(200_000));
+        expect(edited.undo.after).toBe('e'.repeat(200_000));
+    });
 });

@@ -1,5 +1,5 @@
 import { t } from '../i18n.js';
-import { fail } from './proposals.js';
+import { capText, fail } from './proposals.js';
 import { sourceCharacters, sourceUserName } from './context.js';
 import { refuseUndo } from './undo-errors.js';
 
@@ -130,7 +130,7 @@ export async function conversationChatPlan(change, source, { conflict, isCurrent
             async commit(edited) {
                 const live = guard();
                 if (after >= 0 && !sameSnapshot(live.messages[after], expected)) conflict();
-                const text = String(edited ?? '');
+                const text = capText(String(edited ?? ''));
                 if (!text.trim()) fail(t`A new message needs some text.`);
                 const message = modules.threads.createConversationMessage(isPartner
                     ? { role: 'partner', name, mes: text, extra: { partner_avatar: String(matched.avatar) } }
@@ -169,7 +169,7 @@ export async function conversationChatPlan(change, source, { conflict, isCurrent
             async commit(edited) {
                 const live = guard();
                 if (!sameSnapshot(live.messages[index], expected)) conflict();
-                const text = String(edited ?? '');
+                const text = capText(String(edited ?? ''));
                 if (!text.trim()) fail(t`A message cannot be left empty. Delete it instead.`);
                 const previous = liveMessages(live);
                 const next = liveMessages(live);

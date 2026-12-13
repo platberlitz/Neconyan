@@ -379,6 +379,58 @@ describe('overlays leave their inputs untouched', () => {
             expect(rehearsalMessageRef(messages, PROPOSALS.chat_hide)).toBeNull();
         });
     });
+
+    test('caps edited rehearsal drafts while preserving untouched over-cap live lorebook data', () => {
+        const longLiveTitle = 'L'.repeat(310);
+        const longLiveContent = 'C'.repeat(200_005);
+        const loreEntries = frozen([
+            { world: 'Roleplay lore', uid: 0, comment: longLiveTitle, key: ['lighthouse'], content: longLiveContent, constant: false },
+        ]);
+
+        const loreAdd = applyLoreChangeToEntries(
+            loreEntries,
+            frozen(PROPOSALS.lore_add),
+            `Title: ${'t'.repeat(305)}\nKeys: harbour\nAlways active: no\n\n${'c'.repeat(200_005)}`,
+        );
+        expect(loreAdd[1]).toMatchObject({ comment: 't'.repeat(300), content: 'c'.repeat(200_000) });
+
+        const loreEdit = applyLoreChangeToEntries(
+            loreEntries,
+            frozen(PROPOSALS.lore_edit),
+            `Title: ${'n'.repeat(305)}\nKeys: lighthouse\nAlways active: no\n\n${'b'.repeat(200_005)}`,
+        );
+        expect(loreEdit[0]).toMatchObject({ comment: 'n'.repeat(300), content: 'b'.repeat(200_000) });
+
+        const loreBodyOnly = applyLoreChangeToEntries(
+            loreEntries,
+            frozen(PROPOSALS.lore_edit),
+            `Title: ${longLiveTitle}\nKeys: lighthouse\nAlways active: no\n\nShort update.`,
+        );
+        expect(loreBodyOnly[0]).toMatchObject({ comment: longLiveTitle, content: 'Short update.' });
+
+        const loreTitleOnly = applyLoreChangeToEntries(
+            loreEntries,
+            frozen({ ...PROPOSALS.lore_edit, title: 'New title', content: undefined }),
+            `Title: New title\nKeys: lighthouse\nAlways active: no\n\n${longLiveContent}`,
+        );
+        expect(loreTitleOnly[0]).toMatchObject({ comment: 'New title', content: longLiveContent });
+
+        const overGreetings = Array.from({ length: 205 }, (_, index) => `Greeting ${index}`).join('\n---\n');
+        const charGreetings = applyCharacterChangeToSnapshot(person, frozen({ ...PROPOSALS.character_greetings, action: undefined }), overGreetings);
+        expect(charGreetings.data.alternate_greetings).toHaveLength(200);
+        expect(applyCharacterChangeToSnapshot(person, frozen(PROPOSALS.character), 'd'.repeat(200_005)).data.description).toBe('d'.repeat(200_000));
+
+        const personaLive = frozen({ name: 'Mira', description: 'Desc', title: 'Cap', text: 'Desc' });
+        expect(applyPersonaChangeToSnapshot(personaLive, frozen({ ...PROPOSALS.persona, field: 'name' }), 'p'.repeat(205)).name).toBe('p'.repeat(200));
+
+        expect(applyPresetChangeToSnapshot(frozen(presetSnapshot), frozen({ ...PROPOSALS.preset, field: 'name', value: 'Main' }), 'm'.repeat(305)).modules[0].name).toBe('m'.repeat(300));
+
+        expect(applyAuthorsNoteChangeToSnapshot('Old.', frozen(PROPOSALS.authors_note), 'n'.repeat(200_005))).toBe('n'.repeat(200_000));
+
+        const chatMsgs = frozen([{ ref: '0', number: 0, name: 'Roleplay', text: 'Opening.', hidden: false, isUser: false, swipes: [{ current: true, text: 'Opening.' }] }]);
+        expect(applyChatChangeToMessages(chatMsgs, frozen(PROPOSALS.chat_insert), 'i'.repeat(200_005))[1].text).toBe('i'.repeat(200_000));
+        expect(applyChatChangeToMessages(chatMsgs, frozen(PROPOSALS.chat_edit), 'e'.repeat(200_005))[0].text).toBe('e'.repeat(200_000));
+    });
 });
 
 describe('buildContext with an unsaved change', () => {
