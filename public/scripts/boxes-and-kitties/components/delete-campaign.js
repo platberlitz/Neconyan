@@ -31,6 +31,12 @@ export async function confirmAndRemoveCampaign({ api, campaign, trigger = null }
             return String(instance.value || '').trim() === expectedTitle;
         },
     });
+    if (popup.dlg) {
+        popup.dlg.id = 'bk-delete-confirm';
+        popup.dlg.classList.add('bk-delete-confirm');
+    }
+    const controls = popup.dlg?.querySelector('.popup-controls');
+    if (controls) controls.dataset.bkPair = 'true';
 
     const syncOk = () => {
         const matches = String(popup.mainInput?.value || '').trim() === expectedTitle;

@@ -30,7 +30,7 @@ export function renderActBreak(view, { onAdvance, onParty }) {
     const restValue = h('strong', { class: 'bk-rest-value', text: '0' });
     const restLess = button('Less rest', { iconName: 'fa-minus', className: 'bk-rest-less', 'aria-label': 'Spend one less Supply on rest' });
     const restMore = button('More rest', { iconName: 'fa-plus', className: 'bk-rest-more', 'aria-label': 'Spend one more Supply on rest' });
-    const go = button('Begin the next act', { variant: 'menu', iconName: 'fa-book-open', className: 'bk-advance-go', disabled: true });
+    const go = button('Begin the next act', { variant: 'primary', iconName: 'fa-book-open', className: 'bk-advance-go', disabled: true });
 
     function refresh() {
         restValue.textContent = String(rest);

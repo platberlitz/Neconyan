@@ -40,8 +40,8 @@ export function speechField({ value, onDone, onCancel, onState }) {
     input.value = value || '';
     const count = h('span', { class: 'bk-say-count', 'aria-live': 'polite' });
     const reason = h('p', { id: 'bk-say-reason', class: 'bk-say-reason', role: 'alert' });
-    const done = button('Done', { variant: 'menu', iconName: 'fa-check', className: 'bk-say-done', onclick: () => finish() });
-    const cancel = onCancel ? button('Cancel', { className: 'bk-say-cancel', onclick: () => onCancel() }) : null;
+    const done = button('Done', { variant: 'primary', iconName: 'fa-check', className: 'bk-say-done', onclick: () => finish() });
+    const cancel = onCancel ? button('Cancel', { className: 'bk-say-cancel', dataset: { bkPeer: 'true' }, onclick: () => onCancel() }) : null;
 
     function result() {
         return checkSpeech(input.value);
@@ -79,14 +79,11 @@ export function speechField({ value, onDone, onCancel, onState }) {
 
     const row = h('div', { class: 'bk-say-row' }, [icon('fa-quote-left'), input, count]);
     const help = h('p', { id: 'bk-say-help', class: 'bk-quiet bk-say-help', text: SPEECH_HELP });
-    const actions = h('div', { class: 'bk-say-actions' }, [cancel, done].filter(Boolean));
+    const actions = h('div', { class: 'bk-say-actions', dataset: cancel ? { bkPair: 'true' } : undefined }, [cancel, done].filter(Boolean));
     return { input, result, parts: [row, help, reason, actions] };
 }
 
-/**
- * The spoken line for one table. The draft lives only here: it survives a reroll and
- * is lost on reload, as nothing is saved until a plaque is tapped.
- */
+/* Spoken line draft for one table (unsaved until a choice is sent). */
 export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = null }) {
     let draft = '';
     let typed = null;
@@ -227,11 +224,9 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
     }
 
     return {
-        /** Open the speech composer programmatically. */
         open() {
             startEditing();
         },
-        /** The control beside the reroll button: a pill, or the bar while writing on a wide screen. */
         control({ disabled = false } = {}) {
             barField = null;
             if (mode() === 'hidden') return null;
@@ -239,7 +234,6 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
             if (draft) return null;
             return speechPill({ disabled, onclick: () => startEditing() });
         },
-        /** The ready line above the plaques. */
         chip() {
             if (mode() === 'hidden' || !draft || barAlways() || (open && !phone())) return null;
             return h('div', { class: 'bk-say-chip' }, [
@@ -253,7 +247,6 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
                 nudgeNote(),
             ].filter(Boolean));
         },
-        /** The line to send with a choice, or a stop reason when the open field is not speech. */
         take() {
             if (mode() === 'hidden') return { ok: true, spoken: null };
             if (barField) {

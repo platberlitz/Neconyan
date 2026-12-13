@@ -56,13 +56,13 @@ function freeActionField({ value, multiline = false, disabled = false, onSubmit,
     const count = h('span', { class: 'bk-free-action-count', 'aria-live': 'polite' });
     const reason = h('p', { id: 'bk-free-action-reason', class: 'bk-free-action-reason', role: 'alert' });
     const submit = button('Act now', {
-        variant: 'menu',
+        variant: 'primary',
         iconName: 'fa-dice-d20',
         className: 'bk-free-action-submit',
         disabled,
         onclick: () => attempt(),
     });
-    const cancel = onCancel ? button('Cancel', { className: 'bk-free-action-cancel', disabled, onclick: () => onCancel() }) : null;
+    const cancel = onCancel ? button('Cancel', { className: 'bk-free-action-cancel', dataset: { bkPeer: 'true' }, disabled, onclick: () => onCancel() }) : null;
     let tried = false;
 
     function sync() {
@@ -104,7 +104,7 @@ function freeActionField({ value, multiline = false, disabled = false, onSubmit,
 
     const row = h('div', { class: 'bk-free-action-row' }, [icon('fa-feather-pointed'), input, count]);
     const help = h('p', { id: 'bk-free-action-help', class: 'bk-quiet bk-free-action-help', text: ACTION_HELP });
-    const actions = h('div', { class: 'bk-free-action-actions' }, [cancel, submit].filter(Boolean));
+    const actions = h('div', { class: 'bk-free-action-actions', dataset: cancel ? { bkPair: 'true' } : undefined }, [cancel, submit].filter(Boolean));
     return { input, parts: multiline ? [row, help, reason, actions] : [row, actions, reason] };
 }
 

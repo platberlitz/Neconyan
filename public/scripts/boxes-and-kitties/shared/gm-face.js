@@ -1,7 +1,4 @@
-/**
- * Which face the Game Master wears at the table. Pure: derived only from the
- * public view, so the browser and the tests agree on every expression.
- */
+/* Game Master expression mapping derived from the public view. */
 
 export const GM_EXPRESSIONS = Object.freeze([
     'neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked',

@@ -112,7 +112,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
             h('p', { class: 'bk-quiet bk-finished', text: 'This story is finished. You can read it, and you can start a new one.' }),
             h('div', { class: 'bk-ending-actions' }, [
                 button('Open the Chronicle', {
-                    variant: 'menu',
+                    variant: 'primary',
                     iconName: 'fa-book-open',
                     className: 'bk-open-chronicle',
                     onclick: () => actions.openChronicle(),

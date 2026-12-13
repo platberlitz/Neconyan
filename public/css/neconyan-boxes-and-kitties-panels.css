@@ -997,11 +997,8 @@
     transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
-#bk-root .bk-tg-preset-chip[aria-pressed='true'] {
-    border-color: var(--neco-ginger);
-    background: var(--neco-ginger);
-    color: var(--neco-on-accent);
-}
+#bk-root .bk-tg-preset-chip[aria-pressed='true'] { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); }
+#bk-root .bk-tg-preset-chip[aria-pressed='true'] :is(i, span) { color: inherit; }
 
 #bk-root .bk-entry-free-action { border: 1px solid var(--neco-border); background: var(--neco-raised); color: var(--neco-ink); }
 #bk-root .bk-entry-callout { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); }

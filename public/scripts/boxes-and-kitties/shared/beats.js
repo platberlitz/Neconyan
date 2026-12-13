@@ -1,8 +1,4 @@
-/**
- * Pure speaker and page-beat helpers shared by the Table, Battle, Re-read Log
- * and Chronicle book views. Dependency-free of DOM APIs so Node tests can check
- * every speaker role, portrait URL guard and fallback paragraph split directly.
- */
+/* Speaker and page-beat helpers shared by Table, Battle, Re-read Log and Chronicle. */
 
 import { expressionFor, gmName, spriteFor, spriteUrl } from './gm-face.js';
 

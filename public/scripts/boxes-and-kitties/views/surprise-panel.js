@@ -31,7 +31,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
     let workingCard = null;
 
     const result = h('div', { class: 'bk-srp-result', 'aria-live': 'polite' });
-    const drawButton = button('Surprise me', { variant: 'menu', iconName: 'fa-wand-magic-sparkles', className: 'bk-srp-draw', onclick: () => void draw() });
+    const drawButton = button('Surprise me', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', className: 'bk-srp-draw', onclick: () => void draw() });
 
     const genreTicks = genres.map(genre => h('label', { class: 'bk-srp-tick' }, [
         h('input', {

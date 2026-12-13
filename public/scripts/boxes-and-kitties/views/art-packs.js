@@ -120,7 +120,7 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
             ]
             : [
                 button(downloading ? 'Downloading...' : 'Download', {
-                    variant: 'menu',
+                    variant: 'primary',
                     iconName: downloading ? 'fa-spinner' : 'fa-download',
                     className: 'bk-art-download',
                     disabled: downloading,
@@ -174,7 +174,7 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
                         h('p', { class: 'bk-quiet', text: `${match.assetCount} illustrations (${formatBytes(matchBytes)} download). Stored in your shared Neconyan cache.` }),
                     ]),
                     button(downloading ? 'Downloading...' : 'Download now', {
-                        variant: 'menu',
+                        variant: 'primary',
                         iconName: downloading ? 'fa-spinner' : 'fa-download',
                         className: 'bk-art-download',
                         disabled: downloading,

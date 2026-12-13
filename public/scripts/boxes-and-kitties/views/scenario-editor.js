@@ -189,7 +189,7 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
         };
     }
 
-    const save = button(editing ? 'Save changes' : 'Save scenario', { variant: 'menu', iconName: 'fa-floppy-disk', className: 'bk-scn-save' });
+    const save = button(editing ? 'Save changes' : 'Save scenario', { variant: 'primary', iconName: 'fa-floppy-disk', className: 'bk-scn-save' });
     let busy = false;
     save.addEventListener('click', async () => {
         if (busy) return;
@@ -245,8 +245,8 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
         h('p', { class: 'bk-quiet bk-scn-world-note', text: WORLD_NOTE }),
         error,
         saved,
-        h('div', { class: 'bk-setup-actions bk-scn-editor-actions' }, [
-            button('Cancel', { iconName: 'fa-xmark', className: 'bk-scn-cancel', onclick: () => onCancel?.() }),
+        h('div', { class: 'bk-setup-actions bk-scn-editor-actions', dataset: { bkPair: 'true' } }, [
+            button('Cancel', { iconName: 'fa-xmark', className: 'bk-scn-cancel', dataset: { bkPeer: 'true' }, onclick: () => onCancel?.() }),
             save,
         ]),
     ]);

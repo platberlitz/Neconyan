@@ -187,9 +187,9 @@ function errorPanel(message, { retry, close }) {
         h('span', { class: 'bk-problem-mark' }, [icon('fa-triangle-exclamation')]),
         heading('Boxes & Kitties could not load', 2, 'bk-heading bk-problem-title'),
         h('p', { class: 'bk-quiet', text: message }),
-        h('div', { class: 'bk-problem-actions' }, [
-            button('Try again', { variant: 'menu', iconName: 'fa-rotate', className: 'bk-retry', onclick: retry }),
-            button('Close', { iconName: 'fa-xmark', className: 'bk-close', onclick: close }),
+        h('div', { class: 'bk-problem-actions', dataset: { bkPair: 'true' } }, [
+            button('Try again', { variant: 'primary', iconName: 'fa-rotate', className: 'bk-retry', onclick: retry }),
+            button('Close', { iconName: 'fa-xmark', className: 'bk-close', dataset: { bkPeer: 'true' }, onclick: close }),
         ]),
     ]);
 }

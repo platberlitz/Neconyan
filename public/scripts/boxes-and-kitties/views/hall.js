@@ -72,7 +72,7 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
     const full = active.length >= limit;
 
     const newGame = button('New game', {
-        variant: 'menu',
+        variant: 'primary',
         iconName: 'fa-plus',
         className: 'bk-new-game',
         disabled: full,

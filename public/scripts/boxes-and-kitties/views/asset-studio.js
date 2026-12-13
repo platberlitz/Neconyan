@@ -598,9 +598,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                     ? 'Installed Art Packs supply matching backgrounds and portraits for this genre.'
                     : 'No Art Pack picture is installed for this slot yet. You can download a pack or use Quick Image Gen or Custom Upload.',
             }),
-            h('div', { class: 'bk-as-actions' }, [
+            h('div', { class: 'bk-as-actions', dataset: canMutate() && assigned?.url && actions.artPacks ? { bkPair: 'true' } : undefined }, [
                 canMutate() && assigned?.url ? button('Use pack default', {
-                    variant: 'menu',
+                    variant: 'primary',
                     iconName: 'fa-rotate-left',
                     className: 'bk-as-primary',
                     disabled: busy,
@@ -608,6 +608,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 }) : null,
                 actions.artPacks ? button('Manage Art Packs', {
                     iconName: 'fa-images',
+                    dataset: { bkPeer: 'true' },
                     onclick: () => actions.artPacks(data.packDefaults?.sceneBgChapter || ''),
                 }) : null,
             ]),
@@ -736,9 +737,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             ]),
             spriteOptions,
             focalControls(),
-            h('div', { class: 'bk-as-actions' }, [
+            h('div', { class: 'bk-as-actions', dataset: { bkPair: 'true' } }, [
                 button(category === 'background' ? 'Generate scene background' : (qigUseEdit && canEditRef ? 'Refine sprite with Quick Image Gen' : 'Generate sprite'), {
-                    variant: 'menu',
+                    variant: 'primary',
                     iconName: 'fa-wand-magic-sparkles',
                     className: 'bk-as-primary bk-as-qig-generate',
                     disabled: !canMutate() || !ready || busy,
@@ -746,6 +747,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 }),
                 button('Quick generate (one tap)', {
                     iconName: 'fa-bolt',
+                    dataset: { bkPeer: 'true' },
                     disabled: !canMutate() || !ready || busy,
                     onclick: () => void handleGenerateQig({ quick: true }),
                 }),
@@ -812,7 +814,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             focalControls(),
             h('div', { class: 'bk-as-actions' }, [
                 button('Upload and assign', {
-                    variant: 'menu',
+                    variant: 'primary',
                     iconName: 'fa-upload',
                     className: 'bk-as-primary bk-as-upload-submit',
                     disabled: !canMutate() || !pendingDataUrl || busy,
@@ -853,9 +855,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                     h('strong', { text: item.label || item.id }),
                     h('span', { class: 'bk-quiet', text: `${sourceBadgeLabel(item.source)} · ${item.width} x ${item.height}` }),
                 ]),
-                canMutate() ? h('div', { class: 'bk-as-card-actions' }, [
+                canMutate() ? h('div', { class: 'bk-as-card-actions', dataset: item.kind !== 'sprite' ? { bkPair: 'true' } : undefined }, [
                     button(isAssigned ? 'Assigned' : 'Assign to slot', {
-                        variant: isAssigned ? 'quiet' : 'menu',
+                        variant: isAssigned ? 'quiet' : 'primary',
                         iconName: isAssigned ? 'fa-check' : 'fa-thumbtack',
                         className: isAssigned ? 'bk-as-assign-btn' : 'bk-as-primary bk-as-assign-btn',
                         disabled: busy || isAssigned,
@@ -870,6 +872,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                     button('Remove picture', {
                         iconName: 'fa-trash',
                         className: 'bk-as-remove-btn',
+                        dataset: { bkPeer: 'true' },
                         disabled: busy,
                         onclick: () => void handleDeleteAsset(item.id),
                     }),

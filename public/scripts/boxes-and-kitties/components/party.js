@@ -56,7 +56,7 @@ export function partyPicker(party, { onParty }) {
     const start = (party.active || []).map(member => member.id);
     let fighting = [...start];
     const note = h('p', { class: 'bk-quiet bk-party-note', role: 'status' });
-    const keep = button('Keep this party', { variant: 'menu', iconName: 'fa-user-check', className: 'bk-party-keep', disabled: true });
+    const keep = button('Keep this party', { variant: 'primary', iconName: 'fa-user-check', className: 'bk-party-keep', disabled: true });
     const toggles = new Map();
 
     function refresh() {

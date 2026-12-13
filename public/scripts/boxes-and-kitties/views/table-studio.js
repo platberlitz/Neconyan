@@ -650,7 +650,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         clear(targetBar);
         const copyLabel = editDevice === 'phone' ? 'Copy to Desktop' : 'Copy to Phone';
         targetBar.append(
-            h('div', { class: 'bk-studio-segments bk-studio-target-tabs', role: 'group', 'aria-label': 'Edit layout for' }, [
+            h('div', { class: 'bk-studio-segments bk-studio-target-tabs', role: 'group', 'aria-label': 'Edit layout for', dataset: { bkPair: 'true' } }, [
                 h('button', {
                     type: 'button',
                     class: 'bk-studio-segment bk-studio-target-btn',
@@ -818,7 +818,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 class: 'bk-quiet bk-studio-preview-label',
                 text: `${editDevice === 'phone' ? 'Phone' : 'Desktop'} · ${PRESET_LABELS[activePreset]}`,
             }),
-            h('div', { class: 'bk-studio-segments bk-studio-preview-modes', role: 'group', 'aria-label': 'Preview page' }, [
+            h('div', { class: 'bk-studio-segments bk-studio-preview-modes', role: 'group', 'aria-label': 'Preview page', dataset: { bkPair: 'true' } }, [
                 h('button', {
                     type: 'button',
                     class: 'bk-studio-segment bk-studio-preview-mode',
@@ -1058,9 +1058,9 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 h('span', { class: 'bk-quiet bk-studio-count', text: `${profiles.length} of ${UI_PROFILE_LIMIT}` }),
             ]),
             list,
-            h('div', { class: 'bk-studio-look-tools' }, [
-                button('Save this look', { variant: 'menu', iconName: 'fa-floppy-disk', className: 'bk-studio-save', disabled: full, onclick: () => void saveLook() }),
-                button('Import a look', { iconName: 'fa-file-import', className: 'bk-studio-import', disabled: full, onclick: () => fileInput.click() }),
+            h('div', { class: 'bk-studio-look-tools', dataset: { bkPair: 'true' } }, [
+                button('Save this look', { variant: 'primary', iconName: 'fa-floppy-disk', className: 'bk-studio-save', disabled: full, onclick: () => void saveLook() }),
+                button('Import a look', { iconName: 'fa-file-import', className: 'bk-studio-import', dataset: { bkPeer: 'true' }, disabled: full, onclick: () => fileInput.click() }),
             ]),
             full ? h('p', { class: 'bk-quiet', text: `You can keep ${UI_PROFILE_LIMIT} looks. Delete one to save another.` }) : null,
         );

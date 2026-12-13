@@ -32,9 +32,11 @@ export function icon(name, extra = '') {
 }
 
 export function button(label, { variant = 'quiet', iconName = '', onclick, disabled = false, className = '', ...rest } = {}) {
-    const classes = variant === 'menu'
-        ? ['menu_button', 'bk-button', className]
-        : ['bk-button', `bk-button-${variant}`, className];
+    const classes = variant === 'primary'
+        ? ['menu_button', 'menu_button_primary', 'bk-button', className]
+        : variant === 'menu'
+            ? ['menu_button', 'bk-button', className]
+            : ['bk-button', `bk-button-${variant}`, className];
     return h('button', {
         type: 'button',
         class: classes.filter(Boolean).join(' '),

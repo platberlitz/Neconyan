@@ -87,8 +87,8 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         'data-i18n-ignore': 'true',
         oninput: () => refreshControls(),
     });
-    const compile = button('Compile my powers', { variant: 'menu', iconName: 'fa-wand-magic-sparkles', className: 'bk-powers-compile', onclick: () => void run(false) });
-    const fit = button('Surprise me / Fit the setting', { variant: 'menu', iconName: 'fa-shuffle', className: 'bk-powers-fit', onclick: () => void run(true) });
+    const compile = button('Compile my powers', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', className: 'bk-powers-compile', onclick: () => void run(false) });
+    const fit = button('Surprise me / Fit the setting', { iconName: 'fa-shuffle', className: 'bk-powers-fit', dataset: { bkPeer: 'true' }, onclick: () => void run(true) });
     const status = h('p', { class: 'bk-quiet bk-powers-status', role: 'status', 'aria-live': 'polite' });
     const workingCard = createWorkingCard({ label: 'Compiling your powers...', compact: true });
     workingCard.setActive(false);
@@ -105,7 +105,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
             textarea,
             counter,
         ]),
-        h('div', { class: 'bk-powers-actions' }, [compile, fit]),
+        h('div', { class: 'bk-powers-actions', dataset: { bkPair: 'true' } }, [compile, fit]),
         workingCard.element,
         status,
         noticeHost,

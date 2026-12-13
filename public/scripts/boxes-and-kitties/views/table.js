@@ -869,7 +869,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (state.phase === 'paused-error') {
             choicesBox.append(
                 h('p', { class: 'bk-quiet', text: 'The Game Master stopped mid-sentence. Your roll is safe.' }),
-                button('Try again', { variant: 'menu', iconName: 'fa-rotate-right', className: 'bk-resume', onclick: () => resume() }),
+                button('Try again', { variant: 'primary', iconName: 'fa-rotate-right', className: 'bk-resume', onclick: () => resume() }),
             );
             return;
         }

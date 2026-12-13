@@ -142,7 +142,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         narratorField.focus();
     } : null;
     const picker = createGmPicker({ gms: overview?.gms, api, useArtPacks: draft.useArtPacks, onPick: () => refreshTerms(), onSettings: openStoryteller });
-    const begin = button('Begin', { variant: 'menu', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
+    const begin = button('Begin', { variant: 'primary', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
     const gallery = createScenarioGallery({ scenarios: listed, genres, api, useArtPacks: draft.useArtPacks, onPick: picked => pickScenario(picked), onEdit: scenario => void openEditor(scenario) });
 
     const useArtPacksInput = h('input', {
