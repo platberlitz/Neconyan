@@ -319,7 +319,9 @@ describe('Boxes & Kitties M5.5 Security, Boundary & 22-Invariant Audit', () => {
                     current = await waitForPhase(srv, id, ['awaiting-choice', 'awaiting-advance']);
                     if (current.sealed) break;
                     if (current.state.phase === 'awaiting-advance') {
-                        const advRes = await srv.req('POST', `/campaigns/${id}/advance`, { seq: current.state.seq });
+                        const offer = current.state.advance?.offers?.[0];
+                        assert.ok(offer?.id, 'expected an advance offer at act boundary');
+                        const advRes = await srv.req('POST', `/campaigns/${id}/advance`, { seq: current.state.seq, advanceId: offer.id });
                         assert.equal(advRes.status, 202);
                         current = await waitForPhase(srv, id, ['awaiting-choice']);
                         if (current.sealed) break;
@@ -419,7 +421,9 @@ describe('Boxes & Kitties M5.5 Security, Boundary & 22-Invariant Audit', () => {
                     current = await waitForPhase(srv, id, ['awaiting-choice', 'awaiting-advance']);
                     if (current.sealed) break;
                     if (current.state.phase === 'awaiting-advance') {
-                        const adv = await srv.req('POST', `/campaigns/${id}/advance`, { seq: current.state.seq });
+                        const offer = current.state.advance?.offers?.[0];
+                        assert.ok(offer?.id, 'expected an advance offer at act boundary');
+                        const adv = await srv.req('POST', `/campaigns/${id}/advance`, { seq: current.state.seq, advanceId: offer.id });
                         assert.equal(adv.status, 202);
                         current = await waitForPhase(srv, id, ['awaiting-choice']);
                         if (current.sealed) break;

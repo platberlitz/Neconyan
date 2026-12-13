@@ -1173,15 +1173,19 @@ function canElementScrollOnAxisInDirection(element, axis, direction = 0, { requi
         : scrollTop < maxScrollTop - MOBILE_DOCUMENT_PAN_SCROLL_EDGE_PX;
 }
 
+function isAllowlistedHorizontalScrollElement(scrollElement) {
+    return elementMatchesSelector(scrollElement, MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR);
+}
+
 function closestScrollableElementOnAxis(target, axis, direction = 0, {
     requireAvailableScrollInDirection = false,
     boundary = null,
-    horizontalSelector = null,
+    requireAllowlistedHorizontal = false,
 } = {}) {
     let element = target;
 
     while (element && typeof element === 'object') {
-        if ((axis !== 'x' || !horizontalSelector || elementMatchesSelector(element, horizontalSelector))
+        if ((axis !== 'x' || !requireAllowlistedHorizontal || isAllowlistedHorizontalScrollElement(element))
             && canElementScrollOnAxisInDirection(element, axis, direction, { requireAvailableScrollInDirection })) {
             return element;
         }
@@ -1206,7 +1210,7 @@ function hasAnyAllowedScrollableAncestor(target, boundary) {
         || closestScrollableElementOnAxis(target, 'x', 0, {
             requireAvailableScrollInDirection: false,
             boundary,
-            horizontalSelector: MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR,
+            requireAllowlistedHorizontal: true,
         }),
     );
 }
@@ -1224,7 +1228,7 @@ function canAllowScrollForGesture(target, delta, { boundary = null } = {}) {
         if (closestScrollableElementOnAxis(target, 'x', delta.x, {
             requireAvailableScrollInDirection: true,
             boundary,
-            horizontalSelector: MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR,
+            requireAllowlistedHorizontal: true,
         })) {
             return true;
         }
