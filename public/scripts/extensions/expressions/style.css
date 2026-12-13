@@ -51,6 +51,41 @@
     justify-content: center;
 }
 
+/* The chat is at 30 and navigation at 90. Keep the image transparent
+   to clicks over chat, leaving the grip and native resize corner active. */
+#expression-holder.expression-movable {
+    z-index: 31;
+    translate: var(--expression-shift, none);
+    max-height: min(90vh, var(--expression-available-height, 90vh));
+}
+
+#expression-holder.expression-movable:not(.expression-resizing-corner) {
+    pointer-events: none;
+}
+
+#expression-holder.expression-movable:not(:has(.default)) {
+    height: fit-content;
+}
+
+#expression-holder.expression-movable .drag-grabber,
+#expression-holder.expression-movable::after {
+    pointer-events: auto;
+}
+
+#expression-holder.expression-movable::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 16px;
+    height: 16px;
+}
+
+#expression-holder.expression-empty {
+    visibility: hidden;
+    pointer-events: none;
+}
+
 img.expression {
     min-width: 100px;
     min-height: 100px;

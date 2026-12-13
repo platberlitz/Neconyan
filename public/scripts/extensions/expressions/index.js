@@ -4,7 +4,7 @@ import { MacrosParser } from '../../macros.js';
 import { characters, eventSource, event_types, generateQuietPrompt, generateRaw, getRequestHeaders, online_status, saveSettingsDebounced, substituteParams, substituteParamsExtended, system_message_types, this_chid, captureExpressionTarget, isExpressionTargetCurrent, recordMessageExpression, getSavedMessageExpression, getMessageExpressionAvatar, getChatGeneration, getCurrentChatId, is_send_press } from '../../../script.js';
 import { dragElement, isMobile } from '../../RossAscends-mods.js';
 import { getContext, extension_settings, ModuleWorkerWrapper, renderExtensionTemplateAsync } from '../../extensions.js';
-import { loadMovingUIState, performFuzzySearch, power_user } from '../../power-user.js';
+import { canUseMovingUI, loadMovingUIState, performFuzzySearch, power_user } from '../../power-user.js';
 import { foldSearchText } from '../../util/fuzzy-search.js';
 import { onlyUnique, debounce, download, escapeHtml, getCharaFilename, trimToEndSentence, trimToStartSentence, waitUntilCondition, findChar, isFalseBoolean, includesIgnoreCaseAndAccents } from '../../utils.js';
 import { hideMutedSprites, selected_group } from '../../group-chats.js';
@@ -3176,6 +3176,99 @@ function migrateSettings() {
     }
 }
 
+// Moving UI restores the holder while it is hidden. Once a sprite is visible,
+// keep its handles clear of the docked rail and composer without editing the
+// saved layout. The same image serves tile selection and history restoration.
+function bindExpressionMovement() {
+    const holder = document.getElementById('expression-holder');
+    const image = document.getElementById('expression-image');
+    const chat = document.getElementById('sheld');
+    const composer = document.getElementById('form_sheld');
+    let editing = false;
+    let frame = 0;
+
+    function place() {
+        frame = 0;
+        if (editing) return;
+        const eligible = canUseMovingUI() && this_chid !== undefined && !selected_group
+            && document.body.matches('.neconyan[data-neconyan-chat-mode="roleplay"]:not(.waifuMode, .ripplestyle, .neconyan-home-visible, .sbterm, .sbstory)');
+        const ready = eligible && !!image.getAttribute('src') && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+        holder.classList.toggle('expression-empty', canUseMovingUI() && !power_user.waifuMode && !image.getAttribute('src'));
+        holder.classList.toggle('expression-movable', ready);
+        if (!ready || !image.getClientRects().length || getComputedStyle(image).visibility !== 'visible') {
+            holder.style.removeProperty('--expression-shift');
+            holder.style.removeProperty('--expression-available-height');
+            return;
+        }
+
+        // Offsets ignore our translation, so expanding and collapsing the
+        // sidebar always starts from the user's original coordinates.
+        const area = chat.getBoundingClientRect();
+        const form = composer.getBoundingClientRect();
+        const x = holder.offsetLeft;
+        const width = holder.offsetWidth;
+        const grip = document.getElementById('expression-holderheader');
+        const left = Math.min(x + grip.offsetLeft < area.left ? area.left : x, area.right - width);
+        const bottom = left + width > form.left && left < form.right ? form.top : area.bottom;
+        // Cap the displayed height only. A tall saved sprite regains its
+        // original dimensions when the composer no longer constrains it.
+        const available = `${bottom - area.top}px`;
+        if (holder.style.getPropertyValue('--expression-available-height') !== available) {
+            holder.style.setProperty('--expression-available-height', available);
+        }
+        const y = holder.offsetTop;
+        const top = Math.max(area.top, Math.min(y, bottom - holder.offsetHeight));
+        const shift = `${left - x}px ${top - y}px`;
+        if (holder.style.getPropertyValue('--expression-shift') !== shift) holder.style.setProperty('--expression-shift', shift);
+    }
+
+    function schedule() {
+        if (!frame && !editing) frame = requestAnimationFrame(place);
+    }
+
+    // Firefox needs the holder itself to accept the press for native resize.
+    // The transparent corner starts hit testing without blocking chat clicks
+    // elsewhere in the image.
+    holder.addEventListener('pointermove', event => {
+        if (!holder.classList.contains('expression-movable')) return;
+        const corner = event.target === holder && event.offsetX > holder.clientWidth - 16 && event.offsetY > holder.clientHeight - 16;
+        holder.classList.toggle('expression-resizing-corner', corner);
+    });
+    holder.addEventListener('pointerleave', () => holder.classList.remove('expression-resizing-corner'));
+
+    // The shared drag helper reads actual screen coordinates. Give native
+    // resize and drag an unshifted starting box, restoring it on a plain click.
+    holder.addEventListener('mousedown', event => {
+        if (!holder.classList.contains('expression-movable')) return;
+        const before = holder.getBoundingClientRect();
+        if (event.target !== document.getElementById('expression-holderheader')
+            && (event.clientX <= before.right - 16 || event.clientY <= before.bottom - 16)) return;
+        editing = true;
+        const previous = holder.style.cssText;
+        holder.style.removeProperty('--expression-shift');
+        holder.style.setProperty('left', `${before.left}px`, 'important');
+        holder.style.setProperty('top', `${before.top}px`, 'important');
+        document.addEventListener('mouseup', () => {
+            editing = false;
+            const after = holder.getBoundingClientRect();
+            if (before.x === after.x && before.y === after.y && before.width === after.width && before.height === after.height) {
+                holder.style.cssText = previous;
+            }
+            schedule();
+        }, { once: true });
+    }, true);
+
+    const layout = new ResizeObserver(schedule);
+    for (const element of [holder, chat, composer]) layout.observe(element);
+    const changes = new MutationObserver(schedule);
+    changes.observe(document.body, { attributeFilter: ['class', 'data-neconyan-chat-mode'] });
+    changes.observe(image, { attributeFilter: ['src', 'class'] });
+    changes.observe(holder, { attributeFilter: ['style'] });
+    image.addEventListener('load', schedule);
+    image.addEventListener('error', schedule);
+    window.addEventListener('resize', schedule);
+}
+
 export async function init() {
     const phoneViewport = window.matchMedia('(max-width: 768px)');
     function updateMobileExpressionDisplay() {
@@ -3403,6 +3496,7 @@ export async function init() {
     eventSource.on(event_types.GENERATION_ENDED, refreshExpressionsDebounced);
     void requestExpressionUpdate();
     dragElement($('#expression-holder'));
+    bindExpressionMovement();
     eventSource.on(event_types.CHAT_CHANGED, (_chatId, change) => {
         // A saved reply refreshes the open chat. Its sprites stay on screen until the restore below picks them.
         const sameChat = change?.sameChat === true;
