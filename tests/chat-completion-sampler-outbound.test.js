@@ -43,7 +43,7 @@ describe('Chat Completion sampler wire filtering', () => {
         const secrets = new SecretManager({ root: userRoot, backups: userRoot });
         for (const key of [SECRET_KEYS.OPENAI, SECRET_KEYS.OPENROUTER, SECRET_KEYS.NANOGPT, SECRET_KEYS.COHERE, SECRET_KEYS.WORKERS_AI, SECRET_KEYS.LINKAPI,
             SECRET_KEYS.MAKERSUITE, SECRET_KEYS.VERTEXAI, SECRET_KEYS.DEEPSEEK, SECRET_KEYS.MOONSHOT, SECRET_KEYS.ZAI,
-            SECRET_KEYS.MINIMAX, SECRET_KEYS.MISTRALAI, SECRET_KEYS.GROQ, SECRET_KEYS.AIMLAPI, SECRET_KEYS.FIREWORKS]) {
+            SECRET_KEYS.MINIMAX, SECRET_KEYS.MISTRALAI, SECRET_KEYS.GROQ, SECRET_KEYS.AIMLAPI, SECRET_KEYS.FIREWORKS, SECRET_KEYS.XAI]) {
             secrets.writeSecret(key, `${key}-test-key`);
         }
 
@@ -978,6 +978,43 @@ describe('Chat Completion sampler wire filtering', () => {
                 include_reasoning: false }, 'auto');
             expect((await request('custom', data)).status).toBe(200);
             expect(capturedBody.thinking).toEqual({ type: 'disabled' });
+        });
+    });
+
+    describe('native xAI reasoning effort forwarding', () => {
+        test.each([
+            ['grok-4.3', 'low', 'low'],
+            ['grok-4.3-latest', 'high', 'high'],
+            ['grok-4.5', 'medium', 'medium'],
+            ['grok-4.6', 'xhigh', 'xhigh'],
+            ['grok-4.7', 'high', 'high'],
+            ['grok-build-0.1', 'xhigh', 'xhigh'],
+            ['grok-build-latest', 'high', 'high'],
+            ['grok-3-mini', 'high', 'high'],
+            ['grok-4.20-multi-agent-0309', 'high', 'high'],
+        ])('forwards %s reasoning_effort %s on native xAI', async (model, effort, expected) => {
+            const response = await request('xai', await buildNative('xai', model, effort));
+            expect(response.status).toBe(200);
+            expect(nodeFetchMock).toHaveBeenCalledTimes(1);
+            expect(String(nodeFetchMock.mock.calls[0][0])).toBe('https://api.x.ai/v1/chat/completions');
+            expect(capturedBody.reasoning_effort).toBe(expected);
+        });
+
+        test.each([
+            ['grok-4-0709', 'high'],
+            ['grok-4-fast-reasoning', 'high'],
+            ['grok-4.1', 'high'],
+            ['grok-4.20-0309-reasoning', 'high'],
+            ['grok-4.20-0309-non-reasoning', 'high'],
+            ['grok-3', 'high'],
+            ['grok-4.6', 'auto'],
+            ['grok-4.3', 'none'],
+        ])('omits reasoning_effort on the wire for native xAI %s with %s', async (model, effort) => {
+            const response = await request('xai', await buildNative('xai', model, effort));
+            expect(response.status).toBe(200);
+            expect(nodeFetchMock).toHaveBeenCalledTimes(1);
+            expect(String(nodeFetchMock.mock.calls[0][0])).toBe('https://api.x.ai/v1/chat/completions');
+            expect(capturedBody).not.toHaveProperty('reasoning_effort');
         });
     });
 });
