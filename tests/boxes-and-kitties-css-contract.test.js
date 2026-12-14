@@ -12,7 +12,8 @@ const panelsStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'n
 const layoutsStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-layouts.css'), 'utf8');
 const studioStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css'), 'utf8');
 const effectsStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-effects.css'), 'utf8');
-const combinedStylesheet = `${stylesheet}\n${panelsStylesheet}\n${layoutsStylesheet}\n${studioStylesheet}\n${effectsStylesheet}`;
+const battleStylesheet = fs.readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-battle.css'), 'utf8');
+const combinedStylesheet = `${stylesheet}\n${panelsStylesheet}\n${layoutsStylesheet}\n${studioStylesheet}\n${effectsStylesheet}\n${battleStylesheet}`;
 
 const BK_CSS_1 = Object.freeze({
     surfaces: ['--bk-table', '--bk-page', '--bk-plaque', '--bk-tray'],
@@ -489,7 +490,7 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
             expect({ attribute, drawn: drawn.attributes.has(attribute) }).toEqual({ attribute, drawn: true });
         }
         for (const hook of ['[data-bk-mode=\'battle\']', '--bk-hp:', '--bk-guard:', '--bk-resource:', '--bk-intent:', '--bk-downed:', '[data-bk-b-report=\'short\']', '[data-bk-b-harm=\'bars\']', '[data-bk-b-deck=\'list\']', '[data-bk-b-layout=\'compact\']', '[data-bk-b-party-strip=\'sheet\']', '[data-bk-b-enemies=\'sprites\']']) {
-            expect({ hook, styled: stylesheet.includes(hook) }).toEqual({ hook, styled: true });
+            expect({ hook, styled: combinedStylesheet.includes(hook) }).toEqual({ hook, styled: true });
         }
     });
 

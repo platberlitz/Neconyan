@@ -1,18 +1,16 @@
 /* Single actor/speaker portrait resolver shared by battle, stage, party, trackers and beats. */
-
 import { personaPortraitOf, personaSpriteArtOf, personaSpriteOf, safePortraitUrl, spriteFor } from './gm-face.js';
 
-const CAT_ART_RE = /(?:^|\/)(?:gm-[a-z0-9-]+|ally-[a-z0-9-]+|enemy-[a-z0-9-]+|villain-[a-z0-9-]+|cast-[a-z0-9-]+|npcs?-[a-z0-9-]+|pc-[a-z0-9-]+|custom-[a-z0-9-]+)\.(?:png|webp|jpe?g)(?:$|[?#])/i;
-const CORE_GM = Object.freeze({ beau: 'gm-beau', bella: 'gm-bella', 'mecha-kris': 'gm-mecha-kris' });
-const F_STAND = Object.freeze({ x: 50, y: 20, framing: 'standing' });
-const F_PORT = Object.freeze({ x: 50, y: 28, framing: 'portrait' });
-const F_MONO = Object.freeze({ x: 50, y: 50, framing: 'monogram' });
+const CAT_RE = /(?:^|\/)(?:gm|ally|enemy|villain|cast|npcs?|pc|custom)-[a-z0-9-]+\.(?:png|webp|jpe?g)(?:$|[?#])/i;
+const CORE = { beau: 'gm-beau', bella: 'gm-bella', 'mecha-kris': 'gm-mecha-kris' };
+const F_STAND = { x: 50, y: 20, framing: 'standing' };
+const F_PORT = { x: 50, y: 28, framing: 'portrait' };
+const F_MONO = { x: 50, y: 50, framing: 'monogram' };
 const FRAMINGS = new Set(['standing', 'bust', 'portrait', 'custom', 'monogram']);
-
 const clamp = (v, fb) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(100, Math.round(Number(v)))) : fb);
 const mono = (monogram, source = 'monogram') => ({ url: '', focal: { ...F_MONO }, source, monogram, isCatArt: false });
 
-export const isCatArtUrl = url => typeof url === 'string' && CAT_ART_RE.test(url);
+export const isCatArtUrl = u => typeof u === 'string' && CAT_RE.test(u);
 
 export function monogramOf(name) {
     const w = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -21,11 +19,9 @@ export function monogramOf(name) {
 
 export function partyLookup(view, id) {
     if (!id) return null;
-    const raw = view?.state?.party;
-    const m = Array.isArray(raw) ? raw : raw?.members;
+    const m = Array.isArray(view?.state?.party) ? view.state.party : view?.state?.party?.members;
     if (Array.isArray(m)) return m.find(e => e && (e.id === id || e.npcId === id)) || null;
-    if (m && typeof m === 'object') return m[id] || Object.values(m).find(e => e && (e.id === id || e.npcId === id)) || null;
-    return null;
+    return m && typeof m === 'object' ? (m[id] || Object.values(m).find(e => e && (e.id === id || e.npcId === id)) || null) : null;
 }
 
 export function castLookup(view, id) {
@@ -35,10 +31,10 @@ export function castLookup(view, id) {
     return list && typeof list === 'object' ? (list[id] || null) : null;
 }
 
-const invitedLookup = (view, id) => (id && Array.isArray(view?.invitedCast?.members) ? (view.invitedCast.members.find(e => e?.id === id) || null) : null);
+const invitedOf = (v, id) => (id && Array.isArray(v?.invitedCast?.members) ? (v.invitedCast.members.find(e => e?.id === id) || null) : null);
 
-function focusFor(view, slot, fb = F_STAND) {
-    const f = slot ? view?.art?.actorFocus?.[slot] : null;
+function focusFor(v, s, fb = F_STAND) {
+    const f = s ? v?.art?.actorFocus?.[s] : null;
     if (!f || typeof f !== 'object') return { ...fb };
     return { x: clamp(f.x ?? f.focalX, fb.x), y: clamp(f.y ?? f.focalY, fb.y), framing: FRAMINGS.has(f.framing) ? f.framing : fb.framing };
 }
@@ -51,126 +47,119 @@ function pack(url, source, monogram, focal) {
     return { url: clean, focal: { x: f.x, y: f.y, framing: f.framing }, source, monogram, isCatArt: cat };
 }
 
-function slotArt(view, slot, monogram, source) {
-    const url = safePortraitUrl(view?.art?.actorSprites?.[slot]);
-    return url ? pack(url, source, monogram, focusFor(view, slot)) : null;
-}
+const slotArt = (v, s, m, src) => {
+    const u = safePortraitUrl(v?.art?.actorSprites?.[s]);
+    return u ? pack(u, src, m, focusFor(v, s)) : null;
+};
 
-function assignedArt(view, slots, monogram) {
-    const map = view?.art?.assignedSlots;
+function assigned(v, slots, m) {
+    const map = v?.art?.assignedSlots;
     if (!map || typeof map !== 'object') return null;
     for (const s of slots) {
-        const entry = s ? map[s] : null;
-        if (!entry) continue;
-        const hit = slotArt(view, s, monogram, 'override');
+        const e = s ? map[s] : null;
+        if (!e) continue;
+        const hit = slotArt(v, s, m, 'override');
         if (hit) return hit;
-        if (typeof entry === 'object' && entry.url) {
-            return pack(entry.url, 'override', monogram, focusFor(view, s, { x: clamp(entry.focalX, F_STAND.x), y: clamp(entry.focalY, F_STAND.y), framing: 'custom' }));
-        }
+        if (typeof e === 'object' && e.url) return pack(e.url, 'override', m, focusFor(v, s, { x: clamp(e.focalX, 50), y: clamp(e.focalY, 20), framing: 'custom' }));
     }
     return null;
 }
 
-function gmCombatArt(view, gmId, struck, expr, monogram) {
-    const sprites = view?.art?.actorSprites || {};
+function gmCombat(v, gmId, struck, expr, m) {
+    const sp = v?.art?.actorSprites || {};
     const a = struck ? 'combat-struck' : 'combat-ready';
     const b = struck ? 'combat-ready' : 'combat-struck';
-    const key = gmId || view?.frozen?.gm?.id || '';
-    const same = !gmId || gmId === view?.frozen?.gm?.id;
+    const key = gmId || v?.frozen?.gm?.id || '';
+    const same = !gmId || gmId === v?.frozen?.gm?.id;
     const keys = key ? [`gm:${key}:${a}`, `gm:${key}:${b}`] : [];
     if (same) keys.push(`gm:${a}`, `gm:${b}`, 'gm:battle');
-    for (const k of keys) if (safePortraitUrl(sprites[k])) return slotArt(view, k, monogram, 'gm-combat');
+    for (const k of keys) if (safePortraitUrl(sp[k])) return slotArt(v, k, m, 'gm-combat');
     if (same) {
-        const d = spriteFor(view?.frozen?.gm?.sprites, expr || (struck ? 'wince' : 'grim'));
-        if (safePortraitUrl(d)) return pack(d, 'gm-sprite', monogram, F_STAND);
+        const d = spriteFor(v?.frozen?.gm?.sprites, expr || (struck ? 'wince' : 'grim'));
+        if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
     }
-    return CORE_GM[key] ? pack(`img/boxes-and-kitties/core/${CORE_GM[key]}-neutral.webp`, 'gm-sprite', monogram, F_STAND) : null;
+    return CORE[key] ? pack(`img/boxes-and-kitties/core/${CORE[key]}-neutral.webp`, 'gm-sprite', m, F_STAND) : null;
 }
 
-function inferKind(who, view) {
-    const k = String(who?.kind || who?.role || '').toLowerCase();
+function inferKind(w, v) {
+    const k = String(w?.kind || w?.role || '').toLowerCase();
     if (k === 'pc' || k === 'player') return 'pc';
-    if (k === 'foe' || k === 'enemy' || who?.side === 'foe' || who?.side === 'enemy') return 'foe';
-    if (k === 'gm' || k === 'avatar' || who?.id === 'gm') return 'gm';
-    if (who?.gm) return 'house';
-    if (who?.id) {
-        const m = partyLookup(view, who.id);
-        if (m?.gm) return 'house';
-        if (m) return 'party';
-    }
-    return k === 'member' || k === 'party' || k === 'ally' ? 'party' : 'cast';
+    if (k === 'foe' || k === 'enemy' || w?.side === 'foe' || w?.side === 'enemy') return 'foe';
+    if (k === 'gm' || k === 'avatar' || w?.id === 'gm') return 'gm';
+    if (w?.gm) return 'house';
+    const m = w?.id ? partyLookup(v, w.id) : null;
+    return m?.gm ? 'house' : m ? 'party' : (k === 'member' || k === 'party' || k === 'ally' ? 'party' : 'cast');
 }
 
 export function resolveActorArt(view, actor, opts = {}) {
-    const who = actor && typeof actor === 'object' ? actor : {};
-    const id = String(who.id || '').trim();
-    const member = id ? partyLookup(view, id) : null;
-    const castId = String(who.npcId || who.castId || member?.npcId || member?.castId || id).trim();
-    const name = String(who.name || member?.name || castLookup(view, castId)?.name || invitedLookup(view, castId)?.name || id || '').trim();
-    const monogram = monogramOf(name);
-    const kind = inferKind(who, view);
-    const expr = String(opts.expression || who.expression || '').trim();
-    const hpNow = Number(who.health?.now);
-    const hpMax = Number(who.health?.max);
-    const struck = Boolean(opts.struck || who.alive === false || (Number.isFinite(hpNow) && Number.isFinite(hpMax) && hpMax > 0 && hpNow <= hpMax * 0.4));
+    const w = actor && typeof actor === 'object' ? actor : {};
+    const id = String(w.id || '').trim();
+    const mem = id ? partyLookup(view, id) : null;
+    const cid = String(w.npcId || w.castId || mem?.npcId || mem?.castId || id).trim();
+    const m = monogramOf(w.name || mem?.name || castLookup(view, cid)?.name || invitedOf(view, cid)?.name || id);
+    const kind = inferKind(w, view);
+    const expr = String(opts.expression || w.expression || '').trim();
+    const hpNow = Number(w.health?.now);
+    const hpMax = Number(w.health?.max);
+    const struck = Boolean(opts.struck || w.alive === false || (Number.isFinite(hpNow) && Number.isFinite(hpMax) && hpMax > 0 && hpNow <= hpMax * 0.4));
 
     if (kind === 'pc') {
-        if (opts.respectStagePersona && view?.stage?.persona === 'hide') return mono(monogram, 'hidden');
-        const ov = assignedArt(view, [expr ? `pc:${expr}` : '', 'pc:neutral'], monogram);
+        if (opts.respectStagePersona && view?.stage?.persona === 'hide') return mono(m, 'hidden');
+        const ov = assigned(view, [expr ? `pc:${expr}` : '', 'pc:neutral'], m);
         if (ov) return ov;
         const want = expr || (opts.battle ? 'grim' : 'neutral');
         const sp = personaSpriteArtOf(view, want) || personaSpriteOf(view, want);
-        if (safePortraitUrl(sp)) return pack(sp, 'persona-sprite', monogram, focusFor(view, 'pc:neutral', F_STAND));
+        if (safePortraitUrl(sp)) return pack(sp, 'persona-sprite', m, focusFor(view, 'pc:neutral', F_STAND));
         const por = personaPortraitOf(view);
-        return safePortraitUrl(por) ? pack(por, 'persona-portrait', monogram, F_PORT) : mono(monogram);
+        return safePortraitUrl(por) ? pack(por, 'persona-portrait', m, F_PORT) : mono(m);
     }
 
     if (kind === 'gm' || kind === 'house') {
-        const gmId = String(who.gm || member?.gm || view?.frozen?.gm?.id || '').trim();
+        const gmId = String(w.gm || mem?.gm || view?.frozen?.gm?.id || '').trim();
         const same = !gmId || gmId === view?.frozen?.gm?.id;
-        const ov = assignedArt(view, [id && id !== 'gm' ? `party:${id}` : '', ...(same ? [struck ? 'gm:combat-struck' : 'gm:combat-ready', 'gm:combat-ready', 'gm:battle'] : [])], monogram);
+        const ov = assigned(view, [id && id !== 'gm' ? `party:${id}` : '', ...(same ? [struck ? 'gm:combat-struck' : 'gm:combat-ready', 'gm:combat-ready', 'gm:battle'] : [])], m);
         if (ov) return ov;
         if (opts.battle || kind === 'house') {
-            const c = gmCombatArt(view, gmId, struck, expr, monogram);
+            const c = gmCombat(view, gmId, struck, expr, m);
             if (c) return c;
         }
         if (same) {
             const d = spriteFor(view?.frozen?.gm?.sprites, expr || 'neutral');
-            if (safePortraitUrl(d)) return pack(d, 'gm-sprite', monogram, F_STAND);
+            if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
         }
-        return CORE_GM[gmId] ? pack(`img/boxes-and-kitties/core/${CORE_GM[gmId]}-neutral.webp`, 'gm-sprite', monogram, F_STAND) : mono(monogram);
+        return CORE[gmId] ? pack(`img/boxes-and-kitties/core/${CORE[gmId]}-neutral.webp`, 'gm-sprite', m, F_STAND) : mono(m);
     }
 
     if (kind === 'foe') {
-        const slot = id ? `enemy:${id}` : '';
-        return assignedArt(view, [slot], monogram)
-            || (safePortraitUrl(who.portraitUrl || who.spriteUrl || who.portrait) ? pack(who.portraitUrl || who.spriteUrl || who.portrait, 'foe-direct', monogram, focusFor(view, slot)) : null)
-            || (slot ? slotArt(view, slot, monogram, 'foe-matched') : null)
-            || mono(monogram);
+        const s = id ? `enemy:${id}` : '';
+        const dir = w.portraitUrl || w.spriteUrl || w.portrait;
+        return assigned(view, [s], m) || (safePortraitUrl(dir) ? pack(dir, 'foe-direct', m, focusFor(view, s)) : null) || (s ? slotArt(view, s, m, 'foe-matched') : null) || mono(m);
     }
 
-    const ov = assignedArt(view, [id ? `party:${id}` : '', id ? `cast:${id}` : '', castId && castId !== id ? `cast:${castId}` : ''], monogram);
+    const slots = [id ? `party:${id}` : '', id ? `cast:${id}` : '', cid && cid !== id ? `cast:${cid}` : ''];
+    const ov = assigned(view, slots, m);
     if (ov) return ov;
 
-    const inv = invitedLookup(view, castId) || (id && id !== castId ? invitedLookup(view, id) : null);
-    const cst = castLookup(view, castId) || (id && id !== castId ? castLookup(view, id) : null);
-    const direct = safePortraitUrl(who.portraitUrl || who.spriteUrl || who.portrait || member?.portraitUrl || member?.spriteUrl || member?.portrait || inv?.portraitUrl || inv?.portrait || cst?.portraitUrl || cst?.spriteUrl || cst?.portrait);
-    if (direct) return pack(direct, (inv?.portraitUrl === direct || who.portraitUrl === direct && who.npcId) ? 'invited-cast' : 'member-portrait', monogram, focusFor(view, id ? `party:${id}` : `cast:${castId}`, isCatArtUrl(direct) ? F_STAND : F_PORT));
+    const inv = invitedOf(view, cid) || (id && id !== cid ? invitedOf(view, id) : null);
+    const cst = castLookup(view, cid) || (id && id !== cid ? castLookup(view, id) : null);
+    const dir = safePortraitUrl(w.portraitUrl || w.spriteUrl || w.portrait || mem?.portraitUrl || mem?.spriteUrl || mem?.portrait || inv?.portraitUrl || inv?.portrait || cst?.portraitUrl || cst?.spriteUrl || cst?.portrait);
+    const fSlot = id ? `party:${id}` : `cast:${cid}`;
+    if (dir) return pack(dir, (inv?.portraitUrl === dir || (w.portraitUrl === dir && w.npcId)) ? 'invited-cast' : 'member-portrait', m, focusFor(view, fSlot, isCatArtUrl(dir) ? F_STAND : F_PORT));
 
     const assets = view?.assets;
     if (assets && typeof assets === 'object') {
-        for (const aid of [id, castId]) {
+        for (const aid of [id, cid]) {
             if (!aid) continue;
             for (const k of [`party:${aid}`, `cast:${aid}`, aid]) {
                 const u = safePortraitUrl(assets[k]?.url || assets[k]);
-                if (u) return pack(u, 'asset', monogram, focusFor(view, id ? `party:${id}` : `cast:${castId}`));
+                if (u) return pack(u, 'asset', m, focusFor(view, fSlot));
             }
         }
     }
 
-    for (const s of [id ? `party:${id}` : '', id ? `cast:${id}` : '', castId && castId !== id ? `cast:${castId}` : '']) {
-        const hit = s ? slotArt(view, s, monogram, 'matched') : null;
+    for (const s of slots) {
+        const hit = s ? slotArt(view, s, m, 'matched') : null;
         if (hit) return hit;
     }
-    return mono(monogram);
+    return mono(m);
 }

@@ -131,6 +131,27 @@ function bestCoordinator(battle) {
         .sort((a, b) => (b.loyalty - a.loyalty) || (b.rating - a.rating) || (a.id < b.id ? -1 : 1))[0] ?? null;
 }
 
+function legalFoeTargets(battle) {
+    const foes = standingFoes(battle);
+    const visible = foes.filter(actor => !hasBattleStatus(actor, 'hidden'));
+    return visible.length ? visible : foes;
+}
+
+function legalAllyTargets(battle) {
+    return standingParty(battle);
+}
+
+function repositionText(frame, verbs, to) {
+    if (frame === 'showdown') return 'Change tack for an opening';
+    if (frame === 'chase') return 'Take a shortcut for an edge';
+    return `${verbs.reposition} to ${to}`;
+}
+
+function defendText(frame, verbs) {
+    if (frame === 'showdown') return `${verbs.defend}: shore up your Alibi`;
+    return `${verbs.defend}: raise your ${FRAMES[frame].guardLabel}`;
+}
+
 /** The raw cards for this round, before ids and chances. */
 export function deckCards(battle, { sheet, tierId, ctx }) {
     const pc = battle.actors.pc;
@@ -162,7 +183,7 @@ export function deckCards(battle, { sheet, tierId, ctx }) {
             cards.push({ type: 'power', powerId: power.id, skill: power.skill, targetId: 'pc', band: 'standard', text: power.name });
         }
     }
-    cards.push({ type: 'defend', skill: skills.defend, band: 'standard', text: `${verbs.defend}: raise your ${FRAMES[frame].guardLabel}` });
+    cards.push({ type: 'defend', skill: skills.defend, band: 'standard', text: defendText(frame, verbs) });
     const item = usableItem(sheet, frame);
     if (item) cards.push({ type: 'item', itemKey: item.key, noCheck: true, text: `Use ${item.name}` });
     const partner = bestCoordinator(battle);
@@ -190,7 +211,7 @@ export function deckCards(battle, { sheet, tierId, ctx }) {
     }
     if (!hasBattleStatus(pc, 'pinned')) {
         const to = pc.position === 'close' ? 'mid' : 'close';
-        cards.push({ type: 'reposition', to, skill: skills.reposition, band: 'standard', text: `${verbs.reposition} to ${to}` });
+        cards.push({ type: 'reposition', to, skill: skills.reposition, band: 'standard', text: repositionText(frame, verbs, to) });
     }
     for (const ally of Object.values(battle.actors)) {
         if (ally.side === 'party' && ally.downed?.dying > 0 && !ally.out) {
@@ -215,28 +236,72 @@ export function deckCards(battle, { sheet, tierId, ctx }) {
     return cards;
 }
 
+function variantCardsFor(battle, pc, primaryCard, groupId) {
+    const frame = battle.frame;
+    const verbs = FRAMES[frame].verbs;
+    if (primaryCard.type === 'strike') {
+        return legalFoeTargets(battle)
+            .filter(foe => foe.id !== primaryCard.targetId)
+            .map(foe => ({
+                ...primaryCard,
+                targetId: foe.id,
+                groupId,
+                default: false,
+                text: `${verbs.strike} at ${foe.name} with ${skillLabel(primaryCard.skill).toLowerCase()}`,
+            }));
+    }
+    if (primaryCard.type === 'power') {
+        const power = (pc.powers || []).find(entry => entry.id === primaryCard.powerId);
+        if (!power || power.target === 'self' || power.target === 'all' || power.target === 'area' || power.target === 'party') return [];
+        if (FOE_KINDS.has(power.kind)) {
+            return legalFoeTargets(battle)
+                .filter(foe => foe.id !== primaryCard.targetId)
+                .map(foe => ({ ...primaryCard, targetId: foe.id, groupId, default: false, text: `${power.name} on ${foe.name}` }));
+        }
+        if (ALLY_KINDS.has(power.kind)) {
+            return legalAllyTargets(battle)
+                .filter(ally => ally.id !== primaryCard.targetId)
+                .map(ally => ({ ...primaryCard, targetId: ally.id, groupId, default: false, text: `${power.name} on ${ally.id === 'pc' ? 'yourself' : ally.name}` }));
+        }
+    }
+    return [];
+}
+
+function sealCard(battle, { sheet, pc, tierId, ctx }, card, index) {
+    const check = cardCheck({ battle, sheet, pc, tierId, card });
+    const { text, extra, noCheck, ...rest } = card;
+    return {
+        id: deckChoiceId(ctx.turn, battle.round, ctx.set, index),
+        text,
+        kind: 'battle',
+        card: { ...rest, noCheck: Boolean(noCheck), extra: extra || [] },
+        skill: card.skill ?? null,
+        band: check.band ?? card.band ?? null,
+        risk: 'medium',
+        stakes: [],
+        reward: [],
+        target: check.target,
+        chance: check.chance,
+        modifiers: check.modifiers,
+    };
+}
+
 /** Sealed choices for one round's deck. */
 export function buildDeck(battle, { sheet, tierId, ctx }) {
     const pc = battle.actors.pc;
-    const cards = deckCards(battle, { sheet, tierId, ctx });
-    return cards.map((card, index) => {
-        const check = cardCheck({ battle, sheet, pc, tierId, card });
-        const { text, extra, noCheck, ...rest } = card;
-        return {
-            id: deckChoiceId(ctx.turn, battle.round, ctx.set, index),
-            text,
-            kind: 'battle',
-            card: { ...rest, noCheck: Boolean(noCheck), extra: extra || [] },
-            skill: card.skill ?? null,
-            band: check.band ?? card.band ?? null,
-            risk: 'medium',
-            stakes: [],
-            reward: [],
-            target: check.target,
-            chance: check.chance,
-            modifiers: check.modifiers,
-        };
+    const primary = deckCards(battle, { sheet, tierId, ctx });
+    const variants = [];
+    const sealed = primary.map((card, index) => {
+        const id = deckChoiceId(ctx.turn, battle.round, ctx.set, index);
+        const alt = variantCardsFor(battle, pc, card, id);
+        const enriched = alt.length ? { ...card, groupId: id, default: true } : card;
+        for (const variant of alt) variants.push(variant);
+        return sealCard(battle, { sheet, pc, tierId, ctx }, enriched, index);
     });
+    for (let v = 0; v < variants.length; v++) {
+        sealed.push(sealCard(battle, { sheet, pc, tierId, ctx }, variants[v], primary.length + v));
+    }
+    return sealed;
 }
 
 export function situationalIds(choices) {

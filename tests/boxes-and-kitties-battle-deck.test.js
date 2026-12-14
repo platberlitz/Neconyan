@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { powerUsable } from '../src/boxes-and-kitties/rules/battle-ai.js';
 import { buildDeck, deckChoiceId, situationalIds } from '../src/boxes-and-kitties/rules/battle-deck.js';
+import { standingFoes } from '../src/boxes-and-kitties/rules/battle-math.js';
 import { clone } from '../src/boxes-and-kitties/rules/canonical.js';
 import { MAX_SITUATIONAL_CARDS } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
@@ -48,20 +49,48 @@ describe('Boxes & Kitties battle deck', () => {
         const { game, state } = battleGame();
         const pc = state.battle.actors.pc;
         const powers = pc.powers;
-        const powerCards = deckFor(state, game).filter(choice => choice.card.type === 'power');
+        const primaryPowers = choices => choices.filter(choice => choice.card.type === 'power' && choice.card.default !== false);
+        const powerCards = primaryPowers(deckFor(state, game));
         const usable = powers.filter(power => powerUsable(pc, power, state.battle.frame)).map(power => power.id);
         expect(powerCards.map(choice => choice.card.powerId)).toEqual(usable);
         expect(usable.length).toBeGreaterThan(0);
 
         const close = clone(state.battle);
         close.actors.pc.position = 'close';
-        expect(deckFor(state, game, close).filter(choice => choice.card.type === 'power').map(choice => choice.card.powerId))
+        expect(primaryPowers(deckFor(state, game, close)).map(choice => choice.card.powerId))
             .toEqual(powers.map(power => power.id));
 
         const battle = clone(state.battle);
         for (const power of powers) battle.actors.pc.cooldowns[power.id] = 2;
         battle.actors.pc.resource.cur = 0;
         expect(deckFor(state, game, battle).some(choice => choice.card.type === 'power')).toBe(false);
+    });
+
+    it('appends legal alternate-target variants after primary choices without changing default order or IDs', () => {
+        const { game, state } = battleGame();
+        const offered = deckFor(state, game);
+        const strike = offered[0];
+        expect(strike.card.type).toBe('strike');
+        expect(strike.card.default).toBe(true);
+        expect(strike.card.groupId).toBe(strike.id);
+
+        const strikeGroup = offered.filter(choice => choice.card.groupId === strike.id);
+        const foes = standingFoes(state.battle);
+        expect(foes.length).toBeGreaterThan(1);
+        expect(strikeGroup).toHaveLength(foes.length);
+        expect(new Set(strikeGroup.map(choice => choice.card.targetId))).toEqual(new Set(foes.map(actor => actor.id)));
+        expect(strikeGroup.slice(1).every(choice => choice.card.default === false)).toBe(true);
+        expect(strikeGroup.slice(1).every(choice => typeof choice.chance === 'number')).toBe(true);
+
+        const showdown = clone(state.battle);
+        showdown.frame = 'showdown';
+        const showdownDefend = deckFor(state, game, showdown).find(choice => choice.card.type === 'defend');
+        expect(showdownDefend.text).toContain('Alibi');
+
+        const chase = clone(state.battle);
+        chase.frame = 'chase';
+        const chaseMove = deckFor(state, game, chase).find(choice => choice.card.type === 'reposition');
+        expect(chaseMove.text).toContain('shortcut');
     });
 
     it('applies the tier retreat modifier and drops retreat when the way out is shut', () => {

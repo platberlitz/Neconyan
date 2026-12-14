@@ -358,8 +358,6 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 #bk-root[data-bk-sprite-bias='right']:not([data-bk-layout='tactical-minimal']) .bk-stage-actors[data-bk-duo='true'] .bk-actor-primary { inset-inline-start: auto; inset-inline-end: var(--bk-d2-e, 4%); inset-block-end: var(--bk-d2-y, 18%); }
 #bk-root[data-bk-sprite-bias='right']:not([data-bk-layout='tactical-minimal']) .bk-stage-actors[data-bk-duo='true'] .bk-actor-secondary { inset-inline-start: var(--bk-d1-s, 4%); inset-inline-end: auto; inset-block-end: var(--bk-d1-y, 18%); }
 #bk-root .bk-actor-slot[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-actor-sprite { max-height: 156px; max-width: 156px; border-radius: 0.75rem; object-fit: cover; object-position: 50% 18%; border: 2px solid color-mix(in srgb, var(--neco-ginger) 55%, var(--neco-border)); background: var(--neco-surface); }
-#bk-root .bk-party-strip .bk-actor-chip[data-bk-kind='pc'] { --bk-medallion: 68px; }
-#bk-root .bk-party-strip .bk-actor-chip[data-bk-kind='pc'] .bk-medallion[data-bk-has-sprite='true'] .bk-actor-sprite { inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); }
 
 @media not all and (max-width: 768px) {
     #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque']) .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: 0; --bk-d1-y: 0; --bk-d1-w: 48%; --bk-d1-h: 86%; --bk-d2-e: 4%; --bk-d2-y: 26%; --bk-d2-w: 44%; --bk-d2-h: 59%; }
@@ -387,9 +385,6 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
     #bk-root:is([data-bk-layout='cinema-dock'], [data-bk-layout='storybook-folio'], [data-bk-layout='casebook-column']) .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: 4%; --bk-d1-y: 0; --bk-d1-w: 46%; --bk-d1-h: 88%; --bk-d2-e: 4%; --bk-d2-y: 0; --bk-d2-w: 44%; --bk-d2-h: 84%; }
     #bk-root[data-bk-layout='tactical-minimal'] .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: auto; --bk-d1-e: 30%; --bk-d1-y: 0; --bk-d1-w: 28%; --bk-d1-h: 92%; --bk-d2-e: 2%; --bk-d2-y: 0; --bk-d2-w: 28%; --bk-d2-h: 88%; }
     #bk-root .bk-actor-slot[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-actor-sprite { max-height: 112px; max-width: 112px; }
-    #bk-root .bk-party-strip .bk-actor-chip[data-bk-kind='pc'], #bk-root .bk-party-strip .bk-actor-chip[data-bk-kind='pc'] .bk-medallion { --bk-medallion: 36px; }
-    #bk-root .bk-party-strip .bk-actor-chip[data-bk-kind='pc'] .bk-medallion { flex: 0 0 auto; width: 36px; height: 36px; }
-    #bk-root .bk-party-strip .bk-actor-chip[data-bk-kind='pc'] .bk-medallion[data-bk-has-sprite='true'] .bk-actor-sprite { inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
     #bk-root .bk-as-pack-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -425,14 +420,8 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
     #bk-root .bk-prop-drawer-overlay { align-items: flex-end; padding: 0.5rem; }
 }
 
-/* Wave 4: Stage & Battle Animations */
+/* Wave 4: Stage Animations (battle medallion motion cues live in neconyan-boxes-and-kitties-battle.css) */
 #bk-root .bk-stage-bg-prev { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; z-index: 0; }
-#bk-root[data-bk-motion='follow']:not([data-bk-perf='lite']) .bk-medallion[data-bk-motion-cue] { transition: box-shadow 160ms ease-out; }
-#bk-root .bk-medallion[data-bk-motion-cue='hit'] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--neco-ginger) 85%, var(--neco-ink)); }
-#bk-root .bk-medallion[data-bk-motion-cue='guard'] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--neco-ink) 55%, var(--neco-border)); }
-#bk-root .bk-medallion[data-bk-motion-cue='status'] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--neco-ginger) 62%, var(--neco-border)); }
-@media (prefers-reduced-motion: reduce) { #bk-root[data-bk-motion='follow']:not([data-bk-perf='lite']) .bk-medallion[data-bk-motion-cue] { transition: none; } }
-body.reduced-motion #bk-root[data-bk-motion='follow']:not([data-bk-perf='lite']) .bk-medallion[data-bk-motion-cue] { transition: none; }
 
 /* Mid-campaign Models, profiles & scene art popups */
 body.bk-open #bk-models-popup, body.bk-open #bk-scene-art-popup { display: flex; flex-direction: column; gap: 0.85rem; text-align: left; color: var(--neco-ink); }

@@ -408,9 +408,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
     }
 
-    async function choose(choice) {
+    async function choose(choice, { confirmed = false } = {}) {
         if (view.state.phase !== 'awaiting-choice') return;
-        if (choice.risk === 'deadly' && confirmId !== choice.id) {
+        if (choice.risk === 'deadly' && !confirmed && confirmId !== choice.id) {
             confirmId = choice.id;
             renderChoices();
             choicesBox.querySelector(`[data-choice-id="${CSS.escape(choice.id)}"]`)?.focus();
@@ -483,58 +483,38 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }, freeActionText);
     }
 
-    // Only stances that differ from what each member already holds travel with the move.
     function stanceChanges() {
-        const battle = view.state.mode === 'battle' ? view.state.battle : null;
+        const battle = inBattle(view.state);
         if (!battle) return null;
         const changed = {};
-        for (const actor of battle.actors || []) {
-            if (actor.kind !== 'member' || !stances[actor.id]) continue;
-            if (stances[actor.id] !== (actor.stance || 'balanced')) changed[actor.id] = stances[actor.id];
+        for (const a of battle.actors || []) {
+            if (a.kind === 'member' && stances[a.id] && stances[a.id] !== (a.stance || 'balanced')) changed[a.id] = stances[a.id];
         }
         return Object.keys(changed).length ? changed : null;
     }
 
     function pickStance(memberId, stance) {
         stances = { ...stances, [memberId]: stance };
-        for (const node of element.querySelectorAll('.bk-stance')) {
-            if (node.dataset.memberId !== memberId) continue;
-            node.setAttribute('aria-pressed', String(node.dataset.stance === stance));
+        for (const n of element.querySelectorAll('.bk-stance')) {
+            if (n.dataset.memberId === memberId) n.setAttribute('aria-pressed', String(n.dataset.stance === stance));
         }
     }
 
-    async function reroll() {
-        if (view.state.phase !== 'awaiting-choice') return;
-        await intent(() => api.reroll(view.id, { seq: view.state.seq }));
-    }
-
-    async function advance({ advanceId, rest }) {
-        await intent(() => api.advance(view.id, { seq: view.state.seq, advanceId, rest }));
-    }
-
-    async function setParty(active) {
-        await intent(() => api.party(view.id, { seq: view.state.seq, active }));
-    }
-
-    async function resume() {
-        await intent(() => api.resume(view.id, { seq: view.state.seq }));
-    }
+    const seqBody = extra => ({ seq: view.state.seq, ...extra });
+    const reroll = () => view.state.phase === 'awaiting-choice' ? intent(() => api.reroll(view.id, seqBody())) : undefined;
+    const advance = ({ advanceId, rest }) => intent(() => api.advance(view.id, seqBody({ advanceId, rest })));
+    const setParty = active => intent(() => api.party(view.id, seqBody({ active })));
+    const resume = () => intent(() => api.resume(view.id, seqBody()));
 
     function isOpeningWaiting(target = view) {
-        const state = target?.state;
-        const turns = Array.isArray(state?.turns) ? state.turns : [];
-        return Boolean(target?.storyteller?.openingPending && state?.opening?.source === 'template' && !turns.length);
+        const s = target?.state;
+        return Boolean(target?.storyteller?.openingPending && s?.opening?.source === 'template' && !(s?.turns?.length));
     }
 
     function canRetryOpening(target = view) {
-        const state = target?.state;
-        const notice = target?.storyteller?.notice;
-        if (!state || state.status !== 'active') return false;
-        if (state.phase !== 'awaiting-choice' || (state.turns?.length ?? 0) > 0) return false;
-        if (state.opening?.source !== 'template') return false;
-        if (target?.storyteller?.openingPending) return false;
-        if (notice?.step !== 'opening') return false;
-        return notice.reason !== 'offline_mode' && notice.reason !== 'no_connection';
+        const s = target?.state;
+        const n = target?.storyteller?.notice;
+        return Boolean(s?.status === 'active' && s.phase === 'awaiting-choice' && !(s.turns?.length) && s.opening?.source === 'template' && !target?.storyteller?.openingPending && n?.step === 'opening' && n.reason !== 'offline_mode' && n.reason !== 'no_connection');
     }
 
     async function retryOpening() {
@@ -758,8 +738,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const battle = inBattle(state);
         if (!offered.length) return;
         const setKey = `${state.seq}:${state.choices?.set}`;
-        const plaques = offered.map((choice, index) => {
-            const node = plaque(choice, { state: submittingFreeAction ? 'locked' : 'rest', onChoose: () => choose(choice) });
+        const primary = battle && battleView ? offered.filter(choice => choice.card?.default !== false) : offered;
+        const plaques = primary.map((choice, index) => {
+            const node = plaque(choice, {
+                state: submittingFreeAction ? 'locked' : 'rest',
+                onChoose: () => (battle && battleView ? battleView.preview(choice) : choose(choice)),
+            });
             node.dataset.bkChoiceIndex = String(index + 1);
             if (submittingFreeAction) node.disabled = true;
             if (confirmId === choice.id) {
@@ -769,7 +753,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return node;
         });
         const deck = battle && battleView
-            ? battleView.deck(view, offered.map((choice, index) => ({ choice, node: plaques[index] })), setKey)
+            ? battleView.deck(view, primary.map((choice, index) => ({ choice, node: plaques[index] })), setKey, offered)
             : [h('div', { class: 'bk-plaques', role: 'group', 'aria-label': battle ? 'Battle moves' : 'Choices' }, plaques)];
         const encounter = !battle && state.choices?.encounter
             ? h('div', { class: 'bk-encounter' }, [
@@ -788,7 +772,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         ).filter(Boolean));
         pillWanted = true;
         syncPill();
-        pill.textContent = choiceCountLabel(offered.length);
+        pill.textContent = choiceCountLabel(primary.length);
         if (sayFocused) choicesBox.querySelector('#bk-say-input')?.focus({ preventScroll: true });
         else if (freeFocused) choicesBox.querySelector('#bk-free-action-input')?.focus({ preventScroll: true });
         if (setKey !== lastSetKey) {
@@ -893,9 +877,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     // Section 8.20: while a battle runs, the lazy battle view takes the plate, the sheet and the deck.
     function loadBattleView() {
-        battleLoading ??= import('./battle.js').then(({ createBattleView }) => {
+        battleLoading ??= Promise.all([
+            import('./battle.js'),
+            actions.ensureBattleStyles?.(),
+        ]).then(([{ createBattleView }]) => {
             if (destroyed) return;
-            battleView = createBattleView({ kittyless, onStance: pickStance, onSheet: () => showSheet('campaign') });
+            battleView = createBattleView({ kittyless, onStance: pickStance, onSheet: () => showSheet('campaign'), onChoose: choose });
             battleHolder.append(battleView.stage);
             battleSideHolder.append(battleView.side);
             if (inBattle(view.state)) {

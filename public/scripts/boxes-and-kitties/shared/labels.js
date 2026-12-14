@@ -1,6 +1,7 @@
 import { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel, tierLabel, titleCase } from './hall-labels.js';
+import { STANCE_CHOICES, bandLabel, calloutLevelLabel, clockLine, roleLabel, stanceLabel, statusLabel } from './core-labels.js';
 
-export { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel, tierLabel };
+export { STANCE_CHOICES, bandLabel, calloutLevelLabel, clockLine, endingClassLabel, formatDate, lengthLabel, roleLabel, stanceLabel, statusLabel, tierDisplayLabel, tierLabel };
 
 const TIER_NOTES = Object.freeze({
     housecat: 'Gentle odds, two Second Winds.',
@@ -39,15 +40,6 @@ const SKILL_ICONS = Object.freeze({
     deceive: 'fa-masks-theater',
     intimidate: 'fa-bolt',
     fate: 'fa-dice-d20',
-});
-
-const BAND_LABELS = Object.freeze({
-    trivial: 'Trivial',
-    easy: 'Easy',
-    standard: 'Standard',
-    hard: 'Hard',
-    severe: 'Severe',
-    desperate: 'Desperate',
 });
 
 const RISK_LABELS = Object.freeze({
@@ -93,18 +85,6 @@ const ADVANCE_LABELS = Object.freeze({
     hardy: 'Grow tougher',
 });
 
-const STATUS_LABELS = Object.freeze({
-    wounded: 'Wounded',
-    bleeding: 'Bleeding',
-    poisoned: 'Poisoned',
-    frightened: 'Frightened',
-    exhausted: 'Exhausted',
-    marked: 'Marked',
-    cornered: 'Cornered',
-    inspired: 'Inspired',
-    hidden: 'Hidden',
-});
-
 export function tierNote(tier) {
     return TIER_NOTES[tier] ?? '';
 }
@@ -117,20 +97,12 @@ export function skillIcon(skill) {
     return SKILL_ICONS[skill] ?? 'fa-dice-d20';
 }
 
-export function bandLabel(band) {
-    return BAND_LABELS[band] ?? titleCase(band);
-}
-
 export function riskLabel(risk) {
     return RISK_LABELS[risk] ?? titleCase(risk);
 }
 
 export function riskPips(risk) {
     return RISK_PIPS[risk] ?? 1;
-}
-
-export function statusLabel(status) {
-    return STATUS_LABELS[status] ?? titleCase(status);
 }
 
 // Outcome and status words come from the server's ids, so they never become exact interface keys that would collide with
@@ -160,29 +132,6 @@ const FRAME_LABELS = Object.freeze({
 
 export function frameLabel(frame) {
     return FRAME_LABELS[frame] ?? 'Fight';
-}
-
-const ROLE_LABELS = Object.freeze({
-    vanguard: 'Vanguard',
-    striker: 'Striker',
-    support: 'Support',
-    controller: 'Controller',
-});
-
-export function roleLabel(role) {
-    return ROLE_LABELS[role] ?? 'Ally';
-}
-
-// Section 14.11.5: what each stance tells a party member to do.
-export const STANCE_CHOICES = Object.freeze([
-    Object.freeze({ id: 'balanced', label: 'Balanced', note: 'Fights as they see fit.' }),
-    Object.freeze({ id: 'aggressive', label: 'Aggressive', note: 'Hits harder, guards less.' }),
-    Object.freeze({ id: 'protective', label: 'Protective', note: 'Stays close and covers you.' }),
-    Object.freeze({ id: 'supportive', label: 'Supportive', note: 'Helps and sets up combos.' }),
-]);
-
-export function stanceLabel(stance) {
-    return STANCE_CHOICES.find(entry => entry.id === stance)?.label ?? 'Balanced';
 }
 
 const BATTLE_RESULT_LABELS = Object.freeze({
@@ -301,18 +250,8 @@ export function rerollLabel(choices, { tier, rerollsPerTurn = 1 } = {}) {
     return 'Reroll choices (1 left this turn)';
 }
 
-export function clockLine(label, clock) {
-    return `${label} ${Number(clock?.now) || 0} of ${Number(clock?.max) || 0}`;
-}
-
 export function choiceCountLabel(count) {
     return `${count} ${count === 1 ? 'choice' : 'choices'}`;
-}
-
-export function calloutLevelLabel(level) {
-    if (level >= 3) return 'Harsh reckoning';
-    if (level === 2) return 'Firm check';
-    return 'Gentle nudge';
 }
 
 export function rulingSummary(ruling, choice, names = {}) {

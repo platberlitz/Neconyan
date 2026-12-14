@@ -1,5 +1,5 @@
 import { button, h, icon, sectionTitle } from '../ui.js';
-import { calloutPlaque } from './tray.js';
+import { calloutPlaque } from './callout.js';
 
 const OUTCOMES = Object.freeze([
     ['CRITICAL SUCCESS', 'critical', 'Perfect'],

@@ -1,4 +1,5 @@
 import { readBattleBlock } from '../prompts/battle-block.js';
+import { hpShare, partyHarm, speedOrder, standing } from '../rules/battle-math.js';
 import { clone } from '../rules/canonical.js';
 import { battleStats } from '../rules/party.js';
 import { ACT_HP_FACTOR, BATTLE_STATUSES, BATTLE_TIERS, ENEMY_HARM, FRAMES } from '../rules/tables/battle-v1.js';
@@ -193,9 +194,16 @@ export function publicBattle(battle, context = {}) {
     if (!battle) {
         return null;
     }
-    const actors = Object.values(battle.actors ?? {})
+    const rawActors = Object.values(battle.actors ?? {});
+    const actors = rawActors
         .sort((a, b) => actorRank(a) - actorRank(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .map(actor => publicActor(actor, battle, context));
+    const likelyOrder = speedOrder(rawActors.filter(standing)).map(actor => actor.id);
+    const chaseLead = battle.frame === 'chase' ? (() => {
+        const partyPct = Math.round(hpShare(rawActors.filter(actor => actor.side === 'party')) * 100);
+        const foePct = Math.round(hpShare(rawActors.filter(actor => actor.side === 'foe')) * 100);
+        return { partyPct, foePct, diffPct: partyPct - foePct };
+    })() : null;
     const level = battle.round >= battle.escalationFrom ? battle.round - battle.escalationFrom + 1 : 0;
     return {
         encounterId: battle.encounterId,
@@ -211,6 +219,8 @@ export function publicBattle(battle, context = {}) {
         result: typeof battle.result === 'string' ? battle.result : null,
         yieldOffered: !!battle.yieldOffered,
         canEscape: battle.escape !== null,
+        likelyOrder,
+        chaseLead,
         objective: battle.objective ? {
             label: text(battle.objective.label),
             text: text(battle.objective.text),
@@ -270,7 +280,7 @@ export function publicBattleSummary(entry) {
     };
 }
 
-const CARD_FIELDS = ['type', 'style', 'powerId', 'itemKey', 'memberId', 'setup', 'situationalId', 'targetId', 'harmBand', 'status', 'to', 'noCheck'];
+const CARD_FIELDS = ['type', 'style', 'powerId', 'itemKey', 'memberId', 'setup', 'situationalId', 'targetId', 'harmBand', 'status', 'to', 'noCheck', 'groupId', 'default'];
 
 export function publicCard(card) {
     const view = {};
@@ -278,6 +288,13 @@ export function publicCard(card) {
         if (card[field] !== undefined) {
             view[field] = card[field];
         }
+    }
+    if (card.harmBand) {
+        view.harmRange = [
+            partyHarm(card.harmBand, 'partial'),
+            partyHarm(card.harmBand, 'success'),
+            partyHarm(card.harmBand, 'criticalSuccess'),
+        ];
     }
     return view;
 }

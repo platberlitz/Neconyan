@@ -15,6 +15,7 @@ const BASE_STYLESHEETS = Object.freeze([
     ['bk-effects-stylesheet', `css/neconyan-boxes-and-kitties-effects.css?v=${STYLESHEET_VERSION}`],
 ]);
 const STUDIO_STYLESHEET_HREF = `css/neconyan-boxes-and-kitties-studio.css?v=${STYLESHEET_VERSION}`;
+const BATTLE_STYLESHEET_HREF = `css/neconyan-boxes-and-kitties-battle.css?v=${STYLESHEET_VERSION}`;
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -79,19 +80,22 @@ function ensureStyles() {
     return Promise.all(loads);
 }
 
-function ensureStudioStyles() {
-    const loading = loadStylesheetAsync(STUDIO_STYLESHEET_HREF, { id: 'bk-studio-stylesheet', priority: 'high' });
-    const studioLink = document.getElementById('bk-studio-stylesheet');
+function ensureLazyStyles(href, id) {
+    const loading = loadStylesheetAsync(href, { id, priority: 'high' });
+    const link = document.getElementById(id);
     const vars = document.getElementById('bk-ui-vars');
-    if (studioLink) {
+    if (link) {
         if (vars?.parentNode) {
-            if (studioLink.nextSibling !== vars) vars.before(studioLink);
+            if (link.nextSibling !== vars) vars.before(link);
         } else {
-            placeBeforeCustomStyle(studioLink);
+            placeBeforeCustomStyle(link);
         }
     }
     return loading;
 }
+
+const ensureStudioStyles = () => ensureLazyStyles(STUDIO_STYLESHEET_HREF, 'bk-studio-stylesheet');
+const ensureBattleStyles = () => ensureLazyStyles(BATTLE_STYLESHEET_HREF, 'bk-battle-stylesheet');
 
 function setUiVars(genre) {
     if (session) session.genre = genre;
@@ -497,6 +501,7 @@ async function showTable(state, view) {
             safeLook: () => void lookControls(state).resetCustomCss(view.id),
             artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
             assetStudio: (slot = '') => void showAssetStudio(state, { campaignId: view.id, slot }),
+            ensureBattleStyles,
         },
     });
     show(state, 'table', table.element, { campaignId: view.id });

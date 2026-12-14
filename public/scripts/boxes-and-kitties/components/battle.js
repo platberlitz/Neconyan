@@ -1,5 +1,5 @@
 import { h } from '../ui.js';
-import { STANCE_CHOICES } from '../shared/labels.js';
+import { STANCE_CHOICES } from '../shared/core-labels.js';
 
 // Section 14.11.5: a stance is picked between rounds and travels with the next move.
 export function stancePicker(actor, picked, onStance) {

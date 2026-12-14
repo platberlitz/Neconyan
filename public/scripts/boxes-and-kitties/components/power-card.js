@@ -1,6 +1,15 @@
 import { h, icon } from '../ui.js';
-import { cardGroup, cardIcon, cooldownLine, drawbackWords, exitLine, inertReason, isExitCard } from '../shared/battle-labels.js';
-import { bandLabel, statusLabel } from '../shared/labels.js';
+import {
+    cardGroup,
+    cardIcon,
+    cooldownLine,
+    drawbackWords,
+    exitLine,
+    harmRangeText,
+    inertReason,
+    isExitCard,
+} from '../shared/battle-labels.js';
+import { bandLabel, statusLabel } from '../shared/core-labels.js';
 
 function powerSeals(power, resource) {
     const seals = [];
@@ -23,11 +32,14 @@ function swapSealIcon(node, name) {
 // Section 8.20.3: the same plaque, dressed for what the card does.
 export function decorateCard(node, choice, { powers = [], battle = null } = {}) {
     const card = choice.card || {};
+    const frame = battle?.frame || 'fight';
     node.dataset.bkGroup = cardGroup(card);
-    swapSealIcon(node, cardIcon(card));
+    swapSealIcon(node, cardIcon(card, frame));
     const names = Object.fromEntries((battle?.actors || []).map(actor => [actor.id, actor.name]));
     const pc = (battle?.actors || []).find(actor => actor.kind === 'pc');
     const notes = [];
+    const range = harmRangeText(card.harmRange, frame);
+    if (range) notes.push(h('span', { class: 'bk-card-note bk-card-harm', text: range }));
     if (card.type === 'power') {
         node.classList.add('bk-power');
         const power = powers.find(entry => entry.id === card.powerId);
@@ -45,7 +57,7 @@ export function decorateCard(node, choice, { powers = [], battle = null } = {}) 
         notes.push(h('span', { class: 'bk-card-note', text: `Sets up ${names[card.memberId] || 'an ally'}` }));
     } else if (isExitCard(card)) {
         node.classList.add('bk-exit');
-        notes.push(h('span', { class: 'bk-card-note', text: exitLine(card) }));
+        notes.push(h('span', { class: 'bk-card-note', text: exitLine(card, frame) }));
     }
     if (notes.length) node.append(h('span', { class: 'bk-card-notes' }, notes));
     return node;

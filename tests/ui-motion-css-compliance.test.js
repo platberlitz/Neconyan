@@ -112,6 +112,10 @@ const stylesheets = [
         url: new URL('../public/css/neconyan-boxes-and-kitties-effects.css', import.meta.url),
     },
     {
+        name: 'Boxes & Kitties Battle',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-battle.css', import.meta.url),
+    },
+    {
         name: 'Story Mode Workshop',
         url: new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/workshop.css', import.meta.url),
     },
