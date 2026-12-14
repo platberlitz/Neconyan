@@ -110,7 +110,7 @@ export function createLookEditor({ style, onChange, onSafeBypass, onResetCss }) 
         const bytes = utf8Bytes(current.css);
         meter.textContent = `${bytes} / ${LOOK_CSS_MAX_BYTES} B · ${compiled.ruleCount} ${compiled.ruleCount === 1 ? 'rule' : 'rules'}`;
         if (!current.css.trim()) {
-            summary.textContent = 'Custom CSS only styles the play stage and message bubbles. Studio controls, exit buttons, and Safe look stay untouched.';
+            summary.textContent = 'Custom CSS only styles the play stage and message bubbles. Studio controls and Safe look stay untouched.';
         } else if (!current.enabled) {
             summary.textContent = 'Custom CSS is saved but turned off. Turn it on when you are ready to preview it.';
         } else {

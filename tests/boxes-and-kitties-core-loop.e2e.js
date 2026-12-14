@@ -9,19 +9,25 @@ import { ROOT, beginCampaign, currentTurnNumber, goToChoicesPage, layoutProblems
 
 test.describe.configure({ mode: 'serial' });
 
-// Phones show the story, the sheet and the journal one at a time; desktops show them side by side.
+// Phones open the sheet and journal as slide-up drawers over the stage; desktops show them side by side.
 async function checkPanes(page, phone) {
     const sheet = page.locator(`${ROOT} .bk-sheet`);
     const choices = page.locator(`${ROOT} .bk-choices`);
+    const tableView = page.locator(`${ROOT} .bk-table-view`);
+    const scrim = page.locator(`${ROOT} .bk-drawer-scrim`);
     await expect(page.locator(`${ROOT} .bk-tabs`)).toBeVisible({ visible: phone });
     if (!phone) {
         await expect(sheet).toBeVisible();
         return;
     }
     await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='sheet']`), phone);
+    await expect(tableView).toHaveAttribute('data-bk-drawer', 'sheet');
     await expect(sheet).toBeVisible();
-    await expect(choices).toBeHidden();
+    await expect(scrim).toBeVisible();
     await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='story']`), phone);
+    await expect(tableView).toHaveAttribute('data-bk-drawer', 'closed');
+    await expect(sheet).toBeHidden();
+    await expect(scrim).toBeHidden();
     await expect(choices).toBeVisible();
 }
 

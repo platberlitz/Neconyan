@@ -55,9 +55,9 @@ const PREVIEW_GMS = Object.freeze([
         id: 'beau',
         name: 'Beau',
         sprite: 'img/boxes-and-kitties/core/gm-beau-neutral.webp',
-        line: 'Rain needles the lantern quay, my lord. The gate guard squints up at the bell tower, hand on his whistle (´• ω •`)ゞ',
+        line: 'Rain needles the lantern quay, my lord. The gate guard squints up at the bell tower, hand on his whistle (´•ω•`)',
         lines: {
-            normal: 'Rain needles the lantern quay, my lord. The gate guard squints up at the bell tower, hand on his whistle (´• ω •`)ゞ',
+            normal: 'Rain needles the lantern quay, my lord. The gate guard squints up at the bell tower, hand on his whistle (´•ω•`)',
             exclaim: 'Watch out, my lord! The gate bell is about to ring!! (>_<)',
             question: 'Wait... did the ferryman just slip the lantern key into your coat?',
             whisper: '(Keep low behind the rain barrel, my lord... two guards just turned the corner.)',
@@ -193,7 +193,7 @@ const VALUE_LABELS = Object.freeze({
 
 const FIELD_NOTES = Object.freeze({
     'stage.persona': 'Auto shows your Persona sprite when you speak and beside the speaker where space fits. Always keeps it on stage when the layout allows. Off hides the stage figure and keeps your name badge.',
-    'stage.props': 'Show safe HTML posters, letters, and clues on stage, or keep them as plain text.',
+    'stage.props': 'Show safe HTML props on stage, or keep them as plain text.',
     'surface.motion': 'Follow device motion settings, or turn off stage and battle animations.',
     'type.flow': 'Book pages show one speaker per page. Classic scroll lists the whole story down one column.',
     'bubble.autoComic': 'Default on in Comic / Manga. Choose On to turn automatic shout, question, whisper, and thought cues on in any bubble style.',
@@ -202,7 +202,7 @@ const FIELD_NOTES = Object.freeze({
     'plaques.speech': 'Phones always keep the pill.',
     'plaques.freeAction': 'Always available. Phones use the Act or speak sheet; wide screens choose a pill or inline bar.',
     'plaques.odds': 'The ruling card always shows the exact target.',
-    'battle.harm': 'Every intent, your Health and Guard, and who is down always stay in view.',
+    'battle.harm': 'Every enemy intent and your party\'s Health and Guard stay in view.',
     'battle.partyStrip': 'On phones the party stays one tap away.',
 });
 
@@ -419,7 +419,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         ]),
         notes: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'notes' } }, [
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prose' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Prose, polish and banned names')]),
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Prose polish & banned names')]),
                 proseHost,
             ]),
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'trope-guard' } }, [
@@ -1394,7 +1394,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const noteText = isSealed
             ? 'This campaign is sealed in the archive. Persona voice can no longer be changed.'
             : (isCampaign
-                ? 'Applies from the next turn and is noted in the Chronicle. Choices, rolls, damage and deaths stay locked to the rules.'
+                ? 'Applies from the next turn and is noted in the Chronicle. Rolls and game rules stay locked.'
                 : 'Default for new campaigns (off by default). Lets the Game Master write short spoken lines and small reactions for your character.');
         personaVoiceHost.replaceChildren(
             h('div', { class: 'bk-studio-field bk-studio-persona-voice' }, [
@@ -1460,8 +1460,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const noteText = isSealed
             ? 'This campaign is sealed in the archive. Downloaded art can no longer be changed.'
             : (isCampaign
-                ? 'Applies to this campaign. Automatically matches installed art packs to scenes, companions and foes; explicit Asset Studio choices stay intact.'
-                : 'Default for new campaigns (on by default). Automatically matches installed art packs to scenes, companions and foes.');
+                ? 'Applies to this campaign. Matches installed art packs to scenes and cast automatically; explicit Asset Studio choices stay intact.'
+                : 'Default for new campaigns (on by default). Matches installed art packs to scenes and cast automatically.');
         artPacksHost.replaceChildren(
             h('div', { class: 'bk-studio-field bk-studio-art-packs' }, [
                 h('label', { class: 'bk-accept', for: 'bk-studio-use-art-packs' }, [
@@ -1556,8 +1556,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             inputId: 'bk-custom-prompt-input',
             label: isCampaign ? 'Campaign narrator notes (optional)' : 'Default narrator notes (optional)',
             description: isCampaign
-                ? 'Adjust tone, wording and pacing across active campaigns. Frozen hard rules stay locked and cannot be changed.'
-                : 'Global tone, wording and pacing notes across active campaigns. Frozen hard rules always take priority.',
+                ? 'Adjust tone and pacing across active campaigns. Frozen hard rules stay locked.'
+                : 'Global tone and pacing notes across active campaigns. Frozen hard rules always take priority.',
             readOnly: isSealed,
             readOnlyReason: isSealed ? 'This campaign is sealed in the archive. Narrator notes can no longer be changed.' : '',
             saveLabel: isCampaign ? 'Save campaign notes' : 'Save default notes',

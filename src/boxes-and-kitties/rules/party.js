@@ -97,7 +97,7 @@ const GM_DRAFTS = {
             mode: 'custom',
             cards: [
                 { name: 'Silver Tray Parry', description: 'The tray comes up exactly where the blow was going to land.', domain: 'martial', kind: 'guard', skill: 'defence', band: 'light', target: 'ally', range: 'mid', cost: 1, cooldown: 2, drawback: 'exposed' },
-                { name: 'Impeccable Timing', description: 'A step, a sweep, and the foe is suddenly off balance.', domain: 'martial', kind: 'attack', skill: 'melee', band: 'solid', target: 'single', range: 'close', cost: 2, cooldown: 1, rider: { status: 'staggered', rounds: 1 }, drawback: 'exposed' },
+                { name: 'Impeccable Timing', description: 'One quick step and a low sweep leave the foe off balance.', domain: 'martial', kind: 'attack', skill: 'melee', band: 'solid', target: 'single', range: 'close', cost: 2, cooldown: 1, rider: { status: 'staggered', rounds: 1 }, drawback: 'exposed' },
             ],
         },
     },

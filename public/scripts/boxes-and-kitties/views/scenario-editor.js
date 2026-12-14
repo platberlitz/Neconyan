@@ -14,7 +14,7 @@ const PREMISE = Object.freeze([
 const NOTES_MAX = 2000;
 const SEED_PLACES = 6;
 const SEED_PEOPLE = 8;
-const WORLD_NOTE = 'Changing the genre, premise or seeds means a new world is written when you begin.';
+const WORLD_NOTE = 'Changing the genre or premise means a new world is written when you begin.';
 
 let fieldCount = 0;
 

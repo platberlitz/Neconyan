@@ -19,7 +19,7 @@ export const SURPRISE_CAPS = Object.freeze({ title: 80, pitch: 300, setting: 300
 export const SURPRISE_FRAMES = Object.freeze([
     { id: 'escort', title: 'The Road from {region}', hook: 'see {ally} safely from {place1} to {place3}', role: 'A guide sworn to keep {ally} alive', objective: 'Bring {ally} to {place3} before the road closes' },
     { id: 'siege', title: 'The Siege of {region}', hook: 'hold {place1} until help comes', role: 'The last defender anyone trusts', objective: 'Keep {place1} standing until the siege breaks' },
-    { id: 'heist', title: 'The {region} Job', hook: 'take what {foe} keeps at {place3}', role: 'A thief with one last debt to pay', objective: 'Get in, get the prize from {place3} and get out' },
+    { id: 'heist', title: 'The {region} Job', hook: 'take what {foe} keeps at {place3}', role: 'A thief with one last debt to pay', objective: 'Slip into {place3} and get out with the prize' },
     { id: 'investigation', title: 'The {region} Inquiry', hook: 'find out what really happened at {place2}', role: 'An investigator nobody asked for', objective: 'Name the truth behind what happened at {place2}' },
     { id: 'pilgrimage', title: 'The Pilgrimage to {region}', hook: 'walk the old way to {place3}', role: 'A pilgrim carrying a promise', objective: 'Reach {place3} and finish the rite' },
     { id: 'escape', title: 'Flight from {region}', hook: 'get out of {region} before {foe} closes it', role: 'A prisoner with a narrow window', objective: 'Escape {region} by way of {place3}' },

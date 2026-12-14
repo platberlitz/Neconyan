@@ -286,7 +286,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         const previous = [...list.childNodes];
         const nextNodes = items.length
             ? items.map(card)
-            : [h('p', { class: 'bk-quiet bk-scn-empty', text: 'Nothing here yet. Customise a bundled scenario, make your own or import a file.' })];
+            : [h('p', { class: 'bk-quiet bk-scn-empty', text: 'Nothing here yet. Customise a bundled scenario or import a file to start your collection.' })];
         keepLoadedImages(previous, nextNodes);
         list.replaceChildren(...nextNodes);
     }

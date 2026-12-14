@@ -109,8 +109,8 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
             polishMsg,
         ]),
         textBlock('bk-mp-custom-prompt', 'Narrative instructions (global)',
-            'Adjust tone, wording and pacing across active campaigns. Frozen hard rules stay locked and cannot be changed.',
-            'Tone, wording or pacing notes applied to all active campaigns...',
+            'Adjust tone and pacing across active campaigns. Frozen hard rules stay locked.',
+            'Tone or pacing notes applied to all active campaigns...',
             snap?.values?.customPrompt || '', Number(rules?.customPromptMaxChars) || 1200,
             'Save narrative notes', 'customPrompt', 'Saved global narrative instructions.', 'Narrative instructions could not be saved.'),
         textBlock('bk-mp-art-instructions', 'Image generation instructions (global)',
@@ -123,7 +123,7 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
     decField.draw();
 
     await new Popup(body, POPUP_TYPE.TEXT, null, {
-        title: 'Models, profiles and global settings',
+        title: 'Models & global settings',
         okButton: 'Done',
         cancelButton: false,
         wide: true,

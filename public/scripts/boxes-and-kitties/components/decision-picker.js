@@ -188,7 +188,7 @@ export function decisionPickerField({
     ]);
 
     const advanced = h('details', { class: 'bk-setup-extra', dataset: { bkDecisionAdvanced: 'true' } }, [
-        h('summary', { class: 'bk-setup-extra-summary', text: 'Threshold, profile, and backups' }),
+        h('summary', { class: 'bk-setup-extra-summary', text: 'Threshold & backups' }),
         h('div', { class: 'bk-setup-extra-body' }, [
             fieldRow('Confidence threshold', thresholdInput),
             fieldRow('Saved connection profile (optional)', profileSelect),
@@ -199,7 +199,7 @@ export function decisionPickerField({
 
     const note = h('p', {
         class: 'bk-quiet bk-studio-note',
-        text: 'A yes-or-no model checks the story, cards, spoken lines, powers and party tactics. It never touches a roll, and the table plays the same without it.',
+        text: 'A yes-or-no model checks story beats and battle tactics. It never touches a roll, and the table plays the same without it.',
     });
 
     const element = h('div', {

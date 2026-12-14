@@ -399,6 +399,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         class: 'bk-drawer-scrim',
         'aria-label': 'Close panel',
         tabindex: '-1',
+        hidden: true,
         onclick: () => setTab('story'),
     });
     const right = h('div', { class: 'bk-right' }, [
@@ -430,6 +431,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         tab = id;
         element.dataset.bkTab = id;
         element.dataset.bkDrawer = id === 'story' ? 'closed' : id;
+        drawerScrim.hidden = id === 'story';
         drawerTitle.textContent = id === 'journal' ? 'Journal' : 'Sheet';
         for (const node of tabButtons) node.setAttribute('aria-selected', String(node.dataset.bkTab === id));
         scroller.scrollTop = 0;

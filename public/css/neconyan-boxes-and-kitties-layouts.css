@@ -39,16 +39,16 @@
 /* Page continuation badge (e.g. 1/2) inside paginated dialogue bubbles */
 #bk-root .bk-bubble-part { margin-inline-start: auto; padding: 0.0625rem 0.375rem; border-radius: 999px; background: color-mix(in oklch, var(--neco-ginger) 20%, transparent); color: var(--bk-accent-ink); font-size: 0.6875rem; font-variant-numeric: tabular-nums; font-weight: 700; }
 
-/* Crisp single-row pager bar on table views */
-#bk-root .bk-table-view .bk-pager-bar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0.3125rem; }
+/* Pager bar on table views */
+#bk-root .bk-table-view .bk-pager-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3125rem; }
 #bk-root .bk-table-view .bk-pager-status { flex: 0 0 auto; white-space: nowrap; }
-#bk-root .bk-table-view .bk-pager-extras { display: flex; flex-wrap: nowrap; flex: 0 1 auto; gap: 0.25rem; min-width: 0; }
+#bk-root .bk-table-view .bk-pager-extras { display: flex; flex-wrap: nowrap; flex: 0 0 auto; gap: 0.25rem; }
 #bk-root .bk-table-view .bk-pager-bar button { white-space: nowrap; }
 
 /* Drawer chrome hidden on desktop */
 #bk-root .bk-drawer-scrim, #bk-root .bk-drawer-header { display: none; }
 
-/* 1. Phantom Stage (Persona 5-inspired: bold angled dark card + tilted accent nameplate) */
+/* 1. Phantom Stage */
 #bk-root[data-bk-layout='phantom-stage'] .bk-bubble { position: relative; margin-top: 1.25rem; border: 2px solid var(--bk-stage-border); border-radius: 4px; background: var(--bk-stage-dark); color: var(--bk-stage-dark-ink); box-shadow: 0 10px 24px color-mix(in oklch, var(--bk-dark) 52%, transparent), 4px 4px 0 var(--neco-ginger); }
 #bk-root[data-bk-layout='phantom-stage'] .bk-bubble-media { display: none; }
 #bk-root[data-bk-layout='phantom-stage'] .bk-bubble-head { display: inline-flex; align-items: center; gap: 0.375rem; width: fit-content; margin-top: -1.375rem; margin-bottom: 0.375rem; padding: 0.25rem 0.75rem; border: 2px solid var(--bk-stage-dark); background: var(--neco-ginger); color: var(--neco-on-accent); transform: rotate(-1.5deg); box-shadow: 3px 3px 0 var(--bk-stage-dark); }
@@ -93,10 +93,13 @@
 #bk-root[data-bk-layout='casebook-column'] .bk-plaque[data-bk-choice-index]::before { content: attr(data-bk-choice-index) '.'; color: var(--neco-ginger); font-variant-numeric: tabular-nums; font-weight: 800; margin-inline-end: 0.5rem; align-self: start; }
 #bk-root[data-bk-layout='casebook-column'] .bk-plaque .bk-odds { color: color-mix(in oklch, var(--neco-ginger) 85%, var(--bk-stage-dark-ink)); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
 
-/* Hide legacy GM caption pill on game/VN layouts where stage sprite or dock portrait owns speaker presence */
+/* Game/VN layouts: hide legacy caption pill, clamp single-column dialogue grids */
 #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='cinema-dock'], [data-bk-layout='standing-stage'], [data-bk-layout='casebook-column'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-caption { display: none; }
+#bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='casebook-column'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-bubble { grid-template-columns: minmax(0, 1fr); }
+#bk-root :is(.bk-manuscript, .bk-pager, .bk-page, .bk-story) { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+#bk-root .bk-manuscript > * { min-width: 0; }
 
-/* 5. Pantheon Plaque (Hades-inspired: tall heroic sprite + double-bordered parchment plaque + dark crest) */
+/* 5. Pantheon Plaque */
 #bk-root[data-bk-layout='pantheon-plaque'] .bk-bubble { position: relative; margin-top: 1.5rem; border: 2px solid var(--bk-accent-line); border-radius: 6px; background: var(--bk-plaque-frame); color: var(--bk-ink); box-shadow: inset 0 0 0 3px var(--bk-plaque-frame), inset 0 0 0 4px var(--bk-rule), 0 12px 26px color-mix(in oklch, var(--bk-dark) 44%, transparent); }
 #bk-root[data-bk-layout='pantheon-plaque'] .bk-bubble-media { display: none; }
 #bk-root[data-bk-layout='pantheon-plaque'] .bk-bubble-head { position: relative; justify-self: start; max-width: 100%; margin-block-start: -1.5rem; display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.25rem 0.875rem; border: 1px solid var(--bk-accent-line); border-radius: 3px; background: var(--bk-stage-dark); color: var(--bk-stage-dark-ink); box-shadow: 0 4px 10px color-mix(in oklch, var(--bk-dark) 42%, transparent); }
@@ -153,9 +156,9 @@
  #bk-root[data-bk-layout='casebook-column'] .bk-stage-plate { width: fit-content; max-width: 90%; margin: 0.75rem; padding: 0.375rem 0.625rem; border-inline-start: 3px solid var(--neco-ginger); background: color-mix(in oklch, var(--bk-stage-dark) 88%, transparent); }
  #bk-root[data-bk-layout='casebook-column'] .bk-actor-primary { inset-inline-start: auto; inset-inline-end: 2%; width: 58%; height: calc(74% * var(--bk-actor-scale, 1)); }
  #bk-root[data-bk-layout='casebook-column'] .bk-manuscript { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; overflow-x: hidden; padding: 1rem; border-inline-start: 2px solid var(--neco-ginger); background: var(--bk-stage-dark); color: var(--bk-stage-dark-ink); }
- #bk-root[data-bk-layout='casebook-column'] .bk-table-view .bk-pager-bar { flex-wrap: wrap; justify-content: flex-start; gap: 0.25rem; }
- #bk-root[data-bk-layout='casebook-column'] .bk-table-view .bk-pager-dots { display: none; }
- #bk-root[data-bk-layout='casebook-column'] .bk-table-view .bk-pager-bar button { padding-inline: 0.4375rem; font-size: 0.8125rem; }
+ #bk-root:is([data-bk-layout='casebook-column'], [data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque']) .bk-table-view .bk-pager-dots { display: none; }
+ #bk-root:is([data-bk-layout='casebook-column'], [data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque']) .bk-table-view .bk-pager-bar button { padding-inline: 0.4375rem; font-size: 0.8125rem; }
+ #bk-root[data-bk-layout='casebook-column'] .bk-table-view .bk-pager-bar { justify-content: flex-start; gap: 0.25rem; }
 
  #bk-root[data-bk-layout='pantheon-plaque'] .bk-stage-plate { width: fit-content; max-width: 22rem; margin: 1rem 1rem 1rem auto; padding: 0.4375rem 0.875rem; border-inline-end: 3px solid var(--neco-ginger); border-radius: 4px; background: color-mix(in oklch, var(--bk-stage-dark) 88%, transparent); text-align: end; }
  #bk-root[data-bk-layout='pantheon-plaque'] .bk-actor-primary { inset-inline-start: 0; width: 46%; height: calc(86% * var(--bk-actor-scale, 1)); }
@@ -213,7 +216,7 @@
  #bk-root .bk-table-view:not([data-bk-tab='story']) .bk-left { display: grid; }
  #bk-root .bk-drawer-scrim { position: absolute; inset: 0; z-index: 7; margin: 0; padding: 0; border: 0; background: color-mix(in oklch, var(--bk-dark) 58%, transparent); cursor: pointer; }
  #bk-root .bk-drawer-scrim[hidden] { display: none; }
- #bk-root .bk-table-view[data-bk-drawer='open'] .bk-drawer-scrim { display: block; }
+ #bk-root .bk-table-view:not([data-bk-drawer='closed']) .bk-drawer-scrim { display: block; }
  #bk-root .bk-table-view .bk-right { position: absolute; inset-inline: 0; inset-block-end: 0; z-index: 8; display: flex; flex-direction: column; max-height: 78%; margin: 0; padding: 0; border: 0; border-top: 2px solid var(--bk-accent-line); border-radius: 16px 16px 0 0; background: var(--bk-page); box-shadow: 0 -10px 30px color-mix(in oklch, var(--bk-dark) 44%, transparent); overflow: hidden; }
  #bk-root .bk-table-view[data-bk-tab='story'] .bk-right { display: none; }
  #bk-root .bk-table-view .bk-drawer-header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex: 0 0 auto; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--bk-rule); background: var(--bk-tray); }

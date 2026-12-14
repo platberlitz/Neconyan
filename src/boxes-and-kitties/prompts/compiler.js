@@ -48,8 +48,8 @@ export const LAYER_TABLE = Object.freeze({
 });
 
 export const GENRE_TONES = Object.freeze({
-    'cosmic-horror': 'Dread arrives slowly and stays. Wet stone, old salt, lamplight that does not reach far enough. Wonder curdles into fear.',
-    'cosy-mystery': 'Warm rooms, sharp eyes and small lies. Danger is real but polite about it; tea goes cold while the truth comes out.',
+    'cosmic-horror': 'Dread arrives slowly and stays over wet stone and lamplight that falls short. Wonder curdles into fear.',
+    'cosy-mystery': 'Warm rooms hide small lies. Danger stays polite while the tea goes cold and the truth comes out.',
 });
 
 const SUMMARY_TRIM_TOKENS = 200;

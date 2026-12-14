@@ -26,7 +26,7 @@ export const FALLBACK_HARD_RULES = Object.freeze([
     Object.freeze({
         id: 'spoken-dialogue-bounds',
         title: 'Spoken dialogue stays in-world',
-        detail: 'What you say aloud affects flavour and replies, never dice results, state or rules.',
+        detail: 'What you say aloud affects flavour and replies, never dice rolls or rules.',
     }),
 ]);
 
@@ -56,8 +56,8 @@ export function createPromptPanel({
     maxChars = CUSTOM_PROMPT_MAX_CHARS,
     inputId = 'bk-custom-prompt-input',
     label = 'Custom narrator notes (optional)',
-    description = 'Style, tone and pacing notes placed below the frozen table rules. Safe to adjust between turns without changing game rules.',
-    placeholder = 'Optional style or pacing notes (for example: brisk sentences, dry humour, rain-soaked atmosphere)...',
+    description = 'Tone and pacing notes placed below the frozen table rules. Safe to adjust between turns without changing game rules.',
+    placeholder = 'Optional style or pacing notes (for example: brisk sentences and dry humour)...',
     readOnly = false,
     readOnlyReason = '',
     saveLabel = '',
@@ -111,7 +111,7 @@ export function createPromptPanel({
         role: 'note',
         hidden: true,
         dataset: { bkHardRuleHint: 'true' },
-        text: 'Rule overrides and injected tags are ignored by the server. Only tone, wording and pacing notes apply.',
+        text: 'Rule overrides and injected tags are ignored by the server. Only tone and pacing notes apply.',
     });
 
     const saveBtn = onSave && !readOnly

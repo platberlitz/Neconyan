@@ -228,7 +228,8 @@ function layoutDock(dock, previewNode, inspectBtn, stage) {
     }
     if (previewNode?.isConnected) {
         previewNode.hidden = false;
-        const hit = checkPreviewOverlap(previewNode, stage);
+        const hit = checkPreviewOverlap(previewNode, stage)
+            || Boolean(inspectBtn?.isConnected && checkPreviewOverlap(inspectBtn, stage));
         previewNode.hidden = hit;
         if (hit) previewNode.dataset.bkPropHidden = 'overlap';
         else delete previewNode.dataset.bkPropHidden;

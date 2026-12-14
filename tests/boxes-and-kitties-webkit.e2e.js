@@ -160,8 +160,13 @@ async function runWebKitWalkthrough(app, { phone }) {
         await goToChoicesPage(page, phone);
         await expect(page.locator(`${ROOT} .bk-page[data-bk-page-kind='choices']`)).toHaveAttribute('data-bk-active', 'true');
 
-        // 4. Spoken Dialogue (phone modal <dialog> / desktop inline bar)
+        // 4. Spoken Dialogue (phone unified 'Act or speak' modal <dialog> / desktop inline bar)
         await press(page, page.locator(`${ROOT} .bk-say-pill`), phone);
+        if (phone) {
+            const sayTab = page.locator('#bk-action-tab-say');
+            await expect(sayTab).toBeVisible({ timeout: 10000 });
+            await press(page, sayTab, true);
+        }
         const input = page.locator('#bk-say-input');
         await expect(input).toBeVisible({ timeout: 10000 });
         await input.fill('Careful with that lantern.');

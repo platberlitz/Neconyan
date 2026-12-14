@@ -5,8 +5,8 @@ export { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel, tierLabel 
 const TIER_NOTES = Object.freeze({
     housecat: 'Gentle odds, two Second Winds.',
     'alley-cat': 'Fair odds, one Second Wind.',
-    feral: 'Hard odds, no Second Winds, limited rerolls.',
-    ironcat: 'Brutal odds, no Second Winds, no rerolls.',
+    feral: 'Hard odds and limited rerolls, with no Second Winds.',
+    ironcat: 'Brutal odds with no Second Winds or rerolls.',
 });
 
 const SKILL_LABELS = Object.freeze({

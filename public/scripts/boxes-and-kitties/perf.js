@@ -183,7 +183,7 @@ export function perfSummaryText(state) {
         if (state.reducedMotion) return `Auto (currently ${label}: reduced motion is active).`;
         return `Auto (currently ${label} for this device).`;
     }
-    if (state.resolved === 'lite') return 'Lite: trims motion, ambient effects, and off-screen art to save memory.';
+    if (state.resolved === 'lite') return 'Lite: trims ambient effects and off-screen art to save memory.';
     if (state.resolved === 'rich') return 'Rich: full effects and preloaded portraits for smooth switching.';
     return 'Balanced: light shadows and on-demand portrait loading.';
 }

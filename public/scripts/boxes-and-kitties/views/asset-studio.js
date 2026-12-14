@@ -816,10 +816,10 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             rows: '2',
             maxlength: '400',
             placeholder: category === 'background'
-                ? 'Optional scene cues, such as rain-slick cobblestones, lantern light or mist...'
+                ? 'Optional scene cues, such as rain-slick cobblestones under lantern light...'
                 : (personaTarget
-                    ? 'Optional visual details for your Persona, such as coat colour, hairstyle, accessories or pose...'
-                    : 'Optional appearance or mood cues, such as weathered cloak, warm smile or brass goggles...'),
+                    ? 'Optional visual details for your Persona, such as coat colour or hairstyle...'
+                    : 'Optional appearance cues, such as a weathered cloak or brass goggles...'),
             disabled: !canMutate() || !ready || busy,
             oninput: event => {
                 qigDetails = event.target.value;

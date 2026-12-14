@@ -519,7 +519,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ]),
         h('p', {
             class: 'bk-quiet bk-setup-persona-note',
-            text: 'Off by default. Lets the Game Master write short spoken lines and small reactions for your character. Choices, rolls, damage and deaths stay locked to the rules. You can switch this in Table Studio later.',
+            text: 'Off by default. Lets the Game Master write short spoken lines and small reactions for your character while rolls and rules stay locked. You can switch this in Table Studio later.',
         }),
     ]);
 
@@ -607,7 +607,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         maxChars: rules?.customPromptMaxChars,
         inputId: 'bk-setup-custom-prompt',
         label: 'Custom narrator notes (optional)',
-        description: 'Optional tone, wording and pacing notes for this campaign. Frozen hard rules always take priority.',
+        description: 'Optional tone and pacing notes for this campaign. Frozen hard rules always take priority.',
         onChange: value => {
             draft.customPrompt = value;
             refreshTerms();
@@ -645,7 +645,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         },
     });
     const proseField = h('div', { class: 'bk-field bk-setup-prose' }, [
-        sectionTitle('Prose, polish and banned names'),
+        sectionTitle('Prose polish & banned names'),
         prosePanel.element,
     ]);
 
@@ -772,7 +772,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 terms,
                 h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [
                     tick,
-                    h('span', { text: 'I understand this campaign cannot be rewound, edited or restarted' }),
+                    h('span', { text: 'I understand this campaign cannot be rewound or restarted' }),
                 ]),
                 error,
                 progress,
