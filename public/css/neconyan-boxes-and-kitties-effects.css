@@ -1231,7 +1231,7 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 
 @media (max-width: 768px) {
     #bk-root .bk-stage-actors[data-bk-duo='true'] .bk-actor-slot[data-bk-persona-actor='true'] {
-        max-width: 44%;
+        max-width: 84%;
     }
     #bk-root .bk-actor-slot[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-actor-sprite {
         max-height: 76px;

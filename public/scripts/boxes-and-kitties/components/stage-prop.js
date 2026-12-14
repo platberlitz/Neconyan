@@ -67,79 +67,50 @@ function getIsolatedPurify(win = typeof window !== 'undefined' ? window : null) 
 
 function cloneSafeNodes(sourceNode, doc, budget, depth) {
     const out = doc.createDocumentFragment();
-    if (!sourceNode || !sourceNode.childNodes) return out;
+    if (!sourceNode?.childNodes) return out;
+    const appendText = (raw) => {
+        const text = String(raw || '');
+        if (!text) return;
+        budget.nodes += 1;
+        out.appendChild(doc.createTextNode(text));
+    };
     for (const child of Array.from(sourceNode.childNodes)) {
         if (budget.nodes >= STAGE_PROP_LIMITS.maxNodes) break;
         if (child.nodeType === 3) {
-            const text = String(child.nodeValue || '');
-            if (text) {
-                budget.nodes += 1;
-                out.appendChild(doc.createTextNode(text));
-            }
+            appendText(child.nodeValue);
             continue;
         }
         if (child.nodeType !== 1) continue;
         const tag = String(child.tagName || '').toLowerCase();
-        if (!ALLOWED_TAG_SET.has(tag)) {
-            const text = String(child.textContent || '');
-            if (text) {
-                budget.nodes += 1;
-                out.appendChild(doc.createTextNode(text));
-            }
-            continue;
-        }
-        if (depth >= STAGE_PROP_LIMITS.maxDepth) {
-            const text = String(child.textContent || '');
-            if (text) {
-                budget.nodes += 1;
-                out.appendChild(doc.createTextNode(text));
-            }
+        if (!ALLOWED_TAG_SET.has(tag) || depth >= STAGE_PROP_LIMITS.maxDepth) {
+            appendText(child.textContent);
             continue;
         }
         budget.nodes += 1;
         const node = doc.createElement(tag);
-        if (tag !== 'br') {
-            node.appendChild(cloneSafeNodes(child, doc, budget, depth + 1));
-        }
+        if (tag !== 'br') node.appendChild(cloneSafeNodes(child, doc, budget, depth + 1));
         out.appendChild(node);
     }
     return out;
 }
 
-/**
- * Render one block's markup into safe DOM nodes using an isolated DOMPurify
- * instance, recreating only allowed tags via createElement + createTextNode.
- * Fails closed to plain text if DOMPurify is unavailable or throws.
- */
 export function buildSafeBlockNodes(rawText, { plain = false, win = typeof window !== 'undefined' ? window : null, doc = typeof document !== 'undefined' ? document : null } = {}) {
     if (!doc) return null;
     const frag = doc.createDocumentFragment();
     const source = String(rawText || '');
     if (!source) return frag;
-    if (plain) {
-        const clean = stripStagePropMarkup(source);
-        if (clean) frag.appendChild(doc.createTextNode(clean));
-        return frag;
-    }
-    const purify = getIsolatedPurify(win);
-    if (!purify) {
-        const clean = stripStagePropMarkup(source);
-        if (clean) frag.appendChild(doc.createTextNode(clean));
-        return frag;
-    }
-    try {
-        const sanitized = purify.sanitize(source, PURIFY_CONFIG);
-        if (!sanitized || !sanitized.childNodes) {
-            const clean = stripStagePropMarkup(source);
-            if (clean) frag.appendChild(doc.createTextNode(clean));
-            return frag;
+    const purify = plain ? null : getIsolatedPurify(win);
+    if (purify) {
+        try {
+            const sanitized = purify.sanitize(source, PURIFY_CONFIG);
+            if (sanitized?.childNodes) return cloneSafeNodes(sanitized, doc, { nodes: 0 }, 0);
+        } catch {
+            // Fall through to plain text.
         }
-        return cloneSafeNodes(sanitized, doc, { nodes: 0 }, 0);
-    } catch {
-        const clean = stripStagePropMarkup(source);
-        if (clean) frag.appendChild(doc.createTextNode(clean));
-        return frag;
     }
+    const clean = stripStagePropMarkup(source);
+    if (clean) frag.appendChild(doc.createTextNode(clean));
+    return frag;
 }
 
 function isValidClientProp(prop) {
@@ -216,23 +187,52 @@ function rectsOverlap(a, b, pad = 4) {
     );
 }
 
+const dockObservers = new WeakMap();
+const BLOCKER_SEL = '.bk-stage-plate,.bk-actor-slot,.bk-ruling,.bk-choices,.bk-bubble,.bk-reply-bar,.bk-pager-bar';
+
 function checkPreviewOverlap(previewNode, stageNode) {
     if (!previewNode || !stageNode || previewNode.hidden) return false;
     const pRect = previewNode.getBoundingClientRect();
     if (!pRect.width || !pRect.height) return false;
-    const blockers = stageNode.querySelectorAll(
-        '.bk-actor-slot:not([hidden]), .bk-ruling:not([hidden]), .bk-choices:not([hidden]), .bk-reply-bar:not([hidden])',
-    );
-    for (const blocker of blockers) {
-        const bRect = blocker.getBoundingClientRect();
-        if (!bRect.width || !bRect.height) continue;
-        // For tall standing sprites, protect the upper face/torso band (~52%) so side props can share calm margins.
-        const target = blocker.classList.contains('bk-actor-slot')
-            ? { left: bRect.left, right: bRect.right, top: bRect.top, bottom: bRect.top + bRect.height * 0.52, width: bRect.width, height: bRect.height * 0.52 }
-            : bRect;
-        if (rectsOverlap(pRect, target, 2)) return true;
+    const sRect = stageNode.getBoundingClientRect();
+    if (sRect.height > 0 && pRect.bottom > sRect.bottom - 2) return true;
+    const scope = stageNode.closest?.('.bk-left') || stageNode.parentElement || stageNode;
+    for (const el of scope.querySelectorAll(BLOCKER_SEL)) {
+        if (el.hidden || el.closest('.bk-prop-dock')) continue;
+        const page = el.closest?.('.bk-page');
+        if (page && page.dataset?.bkActive !== 'true') continue;
+        const b = el.getBoundingClientRect();
+        if (!b.width || !b.height) continue;
+        if (sRect.width > 0 && (b.right <= sRect.left || b.left >= sRect.right)) continue;
+        const target = el.classList.contains('bk-actor-slot')
+            ? { left: b.left, right: b.right, top: b.top, bottom: b.top + b.height * 0.52, width: b.width, height: b.height * 0.52 }
+            : b;
+        if (rectsOverlap(pRect, target, 4)) return true;
     }
     return false;
+}
+
+function layoutDock(dock, previewNode, inspectBtn, stage) {
+    if (!dock?.isConnected || !stage) return;
+    dock.style.removeProperty('inset-block-start');
+    const sRect = stage.getBoundingClientRect();
+    const plate = stage.querySelector('.bk-stage-plate:not([hidden])');
+    if (plate && sRect.height > 0) {
+        const pr = plate.getBoundingClientRect();
+        const dr = dock.getBoundingClientRect();
+        const br = inspectBtn?.getBoundingClientRect?.() || dr;
+        if (pr.width > 0 && pr.height > 0 && (rectsOverlap(dr, pr, 4) || rectsOverlap(br, pr, 4))) {
+            const top = Math.ceil(pr.bottom - sRect.top + 8);
+            if (top > 0) dock.style.insetBlockStart = `${top}px`;
+        }
+    }
+    if (previewNode?.isConnected) {
+        previewNode.hidden = false;
+        const hit = checkPreviewOverlap(previewNode, stage);
+        previewNode.hidden = hit;
+        if (hit) previewNode.dataset.bkPropHidden = 'overlap';
+        else delete previewNode.dataset.bkPropHidden;
+    }
 }
 
 export function openStagePropDrawer({ root, prop, plain = false, dismissed = false, onToggleDismiss, triggerButton } = {}) {
@@ -351,13 +351,30 @@ export function mountStagePropDock({ root, dock, stage, prop, plain = false, dis
 
     dock.appendChild(inspectBtn);
 
-    if (previewNode && stage && typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => {
-            if (!previewNode.isConnected) return;
-            const overlaps = checkPreviewOverlap(previewNode, stage);
-            previewNode.hidden = overlaps;
-            if (overlaps) previewNode.dataset.bkPropHidden = 'overlap';
-            else delete previewNode.dataset.bkPropHidden;
+    dockObservers.get(dock)?.();
+    dockObservers.delete(dock);
+
+    if (stage && typeof requestAnimationFrame === 'function') {
+        let raf = 0;
+        const schedule = () => {
+            if (raf) return;
+            raf = requestAnimationFrame(() => {
+                raf = 0;
+                layoutDock(dock, previewNode, inspectBtn, stage);
+            });
+        };
+        schedule();
+        const scope = stage.closest?.('.bk-left') || stage.parentElement || stage;
+        const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+        if (ro) {
+            ro.observe(stage);
+            if (scope && scope !== stage) ro.observe(scope);
+            const ms = scope?.querySelector('.bk-manuscript');
+            if (ms) ro.observe(ms);
+        }
+        dockObservers.set(dock, () => {
+            if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+            ro?.disconnect();
         });
     }
 }

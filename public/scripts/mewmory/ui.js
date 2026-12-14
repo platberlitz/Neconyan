@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261214-bk-wave-a';
+        style.href = 'css/mewmory.css?v=20261214-bk-wave-b';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

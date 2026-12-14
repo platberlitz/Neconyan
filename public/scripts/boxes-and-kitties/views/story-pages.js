@@ -231,14 +231,18 @@ export function createStoryPages({
                 allBeats.push(spokenBeat);
                 children.push(renderBubble(spokenBeat, { kittyless }));
             }
-            if (state.phase === 'narrating' && workingNode) {
-                children.push(workingNode);
-            }
             pages.push({
-                kind: 'working',
+                kind: 'beat',
                 label: 'Resolving turn',
                 node: h('div', { class: 'bk-page-inner bk-entry is-pending', 'data-i18n-ignore': 'true' }, children),
             });
+            if (state.phase === 'narrating' && workingNode) {
+                pages.push({
+                    kind: 'working',
+                    label: 'Writing',
+                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
+                });
+            }
             baseKey = `pending:${pendingRuling.n}`;
             contentKey = `pending:${pendingRuling.n}:${state.phase}`;
         } else {
