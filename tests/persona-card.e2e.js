@@ -53,24 +53,7 @@ async function restorePersonaAccountState(page, snapshot) {
     await page.unroute('**/api/settings/save').catch(() => {});
     await page.evaluate(async ({ settings, avatars }) => {
         const { getRequestHeaders } = await import('/script.js');
-        const currentAvatarsRes = await fetch('/api/avatars/get', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({}),
-        });
-        if (currentAvatarsRes.ok) {
-            const currentAvatars = await currentAvatarsRes.json();
-            const originalSet = new Set(avatars);
-            for (const avatar of currentAvatars) {
-                if (!originalSet.has(avatar)) {
-                    await fetch('/api/avatars/delete', {
-                        method: 'POST',
-                        headers: getRequestHeaders(),
-                        body: JSON.stringify({ avatar }),
-                    });
-                }
-            }
-        }
+        let restoredSettings = false;
         for (let attempt = 0; attempt < 2; attempt += 1) {
             const currentSettingsRes = await fetch('/api/settings/get', {
                 method: 'POST',
@@ -89,10 +72,43 @@ async function restorePersonaAccountState(page, snapshot) {
                     _conversationOmitted: true,
                 }),
             });
-            if (saveRes.ok) return;
+            if (saveRes.ok) {
+                restoredSettings = true;
+                break;
+            }
             if (saveRes.status !== 409 || attempt === 1) {
                 throw new Error(`Settings restore failed: ${saveRes.status}`);
             }
+        }
+        if (!restoredSettings) {
+            throw new Error('Settings restore did not complete.');
+        }
+
+        const currentAvatarsRes = await fetch('/api/avatars/get', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({}),
+        });
+        if (!currentAvatarsRes.ok) {
+            throw new Error(`Avatar list read for restore failed: ${currentAvatarsRes.status}`);
+        }
+        const currentAvatars = await currentAvatarsRes.json();
+        const originalSet = new Set(avatars);
+        const failedDeletes = [];
+        for (const avatar of currentAvatars) {
+            if (!originalSet.has(avatar)) {
+                const deleteRes = await fetch('/api/avatars/delete', {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ avatar }),
+                });
+                if (!deleteRes.ok && deleteRes.status !== 404) {
+                    failedDeletes.push(`${avatar} (${deleteRes.status})`);
+                }
+            }
+        }
+        if (failedDeletes.length > 0) {
+            throw new Error(`Avatar cleanup failed during restore: ${failedDeletes.join(', ')}`);
         }
     }, snapshot);
 }

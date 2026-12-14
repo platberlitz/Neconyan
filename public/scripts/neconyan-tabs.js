@@ -11534,7 +11534,7 @@ function openCharacterPanelTab(tabId, options = {}) {
             setCharacterPanelMenuType(panel, 'groups');
             void showCharacterListView('groups');
         } else if (normalizedTabId === 'editor') {
-            setCharacterPanelMenuType(panel, 'character_edit');
+            setCharacterPanelMenuType(panel, getSillyTavernContext()?.groupId ? 'group_edit' : 'character_edit');
             void openCharacterEditorTab();
         } else if (normalizedTabId === 'world-info') {
             setCharacterPanelMenuType(panel, 'world-info');
@@ -11741,11 +11741,13 @@ async function showActiveCharacterEditor({ navEpoch = null } = {}) {
         return false;
     }
 
+    const editorMenuType = getSillyTavernContext()?.groupId ? 'group_edit' : 'character_edit';
     if (refreshed) {
+        setCharacterPanelMenuType(getCharacterPanel(), editorMenuType);
         selectedCharacterButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     } else {
         selectRightMenuWithAnimation('rm_ch_create_block');
-        setCharacterPanelMenuType(getCharacterPanel(), 'character_edit');
+        setCharacterPanelMenuType(getCharacterPanel(), editorMenuType);
     }
     setCharacterEditorEmptyState(false);
     setCharacterPersonaPanelVisible(false);
@@ -12642,7 +12644,6 @@ function buildTopBar() {
                 return;
             }
             openCharacterPanelTab('editor');
-            void openCharacterEditorTab();
         },
     );
     editCardButton.hidden = true;
