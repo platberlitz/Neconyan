@@ -10,9 +10,10 @@ import {
     safePortraitUrl,
     spriteFor,
 } from './gm-face.js';
+import { castLookup, isCatArtUrl, partyLookup, resolveActorArt } from './actor-art.js';
 import { classifyBubbleToneDetail } from './bubble-tone.js';
 
-export { hasPersonaSpriteArt, personaPortraitOf, personaSpriteArtOf, personaSpriteOf, safePortraitUrl };
+export { hasPersonaSpriteArt, isCatArtUrl, personaPortraitOf, personaSpriteArtOf, personaSpriteOf, safePortraitUrl };
 
 function clean(text) {
     return String(text ?? '').trim();
@@ -25,89 +26,11 @@ function humanise(id) {
         .trim() || 'Someone';
 }
 
-export function isCatArtUrl(url) {
-    return typeof url === 'string' && /(?:^|\/)img\/boxes-and-kitties\/(?:core\/gm-|gms\/|gm-)/i.test(url);
-}
-
-function castLookup(view) {
-    const map = new Map();
-    const cast = view?.state?.cast ?? view?.world?.cast ?? [];
-    if (Array.isArray(cast)) {
-        for (const entry of cast) {
-            if (entry?.id) map.set(entry.id, entry);
-        }
-    }
-    const invited = view?.invitedCast?.members ?? view?.cast?.members ?? [];
-    if (Array.isArray(invited)) {
-        for (const entry of invited) {
-            if (entry?.id && !map.has(entry.id)) {
-                map.set(entry.id, {
-                    id: entry.id,
-                    name: entry.name,
-                    role: entry.role === 'starter' ? 'Starter' : 'Guest',
-                    portraitUrl: entry.portraitUrl || '',
-                });
-            }
-        }
-    }
-    return map;
-}
-
-function partyLookup(view) {
-    const map = new Map();
-    const raw = view?.state?.party;
-    if (Array.isArray(raw)) {
-        for (const member of raw) {
-            if (member?.id) map.set(member.id, member);
-        }
-        return map;
-    }
-    if (raw && typeof raw === 'object') {
-        for (const bucket of [raw.active, raw.reserve, raw.fallen, raw.parted]) {
-            if (!Array.isArray(bucket)) continue;
-            for (const member of bucket) {
-                if (member?.id) map.set(member.id, member);
-            }
-        }
-        const members = raw.members;
-        if (Array.isArray(members)) {
-            for (const member of members) {
-                if (member?.id && !map.has(member.id)) map.set(member.id, member);
-            }
-        } else if (members && typeof members === 'object') {
-            for (const [id, member] of Object.entries(members)) {
-                if (member && !map.has(member.id || id)) map.set(member.id || id, { id, ...member });
-            }
-        }
-    }
-    return map;
-}
-
 export function assetPortraitFor(view, speakerId, slotPrefix = '') {
     if (!speakerId) return '';
-    const assets = view?.assets;
-    if (assets && typeof assets === 'object') {
-        const direct = assets.portraits?.[speakerId] ?? assets.sprites?.[speakerId];
-        if (typeof direct === 'string') {
-            const safe = safePortraitUrl(direct);
-            if (safe) return safe;
-        }
-        if (direct && typeof direct === 'object') {
-            const safe = safePortraitUrl(direct.url || direct.path || direct.neutral);
-            if (safe) return safe;
-        }
-    }
-    const actorSprites = view?.art?.actorSprites;
-    if (actorSprites && typeof actorSprites === 'object') {
-        const candidates = slotPrefix
-            ? [actorSprites[`${slotPrefix}:${speakerId}`], actorSprites[speakerId]]
-            : [actorSprites[`party:${speakerId}`], actorSprites[`cast:${speakerId}`], actorSprites[`enemy:${speakerId}`], actorSprites[speakerId]];
-        for (const candidate of candidates) {
-            const safe = safePortraitUrl(candidate);
-            if (safe) return safe;
-        }
-    }
-    return '';
+    const kind = slotPrefix === 'enemy' ? 'foe' : (slotPrefix === 'party' ? 'member' : '');
+    const side = slotPrefix === 'enemy' ? 'foe' : (slotPrefix === 'party' ? 'party' : '');
+    return resolveActorArt(view, { id: speakerId, kind, side }).url;
 }
 
 export function personaNameOf(view) {
@@ -175,7 +98,7 @@ export function speakerOf(line, view) {
     const expr = line?.expression || 'neutral';
     const avatar = view?.state?.avatar;
     if (avatar && ((avatar.id && speakerId === avatar.id) || speakerId === 'gm-avatar' || speakerId === 'npc-gm-avatar')) {
-        const url = spriteFor(gm.sprites, expr) || assetPortraitFor(view, speakerId);
+        const art = resolveActorArt(view, { id: speakerId, kind: 'gm', name: avatar.name }, { expression: expr });
         return {
             role: 'party',
             id: speakerId,
@@ -183,24 +106,40 @@ export function speakerOf(line, view) {
             name: clean(avatar.name) || gmName(gm),
             roleLabel: 'Companion',
             expression: expr,
-            portraitUrl: url,
-            isCatArt: isCatArtUrl(url),
+            portraitUrl: art.url,
+            isCatArt: art.isCatArt,
         };
     }
 
     const party = partyLookup(view);
     if (party.has(speakerId)) {
         const member = party.get(speakerId);
-        const url = safePortraitUrl(member.portraitUrl || member.spriteUrl || member.portrait) || assetPortraitFor(view, speakerId);
+        const art = resolveActorArt(view, { ...member, id: speakerId, kind: 'member', side: 'party' }, { expression: expr });
         return {
             role: 'party',
             id: speakerId,
-            speakerKey: `party:${cleanKeyPart(speakerId, 'ally')}`,
+            speakerKey: member.gm ? gmKey : `party:${cleanKeyPart(speakerId, 'ally')}`,
             name: clean(member.name) || humanise(speakerId),
             roleLabel: clean(member.role) || 'Party',
             expression: expr,
-            portraitUrl: url,
-            isCatArt: isCatArtUrl(url),
+            portraitUrl: art.url,
+            isCatArt: art.isCatArt,
+        };
+    }
+
+    const battleActors = view?.state?.battle?.actors;
+    const foeActor = Array.isArray(battleActors) ? battleActors.find(a => a?.id === speakerId && a.side !== 'party') : null;
+    if (foeActor) {
+        const art = resolveActorArt(view, foeActor, { expression: expr, battle: true });
+        return {
+            role: 'npc',
+            id: speakerId,
+            speakerKey: `enemy:${cleanKeyPart(speakerId, 'foe')}`,
+            name: clean(foeActor.name) || humanise(speakerId),
+            roleLabel: clean(foeActor.role) || 'Opponent',
+            expression: expr,
+            portraitUrl: art.url,
+            isCatArt: art.isCatArt,
         };
     }
 
@@ -208,8 +147,11 @@ export function speakerOf(line, view) {
     const castMember = cast.get(speakerId);
     const npcs = view?.state?.npcs;
     const npc = Array.isArray(npcs) ? npcs.find(entry => entry?.id === speakerId) : npcs?.[speakerId];
-    const url = safePortraitUrl(castMember?.portraitUrl || castMember?.spriteUrl || castMember?.portrait || npc?.portraitUrl || npc?.portrait)
-        || assetPortraitFor(view, speakerId);
+    const art = resolveActorArt(view, {
+        id: speakerId,
+        name: castMember?.name || npc?.name,
+        portraitUrl: castMember?.portraitUrl || castMember?.spriteUrl || castMember?.portrait || npc?.portraitUrl || npc?.portrait,
+    }, { expression: expr });
     return {
         role: 'npc',
         id: speakerId || 'npc',
@@ -217,8 +159,8 @@ export function speakerOf(line, view) {
         name: clean(castMember?.name) || clean(npc?.name) || humanise(speakerId),
         roleLabel: clean(castMember?.role) || clean(npc?.role) || 'Character',
         expression: expr,
-        portraitUrl: url,
-        isCatArt: isCatArtUrl(url),
+        portraitUrl: art.url,
+        isCatArt: art.isCatArt,
     };
 }
 

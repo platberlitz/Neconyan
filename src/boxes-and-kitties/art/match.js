@@ -508,19 +508,52 @@ function inferActorSide(actor) {
     return 'ally';
 }
 
+const GENERIC_ACTOR_TOKENS = new Set([
+    'ally', 'party', 'companion', 'member', 'character', 'npc', 'cast', 'guest',
+    'starter', 'battle', 'role', 'portrait', 'sprite', 'enemy', 'foe', 'hostile',
+    'kittyless', 'safe', 'high', 'fantasy', 'cyberpunk', 'cosy', 'mystery', 'sci',
+    'fi', 'space', 'opera', 'cosmic', 'horror', 'urban', 'slice', 'life', 'steampunk',
+    'historical', 'noir', 'romance', 'adventure', 'comedy', 'drama', 'dieselpunk',
+    'western', 'pirate', 'mythic', 'post', 'apocalyptic',
+]);
+
+function stripActorOrdinal(text) {
+    return String(text || '')
+        .replace(/(?:\s+#?\d+|\s+[IVX]{1,4})$/i, '')
+        .trim();
+}
+
+function identifyingTokens(tokens) {
+    const out = new Set();
+    for (const token of tokens) {
+        if (!GENERIC_ACTOR_TOKENS.has(token)) out.add(token);
+    }
+    return out;
+}
+
 /**
  * Matches a compatible installed sprite for a public actor (ally, cast NPC, enemy, or boss).
  * Never returns a foe for an ally or an ally for a foe. Returns null when useArtPacks is false.
+ * When allowBestEffort is false (used for party and cast attribution), requires an actual
+ * archetype/slug phrase match or non-generic identifying token overlap rather than picking an
+ * unrelated portrait by hash.
  */
-export function matchActorSprite({ actor = {}, descriptor = {}, installedChapters = new Set(), useArtPacks = true } = {}) {
+export function matchActorSprite({
+    actor = {},
+    descriptor = {},
+    installedChapters = new Set(),
+    useArtPacks = true,
+    allowBestEffort = true,
+} = {}) {
     if (!useArtPacks) return null;
     const index = getArtSearchIndex();
     const { primary, secondary, set: allowedGenres } = allowedGenresFor(descriptor);
     if (allowedGenres.size === 0) return null;
 
     const side = inferActorSide(actor);
+    const cleanedName = stripActorOrdinal(actor.name);
     const actorText = [
-        actor.name,
+        cleanedName,
         actor.role,
         actor.archetype,
         actor.title,
@@ -530,6 +563,7 @@ export function matchActorSprite({ actor = {}, descriptor = {}, installedChapter
         ...(actor.tags ?? []),
     ].filter(Boolean).join(' ');
     const queryTokens = normaliseTokens(actorText);
+    const queryIdentifying = identifyingTokens(queryTokens);
     const desiredRole = inferActorRole(actor, queryTokens);
     const isBoss = side === 'enemy' && desiredRole === 'boss';
 
@@ -550,8 +584,8 @@ export function matchActorSprite({ actor = {}, descriptor = {}, installedChapter
 
     if (candidates.length === 0) return null;
 
-    const actorPhrase = normalisePhrase([actor.archetype, actor.role, actor.name].filter(Boolean).join(' '));
-    const seedKey = `${descriptor.seed || descriptor.id || 'bk'}|actor|${actor.id || actor.name || side}`;
+    const actorPhrase = normalisePhrase([actor.archetype, actor.role, cleanedName].filter(Boolean).join(' '));
+    const seedKey = `${descriptor.seed || descriptor.id || 'bk'}|actor|${actor.id || cleanedName || side}`;
 
     const best = pickBestCandidate(candidates, entry => {
         const bossKindBonus = isBoss && entry.kind === 'boss-sprite' ? 2 : (isBoss ? 0 : 1);
@@ -559,9 +593,14 @@ export function matchActorSprite({ actor = {}, descriptor = {}, installedChapter
             || (entry.slugPhrase && actorPhrase.includes(entry.slugPhrase))
             ? 1 : 0;
         const exactRole = desiredRole && entry.role === desiredRole ? 1 : 0;
+        const entryIdentifying = identifyingTokens(entry.placeTokens);
+        const identifyingOverlap = countOverlap(queryIdentifying, entryIdentifying);
         const tokenMatches = countOverlap(queryTokens, entry.placeTokens);
+        if (!allowBestEffort && exactArchetype === 0 && identifyingOverlap === 0) {
+            return null;
+        }
         const primaryGenre = entry.genre === primary ? 1 : (entry.genre === secondary ? 0 : -1);
-        return [bossKindBonus, exactArchetype, exactRole, tokenMatches, primaryGenre];
+        return [bossKindBonus, exactArchetype, exactRole, identifyingOverlap, tokenMatches, primaryGenre];
     }, seedKey);
 
     if (!best) return null;
@@ -572,6 +611,7 @@ export function matchActorSprite({ actor = {}, descriptor = {}, installedChapter
         source: 'pack',
         genre: best.entry.genre,
         role: best.entry.role,
+        focus: best.entry.focus ?? { x: 50, y: 20 },
     };
 }
 
@@ -626,7 +666,16 @@ export function matchScenarioArt({ scenario = {}, installedChapters = new Set(),
     };
 }
 
-function collectPublicCast(state) {
+function hasPublicActorIdentity(entry) {
+    return Boolean(
+        (typeof entry?.name === 'string' && entry.name.trim())
+        || (typeof entry?.role === 'string' && entry.role.trim())
+        || (typeof entry?.archetype === 'string' && entry.archetype.trim())
+        || (typeof entry?.title === 'string' && entry.title.trim()),
+    );
+}
+
+function collectPublicCast(state, world = null) {
     const out = [];
     const seen = new Set();
     const castObj = state?.cast;
@@ -634,20 +683,35 @@ function collectPublicCast(state) {
         for (const [id, entry] of Object.entries(castObj)) {
             if (!entry || typeof entry !== 'object') continue;
             const cleanId = entry.id || id;
-            if (!cleanId || seen.has(cleanId)) continue;
+            if (!cleanId || seen.has(cleanId) || !hasPublicActorIdentity(entry)) continue;
             seen.add(cleanId);
             out.push({ ...entry, id: cleanId, kind: 'cast', side: entry.side || 'ally' });
         }
     }
-    const npcs = state?.npcs;
-    if (npcs && typeof npcs === 'object' && !Array.isArray(npcs)) {
-        for (const [id, entry] of Object.entries(npcs)) {
-            if (!entry || typeof entry !== 'object') continue;
-            const cleanId = entry.id || id;
-            if (!cleanId || seen.has(cleanId)) continue;
-            seen.add(cleanId);
-            out.push({ ...entry, id: cleanId, kind: 'cast', side: entry.side || 'ally' });
-        }
+    const disclosed = new Set([
+        ...(Array.isArray(state?.met) ? state.met : []),
+        ...(Array.isArray(state?.scene?.npcsPresent) ? state.scene.npcsPresent : []),
+    ]);
+    const worldCast = Array.isArray(world?.sealed?.cast) ? world.sealed.cast : [];
+    for (const entry of worldCast) {
+        if (!entry || typeof entry !== 'object') continue;
+        const cleanId = entry.id;
+        if (!cleanId || seen.has(cleanId) || !disclosed.has(cleanId)) continue;
+        if (!hasPublicActorIdentity(entry)) continue;
+        seen.add(cleanId);
+        out.push({
+            id: cleanId,
+            name: entry.name || '',
+            role: entry.role || '',
+            archetype: entry.archetype || '',
+            title: entry.title || '',
+            epithet: entry.epithet || '',
+            portrait: entry.portrait || '',
+            sprite: entry.sprite || '',
+            tags: Array.isArray(entry.tags) ? entry.tags : [],
+            kind: 'cast',
+            side: entry.side || 'ally',
+        });
     }
     return out;
 }
@@ -661,9 +725,20 @@ function collectPublicParty(state) {
     for (const id of ids) {
         const entry = members[id];
         if (!entry || typeof entry !== 'object') continue;
+        if (entry.gm) continue;
         out.push({ ...entry, id: entry.id || id, kind: 'party', side: 'ally' });
     }
     return out;
+}
+
+function isFoeSide(side) {
+    const clean = normalisePhrase(side || '');
+    return clean === 'foe' || clean === 'enemy' || clean === 'hostile';
+}
+
+function isAllySide(side) {
+    const clean = normalisePhrase(side || '');
+    return clean === 'party' || clean === 'ally' || clean === 'player';
 }
 
 function collectPublicEnemies(state) {
@@ -673,9 +748,20 @@ function collectPublicEnemies(state) {
     const actors = battle.actors && typeof battle.actors === 'object' ? Object.values(battle.actors) : [];
     const foes = Array.isArray(battle.enemies) ? battle.enemies : [];
     const seen = new Set();
-    for (const actor of [...actors, ...foes]) {
+    for (const actor of actors) {
         if (!actor || typeof actor !== 'object') continue;
-        if (actor.side && actor.side !== 'enemy') continue;
+        if (isAllySide(actor.side)) continue;
+        if (actor.side && !isFoeSide(actor.side)) continue;
+        if (!actor.side && actor.kind !== 'foe' && actor.kind !== 'enemy' && actor.kind !== 'boss') continue;
+        const id = actor.id;
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        out.push({ ...actor, id, kind: 'enemy', side: 'enemy' });
+    }
+    for (const actor of foes) {
+        if (!actor || typeof actor !== 'object') continue;
+        if (isAllySide(actor.side)) continue;
+        if (actor.side && !isFoeSide(actor.side)) continue;
         const id = actor.id;
         if (!id || seen.has(id)) continue;
         seen.add(id);
@@ -684,11 +770,17 @@ function collectPublicEnemies(state) {
     return out;
 }
 
+function actorFocusEntry(focus, framing = 'standing') {
+    const x = Number.isFinite(Number(focus?.x)) ? Math.round(Number(focus.x)) : 50;
+    const y = Number.isFinite(Number(focus?.y)) ? Math.round(Number(focus.y)) : 20;
+    return { x, y, framing };
+}
+
 /**
- * Matches scene backdrop, cover, ending plate, actor sprites, and read-compat battleSprites for an active campaign.
+ * Matches scene backdrop, cover, ending plate, actor sprites, actorFocus, and read-compat battleSprites for an active campaign.
  * Uses only public campaign/state fields (never sealed spoilers).
  */
-export function matchCampaignArt({ campaign = {}, state = {}, installedChapters = new Set(), useArtPacks = true } = {}) {
+export function matchCampaignArt({ campaign = {}, state = {}, world = null, installedChapters = new Set(), useArtPacks = true } = {}) {
     const genre = campaign?.frozen?.genre || '';
     const secondaryGenre = campaign?.frozen?.secondaryGenre || '';
     const scenarioId = campaign?.frozen?.scenario?.id || null;
@@ -723,7 +815,8 @@ export function matchCampaignArt({ campaign = {}, state = {}, installedChapters 
     const endingId = useArtPacks && coversInstalled && endingClass ? (ENDING_PLATE_IDS[endingClass] || null) : null;
 
     const gmKind = campaign?.frozen?.gm?.kind;
-    const companion = campaign?.frozen?.gm?.companion || ((gmKind === 'bundled' || gmKind === 'house') ? campaign?.frozen?.gm?.id : null);
+    const companion = campaign?.frozen?.gm?.companion
+        || ((gmKind === 'bundled' || gmKind === 'house' || !gmKind) ? campaign?.frozen?.gm?.id : null);
     const artIndex = getArtSearchIndex();
     const hasHouseCombatPoses = Boolean(
         useArtPacks
@@ -735,31 +828,89 @@ export function matchCampaignArt({ campaign = {}, state = {}, installedChapters 
 
     // Semantic sprite matches keyed by public actor slots (unversioned allowlisted sprite paths).
     const actorSprites = {};
+    const actorFocus = {};
     if (useArtPacks) {
         const index = getArtSearchIndex();
         for (const member of collectPublicParty(state)) {
-            if (member.portrait) continue;
-            const match = matchActorSprite({ actor: member, descriptor, installedChapters, useArtPacks });
-            if (match?.url) actorSprites[`party:${member.id}`] = match.url;
-        }
-        for (const npc of collectPublicCast(state)) {
-            if (npc.portrait || npc.sprite) continue;
-            const match = matchActorSprite({ actor: npc, descriptor, installedChapters, useArtPacks });
+            if (member.portrait || member.portraitUrl) continue;
+            const match = matchActorSprite({
+                actor: member,
+                descriptor,
+                installedChapters,
+                useArtPacks,
+                allowBestEffort: false,
+            });
             if (match?.url) {
-                actorSprites[`cast:${npc.id}`] = match.url;
-                if (!actorSprites[npc.id]) actorSprites[npc.id] = match.url;
+                const slot = `party:${member.id}`;
+                actorSprites[slot] = match.url;
+                actorFocus[slot] = actorFocusEntry(match.focus);
+            }
+        }
+        for (const npc of collectPublicCast(state, world)) {
+            if (npc.portrait || npc.sprite || npc.portraitUrl) continue;
+            const match = matchActorSprite({
+                actor: npc,
+                descriptor,
+                installedChapters,
+                useArtPacks,
+                allowBestEffort: false,
+            });
+            if (match?.url) {
+                const slot = `cast:${npc.id}`;
+                actorSprites[slot] = match.url;
+                actorFocus[slot] = actorFocusEntry(match.focus);
+                if (!actorSprites[npc.id]) {
+                    actorSprites[npc.id] = match.url;
+                    actorFocus[npc.id] = actorFocusEntry(match.focus);
+                }
             }
         }
         for (const foe of collectPublicEnemies(state)) {
             if (foe.portrait || foe.sprite) continue;
-            const match = matchActorSprite({ actor: foe, descriptor, installedChapters, useArtPacks });
-            if (match?.url) actorSprites[`enemy:${foe.id}`] = match.url;
+            const match = matchActorSprite({
+                actor: foe,
+                descriptor,
+                installedChapters,
+                useArtPacks,
+                allowBestEffort: true,
+            });
+            if (match?.url) {
+                const slot = `enemy:${foe.id}`;
+                actorSprites[slot] = match.url;
+                actorFocus[slot] = actorFocusEntry(match.focus);
+            }
         }
         if (hasHouseCombatPoses) {
             const readyId = `gm-${companion}-combat-ready`;
             const struckId = `gm-${companion}-combat-struck`;
-            if (index.byId.has(readyId)) actorSprites['gm:combat-ready'] = `api/boxes-and-kitties/art/asset/${readyId}`;
-            if (index.byId.has(struckId)) actorSprites['gm:combat-struck'] = `api/boxes-and-kitties/art/asset/${struckId}`;
+            const readyEntry = index.byId.get(readyId);
+            const struckEntry = index.byId.get(struckId);
+            if (readyEntry) {
+                actorSprites['gm:combat-ready'] = `api/boxes-and-kitties/art/asset/${readyId}`;
+                actorFocus['gm:combat-ready'] = actorFocusEntry(readyEntry.focus);
+            }
+            if (struckEntry) {
+                actorSprites['gm:combat-struck'] = `api/boxes-and-kitties/art/asset/${struckId}`;
+                actorFocus['gm:combat-struck'] = actorFocusEntry(struckEntry.focus);
+            }
+        }
+        if (gmInstalled && state?.party?.members && typeof state.party.members === 'object') {
+            for (const member of Object.values(state.party.members)) {
+                const memberGm = String(member?.gm || '').trim();
+                if (!memberGm) continue;
+                const readyId = `gm-${memberGm}-combat-ready`;
+                const struckId = `gm-${memberGm}-combat-struck`;
+                const readyEntry = index.byId.get(readyId);
+                const struckEntry = index.byId.get(struckId);
+                if (readyEntry) {
+                    actorSprites[`gm:${memberGm}:combat-ready`] = `api/boxes-and-kitties/art/asset/${readyId}`;
+                    actorFocus[`gm:${memberGm}:combat-ready`] = actorFocusEntry(readyEntry.focus);
+                }
+                if (struckEntry) {
+                    actorSprites[`gm:${memberGm}:combat-struck`] = `api/boxes-and-kitties/art/asset/${struckId}`;
+                    actorFocus[`gm:${memberGm}:combat-struck`] = actorFocusEntry(struckEntry.focus);
+                }
+            }
         }
     }
 
@@ -814,6 +965,7 @@ export function matchCampaignArt({ campaign = {}, state = {}, installedChapters 
         coverPhoneUrl: coverId ? versionedAssetUrl(coverId, 'phone') : null,
         useArtPacks: Boolean(useArtPacks),
         actorSprites,
+        actorFocus,
         battleSprites,
     };
 }

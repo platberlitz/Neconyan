@@ -18,7 +18,7 @@ import {
     poolLabel,
 } from '../shared/battle-labels.js';
 import { frameLabel, roleLabel, stanceLabel } from '../shared/labels.js';
-import { personaSpriteOf } from '../shared/gm-face.js';
+import { resolveActorArt } from '../shared/actor-art.js';
 
 // Section 8.20: the battle view. The table keeps its top bar, story column and tabs;
 // this module draws the plate, the battle sheet, the report and the grouped deck.
@@ -127,48 +127,9 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         ]);
     }
 
-    function spriteForActor(actor, index) {
-        const actorSprites = view?.art?.actorSprites || null;
-        const normalize = raw => {
-            if (typeof raw !== 'string' || !raw.trim()) return null;
-            const trimmed = raw.trim();
-            return trimmed.startsWith('api/') ? `/${trimmed}` : trimmed;
-        };
-        if (actor.side === 'party' && (actor.kind === 'pc' || actor.id === 'pc')) {
-            const pcExpr = Number(actor.hp) < Number(actor.hpMax) * 0.4 ? 'wince' : 'neutral';
-            const pcSprite = normalize(personaSpriteOf(view, pcExpr));
-            if (pcSprite) return pcSprite;
-        }
-        if (actorSprites) {
-            if (actor.side === 'party') {
-                if (actor.kind === 'gm') {
-                    const key = Number(actor.hp) < Number(actor.hpMax) ? 'gm:combat-struck' : 'gm:combat-ready';
-                    const pose = normalize(actorSprites[key] || actorSprites['gm:combat-ready']);
-                    if (pose) return pose;
-                }
-                if (actor.kind === 'member' && actor.id) {
-                    const matched = normalize(actorSprites[`party:${actor.id}`] || actorSprites[`cast:${actor.id}`] || actorSprites[actor.id]);
-                    if (matched) return matched;
-                }
-            } else if (actor.id) {
-                const matched = normalize(actorSprites[`enemy:${actor.id}`] || actorSprites[actor.id]);
-                if (matched) return matched;
-            }
-        }
-        const sprites = view?.art?.battleSprites;
-        if (!sprites) return null;
-        if (actor.side === 'party') {
-            if (actor.kind === 'gm' && sprites.gmCombat) {
-                return Number(actor.hp) < Number(actor.hpMax) ? sprites.gmCombat.struck : sprites.gmCombat.ready;
-            }
-            if (actor.kind === 'member' && sprites.allies?.length) {
-                return sprites.allies[index % sprites.allies.length];
-            }
-            return null;
-        }
-        if ((actor.role === 'boss' || actor.boss || actor.tier === 'boss') && sprites.boss) return sprites.boss;
-        if (sprites.foes?.length) return sprites.foes[index % sprites.foes.length];
-        return null;
+    function spriteForActor(actor) {
+        const resolved = resolveActorArt(view, actor, { battle: true, respectStagePersona: true });
+        return resolved.url || null;
     }
 
     function foeRow(battle, names, intents) {

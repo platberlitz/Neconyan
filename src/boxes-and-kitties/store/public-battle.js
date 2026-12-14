@@ -61,12 +61,25 @@ function memberHealth(member, { act, avatar }) {
     return { hp, hpMax };
 }
 
+function linkedPortraitFor(entry, portraits) {
+    if (!portraits || !(portraits instanceof Map) || !entry) return null;
+    const candidates = [entry.npcId, entry.castId, entry.id].filter(Boolean);
+    for (const key of candidates) {
+        const url = portraits.get(key);
+        if (url) return url;
+    }
+    return null;
+}
+
 function publicMember(member, context) {
+    const portraitUrl = linkedPortraitFor(member, context?.invitedCastPortraits);
     return {
         id: member.id,
         name: text(member.name),
         role: member.role ?? null,
         gm: member.gm ?? null,
+        ...(member.npcId ? { npcId: member.npcId } : {}),
+        ...(portraitUrl ? { portraitUrl } : {}),
         ...memberHealth(member, context),
         injuries: list(member.injuries).map(injury => ({ group: injury.group ?? null })),
         loyalty: Number(member.loyalty) || 0,
@@ -87,9 +100,9 @@ function publicGone(entry, extra) {
     };
 }
 
-export function publicParty(party, { act = 1, avatar = null } = {}) {
+export function publicParty(party, { act = 1, avatar = null, invitedCastPortraits = null } = {}) {
     const members = party?.members ?? {};
-    const pick = ids => list(ids).filter(id => members[id]).map(id => publicMember(members[id], { act, avatar }));
+    const pick = ids => list(ids).filter(id => members[id]).map(id => publicMember(members[id], { act, avatar, invitedCastPortraits }));
     return {
         active: pick(party?.active),
         reserve: pick(party?.reserve),
@@ -106,13 +119,20 @@ function actorRank(actor) {
     return actor.kind === 'pc' ? 0 : actor.side === 'party' ? 1 : 2;
 }
 
-function publicActor(actor, battle) {
+function publicActor(actor, battle, context = {}) {
+    const member = actor.kind === 'member' ? (context?.partyMembers?.[actor.id] ?? null) : null;
+    const gm = member?.gm ?? actor.gm ?? null;
+    const npcId = member?.npcId ?? actor.npcId ?? null;
+    const portraitUrl = linkedPortraitFor({ id: actor.id, npcId, castId: actor.castId ?? member?.castId ?? null }, context?.invitedCastPortraits);
     const view = {
         id: actor.id,
         side: actor.side,
         kind: actor.kind,
         name: text(actor.name),
         role: actor.role ?? null,
+        ...(gm ? { gm } : {}),
+        ...(npcId ? { npcId } : {}),
+        ...(portraitUrl ? { portraitUrl } : {}),
         hp: actor.hp,
         hpMax: actor.hpMax,
         guard: actor.guard,
@@ -169,13 +189,13 @@ function publicIntent(intent, battle) {
     return view;
 }
 
-export function publicBattle(battle) {
+export function publicBattle(battle, context = {}) {
     if (!battle) {
         return null;
     }
     const actors = Object.values(battle.actors ?? {})
         .sort((a, b) => actorRank(a) - actorRank(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-        .map(actor => publicActor(actor, battle));
+        .map(actor => publicActor(actor, battle, context));
     const level = battle.round >= battle.escalationFrom ? battle.round - battle.escalationFrom + 1 : 0;
     return {
         encounterId: battle.encounterId,

@@ -1,5 +1,6 @@
 import { h, icon, sectionTitle } from '../ui.js';
 import { setImageSource } from '../../loaded-images.js';
+import { resolveActorArt } from '../shared/actor-art.js';
 import { DISPOSITIONS, dispositionLabel, logPages, peopleHere, trackerViews, translate, worldClock } from './world-status.js';
 export { DISPOSITIONS, dispositionLabel, logPages, peopleHere, trackerViews, worldClock };
 
@@ -53,17 +54,7 @@ function initialOf(name) {
 }
 
 function spriteUrlFor(person, view) {
-    const id = person?.id;
-    const raw = person?.portrait
-        || person?.sprite
-        || (id ? (view?.art?.actorSprites?.[`cast:${id}`] || view?.art?.actorSprites?.[id] || view?.art?.sprites?.[id]) : '');
-    if (typeof raw !== 'string' || !raw.trim()) return '';
-    const trimmed = raw.trim();
-    if (/^(?:https?:\/\/|\/|data:image\/)/i.test(trimmed)) return trimmed;
-    if (/^api\/boxes-and-kitties\/(?:art\/asset\/[a-z0-9-]{1,64}|campaigns\/[a-z2-7]{20}\/assets\/[a-z0-9._-]{1,80})/i.test(trimmed)) {
-        return `/${trimmed}`;
-    }
-    return '';
+    return resolveActorArt(view, person).url;
 }
 
 function personMedallion(person, view, alive) {

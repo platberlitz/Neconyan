@@ -706,10 +706,10 @@ export function hallArt({ dataRoot = globalThis.DATA_ROOT } = {}) {
     };
 }
 
-export function campaignArt(campaign, state, { dataRoot = globalThis.DATA_ROOT, useArtPacks = true } = {}) {
+export function campaignArt(campaign, state, { dataRoot = globalThis.DATA_ROOT, useArtPacks = true, world = null } = {}) {
     const effectiveUseArtPacks = useArtPacks !== false && state?.table?.useArtPacks !== false;
     const installedChapters = dataRoot ? installedChaptersSet(dataRoot) : new Set();
-    return matchCampaignArt({ campaign, state, installedChapters, useArtPacks: effectiveUseArtPacks });
+    return matchCampaignArt({ campaign, state, world, installedChapters, useArtPacks: effectiveUseArtPacks });
 }
 
 export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalThis.DATA_ROOT } = {}) {

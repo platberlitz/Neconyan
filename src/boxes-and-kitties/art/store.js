@@ -327,7 +327,7 @@ export function describeAvailableSlots(campaign, world, state, persona = null) {
         ? Object.values(state.battle.actors)
         : [];
     for (const actor of battleActors) {
-        if (!actor || actor.side !== 'enemy' || !SLOT_KEY_PATTERN.test(String(actor.id || ''))) continue;
+        if (!actor || (actor.side !== 'enemy' && actor.side !== 'foe') || !SLOT_KEY_PATTERN.test(String(actor.id || ''))) continue;
         sprites.push({ slot: `enemy:${actor.id}`, label: `Foe: ${actor.name || actor.id}`, kind: 'sprite' });
     }
 
@@ -477,11 +477,18 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites }) {
             : baseFocal,
         assignedSlots: clone(slots),
         actorSprites: { ...(baseArt.actorSprites ?? {}) },
+        actorFocus: { ...(baseArt.actorFocus ?? {}) },
     };
     if (bgSlot?.url) {
         nextArt.sceneBg = bgSlot.url;
         nextArt.sceneBgInstalled = true;
     }
+
+    const focusFromSlot = (ref) => ({
+        x: clampFocal(ref?.focalX ?? ref?.focal?.x, 50),
+        y: clampFocal(ref?.focalY ?? ref?.focal?.y, 20),
+        framing: 'custom',
+    });
 
     const pcSprites = nextArt.actorSprites.pc && typeof nextArt.actorSprites.pc === 'object'
         ? { ...nextArt.actorSprites.pc }
@@ -493,13 +500,23 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites }) {
             if (PERSONA_EXPRESSION_SET.has(expr)) {
                 pcSprites[expr] = ref.url;
                 nextArt.actorSprites[slotKey] = ref.url;
+                if (ref.focalX !== undefined || ref.focalY !== undefined || ref.focal) {
+                    nextArt.actorFocus[slotKey] = focusFromSlot(ref);
+                }
             }
             continue;
         }
         if (slotKey.startsWith('party:') || slotKey.startsWith('cast:') || slotKey.startsWith('enemy:')) {
             nextArt.actorSprites[slotKey] = ref.url;
+            if (ref.focalX !== undefined || ref.focalY !== undefined || ref.focal) {
+                nextArt.actorFocus[slotKey] = focusFromSlot(ref);
+            }
             if (slotKey.startsWith('cast:')) {
-                nextArt.actorSprites[slotKey.slice(5)] = ref.url;
+                const castId = slotKey.slice(5);
+                nextArt.actorSprites[castId] = ref.url;
+                if (ref.focalX !== undefined || ref.focalY !== undefined || ref.focal) {
+                    nextArt.actorFocus[castId] = focusFromSlot(ref);
+                }
             }
         }
     }
@@ -532,15 +549,23 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites }) {
         }
     }
 
-    const readyOverride = slots['gm:combat-ready']?.url || slots['gm:battle']?.url || null;
-    const struckOverride = slots['gm:combat-struck']?.url || null;
+    const readySlot = slots['gm:combat-ready']?.url ? slots['gm:combat-ready'] : (slots['gm:battle']?.url ? slots['gm:battle'] : null);
+    const struckSlot = slots['gm:combat-struck']?.url ? slots['gm:combat-struck'] : null;
+    const readyOverride = readySlot?.url || null;
+    const struckOverride = struckSlot?.url || null;
     if (readyOverride) {
         nextSprites['combat-ready'] = readyOverride;
         nextArt.actorSprites['gm:combat-ready'] = readyOverride;
+        if (readySlot.focalX !== undefined || readySlot.focalY !== undefined || readySlot.focal) {
+            nextArt.actorFocus['gm:combat-ready'] = focusFromSlot(readySlot);
+        }
     }
     if (struckOverride) {
         nextSprites['combat-struck'] = struckOverride;
         nextArt.actorSprites['gm:combat-struck'] = struckOverride;
+        if (struckSlot.focalX !== undefined || struckSlot.focalY !== undefined || struckSlot.focal) {
+            nextArt.actorFocus['gm:combat-struck'] = focusFromSlot(struckSlot);
+        }
     }
     if (readyOverride || struckOverride) {
         const existingBattle = nextArt.battleSprites ? { ...nextArt.battleSprites } : { boss: null, foes: [], allies: [], gmCombat: null };

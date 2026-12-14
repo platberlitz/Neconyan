@@ -92,7 +92,7 @@ export function hasMatchedBackdrop(root, campaignId, world, state, campaign, { d
 export function findMissingSpriteTarget(root, campaignId, world, state, campaign, { dataRoot = null } = {}) {
     const slots = state?.assets && typeof state.assets === 'object' ? state.assets : {};
     const useArtPacks = state?.table?.useArtPacks !== false;
-    const resolved = useArtPacks ? campaignArt(campaign, state, { dataRoot, useArtPacks }) : null;
+    const resolved = useArtPacks ? campaignArt(campaign, state, { dataRoot, useArtPacks, world }) : null;
     const actorSprites = resolved?.actorSprites || {};
 
     // Check active NPCs in the scene first, then party members.
@@ -118,9 +118,11 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
         : [];
     for (const member of members) {
         if (!member?.id) continue;
+        if (member.gm) continue;
         const slot = `party:${member.id}`;
         if (slots[slot]?.assetId) continue;
         if (actorSprites[member.id] || actorSprites[slot]) continue;
+        if (member.portrait || member.portraitUrl) continue;
         if (member.id === 'beau' || member.id === 'bella' || member.id === 'mecha-kris') continue;
         return {
             kind: 'sprite',

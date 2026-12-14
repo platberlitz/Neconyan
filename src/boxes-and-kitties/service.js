@@ -465,7 +465,8 @@ function housePackView(pack, dataRoot) {
 function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
     const dataRoot = resolveArtDataRoot(root);
     const useArtPacks = loaded.state?.table?.useArtPacks !== false;
-    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks });
+    const cast = readCampaignCast(loaded.dir);
+    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world });
     const campaignForView = { ...loaded.campaign, art };
     const gm = loaded.campaign?.frozen?.gm;
     if ((gm?.kind === 'bundled' || gm?.kind === 'house') && useArtPacks) {
@@ -492,6 +493,7 @@ function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
         loaded.state,
         readPersona(loaded.dir),
         { public: { slots: loaded.state?.assets ?? {}, sprites: overridden.gmSprites } },
+        cast,
     );
     const job = runner.liveFor(streamKey(root, id));
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
@@ -514,7 +516,6 @@ function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
         state: loaded.state,
         busy: Boolean(job || openingPending),
     });
-    const cast = readCampaignCast(loaded.dir);
     if (cast?.members?.length) {
         const paged = pageCampaignCast(id, cast, loaded.state, { limit: 48 });
         view.invitedCast = {
@@ -4289,7 +4290,8 @@ export async function listCampaignArtAssets(accountRoot, id) {
         slots = clone(loaded.state?.assets ?? {});
         const dataRoot = resolveArtDataRoot(root);
         const useArtPacks = loaded.state?.table?.useArtPacks !== false;
-        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks });
+        const world = readWorld(loaded.dir);
+        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world });
         const gm = loaded.campaign?.frozen?.gm;
         const baseGmSprites = (gm?.kind === 'bundled' || gm?.kind === 'house')
             ? { ...(gm.sprites ?? {}), ...(houseGmArtSprites(gm.id, { dataRoot, useArtPacks }) ?? {}) }

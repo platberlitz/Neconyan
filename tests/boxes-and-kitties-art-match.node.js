@@ -28,6 +28,7 @@ import {
     describeAvailableSlots,
     validateSlot,
 } from '../src/boxes-and-kitties/art/store.js';
+import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { buildChronicle } from '../src/boxes-and-kitties/store/seal.js';
 import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
 import {
@@ -440,4 +441,127 @@ test('service wires useArtPacks default, explicit begin opt-out, live table togg
         artTesting.reset();
         fs.rmSync(dataRoot, { recursive: true, force: true });
     }
+});
+
+test('Wave 1 portrait attribution: Beau keeps GM combat art, Dez & Lark never share invented faces, side:foe matches by ID, and invited cast portrait links project cleanly', () => {
+    const campaign = {
+        id: 'cmp-wave1-attr',
+        title: 'Neon Precinct',
+        frozen: {
+            genre: 'cyberpunk',
+            scenario: { id: 'neon-precinct' },
+            gm: { kind: 'house', id: 'beau', displayName: 'Beau', companion: 'beau' },
+        },
+    };
+    const world = {
+        sealed: {
+            locations: [{ id: 'loc-alley', name: 'Wet Alley' }],
+            cast: [
+                { id: 'npc-unmet', name: 'Mysterious Boss', role: 'fixer' },
+                { id: 'npc-met-generic', name: 'Dez', role: 'ally' },
+            ],
+        },
+    };
+    const state = {
+        seq: 4,
+        turn: 2,
+        act: 1,
+        mode: 'battle',
+        phase: 'awaiting-choice',
+        status: 'active',
+        scene: { location: 'loc-alley', locationName: 'Wet Alley', npcsPresent: [] },
+        met: ['npc-met-generic'],
+        // Nameless state.npcs entries must never be assigned random companion portraits
+        npcs: {
+            'npc-unmet': { alive: true, disposition: 'wary' },
+            'npc-nameless': { alive: true, disposition: 'neutral' },
+        },
+        party: {
+            active: ['companion:beau', 'dez', 'lark', 'guest-mimi'],
+            reserve: [],
+            members: {
+                'companion:beau': { id: 'companion:beau', name: 'Beau', gm: 'beau', role: 'vanguard', hpMax: 14, guardMax: 4, resource: { now: 2, max: 2 }, speed: 5, rating: 7, status: 'active' },
+                dez: { id: 'dez', name: 'Dez', role: 'striker', hpMax: 10, guardMax: 2, resource: { now: 2, max: 2 }, speed: 6, rating: 6, status: 'active' },
+                lark: { id: 'lark', name: 'Lark', role: 'support', hpMax: 10, guardMax: 2, resource: { now: 2, max: 2 }, speed: 5, rating: 6, status: 'active' },
+                'guest-mimi': { id: 'guest-mimi', name: 'Mimi', npcId: 'cast-mimi', role: 'support', hpMax: 10, guardMax: 2, resource: { now: 2, max: 2 }, speed: 5, rating: 6, status: 'active' },
+            },
+        },
+        battle: {
+            encounterId: 'enc-alley',
+            frame: 'fight',
+            round: 1,
+            maxRounds: 4,
+            actors: [
+                { id: 'pc', name: 'Kira', kind: 'pc', side: 'party', health: { now: 12, max: 12 }, alive: true },
+                { id: 'companion:beau', name: 'Beau', kind: 'member', side: 'party', health: { now: 14, max: 14 }, alive: true },
+                { id: 'dez', name: 'Dez', kind: 'member', side: 'party', health: { now: 10, max: 10 }, alive: true },
+                { id: 'lark', name: 'Lark', kind: 'member', side: 'party', health: { now: 10, max: 10 }, alive: true },
+                { id: 'guest-mimi', name: 'Mimi', kind: 'member', side: 'party', health: { now: 10, max: 10 }, alive: true },
+                { id: 'foe-drone-1', name: 'Security Drone 1', kind: 'foe', side: 'foe', role: 'bruiser', health: { now: 9, max: 9 }, alive: true },
+                { id: 'foe-drone-2', name: 'Security Drone 2', kind: 'foe', side: 'foe', role: 'bruiser', health: { now: 9, max: 9 }, alive: true },
+            ],
+        },
+        sheet: { name: 'Kira', archetype: 'scout', health: { now: 12, max: 12 }, stats: {} },
+    };
+
+    const installed = new Set(['gm', 'genre-cyberpunk']);
+    const art = matchCampaignArt({ campaign, state, world, installedChapters: installed, useArtPacks: true });
+
+    // 1. House companion Beau is skipped from generic party matching (never gets ally-cp-fixer) and keeps GM combat poses
+    assert.equal(art.actorSprites['party:companion:beau'], undefined);
+    assert.equal(art.actorSprites['gm:combat-ready'], 'api/boxes-and-kitties/art/asset/gm-beau-combat-ready');
+    assert.equal(art.actorSprites['gm:combat-struck'], 'api/boxes-and-kitties/art/asset/gm-beau-combat-struck');
+    assert.equal(art.actorSprites['gm:beau:combat-ready'], 'api/boxes-and-kitties/art/asset/gm-beau-combat-ready');
+    assert.ok(art.actorFocus['gm:combat-ready']?.y > 0);
+
+    // 2. Ordinary named party members with no real archetype match do NOT invent companion portraits
+    assert.equal(art.actorSprites['party:dez'], undefined);
+    assert.equal(art.actorSprites['party:lark'], undefined);
+
+    // 3. Nameless state.npcs entries never invent cast:* portraits
+    assert.equal(art.actorSprites['cast:npc-nameless'], undefined);
+    assert.equal(art.actorSprites['cast:npc-unmet'], undefined);
+
+    // 4. Foes with side: 'foe' match by exact enemy:<actorId> (fixing side !== 'enemy' bug)
+    assert.ok(art.actorSprites['enemy:foe-drone-1'], 'side: foe actor should resolve enemy:<id> sprite');
+    assert.ok(art.actorSprites['enemy:foe-drone-2'], 'duplicate ordinal foe should also resolve enemy:<id> sprite');
+    assert.ok(art.actorFocus['enemy:foe-drone-1']);
+
+    // 5. describeAvailableSlots also accepts side: 'foe'
+    const slots = describeAvailableSlots(campaign, world, state);
+    assert.ok(slots.sprites.some(s => s.slot === 'enemy:foe-drone-1'));
+    assert.ok(slots.sprites.some(s => s.slot === 'enemy:foe-drone-2'));
+
+    // 6. publicCampaign projects member.gm & invited cast portraitUrl onto battle actors without changing kind:'member'
+    const cast = {
+        members: [
+            { id: 'cast-mimi', name: 'Mimi', portraitFile: 'cast-mimi.png' },
+        ],
+    };
+    const view = publicCampaign(campaign, world, state, null, null, cast);
+    const beauActor = view.state.battle.actors.find(a => a.id === 'companion:beau');
+    const mimiActor = view.state.battle.actors.find(a => a.id === 'guest-mimi');
+    assert.equal(beauActor.kind, 'member');
+    assert.equal(beauActor.gm, 'beau');
+    assert.equal(mimiActor.kind, 'member');
+    assert.equal(mimiActor.npcId, 'cast-mimi');
+    assert.equal(mimiActor.portraitUrl, '/api/boxes-and-kitties/campaigns/cmp-wave1-attr/cast/cast-mimi/portrait');
+
+    // 7. applyCampaignAssetOverrides preserves actorFocus and updates override focal coordinates
+    const overridden = applyCampaignAssetOverrides({
+        state: {
+            scene: { location: 'loc-alley' },
+            assets: {
+                'enemy:foe-drone-1': {
+                    url: '/api/boxes-and-kitties/campaigns/cmp-wave1-attr/assets/a9',
+                    focalX: 42,
+                    focalY: 18,
+                },
+            },
+        },
+        art,
+        gmSprites: {},
+    });
+    assert.equal(overridden.art.assignedSlots['enemy:foe-drone-1']?.url, '/api/boxes-and-kitties/campaigns/cmp-wave1-attr/assets/a9');
+    assert.deepEqual(overridden.art.actorFocus['enemy:foe-drone-1'], { x: 42, y: 18, framing: 'custom' });
 });

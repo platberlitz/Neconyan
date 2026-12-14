@@ -69,7 +69,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let follower = null;
     let liveProgress = firstView?.storyteller?.progress || null;
     let submittingFreeAction = false;
-    let workingCard = null;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
     let checksOn = null;
     // J13: with a Decision role, a drafted line gets a gentle nudge. It never stops the line.
@@ -113,41 +112,26 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function fallbackPillControls({ disabled = false } = {}) {
-        const isPhone = bkRoot?.dataset.bkDevice === 'phone';
-        const speechHidden = bkRoot?.dataset.bkSpeech === 'hidden';
-        if (isPhone) {
-            return [button(speechHidden ? 'Own action' : 'Act or speak', {
+        const phone = bkRoot?.dataset.bkDevice === 'phone';
+        const hideSpeech = bkRoot?.dataset.bkSpeech === 'hidden';
+        const open = fn => () => ensureComposer(c => fn(c));
+        if (phone) {
+            return [button(hideSpeech ? 'Own action' : 'Act or speak', {
                 iconName: 'fa-feather-pointed',
-                className: speechHidden ? 'bk-act-speak-pill' : 'bk-act-speak-pill bk-say-pill',
+                className: hideSpeech ? 'bk-act-speak-pill' : 'bk-act-speak-pill bk-say-pill',
                 disabled,
-                onclick: () => ensureComposer(loaded => loaded.openAction({ disabled })),
+                onclick: open(c => c.openAction({ disabled })),
             })];
         }
-        if (bkRoot?.dataset.bkFreeAction === 'bar' || bkRoot?.dataset.bkSpeech === 'bar') {
-            ensureComposer();
-        }
-        const controls = [];
-        if (bkRoot?.dataset.bkFreeAction === 'bar') {
-            controls.push(h('div', { class: 'bk-free-action-bar', 'aria-busy': 'true' }, [
-                h('span', { class: 'bk-free-action-input bk-quiet', text: 'Describe your own move...' }),
-            ]));
-        } else {
-            controls.push(button('Own action', {
-                iconName: 'fa-feather-pointed',
-                className: 'bk-free-action-pill',
-                disabled,
-                onclick: () => ensureComposer(loaded => loaded.openAction({ disabled })),
-            }));
-        }
-        if (!speechHidden && bkRoot?.dataset.bkSpeech !== 'bar') {
-            controls.push(button('Add a spoken line', {
-                iconName: 'fa-comment-dots',
-                className: 'bk-say-pill',
-                disabled,
-                onclick: () => ensureComposer(loaded => loaded.openSpeech({ disabled })),
-            }));
-        }
-        return controls;
+        if (bkRoot?.dataset.bkFreeAction === 'bar' || bkRoot?.dataset.bkSpeech === 'bar') ensureComposer();
+        return [
+            bkRoot?.dataset.bkFreeAction === 'bar'
+                ? h('div', { class: 'bk-free-action-bar', 'aria-busy': 'true' }, [h('span', { class: 'bk-free-action-input bk-quiet', text: 'Describe your own move...' })])
+                : button('Own action', { iconName: 'fa-feather-pointed', className: 'bk-free-action-pill', disabled, onclick: open(c => c.openAction({ disabled })) }),
+            !hideSpeech && bkRoot?.dataset.bkSpeech !== 'bar'
+                ? button('Add a spoken line', { iconName: 'fa-comment-dots', className: 'bk-say-pill', disabled, onclick: open(c => c.openSpeech({ disabled })) })
+                : null,
+        ].filter(Boolean);
     }
 
     const announcer = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
@@ -156,48 +140,25 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const topClocks = h('span', { class: 'bk-topbar-clocks', dataset: { bkWidget: 'clocks' } });
     const artBadge = h('span', { class: 'bk-badge', hidden: true, dataset: { bkArtProgress: 'true' } });
     const tierBadge = h('span', { class: 'bk-tier-badge' });
-    const saveOnceItem = button('Save once', {
-        iconName: 'fa-floppy-disk',
-        className: 'bk-menu-item bk-menu-save-once',
-        role: 'menuitem',
-        onclick: async event => {
-            toggleMenu(false);
-            if (!actions.saveCampaign || !view.save?.canSave) return;
-            const outcome = await actions.saveCampaign(view, event.currentTarget);
-            if (outcome?.saved) {
-                announcer.textContent = 'Save recorded. You can load it any time, even after the adventure ends.';
-                await refetch();
-            }
-        },
-    });
-    const loadSaveItem = button('Load save', {
-        iconName: 'fa-rotate-left',
-        className: 'bk-menu-item bk-menu-load-save',
-        role: 'menuitem',
-        onclick: event => {
-            toggleMenu(false);
-            if (!actions.loadSave || !view.save?.canLoad) return;
-            actions.loadSave({
-                id: view.id,
-                title: view.world?.title || view.title || 'Untitled',
-                tier: view.frozen?.tier,
-                save: view.save,
-                isEnded: false,
-            }, event.currentTarget);
-        },
-    });
-
     const callSide = method => (sideController ? sideController[method]() : ensureSide());
     const syncSaveMenuItems = () => callSide('syncSaveMenuItems');
-
-    const mi = (label, iconName, cls, fn) => button(label, {
+    const mi = (label, iconName, cls, onclick) => button(label, {
         iconName,
         className: cls ? `bk-menu-item ${cls}` : 'bk-menu-item',
         role: 'menuitem',
-        onclick: () => { toggleMenu(false); fn(); },
+        onclick: event => { toggleMenu(false); onclick(event); },
     });
-    const mp = (fn) => import('../components/models-profiles.js').then(fn);
-    const say = (t) => { announcer.textContent = t; };
+    const mp = fn => import('../components/models-profiles.js').then(fn);
+    const say = t => { announcer.textContent = t; };
+    const saveOnceItem = mi('Save once', 'fa-floppy-disk', 'bk-menu-save-once', async e => {
+        if (!actions.saveCampaign || !view.save?.canSave) return;
+        const out = await actions.saveCampaign(view, e.currentTarget);
+        if (out?.saved) { say('Save recorded. You can load it any time, even after the adventure ends.'); await refetch(); }
+    });
+    const loadSaveItem = mi('Load save', 'fa-rotate-left', 'bk-menu-load-save', e => {
+        if (actions.loadSave && view.save?.canLoad) actions.loadSave({ id: view.id, title: view.world?.title || view.title || 'Untitled', tier: view.frozen?.tier, save: view.save, isEnded: false }, e.currentTarget);
+    });
+    const doSafeLook = () => { actions.safeLook(); syncSafeLookControl(); say('Switched to Safe look. Custom CSS is paused.'); };
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true }, [
         actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
         actions.assetStudio ? mi('Sprite & Background Studio', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
@@ -208,33 +169,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         mi('Story log', 'fa-book', 'bk-relog-menu-open', () => openStoryLog(menuButton)),
         saveOnceItem,
         loadSaveItem,
-        actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', () => {
-            actions.safeLook();
-            syncSafeLookControl();
-            say('Switched to Safe look. Custom CSS is paused.');
-        }) : null,
-        button('Forfeit this campaign', {
-            iconName: 'fa-flag',
-            className: 'bk-menu-item bk-forfeit',
-            role: 'menuitem',
-            onclick: () => forfeit(),
-        }),
+        actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
+        mi('Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit()),
     ]);
     const safeLookButton = actions.safeLook ? button('Safe look', {
         variant: 'menu',
         iconName: 'fa-shield-halved',
         className: 'bk-safe-look-btn',
         hidden: bkRoot?.dataset.bkCustomCss !== 'active',
-        onclick: () => {
-            actions.safeLook();
-            syncSafeLookControl();
-            announcer.textContent = 'Switched to Safe look. Custom CSS is paused.';
-        },
+        onclick: doSafeLook,
     }) : null;
-    function syncSafeLookControl() {
-        if (!safeLookButton) return;
-        safeLookButton.hidden = bkRoot?.dataset.bkCustomCss !== 'active';
-    }
+    const syncSafeLookControl = () => { if (safeLookButton) safeLookButton.hidden = bkRoot?.dataset.bkCustomCss !== 'active'; };
     const menuButton = button('Table menu', {
         variant: 'menu',
         iconName: 'fa-ellipsis-vertical',
@@ -294,12 +239,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty' }, hidden: true }, [primaryActorImg]);
     const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot]);
     const stagePropDock = h('div', { class: 'bk-prop-dock', hidden: true });
-    const dismissedPropIds = new Set();
-    let stagePropMod = null;
-    let stagePropLoading = null;
-    let stageMotion = null;
-    let stageMotionLoading = null;
-    let tableMotionBaseline = true;
     let lastResolvedActors = { primary: null, secondary: null };
     const partyPips = h('div', { class: 'bk-party-pips', 'aria-hidden': 'true' });
     let activeBeat = null;
@@ -525,10 +464,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 confirmId = '';
                 submittingFreeAction = true;
                 composer?.setBusy(true);
-                for (const node of choicesBox.querySelectorAll('.bk-plaque')) {
-                    node.dataset.bkState = 'locked';
-                    node.disabled = true;
-                }
+                for (const n of choicesBox.querySelectorAll('.bk-plaque')) { n.dataset.bkState = 'locked'; n.disabled = true; }
                 liveProgress = { phase: 'calling', label: 'Weighing your move...' };
                 say(liveProgress.label);
                 renderChoices();
@@ -536,13 +472,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             stanceChanges,
             submitIntent: (id, body) => intent(() => api.choose(id, body)),
             endSubmit: () => { submittingFreeAction = false; composer?.setBusy(false); },
-            clearProgressAndRender: () => { liveProgress = null; renderChoices(); },
-            setLiveProgress: next => { liveProgress = next; if (next && workingCard) workingCard.setProgress(next); },
+            clearProgressAndRender: () => { setProgress(null); renderChoices(); },
+            setLiveProgress: setProgress,
             renderChoices,
-            handleFreeActionRuling: (turnNum, rulingData, freeChoice) => {
-                const alreadyShown = Number(latestTurn(view)?.n || 0) >= turnNum;
-                announceRuling(turnNum, rulingData, freeChoice);
-                if (!alreadyShown) { pendingRuling = rulingData; renderStory(); }
+            handleFreeActionRuling: (n, ruling, choice) => {
+                const shown = Number(latestTurn(view)?.n || 0) >= n;
+                announceRuling(n, ruling, choice);
+                if (!shown) { pendingRuling = ruling; renderStory(); }
             },
         }, freeActionText);
     }
@@ -668,31 +604,18 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function rerollControl(freeBar = null) {
-        const state = view.state;
-        const limits = view.frozen?.limits || {};
-        const label = rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 });
-        const controlsDisabled = state.phase !== 'awaiting-choice' || submittingFreeAction;
-        const pillList = composer
-            ? composer.pillControls({ disabled: controlsDisabled })
-            : fallbackPillControls({ disabled: controlsDisabled });
+        const st = view.state;
+        const label = rerollLabel(st.choices, { tier: view.frozen?.tier, rerollsPerTurn: view.frozen?.limits?.rerollsPerTurn ?? 1 });
+        const disabled = st.phase !== 'awaiting-choice' || submittingFreeAction;
+        const pills = composer ? composer.pillControls({ disabled }) : fallbackPillControls({ disabled });
         if (label === 'Ironcat: no rerolls') {
-            return h('div', { class: 'bk-reroll-row' }, [
-                freeBar,
-                ...pillList,
-                h('span', { class: 'bk-badge bk-reroll-badge', text: label }),
-            ].filter(Boolean));
+            return h('div', { class: 'bk-reroll-row' }, [freeBar, ...pills, h('span', { class: 'bk-badge bk-reroll-badge', text: label })].filter(Boolean));
         }
         const spent = label === 'Reroll spent' || label === 'No rerolls left';
-        const control = button(label, {
-            iconName: spent ? 'fa-lock' : 'fa-rotate',
-            className: 'bk-reroll',
-            disabled: spent || controlsDisabled,
-            onclick: () => reroll(),
-        });
         return h('div', { class: 'bk-reroll-row' }, [
             freeBar,
-            ...pillList,
-            control,
+            ...pills,
+            button(label, { iconName: spent ? 'fa-lock' : 'fa-rotate', className: 'bk-reroll', disabled: spent || disabled, onclick: reroll }),
             spent && label === 'Reroll spent' ? h('p', { class: 'bk-quiet bk-reroll-note', text: 'Reroll spent. These are your choices this turn.' }) : null,
         ].filter(Boolean));
     }
@@ -701,14 +624,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function openStoryLog(trigger) {
         import('./relog.js').then(({ openRelog }) => {
-            if (destroyed) return;
-            openRelog({
-                view,
-                names: namesFor(view),
-                kittyless,
-                trigger,
-                root: document.getElementById('bk-root'),
-            });
+            if (!destroyed) openRelog({ view, names: namesFor(view), kittyless, trigger, root: document.getElementById('bk-root') });
         }).catch(() => {});
     }
 
@@ -717,20 +633,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             scrollModule = mod;
             if (!destroyed && currentFlow === 'scroll') renderStory();
             return mod;
-        }).catch(() => {
-            scrollLoading = null;
-            return null;
-        });
+        }).catch(() => { scrollLoading = null; return null; });
         return scrollLoading;
-    }
-
-    function workingLabelFor(state, openingPending) {
-        if (liveProgress?.label) return liveProgress.label;
-        const who = gmName(gm);
-        if (openingPending) return `${who} is setting the scene`;
-        if (state.phase === 'rerolling') return `${who} is dealing new choices`;
-        if (state.status === 'ending' || state.phase === 'ending') return `${who} is writing the epilogue`;
-        return `${who} is writing what happens next`;
     }
 
     async function useHouseTemplate() {
@@ -739,8 +643,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         else if (result?.view?.state) update(result.view);
     }
 
-    let workingModule = null;
-    let workingLoading = null;
     let liveStory = null;
     let liveStoryLoading = null;
     const liveQueue = [];
@@ -785,59 +687,22 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (pin) scroller.scrollTop = scroller.scrollHeight;
     }
 
-    function loadWorkingModule() {
-        if (workingModule || workingLoading) return;
-        workingLoading = import('../components/working.js').then(mod => {
-            workingModule = mod;
-            workingLoading = null;
-            if (!destroyed) renderStory();
-        }).catch(error => {
-            workingLoading = null;
-            console.error('Boxes & Kitties working card:', error);
-        });
-    }
-
     function syncWorkingCard() {
-        const state = view.state;
-        const openingPending = isOpeningWaiting();
-        const waiting = openingPending
-            || state.phase === 'narrating'
-            || state.phase === 'rerolling'
-            || state.status === 'ending'
-            || state.phase === 'ending';
-        if (!waiting) {
-            if (workingCard) {
-                workingCard.destroy();
-                workingCard = null;
-            }
-            liveProgress = null;
-            return null;
-        }
-        if (!workingModule) {
-            loadWorkingModule();
-            const fallback = h('div', { class: 'bk-working', text: workingLabelFor(state, openingPending) });
-            if (openingPending) fallback.dataset.bkOpeningPending = 'true';
-            return fallback;
-        }
-        if (!workingCard) {
-            workingCard = workingModule.createWorkingCard({
-                label: workingLabelFor(state, openingPending),
-                gm,
-                kittyless,
-                onTemplate: () => useHouseTemplate(),
-            });
-        }
-        if (openingPending) workingCard.element.dataset.bkOpeningPending = 'true';
-        else delete workingCard.element.dataset.bkOpeningPending;
-        if (liveProgress) workingCard.setProgress(liveProgress);
-        else workingCard.setLabel(workingLabelFor(state, openingPending));
-        return workingCard.element;
+        if (sideController) return sideController.syncWorkingCard();
+        const st = view.state;
+        const opening = isOpeningWaiting();
+        const wait = opening || st.phase === 'narrating' || st.phase === 'rerolling' || st.status === 'ending' || st.phase === 'ending';
+        if (!wait) return null;
+        ensureSide();
+        const node = h('div', { class: 'bk-working', text: liveProgress?.label || `${gmName(gm)} is writing what happens next` });
+        if (opening) node.dataset.bkOpeningPending = 'true';
+        return node;
     }
 
     function setProgress(progress) {
         if (destroyed) return;
         liveProgress = progress && typeof progress === 'object' ? progress : null;
-        if (workingCard && liveProgress) workingCard.setProgress(liveProgress);
+        sideController?.setProgress(liveProgress);
     }
 
     function renderStory() {
@@ -986,6 +851,24 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 onShowSheet: showSheet,
                 onSetTab: setTab,
                 onRefetch: refetch,
+                menu,
+                menuButton,
+                toggleMenu,
+                choicesBox,
+                storyPages,
+                getFlow: () => currentFlow,
+                stage,
+                stagePlate,
+                stageBg,
+                stagePropDock,
+                primaryActorSlot,
+                secondaryActorSlot,
+                bkRoot,
+                getStageMeta: () => ({ story, shownStageBg, lastResolvedActors, activeBeat, activePageKind }),
+                initialProgress: liveProgress,
+                isOpeningWaiting,
+                onRenderStory: renderStory,
+                onUseHouseTemplate: useHouseTemplate,
             });
             sideController.renderSide();
             sideController.renderStrip();
@@ -993,6 +876,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             sideController.renderNotice();
             sideController.syncSaveMenuItems();
             sideController.syncParkedBanner();
+            sideController.syncStageMotion();
+            sideController.renderStageProp(currentStageProp());
+            if (isStoryWaiting() || view.state.phase === 'rerolling') renderStory();
             return sideController;
         }).catch(() => {
             sideLoading = null;
@@ -1118,36 +1004,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         syncStageMotion();
     }
 
-    function syncStageMotion(isHistory = false) {
-        const activeCueEl = story.querySelector('.bk-bubble[data-bk-tone]:not([data-bk-tone="normal"])');
-        const tone = activeCueEl?.dataset?.bkTone || '';
-        const snap = {
-            campaignId: view.id,
-            stagePlate,
-            stageBg,
-            backdropUrl: shownStageBg,
-            primarySlot: primaryActorSlot,
-            secondarySlot: secondaryActorSlot,
-            primaryActor: lastResolvedActors.primary,
-            secondaryActor: lastResolvedActors.secondary,
-            cueEl: activeCueEl,
-            cueKey: tone ? `${view.id}:${view.state?.seq || 0}:${activeBeat?.text || ''}:${tone}` : '',
-            isInitial: tableMotionBaseline,
-            isHistory: Boolean(isHistory || activePageKind === 'history' || view.state?.status === 'archived'),
-            isReplay: Boolean(view.frozen?.origin?.continuedFromSave && tableMotionBaseline),
-        };
-        if (stageMotion) {
-            stageMotion.update(snap);
-            tableMotionBaseline = false;
-            return;
-        }
-        stageMotionLoading ??= import('../components/stage-motion.js').then(({ createTableStageMotion }) => {
-            if (destroyed) return;
-            stageMotion = createTableStageMotion(bkRoot || document.getElementById('bk-root'));
-            stageMotion.update({ ...snap, isInitial: true });
-            tableMotionBaseline = false;
-        }).catch(() => { stageMotionLoading = null; });
-    }
+    const syncStageMotion = (isHistory = false) => (sideController ? sideController.syncStageMotion(isHistory) : ensureSide());
 
     function currentStageProp() {
         if (isStoryWaiting() && liveProp) return liveProp;
@@ -1159,33 +1016,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return null;
     }
 
-    function renderStageProp() {
-        const prop = currentStageProp();
-        if (!prop) {
-            stagePropDock.hidden = true;
-            clear(stagePropDock);
-            delete stagePropDock.dataset.bkPropId;
-            stage.dataset.bkHasProp = 'false';
-            return;
-        }
-        stage.dataset.bkHasProp = 'true';
-        const mount = (mod) => {
-            if (destroyed) return;
-            mod.mountStagePropDock({
-                root: bkRoot || document.getElementById('bk-root') || element,
-                dock: stagePropDock,
-                stage,
-                prop: currentStageProp(),
-                plain: bkRoot?.dataset.bkProps === 'plain' || bkRoot?.dataset.bkPictureless === 'true',
-                dismissedIds: dismissedPropIds,
-            });
-        };
-        if (stagePropMod) return mount(stagePropMod);
-        stagePropLoading ??= import('../components/stage-prop.js').then((mod) => {
-            stagePropMod = mod;
-            mount(mod);
-        }).catch(() => { stagePropLoading = null; });
-    }
+    const renderStageProp = () => (sideController ? sideController.renderStageProp(currentStageProp()) : ensureSide());
 
     function renderGm() {
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
@@ -1323,57 +1154,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderStory();
     }
 
-    function onKey(event) {
-        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-        if (event.key === 'Escape' && !menu.hidden) {
-            toggleMenu(false);
-            menuButton.focus();
-            return;
-        }
-        if (event.key === 'Escape' && tab !== 'story') {
-            setTab('story');
-            return;
-        }
-        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
-        if (document.querySelector('dialog.bk-relog[open]')) return;
-        const inWidget = event.target instanceof Element && Boolean(event.target.closest('[role="tablist"], [role="menu"], [role="radiogroup"], dialog[open]'));
-        if (currentFlow === 'pages' && tab === 'story' && !inWidget) {
-            if (event.key === 'ArrowRight') {
-                event.preventDefault();
-                storyPages.next();
-                return;
-            }
-            if (event.key === 'ArrowLeft') {
-                event.preventDefault();
-                storyPages.prev();
-                return;
-            }
-            if (event.key === ' ' && !(event.target instanceof HTMLButtonElement) && !(event.target instanceof HTMLAnchorElement)) {
-                event.preventDefault();
-                storyPages.next();
-                return;
-            }
-        }
-        const plaques = [...choicesBox.querySelectorAll('.bk-plaques .bk-plaque:not([disabled])')];
-        if (!plaques.length) return;
-        const onChoices = currentFlow !== 'pages' || storyPages.isOnChoicesPage();
-        if (onChoices && /^[1-5]$/.test(event.key) && window.matchMedia('(min-width: 769px)').matches) {
-            const target = plaques[Number(event.key) - 1];
-            if (target) {
-                event.preventDefault();
-                target.focus();
-                target.click();
-            }
-            return;
-        }
-        const index = plaques.indexOf(document.activeElement);
-        if (index < 0) return;
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            const step = event.key === 'ArrowDown' ? 1 : -1;
-            plaques[(index + step + plaques.length) % plaques.length].focus();
-        }
-    }
+    const onKey = event => sideController?.onKey(event);
 
     function onVisibilityChange() {
         if (destroyed) return;
@@ -1397,7 +1178,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onProgress: progress => setProgress(progress),
         onRouteNotice: notice => {
             if (!destroyed && notice?.message) {
-                workingCard?.setLabel('', notice.message);
+                sideController?.setWorkingNotice(notice.message);
                 announcer.textContent = notice.message;
             }
         },
@@ -1442,15 +1223,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 delete root.dataset.bkMode;
                 root.querySelector('.bk-prop-drawer-overlay')?.remove();
             }
-            workingCard?.destroy();
-            workingCard = null;
             liveStory?.clear();
             liveStory = null;
             liveQueue.length = 0;
             liveProp = null;
             battleView?.destroy?.();
-            stageMotion?.destroy();
-            stageMotion = null;
+            sideController?.destroyStageMotion();
             storyPages.destroy();
             choicesWatch?.disconnect();
             follower?.close();

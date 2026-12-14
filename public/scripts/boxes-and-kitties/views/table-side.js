@@ -4,6 +4,7 @@ import { setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { gmName, personaSpriteOf } from '../shared/gm-face.js';
 import { personaNameOf } from '../shared/beats.js';
+import { resolveActorArt } from '../shared/actor-art.js';
 import { clockLine, rerollLabel, statusLabel } from '../shared/labels.js';
 
 function compactVitals(view) {
@@ -75,6 +76,24 @@ export function createTableSide({
     onShowSheet,
     onSetTab,
     onRefetch,
+    menu,
+    menuButton,
+    toggleMenu,
+    choicesBox,
+    storyPages,
+    getFlow,
+    stage,
+    stagePlate,
+    stageBg,
+    stagePropDock,
+    primaryActorSlot,
+    secondaryActorSlot,
+    bkRoot,
+    getStageMeta,
+    initialProgress,
+    isOpeningWaiting,
+    onRenderStory,
+    onUseHouseTemplate,
 }) {
     let partyMod = null;
     let partyLoading = null;
@@ -84,6 +103,16 @@ export function createTableSide({
     let trackersLoading = null;
     let storytellerMod = null;
     let storytellerLoading = null;
+    let stageMotion = null;
+    let stageMotionLoading = null;
+    let stagePropMod = null;
+    let stagePropLoading = null;
+    const dismissedPropIds = new Set();
+    let workingModule = null;
+    let workingLoading = null;
+    let workingCard = null;
+    let liveProgress = initialProgress || null;
+    let tableMotionBaseline = true;
     let noticeKey = '';
     let logPage = '';
 
@@ -165,18 +194,16 @@ export function createTableSide({
         const members = Array.isArray(rawParty)
             ? rawParty
             : [...(rawParty?.active ?? []), ...(rawParty?.reserve ?? [])];
-        const actorSprites = view.art?.actorSprites || {};
         for (const member of members.slice(0, 2)) {
             const mNow = Number(member?.health?.now);
             const mMax = Number(member?.health?.max);
             const hasHp = Number.isFinite(mNow) && Number.isFinite(mMax) && mMax > 0;
             const ratio = hasHp ? Math.max(0, Math.min(100, Math.round((mNow / mMax) * 100))) : 100;
-            const rawUrl = (typeof member?.portrait === 'string' && member.portrait)
-                || (member?.id ? (actorSprites[`party:${member.id}`] || actorSprites[member.id] || '') : '');
-            const url = rawUrl && !rawUrl.startsWith('/') && rawUrl.startsWith('api/') ? `/${rawUrl}` : rawUrl;
+            const art = resolveActorArt(view, { ...member, kind: 'member', side: 'party' });
             tiles.push({
                 name: String(member?.name || 'Ally'),
-                url,
+                url: art.url,
+                monogram: art.monogram,
                 ratio,
                 low: hasHp && mNow <= mMax * 0.25,
             });
@@ -372,6 +399,197 @@ export function createTableSide({
         ].filter(Boolean));
     }
 
+    function syncStageMotion(isHistory = false) {
+        const meta = getStageMeta?.();
+        if (!meta || !stage) return;
+        const view = getView();
+        const activeCueEl = meta.story?.querySelector('.bk-bubble[data-bk-tone]:not([data-bk-tone="normal"])') || null;
+        const tone = activeCueEl?.dataset?.bkTone || '';
+        const snap = {
+            campaignId: view.id,
+            stagePlate,
+            stageBg,
+            backdropUrl: meta.shownStageBg || '',
+            primarySlot: primaryActorSlot,
+            secondarySlot: secondaryActorSlot,
+            primaryActor: meta.lastResolvedActors?.primary || null,
+            secondaryActor: meta.lastResolvedActors?.secondary || null,
+            cueEl: activeCueEl,
+            cueKey: tone ? `${view.id}:${view.state?.seq || 0}:${meta.activeBeat?.text || ''}:${tone}` : '',
+            isInitial: tableMotionBaseline,
+            isHistory: Boolean(isHistory || meta.activePageKind === 'history' || view.state?.status === 'archived'),
+            isReplay: Boolean(view.frozen?.origin?.continuedFromSave && tableMotionBaseline),
+        };
+        if (stageMotion) {
+            stageMotion.update(snap);
+            tableMotionBaseline = false;
+            return;
+        }
+        stageMotionLoading ??= import('../components/stage-motion.js').then(({ createTableStageMotion }) => {
+            if (isDestroyed()) return;
+            stageMotion = createTableStageMotion(bkRoot || document.getElementById('bk-root'));
+            stageMotion.update({ ...snap, isInitial: true });
+            tableMotionBaseline = false;
+        }).catch(() => { stageMotionLoading = null; });
+    }
+
+    function renderStageProp(prop) {
+        if (!stagePropDock || !stage) return;
+        if (!prop) {
+            stagePropDock.hidden = true;
+            clear(stagePropDock);
+            delete stagePropDock.dataset.bkPropId;
+            stage.dataset.bkHasProp = 'false';
+            return;
+        }
+        stage.dataset.bkHasProp = 'true';
+        const mount = (mod) => {
+            if (isDestroyed()) return;
+            mod.mountStagePropDock({
+                root: bkRoot || document.getElementById('bk-root') || tableElement,
+                dock: stagePropDock,
+                stage,
+                prop,
+                plain: bkRoot?.dataset.bkProps === 'plain' || bkRoot?.dataset.bkPictureless === 'true',
+                dismissedIds: dismissedPropIds,
+            });
+        };
+        if (stagePropMod) return mount(stagePropMod);
+        stagePropLoading ??= import('../components/stage-prop.js').then((mod) => {
+            stagePropMod = mod;
+            mount(mod);
+        }).catch(() => { stagePropLoading = null; });
+    }
+
+    function onKey(event) {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === 'Escape' && menu && !menu.hidden) {
+            toggleMenu?.(false);
+            menuButton?.focus();
+            return;
+        }
+        if (event.key === 'Escape' && getTab() !== 'story') {
+            onSetTab('story');
+            return;
+        }
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+        if (document.querySelector('dialog.bk-relog[open]')) return;
+        const inWidget = event.target instanceof Element && Boolean(event.target.closest('[role="tablist"], [role="menu"], [role="radiogroup"], dialog[open]'));
+        const flow = getFlow?.() || 'pages';
+        if (flow === 'pages' && getTab() === 'story' && !inWidget && storyPages) {
+            if (event.key === 'ArrowRight') {
+                event.preventDefault();
+                storyPages.next();
+                return;
+            }
+            if (event.key === 'ArrowLeft') {
+                event.preventDefault();
+                storyPages.prev();
+                return;
+            }
+            if (event.key === ' ' && !(event.target instanceof HTMLButtonElement) && !(event.target instanceof HTMLAnchorElement)) {
+                event.preventDefault();
+                storyPages.next();
+                return;
+            }
+        }
+        const plaques = choicesBox ? [...choicesBox.querySelectorAll('.bk-plaques .bk-plaque:not([disabled])')] : [];
+        if (!plaques.length) return;
+        const onChoices = flow !== 'pages' || storyPages?.isOnChoicesPage();
+        if (onChoices && /^[1-5]$/.test(event.key) && window.matchMedia('(min-width: 769px)').matches) {
+            const target = plaques[Number(event.key) - 1];
+            if (target) {
+                event.preventDefault();
+                target.focus();
+                target.click();
+            }
+            return;
+        }
+        const index = plaques.indexOf(document.activeElement);
+        if (index < 0) return;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            plaques[(index + step + plaques.length) % plaques.length].focus();
+        }
+    }
+
+    function workingLabelFor(state, openingPending) {
+        if (liveProgress?.label) return liveProgress.label;
+        const who = gmName(gm);
+        if (openingPending) return `${who} is setting the scene`;
+        if (state.phase === 'rerolling') return `${who} is dealing new choices`;
+        if (state.status === 'ending' || state.phase === 'ending') return `${who} is writing the epilogue`;
+        return `${who} is writing what happens next`;
+    }
+
+    function syncWorkingCard() {
+        const view = getView();
+        const state = view.state;
+        const openingPending = Boolean(isOpeningWaiting?.());
+        const waiting = openingPending
+            || state.phase === 'narrating'
+            || state.phase === 'rerolling'
+            || state.status === 'ending'
+            || state.phase === 'ending';
+        if (!waiting) {
+            if (workingCard) {
+                workingCard.destroy();
+                workingCard = null;
+            }
+            liveProgress = null;
+            return null;
+        }
+        if (!workingModule) {
+            if (!workingLoading) {
+                workingLoading = import('../components/working.js').then(mod => {
+                    workingModule = mod;
+                    workingLoading = null;
+                    if (!isDestroyed()) onRenderStory?.();
+                }).catch(error => {
+                    workingLoading = null;
+                    console.error('Boxes & Kitties working card:', error);
+                });
+            }
+            const fallback = h('div', { class: 'bk-working', text: workingLabelFor(state, openingPending) });
+            if (openingPending) fallback.dataset.bkOpeningPending = 'true';
+            return fallback;
+        }
+        if (!workingCard) {
+            workingCard = workingModule.createWorkingCard({
+                label: workingLabelFor(state, openingPending),
+                gm,
+                kittyless,
+                onTemplate: () => onUseHouseTemplate?.(),
+            });
+        }
+        if (openingPending) workingCard.element.dataset.bkOpeningPending = 'true';
+        else delete workingCard.element.dataset.bkOpeningPending;
+        if (liveProgress) workingCard.setProgress(liveProgress);
+        else workingCard.setLabel(workingLabelFor(state, openingPending));
+        return workingCard.element;
+    }
+
+    function setProgress(progress) {
+        if (isDestroyed()) return;
+        liveProgress = progress && typeof progress === 'object' ? progress : null;
+        if (workingCard && liveProgress) workingCard.setProgress(liveProgress);
+    }
+
+    function setWorkingNotice(message) {
+        if (!isDestroyed() && message) workingCard?.setLabel('', message);
+    }
+
+    function getLiveProgress() {
+        return liveProgress;
+    }
+
+    function destroyStageMotion() {
+        stageMotion?.destroy();
+        workingCard?.destroy();
+        workingCard = null;
+    }
+
     return Object.freeze({
         renderSide,
         renderStrip,
@@ -383,5 +601,13 @@ export function createTableSide({
         confirmForfeit,
         ensureTrackers,
         hasJournalPages,
+        syncStageMotion,
+        renderStageProp,
+        syncWorkingCard,
+        setProgress,
+        setWorkingNotice,
+        getLiveProgress,
+        onKey,
+        destroyStageMotion,
     });
 }

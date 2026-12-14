@@ -254,12 +254,24 @@ function publicNpcs(state, world) {
     });
 }
 
+function invitedCastPortraitMap(campaignId, cast) {
+    const map = new Map();
+    if (!campaignId || !Array.isArray(cast?.members)) return map;
+    for (const member of cast.members) {
+        if (!member?.id || !member.portraitFile) continue;
+        const url = `/api/boxes-and-kitties/campaigns/${encodeURIComponent(campaignId)}/cast/${encodeURIComponent(member.id)}/portrait`;
+        map.set(member.id, url);
+        if (member.npcId && !map.has(member.npcId)) map.set(member.npcId, url);
+    }
+    return map;
+}
+
 /**
  * The people the hero has met: name, role, whether they live, whether they
  * are here now and how they feel. Never a secret, a health number or anyone
  * the hero has not met.
  */
-function publicCast(state, world) {
+function publicCast(state, world, invitedCastPortraits = null) {
     const cast = castById(world);
     const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
     const present = new Set(state.scene?.npcsPresent ?? []);
@@ -267,6 +279,7 @@ function publicCast(state, world) {
         const member = cast.get(id);
         const npc = state.npcs?.[id] ?? {};
         const override = assigned[`cast:${id}`];
+        const linkedPortrait = invitedCastPortraits?.get(id) ?? null;
         const entry = {
             id,
             name: text(member.name, id),
@@ -275,6 +288,7 @@ function publicCast(state, world) {
             present: present.has(id),
             disposition: dispositionWord(npc.disposition ?? 0),
         };
+        if (linkedPortrait) entry.portraitUrl = linkedPortrait;
         if (override?.url && SPRITE_PATH.test(override.url)) {
             entry.sprite = override.url;
             if (override.focal) entry.focal = clone(override.focal);
@@ -431,10 +445,12 @@ function publicPersona(campaignId, persona) {
 /**
  * Builds the projection sent to the browser.
  */
-export function publicCampaign(campaign, world, state, persona = null, assets = null) {
+export function publicCampaign(campaign, world, state, persona = null, assets = null, cast = null) {
     const choosing = state.phase === 'awaiting-choice';
     const offered = choosing ? (state.choices?.offered ?? []).map(publicChoice) : [];
     const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
+    const invitedCastPortraits = invitedCastPortraitMap(campaign?.id, cast);
+    const battleContext = { partyMembers: state.party?.members ?? {}, invitedCastPortraits };
     return {
         id: campaign.id,
         title: text(campaign.title),
@@ -467,7 +483,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 artCue: state.scene?.artCue ?? null,
             },
             npcs: publicNpcs(state, world),
-            cast: publicCast(state, world),
+            cast: publicCast(state, world, invitedCastPortraits),
             map: publicMap(state, world),
             time: { day: Number.isInteger(state.day) && state.day > 0 ? state.day : 1 },
             choices: {
@@ -517,13 +533,13 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             },
             mode: state.mode ?? 'exploration',
             battle: state.mode === 'battle' && state.battle ? {
-                ...publicBattle(state.battle),
+                ...publicBattle(state.battle, battleContext),
                 narrationSource: state.battle.lastNarrationSource ?? 'template',
                 lines: publicLines(state.battle.lastLines),
                 ...(publicTropeGuard(state.battle.tropeGuard) ? { tropeGuard: publicTropeGuard(state.battle.tropeGuard) } : {}),
             } : null,
             battles: (state.battles ?? []).map(publicBattleSummary),
-            party: publicParty(state.party, { act: state.act, avatar: state.avatar }),
+            party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits }),
             powers: publicPowers(state.powers),
             avatar: publicAvatar(state.avatar),
         },
