@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "post-apocalypse",
     "label": "Post-Apocalypse",
-    "pitch": "The old world ended and the new one is dust, rust and long roads. Scavenge, survive and decide what is still worth saving.",
+    "pitch": "The old world ended in rust and dust along the broken highways. Scavenge what keeps you breathing and decide what is still worth saving.",
     "toneWords": [
         "scarcity",
         "dust",
@@ -11,7 +11,7 @@
         "hope",
         "ruin"
     ],
-    "narrationGuide": "Make every tin of food and every drop of water matter. Show the ruins of the old world in small, human details. Strangers are a gamble, not automatic enemies. Let hope be quiet and hard won.",
+    "narrationGuide": "Make every tin of food and drop of water count. Show the old world's ruins through small human details. Treat strangers as an open gamble, and keep hope quiet and hard won.",
     "skills": [
         {
             "id": "scavenging",
@@ -216,14 +216,14 @@
             "id": "engine-trouble",
             "stake": "time",
             "minor": true,
-            "title": "Engine Trouble",
+            "title": "Stalled Motor",
             "effects": [
                 {
                     "type": "doom",
                     "value": 1
                 }
             ],
-            "mustDepict": "The truck engine coughs, sputters and dies in the middle of the empty highway."
+            "mustDepict": "The truck motor coughs and dies on the empty highway."
         },
         {
             "id": "signal-fire-seen",
@@ -381,7 +381,7 @@
             "id": "raider",
             "name": "Wasteland Raider",
             "template": "minion",
-            "about": "Spiked leather, scrap weapons and a hunger for anything that is not nailed down."
+            "about": "Wears spiked leather and grabs anything not bolted down."
         },
         {
             "id": "feral-hound",
@@ -405,13 +405,13 @@
             "id": "mutant-brute",
             "name": "Irradiated Brute",
             "template": "elite",
-            "about": "Huge, scarred and changed by the fallout into something strong and angry."
+            "about": "Towering and scarred, bent by fallout into pure muscle and fury."
         },
         {
             "id": "warlord",
             "name": "Raider Warlord",
             "template": "elite",
-            "about": "Rules the roads with fuel, fear and a war rig built from three trucks."
+            "about": "Rules the highways with hoarded fuel and a war rig welded from three trucks."
         }
     ],
     "allyArchetypes": [
@@ -433,7 +433,7 @@
         {
             "id": "loyal-dog",
             "name": "Loyal Dog",
-            "about": "Scruffy, brave and better at finding water than any map."
+            "about": "Scruffy and loyal, better at smelling clean water than any map."
         }
     ],
     "lootTheme": [

@@ -8,16 +8,16 @@
         "cover": "bk-art/cover-the-jade-stair",
         "genre": "wuxia",
         "secondaryGenre": null,
-        "pitch": "Nine landings, nine masters, one stolen manual. Climb the mountain stair, win or talk your way past each guardian, and take back the book before its thief finishes reading it.",
+        "pitch": "Nine landings hold nine masters between you and one stolen manual. Climb Mount Qinglu to beat or talk past each guardian before its thief finishes reading the final page.",
         "length": "standard",
         "recommendedTier": "alley-cat",
         "content": {
             "intensity": "mild"
         },
         "premise": {
-            "setting": "The Jade Stair, ten thousand green stone steps up Mount Qinglu, broken by nine landings where nine masters of the martial world keep their halls, inns and shrines.",
+            "setting": "The Jade Stair: ten thousand green stone steps up Mount Qinglu, broken by nine landings where martial masters keep their inns and shrines.",
             "playerRole": "The last disciple of a small river sect, whose dying teacher entrusted you with its only manual.",
-            "objective": "Climb the stair, pass the masters and recover the Willow Current Manual before its final page is learned.",
+            "objective": "Climb the stair past the nine masters and recover the Willow Current Manual before its final page is learned.",
             "threat": "The Ninth Master stole the manual to master a forbidden technique, and when the moon is full the last secret will be his."
         },
         "notes": "",
@@ -230,9 +230,9 @@
             "actions": [
                 "Weather the storm of needles and venom smoke until Yan Qiu's strength runs dry",
                 "Spot the false page he is reading from and slip the true one out of his hands",
-                "Duel, cow or outwit Yan Qiu at the edge of the Ninth Landing",
+                "Duel or outwit Yan Qiu at the edge of the Ninth Landing",
                 "Recite the Returning Tide aloud and call the poisoned masters to stand with you",
-                "Leap, strike from afar or vanish into the mist to snatch the manual from his hands"
+                "Strike from afar or vanish into the mist to snatch the manual from his hands"
             ]
         },
         "endings": {
@@ -251,7 +251,7 @@
                 },
                 {
                     "title": "The Full Moon",
-                    "epilogue": "The moon rises full, Yan Qiu reads the last page backwards, and your teacher's art belongs to a poisoner now."
+                    "epilogue": "Under a full moon, Yan Qiu reads the last page backwards, handing your teacher's art to a poisoner."
                 }
             ]
         },
@@ -268,7 +268,7 @@
         ],
         "ally": {
             "name": "Zhao Ling",
-            "about": "A cheerful young courier who owes your teacher her life, quick with a staff and quicker to pick a fight with anyone twice her size."
+            "about": "A cheerful young courier who owes your teacher her life, handy with a staff and eager to scrap with anyone twice her size."
         },
         "encounters": [
             {
@@ -281,7 +281,7 @@
             },
             {
                 "title": "Masks in the Smoke",
-                "prompt": "Two masked assassins burst from the forge smoke and chase you across chains, roofs and anvils."
+                "prompt": "Two masked assassins burst from the forge smoke and chase you across iron chains and pitched roofs."
             }
         ]
     }

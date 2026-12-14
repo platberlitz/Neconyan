@@ -50,7 +50,7 @@ const LOCATIONS = [
         links: ['saltmere-quay'],
         worseExit: 'saltmere-quay',
         affordances: [
-            { id: 'h-ada', skill: 'persuade', band: 'standard', risk: 'low', stakes: ['relationship'], reward: ['ally'], npc: 'ada', flagOnSuccess: 'ada_trusts_you', text: 'Convince Ada Marsh that you are here to help, not to put a price on it' },
+            { id: 'h-ada', skill: 'persuade', band: 'standard', risk: 'low', stakes: ['relationship'], reward: ['ally'], npc: 'ada', flagOnSuccess: 'ada_trusts_you', text: 'Convince Ada Marsh that you came to help with the lamp' },
             { id: 'h-records', skill: 'lore', band: 'standard', risk: 'low', stakes: ['nerve'], reward: ['info'], text: 'Read the harbour records for the nights the lamp burned' },
             { id: 'h-strongbox', skill: 'tinker', band: 'hard', risk: 'medium', stakes: ['time'], reward: ['progress'], text: 'Pick the lock on the harbourmaster\'s strongbox' },
             { id: 'h-press', skill: 'intimidate', band: 'standard', risk: 'medium', stakes: ['relationship'], reward: ['progress'], npc: 'ada', text: 'Press Ada for the name of the last keeper' },
@@ -216,7 +216,7 @@ const CALAMITIES = [
     { id: 'cal-lb-07', stake: 'nerve', minor: true, title: 'Voices in the walls', effects: [{ type: 'resolve', value: -1 }, { type: 'status.add', id: 'frightened' }], mustDepict: 'Someone inside the walls says the character\'s name.' },
     { id: 'cal-lb-08', stake: 'time', minor: true, title: 'The tide comes in early', effects: [{ type: 'doom', value: 1 }], mustDepict: 'The water rises faster than any tide should.' },
     { id: 'cal-lb-09', stake: 'resource', minor: true, title: 'Soaked through', effects: [{ type: 'supplies', value: -1 }], mustDepict: 'A wave soaks the character\'s pack and spoils what was inside.' },
-    { id: 'cal-lb-10', stake: 'position', minor: true, title: 'Cut off by the water', effects: [{ type: 'status.add', id: 'cornered' }], mustDepict: 'The way back floods and the character has nowhere to go but forward.' },
+    { id: 'cal-lb-10', stake: 'position', minor: true, title: 'Cut off by the water', effects: [{ type: 'status.add', id: 'cornered' }], mustDepict: 'The way back floods, forcing the character forward.' },
 ];
 
 const FINALE = [
@@ -246,7 +246,7 @@ const ALLIES = [
         role: 'striker',
         joinsAct: 1,
         loyalty: 5,
-        about: 'The drowned keeper\'s nephew, quick with a boathook and quicker to run towards trouble.',
+        about: 'The drowned keeper\'s nephew, handy with a boathook and reckless when trouble breaks.',
     },
 ];
 

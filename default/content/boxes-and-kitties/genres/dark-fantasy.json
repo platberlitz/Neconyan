@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "dark-fantasy",
     "label": "Dark Fantasy",
-    "pitch": "A rotting kingdom, cruel lords and magic that always takes its due. Survive, keep your word if you can, and pay for every victory in scars.",
+    "pitch": "A rotting kingdom where cruel lords tax the blood and magic always takes its due. Keep your word if you can, and expect every victory to leave a scar.",
     "toneWords": [
         "grim",
         "bitter",
@@ -10,7 +10,7 @@
         "mud",
         "sacrifice"
     ],
-    "narrationGuide": "Keep the world cold, muddy and unfair. Victories are small and costly, and every scar should be remembered. Show cruelty through its aftermath rather than in detail. Let small kindnesses stand out against the grey.",
+    "narrationGuide": "Keep the world cold and muddy. Victories come small and costly, and every scar stays remembered. Show cruelty through its aftermath in the room. Let small kindnesses stand out against the grey.",
     "skills": [
         {
             "id": "grit",
@@ -303,7 +303,7 @@
                     "pick": "best-tool"
                 }
             ],
-            "mustDepict": "Your best tool comes away from the fight notched, bent and dull."
+            "mustDepict": "Your best tool comes away from the fight notched and bent."
         },
         {
             "id": "snapped-at-the-hilt",
@@ -391,7 +391,7 @@
             "id": "carrion-witch",
             "name": "Carrion Witch",
             "template": "elite",
-            "about": "A hedge witch who trades in bones, bargains and old grudges."
+            "about": "A hedge witch who trades in bones and old grudges."
         },
         {
             "id": "hollow-knight",
@@ -477,7 +477,7 @@
         "qigStyle": "darkfantasy",
         "promptFragments": [
             "muted desaturated palette",
-            "mud, iron and candle smoke",
+            "iron and candle smoke",
             "heavy overcast sky",
             "weathered faces"
         ],

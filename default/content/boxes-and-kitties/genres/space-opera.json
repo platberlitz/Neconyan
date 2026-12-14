@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "space-opera",
     "label": "Space Opera",
-    "pitch": "A battered ship, a loyal crew and a galaxy too big for any empire. Chase the stars, outrun the fleet and keep the lights on.",
+    "pitch": "A battered starship with a loyal crew outrunning an empire across uncharted space. Keep the lights on and stay ahead of the fleet.",
     "toneWords": [
         "wonder",
         "adventure",
@@ -165,7 +165,7 @@
                     "value": 1
                 }
             ],
-            "mustDepict": "A coolant line ruptures and warning klaxons flood the engine room with red light."
+            "mustDepict": "A coolant line ruptures and warning klaxons flood the reactor deck with red light."
         },
         {
             "id": "nav-recalc",
@@ -284,7 +284,7 @@
                     "pick": "best-tool"
                 }
             ],
-            "mustDepict": "Your multitool whines, overheats and spits out a puff of acrid smoke."
+            "mustDepict": "Your multitool whines and spits out a puff of acrid smoke."
         },
         {
             "id": "airlock-loss",
@@ -336,7 +336,7 @@
                     "value": 1
                 }
             ],
-            "mustDepict": "A blue beam locks onto the hull and the engines strain uselessly against it."
+            "mustDepict": "A blue beam locks onto the hull and the thrusters strain uselessly against it."
         },
         {
             "id": "boarding-party",
@@ -380,25 +380,25 @@
             "id": "imperial-trooper",
             "name": "Imperial Trooper",
             "template": "minion",
-            "about": "White armour, drilled loyalty and a blaster rifle that is rarely as accurate as it should be."
+            "about": "White armour over drilled loyalty, carrying a blaster rifle that rarely hits what it aims at."
         },
         {
             "id": "pirate-raider",
             "name": "Void Pirate",
             "template": "minion",
-            "about": "Scavenger, opportunist and fond of boarding ships that look easier than they are."
+            "about": "An opportunist who boards ships that look easier than they are."
         },
         {
             "id": "bounty-hunter",
             "name": "Bounty Hunter",
             "template": "skirmisher",
-            "about": "Patient, well armed and very interested in the price on your head."
+            "about": "Well armed and patient, with a keen interest in the price on your head."
         },
         {
             "id": "security-droid",
             "name": "Security Droid",
             "template": "minion",
-            "about": "Clanking, relentless and entirely without a sense of humour."
+            "about": "Relentless on patrol and completely devoid of humour."
         },
         {
             "id": "starfighter-ace",
@@ -423,17 +423,17 @@
         {
             "id": "ship-mechanic",
             "name": "Ship Mechanic",
-            "about": "Talks to the engines, swears at the engines and somehow keeps them running."
+            "about": "Swears at the thrusters until they purr again."
         },
         {
             "id": "smuggler-captain",
             "name": "Smuggler Captain",
-            "about": "Charming, unreliable and always turns up at exactly the right moment."
+            "about": "Unreliable on paper, yet somehow turns up at the exact moment you need a lift."
         },
         {
             "id": "loyal-droid",
             "name": "Loyal Droid",
-            "about": "Fussy, brave and full of statistics nobody asked for."
+            "about": "Brave under fire and full of odds nobody asked to hear."
         },
         {
             "id": "rebel-envoy",
@@ -505,13 +505,13 @@
         ]
     },
     "endingsFlavour": {
-        "triumph": "The fleet scatters, the mission succeeds and your crew cheers as the ship jumps to light speed.",
-        "victory": "The mission is done, the ship is patched together with tape and hope, and the stars are yours again.",
+        "triumph": "The fleet scatters and your crew cheers as the ship jumps to light speed.",
+        "victory": "The mission is done; the hull holds together with tape and hope, and the stars are yours again.",
         "pyrrhic": "You win the day, but the ship limps home on emergency power with empty bunks behind you.",
         "defeat": "The fleet closes the net, and your ship drifts into a hangar under imperial guns.",
         "broken": "You still fly, but you no longer believe the stars hold anything worth chasing.",
         "death": "Your ship becomes a new light in the night sky, burning bright and then gone.",
-        "forfeit": "You sell the ship, settle on a quiet farm world and only look up on clear nights."
+        "forfeit": "You sell the ship to settle on a quiet farm world, looking up only on clear nights."
     },
     "art": {
         "qigStyle": "cinematic",
@@ -521,7 +521,7 @@
             "alien worlds on the horizon",
             "glowing control panels",
             "epic space vistas",
-            "blue engine glow"
+            "blue thruster glow"
         ],
         "negativeFragments": [
             "medieval castle",

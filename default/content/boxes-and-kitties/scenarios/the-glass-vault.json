@@ -8,7 +8,7 @@
         "cover": "bk-art/cover-the-glass-vault",
         "genre": "heist-caper",
         "secondaryGenre": null,
-        "pitch": "Three acts: plan it, enter it, get out with it. The Monroe Gallery keeps the Halcyon Diamond in a vault made of glass, where every guard can watch it and nobody can touch it.",
+        "pitch": "The Monroe Gallery keeps the Halcyon Diamond in a vault made of glass where every guard can watch it and nobody can touch it. Plan the entry and walk out with the stone before dawn.",
         "length": "standard",
         "recommendedTier": "alley-cat",
         "content": {
@@ -16,8 +16,8 @@
         },
         "premise": {
             "setting": "Kestrel City on the night of the Monroe Gallery charity gala, when the Halcyon Diamond goes on show in a glass vault beneath a ballroom full of the rich and the watchful.",
-            "playerRole": "A gentleman thief with a borrowed tuxedo, a small crew and one last favour owed to an old friend.",
-            "objective": "Plan the job, slip into the glass vault during the gala and walk out with the Halcyon Diamond before dawn.",
+            "playerRole": "A gentleman thief in a borrowed tuxedo with a small crew and one last favour owed to an old friend.",
+            "objective": "Slip into the glass vault during the gala and walk out with the Halcyon Diamond before dawn.",
             "threat": "Felix Ashdown, a polite and relentless insurance investigator who seems certain that tonight is the night someone tries for the diamond."
         },
         "notes": "",
@@ -33,7 +33,7 @@
     },
     "words": {
         "core": {
-            "digest": "The gallery owner, Augustus Monroe, is ruined and has staged a theft with insurance investigator Felix Ashdown to claim the diamond's inflated insurance. Conservator Dot Callahan unknowingly made a paste copy that now sits in the glass vault; the real Halcyon Diamond is in Ashdown's briefcase. Ashdown pressured Rosa Kline into hiring the crew so they take the blame. Winning means reaching Halberd Quay, beating Ashdown and taking the real stone from him before the police arrest whoever holds the paste.",
+            "digest": "The gallery owner, Augustus Monroe, is ruined and has staged a theft with insurance investigator Felix Ashdown to claim the diamond's inflated insurance. Conservator Dot Callahan unknowingly made a paste copy that now sits in the glass vault; the real Halcyon Diamond is in Ashdown's briefcase. Ashdown pressured Rosa Kline into hiring the crew so they take the blame. Winning means reaching Halberd Quay to beat Ashdown and lift the real stone from him before the police arrest whoever holds the paste.",
             "places": [
                 "The Velvet Lounge",
                 "Sapphire Row Garage",
@@ -45,7 +45,7 @@
             "acts": [
                 {
                     "title": "Plan It",
-                    "goal": "Gather the crew, learn the vault's weak points and win Vivienne Marchetti over before the gala doors open.",
+                    "goal": "Gather the crew and win Vivienne Marchetti over before the gala doors open.",
                     "beats": [
                         "Rosa Kline slides the guest list across a sticky table at the Velvet Lounge and will not meet anyone's eye.",
                         "Vivienne Marchetti refuses to drive until she hears who else is watching the job.",
@@ -54,20 +54,20 @@
                 },
                 {
                     "title": "Enter It",
-                    "goal": "Slip through the gala, reach the glass vault and lift the Halcyon Diamond without tripping the alarm.",
+                    "goal": "Slip through the gala into the glass vault and lift the Halcyon Diamond without tripping the alarm.",
                     "beats": [
-                        "Champagne, a string quartet and four hundred guests who all notice shoes.",
+                        "Champagne flows beside a string quartet while four hundred guests inspect each other's shoes.",
                         "Sid Ferraro taps the eighth pane of glass and smiles like an old sinner.",
                         "Under the loupe the diamond is a little too perfect, and Dot Callahan goes white."
                     ]
                 },
                 {
                     "title": "Get Out With It",
-                    "goal": "Reach the quay with the diamond, outwit Felix Ashdown and leave Kestrel City before the police arrive.",
+                    "goal": "Reach the quay with the diamond and outwit Felix Ashdown before the police seal the docks.",
                     "beats": [
                         "Juno Park's camera loop holds for nine minutes, maybe ten.",
                         "Felix Ashdown waits at the quay with a briefcase and two hired guards.",
-                        "The launch engine coughs, and the real diamond is closer than anyone thinks."
+                        "The launch motor coughs, and the real diamond is closer than anyone thinks."
                     ]
                 }
             ]
@@ -113,13 +113,13 @@
                         "Watch the gallery's staff entrance from the lounge window and time the shift change",
                         "Climb the drainpipe behind the lounge to photograph the gallery roof hatches",
                         "Pose as a society journalist and pump the gala florist for the floor plan",
-                        "Stretch the crew's thin float to cover tuxedos, invitations and a waiter's jacket",
+                        "Stretch the crew's thin float to cover tuxedos and a waiter's jacket",
                         "Rig a gadget from the spare parts in the lounge's back room"
                     ]
                 },
                 {
                     "actions": [
-                        "Convince Vivienne Marchetti the job is clean enough to be worth her engine",
+                        "Convince Vivienne Marchetti the job is clean enough to risk her boat",
                         "Read the old police file taped under the garage workbench",
                         "Fit the getaway car with false plates and a hidden compartment before dusk",
                         "Lean on Vivienne Marchetti to plot the getaway route tonight, not tomorrow",
@@ -159,7 +159,7 @@
                         "Corner Felix Ashdown and make him believe the police are already on his trail",
                         "Pitch smoke pellets across the quay to cover the run for the launch",
                         "Hold the gangway against the hired guards",
-                        "Crouch behind the bollards, breathe slowly and steady your hands"
+                        "Crouch behind the bollards to steady your breath and your hands"
                     ]
                 }
             ]
@@ -239,11 +239,11 @@
             "endings": [
                 {
                     "title": "Clean Hands, Real Stone",
-                    "epilogue": "You leave with the real Halcyon Diamond, Ashdown's fraud is in every morning paper, and the crew toasts on a beach far from any treaty."
+                    "epilogue": "You leave with the real Halcyon Diamond while Ashdown's fraud hits the morning papers, leaving the crew to toast far from any treaty."
                 },
                 {
-                    "title": "Engine Running",
-                    "epilogue": "Vivienne Marchetti has the engine running when you hit the quay, and the score is split fair and square before sunrise."
+                    "title": "Motor Running",
+                    "epilogue": "Vivienne Marchetti has the launch idling when you hit the quay, and the score is split fair and square before sunrise."
                 },
                 {
                     "title": "A Face on File",
@@ -251,7 +251,7 @@
                 },
                 {
                     "title": "Into the Fire",
-                    "epilogue": "The alarm wins, the crew melts away and the plans for the Glass Vault go into the fire."
+                    "epilogue": "The alarm wins as the crew melts away, sending the plans for the Glass Vault into the fire."
                 }
             ]
         },
@@ -273,7 +273,7 @@
         "encounters": [
             {
                 "title": "Trouble at the Velvet Lounge",
-                "prompt": "Felix Ashdown strolls into the lounge with two off-duty gallery guards, blocks the door and asks very politely what the crew is planning."
+                "prompt": "Felix Ashdown strolls into the lounge with two off-duty gallery guards to block the door, asking politely what the crew is planning."
             },
             {
                 "title": "Face to Face in the Vault",

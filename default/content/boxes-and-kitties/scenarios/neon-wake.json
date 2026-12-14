@@ -15,7 +15,7 @@
             "intensity": "dark"
         },
         "premise": {
-            "setting": "Kessler Bay, a half-drowned port city of stilt towers, flooded arcades and rain that never quite stops. The arcologies sit above the flood line; everyone else lives below it.",
+            "setting": "Kessler Bay, a half-drowned port city of flooded arcades and stilt towers under steady rain. The arcologies sit above the flood line; everyone else lives below it.",
             "playerRole": "A freelance investigator and former city detective whose partner, Tessa Quill, died in a fire on the Saltline docks six weeks ago.",
             "objective": "Trace the messages from Tessa's implant to their source and finish the case she died working.",
             "threat": "The firm that built the implant has sent people to erase the signal, and anyone who has been listening to it."
@@ -210,7 +210,7 @@
                 },
                 {
                     "title": "Deck Smoke",
-                    "mustDepict": "Your best piece of kit sparks, smokes and comes back only half working."
+                    "mustDepict": "Your best piece of kit throws a shower of sparks and comes back only half working."
                 },
                 {
                     "title": "Rent Is Due",
@@ -230,20 +230,20 @@
             "actions": [
                 "Weather the turret fire and hold the cold aisle while the copies wake",
                 "Find the master rack and splice Tessa's evidence onto every public screen in the city",
-                "Take Gareth Morrow out of the fight with steel, threats or a lie he wants to believe",
+                "Take Gareth Morrow out of the fight with steel or a lie he wants to believe",
                 "Talk Tessa's copy into opening the vault from inside, knowing what it will cost her",
-                "Reach the vault's kill switch by climbing, shooting or sneaking through the racks"
+                "Reach the vault's kill switch by climbing or slipping through the server racks"
             ]
         },
         "endings": {
             "endings": [
                 {
                     "title": "Wake Up, Kessler Bay",
-                    "epilogue": "Every screen in the city plays the truth about Halcyon, the copies go free, and Tessa signs off with her old joke."
+                    "epilogue": "Every screen in the city broadcasts the truth about Halcyon; the copies go free as Tessa signs off with her old joke."
                 },
                 {
                     "title": "Partners",
-                    "epilogue": "Sable Okafor gets you out of the vault alive, Halcyon falls, and together you close Tessa's last case."
+                    "epilogue": "Sable Okafor hauls you out of the vault alive as Halcyon falls, closing Tessa's last case together."
                 },
                 {
                     "title": "Static",
@@ -251,7 +251,7 @@
                 },
                 {
                     "title": "Signal Lost",
-                    "epilogue": "The signal goes silent, Halcyon wipes the vault clean, and Tessa's case is closed for good."
+                    "epilogue": "The signal drops to static while Halcyon wipes the vault clean, shutting Tessa's case for good."
                 }
             ]
         },

@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "survival-wilderness",
     "label": "Wilderness Survival",
-    "pitch": "Lost beyond the last road with a half-full pack, a soggy map and a long, wild way home.",
+    "pitch": "Lost past the last road with a half-full pack and a soggy map, staring down a long wild stretch home.",
     "toneWords": [
         "endurance",
         "solitude",
@@ -11,7 +11,7 @@
         "resourceful",
         "quiet"
     ],
-    "narrationGuide": "Weather and terrain are the main characters. Track the body closely: hunger, cold, sore feet and tired hands. Let small wins, a dry match or a clear stream, feel enormous. The wild is not cruel, only indifferent and beautiful.",
+    "narrationGuide": "Weather and terrain carry the scene. Track the body closely: cold fingers and blistered feet. Let small wins, like a dry match or a clear stream, feel enormous. The wild is indifferent and hard to read.",
     "skills": [
         {
             "id": "foraging",
@@ -291,7 +291,7 @@
                     "value": -3
                 }
             ],
-            "mustDepict": "Your companion shoulders their pack, says they are done, and heads back the way you came."
+            "mustDepict": "Your companion shoulders their pack and heads back the way you came without arguing."
         },
         {
             "id": "torn-boot",
@@ -388,19 +388,19 @@
             "id": "grey-wolves",
             "name": "Grey Wolf Pack",
             "template": "minion",
-            "about": "Patient, clever and happy to follow you for days."
+            "about": "Patient and clever, happy to trail you for days."
         },
         {
             "id": "wild-boar",
             "name": "Wild Boar",
             "template": "skirmisher",
-            "about": "Bad-tempered, low to the ground and surprisingly fast."
+            "about": "Low to the ground and foul-tempered, faster than its weight suggests."
         },
         {
             "id": "poachers",
             "name": "Desperate Poachers",
             "template": "skirmisher",
-            "about": "Armed, hungry and very keen that no one learns where they set their traps."
+            "about": "Armed and hungry, determined to keep their trapline secret."
         },
         {
             "id": "mountain-lion",
@@ -412,7 +412,7 @@
             "id": "black-bear",
             "name": "Black Bear",
             "template": "elite",
-            "about": "Huge, hungry after the long sleep, and not at all afraid of you."
+            "about": "Hungry after the long sleep and entirely unbothered by your shouting."
         }
     ],
     "allyArchetypes": [
@@ -424,17 +424,17 @@
         {
             "id": "old-trapper",
             "name": "Old Trapper",
-            "about": "Gruff, generous with stew, and full of stories that turn out to be useful."
+            "about": "Gruff with strangers yet generous with stew, full of stories that save your skin later."
         },
         {
             "id": "lost-hiker",
             "name": "Lost Hiker",
-            "about": "Underprepared, frightened, and braver than either of you expected."
+            "about": "Badly underprepared yet braver than either of you expected."
         },
         {
             "id": "loyal-hound",
             "name": "Loyal Hound",
-            "about": "Follows your scent, finds the path and warns you before you hear the danger."
+            "about": "Holds your scent along the ridge and barks a warning before you hear trouble."
         }
     ],
     "lootTheme": [
@@ -485,7 +485,7 @@
     },
     "endingsFlavour": {
         "triumph": "You walk out of the trees on your own two feet, stronger and stranger than the person who walked in.",
-        "victory": "Headlights on the logging road, a blanket round your shoulders, and the long way home is behind you.",
+        "victory": "Headlights sweep the logging road as someone drapes a blanket round your shoulders.",
         "pyrrhic": "You make it out, thinner and scarred, and you leave something of yourself up on the mountain.",
         "defeat": "A rescue helicopter finds you huddled by a dying fire, alive but beaten by the wild.",
         "broken": "You are found safe, but you never again sleep easily with the window open to the trees.",

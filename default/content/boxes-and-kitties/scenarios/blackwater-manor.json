@@ -45,7 +45,7 @@
             "acts": [
                 {
                     "title": "The Heir Arrives",
-                    "goal": "Reach the manor, live through your first night and learn from Miss Cecily Aldridge what the house wants.",
+                    "goal": "Reach the manor and survive your first night while pressing Miss Cecily Aldridge on what the house wants.",
                     "beats": [
                         "The village falls silent as you pass, and the vicar presses a sprig of rowan into your hand.",
                         "At the lychgate a pale lady and two blank-eyed servants come to welcome you home.",
@@ -194,7 +194,7 @@
                 },
                 {
                     "title": "The Holy Water Spilt",
-                    "mustDepict": "Your satchel tears on the stair, spilling holy water, candles and bread across the wet flagstones beyond use."
+                    "mustDepict": "Your satchel tears on the stair, spilling holy water and candles across the wet flagstones."
                 },
                 {
                     "title": "Invited In",
@@ -230,9 +230,9 @@
             "actions": [
                 "Endure the rising water and her thralls on the crypt steps until the dawn bell rings",
                 "Find the weak link in the chain that binds her bones and break it before the water covers it",
-                "Strike, cow or trick Lady Morwenna away from your body and back into her coffin",
+                "Drive Lady Morwenna away from your body by force or trickery",
                 "Speak the drowned heirs' names aloud and turn them against the lady who wore them",
-                "Climb, shoot or slip past her to the bier and cast her bones into the mere"
+                "Slip past her to the bier and cast her bones into the mere"
             ]
         },
         "endings": {
@@ -251,7 +251,7 @@
                 },
                 {
                     "title": "Welcome Home, My Lady",
-                    "epilogue": "The flood rises, the clocks stop, and the next morning the new Lady Blackwater rings for tea in your voice."
+                    "epilogue": "The flood rises past the sill; by morning the new Lady Blackwater rings for tea in your voice."
                 }
             ]
         },
@@ -260,7 +260,7 @@
             "Every Blackwater heir for two hundred years has died on the night of an autumn flood.",
             "Miss Cecily Aldridge burned the late lady's true will, but copied it first.",
             "The will that named you was signed a week after Lady Agatha was buried.",
-            "The servants have not eaten, slept or aged since the last flood.",
+            "The servants have neither eaten nor aged since the last flood.",
             "Lady Morwenna Blackwater drowned in the mere in 1741 and walked back out of it.",
             "Father Ambrose Bellamy has buried four heirs and rings the warning bell every autumn.",
             "Morwenna's bones lie chained to the mere in the crypt; break the chain and she falls, but the house goes down with her.",
@@ -268,7 +268,7 @@
         ],
         "ally": {
             "name": "Isadora Wilde",
-            "about": "A London stage medium who followed the will to Blackwater hoping for a scandal, turns out to be the real thing, and fights with a fire poker and a very sharp tongue."
+            "about": "A London stage medium who followed the will looking for a scandal and turned out to be genuine, swinging a fire poker with gusto."
         },
         "encounters": [
             {

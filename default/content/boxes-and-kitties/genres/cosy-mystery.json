@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "cosy-mystery",
     "label": "Cosy Mystery",
-    "pitch": "A quiet village, a pot of tea and a puzzle nobody else seems to notice. Ask kindly, look closely and set things right before the trail goes cold.",
+    "pitch": "A quiet village where someone is hiding a secret over the teacups. Ask kindly and look closely before the trail goes cold.",
     "toneWords": [
         "gentle",
         "curious",
@@ -11,7 +11,7 @@
         "homely",
         "quaint"
     ],
-    "narrationGuide": "Keep it warm and gently funny. Hide clues in small domestic details: a teacup, a misplaced glove, a changed recipe. Suspects are flawed but human, and kindness opens more doors than threats. Danger stays offstage and every setback can be mended over tea.",
+    "narrationGuide": "Keep the tone warm and gently funny. Hide clues in domestic details like a misplaced glove or an altered recipe. Suspects are flawed people, and kindness opens more doors than threats. Danger stays offstage, with every setback mended over tea.",
     "skills": [
         {
             "id": "village-gossip",
@@ -286,7 +286,7 @@
                     "id": "marked"
                 }
             ],
-            "mustDepict": "The inspector sighs, sets down his teacup and asks you, politely but firmly, to leave this to him."
+            "mustDepict": "The inspector sighs over his teacup and asks you, politely and firmly, to leave this to him."
         },
         {
             "id": "magnifying-glass-cracked",
@@ -362,26 +362,26 @@
             "id": "territorial-goose",
             "name": "Territorial Goose",
             "template": "skirmisher",
-            "about": "Guards the pond, the lane and apparently the key evidence."
+            "about": "Guards the pond and apparently the key evidence."
         },
         {
             "id": "sharp-tongued-heiress",
             "name": "Sharp-Tongued Heiress",
             "template": "skirmisher",
-            "about": "Charming, evasive and hiding something under all those pearls."
+            "about": "Evasive under all those pearls and hiding something behind the charm."
         },
         {
             "id": "the-real-culprit",
             "name": "The Real Culprit",
             "template": "elite",
-            "about": "Pleasant, helpful and always offering another cup of tea."
+            "about": "Helpful to a fault and always pouring another cup of tea."
         }
     ],
     "allyArchetypes": [
         {
             "id": "the-vicar",
             "name": "The Vicar",
-            "about": "Kind, observant and knows every family secret from the christening registers."
+            "about": "Observant and knows every family secret from the christening registers."
         },
         {
             "id": "tea-shop-owner",
@@ -444,8 +444,8 @@
         ]
     },
     "endingsFlavour": {
-        "triumph": "The culprit is revealed over Sunday lunch, the village cheers, and your name goes on the fete committee.",
-        "victory": "The case is solved, the kettle is on, and the village sleeps easier tonight.",
+        "triumph": "The culprit is revealed over Sunday lunch, and by Monday your name is on the fete committee.",
+        "victory": "The case is solved and the village sleeps easier tonight with the kettle back on.",
         "pyrrhic": "The truth comes out, but a friendship or two will need a great deal of cake to mend.",
         "defeat": "The trail goes cold, and the mystery becomes another tale told in the pub.",
         "broken": "You hang up your magnifying glass and take up something calmer, like competitive jam.",

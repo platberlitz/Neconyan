@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "heist-caper",
     "label": "Heist Caper",
-    "pitch": "Gather the crew, case the vault and walk out with the prize before anyone notices the masterpiece on the wall is a fake.",
+    "pitch": "Case the vault with a sharp crew and walk out with the prize before anyone spots the fake hanging in its place.",
     "toneWords": [
         "slick",
         "playful",
@@ -11,7 +11,7 @@
         "stylish",
         "banter"
     ],
-    "narrationGuide": "Keep it brisk and stylish, like a caper film. Lay out the plan, then show exactly how it goes sideways. Reward cleverness, timing and preparation over brute force. Let the crew trade quips even while the alarm is ringing.",
+    "narrationGuide": "Keep it brisk and stylish, like a caper film. Lay out the plan, then show exactly how it goes sideways. Reward sharp timing and preparation over brute force. Let the crew trade quips even while the alarm is ringing.",
     "skills": [
         {
             "id": "safecracking",
@@ -167,7 +167,7 @@
                     "value": -1
                 }
             ],
-            "mustDepict": "A bribe, a taxi and a round of drinks later, the cash for the job looks very thin."
+            "mustDepict": "After a steep bribe and a round of drinks, the cash for the job looks painfully thin."
         },
         {
             "id": "fence-wants-more",
@@ -185,7 +185,7 @@
                     "value": -1
                 }
             ],
-            "mustDepict": "Your fence smiles, names a new price, and makes it clear the old deal is off."
+            "mustDepict": "Your fence smiles over a new price; the old deal is dead."
         },
         {
             "id": "shift-change-early",
@@ -292,7 +292,7 @@
                     "value": 1
                 }
             ],
-            "mustDepict": "The crew member you trusted most drives away with the van, the plans and your share."
+            "mustDepict": "The crew member you trusted most drives away with the van and your share."
         },
         {
             "id": "drill-bit-snaps",
@@ -305,7 +305,7 @@
                     "pick": "best-tool"
                 }
             ],
-            "mustDepict": "The drill whines, bites, and snaps with a sad little ping against the hardened steel."
+            "mustDepict": "The drill whines against the hardened steel and snaps with a sad little ping."
         },
         {
             "id": "kit-left-in-the-van",
@@ -378,7 +378,7 @@
             "id": "security-guard",
             "name": "Night Security Guard",
             "template": "minion",
-            "about": "Bored, underpaid and much more alert than he looks."
+            "about": "Underpaid and bored, yet much more alert than he looks."
         },
         {
             "id": "police-patrol",
@@ -402,30 +402,30 @@
             "id": "head-of-security",
             "name": "Head of Security",
             "template": "elite",
-            "about": "Ex-military, sleeps beside the monitors and has read every heist file ever written."
+            "about": "Ex-military; sleeps beside the monitors and has read every heist file ever written."
         },
         {
             "id": "insurance-investigator",
             "name": "Insurance Investigator",
             "template": "elite",
-            "about": "Polite, relentless and always one question away from the truth."
+            "about": "Polite to a fault and always one question away from the truth."
         }
     ],
     "allyArchetypes": [
         {
             "id": "the-forger",
             "name": "The Forger",
-            "about": "Can copy a masterpiece, a passport or a signature before the coffee goes cold."
+            "about": "Can copy a masterpiece or a passport before the coffee goes cold."
         },
         {
             "id": "getaway-driver",
             "name": "Getaway Driver",
-            "about": "Knows every back alley in the city and never, ever leaves the engine off."
+            "about": "Knows every back alley in the city and never, ever switches the ignition off."
         },
         {
             "id": "tech-whiz",
             "name": "Tech Whiz",
-            "about": "Loops the cameras, cracks the keypad and complains about your password habits."
+            "about": "Loops the cameras and cracks the keypad while complaining about your password habits."
         },
         {
             "id": "retired-safecracker",
@@ -435,7 +435,7 @@
         {
             "id": "inside-contact",
             "name": "Inside Contact",
-            "about": "Works at the target, knows the routines and is terrified of being found out."
+            "about": "Works inside the target and knows every shift change, sweating through his collar the whole time."
         }
     ],
     "lootTheme": [
@@ -483,10 +483,10 @@
         ]
     },
     "endingsFlavour": {
-        "triumph": "The prize is gone, the vault looks untouched, and the crew toasts on a beach far from any extradition treaty.",
-        "victory": "You walk out with the score, the alarm a few seconds too late, and split it fair and square.",
+        "triumph": "The vault still looks untouched while the crew toasts on a beach far from any extradition treaty.",
+        "victory": "You walk out with the score a few seconds ahead of the alarm and split it fair and square.",
         "pyrrhic": "You have the prize, but the crew is scattered and your face is on file somewhere now.",
-        "defeat": "The vault stays shut, the crew melts away, and the plan goes into the fire.",
+        "defeat": "The vault stays shut and the crew melts away before the plan hits the fire.",
         "broken": "You get away clean, but you never trust anyone quite enough to plan another job.",
         "death": "The crew raises a glass to an empty chair and never speaks of the last job again.",
         "forfeit": "You call the whole thing off, and the prize stays behind the glass."

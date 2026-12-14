@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "wuxia",
     "label": "Wuxia",
-    "pitch": "Wandering swordsmen, sworn siblings and old debts of honour, settled on swaying bamboo and moonlit rooftops beneath a wide jade sky.",
+    "pitch": "Sworn siblings and wandering swordsmen settle old debts across swaying bamboo and moonlit rooftops.",
     "toneWords": [
         "honour",
         "grace",
@@ -11,7 +11,7 @@
         "poetry",
         "flow"
     ],
-    "narrationGuide": "Narrate fights like flowing choreography: crisp, graceful, every blow answered. Let weather and landscape mirror the heart. Honour, debt and loyalty move people more than gold. Give techniques poetic names and let one good exchange carry into the next.",
+    "narrationGuide": "Narrate fights like flowing choreography, every blow answered cleanly. Let weather and landscape mirror the heart. Debts of honour move people faster than gold. Give techniques vivid names and let one clean exchange carry into the next.",
     "skills": [
         {
             "id": "lightness-skill",
@@ -383,19 +383,19 @@
             "id": "sect-disciple",
             "name": "Rival Sect Disciple",
             "template": "minion",
-            "about": "Eager, proud and drilled in one flashy form; they fight in threes."
+            "about": "Proud and drilled in one flashy form; they always fight in threes."
         },
         {
             "id": "yamen-runner",
             "name": "Corrupt Yamen Runner",
             "template": "minion",
-            "about": "A magistrate's enforcer with a cudgel, a warrant and a price."
+            "about": "A magistrate's enforcer carrying a cudgel and a signed warrant."
         },
         {
             "id": "masked-assassin",
             "name": "Masked Assassin",
             "template": "skirmisher",
-            "about": "Silent, quick and fond of rooftops and hidden darts."
+            "about": "Silent on the tiles, favouring hidden darts over an open duel."
         },
         {
             "id": "rival-swordsman",
@@ -420,12 +420,12 @@
         {
             "id": "wandering-monk",
             "name": "Wandering Monk",
-            "about": "Speaks in riddles, fights with a staff, and shares his rice without asking."
+            "about": "Fights with an ironwood staff and shares his rice without asking."
         },
         {
             "id": "drunken-master",
             "name": "Drunken Master",
-            "about": "Always tipsy, never off balance, and full of useful lessons disguised as insults."
+            "about": "Always tipsy yet steady on his feet, hiding real lessons inside sharp insults."
         },
         {
             "id": "teahouse-keeper",
@@ -485,7 +485,7 @@
         ]
     },
     "endingsFlavour": {
-        "triumph": "Your oath is kept, your name is sung in teahouses, and your blade rests easy in its sheath.",
+        "triumph": "Your oath stands kept; teahouses sing your name while your blade rests easy in its sheath.",
         "victory": "The debt is paid, and you walk on down the mountain road as the mist lifts.",
         "pyrrhic": "The oath is kept, but you carry the cost in every scar and every empty seat at the table.",
         "defeat": "Your enemy's banner flies over the pass, and you must vanish into the jianghu to train again.",
@@ -499,7 +499,7 @@
             "wuxia martial artist in flowing robes",
             "misty mountains and bamboo groves",
             "ink wash brushwork",
-            "swords, silk banners and paper lanterns"
+            "swords and paper lanterns"
         ],
         "negativeFragments": [
             "modern clothing",

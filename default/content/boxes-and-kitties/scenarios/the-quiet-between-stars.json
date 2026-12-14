@@ -15,7 +15,7 @@
             "intensity": "mild"
         },
         "premise": {
-            "setting": "The colony ship Long Patience, a kilometre of sleeping pods, gardens and humming engines, drifting through the empty dark between two stars with four thousand settlers frozen in its belly.",
+            "setting": "The colony ship Long Patience: a kilometre of sleeping pods and humming drive bays drifting through the dark between two stars with four thousand settlers frozen in its belly.",
             "playerRole": "A junior hydroponics tech, woken decades too early by a ship mind that will not say why.",
             "objective": "Find out why the ship woke you, and set the Long Patience back on its course before the sleepers run out of time.",
             "threat": "Someone aboard is awake who should not be, and the ship is quietly turning away from the world it promised to reach."
@@ -33,7 +33,7 @@
     },
     "words": {
         "core": {
-            "digest": "Forty years ago the colony ship Long Patience passed the wreck of a beaten alien fleet and took a stolen pod aboard. Inside slept Warlord Grell Ashkar, whose home world is dead. He woke, silenced the ship mind, bent the colony troopers with loyalty implants and began turning the ship in quiet burns towards his ruined home star, to rule the sleepers there. The ship mind woke the hero because their pod was missing from his list. Winning Orla Tess, reading the buried log in the Coolant Cathedral and reaching the bridge through the cargo spine turns the ship home.",
+            "digest": "Forty years ago the colony ship Long Patience passed the wreck of a beaten alien fleet and took a stolen pod aboard. Inside slept Warlord Grell Ashkar, whose home world is dead. After waking he silenced the ship mind, bent the colony troopers with loyalty implants, and began turning the ship in quiet burns towards his ruined home star to rule the sleepers there. The ship mind woke the hero because their pod was missing from his list. Winning Orla Tess to read the buried log in the Coolant Cathedral and reaching the bridge through the cargo spine turns the ship home.",
             "places": [
                 "Wake Bay Nine",
                 "The Drive Spine Workshop",
@@ -45,7 +45,7 @@
             "acts": [
                 {
                     "title": "Waking Early",
-                    "goal": "Survive your first hours awake, learn that the ship has left its course and win Orla Tess to your side.",
+                    "goal": "Survive your first hours awake and win Orla Tess over once you learn the ship has left its course.",
                     "beats": [
                         "You wake alone in frost and dark, and the ship mind's only words are a quiet apology.",
                         "The warlord comes to see which pod opened, and his troopers sweep Wake Bay Nine with lamps.",
@@ -63,7 +63,7 @@
                 },
                 {
                     "title": "The Turn Home",
-                    "goal": "Cross the cargo spine, break into the sealed bridge and turn the Long Patience back towards its promised world.",
+                    "goal": "Cross the cargo spine into the sealed bridge and turn the Long Patience back towards its promised world.",
                     "beats": [
                         "Rory Dorran's smuggler hideout hides a way past the troopers guarding the bridge.",
                         "The ship readies a final burn that will commit it to the warlord's dead world for good.",
@@ -120,7 +120,7 @@
                 {
                     "actions": [
                         "Convince Orla Tess that you are not one of the warlord's spies",
-                        "Study the engine logs scrawled in grease across the workshop wall",
+                        "Study the thruster logs scrawled in grease across the workshop wall",
                         "Rebuild the burnt-out relay that feeds the drive spine",
                         "Lean on Orla Tess until she hands over the course override key",
                         "Spot the guard rotation through the workshop's cracked viewport"
@@ -186,7 +186,7 @@
             "cards": [
                 {
                     "title": "Course Correction",
-                    "mustDepict": "The engines fire a long, silent burn and the ship swings further from its promised world, bringing the end a big step closer."
+                    "mustDepict": "The main thrusters fire a long, silent burn that swings the ship further from its promised world."
                 },
                 {
                     "title": "Blast Doors Seal",
@@ -230,9 +230,9 @@
             "actions": [
                 "Weather the warlord's assault at the bridge doors until the turning burn is done",
                 "Find the hidden course lock and rewire the helm before the next burn fires",
-                "Beat, bluff or browbeat Grell Ashkar away from the navigation well",
+                "Drive Grell Ashkar away from the navigation well by force or bluff",
                 "Wake the ship mind's true voice and talk the troopers out of their loyalty",
-                "Sprint, sneak or shoot your way to the course lock and break it before he can stop you"
+                "Sprint or sneak to the course lock and break it before he can stop you"
             ]
         },
         "endings": {
@@ -268,7 +268,7 @@
         ],
         "ally": {
             "name": "Nim Calder",
-            "about": "A young security cadet who woke during the warlord's purge, tore out his own loyalty implant and has hidden in the vents ever since. Quick, loyal and very bad at whispering."
+            "about": "A young security cadet who tore out his own loyalty implant during the warlord's purge and has lived in the vents ever since. Loyal to the bone, though terrible at whispering."
         },
         "encounters": [
             {

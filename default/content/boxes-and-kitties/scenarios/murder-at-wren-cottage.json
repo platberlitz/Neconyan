@@ -15,7 +15,7 @@
             "intensity": "mild"
         },
         "premise": {
-            "setting": "Little Wyncombe on fete day: bunting, a brass band, a tombola and a giant-marrow contest judged in the garden of Wren Cottage.",
+            "setting": "Little Wyncombe on fete day: bunting over the green and a giant-marrow contest judged in the garden of Wren Cottage.",
             "playerRole": "A retired schoolteacher and keen amateur sleuth who entered the jam contest and found a mystery instead.",
             "objective": "Work out who killed the marrow judge, Bertie Ashcombe, and why, before the fete packs up at dusk.",
             "threat": "A pleasant, helpful culprit somewhere at the fete, and a trail that grows colder with every slice of cake."
@@ -33,7 +33,7 @@
     },
     "words": {
         "core": {
-            "digest": "Doreen Plum, the fete organiser who lives at Wren Cottage, has quietly taken money from the church roof fund for years to keep her cottage from the bank. Bertie Ashcombe, the marrow judge, spotted the shortfall and planned to read the figures out at the prize-giving. Doreen chopped foxglove from her garden into a jug of elderflower cordial and served him a glass in the marrow tent. Winifred Crane saw her carry the jug and has kept quiet out of loyalty. The case closes when the cordial, the accounts and the foxglove are laid before Doreen at Wren Cottage.",
+            "digest": "Doreen Plum, the fete organiser who lives at Wren Cottage, has quietly taken money from the church roof fund for years to keep her cottage from the bank. Bertie Ashcombe, the marrow judge, spotted the shortfall and planned to read the figures out at the prize-giving. Doreen chopped foxglove from her garden into a jug of elderflower cordial and served him a glass in the marrow tent. Winifred Crane saw her carry the jug and has kept quiet out of loyalty. The case closes when the tampered cordial and the roof-fund accounts are laid before Doreen at Wren Cottage.",
             "places": [
                 "The Tea Tent",
                 "The Reading Room",
@@ -159,7 +159,7 @@
                         "Look Doreen Plum in the eye over her best china and tell her the foxglove has been found",
                         "Lob the cordial jug over the hedge to safety before it can be rinsed out",
                         "Stand firm in the cottage doorway as the busybodies try to bustle you out",
-                        "Sit among the bees in the cottage garden, breathe in the lavender and steady yourself"
+                        "Sit among the bees in the cottage garden to steady yourself in the lavender"
                     ]
                 }
             ]
@@ -186,7 +186,7 @@
             "cards": [
                 {
                     "title": "Rain Washes Out the Footprints",
-                    "mustDepict": "A sudden shower sends everyone under the marquee, washes the footprints off the lawn and leaves you damp and downcast."
+                    "mustDepict": "A sudden shower sends everyone under the marquee and washes the footprints off the lawn, leaving you damp and downcast."
                 },
                 {
                     "title": "A Tumble Down the Cellar Steps",
@@ -222,28 +222,28 @@
                 },
                 {
                     "title": "The Church Bell Rings Six",
-                    "mustDepict": "The church bell strikes six, stalls start packing away, and another hour of the fete is gone."
+                    "mustDepict": "The church bell strikes six while stalls begin packing away, costing another hour of the fete."
                 }
             ]
         },
         "finale": {
             "actions": [
-                "Weather Doreen Plum's flood of tea, cake and wounded feelings until she runs out of excuses",
+                "Weather Doreen Plum's flood of tea and wounded feelings until she runs out of excuses",
                 "Spot the missing page and piece it back into the roof fund book before the prize-giving begins",
-                "Grab the cordial jug before it is emptied, face Doreen down, or bluff that the constable has it already",
-                "Lay out the foxglove, the cordial and the accounts so kindly that Doreen confesses over tea",
-                "Reach the constable with the evidence first, by bicycle, well-thrown parcel or quiet back lane"
+                "Grab the cordial jug before it is emptied or bluff that the constable holds it already",
+                "Lay out the tampered cordial and the accounts so calmly that Doreen confesses over tea",
+                "Reach the constable with the evidence first by bicycle or along the quiet back lane"
             ]
         },
         "endings": {
             "endings": [
                 {
                     "title": "Case Closed by Teatime",
-                    "epilogue": "The whole truth is out over Sunday lunch, the roof fund is restored, and your name goes on the fete committee."
+                    "epilogue": "The whole truth comes out over Sunday lunch, restoring the roof fund and landing your name on the fete committee."
                 },
                 {
                     "title": "A Friend at the Reading Room",
-                    "epilogue": "Winifred Crane tells the constable what she saw, the case is solved and the kettle is on."
+                    "epilogue": "Winifred Crane tells the constable what she saw, closing the case in time to put the kettle on."
                 },
                 {
                     "title": "Mended with Cake",
@@ -251,7 +251,7 @@
                 },
                 {
                     "title": "Another Tale for the Pub",
-                    "epilogue": "The trail goes cold, Doreen keeps her rosette, and the mystery becomes another tale told in the pub."
+                    "epilogue": "The trail goes cold while Doreen keeps her rosette, leaving another mystery to argue over in the pub."
                 }
             ]
         },

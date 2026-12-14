@@ -15,8 +15,8 @@
             "intensity": "dark"
         },
         "premise": {
-            "setting": "The overnight train from Dry Fork to Perdition, crossing a hundred miles of salt flat in the autumn of 1879: six carriages, a coal tender and a sealed mail car nobody remembers loading.",
-            "playerRole": "A deputy marshal escorting a prisoner to the circuit court at Perdition, with a ticket, a revolver and six silver-cut rounds.",
+            "setting": "The overnight train from Dry Fork to Perdition, crossing a hundred miles of salt flat in the autumn of 1879: six carriages behind a coal tender, plus a sealed mail car nobody remembers loading.",
+            "playerRole": "A deputy marshal escorting a prisoner to the circuit court at Perdition with a revolver and six silver-cut rounds.",
             "objective": "Find the passenger who is not alive and put them off the train before it pulls into Perdition at sunrise.",
             "threat": "The dead passenger feeds on the living one carriage at a time, and at sunrise it means to step down into a sleeping town."
         },
@@ -87,7 +87,7 @@
                 {
                     "name": "Absalom Grey",
                     "role": "The pale passenger in the sealed mail car",
-                    "secret": "Built this railroad, died building it and made a bargain with the salt flats to ride it for ever."
+                    "secret": "Built this railroad before dying on the salt flats, then struck a bargain to ride it for ever."
                 },
                 {
                     "name": "Dolly Reese",
@@ -230,9 +230,9 @@
             "actions": [
                 "Hold the connecting door against Grey's hollow deputies until first light touches the car",
                 "Find the weak coupling pin and knock it free so the mail car rolls back into the flats",
-                "Drive Absalom Grey back into his coffin with steel, threats or a lie about the board",
+                "Drive Absalom Grey back into his coffin with steel or a bluff about the railroad board",
                 "Recite the terms of Grey's bargain back to him and break it with his own words",
-                "Leap, shoot or creep across to the coffin and put a silver round in it"
+                "Rush the coffin or fire from the doorway to put a silver round through it"
             ]
         },
         "endings": {
@@ -258,7 +258,7 @@
         "facts": [
             "You are escorting a prisoner on the overnight train to Perdition, and the porters whisper that one passenger aboard is not alive.",
             "The sealed mail car was loaded at Dry Fork by railroad men who would not say what was in it.",
-            "Every year on this night, a passenger or two reach Perdition pale, cold and drained, with no wound on them.",
+            "Every year on this night, a passenger or two reach Perdition cold and drained, with no mark on them.",
             "The railroad's passenger lists for this train were altered: convicts who boarded never appear on arrival.",
             "Absalom Grey is not acting alone: the railroad board knows what rides in the mail car and keeps him fed.",
             "There is a hidden way into the sealed mail car through a hatch in the baggage car roof.",

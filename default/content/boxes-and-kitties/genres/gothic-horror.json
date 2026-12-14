@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "gothic-horror",
     "label": "Gothic Horror",
-    "pitch": "Candlelit manors, old bloodlines and things that walk after dark. Lift the curse on the house before the long night swallows you.",
+    "pitch": "Candlelit manors where old bloodlines keep things locked behind the wainscot. Lift the house's curse before the long night closes over the valley.",
     "toneWords": [
         "dread",
         "melancholy",
@@ -11,7 +11,7 @@
         "moonlight",
         "longing"
     ],
-    "narrationGuide": "Dwell on candlelight, shadow and old family secrets. Let the house feel alive and watchful. Night is always more dangerous than day, so mark the hours as they pass. Suggest the monstrous rather than showing it in full.",
+    "narrationGuide": "Dwell on candlelight and old family secrets so the house feels watchful. Night is deadlier than day, so mark each hour as it passes and leave the monstrous half-seen.",
     "skills": [
         {
             "id": "faith",
@@ -394,7 +394,7 @@
             "id": "the-pale-countess",
             "name": "The Pale Countess",
             "template": "elite",
-            "about": "Ancient, gracious and terribly patient, the true mistress of the house."
+            "about": "Ancient and terribly patient, the true mistress of the house."
         }
     ],
     "allyArchetypes": [
@@ -472,7 +472,7 @@
             "candlelit gothic interior",
             "moonlight through tall windows",
             "mist on the moors",
-            "velvet, lace and old stone"
+            "velvet and old stone"
         ],
         "negativeFragments": [
             "gore",

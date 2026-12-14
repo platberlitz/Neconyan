@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "cosmic-horror",
     "label": "Cosmic Horror",
-    "pitch": "Small people, large indifferent things. Investigate a fog-bound coast where the tide comes in wrong, and learn just enough to shut the door.",
+    "pitch": "A fog-bound coast where the tide comes in wrong and vast things stir beneath the shelf. Learn just enough to shut the door before you stop making sense of it.",
     "toneWords": [
         "dread",
         "awe",
@@ -10,7 +10,7 @@
         "wrongness",
         "curiosity"
     ],
-    "narrationGuide": "Slow build. Senses before explanations. Never name the thing fully. Let every answer cost the investigator something, and keep the horror quiet rather than bloody.",
+    "narrationGuide": "Build slowly and let the senses arrive before any explanation. Never name the thing in full; make every answer cost the investigator something, keeping the horror quiet and uncanny.",
     "skills": [
         {
             "id": "occult",
@@ -389,14 +389,14 @@
             "id": "thing-in-the-walls",
             "name": "The Thing in the Walls",
             "template": "elite",
-            "about": "Heard in the plaster, glimpsed in the gaps, never quite seen whole."
+            "about": "Heard in the plaster and glimpsed through the cracks, never whole."
         }
     ],
     "allyArchetypes": [
         {
             "id": "sceptical-doctor",
             "name": "Sceptical Doctor",
-            "about": "Believes in germs, rest and evidence, and is very good with bandages."
+            "about": "Believes in germs and hard evidence, and knows their way around bandages."
         },
         {
             "id": "archivist",

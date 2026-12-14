@@ -8,7 +8,7 @@
         "cover": "bk-art/cover-ashfall-road",
         "genre": "post-apocalypse",
         "secondaryGenre": null,
-        "pitch": "Escort the last well-digger across the grey country. New Hope is dying of thirst, and the only man who knows how to find deep water is old, stubborn and wanted by every raider on the road.",
+        "pitch": "Escort the last well-digger across the grey country. New Hope is dying of thirst, and the only man who can find deep water is stubborn at seventy while every raider on the road hunts him.",
         "length": "standard",
         "recommendedTier": "alley-cat",
         "content": {
@@ -45,16 +45,16 @@
             "acts": [
                 {
                     "title": "The Last Well-Digger",
-                    "goal": "Gather Old Tom's kit, win the trust of a stray water-dog and leave Ashfall before Cinder's scouts close in.",
+                    "goal": "Gather Old Tom's kit and win over a stray water-dog before Cinder's scouts close in on Ashfall.",
                     "beats": [
                         "Old Tom refuses to leave without his rusted drilling rig, every last piece of it.",
                         "A scruffy dog at Rustwater Dam growls at everyone, then leads you straight to a patch of damp mud.",
-                        "Motorbike engines echo across the ash from the direction of the old motorway."
+                        "Motorbike exhaust echoes across the ash from the direction of the old motorway."
                     ]
                 },
                 {
                     "title": "Across the Grey Country",
-                    "goal": "Cross Salt Hollow and the Glass Flats, learn why the wells failed and keep Old Tom alive on the open road.",
+                    "goal": "Cross Salt Hollow and the Glass Flats while keeping Old Tom alive long enough to learn why the wells failed.",
                     "beats": [
                         "Salt Hollow's elder welcomes you a little too warmly.",
                         "Goats drink clean water on the Glass Flats, where nothing should be wet at all.",
@@ -63,10 +63,10 @@
                 },
                 {
                     "title": "Haven Gate",
-                    "goal": "Get through Dustbowl Junction, break Cinder's blockade at Haven Gate and bring Old Tom home to New Hope.",
+                    "goal": "Break Cinder's blockade past Dustbowl Junction and get Old Tom home to New Hope.",
                     "beats": [
                         "Water carts roll south from the junction with Cinder's mark painted on the barrels.",
-                        "Cinder's war rig sits across the road to New Hope, its engine idling.",
+                        "Cinder's war rig sits across the road to New Hope, its motor idling.",
                         "Under the gate an old steel hatch waits for the one man who knows how to open it."
                     ]
                 }
@@ -119,7 +119,7 @@
                 },
                 {
                     "actions": [
-                        "Win Sparrow's trust with patience, a low voice and your last strip of jerky",
+                        "Win Sparrow's trust with a low voice and your last strip of jerky",
                         "Read the flood marks on the dry dam wall while the wind howls through the spillway",
                         "Get the dam's rusted hand pump working long enough to fill every canteen",
                         "Stand your ground until Sparrow stops growling and leads you to the buried spring",
@@ -230,16 +230,16 @@
             "actions": [
                 "Dig in behind the old wall and endure Cinder's charge until his raiders lose heart",
                 "Find the hidden hatch and help Old Tom open the pumphouse before Cinder's men reach it",
-                "Face Cinder hand to hand, stare him down, or out-bluff him with a tale of poisoned water",
+                "Face Cinder hand to hand or out-bluff him with a tale of poisoned water",
                 "Tell Cinder's thirsty raiders the truth about the reservoir until they choose New Hope over him",
-                "Get Old Tom through the gate by sprint, covering fire or a quiet crawl under the war rig"
+                "Get Old Tom through the gate under covering fire or by slipping beneath the war rig"
             ]
         },
         "endings": {
             "endings": [
                 {
                     "title": "Deep Water",
-                    "epilogue": "Old Tom opens the old reservoir beneath New Hope, the salted wells are named for what they were, and the grey country drinks clean."
+                    "epilogue": "Old Tom cracks the reservoir beneath New Hope, exposing the salted wells so the grey country drinks clean."
                 },
                 {
                     "title": "Sparrow Leads the Way",

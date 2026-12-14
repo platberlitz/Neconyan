@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "cyberpunk",
     "label": "Cyberpunk",
-    "pitch": "Neon rain, borrowed chrome and a city that sells everything, including you. Pull the job, stay off the grid and keep your name your own.",
+    "pitch": "Neon rain on borrowed chrome in a city that puts a price on your own name. Pull the job and slip off the grid before the corporations collect.",
     "toneWords": [
         "neon",
         "grit",
@@ -11,7 +11,7 @@
         "chrome",
         "rain"
     ],
-    "narrationGuide": "Keep the city loud, wet and always watching. Show the cost of every shortcut in money, chrome or trust. Corporations are weather, not villains with faces. Let small kindnesses land hard because they are rare.",
+    "narrationGuide": "Keep the city loud and wet. Show the cost of every shortcut in creds or broken trust. Treat corporations as weather you survive. Let rare kindnesses hit hard.",
     "skills": [
         {
             "id": "netrun",
@@ -373,13 +373,13 @@
             "id": "gang-ganger",
             "name": "Street Ganger",
             "template": "minion",
-            "about": "Cheap chrome, loud jacket, louder gun. Fights for the crew and runs when it stops paying."
+            "about": "Cheap chrome and a loud gun; fights for the crew until the pay dries up."
         },
         {
             "id": "corp-security",
             "name": "Corp Security Officer",
             "template": "minion",
-            "about": "Armoured, drilled and bored, until the alarm gives them a reason not to be."
+            "about": "Armoured and bored until an alarm gives them a target."
         },
         {
             "id": "chrome-razor",
@@ -403,7 +403,7 @@
             "id": "corp-fixer-exec",
             "name": "Corporate Executive",
             "template": "elite",
-            "about": "Never dirties their hands, never forgets a slight, and always has a backup plan."
+            "about": "Never dirties their hands and always has a contingency ready."
         },
         {
             "id": "full-conversion-borg",
@@ -416,17 +416,17 @@
         {
             "id": "back-alley-doc",
             "name": "Back-Alley Ripperdoc",
-            "about": "Patches you up, asks no questions and keeps a jar of things you do not want to see."
+            "about": "Patches you up without questions and keeps a shelf of jars you avoid looking at."
         },
         {
             "id": "fixer",
             "name": "Fixer",
-            "about": "Knows everyone, owes no one and always has one more job for you."
+            "about": "Knows half the district and always has one more job lined up."
         },
         {
             "id": "street-kid",
             "name": "Street Kid",
-            "about": "Quick, clever and sees everything that happens below the second floor."
+            "about": "Quick on their feet and sees everything that moves below the second floor."
         },
         {
             "id": "retired-runner",
@@ -498,13 +498,13 @@
         ]
     },
     "endingsFlavour": {
-        "triumph": "The job pays out, the trace goes cold and, for one rainy night, the city does not know your name.",
+        "triumph": "The job pays out and the trace goes cold; for one rainy night, the city forgets your name.",
         "victory": "You walk away with the score and a few new scars, and the neon looks almost friendly.",
         "pyrrhic": "The job is done, but your crew is scattered and the corp has your face on file.",
-        "defeat": "The data slips away, the payment never comes and the city swallows the whole affair.",
+        "defeat": "The data slips away without a payout, and the city swallows the whole affair.",
         "broken": "You still breathe, but you have stopped trusting your own memories, and maybe you are right not to.",
         "death": "Your chrome is stripped and sold by morning, and the rain washes the street clean.",
-        "forfeit": "You burn your IDs, catch the last maglev out and never look back at the skyline."
+        "forfeit": "You burn your IDs and catch the last maglev out without looking back at the skyline."
     },
     "art": {
         "qigStyle": "cyberpunk",

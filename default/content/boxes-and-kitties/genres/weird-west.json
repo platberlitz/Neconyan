@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "weird-west",
     "label": "Weird West",
-    "pitch": "Dust, gunsmoke and things that walk out of the desert after dark. Ride hard, keep your word and count your bullets twice.",
+    "pitch": "Gunsmoke in the dust while strange shapes walk out of the desert after dark. Keep your word and count your bullets twice.",
     "toneWords": [
         "dusty",
         "uncanny",
@@ -11,7 +11,7 @@
         "fateful",
         "stubborn"
     ],
-    "narrationGuide": "Wide skies, long silences, short sentences. Let the land feel old and watchful. The strange arrives quietly, and the locals treat it as real. Give every showdown a moment of stillness before it breaks.",
+    "narrationGuide": "Write in spare, sun-bleached prose under wide skies. Let the land feel old and watchful. The strange arrives quietly, and the locals treat it as real. Give every showdown a moment of stillness before it breaks.",
     "skills": [
         {
             "id": "quickdraw",
@@ -432,7 +432,7 @@
             "id": "the-pale-stranger",
             "name": "The Pale Stranger",
             "template": "elite",
-            "about": "Polite, patient and always holding the better hand."
+            "about": "Polite across the table and always holding the better hand."
         },
         {
             "id": "the-iron-preacher",
@@ -445,7 +445,7 @@
         {
             "id": "frontier-doctor",
             "name": "Frontier Doctor",
-            "about": "Steady hands, a black bag and no questions asked."
+            "about": "Steady hands with a worn black bag who asks no questions."
         },
         {
             "id": "old-prospector",
@@ -460,7 +460,7 @@
         {
             "id": "stagecoach-driver",
             "name": "Stagecoach Driver",
-            "about": "Has outrun bandits, floods and worse, and will tell you about all of it."
+            "about": "Has outrun bandits and flash floods, and will tell you about both before the next milepost."
         },
         {
             "id": "saloon-keeper",
@@ -530,7 +530,7 @@
         "defeat": "The sun sets on the wrong side of the law, and the town forgets your name.",
         "broken": "You ride on, but you no longer sleep, and you never again face west.",
         "death": "They bury you on the hill with your boots on, and the wind keeps your secret.",
-        "forfeit": "You sell your horse, buy a ticket on the eastbound train and never speak of the territory again."
+        "forfeit": "You sell your horse for an eastbound train ticket and never speak of the territory again."
     },
     "art": {
         "qigStyle": "cinematic",

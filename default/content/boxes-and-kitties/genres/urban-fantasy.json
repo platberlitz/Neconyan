@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "urban-fantasy",
     "label": "Urban Fantasy",
-    "pitch": "Magic hides in plain sight: on the night bus, in the corner shop, in the flat upstairs. Keep the secret, keep your friends and keep the city in one piece.",
+    "pitch": "Magic rides the night bus and hides behind the counter of the corner shop. Protect the secret and hold the city together before the veil tears.",
     "toneWords": [
         "hidden",
         "streetwise",
@@ -11,7 +11,7 @@
         "uncanny",
         "tense"
     ],
-    "narrationGuide": "Ground the magic in ordinary city detail: rain on bus shelters, chip shop light, a phone on two per cent. Keep the voice wry and quick. Ordinary people never quite see what is happening, and the cost of being seen is always close.",
+    "narrationGuide": "Ground the magic in ordinary city detail, like rain on bus shelters or a phone sitting on two per cent. Keep the voice wry and quick. Ordinary people miss what happens beside them, yet exposure is always a camera away.",
     "skills": [
         {
             "id": "glamour",
@@ -391,7 +391,7 @@
                     "value": 2
                 }
             ],
-            "mustDepict": "You step through the wrong door, and the city outside is grey, silent and full of watchers."
+            "mustDepict": "You step through the wrong door into a grey, silent city lined with watchers."
         }
     ],
     "enemyArchetypes": [
@@ -405,7 +405,7 @@
             "id": "underpass-ghouls",
             "name": "Ghouls of the Underpass",
             "template": "minion",
-            "about": "Pale, hungry and patient, they keep to the dark under the ring road."
+            "about": "Pale and hungry, haunting the dark beneath the ring road."
         },
         {
             "id": "shadow-courier",
@@ -447,7 +447,7 @@
         {
             "id": "corner-shop-oracle",
             "name": "Corner Shop Oracle",
-            "about": "Sells milk, lottery tickets and the occasional glimpse of tomorrow."
+            "about": "Sells corner-shop milk alongside the occasional glimpse of tomorrow."
         },
         {
             "id": "werewolf-cabbie",
@@ -518,7 +518,7 @@
     },
     "endingsFlavour": {
         "triumph": "The city never knew how close it came, and the hidden folk raise a glass to you.",
-        "victory": "The job is done, the secret holds, and you catch the first bus home.",
+        "victory": "The job is done with the secret intact, and you catch the first bus home.",
         "pyrrhic": "The veil holds, but someone you love now knows, and cannot unknow it.",
         "defeat": "The secret spills into the morning news, and the hidden city scatters.",
         "broken": "You stop seeing the magic, and you tell yourself you are glad.",

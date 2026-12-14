@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "high-fantasy",
     "label": "High Fantasy",
-    "pitch": "Bright banners, old magic and a quest that matters. Gather companions, cross a wondrous land and stand against the rising shadow.",
+    "pitch": "Raise a banner and cross a wide realm with a few stubborn allies while old magic still answers when you call.",
     "toneWords": [
         "wonder",
         "valour",
@@ -10,7 +10,7 @@
         "fellowship",
         "peril"
     ],
-    "narrationGuide": "Paint the world large and full of wonder. Let courage matter, and reward bold choices with moments of glory. Keep danger real but never hopeless. Give companions warm, distinct voices.",
+    "narrationGuide": "Paint the world large and full of wonder. Let courage matter, and reward bold choices with moments of glory. Keep danger real while leaving room for hope, and give companions warm, distinct voices.",
     "skills": [
         {
             "id": "valour",
@@ -286,7 +286,7 @@
                     "value": -1
                 }
             ],
-            "mustDepict": "A companion goes quiet at the campfire and will not quite meet your eye."
+            "mustDepict": "A companion goes quiet at the campfire and avoids your eye."
         },
         {
             "id": "traitor-in-the-fellowship",
@@ -369,7 +369,7 @@
             "id": "goblin-raider",
             "name": "Goblin Raider",
             "template": "minion",
-            "about": "Quick, greedy and cowardly alone, dangerous in a shrieking pack."
+            "about": "Greedy and cowardly on its own; a shrieking hazard once the pack gathers."
         },
         {
             "id": "wolf-rider",
@@ -387,7 +387,7 @@
             "id": "hill-troll",
             "name": "Hill Troll",
             "template": "elite",
-            "about": "Huge, slow and stubborn, with a hide like old oak bark."
+            "about": "Slow and stubborn, with a hide like old oak bark."
         },
         {
             "id": "shadow-knight",
@@ -399,14 +399,14 @@
             "id": "young-dragon",
             "name": "Young Dragon",
             "template": "elite",
-            "about": "Proud, clever and hungry for gold, with fire it has not yet learned to ration."
+            "about": "Hungry for gold and proud enough to spend its fire before it learns to ration it."
         }
     ],
     "allyArchetypes": [
         {
             "id": "wandering-wizard",
             "name": "Wandering Wizard",
-            "about": "Old, grumpy and kind, with more secrets than pockets."
+            "about": "Grumpy and quietly kind, carrying more secrets than pockets."
         },
         {
             "id": "elf-ranger",
@@ -421,7 +421,7 @@
         {
             "id": "eager-squire",
             "name": "Eager Squire",
-            "about": "Young, brave and determined to prove themselves."
+            "about": "Young and fierce, keen to earn their spurs before the road ends."
         }
     ],
     "lootTheme": [

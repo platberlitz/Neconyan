@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "pirate-seas",
     "label": "Pirate Seas",
-    "pitch": "Salt, sails and stolen gold. Captain a ragged crew across bright waters where every map lies a little and every port wants you hanged.",
+    "pitch": "Captain a ragged crew across bright waters where every map bends the truth and every port wants you hanged.",
     "toneWords": [
         "swashbuckling",
         "salty",
@@ -11,7 +11,7 @@
         "sunlit",
         "adventurous"
     ],
-    "narrationGuide": "Keep the pace brisk and the dialogue colourful. Let the sea act like a character: weather, tide and wind change every plan. Show the crew reacting, cheering, grumbling and gambling. Danger is real, but the tone leans to adventure over cruelty.",
+    "narrationGuide": "Keep the pace brisk and the dialogue colourful. Let the sea act like a character, with squalls and shifting tides bending every plan. Show the crew cheering or grumbling over their dice. Danger is real, leaning toward adventure over cruelty.",
     "skills": [
         {
             "id": "seamanship",
@@ -207,7 +207,7 @@
                     "value": 1
                 }
             ],
-            "mustDepict": "The wind dies, the sails hang limp, and the sea goes flat as glass under a hard sun."
+            "mustDepict": "The wind dies until the sails hang limp over a sea flat as glass under a hard sun."
         },
         {
             "id": "storm-front",
@@ -396,7 +396,7 @@
             "id": "navy-marines",
             "name": "Navy Marines",
             "template": "minion",
-            "about": "Red coats, polished buttons and orders to bring you in."
+            "about": "Red coats with polished buttons carrying orders to haul you in."
         },
         {
             "id": "rival-buccaneers",
@@ -408,7 +408,7 @@
             "id": "drowned-sailors",
             "name": "Drowned Sailors",
             "template": "minion",
-            "about": "Sea-green, dripping and still loyal to a captain long gone."
+            "about": "Sea-green and dripping, still obeying a captain long gone."
         },
         {
             "id": "press-gang",
@@ -420,7 +420,7 @@
             "id": "reef-sharks",
             "name": "Reef Sharks",
             "template": "skirmisher",
-            "about": "Quick, hungry and drawn to any splash."
+            "about": "Quick through the shallows and drawn to any splash."
         },
         {
             "id": "bounty-hunter-captain",
@@ -432,7 +432,7 @@
             "id": "the-admiral",
             "name": "The Admiral",
             "template": "elite",
-            "about": "Patient, proud and determined to see every pirate in irons."
+            "about": "Patient and proud, set on seeing every pirate in irons."
         },
         {
             "id": "sea-witch",
@@ -465,7 +465,7 @@
         {
             "id": "ships-cat",
             "name": "Ship's Cat",
-            "about": "Keeps the rats down, the crew cheerful and the captain humble."
+            "about": "Keeps the rats down and the captain humble."
         }
     ],
     "lootTheme": [
@@ -521,7 +521,7 @@
         ]
     },
     "endingsFlavour": {
-        "triumph": "The treasure is yours, the crew sings all night, and your name is told in every port.",
+        "triumph": "The hold sits heavy with gold while the crew sings through the night and every port learns your name.",
         "victory": "You sail off with gold in the hold and the navy far astern.",
         "pyrrhic": "The treasure is won, but the ship and half the crew paid for it.",
         "defeat": "The navy takes your ship, and the treasure sinks back into legend.",

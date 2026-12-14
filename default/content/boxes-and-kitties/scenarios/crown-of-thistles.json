@@ -15,7 +15,7 @@
             "intensity": "mild"
         },
         "premise": {
-            "setting": "The hill kingdom of Brannoch at the end of summer: heather moors, ruined watchtowers and a capital hung with banners for a coronation three days away. The old Thistle Crown has vanished from the treasury.",
+            "setting": "The hill kingdom of Brannoch at summer's end: heather moors and ruined watchtowers leading to a capital draped in coronation banners. The old Thistle Crown has vanished from the treasury.",
             "playerRole": "A courier sworn to the late queen, carrying the crown wrapped in a saddle blanket with a tired horse and a forged pass.",
             "objective": "Cross the River Tarne into free Ellasmere and put the crown in the hands of the true heir before the regent is crowned.",
             "threat": "The regent needs the crown back for his coronation, and his thorn-cloaked riders are closing every road to the river."
@@ -230,9 +230,9 @@
             "actions": [
                 "Stand firm in the cold current and hold the causeway against the Thornguard charge",
                 "Spot the drowned causeway under the water and lever its stones up for the crossing",
-                "Break the regent's line with steel, a fierce threat or a false surrender",
+                "Break the regent's line with steel or a false surrender",
                 "Speak the old crowning words so the hill lords see the crown bloom for its true heir",
-                "Get the crown across the river by swimming, shooting your way clear or slipping through the reeds"
+                "Carry the crown across the river by swimming or slipping through the reeds"
             ]
         },
         "endings": {
@@ -256,7 +256,7 @@
             ]
         },
         "facts": [
-            "Queen Isolde is dead, Regent Malvern Corse is to be crowned at Highcairn in three days, and the Thistle Crown rides in your saddle blanket.",
+            "Queen Isolde is dead; Regent Malvern Corse plans his coronation at Highcairn in three days while the Thistle Crown rides in your saddle blanket.",
             "The Thistle Crown blooms with white flowers on the rightful heir's head; on anyone else it stays a ring of dead briar.",
             "The hill lords will kneel only to a ruler whose crown blooms, so the regent cannot be crowned without it.",
             "The royal physician's records at Highcairn were rewritten: Queen Isolde died of slow poison, not a winter cough.",

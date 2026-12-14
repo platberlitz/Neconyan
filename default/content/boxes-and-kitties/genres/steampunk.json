@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "steampunk",
     "label": "Steampunk",
-    "pitch": "Brass, steam and bold invention in a smoky city of airships and clockwork. Build something marvellous before something worse is built first.",
+    "pitch": "Brass and steam in a smoky city of airships and clockwork. Build something marvellous before a rival unveils something worse.",
     "toneWords": [
         "inventive",
         "brassy",
@@ -11,7 +11,7 @@
         "daring",
         "genteel"
     ],
-    "narrationGuide": "Describe machines by sound and heat: hiss, clank, tick and glow. Keep the tone curious and plucky, with polite society hiding sharp edges. Inventions work spectacularly or fail spectacularly, never quietly. Let the city feel crowded, busy and full of soot.",
+    "narrationGuide": "Describe machines by sound and heat: the clank of valves and the hiss of steam. Keep the tone curious and plucky, with polite society hiding sharp edges. Inventions work spectacularly or fail spectacularly. Let the city feel crowded with soot.",
     "skills": [
         {
             "id": "engineering",
@@ -109,7 +109,7 @@
                     "value": 1
                 }
             ],
-            "mustDepict": "The great boiler bursts with a roar, and the workshop fills with fire, smoke and flying rivets."
+            "mustDepict": "The great boiler bursts with a roar, filling the workshop with scalding steam and flying rivets."
         },
         {
             "id": "the-automaton-stares",
@@ -224,7 +224,7 @@
                     "value": 1
                 }
             ],
-            "mustDepict": "An inspector from the Patent Office arrives with a warrant, a notebook and a very thin smile."
+            "mustDepict": "An inspector from the Patent Office arrives with a warrant and a very thin smile."
         },
         {
             "id": "snubbed-at-the-salon",
@@ -326,7 +326,7 @@
             "id": "runaway-engine",
             "stake": "gear",
             "minor": false,
-            "title": "Runaway Engine",
+            "title": "Runaway Prototype",
             "intensity": "grim",
             "effects": [
                 {
@@ -382,7 +382,7 @@
                     "value": -2
                 }
             ],
-            "mustDepict": "The gas bag tears, the airship lurches, and the rooftops rush upward far too fast."
+            "mustDepict": "The gas bag tears and the airship lurches while the rooftops rush upward far too fast."
         }
     ],
     "enemyArchetypes": [
@@ -390,7 +390,7 @@
             "id": "clockwork-sentry",
             "name": "Clockwork Sentry",
             "template": "minion",
-            "about": "Wound tight, armoured in brass and utterly literal about its orders."
+            "about": "Wound tight in brass plate and utterly literal about its orders."
         },
         {
             "id": "factory-bruisers",
@@ -414,13 +414,13 @@
             "id": "baron-of-industry",
             "name": "Baron of Industry",
             "template": "elite",
-            "about": "Owns the factories, the newspapers and several members of Parliament."
+            "about": "Owns the factories and several members of Parliament."
         },
         {
             "id": "the-mad-professor",
             "name": "The Mad Professor",
             "template": "elite",
-            "about": "Brilliant, unhinged and three experiments away from something terrible."
+            "about": "Unhinged genius sitting three experiments away from something terrible."
         }
     ],
     "allyArchetypes": [
@@ -432,7 +432,7 @@
         {
             "id": "airship-captain",
             "name": "Airship Captain",
-            "about": "Flies anything, anywhere, for the right price and a good story."
+            "about": "Flies anything across any weather for the right price and a good story."
         },
         {
             "id": "lady-inventor",
@@ -501,7 +501,7 @@
     },
     "endingsFlavour": {
         "triumph": "Your invention changes the age, and the Royal Society begs you to lecture.",
-        "victory": "The machine works, the city is saved, and only your eyebrows are singed.",
+        "victory": "The machine holds together, leaving the city safe and only your eyebrows singed.",
         "pyrrhic": "The day is won, but your workshop is a smoking crater and your patrons have fled.",
         "defeat": "Your rival unveils the machine first, and history forgets you.",
         "broken": "You lock yourself in the workshop with the ticking and stop answering the door.",

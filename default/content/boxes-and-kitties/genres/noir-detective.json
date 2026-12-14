@@ -2,7 +2,7 @@
     "schema": "bk.genre/1",
     "id": "noir-detective",
     "label": "Noir Detective",
-    "pitch": "A rain-soaked city, a case nobody wants solved and a detective with more questions than friends. Follow the leads wherever they go.",
+    "pitch": "A rain-soaked city and a case nobody wants solved. Follow the leads wherever they drag you, even if you run out of friends first.",
     "toneWords": [
         "shadow",
         "rain",
@@ -138,7 +138,7 @@
                     "id": "frightened"
                 }
             ],
-            "mustDepict": "A note slipped under your office door names your street, your landlady and your cat."
+            "mustDepict": "A note slipped under your office door names your street and your cat."
         },
         {
             "id": "body-in-the-office",
@@ -380,7 +380,7 @@
             "id": "mob-heavy",
             "name": "Mob Heavy",
             "template": "minion",
-            "about": "Big shoulders, cheap suit and very few questions."
+            "about": "Broad shoulders in a cheap suit who asks very few questions."
         },
         {
             "id": "crooked-cop",
@@ -392,19 +392,19 @@
             "id": "hired-gun",
             "name": "Hired Gun",
             "template": "skirmisher",
-            "about": "Quiet, careful and paid well to make problems disappear."
+            "about": "Quiet and careful, paid well to make problems vanish."
         },
         {
             "id": "dangerous-stranger",
             "name": "Dangerous Stranger",
             "template": "skirmisher",
-            "about": "Charming, clever and always two steps ahead of the truth."
+            "about": "Charming enough to lower your guard, and always two steps ahead of the truth."
         },
         {
             "id": "crime-boss",
             "name": "Crime Boss",
             "template": "elite",
-            "about": "Owns the docks, the clubs and half the city council."
+            "about": "Owns the docks and half the city council."
         },
         {
             "id": "corrupt-commissioner",
@@ -422,7 +422,7 @@
         {
             "id": "loyal-secretary",
             "name": "Loyal Secretary",
-            "about": "Runs the office, minds the books and knows more than she lets on."
+            "about": "Runs the office books and knows far more than she lets on."
         },
         {
             "id": "street-informant",
@@ -432,7 +432,7 @@
         {
             "id": "retired-detective",
             "name": "Retired Detective",
-            "about": "Lost the badge, kept the instincts and still hates loose ends."
+            "about": "Turned in the badge years ago, yet his instincts still hate a loose end."
         }
     ],
     "lootTheme": [
@@ -499,13 +499,13 @@
         ]
     },
     "endingsFlavour": {
-        "triumph": "The truth comes out in the morning papers, the guilty go down and the rain finally stops.",
+        "triumph": "The truth hits the morning papers as the guilty go down and the rain finally breaks.",
         "victory": "You close the case and collect your fee, though some secrets you choose to keep.",
         "pyrrhic": "You crack the case, but the price was a friend, and the city carries on as if nothing happened.",
-        "defeat": "The file is stamped closed, the guilty walk free and you pour another drink.",
+        "defeat": "The file gets stamped closed while the guilty walk free, leaving you with a glass and a long night.",
         "broken": "You still go to the office, but you have stopped believing the truth matters to anyone.",
         "death": "They find you in an alley with the answer in your pocket and nobody left to read it.",
-        "forfeit": "You hand back the retainer, lock the office door and leave the city on the night train."
+        "forfeit": "You hand back the retainer and leave the city on the night train."
     },
     "art": {
         "qigStyle": "filmnoir",
