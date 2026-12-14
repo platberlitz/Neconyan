@@ -289,8 +289,10 @@ test('Catelier shows an agent step as the agent name and the field in the interf
     // The notes are written when each step finishes and are kept as written.
     const notes = creator.locator('.creator-proposal');
     for (const name of stepNames) await expect(notes).toContainText(`Delete: ${name}: vom ausgewählten Agenten durchgesehen.`);
-    const saved = (await account.post('/api/creator/get', { id: draft.id })).draft;
-    expect(saved.proposals[0].plan.steps.map(step => step.label)).toEqual(['Delete: nickname', 'Delete: first mes', 'Delete: system prompt', 'Delete: alternate greeting 1']);
+    await expect.poll(async () => {
+        const saved = (await account.post('/api/creator/get', { id: draft.id })).draft;
+        return saved?.proposals?.[0]?.plan?.steps?.map(step => step.label) ?? [];
+    }, { timeout: 10000 }).toEqual(['Delete: nickname', 'Delete: first mes', 'Delete: system prompt', 'Delete: alternate greeting 1']);
 });
 
 test('Catelier shows the stage of a server request as the agent name and the field in the interface language', async ({ app }) => {

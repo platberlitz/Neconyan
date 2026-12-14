@@ -376,19 +376,136 @@ describe('Neconyan save behaviour', () => {
     test('reopening after a failed save shows the existing form without reloading or resetting it', async () => {
         const { context, status } = saveContext();
         Object.assign(context, {
+            nnState: { characterDrawer: { lastTab: 'editor', navigationEpoch: 0 } },
             getSillyTavernContext: () => ({ characterId: 0, characters: [{ avatar: 'a.png' }] }),
             getOneCharacter: jest.fn(), hasActiveCharacterChat: () => true,
             selectRightMenuWithAnimation: jest.fn(), setCharacterPanelMenuType: jest.fn(), getCharacterPanel: () => ({}),
             setCharacterEditorEmptyState: jest.fn(), setCharacterPersonaPanelVisible: jest.fn(),
             setCharacterImportPanelVisible: jest.fn(), setCharacterWorldInfoPanelVisible: jest.fn(), syncCharacterShellTabs: jest.fn(),
         });
-        loadFunctions(context, tabs, ['refreshActiveCharacterBeforeEditorOpen', 'showActiveCharacterEditor']);
+        loadFunctions(context, tabs, [
+            'advanceCharacterDrawerNavigationEpoch',
+            'isCharacterDrawerNavigationCurrent',
+            'refreshActiveCharacterBeforeEditorOpen',
+            'showActiveCharacterEditor',
+        ]);
         context.createOrEditCharacter.mockResolvedValue(false);
         context.saveCharacterDebounced();
         await expect(context.showActiveCharacterEditor()).resolves.toBe(true);
         expect(context.getOneCharacter).not.toHaveBeenCalled();
         expect(status.dispatchEvent).not.toHaveBeenCalled();
         expect(context.selectRightMenuWithAnimation).toHaveBeenCalledWith('rm_ch_create_block');
+    });
+
+    test('switching to another character tab while the editor refreshes does not revert back to the editor', async () => {
+        const { context, status } = saveContext();
+        const refreshGate = deferred();
+        const showCharacterEditorEmptyState = jest.fn();
+        Object.assign(context, {
+            nnState: { characterDrawer: { lastTab: 'characters', navigationEpoch: 0 } },
+            getSillyTavernContext: () => ({ characterId: 0, characters: [{ avatar: 'a.png' }] }),
+            getOneCharacter: jest.fn(() => refreshGate.promise),
+            hasActiveCharacterChat: () => true,
+            selectRightMenuWithAnimation: jest.fn(),
+            setCharacterPanelMenuType: jest.fn(),
+            getCharacterPanel: () => ({ dataset: { menuType: 'world-info' } }),
+            setCharacterEditorEmptyState: jest.fn(),
+            setCharacterPersonaPanelVisible: jest.fn(),
+            setCharacterImportPanelVisible: jest.fn(),
+            setCharacterWorldInfoPanelVisible: jest.fn(),
+            syncCharacterShellTabs: jest.fn(),
+            showCharacterEditorEmptyState,
+        });
+        loadFunctions(context, tabs, [
+            'advanceCharacterDrawerNavigationEpoch',
+            'isCharacterDrawerNavigationCurrent',
+            'refreshActiveCharacterBeforeEditorOpen',
+            'showActiveCharacterEditor',
+            'openCharacterEditorTab',
+        ]);
+
+        const openingEditor = context.openCharacterEditorTab();
+        await tick();
+        expect(context.getOneCharacter).toHaveBeenCalledWith('a.png');
+
+        // User switches to another tab (for example Lorebooks) before getOneCharacter finishes.
+        context.advanceCharacterDrawerNavigationEpoch();
+        refreshGate.resolve();
+
+        await expect(openingEditor).resolves.toBe(false);
+        expect(status.dispatchEvent).not.toHaveBeenCalled();
+        expect(context.setCharacterPanelMenuType).not.toHaveBeenCalled();
+        expect(context.selectRightMenuWithAnimation).not.toHaveBeenCalled();
+        expect(context.syncCharacterShellTabs).not.toHaveBeenCalled();
+        expect(showCharacterEditorEmptyState).not.toHaveBeenCalled();
+    });
+
+    test('topbar Edit card shortcut opens the editor tab and sets character_edit without cancelling itself', async () => {
+        const { context, status } = saveContext();
+        const frames = [];
+        const panel = { dataset: { menuType: 'characters' } };
+        let panelOpen = false;
+        const setCharacterPanelMenuType = jest.fn((target, menuType) => {
+            target.dataset.menuType = menuType;
+        });
+        Object.assign(context, {
+            nnState: { characterDrawer: { lastTab: 'characters', navigationEpoch: 0 } },
+            MouseEvent: class MouseEvent {
+                constructor(type, init) {
+                    this.type = type;
+                    this.init = init;
+                }
+            },
+            window: { requestAnimationFrame: fn => { frames.push(fn); return frames.length; } },
+            getSillyTavernContext: () => ({ characterId: 0, characters: [{ avatar: 'a.png' }] }),
+            getOneCharacter: jest.fn(async () => {}),
+            hasActiveCharacterChat: () => true,
+            normalizeCharacterPanelTab: tabId => tabId,
+            setCharacterEditorFullscreenState: jest.fn(),
+            preloadPanelStylesheets: jest.fn(),
+            isCharacterPanelOpen: () => panelOpen,
+            toggleCharacterPanel: jest.fn(() => { panelOpen = true; }),
+            getCharacterPanel: () => panel,
+            setCharacterPanelMenuType,
+            selectRightMenuWithAnimation: jest.fn(),
+            setCharacterEditorEmptyState: jest.fn(),
+            setCharacterPersonaPanelVisible: jest.fn(),
+            setCharacterImportPanelVisible: jest.fn(),
+            setCharacterWorldInfoPanelVisible: jest.fn(),
+            syncCharacterShellTabs: jest.fn(),
+            showCharacterEditorEmptyState: jest.fn(),
+        });
+        loadFunctions(context, tabs, [
+            'advanceCharacterDrawerNavigationEpoch',
+            'isCharacterDrawerNavigationCurrent',
+            'openCharacterPanelTab',
+            'openCharacterEditorTab',
+            'refreshActiveCharacterBeforeEditorOpen',
+            'showActiveCharacterEditor',
+        ]);
+
+        const editCardMatch = tabs.match(/id: 'sb-topbar-edit-card',[\s\S]*?\},\s*(\(\) => \{[\s\S]*?\n {8}\}),\s*\);/);
+        expect(editCardMatch).not.toBeNull();
+        const onEditCardClick = vm.runInContext(`(${editCardMatch[1]})`, context);
+
+        onEditCardClick();
+        expect(context.toggleCharacterPanel).toHaveBeenCalledWith({ restoreView: false });
+        expect(frames).toHaveLength(1);
+        expect(context.getOneCharacter).not.toHaveBeenCalled();
+
+        // Flush both animation frames scheduled by openCharacterPanelTab.
+        frames.shift()();
+        expect(frames).toHaveLength(1);
+        frames.shift()();
+
+        expect(panel.dataset.menuType).toBe('character_edit');
+        await tick();
+        await tick();
+        expect(context.getOneCharacter).toHaveBeenCalledTimes(1);
+        expect(context.getOneCharacter).toHaveBeenCalledWith('a.png');
+        expect(setCharacterPanelMenuType).toHaveBeenCalledWith(panel, 'character_edit');
+        expect(status.dispatchEvent).toHaveBeenCalledTimes(1);
+        expect(context.syncCharacterShellTabs).toHaveBeenCalledWith('editor');
     });
 
     test('a library refresh inside a character save does not wait on itself or reset the form', async () => {

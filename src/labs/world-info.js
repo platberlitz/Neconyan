@@ -69,7 +69,12 @@ export function captureWorldInfoLab(base, account, input, kind, captured = {}) {
         character: characterBooks.filter(name => name !== chatBook && name !== personaBook && !global.includes(name)),
         global,
     };
-    const sourcePlan = normalizePlan(
+    const explicitBooks = new Set(
+        input.book ? [input.book]
+            : input.sourcePlan ? normalizePlan(input.sourcePlan).all
+                : attachedBooks,
+    );
+    const requestedPlan = normalizePlan(
         input.book ? { global: [input.book] }
             : input.sourcePlan ?? (
                 attachedBooks.length > 0 && includeActiveBooks
@@ -79,8 +84,28 @@ export function captureWorldInfoLab(base, account, input, kind, captured = {}) {
                         : activePlan
             ),
     );
+    if (!requestedPlan.all.length && !captured.allowEmpty) throw labError('Select at least one saved lorebook before running this Lab.', 400);
+    const books = {};
+    const missingImplicitBooks = new Set();
+    for (const name of requestedPlan.all) {
+        const allowMissing = !explicitBooks.has(name);
+        const capturedBook = captureLabBook(base, account, name, { allowMissing });
+        if (!capturedBook) {
+            missingImplicitBooks.add(name);
+            console.warn(`[Labs] Skipping missing active lorebook: ${name}`);
+            continue;
+        }
+        books[name] = capturedBook;
+    }
+    const sourcePlan = missingImplicitBooks.size
+        ? normalizePlan({
+            chat: requestedPlan.chat.filter(name => !missingImplicitBooks.has(name)),
+            persona: requestedPlan.persona.filter(name => !missingImplicitBooks.has(name)),
+            character: requestedPlan.character.filter(name => !missingImplicitBooks.has(name)),
+            global: requestedPlan.global.filter(name => !missingImplicitBooks.has(name)),
+        })
+        : requestedPlan;
     if (!sourcePlan.all.length && !captured.allowEmpty) throw labError('Select at least one saved lorebook before running this Lab.', 400);
-    const books = Object.fromEntries(sourcePlan.all.map(name => [name, captureLabBook(base, account, name)]));
     const settings = normalizeScanSettings(input.settings ?? { ...saved, ...saved.world_info_settings });
     const trigger = input.trigger ?? 'normal';
     if (!GENERATION_TRIGGERS.includes(trigger)) throw labError('The lorebook scan trigger is invalid.', 400);
@@ -118,6 +143,7 @@ export function captureWorldInfoLab(base, account, input, kind, captured = {}) {
             characterPersonality: card.personality ?? '', characterDepthPrompt: depthPrompt, scenario: card.scenario ?? '', creatorNotes: card.creator_notes ?? '', trigger },
         tokenizer: captured.tokenizer ?? captureTokenizer(base, saved), warnings: [
             'This scan reads saved chat and lorebooks. Reply-time attachments, transformations and extension hooks can change an actual reply.',
+            ...[...missingImplicitBooks].map(name => `Skipped missing active lorebook: ${name}.`),
             ...(Object.values(books).some(target => Object.values(target.book.entries).some(entry => entry.vectorized))
                 || extensions.vectors?.enabled_world_info && extensions.vectors?.enabled_for_all ? ['Vector matching is not included in this scan.'] : []),
         ] };
