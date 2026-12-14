@@ -61,7 +61,7 @@ describe('desktop startup wiring', () => {
         expect(welcomeSource).toMatch(/function requestRecentChatsData\(settings, requestKey\) \{\s*const inFlight = recentChatsInFlight;/);
         expect(welcomeSource).toMatch(/function scheduleNeconyanRailRefresh\(\{ invalidate = true \} = \{\}\) \{\s*if \(invalidate\) \{\s*invalidateRecentChats\(\);/);
         expect(welcomeSource).toMatch(/export async function openWelcomeScreen\([^)]*\) \{\s*if \(force\) \{[\s\S]{0,200}?invalidateRecentChats\(\)/);
-        expect(welcomeSource).toMatch(/eventSource\.makeFirst\(event_types\.CHAT_CHANGED, async \(\.\.\.args\) => \{\s*invalidateRecentChats\(\);\s*await openWelcomeScreen\(\.\.\.args\);/);
+        expect(welcomeSource).toMatch(/eventSource\.makeFirst\(event_types\.CHAT_CHANGED, async \(_chatId, change\) => \{\s*invalidateRecentChats\(\);\s*if \(change\?\.sameChat === true\) \{\s*return;\s*\}\s*await openWelcomeScreen\(\);/);
         expect(welcomeSource).toMatch(/createForegroundRefreshCoalescer\(\{/);
         expect(welcomeSource).toMatch(/window\.addEventListener\('pageshow', requestForegroundRefresh/);
         expect(welcomeSource).not.toMatch(/VALUE_CHECK_MS/);
