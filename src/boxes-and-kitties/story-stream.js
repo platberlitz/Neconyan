@@ -3,19 +3,23 @@
 // and silenced/disallowed speakers before any chunk can reach the browser.
 
 import { EventEmitter } from 'node:events';
-import { EXPRESSIONS } from './prompts/narration-format.js';
+import { EXPRESSIONS, resolveSpeaker } from './prompts/narration-format.js';
+import { parseStagePropLine } from './stage-prop-html.js';
 
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
 const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
 const PARTIAL_OPEN_TAG = /<\/?(?:t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?|r(?:e(?:a(?:s(?:o(?:n(?:i(?:n(?:g)?)?)?)?)?)?)?)?|g(?:m(?:_[a-z_]*)?)?|[a-z_]{1,20})?$/i;
 const REASONING_LEAD = /^\s*(?:(?:reasoning|thought|thinking|analysis|plan)\s*:|(?:okay|ok|alright|so|hmm)[,.]?\s+(?:the user|let me|i need|i should|i will|i'll|we need|first)\b)/i;
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
-const SAY_HEAD = /^([a-z0-9][a-z0-9 _'-]{0,47}?)(?:\s*\(\s*([a-z]+)\s*\))?$/i;
+const SAY_HEAD = /^([a-z0-9][a-z0-9 ._'-]{0,47}?)(?:\s*\(\s*([a-z]+)\s*\))?$/i;
+const REVERSED_HEAD = /^\(\s*([a-z]+)\s*\)\s+([a-z0-9][a-z0-9 ._'-]{0,47}?)$/i;
 const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z]+)\s*\))?$/i;
+const EXPR_ONLY_HEAD = /^\(\s*([a-z]+)\s*\)$/i;
 const RAW_STRUCTURED_START = /^\s*(?:\{|\[|```|<[a-z_][\w-]*[\s>])/i;
 const SAFE_INLINE_XML = /<\/?[a-z_][\w-]*[^>]*>/gi;
 
 const MAX_REPLAY_EVENTS = 128;
+const DEFAULT_DELTA_COALESCE_MS = 75;
 
 function normaliseNewlines(text) {
     return String(text ?? '').replace(/\r\n?/g, '\n');
@@ -76,38 +80,101 @@ function hasMember(setOrArr, value) {
     return Object.hasOwn(setOrArr, value) && Boolean(setOrArr[value]);
 }
 
-function resolveSayMeta(head, { speakers = {}, names = {}, aliases = {}, silenced = [], writeForPlayer = false } = {}) {
-    const say = String(head ?? '').trim().match(SAY_HEAD);
-    const named = say ? say[1].replace(/[ \t]+/g, ' ').trim().toLowerCase() : '';
-    const slugged = named.replace(/\s+/g, '-');
-    const aliasHit = lookupMap(aliases, named) || lookupMap(aliases, slugged);
-    const speaker = aliasHit || named;
-    if (!speaker) return null;
+function mapToPlainObject(mapOrObj) {
+    if (!mapOrObj) return {};
+    if (Array.isArray(mapOrObj)) {
+        const out = {};
+        for (const key of mapOrObj) out[key] = { alive: true };
+        return out;
+    }
+    if (mapOrObj instanceof Set) {
+        const out = {};
+        for (const key of mapOrObj) out[key] = { alive: true };
+        return out;
+    }
+    if (mapOrObj instanceof Map) {
+        const out = {};
+        for (const [k, v] of mapOrObj.entries()) out[k] = v;
+        return out;
+    }
+    return mapOrObj;
+}
+
+function parseLiveHead(head) {
+    const trimmed = String(head ?? '').replace(/[ \t]+/g, ' ').trim();
+    if (!trimmed) return { rawSpeaker: '', rawExpr: '' };
+    const reversed = trimmed.match(REVERSED_HEAD);
+    if (reversed) return { rawSpeaker: reversed[2].trim(), rawExpr: reversed[1].trim() };
+    const exprOnly = trimmed.match(EXPR_ONLY_HEAD);
+    if (exprOnly) return { rawSpeaker: '', rawExpr: exprOnly[1].trim() };
+    const standard = trimmed.match(SAY_HEAD);
+    if (standard) return { rawSpeaker: standard[1].trim(), rawExpr: (standard[2] ?? '').trim() };
+    return { rawSpeaker: trimmed, rawExpr: '' };
+}
+
+function resolveExpression(rawExpr) {
+    const lower = String(rawExpr ?? '').toLowerCase();
+    return lower && EXPRESSIONS.includes(lower) ? lower : 'neutral';
+}
+
+function resolveLiveSpeakerMeta(head, tag, { speakers = {}, names = {}, aliases = {}, silenced = [], writeForPlayer = false } = {}) {
+    const { rawSpeaker, rawExpr } = parseLiveHead(head);
+    const expression = resolveExpression(rawExpr);
+    if (tag === 'aside' && !rawSpeaker) {
+        return { tag: 'aside', speaker: '', speakerName: '', expression: '' };
+    }
+    const speakersObj = mapToPlainObject(speakers);
+    const namesObj = mapToPlainObject(names);
+    const aliasesObj = mapToPlainObject(aliases);
+    const speaker = resolveSpeaker(rawSpeaker, {
+        speakers: speakersObj,
+        aliases: aliasesObj,
+        names: namesObj,
+    });
+    if (!speaker) {
+        if (tag === 'aside') {
+            return { tag: 'narrate', speaker: '', speakerName: '', expression: '' };
+        }
+        return null;
+    }
     if (speaker === 'pc' || speaker === 'player') {
         if (!writeForPlayer) return null;
-        const expression = say?.[2] && EXPRESSIONS.includes(say[2].toLowerCase()) ? say[2].toLowerCase() : 'neutral';
-        return { tag: 'player', speaker: 'pc', speakerName: lookupMap(names, 'pc') || lookupMap(names, 'player') || 'You', expression };
+        return {
+            tag: tag === 'aside' ? 'aside' : 'player',
+            speaker: 'pc',
+            speakerName: lookupMap(names, 'pc') || lookupMap(names, 'player') || 'You',
+            expression,
+        };
     }
     if (hasMember(silenced, speaker)) return null;
-    const known = speakers instanceof Set
-        ? (speakers.has(speaker) ? { alive: true } : null)
-        : (lookupMap(speakers, speaker) ?? null);
-    if (!known || known.alive === false) return null;
-    const expression = say?.[2] && EXPRESSIONS.includes(say[2].toLowerCase()) ? say[2].toLowerCase() : 'neutral';
-    return { tag: 'say', speaker, speakerName: lookupMap(names, speaker) || speaker, expression };
+    const known = lookupMap(speakersObj, speaker) ?? null;
+    if (!known) {
+        if (tag === 'aside') {
+            return { tag: 'narrate', speaker: '', speakerName: '', expression: '' };
+        }
+        return null;
+    }
+    if (known.alive === false) return null;
+    return {
+        tag: tag === 'aside' ? 'aside' : 'say',
+        speaker,
+        speakerName: lookupMap(names, speaker) || known?.name || speaker,
+        expression,
+    };
 }
 
 /**
  * Parses safe live beats from a sanitised cumulative prefix.
- * Returns { beats, completeCount } where beats is the list of safe visible beats
- * and completeCount is the number of beats closed by a newline.
+ * Returns { beats, prop } where beats includes an in-flight beat as soon as its
+ * tag header completes (before the first body character arrives).
  */
-function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex) {
-    if (!sanitised) return { beats: [], completeCount: 0 };
+function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex, { flushFinal = false } = {}) {
+    if (!sanitised) return { beats: [], prop: null };
     const rawLines = sanitised.split('\n');
     const beats = [];
     let activeBeat = null;
     let sawBlank = false;
+    let prop = null;
 
     for (let i = 0; i < rawLines.length; i += 1) {
         const isLast = i === rawLines.length - 1;
@@ -121,15 +188,21 @@ function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex) {
             sawBlank = true;
             continue;
         }
-        // Hold a partial @tag header on the final line until ':' arrives so raw tags never leak.
-        if (isLast && /^\s*@[a-z0-9_ ()-]*$/i.test(line) && !line.includes(':')) {
+        // Hold any incomplete @tag header on the final line until ':' arrives so raw tags never leak.
+        if (isLast && !flushFinal && /^\s*@[^:\n]*$/.test(line)) {
             break;
         }
-        // Never leak @prop directives into live story prose beats.
+        // Never leak @prop directives into live story prose beats; emit valid @prop once the line settles.
         if (/^\s*@prop\b/i.test(line)) {
             if (activeBeat) {
                 activeBeat.done = true;
                 activeBeat = null;
+            }
+            if (!isLast || flushFinal) {
+                const parsedProp = parseStagePropLine(line);
+                if (parsedProp.ok && parsedProp.prop) {
+                    prop = parsedProp.prop;
+                }
             }
             continue;
         }
@@ -153,46 +226,28 @@ function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex) {
                         speakerName: '',
                         expression: '',
                         text: body,
-                        done: !isLast,
+                        done: !isLast || flushFinal,
                     };
                     beats.push(activeBeat);
                 }
                 continue;
             }
-            if (tag === 'narrate' || tag === 'aside') {
+            if (tag === 'narrate') {
                 activeBeat = {
                     beatIndex: startBeatIndex + beats.length,
                     pieceIndex,
-                    tag,
+                    tag: 'narrate',
                     speaker: '',
                     speakerName: '',
                     expression: '',
                     text: body,
-                    done: !isLast,
+                    done: !isLast || flushFinal,
                 };
                 beats.push(activeBeat);
                 continue;
             }
-            if (tag === 'player' || tag === 'pc') {
-                if (!opts.writeForPlayer) continue;
-                const exprMatch = head.match(EXPR_HEAD);
-                const rawExpr = exprMatch?.[1]?.toLowerCase() ?? '';
-                const expression = rawExpr && EXPRESSIONS.includes(rawExpr) ? rawExpr : 'neutral';
-                activeBeat = {
-                    beatIndex: startBeatIndex + beats.length,
-                    pieceIndex,
-                    tag: 'player',
-                    speaker: 'pc',
-                    speakerName: lookupMap(opts.names, 'pc') || lookupMap(opts.names, 'player') || 'You',
-                    expression,
-                    text: body,
-                    done: !isLast,
-                };
-                beats.push(activeBeat);
-                continue;
-            }
-            if (tag === 'say') {
-                const meta = resolveSayMeta(head, opts);
+            if (tag === 'aside') {
+                const meta = resolveLiveSpeakerMeta(head, 'aside', opts);
                 if (!meta) continue;
                 activeBeat = {
                     beatIndex: startBeatIndex + beats.length,
@@ -202,7 +257,40 @@ function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex) {
                     speakerName: meta.speakerName,
                     expression: meta.expression,
                     text: body,
-                    done: !isLast,
+                    done: !isLast || flushFinal,
+                };
+                beats.push(activeBeat);
+                continue;
+            }
+            if (tag === 'player' || tag === 'pc') {
+                if (!opts.writeForPlayer) continue;
+                const exprMatch = head.match(EXPR_HEAD);
+                const expression = resolveExpression(exprMatch?.[1] ?? '');
+                activeBeat = {
+                    beatIndex: startBeatIndex + beats.length,
+                    pieceIndex,
+                    tag: 'player',
+                    speaker: 'pc',
+                    speakerName: lookupMap(opts.names, 'pc') || lookupMap(opts.names, 'player') || 'You',
+                    expression,
+                    text: body,
+                    done: !isLast || flushFinal,
+                };
+                beats.push(activeBeat);
+                continue;
+            }
+            if (tag === 'say') {
+                const meta = resolveLiveSpeakerMeta(head, 'say', opts);
+                if (!meta) continue;
+                activeBeat = {
+                    beatIndex: startBeatIndex + beats.length,
+                    pieceIndex,
+                    tag: meta.tag,
+                    speaker: meta.speaker,
+                    speakerName: meta.speakerName,
+                    expression: meta.expression,
+                    text: body,
+                    done: !isLast || flushFinal,
                 };
                 beats.push(activeBeat);
                 continue;
@@ -214,10 +302,10 @@ function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex) {
         // Untagged continuation or prefill line (narrativeModule prefills '@narrate:').
         if (activeBeat && !sawBlank) {
             activeBeat.text = activeBeat.text ? `${activeBeat.text} ${trimmed}` : trimmed;
-            activeBeat.done = !isLast;
+            activeBeat.done = !isLast || flushFinal;
         } else {
             // Avoid leaking an accidental lone '@' prefix at the end of a chunk.
-            if (isLast && /^\s*@/.test(line)) break;
+            if (isLast && !flushFinal && /^\s*@/.test(line)) break;
             activeBeat = {
                 beatIndex: startBeatIndex + beats.length,
                 pieceIndex,
@@ -226,20 +314,19 @@ function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex) {
                 speakerName: '',
                 expression: '',
                 text: trimmed,
-                done: !isLast,
+                done: !isLast || flushFinal,
             };
             beats.push(activeBeat);
             sawBlank = false;
         }
     }
 
-    // Filter out empty beats that haven't received prose text yet.
-    const visible = beats.filter(beat => beat.text.length > 0);
-    // Re-index cleanly from startBeatIndex.
+    // Keep beats that have prose OR are actively in-flight (header completed, awaiting body).
+    const visible = beats.filter(beat => beat.text.length > 0 || !beat.done);
     for (let i = 0; i < visible.length; i += 1) {
         visible[i].beatIndex = startBeatIndex + i;
     }
-    return { beats: visible };
+    return { beats: visible, prop };
 }
 
 /**
@@ -251,6 +338,7 @@ export function createStoryStreamParser({
     pieceIndex = 0,
     startBeatIndex = 0,
     holdLiveProse = false,
+    deltaIntervalMs = DEFAULT_DELTA_COALESCE_MS,
     speakers = {},
     names = {},
     aliases = {},
@@ -259,14 +347,85 @@ export function createStoryStreamParser({
     epilogue = false,
     onEvent = () => {},
 } = {}) {
-    let emitted = []; // [{ beatIndex, tag, speaker, speakerName, expression, text, done }]
+    let emitted = []; // [{ beatIndex, pieceIndex, tag, kind, speaker, speakerName, expression, text, done }]
     let lastSanitised = '';
+    let emittedPropKey = '';
+    let pendingDelta = null;
+    let deltaTimer = null;
+    let lastDeltaEmitAt = 0;
 
     function emit(type, payload) {
         onEvent({ type, jobId, ...payload });
     }
 
+    function clearDeltaTimer() {
+        if (deltaTimer) {
+            clearTimeout(deltaTimer);
+            deltaTimer = null;
+        }
+    }
+
+    function flushPendingDelta() {
+        clearDeltaTimer();
+        if (!pendingDelta || !pendingDelta.delta) {
+            pendingDelta = null;
+            return;
+        }
+        const { beatIndex, pieceIndex: pIdx, delta, fullText } = pendingDelta;
+        pendingDelta = null;
+        lastDeltaEmitAt = Date.now();
+        emit('story-chunk', {
+            beatIndex,
+            pieceIndex: pIdx,
+            delta,
+            text: delta,
+            fullText,
+        });
+    }
+
+    function queueDelta(beat, delta, { immediate = false } = {}) {
+        if (!delta) return;
+        if (pendingDelta && pendingDelta.beatIndex !== beat.beatIndex) {
+            flushPendingDelta();
+        }
+        if (pendingDelta) {
+            pendingDelta.delta += delta;
+            pendingDelta.fullText = beat.text;
+        } else {
+            pendingDelta = {
+                beatIndex: beat.beatIndex,
+                pieceIndex: beat.pieceIndex,
+                delta,
+                fullText: beat.text,
+            };
+        }
+        const now = Date.now();
+        const elapsed = lastDeltaEmitAt ? now - lastDeltaEmitAt : deltaIntervalMs;
+        if (immediate || deltaIntervalMs <= 0 || elapsed >= deltaIntervalMs) {
+            flushPendingDelta();
+            return;
+        }
+        if (!deltaTimer) {
+            deltaTimer = setTimeout(() => {
+                deltaTimer = null;
+                flushPendingDelta();
+            }, Math.max(1, deltaIntervalMs - elapsed));
+            deltaTimer.unref?.();
+        }
+    }
+
+    function emitProp(prop) {
+        if (!prop || typeof prop !== 'object') return;
+        const key = JSON.stringify(prop);
+        if (key === emittedPropKey) return;
+        emittedPropKey = key;
+        emit('story-prop', { pieceIndex, prop });
+    }
+
     function reset(reason = 'reset') {
+        clearDeltaTimer();
+        pendingDelta = null;
+        emittedPropKey = '';
         if (emitted.length > 0) {
             emit('story-reset', { reason, pieceIndex });
         }
@@ -283,7 +442,7 @@ export function createStoryStreamParser({
             reset('retract');
         }
         lastSanitised = sanitised;
-        const { beats } = extractLiveBeats(
+        const { beats, prop } = extractLiveBeats(
             sanitised,
             { speakers, names, aliases, silenced, writeForPlayer, epilogue },
             pieceIndex,
@@ -301,6 +460,7 @@ export function createStoryStreamParser({
         for (let i = 0; i < beats.length; i += 1) {
             const next = beats[i];
             if (i >= emitted.length) {
+                flushPendingDelta();
                 const kind = next.tag === 'narrate' ? 'narrator' : next.tag;
                 emit('beat-start', {
                     beatIndex: next.beatIndex,
@@ -311,14 +471,12 @@ export function createStoryStreamParser({
                     speakerName: next.speakerName,
                     expression: next.expression,
                 });
-                emit('story-chunk', {
-                    beatIndex: next.beatIndex,
-                    pieceIndex: next.pieceIndex,
-                    delta: next.text,
-                    text: next.text,
-                });
-                emitted.push({ ...next, done: false });
+                emitted.push({ ...next, kind, done: false });
+                if (next.text.length > 0) {
+                    queueDelta(emitted[i], next.text, { immediate: true });
+                }
                 if (next.done) {
+                    flushPendingDelta();
                     emitted[i].done = true;
                     emit('beat-end', {
                         beatIndex: next.beatIndex,
@@ -334,16 +492,13 @@ export function createStoryStreamParser({
             } else {
                 const prev = emitted[i];
                 if (next.text.length > prev.text.length) {
+                    const isFirstText = prev.text.length === 0;
                     const delta = next.text.slice(prev.text.length);
                     prev.text = next.text;
-                    emit('story-chunk', {
-                        beatIndex: prev.beatIndex,
-                        pieceIndex: prev.pieceIndex,
-                        delta,
-                        text: delta,
-                    });
+                    queueDelta(prev, delta, { immediate: isFirstText || next.done });
                 }
                 if (next.done && !prev.done) {
+                    flushPendingDelta();
                     prev.done = true;
                     emit('beat-end', {
                         beatIndex: prev.beatIndex,
@@ -358,10 +513,22 @@ export function createStoryStreamParser({
                 }
             }
         }
+        if (prop) emitProp(prop);
     }
 
     function flush() {
         if (holdLiveProse) return;
+        if (lastSanitised) {
+            const { prop } = extractLiveBeats(
+                lastSanitised,
+                { speakers, names, aliases, silenced, writeForPlayer, epilogue },
+                pieceIndex,
+                startBeatIndex,
+                { flushFinal: true },
+            );
+            if (prop) emitProp(prop);
+        }
+        flushPendingDelta();
         for (const beat of emitted) {
             if (!beat.done) {
                 beat.done = true;
@@ -369,6 +536,7 @@ export function createStoryStreamParser({
                     beatIndex: beat.beatIndex,
                     pieceIndex: beat.pieceIndex,
                     tag: beat.tag,
+                    kind: beat.tag === 'narrate' ? 'narrator' : beat.tag,
                     speaker: beat.speaker,
                     speakerName: beat.speakerName,
                     expression: beat.expression,
@@ -378,30 +546,33 @@ export function createStoryStreamParser({
         }
     }
 
-    /**
-     * Emits verified/edited final lines cleanly. If provisional beats were already
-     * emitted and differ from the final lines, emits `story-reset` first so the
-     * client swaps cleanly without duplicate text.
-     */
-    function emitFinalBeats(lines, { names: nameMap = names, replace = true } = {}) {
-        const list = Array.isArray(lines) ? lines.filter(line => String(line?.text ?? '').trim()) : [];
-        if (replace && emitted.length > 0) {
-            const matches = emitted.length === list.length && emitted.every((beat, idx) => {
-                const line = list[idx];
-                return beat.tag === line.tag
-                    && (beat.speaker || '') === (line.speaker || '')
-                    && beat.text.trim() === String(line.text ?? '').trim();
-            });
-            if (matches) {
-                flush();
-                return;
+    function adopt(extraBeats = [], extraProp = null) {
+        flushPendingDelta();
+        if (Array.isArray(extraBeats)) {
+            const seen = new Set(emitted.map(b => b.beatIndex));
+            for (const raw of extraBeats) {
+                if (!raw || seen.has(raw.beatIndex)) continue;
+                seen.add(raw.beatIndex);
+                emitted.push(cloneBeat(raw));
             }
-            reset('verified');
+            emitted.sort((a, b) => a.beatIndex - b.beatIndex);
         }
-        let cursor = startBeatIndex;
-        for (const line of list) {
+        if (extraProp && !emittedPropKey) {
+            emittedPropKey = JSON.stringify(extraProp);
+        }
+    }
+
+    /**
+     * Emits verified/edited final lines cleanly. When provisional beats were already
+     * streamed and differ after Proofreader, Dialogue Humaniser, Trope Guard, or J3
+     * repair, emits surgical `beat-replace` events instead of a full `story-reset`
+     * so live bubbles update in place without losing reading position.
+     */
+    function emitFinalBeats(lines, { names: nameMap = names, replace = true, prop = null } = {}) {
+        flushPendingDelta();
+        const rawList = Array.isArray(lines) ? lines.filter(line => String(line?.text ?? '').trim()) : [];
+        const finalList = rawList.map((line, idx) => {
             const text = String(line.text ?? '').trim();
-            if (!text) continue;
             const speaker = line.speaker || '';
             const speakerName = speaker
                 ? (speaker === 'pc'
@@ -409,28 +580,135 @@ export function createStoryStreamParser({
                     : (lookupMap(nameMap, speaker) || speaker))
                 : '';
             const tag = line.tag || 'narrate';
-            const meta = {
-                beatIndex: cursor,
+            return {
+                beatIndex: startBeatIndex + idx,
                 pieceIndex,
                 tag,
                 kind: tag === 'narrate' ? 'narrator' : tag,
                 speaker,
                 speakerName,
                 expression: line.expression || '',
+                text,
             };
-            emit('beat-start', meta);
-            emit('story-chunk', { beatIndex: cursor, pieceIndex, delta: text, text });
-            emit('beat-end', { ...meta, text });
-            emitted.push({ ...meta, text, done: true });
-            cursor += 1;
+        });
+
+        if (replace && emitted.length > 0) {
+            if (finalList.length === 0) {
+                reset('verified');
+                if (prop) emitProp(prop);
+                return;
+            }
+            const matches = emitted.length === finalList.length && emitted.every((beat, idx) => {
+                const fin = finalList[idx];
+                return beat.tag === fin.tag
+                    && (beat.speaker || '') === (fin.speaker || '')
+                    && (beat.expression || '') === (fin.expression || '')
+                    && beat.text.trim() === fin.text;
+            });
+            if (matches) {
+                flush();
+                if (prop) emitProp(prop);
+                return;
+            }
+            const sharedCount = Math.min(emitted.length, finalList.length);
+            for (let i = 0; i < sharedCount; i += 1) {
+                const prev = emitted[i];
+                const fin = finalList[i];
+                const changed = prev.tag !== fin.tag
+                    || (prev.speaker || '') !== (fin.speaker || '')
+                    || (prev.expression || '') !== (fin.expression || '')
+                    || prev.text.trim() !== fin.text;
+                if (changed) {
+                    const nextBeat = { ...fin, pieceIndex: prev.pieceIndex ?? pieceIndex, done: true };
+                    emitted[i] = nextBeat;
+                    emit('beat-replace', {
+                        ...nextBeat,
+                        fullText: nextBeat.text,
+                        totalBeats: finalList.length,
+                    });
+                } else if (!prev.done) {
+                    prev.done = true;
+                    emit('beat-end', {
+                        beatIndex: prev.beatIndex,
+                        pieceIndex: prev.pieceIndex,
+                        tag: prev.tag,
+                        kind: prev.tag === 'narrate' ? 'narrator' : prev.tag,
+                        speaker: prev.speaker,
+                        speakerName: prev.speakerName,
+                        expression: prev.expression,
+                        text: prev.text,
+                    });
+                }
+            }
+            if (finalList.length > emitted.length) {
+                for (let i = emitted.length; i < finalList.length; i += 1) {
+                    const fin = finalList[i];
+                    emit('beat-start', {
+                        beatIndex: fin.beatIndex,
+                        pieceIndex: fin.pieceIndex,
+                        tag: fin.tag,
+                        kind: fin.kind,
+                        speaker: fin.speaker,
+                        speakerName: fin.speakerName,
+                        expression: fin.expression,
+                    });
+                    emit('story-chunk', {
+                        beatIndex: fin.beatIndex,
+                        pieceIndex: fin.pieceIndex,
+                        delta: fin.text,
+                        text: fin.text,
+                        fullText: fin.text,
+                    });
+                    emit('beat-end', { ...fin });
+                    emitted.push({ ...fin, done: true });
+                }
+            } else if (finalList.length < emitted.length) {
+                for (let i = emitted.length - 1; i >= finalList.length; i -= 1) {
+                    const dropped = emitted[i];
+                    emit('beat-replace', {
+                        beatIndex: dropped.beatIndex,
+                        pieceIndex: dropped.pieceIndex ?? pieceIndex,
+                        removed: true,
+                        totalBeats: finalList.length,
+                    });
+                }
+                emitted.length = finalList.length;
+            }
+            if (prop) emitProp(prop);
+            return;
         }
+
+        for (const fin of finalList) {
+            emit('beat-start', {
+                beatIndex: fin.beatIndex,
+                pieceIndex: fin.pieceIndex,
+                tag: fin.tag,
+                kind: fin.kind,
+                speaker: fin.speaker,
+                speakerName: fin.speakerName,
+                expression: fin.expression,
+            });
+            emit('story-chunk', {
+                beatIndex: fin.beatIndex,
+                pieceIndex: fin.pieceIndex,
+                delta: fin.text,
+                text: fin.text,
+                fullText: fin.text,
+            });
+            emit('beat-end', { ...fin });
+            emitted.push({ ...fin, done: true });
+        }
+        if (prop) emitProp(prop);
     }
 
     return Object.freeze({
         push,
         flush,
         reset,
+        adopt,
+        emitProp,
         emitFinalBeats,
+        getEmitted: () => emitted.map(cloneBeat),
         emittedCount: () => emitted.length,
         nextBeatIndex: () => startBeatIndex + emitted.length,
     });
@@ -485,6 +763,7 @@ export function createCampaignStreamHub({ maxReplay = MAX_REPLAY_EVENTS } = {}) 
                 rulingSummary: String(payload?.rulingSummary || ''),
                 active: true,
                 beats: [],
+                prop: null,
                 progress: null,
             };
             return;
@@ -512,9 +791,49 @@ export function createCampaignStreamHub({ maxReplay = MAX_REPLAY_EVENTS } = {}) 
             else channel.story.beats.push(entry);
             return;
         }
-        if (type === 'story-chunk' && channel.story) {
+        if ((type === 'story-chunk' || type === 'beat-delta') && channel.story) {
             const beat = channel.story.beats.find(b => b.beatIndex === payload.beatIndex);
-            if (beat) beat.text += String(payload.delta ?? payload.text ?? '');
+            if (beat) {
+                if (typeof payload.fullText === 'string') {
+                    beat.text = payload.fullText;
+                } else {
+                    beat.text += String(payload.delta ?? payload.text ?? '');
+                }
+            }
+            return;
+        }
+        if (type === 'beat-replace' && channel.story) {
+            const idx = channel.story.beats.findIndex(b => b.beatIndex === payload.beatIndex);
+            if (payload.removed) {
+                if (idx >= 0) channel.story.beats.splice(idx, 1);
+                if (Number.isInteger(payload.totalBeats) && payload.totalBeats >= 0) {
+                    channel.story.beats = channel.story.beats.slice(0, payload.totalBeats);
+                }
+                return;
+            }
+            const nextText = typeof payload.fullText === 'string'
+                ? payload.fullText
+                : String(payload.text ?? '');
+            const entry = {
+                beatIndex: payload.beatIndex,
+                pieceIndex: payload.pieceIndex ?? 0,
+                tag: payload.tag || 'narrate',
+                kind: payload.kind || (payload.tag === 'narrate' || !payload.tag ? 'narrator' : payload.tag),
+                speaker: payload.speaker || '',
+                speakerName: payload.speakerName || '',
+                expression: payload.expression || '',
+                text: nextText,
+                done: true,
+            };
+            if (idx >= 0) channel.story.beats[idx] = entry;
+            else channel.story.beats.push(entry);
+            if (Number.isInteger(payload.totalBeats) && payload.totalBeats >= 0 && channel.story.beats.length > payload.totalBeats) {
+                channel.story.beats = channel.story.beats.slice(0, payload.totalBeats);
+            }
+            return;
+        }
+        if (type === 'story-prop' && channel.story) {
+            channel.story.prop = payload?.prop ?? null;
             return;
         }
         if (type === 'beat-end' && channel.story) {
@@ -529,6 +848,7 @@ export function createCampaignStreamHub({ maxReplay = MAX_REPLAY_EVENTS } = {}) 
         }
         if (type === 'story-reset' && channel.story) {
             channel.story.beats = [];
+            channel.story.prop = null;
             return;
         }
         if (type === 'state') {

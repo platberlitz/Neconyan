@@ -255,7 +255,7 @@ test('single-stream default emits live clean beats without editors and never lea
     }
 });
 
-test('when Proofreader is active, ruling and progress stream live while raw prose is held until checked', async t => {
+test('when Proofreader is active, provisional prose streams live and Proofreader updates beats surgically via beat-replace', async t => {
     const accountRoot = makeTempAccount(t);
     const frames = [];
     const narrationCalls = [];
@@ -273,12 +273,14 @@ test('when Proofreader is active, ruling and progress stream live while raw pros
             }
             if (step === 'proofread') {
                 return {
-                    text: ' Checked prose arrives cleanly after the Proofreader inspects every word and settles the lantern glow.',
+                    text: '@narrate: Checked prose arrives cleanly after the Proofreader inspects every word and settles the lantern glow.',
                     model: 'mock',
                 };
             }
-            const rawDraft = ' RAW_UNCHECKED_DRAFT_TOKEN that must never appear in a live chunk before proofreading finishes.';
+            const rawDraft = '@narrate: Provisional live prose streams immediately before proofreading refines the lantern glow.';
             if (request.stream && typeof request.onStream === 'function') {
+                request.onStream({ text: '@narrate:' });
+                request.onStream({ text: '@narrate: Provisional live prose streams' });
                 request.onStream({ text: rawDraft });
             }
             return { text: rawDraft, model: 'mock' };
@@ -310,8 +312,9 @@ test('when Proofreader is active, ruling and progress stream live while raw pros
 
     const startFrame = frames.find(f => f.type === 'story-start')?.data;
     assert.ok(startFrame, 'expected story-start frame');
-    assert.equal(startFrame.provisional, false, 'provisional must be false when Proofreader runs');
-    assert.equal(startFrame.holdingForReview, true, 'holdingForReview must be true when Proofreader runs');
+    assert.equal(startFrame.provisional, true, 'provisional must stream live even when Proofreader runs');
+    assert.equal(startFrame.holdingForReview, false, 'holdingForReview must be false so live bubbles stream immediately');
+    assert.equal(startFrame.willEdit, true, 'willEdit should still reflect active editors');
 
     const progressLabels = frames
         .filter(f => f.type === 'progress')
@@ -320,8 +323,57 @@ test('when Proofreader is active, ruling and progress stream live while raw pros
     assert.ok(progressLabels.some(l => /Tightening|Proofread/i.test(l)), `expected proofreader progress label, got: ${progressLabels.join(', ')}`);
 
     const chunks = frames.filter(f => f.type === 'story-chunk').map(f => f.data);
-    assert.ok(!chunks.some(c => c.delta.includes('RAW_UNCHECKED_DRAFT_TOKEN')), 'raw unchecked draft must never stream to client');
-    assert.ok(chunks.some(c => c.delta.includes('Checked prose arrives cleanly')), 'checked prose must be emitted after Proofreader finishes');
+    assert.ok(chunks.some(c => c.delta.includes('Provisional live prose') && typeof c.fullText === 'string'), 'provisional live chunks must stream with fullText');
+
+    const replacements = frames.filter(f => f.type === 'beat-replace').map(f => f.data);
+    assert.ok(replacements.some(r => r.text.includes('Checked prose arrives cleanly')), 'Proofreader edits must update live beats surgically via beat-replace');
+    assert.equal(frames.filter(f => f.type === 'story-reset').length, 0, 'surgical beat-replace should avoid full story-reset');
+});
+
+test('story stream parser emits immediate beat-start, guards split punctuation headers, parses NPC asides and emits story-prop', () => {
+    const events = [];
+    const parser = createStoryStreamParser({
+        speakers: ['moss', 'pip'],
+        names: { moss: 'Marrow Moss', pip: 'Pip' },
+        aliases: { marrow: 'moss' },
+        deltaIntervalMs: 0,
+        onEvent: evt => events.push(evt),
+    });
+
+    // Split tag with apostrophe / punctuation must NOT leak before colon
+    parser.push('@say O\'Malley (curious');
+    assert.equal(events.length, 0, 'incomplete header with apostrophe must not emit early');
+    parser.reset();
+    events.length = 0;
+
+    // Immediate beat-start as soon as header completes before first body character
+    parser.push('@aside moss (smug):');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].type, 'beat-start');
+    assert.equal(events[0].tag, 'aside');
+    assert.equal(events[0].speaker, 'moss');
+    assert.equal(events[0].expression, 'smug');
+    assert.equal(events[0].speakerName, 'Marrow Moss');
+
+    // Delta carries fullText; @prop emits story-prop
+    parser.push('@aside moss (smug): Nobody checked the latch.\n@prop poster paper: Cellar Rules | Keep lanterns lit.');
+    parser.flush();
+
+    const chunks = events.filter(e => e.type === 'story-chunk');
+    assert.ok(chunks.some(c => c.fullText === 'Nobody checked the latch.'));
+    const propEvt = events.find(e => e.type === 'story-prop');
+    assert.ok(propEvt?.prop, 'expected story-prop event on @prop line');
+    assert.equal(propEvt.prop.title, 'Cellar Rules');
+
+    // Surgical beat-replace when post-pass edits the beat
+    events.length = 0;
+    parser.emitFinalBeats([
+        { tag: 'aside', speaker: 'moss', expression: 'smug', text: 'Nobody even checked the brass latch.' },
+    ], { names: { moss: 'Marrow Moss' }, replace: true });
+    assert.equal(events.filter(e => e.type === 'story-reset').length, 0);
+    assert.equal(events.filter(e => e.type === 'beat-replace').length, 1);
+    assert.equal(events[0].text, 'Nobody even checked the brass latch.');
+    assert.equal(events[0].speaker, 'moss');
 });
 
 test('piece-by-piece storyCalls splits opening and turn narration and checkpoints piece boundaries', async t => {

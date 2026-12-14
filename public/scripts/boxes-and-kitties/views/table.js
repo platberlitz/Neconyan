@@ -187,13 +187,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         },
     });
 
-    function syncSaveMenuItems() {
-        if (sideController) {
-            sideController.syncSaveMenuItems();
-            return;
-        }
-        ensureSide();
-    }
+    const callSide = method => (sideController ? sideController[method]() : ensureSide());
+    const syncSaveMenuItems = () => callSide('syncSaveMenuItems');
 
     const mi = (label, iconName, cls, fn) => button(label, {
         iconName,
@@ -524,7 +519,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             getView: () => view,
             getComposer: () => composer,
             isSubmitting: () => submittingFreeAction,
-            announce: msg => { announcer.textContent = msg; },
+            announce: say,
             focusSayInput: () => choicesBox.querySelector('#bk-say-input')?.focus(),
             beginSubmit: () => {
                 confirmId = '';
@@ -535,31 +530,19 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                     node.disabled = true;
                 }
                 liveProgress = { phase: 'calling', label: 'Weighing your move...' };
-                announcer.textContent = 'Weighing your move...';
+                say(liveProgress.label);
                 renderChoices();
             },
             stanceChanges,
             submitIntent: (id, body) => intent(() => api.choose(id, body)),
-            endSubmit: () => {
-                submittingFreeAction = false;
-                composer?.setBusy(false);
-            },
-            clearProgressAndRender: () => {
-                liveProgress = null;
-                renderChoices();
-            },
-            setLiveProgress: next => {
-                liveProgress = next;
-                if (next && workingCard) workingCard.setProgress(next);
-            },
+            endSubmit: () => { submittingFreeAction = false; composer?.setBusy(false); },
+            clearProgressAndRender: () => { liveProgress = null; renderChoices(); },
+            setLiveProgress: next => { liveProgress = next; if (next && workingCard) workingCard.setProgress(next); },
             renderChoices,
             handleFreeActionRuling: (turnNum, rulingData, freeChoice) => {
                 const alreadyShown = Number(latestTurn(view)?.n || 0) >= turnNum;
                 announceRuling(turnNum, rulingData, freeChoice);
-                if (!alreadyShown) {
-                    pendingRuling = rulingData;
-                    renderStory();
-                }
+                if (!alreadyShown) { pendingRuling = rulingData; renderStory(); }
             },
         }, freeActionText);
     }
@@ -714,13 +697,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         ].filter(Boolean));
     }
 
-    function renderStrip() {
-        if (!sideController) {
-            ensureSide();
-            return;
-        }
-        sideController.renderStrip();
-    }
+    const renderStrip = () => callSide('renderStrip');
 
     function openStoryLog(trigger) {
         import('./relog.js').then(({ openRelog }) => {
@@ -764,6 +741,49 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     let workingModule = null;
     let workingLoading = null;
+    let liveStory = null;
+    let liveStoryLoading = null;
+    const liveQueue = [];
+    let liveProp = null;
+
+    const isStoryWaiting = (t = view) => Boolean(t?.state && (isOpeningWaiting(t) || t.state.phase === 'narrating' || t.state.status === 'ending' || t.state.phase === 'ending'));
+
+    function pushLiveStoryEvent(event) {
+        if (destroyed || !event) return;
+        if (!isStoryWaiting() && event.type === 'story-snapshot' && !event.beats?.length) return;
+        if (!liveStory) {
+            if (liveQueue.length >= 200) liveQueue.shift();
+            liveQueue.push(event);
+            if (!liveStoryLoading) {
+                liveStoryLoading = import('../components/live-story.js').then(({ createLiveStoryController }) => {
+                    liveStoryLoading = null;
+                    if (destroyed) return;
+                    liveStory = createLiveStoryController({
+                        getView: () => view,
+                        kittyless,
+                        onChange: ({ structural }) => {
+                            if (destroyed || !isStoryWaiting()) return;
+                            if (structural) renderStory();
+                            const nextBeat = liveStory.stageBeat(currentFlow, activeBeat, activePageKind);
+                            if (nextBeat) {
+                                activeBeat = nextBeat;
+                                activePageKind = 'beat';
+                                activeBeatExpression = nextBeat.role === 'gm' && nextBeat.expression ? nextBeat.expression : '';
+                                renderGm();
+                            }
+                        },
+                        onProp: nextProp => { if (!destroyed) { liveProp = nextProp || null; renderStageProp(); } },
+                    });
+                    if (!isStoryWaiting()) { liveQueue.length = 0; return; }
+                    for (const item of liveQueue.splice(0, liveQueue.length)) pushLiveStoryEvent(item);
+                }).catch(() => { liveStoryLoading = null; });
+            }
+            return;
+        }
+        const pin = currentFlow === 'scroll' && (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48);
+        liveStory.apply(event);
+        if (pin) scroller.scrollTop = scroller.scrollHeight;
+    }
 
     function loadWorkingModule() {
         if (workingModule || workingLoading) return;
@@ -821,52 +841,31 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderStory() {
-        const state = view.state;
-        const names = namesFor(view);
-        const turns = Array.isArray(state.turns) ? state.turns : [];
-        if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) {
-            pendingRuling = null;
-        }
-        const workingNode = syncWorkingCard();
+        const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
+        if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
+        const shared = {
+            view,
+            names: namesFor(view),
+            pendingRuling,
+            rolledShown,
+            setRolledShown: n => { rolledShown = n; },
+            clearPending: () => { pendingRuling = null; },
+            battleView,
+            isOpeningWaiting: isOpeningWaiting(),
+            workingNode: syncWorkingCard(),
+            liveStory: isStoryWaiting() && liveStory?.hasBeats() ? liveStory : null,
+        };
         if (currentFlow === 'scroll') {
             if (choicesBox.parentNode !== manuscript) manuscript.append(choicesBox);
-            if (!scrollModule) {
-                loadScrollModule();
-                return;
-            }
-            scrollModule.renderScrollStory({
-                story,
-                view,
-                names,
-                speaker: speakerFor(view),
-                pendingRuling,
-                rolledShown,
-                setRolledShown: n => { rolledShown = n; },
-                clearPending: () => { pendingRuling = null; },
-                battleView,
-                isOpeningWaiting: isOpeningWaiting(),
-                scroller,
-                workingNode,
-                kittyless,
-            });
+            if (!scrollModule) { loadScrollModule(); return; }
+            scrollModule.renderScrollStory({ ...shared, story, speaker: speakerFor(view), scroller, kittyless });
             return;
         }
         if (storyPages.element.parentNode !== story) {
             clear(story);
             story.append(storyPages.element);
         }
-        storyPages.render({
-            view,
-            names,
-            pendingRuling,
-            rolledShown,
-            setRolledShown: n => { rolledShown = n; },
-            clearPending: () => { pendingRuling = null; },
-            isOpeningWaiting: isOpeningWaiting(),
-            hasChoices: choicesBox.childNodes.length > 0,
-            battleView,
-            workingNode,
-        });
+        storyPages.render({ ...shared, hasChoices: choicesBox.childNodes.length > 0 });
     }
 
     function renderChoices() {
@@ -1002,29 +1001,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return sideLoading;
     }
 
-    function renderSide() {
-        if (!sideController) {
-            ensureSide();
-            return;
-        }
-        sideController.renderSide();
-    }
-
-    function renderPartyPips() {
-        if (!sideController) {
-            ensureSide();
-            return;
-        }
-        sideController.renderPartyPips();
-    }
-
-    function renderNotice() {
-        if (!sideController) {
-            ensureSide();
-            return;
-        }
-        sideController.renderNotice();
-    }
+    const renderSide = () => callSide('renderSide');
+    const renderPartyPips = () => callSide('renderPartyPips');
+    const renderNotice = () => callSide('renderNotice');
 
     // Section 8.20: while a battle runs, the lazy battle view takes the plate, the sheet and the deck.
     function loadBattleView() {
@@ -1085,6 +1064,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             slot.dataset.bkDimmed = 'false';
             delete slot.dataset.bkRole;
             delete slot.dataset.bkKind;
+            delete slot.dataset.bkSpeaker;
             delete slot.dataset.bkPersonaActor;
             return;
         }
@@ -1170,6 +1150,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function currentStageProp() {
+        if (isStoryWaiting() && liveProp) return liveProp;
         const newest = latestTurn(view);
         if (newest?.prop) return newest.prop;
         if (!Array.isArray(view.state?.turns) || view.state.turns.length === 0) {
@@ -1208,7 +1189,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function renderGm() {
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
-        const expression = (currentFlow === 'pages' && activeBeatExpression) ? activeBeatExpression : expressionFor(view);
+        const expression = activeBeatExpression || expressionFor(view);
         const shown = spriteFor(activeSprites, expression);
         if (shown && !faces.has(shown)) {
             if (faces.size === 0) clear(crestDisc);
@@ -1300,6 +1281,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderedStateKey = stateKey;
         renderNotice();
         if (sameState) return;
+        if (!isStoryWaiting(view)) {
+            liveStory?.clear();
+            liveQueue.length = 0;
+            liveProp = null;
+        }
         element.dataset.bkPhase = view.state.phase || '';
         renderBattle();
         renderTop();
@@ -1417,7 +1403,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         },
         onStoryEvent: event => {
             if (destroyed || !event) return;
-            workingCard?.setStream(event);
+            pushLiveStoryEvent(event);
         },
         onArtProgress: info => {
             if (destroyed || !info) return;
@@ -1458,6 +1444,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             }
             workingCard?.destroy();
             workingCard = null;
+            liveStory?.clear();
+            liveStory = null;
+            liveQueue.length = 0;
+            liveProp = null;
             battleView?.destroy?.();
             stageMotion?.destroy();
             stageMotion = null;

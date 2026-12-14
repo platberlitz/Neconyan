@@ -1,7 +1,7 @@
 const POLL_MS = 1500;
 const RECONNECT_MS = Object.freeze([600, 1400, 3000, 5000]);
 const STORY_EVENTS = Object.freeze([
-    'story-start', 'beat-start', 'story-chunk', 'beat-end', 'story-reset', 'story-snapshot',
+    'story-start', 'beat-start', 'story-chunk', 'beat-delta', 'beat-end', 'beat-replace', 'story-reset', 'story-snapshot', 'story-prop',
 ]);
 
 export function followCampaign(api, id, handlers = {}) {

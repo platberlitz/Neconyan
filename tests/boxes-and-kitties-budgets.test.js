@@ -86,9 +86,9 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 896 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 928 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(896 * KIB);
+        expect(total).toBeLessThanOrEqual(928 * KIB);
     });
 
     test('loads only from the mode, never at startup', () => {

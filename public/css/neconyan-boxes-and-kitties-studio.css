@@ -266,3 +266,6 @@ body.reduced-motion #bk-root .bk-studio-flag-knob::after { transition: none; }
   #bk-root .bk-asset-studio { padding: 1rem; }
   #bk-root .bk-as-frame-grid, #bk-root .bk-as-focal-grid, #bk-root .bk-as-lib-grid { grid-template-columns: minmax(0, 1fr); }
 }
+#bk-root .bk-working-dock { flex: 0 0 auto; min-width: 0; }
+#bk-root .bk-working-dock[hidden] { display: none; }
+#bk-root .bk-working[data-bk-compact='true'] .bk-working-face { width: 2rem; height: 2rem; }

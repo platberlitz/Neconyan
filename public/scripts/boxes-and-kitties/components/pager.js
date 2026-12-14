@@ -61,6 +61,8 @@ export function createPager({
     const extrasBox = h('div', { class: 'bk-pager-extras' }, extraControls.filter(Boolean));
     const live = h('span', { class: 'sr-only', 'aria-live': 'polite' });
 
+    const dock = h('div', { class: 'bk-working-dock', hidden: true });
+
     const nav = h('nav', { class: 'bk-pager-bar', 'aria-label': `${label} navigation` }, [
         prevBtn,
         h('div', { class: 'bk-pager-status' }, [counter, dotsBox]),
@@ -68,7 +70,7 @@ export function createPager({
         nextBtn,
     ]);
 
-    const element = h('div', { class: ['bk-pager', className].filter(Boolean).join(' ') }, [track, nav, live]);
+    const element = h('div', { class: ['bk-pager', className].filter(Boolean).join(' ') }, [track, dock, nav, live]);
 
     function hydrateSlide(index) {
         const slide = slides[index];
@@ -262,16 +264,33 @@ export function createPager({
         if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
     }
 
+    function setDock(node) {
+        if (!node) {
+            if (dock.firstChild) clear(dock);
+            dock.hidden = true;
+            if (element.dataset) delete element.dataset.bkDocked;
+            return;
+        }
+        if (dock.firstChild !== node || dock.childNodes.length !== 1) {
+            clear(dock);
+            dock.append(node);
+        }
+        dock.hidden = false;
+        if (element.dataset) element.dataset.bkDocked = 'true';
+    }
+
     return {
         element,
         track,
         nav,
+        dock,
         prevButton: prevBtn,
         nextButton: nextBtn,
         go,
         next,
         prev,
         setPages,
+        setDock,
         index: () => active,
         count: () => slides.length,
         current: () => entries[active] ?? null,

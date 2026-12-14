@@ -144,6 +144,14 @@ export function createStoryPages({
         return pager.current()?.kind === 'choices';
     }
 
+    function setDockWorking(node, compact) {
+        if (!node) { pager.setDock(null); return; }
+        node.classList.toggle('bk-working-compact', Boolean(compact));
+        if (compact) node.dataset.bkCompact = 'true';
+        else delete node.dataset.bkCompact;
+        pager.setDock(compact ? node : null);
+    }
+
     function render(args) {
         lastRenderArgs = args;
         const {
@@ -157,6 +165,7 @@ export function createStoryPages({
             hasChoices,
             battleView = null,
             workingNode = null,
+            liveStory = null,
         } = args;
         const state = view.state;
         const turns = Array.isArray(state.turns) ? state.turns : [];
@@ -167,158 +176,93 @@ export function createStoryPages({
         const pageLimit = currentPaginationLimit();
         let contentKey = '';
         let baseKey = '';
+        let dockWorking = false;
 
         const shortReport = document.getElementById('bk-root')?.dataset?.bkBReport === 'short';
         const showTropeCard = state.table?.tropeGuard?.showCard !== false;
 
-        if (battle) {
-            const rBeats = battleView?.reportBeats?.(view, { short: shortReport }) || [];
-            const nBeats = paginateIfNeeded(beatsForLines(battle.lines, battle.narration, view));
-            const combined = [...rBeats, ...nBeats];
-            const battleTropeCard = renderTropeCardSlot(battle.tropeGuard, { showCard: showTropeCard });
-            allBeats.push(...combined);
-            for (let i = 0; i < combined.length; i += 1) {
-                const beat = combined[i];
-                const isLast = i === combined.length - 1;
+        function addWorking(label) {
+            if (!workingNode) return;
+            if (pages.length > 0) dockWorking = true;
+            else pages.push({ kind: 'working', label, node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]) });
+        }
+        function pushBeats(cls, list, { prefix, suffix = [], dataset } = {}) {
+            allBeats.push(...list);
+            list.forEach((beat, i) => {
+                const props = { class: `bk-page-inner ${cls}`, 'data-i18n-ignore': 'true' };
+                if (dataset) props.dataset = dataset;
                 pages.push({
                     kind: 'beat',
                     label: beat.speakerName,
                     beat,
-                    node: h('div', { class: 'bk-page-inner bk-entry is-battle', 'data-i18n-ignore': 'true' }, [
-                        renderBubble(beat, { kittyless }),
-                        isLast ? battleTropeCard : null,
-                    ].filter(Boolean)),
+                    node: h('div', props, [i === 0 ? prefix : null, renderBubble(beat, { kittyless }), ...(i === list.length - 1 ? suffix : [])].filter(Boolean)),
                 });
-            }
-            if (state.phase === 'narrating' && workingNode) {
-                pages.push({
-                    kind: 'working',
-                    label: 'Game Master working',
-                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
-                });
-            }
-            baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${combined.length}:${pageLimit}`;
-            contentKey = `${baseKey}:${state.phase}`;
-        } else if (isOpeningWaiting && workingNode) {
-            pages.push({
-                kind: 'working',
-                label: 'Setting the scene',
-                node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
             });
-            baseKey = 'opening:pending';
+        }
+
+        const liveBuilt = liveStory?.buildPages?.({
+            view, state, battle, battleView, isOpeningWaiting, pendingRuling,
+            shortReport, tray, names, rolledShown, setRolledShown, allBeats, pageLimit,
+        }) || null;
+
+        if (liveBuilt) {
+            pages.push(...liveBuilt.pages);
+            baseKey = liveBuilt.baseKey;
+            contentKey = liveBuilt.contentKey;
+            dockWorking = Boolean(liveBuilt.dockWorking && workingNode);
+        } else if (battle) {
+            const combined = [...(battleView?.reportBeats?.(view, { short: shortReport }) || []), ...paginateIfNeeded(beatsForLines(battle.lines, battle.narration, view))];
+            pushBeats('bk-entry is-battle', combined, { suffix: [renderTropeCardSlot(battle.tropeGuard, { showCard: showTropeCard })] });
+            if (state.phase === 'narrating') addWorking('Game Master working');
+            baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${pageLimit}`;
+            contentKey = `${baseKey}:${state.phase}:sealed:${pages.length}`;
+        } else if (isOpeningWaiting) {
+            addWorking('Setting the scene');
+            baseKey = `opening:${pageLimit}`;
             contentKey = 'opening:pending';
         } else if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
             const ruling = tray(pendingRuling, names);
             if (ruling && rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
             setRolledShown(pendingRuling.n);
-            const children = [ruling].filter(Boolean);
-            if (pendingRuling.spoken) {
-                const spokenBeat = {
-                    kind: 'spoken',
-                    tag: 'player',
-                    role: 'player',
-                    speakerId: 'pc',
-                    speakerName: personaNameOf(view),
-                    roleLabel: 'Your character',
-                    expression: 'neutral',
-                    portraitUrl: personaSpriteOf(view, 'neutral'),
-                    isSpriteArt: hasPersonaSpriteArt(view),
-                    isCatArt: false,
-                    text: pendingRuling.spoken,
-                    badge: 'You said',
-                    badgeTone: 'player',
-                };
-                allBeats.push(spokenBeat);
-                children.push(renderBubble(spokenBeat, { kittyless }));
-            }
+            const spokenBeat = pendingRuling.spoken ? {
+                kind: 'spoken', tag: 'player', role: 'player', speakerId: 'pc',
+                speakerName: personaNameOf(view), roleLabel: 'Your character', expression: 'neutral',
+                portraitUrl: personaSpriteOf(view, 'neutral'), isSpriteArt: hasPersonaSpriteArt(view),
+                isCatArt: false, text: pendingRuling.spoken, badge: 'You said', badgeTone: 'player',
+            } : null;
+            if (spokenBeat) allBeats.push(spokenBeat);
             pages.push({
                 kind: 'beat',
-                label: 'Resolving turn',
-                node: h('div', { class: 'bk-page-inner bk-entry is-pending', 'data-i18n-ignore': 'true' }, children),
+                label: spokenBeat ? spokenBeat.speakerName : 'Resolving turn',
+                beat: spokenBeat || undefined,
+                node: h('div', { class: 'bk-page-inner bk-entry is-pending', dataset: { turn: String(pendingRuling.n) }, 'data-i18n-ignore': 'true' }, [ruling, spokenBeat ? renderBubble(spokenBeat, { kittyless }) : null].filter(Boolean)),
             });
-            if (state.phase === 'narrating' && workingNode) {
-                pages.push({
-                    kind: 'working',
-                    label: 'Writing',
-                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
-                });
-            }
-            baseKey = `pending:${pendingRuling.n}`;
-            contentKey = `pending:${pendingRuling.n}:${state.phase}`;
+            if (state.phase === 'narrating') addWorking('Writing');
+            baseKey = `turn:${pendingRuling.n}:${pageLimit}`;
+            contentKey = `${baseKey}:${state.phase}:pending`;
         } else {
             clearPending?.();
+            const isEnding = state.status === 'ending' || state.phase === 'ending';
             const newest = latestTurn(view);
             if (newest) {
                 const beats = paginateIfNeeded(beatsForTurn(newest, view));
-                allBeats.push(...beats);
-                const citations = pageCitations(newest.webSources);
-                const tropeCard = renderTropeCardSlot(newest.tropeGuard, { showCard: showTropeCard });
+                const suffix = [pageCitations(newest.webSources), renderTropeCardSlot(newest.tropeGuard, { showCard: showTropeCard })];
+                const ds = { turn: String(newest.n) };
                 if (!beats.length) {
-                    pages.push({
-                        kind: 'beat',
-                        label: `Turn ${newest.n}`,
-                        node: h('div', { class: 'bk-page-inner bk-entry', dataset: { turn: String(newest.n) }, 'data-i18n-ignore': 'true' }, [
-                            tray(newest, names),
-                            citations,
-                            tropeCard,
-                        ].filter(Boolean)),
-                    });
+                    pages.push({ kind: 'beat', label: `Turn ${newest.n}`, node: h('div', { class: 'bk-page-inner bk-entry', dataset: ds, 'data-i18n-ignore': 'true' }, [tray(newest, names), ...suffix].filter(Boolean)) });
                 } else {
-                    for (let i = 0; i < beats.length; i += 1) {
-                        const beat = beats[i];
-                        const isFirst = i === 0;
-                        const isLast = i === beats.length - 1;
-                        pages.push({
-                            kind: 'beat',
-                            label: beat.speakerName,
-                            beat,
-                            node: h('div', {
-                                class: 'bk-page-inner bk-entry',
-                                dataset: { turn: String(newest.n) },
-                                'data-i18n-ignore': 'true',
-                            }, [
-                                isFirst ? tray(newest, names) : null,
-                                renderBubble(beat, { kittyless }),
-                                isLast ? citations : null,
-                                isLast ? tropeCard : null,
-                            ].filter(Boolean)),
-                        });
-                    }
+                    pushBeats('bk-entry', beats, { prefix: tray(newest, names), suffix, dataset: ds });
                 }
-                baseKey = `turn:${newest.n}:${beats.length}:${pageLimit}`;
-                contentKey = `${baseKey}:${state.phase}`;
+                baseKey = `turn:${newest.n}:${pageLimit}`;
+                contentKey = `${baseKey}:${state.phase}:sealed:${beats.length}`;
             } else {
                 const openingBeats = paginateIfNeeded(beatsForOpening(view));
-                allBeats.push(...openingBeats);
-                const citations = pageCitations(state.opening?.webSources);
-                const tropeCard = renderTropeCardSlot(state.opening?.tropeGuard, { showCard: showTropeCard });
-                for (let i = 0; i < openingBeats.length; i += 1) {
-                    const beat = openingBeats[i];
-                    const isLast = i === openingBeats.length - 1;
-                    pages.push({
-                        kind: 'beat',
-                        label: beat.speakerName,
-                        beat,
-                        node: h('div', { class: 'bk-page-inner bk-opening', 'data-i18n-ignore': 'true' }, [
-                            renderBubble(beat, { kittyless }),
-                            isLast ? citations : null,
-                            isLast ? tropeCard : null,
-                        ].filter(Boolean)),
-                    });
-                }
-                baseKey = `opening:${state.opening?.source || ''}:${openingBeats.length}:${pageLimit}`;
-                contentKey = `${baseKey}:${state.phase}`;
+                pushBeats('bk-opening', openingBeats, { suffix: [pageCitations(state.opening?.webSources), renderTropeCardSlot(state.opening?.tropeGuard, { showCard: showTropeCard })] });
+                baseKey = `opening:${pageLimit}`;
+                contentKey = `${baseKey}:${state.opening?.source || ''}:${state.phase}:sealed:${openingBeats.length}`;
             }
-
-            if (workingNode && (state.phase === 'narrating' || state.phase === 'rerolling' || state.status === 'ending' || state.phase === 'ending')) {
-                const label = state.phase === 'rerolling'
-                    ? 'Dealing choices'
-                    : ((state.status === 'ending' || state.phase === 'ending') ? 'Writing epilogue' : 'Writing');
-                pages.push({
-                    kind: 'working',
-                    label,
-                    node: h('div', { class: 'bk-page-inner bk-page-working' }, [workingNode]),
-                });
+            if (state.phase === 'narrating' || state.phase === 'rerolling' || isEnding) {
+                addWorking(state.phase === 'rerolling' ? 'Dealing choices' : (isEnding ? 'Writing epilogue' : 'Writing'));
             }
         }
 
@@ -336,7 +280,9 @@ export function createStoryPages({
         const urls = collectPortraitUrls(allBeats, view);
         warmPortraitUrls(urls);
         keepLoadedImages(pager.track, pages.map((page) => page.node));
+        setDockWorking(dockWorking ? workingNode : null, dockWorking);
 
+        const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
         const sameBase = Boolean(baseKey) && baseKey === lastBaseKey;
         if (!sameBase) {
@@ -346,12 +292,12 @@ export function createStoryPages({
         }
         let jumpTo = 0;
         if (sameContent) {
-            jumpTo = Math.min(pager.index(), Math.max(0, pages.length - 1));
+            jumpTo = Math.min(prevIndex, Math.max(0, pages.length - 1));
         } else if (sameBase && hasChoices && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
             jumpTo = choicesPageIndex;
             returnToChoices = false;
-        } else if (pages.length && pages[pages.length - 1].kind === 'working') {
-            jumpTo = pages.length - 1;
+        } else if (sameBase) {
+            jumpTo = Math.min(prevIndex, Math.max(0, pages.length - 1));
         }
         lastContentKey = contentKey;
         lastBaseKey = baseKey;

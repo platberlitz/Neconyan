@@ -31,7 +31,7 @@ function detailFromProgress(progress) {
     }
     const step = String(progress.step || '').replace(/:rewrite$/, '');
     if (POLISH_STEP_DETAILS[step]) return POLISH_STEP_DETAILS[step];
-    if (progress.phase === 'polishing') return 'Polishing the scene';
+    if (progress.phase === 'polishing') return 'Polishing prose...';
     if (progress.detail) return String(progress.detail);
     return '';
 }
@@ -105,19 +105,13 @@ export function createWorkingCard({
             onclick: () => void runAction(onRetry),
         })
         : null;
-    const liveMount = h('div', { hidden: true, dataset: { bkLiveStory: 'idle' } });
     const actionsRow = h('div', { class: 'bk-working-actions', hidden: true });
-
-    let livePresenter = null;
-    let liveLoading = null;
-    let liveQueue = [];
-    let liveEpoch = 0;
 
     const element = h('div', {
         class: ['bk-working', compact ? 'bk-working-compact' : '', className].filter(Boolean).join(' '),
         role: 'status',
         'aria-live': 'polite',
-        dataset: { bkWorking: 'active' },
+        dataset: { bkWorking: 'active', ...(compact ? { bkCompact: 'true' } : {}) },
     }, [
         h('div', { class: 'bk-working-row' }, [
             face,
@@ -125,7 +119,6 @@ export function createWorkingCard({
             h('div', { class: 'bk-working-copy' }, [labelEl, detailEl]),
             timerEl,
         ].filter(Boolean)),
-        liveMount,
         cueEl,
         actionsRow,
     ]);
@@ -231,39 +224,26 @@ export function createWorkingCard({
         }
     }
 
-    function setStream(event) {
-        if (!active || !event) return;
-        if (livePresenter) {
-            livePresenter.apply(event);
-            return;
-        }
-        liveQueue.push(event);
-        if (!liveLoading) {
-            const epoch = liveEpoch;
-            liveLoading = import('./live-story.js').then(({ createLiveStoryPresenter }) => {
-                liveLoading = null;
-                if (!active || epoch !== liveEpoch) return;
-                livePresenter = createLiveStoryPresenter(liveMount);
-                for (const item of liveQueue.splice(0)) livePresenter.apply(item);
-            }).catch(() => {
-                liveLoading = null;
-            });
-        }
+    function setCompact(nextCompact) {
+        const isCompact = Boolean(nextCompact);
+        if (element.classList) element.classList.toggle('bk-working-compact', isCompact);
+        else element.className = isCompact ? 'bk-working bk-working-compact' : 'bk-working';
+        if (isCompact) element.setAttribute('data-bk-compact', 'true');
+        else element.removeAttribute('data-bk-compact');
     }
 
-    function clearStream() {
-        liveEpoch += 1;
-        liveQueue = [];
-        livePresenter?.clear();
-        liveMount.hidden = true;
+    function setStream() {
+        // Live narrative beats render directly inside real VN bubbles on stage;
+        // the working strip stays a compact non-prose status indicator.
     }
+
+    function clearStream() {}
 
     function destroy() {
         active = false;
         stopTimer();
-        clearStream();
     }
 
     startTimer();
-    return { element, setProgress, setLabel, setActive, setStream, clearStream, destroy };
+    return { element, setProgress, setLabel, setActive, setCompact, setStream, clearStream, destroy };
 }

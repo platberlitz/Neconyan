@@ -180,4 +180,17 @@ describe('Boxes & Kitties live working status card', () => {
         expect(card.element.querySelector('.bk-working-face')).toBeNull();
         card.destroy();
     });
+
+    test('supports compact status-strip mode without embedding prose inside the card', async () => {
+        const { createWorkingCard } = await import('../public/scripts/boxes-and-kitties/components/working.js');
+        const card = createWorkingCard({ label: 'Writing...' });
+        card.setActive(true);
+        card.setCompact(true);
+        expect(card.element.getAttribute('data-bk-compact')).toBe('true');
+        expect(card.element.className).toContain('bk-working-compact');
+        expect(card.element.querySelector('.bk-live-story')).toBeNull();
+        card.setCompact(false);
+        expect(card.element.getAttribute('data-bk-compact')).toBeNull();
+        card.destroy();
+    });
 });

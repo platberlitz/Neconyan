@@ -970,11 +970,22 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
         unsubscribe();
         if (!response.writableEnded) response.end();
     };
+    const LIVE_STORY_EVENTS = new Set([
+        'story-start', 'beat-start', 'story-chunk', 'beat-delta',
+        'beat-replace', 'beat-end', 'story-prop',
+    ]);
     const send = (event, data, cursor = null) => {
         if (closedStream || response.writableEnded) return;
         const idLine = Number.isInteger(cursor) && cursor > 0 ? `id: ${cursor}\n` : '';
         if (Number.isInteger(cursor) && cursor > lastSentCursor) lastSentCursor = cursor;
-        response.write(`${idLine}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        let frame = `${idLine}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+        // Pad small live story frames past WebKit's ~1 KB SSE read buffer so
+        // mobile and Linux WebKit deliver early beats immediately instead of holding ~500 ms.
+        if (LIVE_STORY_EVENTS.has(event) && frame.length < 1024) {
+            const padLen = 1024 - frame.length;
+            frame += `: ${' '.repeat(padLen)}\n\n`;
+        }
+        response.write(frame);
         response.flush?.();
     };
     const deliverFrame = frame => {

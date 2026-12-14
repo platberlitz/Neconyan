@@ -2,7 +2,7 @@ import { clear, h } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { spokenLine } from '../components/speech.js';
 import { renderBubble } from '../components/bubble.js';
-import { beatsForOpening, beatsForTurn } from '../shared/beats.js';
+import { beatsForLines, beatsForOpening, beatsForTurn } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
 
 export function narrationBlock(text, className = 'bk-narration') {
@@ -57,38 +57,49 @@ function turnEntry(turn, view, names, speaker, kittyless) {
     ].filter(Boolean));
 }
 
-/**
- * Classic continuous vertical scroll renderer. Lazy-loaded only when the user
- * picks Classic scroll in Table Studio (type.flow = 'scroll').
- */
+function markWorkingCompact(workingNode, compact) {
+    if (!workingNode) return;
+    workingNode.classList?.toggle('bk-working-compact', Boolean(compact));
+    if (compact) workingNode.dataset.bkCompact = 'true';
+    else delete workingNode.dataset.bkCompact;
+}
+
 export function renderScrollStory({
-    story,
-    scroller,
-    view,
-    names,
-    speaker,
-    battleView,
-    pendingRuling,
-    rolledShown,
-    setRolledShown,
-    clearPending,
-    isOpeningWaiting,
-    workingNode = null,
-    kittyless = false,
+    story, scroller, view, names, speaker, battleView, pendingRuling,
+    rolledShown, setRolledShown, clearPending, isOpeningWaiting,
+    workingNode = null, liveStory = null, kittyless = false,
 }) {
     const state = view.state;
     const turns = Array.isArray(state.turns) ? state.turns : [];
+    const liveBlock = cls => liveStory?.scrollNodes?.(cls) || null;
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
     clear(story);
     if (state?.mode === 'battle' && state.battle) {
         const report = battleView?.report(view);
         if (report) story.append(report);
-        if (state.battle.narration) story.append(h('article', { class: 'bk-entry is-battle' }, [narrationBlock(state.battle.narration)]));
-        if (state.phase === 'narrating' && workingNode) story.append(workingNode);
+        const live = state.phase === 'narrating' ? liveBlock() : null;
+        if (live) {
+            story.append(h('article', { class: 'bk-entry is-battle is-live' }, [live]));
+        } else {
+            const bBeats = beatsForLines(state.battle.lines, state.battle.narration, view);
+            const body = bBeats.length ? scrollBeats(bBeats, { kittyless }) : narrationBlock(state.battle.narration);
+            if (body) story.append(h('article', { class: 'bk-entry is-battle' }, [body]));
+        }
+        if (state.phase === 'narrating' && workingNode) {
+            markWorkingCompact(workingNode, Boolean(live || report));
+            story.append(workingNode);
+        }
+        if (atBottom && story.childElementCount > 0) scroller.scrollTop = scroller.scrollHeight;
         return;
     }
     if (isOpeningWaiting) {
-        if (workingNode) story.append(workingNode);
+        const live = liveBlock('bk-scroll-beats bk-opening is-live');
+        if (live) story.append(live);
+        if (workingNode) {
+            markWorkingCompact(workingNode, Boolean(live));
+            story.append(workingNode);
+        }
+        if (atBottom && story.childElementCount > 0) scroller.scrollTop = scroller.scrollHeight;
         return;
     }
     if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
@@ -101,15 +112,19 @@ export function renderScrollStory({
         if (openingSources) story.append(openingSources);
     }
     for (const turn of turns) story.append(turnEntry(turn, view, names, speaker, kittyless));
+    const isActiveWrite = state.phase === 'narrating' || state.status === 'ending' || state.phase === 'ending';
     if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
         const ruling = tray(pendingRuling, names);
         if (rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
         setRolledShown(pendingRuling.n);
-        story.append(h('article', { class: 'bk-entry is-pending' }, [ruling, spokenLine(speaker, pendingRuling.spoken)].filter(Boolean)));
+        story.append(h('article', { class: 'bk-entry is-pending' }, [ruling, spokenLine(speaker, pendingRuling.spoken), liveBlock()].filter(Boolean)));
     } else {
         clearPending();
+        const live = isActiveWrite ? liveBlock() : null;
+        if (live) story.append(h('article', { class: 'bk-entry is-live' }, [live]));
     }
-    if (workingNode && (state.phase === 'narrating' || state.phase === 'rerolling' || state.status === 'ending' || state.phase === 'ending')) {
+    if (workingNode && (isActiveWrite || state.phase === 'rerolling')) {
+        markWorkingCompact(workingNode, story.childElementCount > 0);
         story.append(workingNode);
     }
     if (atBottom && story.childElementCount > 1) scroller.scrollTop = scroller.scrollHeight;

@@ -382,7 +382,7 @@ test('Wave B phone: B1 active pills, B2 two-line nametag, B3 bottom dock, B4/B5 
     expect(advM.head.bottom, 'B2 Classic ADV two-line nametag bottom <= dialogue top').toBeLessThanOrEqual(advM.text.top + 1);
 });
 
-test('Wave B phone working: B9 dedicated Writing page stays fully above pager bar', async ({ app }) => {
+test('Wave B phone working: B9 compact status strip stays above pager bar without yanking off ruling card', async ({ app }) => {
     test.setTimeout(180000);
     const providerOrigin = app.provider.url.replace(/\/v1$/, '');
     const previousHold = app.provider.mode.hold;
@@ -394,24 +394,27 @@ test('Wave B phone working: B9 dedicated Writing page stays fully above pager ba
         app.provider.mode.hold = ['mewmory-writer'];
         await chooseBest(page, true);
 
-        const working = page.locator(`${ROOT} .bk-page[data-bk-active='true'] .bk-working`);
+        const working = page.locator(`${ROOT} .bk-working-dock .bk-working`);
         await expect(working).toBeVisible({ timeout: 20000 });
         await settleCssTransitions(page);
         const workingM = await page.evaluate(() => {
-            const w = document.querySelector('#bk-root .bk-page[data-bk-active="true"] .bk-working');
+            const w = document.querySelector('#bk-root .bk-working-dock .bk-working');
             const p = document.querySelector('#bk-root .bk-pager-bar');
+            const activePage = document.querySelector('#bk-root .bk-page[data-bk-active="true"]');
             const wr = w?.getBoundingClientRect();
             const pr = p?.getBoundingClientRect();
             return {
                 working: wr ? { top: wr.top, bottom: wr.bottom, height: wr.height } : null,
                 pager: pr ? { top: pr.top, bottom: pr.bottom } : null,
-                isDedicatedPage: Boolean(w?.closest('.bk-page-working')),
+                compact: w?.getAttribute('data-bk-compact') === 'true',
+                keptRulingOrStoryVisible: Boolean(activePage && !activePage.classList.contains('bk-page-working')),
             };
         });
         expect(workingM.working).not.toBeNull();
-        expect(workingM.isDedicatedPage).toBe(true);
+        expect(workingM.compact).toBe(true);
+        expect(workingM.keptRulingOrStoryVisible).toBe(true);
         expect(workingM.working.height).toBeGreaterThanOrEqual(40);
-        expect(workingM.working.bottom, 'B9 working banner fully above pager bar').toBeLessThanOrEqual(workingM.pager.top + 2);
+        expect(workingM.working.bottom, 'B9 working status strip fully above pager bar').toBeLessThanOrEqual(workingM.pager.top + 2);
         await saveShot(page, 'phone-working-banner.png');
     } finally {
         app.provider.mode.hold = previousHold;

@@ -241,16 +241,6 @@ function editorsActive(ctx, orchestration) {
     return passes.length > 0;
 }
 
-function isSensitiveTurn(ruling, data, state) {
-    if (data?.nextPhase === 'ending') return true;
-    if (state?.sheet?.health && Number(state.sheet.health.now) <= 0) return true;
-    if (!ruling) return false;
-    if (ruling.outcome === 'disaster' || ruling.outcome === 'critical') return true;
-    if (ruling.callout) return true;
-    if (Array.isArray(ruling.effects) && ruling.effects.some(ef => ef?.kind === 'death' || ef?.fatal)) return true;
-    return false;
-}
-
 function combinePieceSources(firstSource, secondSource) {
     if (firstSource === 'fallback' && secondSource === 'fallback') return 'fallback';
     if (firstSource === 'repair' || secondSource === 'repair') return 'repair';
@@ -280,13 +270,13 @@ async function draftNarrativeBlock(stepCtx, options, {
     namespace,
     kind = 'turn',
     rulingSummary = '',
-    sensitive = false,
     epilogue = false,
 }) {
     const { binding, generate, profile } = options;
     const orchestration = profile?.id ?? 'swift';
     const wantStream = Boolean(options.streamStory && typeof options.onStoryEvent === 'function');
-    const holdLiveProse = Boolean(sensitive || editorsActive(ctx, orchestration));
+    const willEdit = editorsActive(ctx, orchestration);
+    const holdLiveProse = false;
     const usePieces = Boolean(options.storyCalls === 'pieces' && pieceModules?.first && pieceModules?.second);
     const callsMode = usePieces ? 'pieces' : 'single';
 
@@ -296,16 +286,17 @@ async function draftNarrativeBlock(stepCtx, options, {
             jobId: options.jobId ?? null,
             kind,
             callsMode,
-            mode: holdLiveProse ? 'checked' : 'live',
-            provisional: !holdLiveProse,
-            holdingForReview: holdLiveProse,
-            holdLiveProse,
+            mode: 'live',
+            provisional: true,
+            willEdit,
+            holdingForReview: false,
+            holdLiveProse: false,
             pieceCount: usePieces ? 2 : 1,
             rulingSummary: String(rulingSummary ?? '').trim(),
         });
     }
 
-    const streamAllowed = wantStream && !holdLiveProse;
+    const streamAllowed = wantStream;
     const parser1 = wantStream
         ? makeStreamParser(options, ctx, { pieceIndex: 0, startBeatIndex: 0, holdLiveProse, epilogue })
         : null;
@@ -357,11 +348,15 @@ async function draftNarrativeBlock(stepCtx, options, {
         onStreamReset: streamAllowed && parser2 ? reason => parser2.reset(reason) : null,
     });
     parser2?.flush();
+    if (parser1 && parser2) {
+        parser1.adopt(parser2.getEmitted());
+    }
 
     const bothFallback = firstPart.source === 'fallback' && secondPart.source === 'fallback';
     if (!bothFallback) {
         const combined = combinePieceLines(firstPart.value, secondPart.value, {
             asidesPerTurn: ctx?.prose?.asidesPerTurn,
+            characterAsidesPerTurn: ctx?.prose?.characterAsidesPerTurn,
         });
         const verdict = baseModule.validate(combined, ctx);
         if (verdict.ok) {
@@ -373,13 +368,7 @@ async function draftNarrativeBlock(stepCtx, options, {
                 advisories: [...(firstPart.advisories ?? []), ...(secondPart.advisories ?? []), ...(verdict.advisories ?? [])],
                 ...(secondPart.route || firstPart.route ? { route: secondPart.route ?? firstPart.route } : {}),
             };
-            const mergedParser = wantStream
-                ? {
-                    emittedCount: () => (parser1?.emittedCount() ?? 0) + (parser2?.emittedCount() ?? 0),
-                    emitFinalBeats: (lines, opts) => parser1.emitFinalBeats(lines, opts),
-                }
-                : null;
-            return { drafted, parser: mergedParser, wantStream, holdLiveProse };
+            return { drafted, parser: parser1, wantStream, holdLiveProse };
         }
     }
 
@@ -399,13 +388,11 @@ async function draftNarrativeBlock(stepCtx, options, {
     return { drafted: fallbackSingle, parser: parser1, wantStream, holdLiveProse };
 }
 
-function finishStoryStream(streamState, lines, ctx, { changed = false } = {}) {
+function finishStoryStream(streamState, lines, ctx, { prop = null } = {}) {
     if (!streamState?.wantStream || !streamState?.parser) return;
     const finalLines = Array.isArray(lines) ? lines : [];
     const emitted = streamState.parser.emittedCount();
-    if (streamState.holdLiveProse || changed || emitted === 0 || emitted !== finalLines.length) {
-        streamState.parser.emitFinalBeats(finalLines, { names: ctx?.names, replace: emitted > 0 });
-    }
+    streamState.parser.emitFinalBeats(finalLines, { names: ctx?.names, replace: emitted > 0, prop });
 }
 
 /**
@@ -434,7 +421,6 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         firstLabel: 'Writing the immediate reaction',
         secondLabel: 'Continuing the scene',
     };
-    const sensitive = isSensitiveTurn(ruling, data, state);
     const rulingSummary = ruling?.line || '';
     let soft = null;
     let artifact = null;
@@ -484,7 +470,6 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
                             namespace,
                             kind: 'turn',
                             rulingSummary,
-                            sensitive,
                         });
                         streamState = res;
                         return checkedNarration(stepCtx, options, ctx, namespace, res.drafted);
@@ -511,7 +496,6 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
                 namespace,
                 kind: 'turn',
                 rulingSummary,
-                sensitive,
             });
             streamState = res;
             artifact = await checkedNarration(jobContext, options, ctx, namespace, res.drafted);
@@ -524,7 +508,6 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
             namespace,
             kind: 'turn',
             rulingSummary,
-            sensitive,
         });
         streamState = res;
         const drafted = res.drafted;
@@ -608,7 +591,6 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         }
     }
 
-    const beforePost = artifact;
     if (artifact && artifact.source !== 'fallback') {
         artifact = await polishArtifact(jobContext, {
             artifact,
@@ -627,12 +609,12 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         });
     }
     const diff = narrationModule.toDiff(artifact.value, ctx);
-    finishStoryStream(streamState, diff.lines, ctx, { changed: artifact !== streamState?.drafted || artifact !== beforePost });
+    finishStoryStream(streamState, diff.lines, ctx, { prop: diff.prop ?? null });
     const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
     const featuredGuests = [];
     if (ctx.guests?.featured?.length) {
         const plainLower = String(diff.narration ?? '').toLowerCase();
-        const spokenIds = new Set((diff.lines ?? []).filter(l => l.tag === 'say' && l.speaker).map(l => l.speaker));
+        const spokenIds = new Set((diff.lines ?? []).filter(l => (l.tag === 'say' || l.tag === 'aside') && l.speaker).map(l => l.speaker));
         for (const guest of ctx.guests.featured) {
             const firstToken = String(guest.name ?? '').toLowerCase().split(/\s+/)[0] || '';
             if (spokenIds.has(guest.id) || (firstToken.length >= 2 && plainLower.includes(firstToken))) {
@@ -722,10 +704,8 @@ async function narrateBattleRound(jobContext, options, state, close, step) {
         namespace,
         kind: 'battle',
         rulingSummary: close.name ? `Battle round - ${close.name}` : 'Battle round',
-        sensitive: true,
     });
     let artifact = await checkedNarration(jobContext, options, ctx, namespace, streamState.drafted, { module: battleNarrationModule });
-    const beforePost = artifact;
     if (artifact && artifact.source !== 'fallback') {
         artifact = await polishArtifact(jobContext, {
             artifact,
@@ -744,7 +724,7 @@ async function narrateBattleRound(jobContext, options, state, close, step) {
         });
     }
     const diff = battleNarrationModule.toDiff(artifact.value, ctx);
-    finishStoryStream(streamState, diff.lines, ctx, { changed: artifact !== streamState.drafted || artifact !== beforePost });
+    finishStoryStream(streamState, diff.lines, ctx);
     return {
         narration: diff.narration,
         lines: diff.lines,
@@ -788,11 +768,9 @@ async function narrateEpilogue(jobContext, options, state, data) {
         namespace,
         kind: 'epilogue',
         rulingSummary: data.title || 'Campaign ending',
-        sensitive: true,
         epilogue: true,
     });
     let artifact = await checkedNarration(jobContext, options, ctx, namespace, streamState.drafted, { module: epilogueModule });
-    const beforePost = artifact;
     if (artifact && artifact.source !== 'fallback') {
         artifact = await polishArtifact(jobContext, {
             artifact,
@@ -805,7 +783,7 @@ async function narrateEpilogue(jobContext, options, state, data) {
         });
     }
     const diff = epilogueModule.toDiff(artifact.value, ctx);
-    finishStoryStream(streamState, diff.lines, ctx, { changed: artifact !== streamState.drafted || artifact !== beforePost });
+    finishStoryStream(streamState, diff.lines, ctx);
     return { ...data, text: diff.narration, lines: diff.lines, epitaph: diff.epitaph || data.epitaph, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
 }
 
@@ -840,10 +818,8 @@ async function narrateOpening(jobContext, options, state, data) {
         namespace,
         kind: 'opening',
         rulingSummary: worldPublic.title || '',
-        sensitive: false,
     });
     let artifact = await checkedNarration(jobContext, options, ctx, namespace, streamState.drafted, { module: openingModule });
-    const beforePost = artifact;
     if (artifact && artifact.source !== 'fallback') {
         artifact = await polishArtifact(jobContext, {
             artifact,
@@ -862,7 +838,7 @@ async function narrateOpening(jobContext, options, state, data) {
         });
     }
     const diff = openingModule.toDiff(artifact.value, ctx);
-    finishStoryStream(streamState, diff.lines, ctx, { changed: artifact !== streamState.drafted || artifact !== beforePost });
+    finishStoryStream(streamState, diff.lines, ctx, { prop: diff.prop ?? null });
     return {
         ...data,
         narration: diff.narration,

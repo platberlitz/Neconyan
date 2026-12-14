@@ -443,4 +443,7 @@ body.bk-open #bk-models-popup .bk-mp-section { display: flex; flex-direction: co
 body.bk-open #bk-models-popup .bk-mp-label, body.bk-open #bk-scene-art-popup .bk-mp-label { font-size: 0.86rem; font-weight: 700; color: var(--neco-ink); }
 body.bk-open #bk-models-popup .bk-mp-textarea, body.bk-open #bk-scene-art-popup .bk-mp-textarea { width: 100%; min-height: 3.4rem; padding: 0.5rem 0.65rem; border: 1px solid var(--neco-border); border-radius: 0.55rem; background: var(--neco-surface); color: var(--neco-ink); font: inherit; resize: vertical; }
 body.bk-open #bk-models-popup .bk-mp-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+#bk-root .bk-bubble-badge[data-bk-badge='aside'] { border-style: dashed; background: var(--bk-tray); color: var(--bk-ink-quiet); }
+#bk-root .bk-live-caret { display: inline-block; margin-inline-start: 0.3rem; }
+#bk-root[data-bk-flow='pages'] .bk-pager[data-bk-docked] .bk-page{max-height:min(20rem,30dvh)}
 

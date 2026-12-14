@@ -1,114 +1,276 @@
-// Live streaming story preview rendered inside the working status card.
-// Uses isolated Text nodes only (never innerHTML) and never touches saved
-// campaign state or enables action buttons before the authoritative commit.
+/* Live story streaming into real VN bubbles and live stage actors. */
 
-export function createLiveStoryPresenter(container) {
-    const beats = new Map();
-    let rulingEl = null;
-    let beatsEl = null;
+import { h } from '../ui.js';
+import { classifyBubbleToneDetail } from '../shared/bubble-tone.js';
+import { hasPersonaSpriteArt, personaNameOf, personaSpriteOf, speakerOf } from '../shared/beats.js';
+import { renderBubble } from './bubble.js';
 
-    function ensureRuling(text) {
-        if (!text) {
-            rulingEl?.remove();
-            rulingEl = null;
-            return;
-        }
-        if (!rulingEl) {
-            rulingEl = document.createElement('p');
-            rulingEl.className = 'bk-ruling bk-ruling-check';
-            container.prepend(rulingEl);
-        }
-        rulingEl.textContent = String(text);
+const clean = value => (typeof value === 'string' ? value.trim() : '');
+
+function makeBeat(raw, view) {
+    const tag = raw.tag || 'narrate';
+    const text = typeof raw.text === 'string' ? raw.text : '';
+    const speaker = speakerOf({ tag, speaker: raw.speaker || '', expression: raw.expression || 'neutral', text }, view || {});
+    const isGm = speaker.role === 'gm';
+    const detail = classifyBubbleToneDetail({ tag, role: speaker.role, expression: speaker.expression, text });
+    return {
+        kind: 'line',
+        tag,
+        role: speaker.role,
+        speakerId: speaker.id,
+        speakerKey: speaker.speakerKey,
+        speakerName: (!isGm && clean(raw.speakerName)) || speaker.name,
+        roleLabel: speaker.roleLabel,
+        expression: speaker.expression,
+        portraitUrl: speaker.portraitUrl,
+        isSpriteArt: Boolean(speaker.isSpriteArt),
+        isCatArt: speaker.isCatArt,
+        text,
+        tone: detail.tone,
+        toneMixed: detail.mixed,
+        badge: tag === 'player' ? 'Written by the Game Master' : (tag === 'aside' && !isGm ? 'Aside' : ''),
+        badgeTone: tag === 'player' ? 'gm-voice' : (tag === 'aside' && !isGm ? 'aside' : ''),
+        source: 'live',
+        live: true,
+    };
+}
+
+function syncTextInPlace(entry, text) {
+    const p = entry.textNode;
+    if (!p) return;
+    const node = p.firstChild;
+    if (node && node.nodeType === 3) {
+        if (node.nodeValue !== text) node.nodeValue = text;
+    } else {
+        p.insertBefore(document.createTextNode(text), p.firstChild || null);
     }
-
-    function ensureBeatsBox() {
-        if (!beatsEl) {
-            beatsEl = document.createElement('div');
-            beatsEl.className = 'bk-narration';
-            container.append(beatsEl);
-        }
-        return beatsEl;
+    if (!entry.done) {
+        if (!entry.caret) entry.caret = h('span', { class: 'bk-working-dot bk-live-caret', 'aria-hidden': 'true' });
+        if (entry.caret.parentNode !== p) p.appendChild(entry.caret);
+    } else if (entry.caret && entry.caret.parentNode === p) {
+        p.removeChild(entry.caret);
     }
-
-    function clearBeats() {
-        beats.clear();
-        beatsEl?.remove();
-        beatsEl = null;
+    const detail = classifyBubbleToneDetail({ tag: entry.beat.tag, role: entry.beat.role, expression: entry.beat.expression, text });
+    entry.beat.text = text;
+    entry.beat.tone = detail.tone;
+    entry.beat.toneMixed = detail.mixed;
+    if (entry.node) {
+        entry.node.dataset.bkLineTone = detail.tone;
+        if (detail.mixed) entry.node.dataset.bkToneMixed = 'true';
+        else delete entry.node.dataset.bkToneMixed;
     }
+}
 
-    function ensureBeat(index, { kind = 'narrate', speaker = null, speakerName = null } = {}) {
-        let entry = beats.get(index);
-        if (entry) return entry;
-        const p = document.createElement('p');
-        let speakerEl = null;
-        const label = String(speakerName || (kind === 'player' ? 'You' : speaker) || '').trim();
-        if ((kind === 'say' || kind === 'player') && label) {
-            speakerEl = document.createElement('strong');
-            speakerEl.className = 'bk-ruling-check';
-            speakerEl.textContent = `${label}: `;
-            p.append(speakerEl);
-        }
-        const textNode = document.createTextNode('');
-        p.append(textNode);
-        ensureBeatsBox().append(p);
-        entry = { index, kind, speaker, speakerName: label, element: p, speakerEl, textNode };
-        beats.set(index, entry);
+export function createLiveStoryController({ getView, kittyless = false, onChange, onProp } = {}) {
+    let list = [];
+    let prop = null;
+
+    const latestBeat = () => (list.length ? list[list.length - 1].beat : null);
+    const notify = structural => onChange?.({ structural, latestBeat: latestBeat() });
+
+    function buildNode(entry) {
+        entry.beat = makeBeat(entry.raw, typeof getView === 'function' ? getView() : {});
+        const node = renderBubble(entry.beat, { kittyless });
+        node.dataset.bkLive = 'true';
+        node.dataset.bkBeatIndex = String(entry.index);
+        entry.node = node;
+        entry.textNode = node.querySelector('.bk-bubble-text');
+        entry.caret = null;
+        syncTextInPlace(entry, entry.raw.text);
         return entry;
     }
 
-    function syncVisibility() {
-        const hasContent = Boolean(rulingEl) || beats.size > 0;
-        container.hidden = !hasContent;
-        container.dataset.bkLiveStory = hasContent ? 'active' : 'idle';
+    function ensure(index, raw) {
+        const hit = list.find(e => e.index === index);
+        if (hit) return hit;
+        const entry = {
+            index,
+            done: Boolean(raw.done),
+            raw: {
+                tag: raw.tag || 'narrate',
+                speaker: raw.speaker || '',
+                speakerName: raw.speakerName || '',
+                expression: raw.expression || 'neutral',
+                text: typeof raw.text === 'string' ? raw.text : '',
+            },
+            beat: null,
+            node: null,
+            textNode: null,
+            caret: null,
+        };
+        buildNode(entry);
+        list.push(entry);
+        list.sort((a, b) => a.index - b.index);
+        return entry;
     }
 
     function apply(event) {
         if (!event || typeof event !== 'object') return false;
-        const type = event.type;
-        if (type === 'story-start') {
-            clearBeats();
-            ensureRuling(event.rulingSummary || '');
-        } else if (type === 'story-reset') {
-            clearBeats();
-        } else if (type === 'beat-start') {
-            const idx = Number.isInteger(event.beatIndex) ? event.beatIndex : beats.size;
-            ensureBeat(idx, { kind: event.kind, speaker: event.speaker, speakerName: event.speakerName });
-        } else if (type === 'story-chunk') {
-            const idx = Number.isInteger(event.beatIndex) ? event.beatIndex : Math.max(0, beats.size - 1);
-            const entry = ensureBeat(idx, {});
-            if (typeof event.delta === 'string' && event.delta.length) {
-                entry.textNode.appendData(event.delta);
-            }
-        } else if (type === 'beat-end') {
-            const idx = Number.isInteger(event.beatIndex) ? event.beatIndex : Math.max(0, beats.size - 1);
-            const entry = ensureBeat(idx, { kind: event.kind, speaker: event.speaker, speakerName: event.speakerName });
-            if (typeof event.text === 'string') {
-                entry.textNode.data = event.text;
-            }
-        } else if (type === 'story-snapshot') {
-            clearBeats();
-            ensureRuling(event.rulingSummary || '');
-            if (Array.isArray(event.beats)) {
-                for (const beat of event.beats) {
-                    const idx = Number.isInteger(beat?.beatIndex) ? beat.beatIndex : beats.size;
-                    const entry = ensureBeat(idx, { kind: beat?.kind, speaker: beat?.speaker, speakerName: beat?.speakerName });
-                    entry.textNode.data = String(beat?.text || '');
-                }
-            }
+        const { type } = event;
+        if (type === 'story-start' || type === 'story-reset') {
+            list = [];
+            prop = null;
+            notify(true);
+            return true;
         }
-        syncVisibility();
-        return !container.hidden;
+        if (type === 'story-snapshot') {
+            list = [];
+            prop = event.prop || null;
+            for (const beat of Array.isArray(event.beats) ? event.beats : []) {
+                ensure(Number.isInteger(beat.beatIndex) ? beat.beatIndex : list.length, { ...beat, text: beat.text ?? beat.fullText ?? '' });
+            }
+            if (prop) onProp?.(prop);
+            notify(true);
+            return true;
+        }
+        if (type === 'story-prop') {
+            if (event.prop && typeof event.prop === 'object') {
+                prop = event.prop;
+                onProp?.(prop);
+            }
+            return true;
+        }
+        if (type === 'beat-start') {
+            ensure(Number.isInteger(event.beatIndex) ? event.beatIndex : list.length, event).done = false;
+            notify(true);
+            return true;
+        }
+        if (type === 'story-chunk' || type === 'beat-delta') {
+            const idx = Number.isInteger(event.beatIndex) ? event.beatIndex : Math.max(0, list.length - 1);
+            const existed = list.some(e => e.index === idx);
+            const entry = ensure(idx, event);
+            entry.raw.text = typeof event.fullText === 'string' ? event.fullText : `${entry.raw.text}${event.delta ?? event.text ?? ''}`;
+            syncTextInPlace(entry, entry.raw.text);
+            notify(!existed);
+            return true;
+        }
+        if (type === 'beat-end') {
+            const idx = Number.isInteger(event.beatIndex) ? event.beatIndex : Math.max(0, list.length - 1);
+            const entry = ensure(idx, event);
+            entry.done = true;
+            if (typeof event.fullText === 'string' || typeof event.text === 'string') entry.raw.text = event.fullText ?? event.text;
+            syncTextInPlace(entry, entry.raw.text);
+            notify(false);
+            return true;
+        }
+        if (type === 'beat-replace') {
+            const idx = Number.isInteger(event.beatIndex) ? event.beatIndex : -1;
+            if (event.removed) {
+                const prev = list.length;
+                list = list.filter(e => e.index !== idx);
+                if (list.length !== prev) notify(true);
+                return true;
+            }
+            const hit = list.find(e => e.index === idx);
+            const nextRaw = {
+                tag: event.tag || hit?.raw.tag || 'narrate',
+                speaker: event.speaker ?? hit?.raw.speaker ?? '',
+                speakerName: event.speakerName ?? hit?.raw.speakerName ?? '',
+                expression: event.expression || hit?.raw.expression || 'neutral',
+                text: event.fullText ?? event.text ?? hit?.raw.text ?? '',
+            };
+            if (!hit) {
+                const created = ensure(idx >= 0 ? idx : list.length, { ...nextRaw, done: true });
+                created.done = true;
+                syncTextInPlace(created, nextRaw.text);
+                notify(true);
+                return true;
+            }
+            const headChanged = hit.raw.tag !== nextRaw.tag || hit.raw.speaker !== nextRaw.speaker || hit.raw.expression !== nextRaw.expression;
+            hit.raw = nextRaw;
+            hit.done = true;
+            if (headChanged) {
+                const oldNode = hit.node;
+                buildNode(hit);
+                if (oldNode?.parentNode) oldNode.parentNode.replaceChild(hit.node, oldNode);
+                notify(true);
+            } else {
+                syncTextInPlace(hit, nextRaw.text);
+                notify(false);
+            }
+            return true;
+        }
+        return false;
     }
 
-    function clear() {
-        clearBeats();
-        ensureRuling('');
-        syncVisibility();
+    function stageBeat(flow, currentBeat, currentKind) {
+        const beat = latestBeat();
+        if (!beat) return null;
+        if (flow === 'scroll') return beat;
+        const neutral = !currentBeat || currentKind === 'working' || (currentBeat.role === 'gm' && currentBeat.tag === 'narrate') || currentBeat.live;
+        const actor = beat.role === 'npc' || beat.role === 'party' || beat.role === 'player';
+        return neutral && actor ? beat : null;
+    }
+
+    function buildPages({ view, state, battle, battleView, isOpeningWaiting, pendingRuling, shortReport, tray, names, rolledShown, setRolledShown, allBeats, pageLimit }) {
+        if (!list.length) return null;
+        const pages = [];
+        const add = (cls, firstPrefix = null, dataset = null) => {
+            list.forEach((entry, i) => {
+                allBeats.push(entry.beat);
+                const props = { class: `bk-page-inner ${cls} is-live`, 'data-i18n-ignore': 'true' };
+                if (dataset) props.dataset = dataset;
+                pages.push({ kind: 'beat', live: true, label: entry.beat.speakerName, beat: entry.beat, node: h('div', props, [i === 0 ? firstPrefix : null, entry.node].filter(Boolean)) });
+            });
+        };
+        if (battle && state.phase === 'narrating') {
+            const rBeats = battleView?.reportBeats?.(view, { short: shortReport }) || [];
+            allBeats.push(...rBeats);
+            for (const beat of rBeats) pages.push({ kind: 'beat', label: beat.speakerName, beat, node: h('div', { class: 'bk-page-inner bk-entry is-battle', 'data-i18n-ignore': 'true' }, [renderBubble(beat, { kittyless })]) });
+            add('bk-entry is-battle');
+            const baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${pageLimit}`;
+            return { pages, baseKey, contentKey: `${baseKey}:${state.phase}:live:${list.length}`, dockWorking: true };
+        }
+        if (isOpeningWaiting) {
+            add('bk-opening');
+            const baseKey = `opening:${pageLimit}`;
+            return { pages, baseKey, contentKey: `${baseKey}:live:${list.length}`, dockWorking: true };
+        }
+        const turns = Array.isArray(state.turns) ? state.turns : [];
+        if (pendingRuling && !turns.some(t => t.n === pendingRuling.n)) {
+            const ruling = tray(pendingRuling, names);
+            if (ruling && rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
+            setRolledShown(pendingRuling.n);
+            const ds = { turn: String(pendingRuling.n) };
+            if (pendingRuling.spoken) {
+                const spokenBeat = {
+                    kind: 'spoken', tag: 'player', role: 'player', speakerId: 'pc',
+                    speakerName: personaNameOf(view), roleLabel: 'Your character', expression: 'neutral',
+                    portraitUrl: personaSpriteOf(view, 'neutral'), isSpriteArt: hasPersonaSpriteArt(view),
+                    isCatArt: false, text: pendingRuling.spoken, badge: 'You said', badgeTone: 'player',
+                };
+                allBeats.push(spokenBeat);
+                pages.push({ kind: 'beat', label: spokenBeat.speakerName, beat: spokenBeat, node: h('div', { class: 'bk-page-inner bk-entry is-pending', dataset: ds, 'data-i18n-ignore': 'true' }, [ruling, renderBubble(spokenBeat, { kittyless })].filter(Boolean)) });
+                add('bk-entry', null, ds);
+            } else {
+                add('bk-entry', ruling, ds);
+            }
+            const baseKey = `turn:${pendingRuling.n}:${pageLimit}`;
+            return { pages, baseKey, contentKey: `${baseKey}:${state.phase}:live:${list.length}`, dockWorking: state.phase === 'narrating' };
+        }
+        const isEnding = state.status === 'ending' || state.phase === 'ending';
+        if (state.phase === 'narrating' || isEnding) {
+            add('bk-entry');
+            const turnNum = Number(state.turn) || (turns.reduce((m, t) => Math.max(m, Number(t.n) || 0), 0) + 1);
+            const baseKey = isEnding ? `epilogue:${pageLimit}` : `turn:${turnNum}:${pageLimit}`;
+            return { pages, baseKey, contentKey: `${baseKey}:${state.phase}:live:${list.length}`, dockWorking: true };
+        }
+        return null;
+    }
+
+    function scrollNodes(className = 'bk-scroll-beats is-live') {
+        return list.length ? h('div', { class: className, 'data-i18n-ignore': 'true' }, list.map(e => e.node)) : null;
     }
 
     return {
         apply,
-        clear,
-        hasContent: () => !container.hidden,
+        buildPages,
+        clear() { list = []; prop = null; },
+        entries: () => list,
+        hasBeats: () => list.length > 0,
+        latestBeat,
+        prop: () => prop,
+        scrollNodes,
+        stageBeat,
     };
 }
