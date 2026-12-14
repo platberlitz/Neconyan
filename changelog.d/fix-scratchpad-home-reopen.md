@@ -1,0 +1,1 @@
+Going to **Home** from an open chat and using **General Scratchpad** no longer reopens that chat or drops your chosen **Home** persona when a background chat refresh or **Conversation** close event runs.

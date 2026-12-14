@@ -58,4 +58,11 @@ describe('Home persona choice driven by real events', () => {
         await eventSource.emit(event_types.CHAT_CHANGED);
         expect(homePersonaChoice()).toBe('');
     });
+
+    test('a same-chat refresh keeps a hand-picked Home persona', async () => {
+        home.visible = true;
+        await eventSource.emit(event_types.PERSONA_CHANGED, 'Kris.png', { automatic: false });
+        await eventSource.emit(event_types.CHAT_CHANGED, 'Nova - 1', { sameChat: true });
+        expect(homePersonaChoice()).toBe('Kris.png');
+    });
 });
