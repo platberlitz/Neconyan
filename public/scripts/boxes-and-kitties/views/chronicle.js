@@ -61,7 +61,7 @@ function chronicleViewShape(chronicle) {
 
 function renderLinesOrProse(lines, fallbackText, viewShape, kittyless) {
     if (Array.isArray(lines) && lines.length) {
-        const hasSpeakers = lines.some(line => line?.tag === 'say' || line?.tag === 'player');
+        const hasSpeakers = lines.some(line => line?.tag === 'say' || line?.tag === 'player' || (line?.tag === 'aside' && line?.speaker));
         if (hasSpeakers) {
             const beats = beatsForLines(lines, fallbackText, viewShape);
             return h('div', { class: 'bk-chronicle-bubbles' }, beats.map(beat => renderBubble(beat, { kittyless, compact: true })));
@@ -290,7 +290,10 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
             h('div', { class: 'bk-chronicle-ending', dataset: { bkEnding: ending.class || 'none', i18nIgnore: '' } }, [
                 h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class) }),
                 ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class) }) : null,
-                epilogue.length ? h('div', { class: 'bk-narration bk-epilogue' }, epilogue.map(text => h('p', { text }))) : null,
+                (epilogue.length || (Array.isArray(chronicle.epilogue?.lines) && chronicle.epilogue.lines.length))
+                    ? (renderLinesOrProse(chronicle.epilogue?.lines, chronicle.epilogue?.text, viewShape, kittyless)
+                        || h('div', { class: 'bk-narration bk-epilogue' }, epilogue.map(text => h('p', { text }))))
+                    : null,
                 epitaph ? h('p', { class: 'bk-epitaph', text: epitaph }) : null,
             ]),
             sectionTitle('Colophon'),

@@ -8,7 +8,7 @@ import { crashPoint } from './crash-points.js';
 import { appendBatch, buildBatch, genesisHash, readLog } from './events.js';
 import { fsyncDirectory, readJson, writeFileAtomic } from './files.js';
 import { StoreError, archiveDir, archiveRoot, assertCampaignId, campaignDir, campaignFile, campaignsDir } from './paths.js';
-import { publicSheet, publicTurn } from './public.js';
+import { publicLines, publicSheet, publicTurn } from './public.js';
 import { publicStageProp } from '../stage-prop-html.js';
 import { reduce } from './reducer.js';
 import { CAMPAIGN_SCHEMA, CHRONICLE_SCHEMA, SEAL_SCHEMA, WORLD_SCHEMA } from './schemas.js';
@@ -173,6 +173,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         opening: state.opening ? {
             text: state.opening.text,
             source: state.opening.source,
+            ...(publicLines(state.opening.lines) ? { lines: publicLines(state.opening.lines) } : {}),
             ...(publicStageProp(state.opening.prop) ? { prop: publicStageProp(state.opening.prop) } : {}),
         } : null,
         turns,
@@ -180,7 +181,11 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         battles: (state.battles ?? []).map(battle => ({ ...battle })),
         party: chronicleParty(state.party),
         assets: freezeChronicleAssets(state.assets),
-        epilogue: state.epilogue ? { text: state.epilogue.text, source: state.epilogue.source } : null,
+        epilogue: state.epilogue ? {
+            text: state.epilogue.text,
+            source: state.epilogue.source,
+            ...(publicLines(state.epilogue.lines) ? { lines: publicLines(state.epilogue.lines) } : {}),
+        } : null,
         epitaph: state.epilogue?.epitaph ?? '',
         customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
         ...(typeof state.table?.useArtPacks === 'boolean' ? { useArtPacks: state.table.useArtPacks } : {}),

@@ -227,4 +227,42 @@ describe('Boxes & Kitties public projection', () => {
         state.choices.campaignRerollsUsed = 5;
         expect(publicCampaign(campaign, world, state).state.choices.rerollsLeft).toBe(0);
     });
+
+    it('preserves speaker and expression on NPC aside lines across opening, turns, battle and epilogue', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        state.opening = {
+            text: 'Fog over the quay.',
+            lines: [
+                { tag: 'narrate', text: 'Fog over the quay.' },
+                { tag: 'aside', text: 'Mind the wet timber.' },
+                { tag: 'aside', speaker: 'ada', expression: 'wary', text: 'Nobody told the harbourmaster.' },
+            ],
+        };
+        state.turns = [{
+            n: 1,
+            at: 1700000000000,
+            sceneId: 'quay',
+            choice: { id: 'c1', text: 'Inspect latch', kind: 'act' },
+            ruling: { outcome: 'success', summary: 'Latch lifts.' },
+            narration: 'Latch lifts.',
+            lines: [
+                { tag: 'narrate', text: 'The latch lifts cleanly.' },
+                { tag: 'aside', speaker: 'ada', expression: 'smug', text: 'She oiled it yesterday.' },
+            ],
+        }];
+        state.epilogue = {
+            kind: 'victory',
+            text: 'The harbour clears.',
+            lines: [
+                { tag: 'narrate', text: 'The harbour clears.' },
+                { tag: 'aside', speaker: 'ada', expression: 'pleased', text: 'About time.' },
+            ],
+        };
+        const view = publicCampaign(campaignFor(), world, state);
+        expect(view.state.opening.lines[1]).toEqual({ tag: 'aside', text: 'Mind the wet timber.' });
+        expect(view.state.opening.lines[2]).toEqual({ tag: 'aside', speaker: 'ada', expression: 'wary', text: 'Nobody told the harbourmaster.' });
+        expect(view.state.turns[0].lines[1]).toEqual({ tag: 'aside', speaker: 'ada', expression: 'smug', text: 'She oiled it yesterday.' });
+        expect(view.state.epilogue.lines[1]).toEqual({ tag: 'aside', speaker: 'ada', expression: 'pleased', text: 'About time.' });
+    });
 });

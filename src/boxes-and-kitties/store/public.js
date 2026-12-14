@@ -101,11 +101,15 @@ function publicTurnSet(set) {
 const LINE_TAGS = new Set(['narrate', 'say', 'aside', 'player']);
 
 /** Typed narration lines for the browser; null when the entry has none. */
-function publicLines(lines) {
+export function publicLines(lines) {
     if (!Array.isArray(lines)) return null;
     return lines.filter(line => LINE_TAGS.has(line?.tag)).map(line => ({
         tag: line.tag,
-        ...(line.tag === 'say' || line.tag === 'player' ? { speaker: text(line.speaker) || (line.tag === 'player' ? 'pc' : ''), expression: text(line.expression) || 'neutral' } : {}),
+        ...(line.tag === 'say' || line.tag === 'player'
+            ? { speaker: text(line.speaker) || (line.tag === 'player' ? 'pc' : ''), expression: text(line.expression) || 'neutral' }
+            : (line.tag === 'aside' && text(line.speaker)
+                ? { speaker: text(line.speaker), expression: text(line.expression) || 'neutral' }
+                : {})),
         text: text(line.text),
     }));
 }

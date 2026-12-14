@@ -415,7 +415,7 @@ export function verifyNarration(parsedOrText, ctx = {}) {
     }
     for (const flag of parsed?.flags ?? []) {
         if (flag === 'pc-say' && ctx?.writeForPlayer) continue;
-        if (['numbers', 'choice-list', 'what-next', 'pc-say', 'pc-echo', 'pc-over-limit', 'unknown-speaker', 'reasoning'].includes(flag)) {
+        if (['numbers', 'choice-list', 'what-next', 'pc-say', 'pc-echo', 'pc-over-limit', 'unknown-speaker', 'aside-unknown-speaker', 'reasoning'].includes(flag)) {
             advisories.push(flag);
         }
     }
@@ -452,6 +452,6 @@ export function repairHintFor(errors) {
     return [
         'Your last reply broke the format or the ruling. Fix these points and write the whole reply again:',
         ...lines.map(line => `- ${line}`),
-        'Use only @narrate:, @say speakerId (expression): and @aside: lines.',
+        'Use only @narrate:, @say speakerId (expression):, @aside: (Game Master) and @aside speakerId (expression): lines.',
     ].join('\n');
 }

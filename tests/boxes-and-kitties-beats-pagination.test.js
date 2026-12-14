@@ -112,4 +112,22 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(res.primary).toBeNull();
         expect(res.secondary).toMatchObject({ role: 'gm', state: 'dimmed' });
     });
+
+    test('resolves NPC asides under the NPC with an Aside badge while keeping empty asides as GM', async () => {
+        const { beatsForLines } = await import('../public/scripts/boxes-and-kitties/shared/beats.js');
+        const view = {
+            gm: { displayName: 'Beau', portrait: 'img/boxes-and-kitties/gm-beau-neutral.webp' },
+            state: {
+                sheet: { name: 'Pip' },
+                npcs: [{ id: 'ada', name: 'Ada Marsh', role: 'harbourmaster', sprite: 'img/boxes-and-kitties/ada.webp' }],
+                party: [],
+            },
+        };
+        const beats = beatsForLines([
+            { tag: 'aside', text: 'Keep your eyes peeled.' },
+            { tag: 'aside', speaker: 'ada', expression: 'smug', text: 'She hid the spare key.' },
+        ], '', view);
+        expect(beats[0]).toMatchObject({ role: 'gm', speakerName: 'Beau', tag: 'aside', badge: '' });
+        expect(beats[1]).toMatchObject({ role: 'npc', speakerId: 'ada', speakerName: 'Ada Marsh', tag: 'aside', expression: 'smug', badge: 'Aside', badgeTone: 'aside' });
+    });
 });

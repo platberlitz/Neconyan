@@ -174,7 +174,7 @@ export function narrationHint(failed, ctx) {
         'Your last reply does not match the ruling. Write the whole reply again and fix these points:',
         ...failed.filter(key => J3_HINTS[key]).map(key => `- ${J3_HINTS[key]}`),
         must.length ? `- The ruling says: ${must.join(' ')}` : '',
-        'Use only @narrate:, @say speakerId (expression): and @aside: lines.',
+        'Use only @narrate:, @say speakerId (expression):, @aside: (Game Master) and @aside speakerId (expression): lines.',
     ].filter(Boolean).join('\n');
 }
 

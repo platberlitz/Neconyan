@@ -183,6 +183,52 @@ describe('parseNarration', () => {
         const pcLine = clipped.lines.find(line => line.tag === 'player');
         expect(pcLine.text.length).toBeLessThanOrEqual(200);
     });
+
+    it('parses NPC asides with speaker + expression, reversed form, separate GM/NPC caps, dead/unknown/pc guards, and round-trips cleanly', () => {
+        const text = [
+            '@narrate: Rain rattles the brass lantern over the pier.',
+            '@aside: Bold choice, checking the latch in a gale.',
+            '@aside npc-mira (smug): Nobody remembers the cellar bolt.',
+            '@aside (worried) Mira: Second character aside should be capped.',
+            '@aside ghost (grim): Unknown speaker demotes to narrate.',
+            '@aside npc-hob (grim): Dead speaker drops.',
+            '@aside pc (wry): Player aside only when writeForPlayer is on.',
+        ].join('\n');
+        const parsed = parseNarration(text, {
+            speakers: SPEAKERS,
+            names: { 'npc-mira': 'Mira Holt', 'npc-hob': 'Old Sal' },
+            aliases: { holt: 'npc-mira' },
+            writeForPlayer: false,
+        });
+        expect(parsed.ok).toBe(true);
+        expect(parsed.flags).toContain('aside-unknown-speaker');
+        expect(parsed.flags).toContain('dead-speaker');
+        expect(parsed.flags).toContain('aside-over-limit');
+        expect(parsed.lines).toEqual([
+            { tag: 'narrate', text: 'Rain rattles the brass lantern over the pier.' },
+            { tag: 'aside', text: 'Bold choice, checking the latch in a gale.' },
+            { tag: 'aside', speaker: 'npc-mira', expression: 'smug', text: 'Nobody remembers the cellar bolt.' },
+            { tag: 'narrate', text: 'Unknown speaker demotes to narrate.' },
+        ]);
+
+        // Reversed head `@aside (expr) Name:` resolves by display name / first word / alias
+        const reversed = parseNarration('@narrate: The gate clicks.\n@aside (worried) Holt: Keep your voice down.', {
+            speakers: SPEAKERS,
+            names: { 'npc-mira': 'Mira Holt' },
+            aliases: { holt: 'npc-mira' },
+        });
+        expect(reversed.lines[1]).toEqual({ tag: 'aside', speaker: 'npc-mira', expression: 'worried', text: 'Keep your voice down.' });
+
+        // Round-trip renderLines preserves speaker & expression on NPC asides
+        expect(renderLines(reversed.lines)).toBe('@narrate: The gate clicks.\n@aside npc-mira (worried): Keep your voice down.');
+
+        // PC aside allowed when writeForPlayer is true
+        const pcAside = parseNarration('@narrate: Fog coils.\n@aside pc (smug): Never a quiet dock.', {
+            speakers: SPEAKERS,
+            writeForPlayer: true,
+        });
+        expect(pcAside.lines[1]).toEqual({ tag: 'aside', speaker: 'pc', expression: 'smug', text: 'Never a quiet dock.' });
+    });
 });
 
 describe('plainNarration', () => {
@@ -192,7 +238,8 @@ describe('plainNarration', () => {
             { tag: 'say', speaker: 'npc-mira', expression: 'grim', text: 'Inside.' },
             { tag: 'player', speaker: 'pc', expression: 'wry', text: 'Right behind you.' },
             { tag: 'aside', text: 'I brought an umbrella.' },
+            { tag: 'aside', speaker: 'npc-mira', expression: 'smug', text: 'It leaks.' },
         ];
-        expect(plainNarration(lines, { 'npc-mira': 'Mira', pc: 'Pip' })).toBe('Rain.\n\nMira: Inside.\n\nPip: Right behind you.\n\n(I brought an umbrella.)');
+        expect(plainNarration(lines, { 'npc-mira': 'Mira', pc: 'Pip' })).toBe('Rain.\n\nMira: Inside.\n\nPip: Right behind you.\n\n(I brought an umbrella.)\n\nMira: (It leaks.)');
     });
 });

@@ -192,7 +192,7 @@ export function enforceHouseVoiceOnLines(lines, gm, meta = {}) {
     if (policy.requireKaomoji && list.length > 0) {
         const hostIds = new Set(policy.hostSpeakerIds);
         const alreadyHas = list.some(line => {
-            if (line.tag === 'aside' || line.tag === 'narrate') return hasKaomoji(line.text);
+            if ((line.tag === 'aside' && !line.speaker) || line.tag === 'narrate') return hasKaomoji(line.text);
             if (line.tag === 'say' && hostIds.has(line.speaker)) return hasKaomoji(line.text);
             return false;
         });
@@ -204,7 +204,7 @@ export function enforceHouseVoiceOnLines(lines, gm, meta = {}) {
                 bad: Boolean(meta.bad || meta.critical),
                 seed: list.map(line => line.text).join('|'),
             });
-            const asideIdx = list.findIndex(line => line.tag === 'aside');
+            const asideIdx = list.findIndex(line => line.tag === 'aside' && !line.speaker);
             const hostSayIdx = list.findIndex(line => line.tag === 'say' && hostIds.has(line.speaker));
             let lastNarrateIdx = -1;
             for (let i = list.length - 1; i >= 0; i -= 1) {

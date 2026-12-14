@@ -144,7 +144,9 @@ export function renderBubble(beat, options = {}) {
         ]);
     }
 
-    const expr = tag === 'say' || tag === 'player' ? expressionLabel(beat?.expression) : '';
+    const expr = (tag === 'say' || tag === 'player' || (tag === 'aside' && role !== 'gm'))
+        ? expressionLabel(beat?.expression)
+        : '';
     const headChildren = [
         h('span', { class: 'bk-bubble-name', text: speakerName }),
     ];

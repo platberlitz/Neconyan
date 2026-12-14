@@ -100,6 +100,7 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 names: ctx.names ?? {},
                 ...voiceOpts,
                 asidesPerTurn: Math.min(NARRATION_LIMITS.asidesPerTurn, ctx.gm?.voiceSheet?.asides?.maxPerTurn ?? 1),
+                characterAsidesPerTurn: NARRATION_LIMITS.characterAsidesPerTurn,
                 epilogue,
                 aliases: ctx.speakerAliases ?? {},
                 silenced: ctx.silenced ?? [],

@@ -20,6 +20,7 @@ export const NARRATION_LIMITS = Object.freeze({
     maxChars: 1800,
     epitaphChars: 120,
     asidesPerTurn: 1,
+    characterAsidesPerTurn: 1,
     playerLinesPerTurn: 2,
     playerLineChars: 200,
 });
@@ -47,7 +48,8 @@ function isPlayerSpokenEcho(lineText, spokenText) {
 }
 
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
-const SAY_HEAD = /^([a-z0-9][a-z0-9 _'-]{0,47}?)(?:\s*\(\s*([a-z]+)\s*\))?$/i;
+const SAY_HEAD = /^([a-z0-9][a-z0-9 _'.-]{0,47}?)(?:\s*\(\s*([a-z]+)\s*\))?$/i;
+const REVERSED_SAY_HEAD = /^\(\s*([a-z]+)\s*\)\s+([a-z0-9][a-z0-9 _'.-]{0,47})$/i;
 const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z]+)\s*\))?$/i;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
 const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
@@ -153,12 +155,66 @@ function splitProse(paragraph, activeSpeakers) {
     return [{ tag: 'narrate', text }];
 }
 
+function parseSpeakerHead(head) {
+    const trimmed = clean(head);
+    if (!trimmed) return { rawSpeaker: '', rawExpr: '' };
+    const reversed = trimmed.match(REVERSED_SAY_HEAD);
+    if (reversed) return { rawSpeaker: clean(reversed[2]), rawExpr: clean(reversed[1]) };
+    const exprOnly = trimmed.match(/^\(\s*([a-z]+)\s*\)$/i);
+    if (exprOnly) return { rawSpeaker: '', rawExpr: clean(exprOnly[1]) };
+    const standard = trimmed.match(SAY_HEAD);
+    if (standard) return { rawSpeaker: clean(standard[1]), rawExpr: clean(standard[2] ?? '') };
+    return { rawSpeaker: trimmed, rawExpr: '' };
+}
+
+/**
+ * Resolves a speaker token from @say or @aside heads against aliases, exact speaker IDs,
+ * and case-insensitive display names or first words.
+ */
+export function resolveSpeaker(rawName, { speakers = {}, aliases = {}, names = {} } = {}) {
+    const named = clean(rawName).toLowerCase();
+    if (!named) return '';
+    const slugged = named.replace(/\s+/g, '-');
+    if (Object.hasOwn(aliases, named)) return aliases[named];
+    if (Object.hasOwn(aliases, slugged)) return aliases[slugged];
+    for (const [aliasKey, aliasTarget] of Object.entries(aliases ?? {})) {
+        const lower = clean(aliasKey).toLowerCase();
+        if (lower === named || lower === slugged) return aliasTarget;
+    }
+    if (named === 'pc' || named === 'player') return 'pc';
+    if (Object.hasOwn(speakers, named)) return named;
+    if (Object.hasOwn(speakers, slugged)) return slugged;
+    for (const id of Object.keys(speakers ?? {})) {
+        const lower = id.toLowerCase();
+        if (lower === named || lower === slugged) return id;
+    }
+    const nameEntries = [];
+    for (const [id, rawDisplay] of Object.entries(names ?? {})) {
+        const display = clean(rawDisplay).toLowerCase();
+        if (display) nameEntries.push([id, display]);
+    }
+    for (const [id, info] of Object.entries(speakers ?? {})) {
+        const display = clean(info?.name).toLowerCase();
+        if (display && !nameEntries.some(([existing]) => existing === id)) {
+            nameEntries.push([id, display]);
+        }
+    }
+    for (const [id, display] of nameEntries) {
+        if (display === named) return id;
+    }
+    for (const [id, display] of nameEntries) {
+        const firstWord = display.split(/\s+/)[0];
+        if (firstWord && firstWord === named) return id;
+    }
+    return named;
+}
+
 /**
  * Parses model output into typed lines.
  * @param {string} text
- * @param {{speakers?: Record<string, {alive?: boolean}>, names?: Record<string, string>,
- *   kaomoji?: 'none'|'sparing'|'frequent', asidesPerTurn?: number, maxChars?: number,
- *   epilogue?: boolean, aliases?: Record<string, string>, silenced?: string[]}} [options]
+ * @param {{speakers?: Record<string, {alive?: boolean, name?: string}>, names?: Record<string, string>,
+ *   kaomoji?: 'none'|'sparing'|'frequent', asidesPerTurn?: number, characterAsidesPerTurn?: number,
+ *   maxChars?: number, epilogue?: boolean, aliases?: Record<string, string>, silenced?: string[]}} [options]
  * @returns {{lines: {tag: string, speaker?: string, expression?: string, text: string}[], epitaph: string|null, flags: string[], ok: boolean, chars: number}}
  */
 export function parseNarration(text, options = {}) {
@@ -170,6 +226,7 @@ export function parseNarration(text, options = {}) {
         kaomojiOnHostNarration = false,
         hostSpeakerIds = [],
         asidesPerTurn = NARRATION_LIMITS.asidesPerTurn,
+        characterAsidesPerTurn = NARRATION_LIMITS.characterAsidesPerTurn,
         maxChars = NARRATION_LIMITS.maxChars,
         epilogue = false,
         aliases = {},
@@ -251,8 +308,48 @@ export function parseNarration(text, options = {}) {
             else flags.push('stray-epitaph');
             continue;
         }
-        if (tag === 'narrate' || tag === 'aside') {
-            lines.push({ tag, text: body });
+        if (tag === 'narrate') {
+            lines.push({ tag: 'narrate', text: body });
+            continue;
+        }
+        if (tag === 'aside') {
+            if (!head) {
+                lines.push({ tag: 'aside', text: body });
+                continue;
+            }
+            const parsedHead = parseSpeakerHead(head);
+            if (!parsedHead.rawSpeaker) {
+                lines.push({ tag: 'aside', text: body });
+                continue;
+            }
+            const speaker = resolveSpeaker(parsedHead.rawSpeaker, { speakers, aliases, names });
+            if (speaker === 'pc' || speaker === 'player') {
+                if (!writeForPlayer) {
+                    flags.push('pc-say');
+                    continue;
+                }
+                const exprKey = parsedHead.rawExpr.toLowerCase();
+                const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
+                lines.push({ tag: 'aside', speaker: 'pc', expression, text: body });
+                continue;
+            }
+            if (silenced.includes(speaker)) {
+                flags.push('silenced-speaker');
+                continue;
+            }
+            const known = Object.hasOwn(speakers, speaker) ? speakers[speaker] : null;
+            if (!known) {
+                flags.push('aside-unknown-speaker');
+                lines.push({ tag: 'narrate', text: body });
+                continue;
+            }
+            if (known.alive === false) {
+                flags.push('dead-speaker');
+                continue;
+            }
+            const exprKey = parsedHead.rawExpr.toLowerCase();
+            const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
+            lines.push({ tag: 'aside', speaker, expression, text: body });
             continue;
         }
         if (tag === 'player' || tag === 'pc') {
@@ -261,14 +358,10 @@ export function parseNarration(text, options = {}) {
             continue;
         }
         if (tag === 'say') {
-            const say = head.match(SAY_HEAD);
-            const named = say ? clean(say[1]).toLowerCase() : '';
-            const slugged = named.replace(/\s+/g, '-');
-            const speaker = Object.hasOwn(aliases, named)
-                ? aliases[named]
-                : (Object.hasOwn(aliases, slugged) ? aliases[slugged] : named);
+            const parsedHead = parseSpeakerHead(head);
+            const speaker = resolveSpeaker(parsedHead.rawSpeaker, { speakers, aliases, names });
             if (speaker === 'pc' || speaker === 'player') {
-                pushPlayerLine(body, say?.[2] ?? '');
+                pushPlayerLine(body, parsedHead.rawExpr);
                 continue;
             }
             if (silenced.includes(speaker)) {
@@ -284,7 +377,8 @@ export function parseNarration(text, options = {}) {
                 flags.push('dead-speaker');
                 continue;
             }
-            const expression = say[2] && EXPRESSIONS.includes(say[2].toLowerCase()) ? say[2].toLowerCase() : 'neutral';
+            const exprKey = parsedHead.rawExpr.toLowerCase();
+            const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
             lines.push({ tag: 'say', speaker, expression, text: body });
             continue;
         }
@@ -292,7 +386,8 @@ export function parseNarration(text, options = {}) {
         lines.push({ tag: 'narrate', text: body });
     }
 
-    let asides = 0;
+    let gmAsides = 0;
+    let characterAsides = 0;
     let kaomojiKept = 0;
     const kept = [];
     for (const line of lines) {
@@ -300,9 +395,9 @@ export function parseNarration(text, options = {}) {
             flags.push('what-next');
             return '';
         });
-        if (line.tag === 'aside') {
-            asides += 1;
-            if (asides > asidesPerTurn) {
+        if (line.tag === 'aside' && !line.speaker) {
+            gmAsides += 1;
+            if (gmAsides > asidesPerTurn) {
                 flags.push('aside-over-limit');
                 continue;
             }
@@ -311,6 +406,23 @@ export function parseNarration(text, options = {}) {
                 value = stripKaomoji(value, true);
             } else if (kaomoji === 'sparing') {
                 value = clean(value.replace(KAOMOJI_RE, face => (kaomojiKept++ < 1 ? face : '')));
+            }
+        } else if (line.tag === 'aside' && line.speaker) {
+            characterAsides += 1;
+            if (characterAsides > characterAsidesPerTurn) {
+                flags.push('aside-over-limit');
+                continue;
+            }
+            if (kaomoji === 'none') {
+                if (hasAnyFaceGlyph(value)) {
+                    flags.push('kaomoji');
+                    value = stripKaomoji(value, true);
+                }
+            } else if (kaomojiInDialogue && hostSpeakers.has(line.speaker)) {
+                value = clean(value);
+            } else if (hasKaomoji(value)) {
+                flags.push('kaomoji');
+                value = stripKaomoji(value, false);
             }
         } else if (kaomoji === 'none') {
             if (hasAnyFaceGlyph(value)) {
@@ -359,6 +471,7 @@ export function renderLines(lines) {
     return (lines ?? []).map(line => {
         if (line.tag === 'say') return `@say ${line.speaker} (${line.expression ?? 'neutral'}): ${line.text}`;
         if (line.tag === 'player') return `@say pc (${line.expression ?? 'neutral'}): ${line.text}`;
+        if (line.tag === 'aside' && line.speaker) return `@aside ${line.speaker} (${line.expression ?? 'neutral'}): ${line.text}`;
         return `@${line.tag}: ${line.text}`;
     }).join('\n');
 }
@@ -368,6 +481,11 @@ export function plainNarration(lines, names = {}) {
     return (lines ?? []).map(line => {
         if (line.tag === 'say') return `${names[line.speaker] ?? line.speaker}: ${line.text}`;
         if (line.tag === 'player') return `${names.pc ?? 'You'}: ${line.text}`;
+        if (line.tag === 'aside' && line.speaker) {
+            const who = line.speaker === 'pc' ? (names.pc ?? 'You') : (names[line.speaker] ?? line.speaker);
+            const body = /^\(.*\)$/.test(line.text) ? line.text : `(${line.text})`;
+            return `${who}: ${body}`;
+        }
         if (line.tag === 'aside') return /^\(.*\)$/.test(line.text) ? line.text : `(${line.text})`;
         return line.text;
     }).join('\n\n');

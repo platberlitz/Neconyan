@@ -256,4 +256,29 @@ test('applyTropeGuard opt-in auto-rewrite runs at most 1 pass and rejects mechan
     assert.equal(keptRes.tropeGuard.rewritten, false);
     assert.equal(keptRes.tropeGuard.rewriteFailed, true);
     assert.equal(keptRes.value.plain, draft.value.plain);
+
+    // Case 3: rewrite reassigns an NPC aside to a GM aside -> rejected!
+    const asideDraft = {
+        value: {
+            plain: 'Your heel slides on the wet slate and costs you blood.\n\nGareth: (Not a word about the manifest.)',
+            lines: [
+                { tag: 'narrate', text: 'Your heel slides on the wet slate and costs you blood.' },
+                { tag: 'aside', speaker: 'npc-gareth', expression: 'tense', text: 'Not a word about the manifest.' },
+            ],
+        },
+        source: 'model',
+    };
+    const badAside = fakeStepHarness([
+        'Verdict: Slipped\nCaught:\n- Instant forgiveness for Pip: Too warm.\nFresh pivots:\n- Stay guarded.',
+        '@narrate: Your heel slides on the wet slate and costs you blood.\n@aside: Not a word about the manifest.',
+    ]);
+    const keptAside = await applyTropeGuard(badAside.jobContext, {
+        artifact: asideDraft,
+        ctx: okCtx,
+        binding: { model: 'test-model' },
+        generate: badAside.generate,
+    });
+    assert.equal(keptAside.tropeGuard.rewritten, false);
+    assert.equal(keptAside.tropeGuard.rewriteFailed, true);
+    assert.equal(keptAside.value.lines[1].speaker, 'npc-gareth');
 });

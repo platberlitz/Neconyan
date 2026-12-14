@@ -141,7 +141,7 @@ export function speakerOf(line, view) {
         || speakerId === 'pc'
         || speakerId === 'player'
         || line?.role === 'player'
-        || (tag === 'say' && speakerId && pcName !== 'You' && speakerId.toLowerCase() === pcName.toLowerCase());
+        || ((tag === 'say' || tag === 'aside') && speakerId && pcName !== 'You' && speakerId.toLowerCase() === pcName.toLowerCase());
     if (isPlayer) {
         const expr = clean(line?.expression) || 'neutral';
         const sprite = personaSpriteArtOf(view, expr);
@@ -158,7 +158,7 @@ export function speakerOf(line, view) {
         };
     }
 
-    if (tag === 'narrate' || tag === 'aside' || tag === 'report') {
+    if (tag === 'narrate' || (tag === 'aside' && (!speakerId || speakerId === 'gm')) || tag === 'report') {
         const url = spriteFor(gm.sprites, gmExpr);
         return {
             role: 'gm',
@@ -285,8 +285,12 @@ export function beatsForLines(lines, fallbackText, view, { spoken = '', source =
             text,
             tone: detail.tone,
             toneMixed: detail.mixed,
-            badge: tag === 'player' ? 'Written by the Game Master' : '',
-            badgeTone: tag === 'player' ? 'gm-voice' : '',
+            badge: tag === 'player'
+                ? 'Written by the Game Master'
+                : (tag === 'aside' && speaker.role !== 'gm' ? 'Aside' : ''),
+            badgeTone: tag === 'player'
+                ? 'gm-voice'
+                : (tag === 'aside' && speaker.role !== 'gm' ? 'aside' : ''),
             source,
         });
     }

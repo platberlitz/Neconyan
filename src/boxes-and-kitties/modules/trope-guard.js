@@ -12,7 +12,7 @@ import { parseNarration, renderLines } from '../prompts/narration-format.js';
 import { stripOverreachingPlayerLines } from './narrative.js';
 import { verifyNarration } from '../narration-verify.js';
 import { normaliseTropeGuardSettings, resolveTropeTags } from '../prompts/trope-guard.js';
-import { preservesSpokenSpeakers, spokenSpeakerSequence } from './prose-polish.js';
+import { preservesAsideSpeakers, preservesSpokenSpeakers, spokenSpeakerSequence } from './prose-polish.js';
 import { runBkModelStep } from '../run-step.js';
 
 const SECTION_RE = /^[ \t]*(?:#{1,6}[ \t]+)?(?:[-*+][ \t]+)?(?:\*\*|__)?[ \t]*(verdict|caught|at risk|fresh pivots)[ \t]*(?::[ \t]*(?:\*\*|__)|(?:\*\*|__)[ \t]*:|:)[ \t]*(.*)$/i;
@@ -136,6 +136,9 @@ function checkPreservedDialogue(beforeLines, afterLines) {
     if (!preservesSpokenSpeakers(beforeLines, afterLines)) {
         return { ok: false, code: 'polish-reassigned-speaker', detail: 'Trope rewrite changed a speaker id or reassigned spoken dialogue.' };
     }
+    if (!preservesAsideSpeakers(beforeLines, afterLines)) {
+        return { ok: false, code: 'polish-reassigned-aside', detail: 'Trope rewrite changed a speaker id or reassigned an aside.' };
+    }
     return { ok: true };
 }
 
@@ -154,7 +157,7 @@ export const tropeRewriteModule = {
             `[Full trope list to keep out]\n${tropes.map(tag => `- ${tag}`).join('\n')}`,
             'Rules:',
             '- Rewrite only the moments that use the slipped tropes, replacing each with a fresh, specific, grounded alternative that fits these characters.',
-            '- Preserve the exact tagged line format (@narrate:, @say speakerId (expression):, @aside:, @epitaph:) and keep every speakerId intact (including @say pc for the player character). NEVER change speaker IDs or move spoken lines into @narrate:.',
+            '- Preserve the exact tagged line format (@narrate:, @say speakerId (expression):, @aside:, @aside speakerId (expression):, @epitaph:) and keep every speakerId intact (including @say pc for the player character and character @aside speakerIds). NEVER change speaker IDs or move spoken lines into @narrate:.',
             '- Preserve all settled mechanical outcomes, injuries, costs, failures, deaths, facts, point of view, and tense. Never soften a failure or invent a roll.',
             '- Preserve dialogue function through replacement: never drop @say lines.',
             '- Output only the complete rewritten tagged scene, with no commentary, headings, or code fences.',

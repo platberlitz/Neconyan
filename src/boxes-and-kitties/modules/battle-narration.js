@@ -12,10 +12,12 @@ const FORMAT = [
     'Write every line with a tag:',
     '@narrate: story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster (or @say pc for the player character when permitted below)',
-    '@aside: one short remark in your own voice, at most one',
+    '@aside: one short remark in your own Game Master voice, at most one',
+    '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (at most one)',
     'Example:',
     '@narrate: Your blade finds the gap under the Warden\'s arm and its guard folds.',
     '@say m-bren (determined): "Now! While it\'s open!"',
+    '@aside m-bren (worried): If that strap snaps we lose the high ground.',
     '@narrate: The Warden reels back towards the gate, armour hanging loose.',
 ].join('\n');
 

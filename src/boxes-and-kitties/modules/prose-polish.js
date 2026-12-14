@@ -42,6 +42,22 @@ export function preservesSpokenSpeakers(beforeLines, afterLines) {
     return true;
 }
 
+export function asideSpeakerSequence(lines) {
+    return (Array.isArray(lines) ? lines : [])
+        .filter(line => line?.tag === 'aside')
+        .map(line => `aside:${String(line.speaker ?? '')}`);
+}
+
+export function preservesAsideSpeakers(beforeLines, afterLines) {
+    const before = asideSpeakerSequence(beforeLines);
+    const after = asideSpeakerSequence(afterLines);
+    if (before.length !== after.length) return false;
+    for (let i = 0; i < before.length; i += 1) {
+        if (before[i] !== after[i]) return false;
+    }
+    return true;
+}
+
 /**
  * Resolves which post-narration polish passes should run.
  * Locked Q2 default ('auto'): Off on Swift, Proofreader On on Careful.
@@ -65,10 +81,10 @@ const PROOFREADER_SYSTEM_PROMPT = [
     'Output ONLY the revised tagged lines. No commentary, no markdown fences, no preamble.',
     '',
     '# Format lock',
-    '- Preserve the tagged line format exactly: @narrate:, @say <speakerId> (<expression>):, @aside:, @epitaph:.',
-    '- NEVER change any speakerId, reassign a line to another speaker, or convert @say (including @say pc for the player character) into @narrate:.',
+    '- Preserve the tagged line format exactly: @narrate:, @say <speakerId> (<expression>):, @aside:, @aside <speakerId> (<expression>):, @epitaph:.',
+    '- NEVER change any speakerId, reassign a line or @aside to another speaker (or strip a speakerId off a character @aside), or convert @say (including @say pc for the player character) into @narrate:.',
     '- Keep every speakerId and expression tag intact; tighten wording only in place.',
-    '- Never drop a @say line or make following dialogue incoherent.',
+    '- Never drop a @say or @aside line or make following dialogue incoherent.',
     '',
     '# Priority: Preserve Function, Replace Wording',
     'Never fix a problem by silently deleting a line or beat that later lines depend on. If a line expresses incredulity, shock, timing, or a reaction using a banned cliché ("A beat.", "You did what?", echoing the prior line), REPLACE it with a fresh, context-appropriate line or physical action that carries the same narrative weight.',
@@ -128,13 +144,13 @@ const DIALOGUE_HUMANISER_SYSTEM_PROMPT = [
     'Output ONLY the revised tagged lines. No commentary, no markdown fences, no preamble.',
     '',
     '# Format lock',
-    '- Leave every @narrate:, @aside:, and @epitaph: line completely untouched, word for word.',
+    '- Leave every @narrate:, @aside:, @aside <speakerId> (<expression>):, and @epitaph: line completely untouched, word for word.',
     '- Keep every @say <speakerId> (<expression>): prefix (including @say pc for the player character) and line count intact; NEVER change speaker IDs or move spoken lines into @narrate:.',
     '- Replace weak dialogue in place; NEVER delete a @say line or leave later lines orphaned.',
     '',
     '# Protected (NEVER alter)',
     '- Every settled ruling, roll outcome, injury, death, clue, item, and mechanical fact.',
-    '- Every @narrate:, @aside:, and @epitaph: line.',
+    '- Every @narrate:, @aside:, @aside <speakerId> (<expression>):, and @epitaph: line.',
     '- Character names, speaker IDs, expression tags, plot facts, and established secrets.',
     '- Any # House Game Master voice lock rule (preserve Beau kaomojis; never add kaomojis or emoticons for Bella or Mecha-Kris).',
     '',
@@ -226,6 +242,7 @@ function parsePolished(rawText, ctx, epilogue) {
         names: ctx.names ?? {},
         ...voiceOpts,
         asidesPerTurn: Math.min(NARRATION_LIMITS.asidesPerTurn, ctx.gm?.voiceSheet?.asides?.maxPerTurn ?? 1),
+        characterAsidesPerTurn: NARRATION_LIMITS.characterAsidesPerTurn,
         epilogue,
         aliases: ctx.speakerAliases ?? {},
         silenced: ctx.silenced ?? [],
@@ -286,6 +303,9 @@ function makePolishModule({ id, sourceTemplateId, systemPrompt, epilogue = false
             }
             if (!preservesSpokenSpeakers(beforeLines, parsed.lines)) {
                 return { ok: false, errors: ['polish-reassigned-speaker'] };
+            }
+            if (!preservesAsideSpeakers(beforeLines, parsed.lines)) {
+                return { ok: false, errors: ['polish-reassigned-aside'] };
             }
             if (preserveNonDialogue) {
                 const beforeNonSay = beforeLines.filter(line => line.tag !== 'say' && line.tag !== 'player');

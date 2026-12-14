@@ -230,3 +230,39 @@ test('Proofreader serialises player lines as @say pc, lists pc in speakers, and 
     assert.equal(reassigned.value.lines[1].speaker, 'pc');
     assert.equal(reassigned.polishes[0].status, 'kept-draft');
 });
+
+test('Proofreader preserves NPC aside speakers and rejects polish-reassigned-aside', async () => {
+    const asideArtifact = baseArtifact([
+        { tag: 'narrate', text: 'Your boot slips on the wet quay stone and your ribs slam hard into the bollard.' },
+        { tag: 'aside', speaker: 'ada', expression: 'worried', text: 'She is already eyeing the dry rope coil.' },
+        { tag: 'say', speaker: 'ada', expression: 'worried', text: 'Hold the rail while the wave passes.' },
+    ]);
+    const formatted = formatTaggedLines(asideArtifact.value.lines);
+    assert.match(formatted, /@aside ada \(worried\): She is already eyeing the dry rope coil\./);
+
+    const ctx = baseCtx({
+        prose: { polishMode: 'proofreader' },
+        speakers: { ada: { alive: true } },
+        names: { ada: 'Ada Marsh' },
+    });
+
+    // Reassigning an NPC aside to a GM aside must be rejected!
+    const reassigned = await polishArtifact(createStepContext(), {
+        artifact: asideArtifact,
+        ctx,
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async () => ({
+            text: [
+                '@narrate: Your boot slips on the wet quay stone and your ribs slam hard into the bollard.',
+                '@aside: She is already eyeing the dry rope coil.',
+                '@say ada (worried): Hold the rail while the wave passes.',
+            ].join('\n'),
+            model: 'mock',
+        }),
+        namespace: 'bk:test:turn-aside-reassign',
+        orchestration: 'careful',
+    });
+    assert.equal(reassigned.value.lines[1].tag, 'aside');
+    assert.equal(reassigned.value.lines[1].speaker, 'ada');
+    assert.equal(reassigned.polishes[0].status, 'kept-draft');
+});

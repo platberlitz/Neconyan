@@ -13,14 +13,16 @@ const TURN_FORMAT = [
     'Write every line with a tag:',
     '@narrate: story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a line spoken by someone in the PRESENT list (or @say pc for the player character only when permitted below)',
-    '@aside: one short remark in your own voice, at most one',
+    '@aside: one short remark in your own Game Master voice, at most one',
+    '@aside speakerId (expression): an optional quiet aside or mutter from a present character (at most one)',
 ].join('\n');
 
 const BATTLE_FORMAT = [
     'Write every line with a tag:',
     '@narrate: story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster (or @say pc for the player character when permitted below)',
-    '@aside: one short remark in your own voice, at most one',
+    '@aside: one short remark in your own Game Master voice, at most one',
+    '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (at most one)',
 ].join('\n');
 
 function priorPieceBlock(priorLines) {
@@ -218,13 +220,15 @@ function normaliseKey(text) {
  */
 export function combinePieceLines(part1, part2, {
     asidesPerTurn = NARRATION_LIMITS.asidesPerTurn,
+    characterAsidesPerTurn = NARRATION_LIMITS.characterAsidesPerTurn,
     maxChars = NARRATION_LIMITS.maxChars,
 } = {}) {
     const first = Array.isArray(part1?.lines) ? part1.lines : [];
     const second = Array.isArray(part2?.lines) ? part2.lines : [];
     const seenKeys = new Set(first.map(line => normaliseKey(line.text)).filter(Boolean));
     const merged = [];
-    let asides = 0;
+    let gmAsides = 0;
+    let characterAsides = 0;
     let playerLines = 0;
     let chars = 0;
 
@@ -233,9 +237,12 @@ export function combinePieceLines(part1, part2, {
         if (!text) return;
         const key = normaliseKey(text);
         if (dedupe && key && seenKeys.has(key)) return;
-        if (line.tag === 'aside') {
-            if (asides >= asidesPerTurn) return;
-            asides += 1;
+        if (line.tag === 'aside' && !line.speaker) {
+            if (gmAsides >= asidesPerTurn) return;
+            gmAsides += 1;
+        } else if (line.tag === 'aside' && line.speaker) {
+            if (characterAsides >= characterAsidesPerTurn) return;
+            characterAsides += 1;
         }
         if (line.tag === 'player') {
             if (playerLines >= NARRATION_LIMITS.playerLinesPerTurn) return;

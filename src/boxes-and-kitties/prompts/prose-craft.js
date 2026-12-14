@@ -67,7 +67,7 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
     if (tier === 'compact') {
         return [
             '# Prose craft',
-            `- ${personLine(voice)} Write every beat using the requested tags (@narrate:, @say speakerId (expression):, @aside:, @epitaph:).`,
+            `- ${personLine(voice)} Write every beat using the requested tags (@narrate:, @say speakerId (expression):, @aside:, @aside speakerId (expression):, @epitaph:).`,
             '- The settled RULING or battle outcome is absolute fact. Show its exact result and costs on the page without softening failures, undoing harm, or inventing rolls.',
             `- ${agencyLine(writeForPlayer)}`,
             '- Start at the exact endpoint of the previous beat. Carry prior events forward through consequences rather than recapping.',
@@ -80,7 +80,7 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
     return [
         '# Prose craft',
         '## Direction and continuity',
-        `- ${personLine(voice)} Write every beat in the requested tagged format (@narrate:, @say speakerId (expression):, @aside:, @epitaph:).`,
+        `- ${personLine(voice)} Write every beat in the requested tagged format (@narrate:, @say speakerId (expression):, @aside:, @aside speakerId (expression):, @epitaph:).`,
         '- The settled RULING or battle outcome is authoritative truth. Depict every required outcome, cost, injury, and failure plainly; never soften setbacks or invent numbers.',
         `- ${agencyLine(writeForPlayer)}`,
         '- Preserve chronology, physical states, positions, distances, injuries, possessions, knowledge, and consequences. Leave unspecified details open until the scene establishes them.',

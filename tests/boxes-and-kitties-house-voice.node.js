@@ -151,6 +151,31 @@ describe('Boxes & Kitties Wave 1A: Beau kaomojis, Bella zero-kaomoji, and Mecha-
         assert.equal(lines[0].text, 'Plain narration.');
     });
 
+    it('narrows Beau kaomoji insertion to GM-only asides and never injects into NPC asides', () => {
+        const beau = housePackFor('beau');
+        const bella = housePackFor('bella');
+        const withNpcAsideOnly = enforceHouseVoiceOnLines([
+            { tag: 'narrate', text: 'The brass latch lifts with a soft click.' },
+            { tag: 'aside', speaker: 'ada', expression: 'smug', text: 'She knew the pin was loose.' },
+        ], beau, { outcome: 'success' });
+        assert.equal(hasKaomoji(withNpcAsideOnly[1].text), false, 'Beau kaomoji must never leak into an NPC aside');
+        assert.equal(hasKaomoji(withNpcAsideOnly[0].text), true, 'Beau kaomoji should fall back to narrate when only an NPC aside exists');
+
+        const withBothAsides = enforceHouseVoiceOnLines([
+            { tag: 'narrate', text: 'The lantern steadies over the cobbles.' },
+            { tag: 'aside', speaker: 'ada', expression: 'smug', text: 'She counts the steps quietly.' },
+            { tag: 'aside', text: 'Right on cue.' },
+        ], beau, { outcome: 'success' });
+        assert.equal(hasKaomoji(withBothAsides[1].text), false, 'NPC aside stays untouched');
+        assert.equal(hasKaomoji(withBothAsides[2].text), true, 'GM aside receives Beau kaomoji');
+
+        const bellaStripped = enforceHouseVoiceOnLines([
+            { tag: 'narrate', text: 'The fog thickens.' },
+            { tag: 'aside', speaker: 'ada', expression: 'smug', text: 'Too easy (๑•̀ㅂ•́)و :)' },
+        ], bella);
+        assert.equal(hasAnyFaceGlyph(bellaStripped[1].text), false, 'Bella still strips face glyphs from NPC asides');
+    });
+
     it('ships Mecha-Kris as the 3rd built-in House GM with Support 14 Health, zero core bytes, and working portraits', () => {
         assert.deepEqual(HOUSE_GM_IDS, ['beau', 'bella', 'mecha-kris']);
         assert.ok(GM_MEMBER_IDS.includes('mecha-kris'));

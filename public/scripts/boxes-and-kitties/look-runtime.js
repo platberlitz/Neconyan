@@ -117,7 +117,7 @@ export function extractSpeakersFromView(view) {
     for (const turn of recent) {
         for (const line of turn?.lines ?? []) {
             const isPlayer = line?.tag === 'player' || line?.speaker === 'pc' || line?.speaker === 'player' || line?.role === 'player';
-            const role = line?.role || (isPlayer ? 'player' : (line?.speaker === 'gm' || line?.tag === 'narrate' || line?.tag === 'aside' ? 'gm' : 'npc'));
+            const role = line?.role || (isPlayer ? 'player' : (line?.speaker === 'gm' || line?.tag === 'narrate' || (line?.tag === 'aside' && !line?.speaker) ? 'gm' : 'npc'));
             const id = isPlayer ? 'pc' : (line?.id || line?.speaker);
             const name = isPlayer ? pcName : (line?.name || line?.speaker);
             const key = speakerKeyFor({ role, id, name }, view);
