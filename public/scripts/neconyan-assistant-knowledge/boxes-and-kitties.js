@@ -69,16 +69,18 @@ export default [
     },
     {
         id: 'bk.streaming-roles-delete',
-        title: 'Boxes & Kitties: live streaming, model roles, fallbacks and deleting campaigns',
-        keys: ['Show the story as it arrives', 'Write in smaller parts', 'live streaming', 'piece by piece', 'piece-by-piece', 'Model roles and fallbacks', 'Proofreader model', 'Dialogue humaniser model', 'Storyteller fallback profile', 'Proofreader fallback profile', 'Dialogue humaniser fallback profile', 'Delete campaign', 'Delete permanently', 'delete a campaign', 'delete archived campaign', 'remove campaign', 'type the campaign title'],
+        title: 'Boxes & Kitties: live streaming, NPC asides, model roles and deleting campaigns',
+        keys: ['Show the story as it arrives', 'Write in smaller parts', 'live streaming', 'live sprites', 'real-time streaming', 'NPC asides', 'character asides', 'aside badge', 'piece by piece', 'piece-by-piece', 'Model roles and fallbacks', 'Proofreader model', 'Dialogue humaniser model', 'Storyteller fallback profile', 'Proofreader fallback profile', 'Dialogue humaniser fallback profile', 'Delete campaign', 'Delete permanently', 'delete a campaign', 'delete archived campaign', 'remove campaign', 'type the campaign title'],
         sources: [
             bk + 'components/storyteller.js',
+            bk + 'components/live-story.js',
+            bk + 'shared/beats.js',
             bk + 'components/delete-campaign.js',
             bk + 'views/hall.js',
             bk + 'views/chronicle.js',
         ],
-        anchors: ['Show the story as it arrives', 'Write in smaller parts', 'Model roles and fallbacks', 'Proofreader model', 'Dialogue humaniser model', 'Storyteller fallback profile', 'Delete permanently', 'Delete campaign'],
-        content: 'Boxes & Kitties streams prose in a single call by default via Show the story as it arrives, with Write in smaller parts available when you prefer piece-by-piece story calls. When Proofreader or Dialogue Humaniser passes are turned on, rulings and live progress appear first and the checked prose displays once editing finishes. Under Model roles and fallbacks, you can assign separate saved connection profiles to Proofreader model and Dialogue humaniser model and configure up to two backup connections per role (Storyteller fallback profile plus backup profiles for the Proofreader and Dialogue humaniser). To remove a live run or an archived Chronicle, use the bin icon in the Hall or Delete campaign in the Chronicle: you must type the exact campaign title to enable Delete permanently, which stops any active turn or art job and removes the campaign and its custom art.',
+        anchors: ['Show the story as it arrives', 'Write in smaller parts', 'Model roles and fallbacks', 'Proofreader model', 'Dialogue humaniser model', 'Storyteller fallback profile', 'Delete permanently', 'Delete campaign', 'Aside'],
+        content: 'Boxes & Kitties streams prose in a single call by default via Show the story as it arrives (with Write in smaller parts available for piece-by-piece calls), rendering each beat directly into live speaker bubbles and updating stage sprites in real time across turns, battles and epilogues even when Proofreader, Dialogue Humaniser or Trope Guard passes are active; any post-pass edits update the live bubbles in place without resetting your reading position. Present NPCs and companions can also deliver their own side thoughts with an Aside badge alongside the Game Master\'s asides, keeping their own nameplate, portrait and dialogue colour. Under Model roles and fallbacks, you can assign separate saved connection profiles to Proofreader model and Dialogue humaniser model and configure up to two backup connections per role (Storyteller fallback profile plus backup profiles for the Proofreader and Dialogue humaniser). To remove a live run or an archived Chronicle, use the bin icon in the Hall or Delete campaign in the Chronicle: you must type the exact campaign title to enable Delete permanently, which stops any active turn or art job and removes the campaign and its custom art.',
     },
     {
         id: 'bk.studio-prompts-perf',

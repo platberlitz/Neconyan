@@ -948,6 +948,8 @@ export const refreshedKnowledgeCases = [
     ['Where are Own action and Act or speak placed in Boxes & Kitties Table and Battle views?', 'bk.free-actions', 'top of the choices area in Table view and at the top of the battle cards in Battle view'],
     ['How do Use downloaded art and automatic Quick Image Gen 4-image cap work in Boxes & Kitties?', 'bk.lore-web-art', 'capped at 4 generated images per campaign'],
     ['How do live streaming and Write in smaller parts work in Boxes & Kitties?', 'bk.streaming-roles-delete', 'Show the story as it arrives'],
+    ['Do live speaker bubbles and stage sprites stream in real time when Proofreader is on in Boxes & Kitties?', 'bk.streaming-roles-delete', 'live speaker bubbles and updating stage sprites in real time'],
+    ['Can NPCs have their own asides in Boxes & Kitties?', 'bk.streaming-roles-delete', 'Aside badge alongside the Game Master'],
     ['Can I assign separate Proofreader model or Dialogue humaniser model connections and fallbacks in Boxes & Kitties?', 'bk.streaming-roles-delete', 'Model roles and fallbacks'],
     ['How do I delete an active or archived Boxes & Kitties campaign?', 'bk.streaming-roles-delete', 'type the exact campaign title to enable Delete permanently'],
     ['Who is Mecha-Kris and do Beau and Bella use kaomojis in Boxes & Kitties?', 'bk.overview', 'Mecha-Kris as the Support GM'],
