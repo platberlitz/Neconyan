@@ -38,6 +38,7 @@ async function startDialogueColors(page) {
         await state.runtimeState.ready;
         window.NeconyanExtensions.focusUnit('Dialogue Colors');
     }, extension);
+    await expect(page.locator('#dc-ext')).toBeVisible();
 }
 
 const press = (locator, phone) => phone ? locator.tap() : locator.click();

@@ -96,7 +96,10 @@ test.describe('frontend performance smoke', () => {
         // chat open requests, JSON reads, sprite folders, loaded images, lorebook toolbar seats, caption text
         // and localization formatting, each imported statically by a module that already loaded at startup (1058 files).
         // Story Mode now keeps only its entry chrome at startup and loads its writing tools on first use.
-        expect(snapshot.assetCount).toBeLessThan(1080);
+        // 1.7.0 splits out small startup helpers for character cast editing, tool reply groups, assistant prefill,
+        // quote contrast, chat server writes, agent/companion progress, trope guard controls and cast colour sync
+        // (1084 files on an initialised profile; 1090 on a first-run profile with template seeding and tour images).
+        expect(snapshot.assetCount).toBeLessThan(1110);
         expect(snapshot.optionalSpeechRequests).toBe(0);
         expect(snapshot.extensionPrefetches).toBe(0);
         expect(snapshot.jsBytes).toBeGreaterThan(0);

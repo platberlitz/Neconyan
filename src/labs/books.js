@@ -9,7 +9,7 @@ import { newWorldInfoEntryTemplate } from '../../public/scripts/world-info-entry
 import { isNativeLorebook, syncLorebookOriginalEntry } from '../../public/scripts/neconyan-lorebook-tools-core.js';
 import { labError, mutateLabRecordLocked, readLabRecord, withLabRecord } from './store.js';
 
-export function captureLabBookLocked(lease, requestedName, { create = false } = {}) {
+export function captureLabBookLocked(lease, requestedName, { create = false, allowMissing = false } = {}) {
     const { scope } = roleplayLease(lease);
     if (typeof requestedName !== 'string' || !requestedName || requestedName !== getWorldInfoName(requestedName)) throw labError('Choose a valid saved lorebook name.', 400);
     const directories = scope.directories;
@@ -19,7 +19,10 @@ export function captureLabBookLocked(lease, requestedName, { create = false } = 
     }
     const filename = path.join(directories.worlds, existing || getWorldInfoFilename(requestedName));
     const file = readAuthoringFileLocked(lease, filename);
-    if (!file && !create) throw labError('The selected lorebook no longer exists.');
+    if (!file && !create) {
+        if (allowMissing) return null;
+        throw labError('The selected lorebook no longer exists.');
+    }
     let book;
     try { book = file ? parseSavedWorldInfo(file.bytes.toString('utf8')) : { entries: {} }; } catch { throw labError('The selected lorebook is unreadable.'); }
     if (!isNativeLorebook(book)) throw labError('The selected lorebook is invalid.');

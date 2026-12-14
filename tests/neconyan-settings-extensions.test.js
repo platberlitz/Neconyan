@@ -313,6 +313,29 @@ describe('Neconyan settings and extension controllers', () => {
         expect(find([germanWithBadSelector], 'Dialogue Colors', colourId, '#dc-ext')).toBeNull();
     });
 
+    test('focusUnit resolves included tool labels directly before substring fallback can hit Regexes', () => {
+        const opened = [];
+        const dialogueColors = { id: 'third-party/sillytavern-character-colors', label: 'Dialogue Colors', unit: '#dc-ext' };
+        const regexes = { id: 'regex', label: 'Regexes', unit: '#regex_container' };
+        const context = createToolLookupContext([
+            'normalizeExtensionLookup',
+            'normalizeIncludedToolLookup',
+            'getNeconyanNativeToolDefinitions',
+            'findIncludedToolDefinitionByLabel',
+            'openIncludedToolDefinition',
+        ], [dialogueColors, regexes]);
+        context.NeconyanNativeTools.openSettings = definition => opened.push(definition);
+
+        const direct = context.findIncludedToolDefinitionByLabel('Dialogue Colors');
+        expect(direct).toBe(dialogueColors);
+        expect(context.openIncludedToolDefinition(direct)).toBe(true);
+        expect(opened).toEqual([dialogueColors]);
+        expect(context.findIncludedToolDefinitionByLabel('third-party/sillytavern-character-colors')).toBe(dialogueColors);
+        expect(context.findIncludedToolDefinitionByLabel('Not a bundled tool')).toBeNull();
+        expect(source).toMatch(/state\.focusUnit\s*=\s*label\s*=>\s*\{\s*refresh\(\);\s*const directDefinition = findIncludedToolDefinitionByLabel\(label\);/);
+        expect(source).toMatch(/mountUnit:\s*\(label, host, extensionId = label, unitSelector = ''\)\s*=>\s*\{[\s\S]*?if \(!target\?\.units\?\.length\)\s*\{\s*refresh\(\);/);
+    });
+
     test('excludes generated ARIA panels from existing drawer persistence keys', () => {
         class HTMLElement {
             constructor(id, panel = false) {

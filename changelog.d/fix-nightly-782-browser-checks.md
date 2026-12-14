@@ -1,0 +1,1 @@
+Fixed quiet generations and **Story Mode** rewrites failing when a linked active lorebook was missing, switching away from the **Editor** tab while it refreshes no longer jumps back, and opening **Dialogue Colors** settings right after load no longer lands on **Regexes**.
