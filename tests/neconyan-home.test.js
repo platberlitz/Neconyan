@@ -613,6 +613,45 @@ describe('assistant shortcuts without shipped characters', () => {
         });
     }
 
+    test('initWelcomeScreen only conceals Home when Conversation opens and ignores same-chat refreshes', async () => {
+        const eventHandlers = new Map();
+        const windowListeners = new Map();
+        const calls = [];
+        const context = vm.createContext({
+            releaseChromeAfterBootSkeleton() {}, applySimpleMode() {}, SIMPLE_MODE_EVENT: 'simple', PinnedChatsManager: { init() {} }, ensureNeconyanRail() {},
+            watchNeconyanRailSimpleLabels() {}, installChatNoteCapture() {},
+            window: { addEventListener: (name, handler) => windowListeners.set(name, handler) },
+            concealWelcomeHome: () => { calls.push('conceal'); },
+            eventSource: { on() {}, makeFirst: (key, handler) => eventHandlers.set(key, handler) },
+            event_types: { APP_READY: 'ready', CHAT_CHANGED: 'chat_changed' },
+            getCurrentChatId: () => 'existing', chat: [{ mes: 'hello' }],
+            openWelcomeScreen: async (...args) => { calls.push(['open', args.length]); },
+            scheduleNeconyanRailRefresh() {},
+            refreshNeconyanRail: async () => {},
+            invalidateRecentChats: () => { calls.push('invalidate'); },
+            createForegroundRefreshCoalescer: () => ({ request() {} }),
+            document: { hidden: false, addEventListener() {}, body: { classList: { contains: () => true } } },
+            syncNeconyanAssistantTools() {},
+            resumeTutorial() {},
+        });
+        vm.runInContext(extract('initWelcomeScreen'), context);
+        context.initWelcomeScreen();
+
+        const onConvState = windowListeners.get('sb:conversation-workspace-state-changed');
+        onConvState({ detail: { open: false } });
+        onConvState({});
+        expect(calls).toEqual([]);
+        onConvState({ detail: { open: true } });
+        expect(calls).toEqual(['conceal']);
+
+        calls.length = 0;
+        const onChatChanged = eventHandlers.get('chat_changed');
+        await onChatChanged('existing', { sameChat: true });
+        expect(calls).toEqual(['invalidate']);
+        await onChatChanged('existing');
+        expect(calls).toEqual(['invalidate', 'invalidate', ['open', 0]]);
+    });
+
     test('tour destinations use the existing actions without depending on Home elements', async () => {
         const calls = [];
         const context = vm.createContext({

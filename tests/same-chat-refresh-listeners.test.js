@@ -153,4 +153,35 @@ describe('listeners that react to opening another chat', () => {
         expect(manager.handleCharacterSelected).toHaveBeenCalledTimes(1);
         expect(manager.saveServiceSettings).toHaveBeenCalledTimes(1);
     });
+
+    test('Home stays visible when a loaded chat only catches up with its saved copy', async () => {
+        const handlers = [];
+        const invalidateRecentChats = jest.fn();
+        const openWelcomeScreen = jest.fn(async () => undefined);
+        const context = vm.createContext({
+            event_types: { CHAT_CHANGED: 'chat_id_changed' },
+            eventSource: { makeFirst: (_name, handler) => handlers.push(handler) },
+            invalidateRecentChats,
+            openWelcomeScreen,
+        });
+        const call = expressionAt(read('scripts/welcome-screen.js'), 'eventSource.makeFirst(event_types.CHAT_CHANGED,', 'openWelcomeScreen');
+        vm.runInContext(`(${call});`, context);
+        expect(handlers).toHaveLength(1);
+        await handlers[0]('Nova - 1', SAME_CHAT);
+        expect(invalidateRecentChats).toHaveBeenCalledTimes(1);
+        expect(openWelcomeScreen).not.toHaveBeenCalled();
+        await handlers[0]('Nova - 2');
+        expect(invalidateRecentChats).toHaveBeenCalledTimes(2);
+        expect(openWelcomeScreen).toHaveBeenCalledTimes(1);
+        expect(openWelcomeScreen).toHaveBeenCalledWith();
+    });
+
+    test('Home persona choice stays set when the chat only catches up', () => {
+        const clearHomePersonaChoice = jest.fn();
+        const listener = listenerFrom('scripts/scratchpad/home-persona.js', 'CHAT_CHANGED', 'clearHomePersonaChoice', { clearHomePersonaChoice });
+        listener('Nova - 1', SAME_CHAT);
+        expect(clearHomePersonaChoice).not.toHaveBeenCalled();
+        listener('Nova - 2');
+        expect(clearHomePersonaChoice).toHaveBeenCalledTimes(1);
+    });
 });
