@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261214-bk-prose-polish';
+        style.href = 'css/mewmory.css?v=20261214-bk-persona-stage';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

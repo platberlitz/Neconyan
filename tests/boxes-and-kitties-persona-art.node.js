@@ -432,6 +432,41 @@ test('look schema validates stage.persona and beats.js resolves Persona fallback
     const alwaysGm = stageActorsForBeat(beatByGm, { gm: gmActor, persona: pcPortraitActor, personaMode: 'always' });
     assert.equal(alwaysGm.secondary?.role, 'player');
 
+    // Across all 9 UI layouts, a Persona sprite stays staged in auto mode unless explicitly off.
+    const allNineLayouts = [
+        'phantom-stage',
+        'standing-stage',
+        'pantheon-plaque',
+        'classic-adv',
+        'nvl-overlay',
+        'cinema-dock',
+        'storybook-folio',
+        'casebook-column',
+        'tactical-minimal',
+    ];
+    for (const layout of allNineLayouts) {
+        const gmSprite = stageActorsForBeat(beatByGm, { gm: gmActor, persona: pcActor, personaMode: 'auto', layout });
+        assert.equal(gmSprite.primary?.role, 'gm', `${layout}: GM leads on GM beat`);
+        assert.equal(gmSprite.secondary?.role, 'player', `${layout}: Persona sprite stays staged on GM beat`);
+        assert.equal(gmSprite.secondary?.state, 'dimmed', `${layout}: Persona sprite dims subtly when listening`);
+
+        const npcBeat = { id: 'b-npc', role: 'npc', speakerId: 'npc-1', speakerName: 'Scout', portraitUrl: '/api/boxes-and-kitties/campaigns/aaaaaaaaaaaaaaaaaaaa/assets/npc1', text: 'Over here.' };
+        const npcSprite = stageActorsForBeat(npcBeat, { gm: gmActor, persona: pcActor, personaMode: 'auto', layout });
+        assert.equal(npcSprite.primary?.role, 'npc', `${layout}: NPC leads on NPC beat`);
+        assert.equal(npcSprite.secondary?.role, 'player', `${layout}: Persona sprite stays staged on NPC beat`);
+
+        const kittylessAuto = stageActorsForBeat(beatByGm, { gm: gmActor, persona: pcActor, personaMode: 'auto', kittyless: true, layout });
+        assert.equal(kittylessAuto.primary?.role, 'player', `${layout}: Persona leads in kittyless fallback`);
+    }
+
+    // Stage-plus-dock / portrait layouts also keep a portrait-only Persona visible under auto mode.
+    for (const layout of ['cinema-dock', 'casebook-column', 'tactical-minimal']) {
+        const dockPortrait = stageActorsForBeat(beatByGm, { gm: gmActor, persona: pcPortraitActor, personaMode: 'auto', layout });
+        assert.equal(dockPortrait.secondary?.role, 'player', `${layout}: portrait Persona stays visible in auto`);
+        const dockOff = stageActorsForBeat(beatByGm, { gm: gmActor, persona: pcPortraitActor, personaMode: 'off', layout });
+        assert.equal(dockOff.secondary, null, `${layout}: off hides portrait Persona`);
+    }
+
     // Pictureless takes precedence over Always.
     const picturelessAlways = stageActorsForBeat(beatByGm, { gm: gmActor, persona: pcActor, personaMode: 'always', pictureless: true });
     assert.equal(picturelessAlways.primary, null);

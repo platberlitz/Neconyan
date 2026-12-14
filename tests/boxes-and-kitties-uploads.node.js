@@ -9,6 +9,7 @@ import { Jimp } from '../src/jimp.js';
 import { router as bkRouter } from '../src/endpoints/boxes-and-kitties.js';
 import * as bk from '../src/boxes-and-kitties/service.js';
 import { verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
+import { cleanAndEncodeSpriteWebp } from '../src/boxes-and-kitties/art/sprite-cleanup.js';
 import { fixture } from './roleplay-transactions-fixture.js';
 
 const { retainUploadedArchive } = await import('../src/operations/input-files.js');
@@ -493,4 +494,30 @@ test('full account backup -> wipe -> import round-trip preserves live and archiv
     assert.ok(servedLive && servedLive.bytes.equals(expectedBytes.get(liveAssetRel)));
     const servedArch = await bk.readCampaignArtAsset(targetBase.directories.root, archivedId, archQig.asset.id);
     assert.ok(servedArch && servedArch.bytes.equals(expectedBytes.get(archAssetRel)));
+});
+
+test('sprite cleanup trims excessive transparent vertical headroom so Persona sprites match GM scale', async () => {
+    // 200x300 sprite with 120px (40%) empty transparent air above the figure and 30px (10%) below
+    const padded = await makeImageBuffer('image/png', 200, 300, (x, y) => {
+        if (y >= 120 && y < 270 && x >= 55 && x < 145) return [210, 150, 120, 255];
+        return [0, 0, 0, 0];
+    });
+    const cleaned = await cleanAndEncodeSpriteWebp(padded, { removeBackground: true });
+    assert.equal(cleaned.trimmedPadding, true);
+    assert.equal(cleaned.hasAlpha, true);
+    assert.ok(cleaned.height >= 150 && cleaned.height <= 162, `expected tightly packed height ~154, got ${cleaned.height}`);
+    const decoded = await Jimp.read(cleaned.bytes);
+    let minY = decoded.bitmap.height;
+    let maxY = -1;
+    for (let y = 0; y < decoded.bitmap.height; y++) {
+        for (let x = 0; x < decoded.bitmap.width; x++) {
+            const a = decoded.bitmap.data[(y * decoded.bitmap.width + x) * 4 + 3];
+            if (a > 16) {
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+    }
+    assert.ok(minY / decoded.bitmap.height <= 0.05, `expected headroom <= 5%, got ${(minY / decoded.bitmap.height * 100).toFixed(1)}%`);
+    assert.equal(maxY, decoded.bitmap.height - 1, 'expected sprite base flush with bottom edge');
 });

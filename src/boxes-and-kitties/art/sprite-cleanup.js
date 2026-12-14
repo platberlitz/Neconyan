@@ -295,13 +295,84 @@ export async function encodeBackgroundWebp(inputBuffer, {
 }
 
 /**
+ * Trims excess transparent vertical/horizontal padding around a sprite
+ * silhouette so generated/uploaded Persona sprites match the tight visual
+ * framing of built-in GM sprites (~2.5% headroom, flush bottom edge).
+ *
+ * In 'excess' mode (default), leaves already-well-framed sprites untouched
+ * (preserving exact coordinates on modest margins) and only packs canvases
+ * where empty vertical padding would visibly shrink the character on stage.
+ *
+ * @param {{ data: Buffer|Uint8Array, width: number, height: number }} bitmap
+ * @param {{ mode?: 'excess'|'always'|false, alphaThreshold?: number }} [opts]
+ * @returns {{ data: Buffer, width: number, height: number, trimmed: boolean }}
+ */
+export function trimExcessSpritePadding(bitmap, { mode = 'excess', alphaThreshold = 16 } = {}) {
+    const { data, width, height } = bitmap || {};
+    if (!mode || !data || width < 16 || height < 16) {
+        return { data, width, height, trimmed: false };
+    }
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    let transparentCount = 0;
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const a = data[(y * width + x) * 4 + 3];
+            if (a > alphaThreshold) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            } else {
+                transparentCount++;
+            }
+        }
+    }
+    if (transparentCount === 0 || maxX < minX || maxY < minY) {
+        return { data, width, height, trimmed: false };
+    }
+    const fgW = maxX - minX + 1;
+    const fgH = maxY - minY + 1;
+    if (fgW < 16 || fgH < 16 || (fgW * fgH) / (width * height) < 0.02) {
+        return { data, width, height, trimmed: false };
+    }
+    const topPadRatio = minY / height;
+    const botPadRatio = (height - 1 - maxY) / height;
+    const shouldTrim = mode === 'always'
+        ? (topPadRatio > 0.04 || botPadRatio > 0.02)
+        : (topPadRatio > 0.24 || botPadRatio > 0.20 || (topPadRatio + botPadRatio) > 0.38);
+    if (!shouldTrim) {
+        return { data, width, height, trimmed: false };
+    }
+    const padTop = Math.max(2, Math.round(fgH * 0.025));
+    const padBottom = 0;
+    const outH = fgH + padTop + padBottom;
+    const minSide = Math.max(4, Math.round(fgW * 0.06), Math.round(outH * 0.04));
+    // Match the 2:3 framing of built-in GM sprites (512x768) so narrow silhouettes
+    // do not scale disproportionately taller than Beau/Bella under object-fit: contain.
+    const outW = Math.max(fgW + minSide * 2, Math.round(outH * (2 / 3)));
+    const padLeft = Math.floor((outW - fgW) / 2);
+    const out = Buffer.alloc(outW * outH * 4);
+    for (let y = 0; y < fgH; y++) {
+        const srcRowStart = ((minY + y) * width + minX) * 4;
+        const dstRowStart = ((padTop + y) * outW + padLeft) * 4;
+        Buffer.from(data.buffer, data.byteOffset + srcRowStart, fgW * 4).copy(out, dstRowStart);
+    }
+    return { data: out, width: outW, height: outH, trimmed: true };
+}
+
+/**
  * Decodes a character/GM/NPC sprite, optionally strips flat chroma-key or plain
  * backdrops (including enclosed interior chroma-key pockets when the source has
- * no native alpha), and encodes as crisp WebP with alpha preserved.
+ * no native alpha), trims excess empty alpha padding so stage framing matches
+ * built-in sprites, and encodes as crisp WebP with alpha preserved.
  */
 export async function cleanAndEncodeSpriteWebp(inputBuffer, {
     removeBackground = true,
     forceCutout = false,
+    trimPadding = 'excess',
     maxWidth = DEFAULT_SPRITE_MAX_DIM,
     maxHeight = DEFAULT_SPRITE_MAX_DIM,
     quality = 90,
@@ -330,6 +401,17 @@ export async function cleanAndEncodeSpriteWebp(inputBuffer, {
         }
     }
 
+    let trimmedPadding = false;
+    if (trimPadding && hasMeaningfulAlpha(image.bitmap)) {
+        const packed = trimExcessSpritePadding(image.bitmap, { mode: trimPadding });
+        if (packed.trimmed) {
+            image.bitmap.data = packed.data;
+            image.bitmap.width = packed.width;
+            image.bitmap.height = packed.height;
+            trimmedPadding = true;
+        }
+    }
+
     const bytes = Buffer.from(await image.getBuffer('image/webp', { quality }));
     return {
         bytes,
@@ -340,6 +422,7 @@ export async function cleanAndEncodeSpriteWebp(inputBuffer, {
         cutoutApplied,
         interiorPocketsCleaned,
         interiorPocketsCleared: interiorPocketsCleaned ? 1 : 0,
+        trimmedPadding,
         hasAlpha: hasMeaningfulAlpha(image.bitmap),
         transparentRatio: transparentPixelRatio(image.bitmap),
     };

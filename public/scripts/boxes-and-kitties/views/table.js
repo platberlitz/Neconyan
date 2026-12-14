@@ -1082,6 +1082,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!actor?.portraitUrl) {
             slot.hidden = true;
             slot.dataset.bkActorState = 'empty';
+            slot.dataset.bkDimmed = 'false';
             delete slot.dataset.bkRole;
             delete slot.dataset.bkKind;
             delete slot.dataset.bkPersonaActor;
@@ -1090,6 +1091,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         setImageSource(img, actor.portraitUrl);
         slot.hidden = false;
         slot.dataset.bkActorState = actor.state || 'active';
+        slot.dataset.bkDimmed = actor.state === 'dimmed' ? 'true' : 'false';
         slot.dataset.bkRole = actor.role || 'gm';
         slot.dataset.bkKind = (actor.isCatArt || actor.isSpriteArt) ? 'sprite' : 'portrait';
         slot.dataset.bkSpeaker = actor.id || actor.role || 'gm';
@@ -1100,6 +1102,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function renderStageActors(gmUrl, expression) {
         const personaMode = bkRoot?.dataset.bkPersona || 'auto';
         const pictureless = bkRoot?.dataset.bkPictureless === 'true';
+        const layout = element.dataset.bkLayout || bkRoot?.dataset.bkLayout || '';
         const pcExpr = activeBeat?.role === 'player' ? (activeBeat.expression || 'neutral') : 'neutral';
         const pcSprite = personaSpriteArtOf(view, pcExpr);
         const pcUrl = pcSprite || personaPortraitOf(view);
@@ -1121,6 +1124,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             kittyless,
             personaMode,
             pictureless,
+            layout,
         });
         previousOtherActor = resolved.nextOther;
         lastResolvedActors = { primary: resolved.primary || null, secondary: resolved.secondary || null };
