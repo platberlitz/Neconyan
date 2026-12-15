@@ -45,8 +45,18 @@ test('Echo inside controls join reading paint and native editors retain the real
             bottom: previous.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom,
             previousRadius: getComputedStyle(previous).borderBottomRightRadius, radius: getComputedStyle(element).borderBottomRightRadius };
     });
+    // The shell measures an Echo row on the animation frame after the row changes, so a reading taken
+    // between a change and its measurement can describe the previous layout. Wait for one settled
+    // reading that meets the same thresholds, then keep the strict read below.
+    const insideSettled = async () => {
+        const result = await join();
+        return result.finalChild && !result.inText && (result.overlay
+            ? result.bottom >= 0 && result.padding > result.height && result.previousRadius === '10px'
+            : Math.abs(result.gap) < 1 && result.paint === result.panelPaint && result.previousRadius === '0px' && result.radius === '10px');
+    };
     const assertInside = async () => {
         await expect(footer).toHaveClass(/nn-echo-reading-footer/);
+        await expect.poll(insideSettled).toBe(true);
         const result = await join();
         expect(result.finalChild).toBe(true); expect(result.inText).toBe(false);
         if (result.overlay) {
@@ -68,6 +78,9 @@ test('Echo inside controls join reading paint and native editors retain the real
         context.chat[0].extra[COMPANION_RESULTS_EXTRA_KEY] = { footer: { agentName: 'Native Notes', status: 'done', content: 'Notes continue the complete reading panel.\n\nFINAL FOLLOWUP NOTES', collapsed: false } };
         renderCompanionResultsForMessage(0);
     });
+    // The app holds a Companion note render until the chat stops scrolling, so wait for the note to
+    // exist before measuring the joined footer under it.
+    await expect(row.locator('.mes_block > .ica--companion-ledger')).toHaveCount(1);
     await assertInside();
     await atCutoff('.nn-response-controls'); await expect(cap).toBeVisible();
     await page.locator('#desktop_response_controls').selectOption('below', { force: true });

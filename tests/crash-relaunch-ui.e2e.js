@@ -1,6 +1,7 @@
 /* global document, globalThis, sessionStorage, localStorage, getComputedStyle, Storage, navigator */
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
+import { isolateSettingsSaves } from './chat-scroll-regression-helpers.js';
 
 const base = process.env.NECONYAN_TEST_BASE_URL;
 test.skip(!base, 'Requires this worktree\'s disposable preview.');
@@ -11,6 +12,10 @@ for (const viewport of [{ width: 393, height: 852, name: 'phone' }, { width: 128
     test(`${viewport.name}: recovery reader, accents and retained error stay readable`, async ({ browser }) => {
         const context = await browser.newContext({ viewport, hasTouch: viewport.name === 'phone', isMobile: viewport.name === 'phone' });
         const page = await context.newPage();
+        // The tone and accent loops below end on Calico Light with an Accent Profile, and the reload
+        // further down would save that to the preview account that every release group shares.
+        // Keeping the saves in memory leaves the account on the theme it started with.
+        await isolateSettingsSaves(page);
         try {
             await page.addInitScript(() => {
                 if (sessionStorage.getItem('crash-ui-seeded')) return;
