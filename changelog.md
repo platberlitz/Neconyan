@@ -113,6 +113,7 @@
 - In **Story Mode**, the **Codex** now clears the previous card's entries and notes when you switch cards, even with **Highlight names** off.
 - Fixed quiet generations and **Story Mode** rewrites failing when a linked active lorebook was missing, switching away from the **Editor** tab while it refreshes no longer jumps back, and opening **Dialogue Colors** settings right after load no longer lands on **Regexes**.
 - Going to **Home** from an open chat and using **General Scratchpad** no longer reopens that chat or drops your chosen **Home** persona when a background chat refresh or **Conversation** close event runs.
+- Fixed **Accent Profiles** losing their picked colours after a reload, and the **Home** Open button's label is now readable with dark accents on both Calico tones.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -249,6 +250,7 @@
 - PR #1251 (2026-12-13) `fix(story-mode): refresh the Codex when switching cards`
 - PR #1252 (2026-12-14) `fix: resolve nightly browser check failures and races`
 - PR #1253 (2026-12-14) `fix(home): keep Home open on same-chat refresh and conversation close`
+- PR #1254 (2026-12-15) `fix(theme): preserve picked accents and fix #782 browser checks`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
