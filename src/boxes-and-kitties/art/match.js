@@ -1,4 +1,11 @@
-import { ART_MANIFEST, ENDING_PLATE_IDS, GENRE_CORE_BG, SCENARIO_COVER_IDS } from './packs.js';
+import {
+    ART_MANIFEST,
+    ENDING_PLATE_IDS,
+    GENRE_CORE_BG,
+    SCENARIO_COVER_IDS,
+    genreChapterIdFor,
+} from './manifest.js';
+import { resolveGmAppearance } from './gm-appearance.js';
 
 const STOP_WORDS = new Set([
     'a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'into', 'is', 'it',
@@ -294,6 +301,7 @@ export function getArtSearchIndex(manifest = ART_MANIFEST) {
     const coreBgByGenre = new Map();
     for (const entry of entries) {
         byId.set(entry.id, entry);
+        if (entry.asset?.subkind === 'genre-outfit') continue;
         if (!byKind.has(entry.kind)) byKind.set(entry.kind, []);
         byKind.get(entry.kind).push(entry);
         if (entry.kind === 'background' && entry.genre && entry.coreFile) {
@@ -622,7 +630,7 @@ export function matchScenarioArt({ scenario = {}, installedChapters = new Set(),
     if (!scenario || typeof scenario !== 'object') return null;
     const primary = scenario.genre || '';
     const secondary = scenario.secondaryGenre || '';
-    const chapter = primary && GENRE_CORE_BG.has(primary) ? `genre-${primary}` : null;
+    const chapter = genreChapterIdFor(primary);
     const chapterInstalled = Boolean(chapter && installedChapters.has(chapter));
     const coversInstalled = installedChapters.has('covers');
 
@@ -780,13 +788,33 @@ function actorFocusEntry(focus, framing = 'standing') {
  * Matches scene backdrop, cover, ending plate, actor sprites, actorFocus, and read-compat battleSprites for an active campaign.
  * Uses only public campaign/state fields (never sealed spoilers).
  */
-export function matchCampaignArt({ campaign = {}, state = {}, world = null, installedChapters = new Set(), useArtPacks = true } = {}) {
+export function matchCampaignArt({
+    campaign = {},
+    state = {},
+    world = null,
+    installedChapters = new Set(),
+    useArtPacks = true,
+    assetsManifest = [],
+    gmAppearance = null,
+} = {}) {
     const genre = campaign?.frozen?.genre || '';
+    const wardrobeGenre = campaign?.frozen?.wardrobeGenre || genre;
     const secondaryGenre = campaign?.frozen?.secondaryGenre || '';
     const scenarioId = campaign?.frozen?.scenario?.id || null;
-    const chapter = genre && GENRE_CORE_BG.has(genre) ? `genre-${genre}` : null;
+    const chapter = genreChapterIdFor(genre);
     const coversInstalled = installedChapters.has('covers');
     const gmInstalled = installedChapters.has('gm');
+
+    const resolvedGm = gmAppearance ?? resolveGmAppearance({
+        gm: campaign?.frozen?.gm ?? null,
+        genreKey: wardrobeGenre,
+        table: state?.table ?? null,
+        assets: state?.assets ?? null,
+        assetsManifest,
+        campaignId: campaign?.id ?? null,
+        installedChapters,
+        useArtPacks,
+    });
 
     const latestTurn = Array.isArray(state?.turns) && state.turns.length
         ? state.turns[state.turns.length - 1]
@@ -814,23 +842,16 @@ export function matchCampaignArt({ campaign = {}, state = {}, world = null, inst
     const endingClass = state?.ending?.class || '';
     const endingId = useArtPacks && coversInstalled && endingClass ? (ENDING_PLATE_IDS[endingClass] || null) : null;
 
-    const gmKind = campaign?.frozen?.gm?.kind;
-    const companion = campaign?.frozen?.gm?.companion
-        || ((gmKind === 'bundled' || gmKind === 'house' || !gmKind) ? campaign?.frozen?.gm?.id : null);
-    const artIndex = getArtSearchIndex();
-    const hasHouseCombatPoses = Boolean(
-        useArtPacks
-        && gmInstalled
-        && companion
-        && artIndex.byId.has(`gm-${companion}-combat-ready`)
-        && artIndex.byId.has(`gm-${companion}-combat-struck`),
+    const hasResolvedGmCombat = Boolean(
+        (resolvedGm.source === 'pack-genre' || resolvedGm.source === 'saved' || resolvedGm.source === 'pack-base')
+        && resolvedGm.combatSprites?.ready
+        && resolvedGm.combatSprites?.struck,
     );
 
     // Semantic sprite matches keyed by public actor slots (unversioned allowlisted sprite paths).
     const actorSprites = {};
     const actorFocus = {};
     if (useArtPacks) {
-        const index = getArtSearchIndex();
         for (const member of collectPublicParty(state)) {
             if (member.portrait || member.portraitUrl) continue;
             const match = matchActorSprite({
@@ -880,71 +901,70 @@ export function matchCampaignArt({ campaign = {}, state = {}, world = null, inst
                 actorFocus[slot] = actorFocusEntry(match.focus);
             }
         }
-        if (hasHouseCombatPoses) {
-            const readyId = `gm-${companion}-combat-ready`;
-            const struckId = `gm-${companion}-combat-struck`;
-            const readyEntry = index.byId.get(readyId);
-            const struckEntry = index.byId.get(struckId);
-            if (readyEntry) {
-                actorSprites['gm:combat-ready'] = `api/boxes-and-kitties/art/asset/${readyId}`;
-                actorFocus['gm:combat-ready'] = actorFocusEntry(readyEntry.focus);
-            }
-            if (struckEntry) {
-                actorSprites['gm:combat-struck'] = `api/boxes-and-kitties/art/asset/${struckId}`;
-                actorFocus['gm:combat-struck'] = actorFocusEntry(struckEntry.focus);
-            }
-        }
-        if (gmInstalled && state?.party?.members && typeof state.party.members === 'object') {
+        if (state?.party?.members && typeof state.party.members === 'object') {
             for (const member of Object.values(state.party.members)) {
-                const memberGm = String(member?.gm || '').trim();
+                const memberGm = String(member?.gm || '').trim().toLowerCase();
                 if (!memberGm) continue;
-                const readyId = `gm-${memberGm}-combat-ready`;
-                const struckId = `gm-${memberGm}-combat-struck`;
-                const readyEntry = index.byId.get(readyId);
-                const struckEntry = index.byId.get(struckId);
-                if (readyEntry) {
-                    actorSprites[`gm:${memberGm}:combat-ready`] = `api/boxes-and-kitties/art/asset/${readyId}`;
-                    actorFocus[`gm:${memberGm}:combat-ready`] = actorFocusEntry(readyEntry.focus);
-                }
-                if (struckEntry) {
-                    actorSprites[`gm:${memberGm}:combat-struck`] = `api/boxes-and-kitties/art/asset/${struckId}`;
-                    actorFocus[`gm:${memberGm}:combat-struck`] = actorFocusEntry(struckEntry.focus);
+                const memberAppearance = resolveGmAppearance({
+                    gm: { id: memberGm, kind: 'bundled' },
+                    genreKey: wardrobeGenre,
+                    table: { matchGmOutfitToGenre: state?.table?.matchGmOutfitToGenre, useArtPacks },
+                    installedChapters,
+                    useArtPacks,
+                });
+                const hasMemberCombat = (memberAppearance.source === 'pack-genre' || memberAppearance.source === 'pack-base')
+                    && memberAppearance.combatSprites?.ready
+                    && memberAppearance.combatSprites?.struck;
+                if (hasMemberCombat) {
+                    actorSprites[`gm:${memberGm}:combat-ready`] = memberAppearance.combatSprites.ready;
+                    actorFocus[`gm:${memberGm}:combat-ready`] = actorFocusEntry(memberAppearance.combatSprites.readyFocus);
+                    actorSprites[`gm:${memberGm}:combat-struck`] = memberAppearance.combatSprites.struck;
+                    actorFocus[`gm:${memberGm}:combat-struck`] = actorFocusEntry(memberAppearance.combatSprites.struckFocus);
                 }
             }
         }
     }
 
-    // Legacy read-compatibility battleSprites (resolving GM combat poses independently of genre installation!).
+    if (hasResolvedGmCombat) {
+        actorSprites['gm:combat-ready'] = resolvedGm.combatSprites.ready;
+        actorFocus['gm:combat-ready'] = actorFocusEntry(resolvedGm.combatSprites.readyFocus);
+        actorSprites['gm:combat-struck'] = resolvedGm.combatSprites.struck;
+        actorFocus['gm:combat-struck'] = actorFocusEntry(resolvedGm.combatSprites.struckFocus);
+    }
+
+    // Legacy read-compatibility battleSprites (resolving GM combat poses from the elected outfit family!).
     let battleSprites = null;
-    if (useArtPacks) {
+    const gmCombat = hasResolvedGmCombat
+        ? {
+            ready: resolvedGm.combatSprites.readyVersioned,
+            struck: resolvedGm.combatSprites.struckVersioned,
+        }
+        : null;
+    if (useArtPacks || gmCombat) {
         const index = getArtSearchIndex();
         const genres = [genre, secondaryGenre].filter(Boolean);
         const allies = [];
         const foes = [];
         let boss = null;
-        for (const g of genres) {
-            if (!installedChapters.has(`genre-${g}`)) continue;
-            if (!allies.length) {
-                allies.push(...(index.byKind.get('companion-portrait') ?? [])
-                    .filter(entry => entry.genre === g)
-                    .map(entry => versionedAssetUrl(entry.id)));
-            }
-            if (!foes.length) {
-                foes.push(...(index.byKind.get('archetype-sprite') ?? [])
-                    .filter(entry => entry.genre === g)
-                    .map(entry => versionedAssetUrl(entry.id)));
-            }
-            if (!boss) {
-                const found = (index.byKind.get('boss-sprite') ?? []).find(entry => entry.genre === g);
-                if (found) boss = versionedAssetUrl(found.id);
+        if (useArtPacks) {
+            for (const g of genres) {
+                if (!installedChapters.has(`genre-${g}`)) continue;
+                if (!allies.length) {
+                    allies.push(...(index.byKind.get('companion-portrait') ?? [])
+                        .filter(entry => entry.genre === g)
+                        .map(entry => versionedAssetUrl(entry.id)));
+                }
+                if (!foes.length) {
+                    foes.push(...(index.byKind.get('archetype-sprite') ?? [])
+                        .filter(entry => entry.genre === g)
+                        .map(entry => versionedAssetUrl(entry.id)));
+                }
+                if (!boss) {
+                    const found = (index.byKind.get('boss-sprite') ?? []).find(entry => entry.genre === g);
+                    if (found) boss = versionedAssetUrl(found.id);
+                }
             }
         }
-        const gmCombat = hasHouseCombatPoses
-            ? {
-                ready: versionedAssetUrl(`gm-${companion}-combat-ready`),
-                struck: versionedAssetUrl(`gm-${companion}-combat-struck`),
-            }
-            : null;
         if (allies.length || foes.length || boss || gmCombat) {
             battleSprites = { boss, foes, allies, gmCombat };
         }
@@ -967,5 +987,28 @@ export function matchCampaignArt({ campaign = {}, state = {}, world = null, inst
         actorSprites,
         actorFocus,
         battleSprites,
+        gmAppearance: {
+            gmIdentity: resolvedGm.gmIdentity,
+            isHouseGm: resolvedGm.isHouseGm,
+            genreKey: resolvedGm.genreKey,
+            familyKey: resolvedGm.familyKey,
+            appearanceKey: resolvedGm.appearanceKey,
+            revision: resolvedGm.revision,
+            source: resolvedGm.source,
+            status: resolvedGm.status,
+            chapter: resolvedGm.chapter,
+            chapterInstalled: resolvedGm.chapterInstalled,
+            needsChapterDownload: resolvedGm.needsChapterDownload,
+            matchEnabled: resolvedGm.matchEnabled,
+            groupId: resolvedGm.groupId,
+            overrideManualGm: Boolean(resolvedGm.overrideManualGm),
+            hasManualGm: resolvedGm.hasManualGm,
+            savedOutfitsCount: resolvedGm.savedOutfitsCount,
+            confirmed: resolvedGm.confirmed,
+            wearing: resolvedGm.wearing,
+            neutral: resolvedGm.neutral,
+            normalSprites: resolvedGm.normalSprites,
+            substitutions: resolvedGm.substitutions,
+        },
     };
 }

@@ -343,7 +343,7 @@ const SPRITE_PATH = /^img\/boxes-and-kitties\/[\w./-]{1,160}\.webp$|^api\/boxes-
 function publicSprites(sprites) {
     if (!sprites || typeof sprites !== 'object') return {};
     return Object.fromEntries(Object.entries(sprites)
-        .filter(([key, value]) => /^[a-z]{1,24}$/.test(key) && typeof value === 'string' && SPRITE_PATH.test(value)));
+        .filter(([key, value]) => /^[a-z][a-z-]{0,23}$/.test(key) && typeof value === 'string' && SPRITE_PATH.test(value)));
 }
 
 // The GM the campaign froze at Begin: name and faces only. The Voice Sheet,
@@ -385,6 +385,7 @@ function publicFrozen(frozen = {}) {
         lengthLabel: LENGTHS[frozen.length]?.label ?? null,
         genre: frozen.genre ?? null,
         secondaryGenre: frozen.secondaryGenre ?? null,
+        wardrobeGenre: frozen.wardrobeGenre ?? null,
         scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
         gm: frozen.gm ? publicGm(frozen.gm) : null,
         limits: frozen.limits ? clone(frozen.limits) : null,
@@ -525,6 +526,10 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 voice: state.table?.voice ?? null,
                 art: state.table?.art ?? null,
                 useArtPacks: state.table?.useArtPacks !== false,
+                matchGmOutfitToGenre: state.table?.matchGmOutfitToGenre !== false,
+                gmOutfitChoice: state.table?.gmOutfitChoice && typeof state.table.gmOutfitChoice === 'object'
+                    ? clone(state.table.gmOutfitChoice)
+                    : null,
                 autoArt: normaliseAutoArtSettings(state.table?.autoArt),
                 customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
                 writeForPlayer: state.table?.writeForPlayer === true,

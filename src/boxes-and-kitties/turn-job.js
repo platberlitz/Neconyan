@@ -57,14 +57,26 @@ export function resolveProfile(setting) {
 const SOURCE_NAMES = Object.freeze({ model: 'model', repair: 'repaired', fallback: 'template' });
 
 /** The Voice Sheet frozen at Begin; a plain voice for campaigns that never chose a GM. */
-export function gmVoiceFor(campaign, packs = null) {
+export function gmVoiceFor(campaign, packs = null, { wardrobe = null } = {}) {
     const frozen = campaign?.frozen?.gm;
     const gmId = frozen?.id;
+    const kind = frozen?.kind ?? null;
+    const packHash = frozen?.hash ?? null;
+    const attachedWardrobe = wardrobe ?? frozen?.wardrobe ?? null;
     if (frozen?.voiceSheet?.schema === VOICE_SCHEMA) {
-        return { id: gmId, displayName: frozen.displayName ?? null, voiceSheet: clampVoiceSheet(frozen.voiceSheet) };
+        return {
+            id: gmId,
+            kind,
+            packHash,
+            displayName: frozen.displayName ?? null,
+            voiceSheet: clampVoiceSheet(frozen.voiceSheet),
+            ...(attachedWardrobe ? { wardrobe: attachedWardrobe } : {}),
+        };
     }
     const pack = typeof packs === 'function' ? packs(gmId, campaign) : null;
-    return pack?.voiceSheet ? { id: gmId, voiceSheet: pack.voiceSheet } : { id: gmId ?? 'house-gm', voiceSheet: PLAIN_VOICE };
+    return pack?.voiceSheet
+        ? { id: gmId, kind: kind ?? pack.kind ?? null, packHash, voiceSheet: pack.voiceSheet, ...(attachedWardrobe ? { wardrobe: attachedWardrobe } : {}) }
+        : { id: gmId ?? 'house-gm', kind, packHash, voiceSheet: PLAIN_VOICE, ...(attachedWardrobe ? { wardrobe: attachedWardrobe } : {}) };
 }
 
 function narratable(state, data) {

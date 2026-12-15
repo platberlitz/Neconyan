@@ -116,6 +116,20 @@ export function houseVoicePolicy(gm) {
     return Object.hasOwn(HOUSE_POLICIES, gm.id) ? HOUSE_POLICIES[gm.id] : null;
 }
 
+const UNNAMED_CLOTHING_DIRECTIVE = 'Keep clothing unnamed. Express the GM\'s personality through voice and expression. Only describe a person already present in the scene.';
+
+export function gmAppearanceDirective(gm) {
+    if (!gm || typeof gm !== 'object') return null;
+    const wardrobe = gm.wardrobe;
+    if (!wardrobe || typeof wardrobe !== 'object') return null;
+    if (wardrobe.confirmed && typeof wardrobe.wearing === 'string' && wardrobe.wearing.trim()) {
+        const name = String(gm.displayName || gm.id || 'The Game Master').trim();
+        const outfitText = wardrobe.wearing.trim().replace(/[.?!]+$/, '');
+        return `${name} is visibly on screen right now: ${outfitText}. Any passing mention of their clothing or gear must match what is on screen; never mention garments from a different outfit or another genre.`;
+    }
+    return UNNAMED_CLOTHING_DIRECTIVE;
+}
+
 export function narrationOptionsForGm(gm, extra = {}) {
     const policy = houseVoicePolicy(gm);
     if (!policy) {

@@ -426,6 +426,7 @@ test('service wires useArtPacks default, explicit begin opt-out, live table togg
         assert.match(begun.body.campaign.frozen.gm.sprites.neutral, /^img\/boxes-and-kitties\//);
 
         // Toggle useArtPacks ON via setTable -> returns updated campaign view with pack art active
+        // With matchGmOutfitToGenre default true and genre-high-fantasy installed, Beau wears his High Fantasy outfit
         const toggled = await setTable(accountRoot, cmpId, {
             seq: begun.body.campaign.state.seq,
             useArtPacks: true,
@@ -434,7 +435,14 @@ test('service wires useArtPacks default, explicit begin opt-out, live table togg
         assert.equal(toggled.body.state.table.useArtPacks, true);
         assert.equal(toggled.body.campaign.art.useArtPacks, true);
         assert.equal(toggled.body.campaign.art.sceneBgSource, 'pack');
-        assert.match(toggled.body.campaign.frozen.gm.sprites.neutral, /^api\/boxes-and-kitties\/art\/asset\/gm-beau-neutral$/);
+        assert.match(toggled.body.campaign.frozen.gm.sprites.neutral, /^api\/boxes-and-kitties\/art\/asset\/gm-beau-high-fantasy-neutral$/);
+        // Turning matchGmOutfitToGenre OFF restores the classic GM pack neutral
+        const classicToggled = await setTable(accountRoot, cmpId, {
+            seq: toggled.body.state.seq,
+            matchGmOutfitToGenre: false,
+        });
+        assert.equal(classicToggled.status, 200, JSON.stringify(classicToggled.body));
+        assert.match(classicToggled.body.campaign.frozen.gm.sprites.neutral, /^api\/boxes-and-kitties\/art\/asset\/gm-beau-neutral$/);
     } finally {
         await serviceTesting.idle();
         global.DATA_ROOT = prevDataRoot;
@@ -508,10 +516,11 @@ test('Wave 1 portrait attribution: Beau keeps GM combat art, Dez & Lark never sh
     const art = matchCampaignArt({ campaign, state, world, installedChapters: installed, useArtPacks: true });
 
     // 1. House companion Beau is skipped from generic party matching (never gets ally-cp-fixer) and keeps GM combat poses
+    // With genre-cyberpunk installed and matchGmOutfitToGenre on by default, Beau carries his Cyberpunk combat poses into Battle
     assert.equal(art.actorSprites['party:companion:beau'], undefined);
-    assert.equal(art.actorSprites['gm:combat-ready'], 'api/boxes-and-kitties/art/asset/gm-beau-combat-ready');
-    assert.equal(art.actorSprites['gm:combat-struck'], 'api/boxes-and-kitties/art/asset/gm-beau-combat-struck');
-    assert.equal(art.actorSprites['gm:beau:combat-ready'], 'api/boxes-and-kitties/art/asset/gm-beau-combat-ready');
+    assert.equal(art.actorSprites['gm:combat-ready'], 'api/boxes-and-kitties/art/asset/gm-beau-cyberpunk-combat-ready');
+    assert.equal(art.actorSprites['gm:combat-struck'], 'api/boxes-and-kitties/art/asset/gm-beau-cyberpunk-combat-struck');
+    assert.equal(art.actorSprites['gm:beau:combat-ready'], 'api/boxes-and-kitties/art/asset/gm-beau-cyberpunk-combat-ready');
     assert.ok(art.actorFocus['gm:combat-ready']?.y > 0);
 
     // 2. Ordinary named party members with no real archetype match do NOT invent companion portraits

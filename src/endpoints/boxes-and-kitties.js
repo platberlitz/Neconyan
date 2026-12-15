@@ -138,6 +138,7 @@ const settingsPatch = closed({
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
     tropeGuard: { check: (value, key) => { tropeGuardShape(value, key); return true; }, code: 'bad_trope_guard' },
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
+    matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
     streamStory: { check: value => typeof value === 'boolean', code: 'bad_stream_story' },
     storyCalls: { check: value => STORY_CALL_MODES.includes(value), code: 'bad_story_calls' },
 });
@@ -255,6 +256,7 @@ const BEGIN_FIELDS = {
     prose: { check: nested(proseShape), code: 'bad_prose' },
     tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
+    matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
     autoArt: { check: nested(autoArtShape), code: 'bad_auto_art' },
     openingArt: { check: nested(openingArtShape), code: 'bad_opening_art' },
     castSelection: { check: value => value === null || nested(castSelectionRefShape)(value), code: 'bad_cast_selection' },
@@ -302,6 +304,11 @@ const SURPRISE_FIELDS = {
     ironcat: { check: isBoolean, code: 'bad_surprise' },
 };
 const surpriseShape = closed(SURPRISE_FIELDS);
+
+const gmOutfitChoiceShape = closed({
+    source: { required: true, check: value => value === 'pack' || value === 'saved' || value === 'manual' || value === 'base', code: 'bad_gm_outfit_choice' },
+    groupId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,48}$/.test(value)), code: 'bad_gm_outfit_choice' },
+});
 
 export const SCHEMAS = Object.freeze({
     draft: closed({
@@ -393,6 +400,8 @@ export const SCHEMAS = Object.freeze({
         prose: { check: nested(proseShape), code: 'bad_prose' },
         tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
         useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
+        matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
+        gmOutfitChoice: { check: value => value === null || nested(gmOutfitChoiceShape)(value), code: 'bad_gm_outfit_choice' },
         autoArt: { check: nested(autoArtShape), code: 'bad_auto_art' },
     }),
     settings: closed({
@@ -442,6 +451,11 @@ export const SCHEMAS = Object.freeze({
     artDownload: closed({}),
     artGenerate: closed({
         kind: { check: value => value === 'background' || value === 'sprite', code: 'bad_asset_kind' },
+        purpose: { check: value => value === 'slot' || value === 'gm-outfit', code: 'bad_request' },
+        genre: { check: value => value === null || GENRE_ID(value), code: 'unknown_genre' },
+        outfitGroupId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,48}$/.test(value)), code: 'bad_request' },
+        wearing: { check: isString(320), code: 'bad_asset_subject' },
+        applyOutfit: { check: isBoolean, code: 'bad_request' },
         slot: { check: isString(64), code: 'bad_asset_slot' },
         label: { check: isString(80), code: 'bad_asset_label' },
         subject: { check: isString(400), code: 'bad_asset_subject' },
@@ -450,17 +464,17 @@ export const SCHEMAS = Object.freeze({
         sceneSummary: { check: isString(600), code: 'bad_asset_subject' },
         actorName: { check: isString(120), code: 'bad_asset_label' },
         actorRole: { check: isString(160), code: 'bad_asset_label' },
-        expression: { check: value => typeof value === 'string' && /^[a-z]{1,24}$/.test(value), code: 'bad_asset_expression' },
+        expression: { check: value => typeof value === 'string' && /^[a-z][a-z-]{0,23}$/.test(value), code: 'bad_asset_expression' },
         chromaKey: { check: value => value === 'magenta' || value === 'green', code: 'bad_chroma_key' },
         cutout: { check: isBoolean, code: 'bad_cutout' },
         useReference: { check: isBoolean, code: 'bad_request' },
-        referenceSource: { check: value => value === null || value === 'persona' || value === 'asset', code: 'bad_reference' },
+        referenceSource: { check: value => value === null || value === 'persona' || value === 'asset' || value === 'gm', code: 'bad_reference' },
         referenceAssetId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,40}$/.test(value)), code: 'bad_asset_id' },
         expressions: {
             check: value => Array.isArray(value)
                 && value.length >= 1
                 && value.length <= 4
-                && value.every(item => typeof item === 'string' && /^[a-z]{1,24}$/.test(item)),
+                && value.every(item => typeof item === 'string' && /^[a-z][a-z-]{0,23}$/.test(item)),
             code: 'invalid_expression_pack',
         },
         backgroundJob: { check: isBoolean, code: 'bad_request' },

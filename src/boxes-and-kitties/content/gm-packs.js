@@ -5,6 +5,37 @@
 import { canonicalJson, deepFreeze, sha256Hex } from '../rules/canonical.js';
 import { clampVoiceSheet, VOICE_SCHEMA } from '../prompts/voice.js';
 import { ROLES } from '../rules/tables/battle-v1.js';
+import {
+    GM_COMBAT_EXPRESSIONS,
+    GM_EXPRESSION_ALIASES,
+    GM_EXPRESSION_FALLBACK_ORDER,
+    GM_EXPRESSION_SLOTS,
+    GM_NORMAL_EXPRESSIONS,
+    HOUSE_GM_BASE_WEARING,
+    HOUSE_GM_GENRE_WARDROBE,
+    houseGmBaseWearing,
+    isClassicAliasOutfit,
+    isHouseGmIdentity,
+    normaliseGmExpression,
+    resolveWardrobeGenre,
+    wardrobeEntryFor,
+} from './gm-wardrobe.js';
+
+export {
+    GM_COMBAT_EXPRESSIONS,
+    GM_EXPRESSION_ALIASES,
+    GM_EXPRESSION_FALLBACK_ORDER,
+    GM_EXPRESSION_SLOTS,
+    GM_NORMAL_EXPRESSIONS,
+    HOUSE_GM_BASE_WEARING,
+    HOUSE_GM_GENRE_WARDROBE,
+    houseGmBaseWearing,
+    isClassicAliasOutfit,
+    isHouseGmIdentity,
+    normaliseGmExpression,
+    resolveWardrobeGenre,
+    wardrobeEntryFor,
+};
 
 export const GM_SCHEMA = 'bk.gm/1';
 export const DEFAULT_GM_ID = 'beau';

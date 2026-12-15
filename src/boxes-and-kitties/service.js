@@ -7,23 +7,29 @@ import path from 'node:path';
 
 import { GENRES, genreFor } from './content/genres.js';
 import { genreSummaries, hasGenre } from './genres.js';
-import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack } from './content/gm-packs.js';
+import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
 import {
+    buildWardrobeSnapshot,
     campaignArt,
     downloadChapter as downloadArtChapter,
     endingPlateArt,
     hallArt,
     houseGmArtSprites,
+    houseGmGenrePreviews,
+    installedChaptersSet,
     listArtPacks as listArtPackCatalogue,
+    listSavedGmOutfits,
     removeChapter as removeArtChapter,
     resolveArtAsset,
     resolveArtDataRoot,
+    resolveGmAppearance,
     scenarioArt,
 } from './art/packs.js';
 import {
     applyCampaignAssetOverrides,
     assertWritableCampaign,
     listCampaignAssets,
+    readAssetManifest,
     readCampaignAssetById,
     resolveCampaignOrArchiveDir,
     validateSlot,
@@ -456,29 +462,53 @@ function housePackView(pack, dataRoot) {
     const view = publicPack(pack);
     const coreSprites = { ...(view.sprites ?? {}) };
     const upgraded = houseGmArtSprites(pack.id, { dataRoot, useArtPacks: true });
+    const genrePreviews = houseGmGenrePreviews(pack.id, {
+        installedChapters: installedChaptersSet(dataRoot),
+        useArtPacks: true,
+    });
     if (upgraded) {
-        return { ...view, coreSprites, sprites: upgraded, packSprites: upgraded };
+        return { ...view, coreSprites, sprites: upgraded, packSprites: upgraded, genrePreviews };
     }
-    return { ...view, coreSprites };
+    return { ...view, coreSprites, genrePreviews };
+}
+
+function gmVoiceWithWardrobe(root, loaded) {
+    const dataRoot = resolveArtDataRoot(root);
+    const useArtPacks = loaded.state?.table?.useArtPacks !== false;
+    const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
+    const genreKey = loaded.campaign?.frozen?.wardrobeGenre ?? loaded.campaign?.frozen?.genre ?? null;
+    const appearance = resolveGmAppearance({
+        gm: loaded.campaign?.frozen?.gm,
+        genreKey,
+        table: loaded.state?.table,
+        assets: loaded.state?.assets,
+        assetsManifest,
+        campaignId: loaded.campaign?.id ?? null,
+        installedChapters: installedChaptersSet(dataRoot),
+        useArtPacks,
+    });
+    return gmVoiceFor(loaded.campaign, null, { wardrobe: buildWardrobeSnapshot(appearance) });
 }
 
 function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
     const dataRoot = resolveArtDataRoot(root);
     const useArtPacks = loaded.state?.table?.useArtPacks !== false;
     const cast = readCampaignCast(loaded.dir);
-    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world });
+    const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
+    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world, assetsManifest });
     const campaignForView = { ...loaded.campaign, art };
-    const gm = loaded.campaign?.frozen?.gm;
-    if ((gm?.kind === 'bundled' || gm?.kind === 'house') && useArtPacks) {
-        const upgraded = houseGmArtSprites(gm.id, { dataRoot, useArtPacks });
-        if (upgraded) {
-            campaignForView.frozen = { ...loaded.campaign.frozen, gm: { ...gm, sprites: upgraded } };
-        }
+    const gmAppearance = art?.gmAppearance ?? null;
+    const baseGmSprites = gmAppearance?.normalSprites
+        ? { ...gmAppearance.normalSprites }
+        : { ...(campaignForView.frozen?.gm?.sprites ?? {}) };
+    if (campaignForView.frozen?.gm) {
+        campaignForView.frozen = { ...campaignForView.frozen, gm: { ...campaignForView.frozen.gm, sprites: baseGmSprites } };
     }
     const overridden = applyCampaignAssetOverrides({
         state: loaded.state,
         art,
-        gmSprites: campaignForView.frozen?.gm?.sprites ?? {},
+        gmSprites: baseGmSprites,
+        gmAppearance,
     });
     campaignForView.art = overridden.art;
     if (campaignForView.frozen?.gm) {
@@ -1247,7 +1277,7 @@ async function executeJob(job) {
                 narrated = await narrateJobEvents({
                     loaded: narrationInput(root, loaded, world),
                     events: prepared.events,
-                    gm: gmVoiceFor(loaded.campaign),
+                    gm: gmVoiceWithWardrobe(root, loaded),
                     binding: narrator.binding,
                     generate: narrator.generate,
                     orchestration: narrator.orchestration,
@@ -1462,7 +1492,7 @@ async function executeOpening(job) {
                 run: stepCtx => narrateJobEvents({
                     loaded: narrationInput(root, loaded, world),
                     events: prepared.events,
-                    gm: gmVoiceFor(loaded.campaign),
+                    gm: gmVoiceWithWardrobe(root, loaded),
                     binding: narrator.binding,
                     generate: narrator.generate,
                     orchestration: narrator.orchestration,
@@ -1897,7 +1927,7 @@ async function play(accountRoot, id, command, body) {
         const game = gameFor(loaded, world, now(), root);
         let result;
         try {
-            result = command(loaded.state, game, body);
+            result = command(loaded.state, game, body, loaded, root);
         } catch (error) {
             throw staleState(error, root, id, loaded);
         }
@@ -2292,7 +2322,33 @@ export async function skipNarration(accountRoot, id) {
     });
 }
 
-function tableCommand(state, game, body) {
+function normaliseGmOutfitChoice(raw, loaded) {
+    if (raw === null) return null;
+    if (!raw || typeof raw !== 'object') return null;
+    const source = raw.source;
+    if (!['pack', 'saved', 'manual', 'base'].includes(source)) {
+        throw new PlayError(400, 'bad_gm_outfit_choice', 'Choose a valid GM outfit source.');
+    }
+    if (source === 'saved') {
+        const groupId = typeof raw.groupId === 'string' ? raw.groupId.trim() : '';
+        if (!groupId) {
+            throw new PlayError(400, 'unknown_gm_outfit', 'Choose a saved GM outfit to apply.');
+        }
+        if (loaded?.dir) {
+            const manifest = readAssetManifest(loaded.dir);
+            const gmId = loaded.campaign?.frozen?.gm?.id ?? null;
+            const genreKey = loaded.campaign?.frozen?.wardrobeGenre ?? loaded.campaign?.frozen?.genre ?? null;
+            const saved = listSavedGmOutfits(manifest, { campaignId: loaded.campaign?.id, gmId, genreKey });
+            if (!saved.some(entry => entry.groupId === groupId)) {
+                throw new PlayError(400, 'unknown_gm_outfit', 'That saved GM outfit is no longer available for this Game Master and genre.');
+            }
+        }
+        return { source: 'saved', groupId };
+    }
+    return { source };
+}
+
+function tableCommand(state, game, body, loaded = null) {
     if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
     if (body.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
     const table = { ...(state.table ?? {}) };
@@ -2313,6 +2369,12 @@ function tableCommand(state, game, body) {
     }
     if (body.useArtPacks !== undefined) {
         table.useArtPacks = Boolean(body.useArtPacks);
+    }
+    if (body.matchGmOutfitToGenre !== undefined) {
+        table.matchGmOutfitToGenre = Boolean(body.matchGmOutfitToGenre);
+    }
+    if (body.gmOutfitChoice !== undefined) {
+        table.gmOutfitChoice = normaliseGmOutfitChoice(body.gmOutfitChoice, loaded);
     }
     if (body.autoArt !== undefined) {
         table.autoArt = normaliseAutoArtSettings(body.autoArt, table.autoArt);
@@ -2706,7 +2768,17 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
         const useArtPacks = body.useArtPacks !== undefined
             ? Boolean(body.useArtPacks)
             : (accountSettingsValues.useArtPacks !== false);
+        const matchGmOutfitToGenre = body.matchGmOutfitToGenre !== undefined
+            ? Boolean(body.matchGmOutfitToGenre)
+            : (accountSettingsValues.matchGmOutfitToGenre !== false);
         const autoArt = normaliseAutoArtSettings(body.autoArt);
+        const wardrobeGenre = resolveWardrobeGenre({
+            genre: entry.scenario.genre,
+            secondaryGenre: entry.scenario.secondaryGenre ?? null,
+            locked: entry.scenario.source !== 'custom',
+            title: entry.scenario.title ?? title,
+            pitch: entry.scenario.pitch ?? world?.public?.pitch ?? '',
+        });
         const frozen = {
             ...rulesTerms(),
             ...rulesPromptTerms(),
@@ -2714,6 +2786,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             length: lengthId,
             genre: entry.scenario.genre,
             secondaryGenre: entry.scenario.secondaryGenre ?? null,
+            wardrobeGenre,
             signature: signatureId,
             content: { intensity },
             scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
@@ -2741,7 +2814,19 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
                 hardRulesLocked: true,
             },
         };
-        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt, writeForPlayer, prose, tropeGuard, useArtPacks, autoArt });
+        const initialState = createInitialState({
+            sheet,
+            world,
+            tierId,
+            lengthId,
+            customPrompt,
+            writeForPlayer,
+            prose,
+            tropeGuard,
+            useArtPacks,
+            matchGmOutfitToGenre,
+            autoArt,
+        });
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,
@@ -3549,6 +3634,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     prose: PROSE_DEFAULTS,
     tropeGuard: TROPE_GUARD_DEFAULTS,
     useArtPacks: true,
+    matchGmOutfitToGenre: true,
     streamStory: true,
     storyCalls: DEFAULT_STORY_CALLS,
 });
@@ -3578,6 +3664,7 @@ function settingsView(settings) {
             prose: normaliseProseSettings(values.prose),
             tropeGuard: normaliseTropeGuardSettings(values.tropeGuard),
             useArtPacks: values.useArtPacks !== false,
+            matchGmOutfitToGenre: values.matchGmOutfitToGenre !== false,
             streamStory: values.streamStory !== false,
             storyCalls: STORY_CALL_MODES.includes(values.storyCalls) ? values.storyCalls : DEFAULT_STORY_CALLS,
         },
@@ -3696,6 +3783,9 @@ export async function putSettings(accountRoot, body) {
     }
     if (patch.useArtPacks !== undefined) {
         patch.useArtPacks = Boolean(patch.useArtPacks);
+    }
+    if (patch.matchGmOutfitToGenre !== undefined) {
+        patch.matchGmOutfitToGenre = Boolean(patch.matchGmOutfitToGenre);
     }
     if (patch.streamStory !== undefined) {
         patch.streamStory = Boolean(patch.streamStory);
@@ -4291,16 +4381,26 @@ export async function listCampaignArtAssets(accountRoot, id) {
         const dataRoot = resolveArtDataRoot(root);
         const useArtPacks = loaded.state?.table?.useArtPacks !== false;
         const world = readWorld(loaded.dir);
-        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world });
+        const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
+        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world, assetsManifest });
         const gm = loaded.campaign?.frozen?.gm;
-        const baseGmSprites = (gm?.kind === 'bundled' || gm?.kind === 'house')
-            ? { ...(gm.sprites ?? {}), ...(houseGmArtSprites(gm.id, { dataRoot, useArtPacks }) ?? {}) }
-            : { ...(gm?.sprites ?? {}) };
+        const gmAppearance = baseArt?.gmAppearance ?? null;
+        const genreKey = loaded.campaign?.frozen?.wardrobeGenre ?? loaded.campaign?.frozen?.genre ?? null;
+        const baseGmSprites = gmAppearance?.normalSprites
+            ? { ...gmAppearance.normalSprites }
+            : ((gm?.kind === 'bundled' || gm?.kind === 'house')
+                ? { ...(gm.sprites ?? {}), ...(houseGmArtSprites(gm.id, { dataRoot, useArtPacks }) ?? {}) }
+                : { ...(gm?.sprites ?? {}) });
         packDefaults = {
             sceneBg: baseArt?.sceneBg ?? null,
             sceneBgChapter: baseArt?.sceneBgChapter ?? null,
             sceneBgInstalled: Boolean(baseArt?.sceneBgInstalled),
             gmSprites: baseGmSprites,
+            gmAppearance,
+            savedGmOutfits: listSavedGmOutfits(assetsManifest, { campaignId: id, gmId: gm?.id, genreKey }),
+            matchGmOutfitToGenre: loaded.state?.table?.matchGmOutfitToGenre !== false,
+            gmOutfitChoice: loaded.state?.table?.gmOutfitChoice ? clone(loaded.state.table.gmOutfitChoice) : null,
+            wardrobeGenre: genreKey,
             actorSprites: baseArt?.actorSprites ?? {},
             useArtPacks,
         };
@@ -4441,12 +4541,17 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
     assertCampaignId(id);
     const root = await ready(accountRoot);
     const directories = options.directories ?? directoriesFor(root, accountRoot);
+    const purpose = body?.purpose === 'gm-outfit' ? 'gm-outfit' : 'slot';
     const slotInfo = body?.slot ? validateSlot(body.slot) : null;
-    const kind = body?.kind === 'sprite' || slotInfo?.kind === 'sprite' ? 'sprite' : 'background';
+    const kind = purpose === 'gm-outfit' || body?.kind === 'sprite' || slotInfo?.kind === 'sprite' ? 'sprite' : 'background';
     const slot = slotInfo ? slotInfo.slot : (kind === 'background' ? 'scene' : 'gm:neutral');
     const payload = {
         kind,
         slot,
+        purpose,
+        genre: body?.genre ?? null,
+        outfitGroupId: body?.outfitGroupId ?? null,
+        wearing: body?.wearing ?? '',
         label: body?.label ?? '',
         subject: body?.subject ?? '',
         styleNote: body?.styleNote ?? '',
@@ -4456,11 +4561,13 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         expression: body?.expression ?? '',
         chromaKey: body?.chromaKey === 'green' ? 'green' : 'magenta',
         cutout: body?.cutout !== false,
-        useReference: body?.useReference !== undefined ? Boolean(body.useReference) : Boolean(body?.referenceAssetId),
-        referenceSource: body?.referenceSource ?? null,
+        useReference: body?.useReference !== undefined
+            ? Boolean(body.useReference)
+            : (purpose === 'gm-outfit' || Boolean(body?.referenceAssetId)),
+        referenceSource: body?.referenceSource ?? (purpose === 'gm-outfit' ? 'gm' : null),
         referenceAssetId: body?.referenceAssetId ?? null,
         focal: body?.focal,
-        autoAssign: body?.autoAssign !== false,
+        autoAssign: body?.autoAssign !== undefined ? Boolean(body.autoAssign) : (purpose !== 'gm-outfit'),
     };
 
     if (body?.expressions !== undefined) {
@@ -4536,7 +4643,20 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
             prepared,
             encoded,
         });
-        const fresh = loadCampaign(root, id);
+        let fresh = loadCampaign(root, id);
+        if (purpose === 'gm-outfit' && body?.applyOutfit !== false && generated.asset?.outfitGroup?.groupId && fresh.state?.status === 'active') {
+            const nextTable = {
+                ...(fresh.state.table ?? {}),
+                matchGmOutfitToGenre: true,
+                gmOutfitChoice: { source: 'saved', groupId: generated.asset.outfitGroup.groupId },
+            };
+            const nextState = commitEvents(root, id, fresh.state, [{
+                type: 'table.changed',
+                turn: fresh.state.turn,
+                data: { table: nextTable },
+            }], { at: now(), campaign: fresh.campaign });
+            fresh = { ...fresh, state: nextState };
+        }
         const world = readWorld(fresh.dir);
         const view = viewOf(root, id, fresh, world);
         publish(root, id, { type: 'state', view });

@@ -29,7 +29,7 @@ export function dispositionWord(value) {
  * The state a campaign starts with. It is logged whole inside campaign.begun,
  * so every later state can be rebuilt from the log alone.
  */
-export function createInitialState({ sheet, world, tierId, lengthId, customPrompt = '', writeForPlayer = false, prose = null, tropeGuard = null, useArtPacks = true, autoArt = null }) {
+export function createInitialState({ sheet, world, tierId, lengthId, customPrompt = '', writeForPlayer = false, prose = null, tropeGuard = null, useArtPacks = true, matchGmOutfitToGenre = true, autoArt = null }) {
     const tier = TIERS[tierId];
     const length = LENGTHS[lengthId];
     if (!tier || !length) {
@@ -96,6 +96,8 @@ export function createInitialState({ sheet, world, tierId, lengthId, customPromp
             voice: null,
             art: null,
             useArtPacks: useArtPacks !== false,
+            matchGmOutfitToGenre: matchGmOutfitToGenre !== false,
+            gmOutfitChoice: null,
             autoArt: normaliseAutoArtSettings(autoArt),
             customPrompt: typeof customPrompt === 'string' ? customPrompt : '',
             writeForPlayer: Boolean(writeForPlayer),

@@ -143,8 +143,27 @@ export function writeAssetManifest(dir, manifest) {
     });
 }
 
+function normaliseOutfitGroup(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const groupId = String(raw.groupId ?? '').trim().slice(0, 64);
+    const gmId = String(raw.gmId ?? '').trim().slice(0, 64);
+    const genre = String(raw.genre ?? '').trim().slice(0, 64);
+    const expression = String(raw.expression ?? 'neutral').trim().toLowerCase().slice(0, 24);
+    if (!groupId || !gmId || !genre) return null;
+    return {
+        groupId,
+        gmId,
+        genre,
+        expression: /^[a-z][a-z-]{0,23}$/.test(expression) ? expression : 'neutral',
+        wearing: typeof raw.wearing === 'string' && raw.wearing.trim()
+            ? raw.wearing.trim().slice(0, 240)
+            : null,
+    };
+}
+
 export function publicAssetRecord(campaignId, item) {
     if (!item || typeof item !== 'object') return null;
+    const outfitGroup = normaliseOutfitGroup(item.outfitGroup);
     return {
         id: item.id,
         url: campaignAssetUrl(campaignId, item.id),
@@ -157,6 +176,7 @@ export function publicAssetRecord(campaignId, item) {
         editReferenceId: item.editReferenceId ?? null,
         cutout: Boolean(item.cutout),
         auto: Boolean(item.auto),
+        ...(outfitGroup ? { outfitGroup } : {}),
         focalX: clampFocal(item.focalX, 50),
         focalY: clampFocal(item.focalY, 50),
         focal: { x: clampFocal(item.focalX, 50), y: clampFocal(item.focalY, 50) },
@@ -200,6 +220,7 @@ export function saveCampaignAsset(root, id, {
     editReferenceId = null,
     cutout = false,
     auto = false,
+    outfitGroup = null,
     focalX = 50,
     focalY = 50,
 } = {}) {
@@ -210,6 +231,7 @@ export function saveCampaignAsset(root, id, {
     writeFileAtomic(filePath, bytes);
 
     const manifest = readAssetManifest(dir);
+    const cleanOutfitGroup = normaliseOutfitGroup(outfitGroup);
     const entry = {
         id: assetId,
         file: fileName,
@@ -222,6 +244,7 @@ export function saveCampaignAsset(root, id, {
         editReferenceId: editReferenceId ? assertAssetId(editReferenceId) : null,
         cutout: Boolean(cutout),
         auto: Boolean(auto),
+        ...(cleanOutfitGroup ? { outfitGroup: cleanOutfitGroup } : {}),
         focalX: clampFocal(focalX, 50),
         focalY: clampFocal(focalY, 50),
         width: Number(width) || 0,
@@ -458,8 +481,11 @@ export function deleteCampaignAsset(root, id, assetId) {
 /**
  * Overlays campaign-assigned custom or QIG artwork onto the resolved art pack
  * view and GM expression map without mutating sealed campaign terms.
+ * When a managed GM outfit (`gmAppearance.overrideManualGm`) is active, manual
+ * `gm:*` slot assignments stay parked in `state.assets` without leaking over
+ * the elected outfit family.
  */
-export function applyCampaignAssetOverrides({ state, art, gmSprites }) {
+export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearance = null }) {
     const slots = state?.assets ?? {};
     const location = state?.scene?.location;
     const locSlot = location ? slots[`location:${location}`] : null;
@@ -525,6 +551,9 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites }) {
     }
 
     const nextSprites = { ...(gmSprites ?? {}) };
+    if (gmAppearance?.overrideManualGm) {
+        return { art: nextArt, gmSprites: nextSprites };
+    }
     const defaultGm = slots['gm:default'];
     const reverseAlias = new Map(Object.entries(GM_EXPRESSION_ALIASES).map(([alias, canonical]) => [canonical, alias]));
 

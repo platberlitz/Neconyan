@@ -9,7 +9,7 @@
 //   (verifyNarration) and falls back to the last valid draft on any violation.
 
 import { normaliseProseSettings, PROSE_DEFAULTS } from '../prompts/banned-names.js';
-import { enforceHouseVoiceOnLines, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
+import { enforceHouseVoiceOnLines, gmAppearanceDirective, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration, renderLines } from '../prompts/narration-format.js';
 import { runBkModelStep } from '../run-step.js';
 import { verifyNarration } from '../narration-verify.js';
@@ -218,11 +218,15 @@ function speakerDirectoryBlock(ctx) {
     return `# Speakers\n${entries.join('\n')}`;
 }
 
-function buildPolishUserMessage(draftText, ctx) {
+export function buildPolishUserMessage(draftText, ctx) {
     const parts = [];
     const policy = houseVoicePolicy(ctx?.gm);
     if (policy?.polishDirective) {
         parts.push(`# House Game Master voice lock\n${policy.polishDirective}`);
+    }
+    const appearance = gmAppearanceDirective(ctx?.gm);
+    if (appearance) {
+        parts.push(`# Game Master appearance on screen\n${appearance}`);
     }
     const ruling = rulingContextBlock(ctx);
     if (ruling) parts.push(ruling);

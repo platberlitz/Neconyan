@@ -5,7 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { loadCampaign, readCampaignAsset, readPersona, readWorld } from '../store/campaign-store.js';
-import { StoreError } from '../store/paths.js';
+import { StoreError, newId } from '../store/paths.js';
+import { GENRES } from '../content/genres.js';
+import { isHouseGmIdentity, wardrobeEntryFor } from '../content/gm-wardrobe.js';
+import { gmFilePath } from '../gms.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
 import {
     CANONICAL_PERSONA_EXPRESSIONS,
@@ -371,6 +374,51 @@ export function buildSpritePrompt({
     };
 }
 
+/**
+ * Builds a genre-specific standing GM outfit sprite prompt, keeping the exact
+ * character face, hair, species, and proportions from the reference while
+ * replacing their clothing with attire suited to the campaign genre.
+ */
+export function buildGmGenreOutfitPrompt({
+    campaign = null,
+    world = null,
+    gmName = '',
+    genreKey = '',
+    genreLabel = '',
+    wearing = '',
+    expression = 'neutral',
+    styleNote = '',
+    backdropColor = '',
+    chromaKey = '',
+    hasReference = false,
+} = {}) {
+    const genre = cleanSnippet(genreLabel || genreKey || campaign?.frozen?.genre || 'tabletop fantasy', 60);
+    const title = cleanSnippet(world?.public?.title || campaign?.title || '', 80);
+    const actor = cleanSnippet(gmName || campaign?.frozen?.gm?.displayName || 'the Game Master', 120);
+    const mood = cleanSnippet(expression || 'neutral', 40);
+    const outfit = cleanSnippet(wearing, 260);
+    const extraStyle = cleanSnippet(styleNote, 240);
+    const keyName = (chromaKey || backdropColor || 'magenta') === 'green' ? 'green' : 'magenta';
+    const keySpec = keyName === 'green'
+        ? 'solid flat pure bright chroma-key green (#00FF00) background'
+        : 'solid flat pure bright chroma-key magenta (#FF00FF) background';
+
+    const parts = [
+        hasReference
+            ? `Keep the exact face, hair, species, build, and character identity of ${actor} from the reference image, while replacing their clothing with a full ${genre} outfit.`
+            : `Crisp standing visual-novel Game Master character sprite of ${actor} dressed for a ${genre} campaign.`,
+        outfit ? `Outfit details: ${outfit}.` : `Dress them in authentic, cohesive ${genre} attire matching the setting.`,
+        `Expression: ${mood}. Standing waist-up to three-quarter figure facing slightly towards the viewer.`,
+        title ? `Campaign world: ${title} (${genre}).` : '',
+        extraStyle,
+        `Isolated on a single ${keySpec} with crisp clean silhouette edges, no floor, no cast shadows, no gradients, no scenery, no text, and no borders.`,
+    ];
+    return {
+        prompt: parts.filter(Boolean).join(' '),
+        negative: 'scenery, detailed background, floor, drop shadow, glow halo, gradient background, text, watermark, frame, border, multiple characters',
+    };
+}
+
 export const BK_QIG_TARGETS = Object.freeze({
     background: Object.freeze({ aspectRatio: '16:9', width: 1344, height: 768 }),
     sprite: Object.freeze({ aspectRatio: '2:3', width: 768, height: 1152 }),
@@ -587,15 +635,62 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
  * Prepares a Quick Image Gen request under a short campaign lock so the slow
  * image provider call can execute outside the lock without blocking turns.
  */
+function readGmReferenceBytes(root, gm) {
+    if (!gm || typeof gm !== 'object') return null;
+    if (isHouseGmIdentity(gm)) {
+        const candidates = gm.id === 'mecha-kris'
+            ? [
+                path.resolve('public/img/neconyan-assistant/mecha-kris/mecha-kris-home-neutral.webp'),
+                path.resolve('public/img/boxes-and-kitties/core/gm-mecha-kris-neutral.webp'),
+            ]
+            : [path.resolve(`public/img/boxes-and-kitties/core/gm-${gm.id}-neutral.webp`)];
+        for (const candidate of candidates) {
+            try {
+                if (fs.existsSync(candidate)) {
+                    const bytes = fs.readFileSync(candidate);
+                    if (bytes.length > 0) return bytes;
+                }
+            } catch { /* try next */ }
+        }
+        return null;
+    }
+    const neutralUrl = typeof gm.sprites?.neutral === 'string'
+        ? gm.sprites.neutral
+        : Object.values(gm.sprites ?? {}).find(v => typeof v === 'string' && v);
+    if (!neutralUrl) return null;
+    const match = neutralUrl.match(/^\/?api\/boxes-and-kitties\/gms\/([\w-]{1,64})\/([\w.-]{1,80})$/);
+    if (match && root) {
+        try {
+            const filePath = gmFilePath(root, match[1], match[2]);
+            if (filePath && fs.existsSync(filePath)) {
+                const bytes = fs.readFileSync(filePath);
+                if (bytes.length > 0) return bytes;
+            }
+        } catch { /* ignore */ }
+    }
+    if (neutralUrl.startsWith('img/')) {
+        try {
+            const filePath = path.resolve('public', neutralUrl);
+            if (fs.existsSync(filePath)) {
+                const bytes = fs.readFileSync(filePath);
+                if (bytes.length > 0) return bytes;
+            }
+        } catch { /* ignore */ }
+    }
+    return null;
+}
+
 export function prepareCampaignQigRequest({
     root,
     directories = null,
     campaignId,
+    purpose = 'slot',
     kind = 'background',
     slot = null,
     label = '',
     subject = '',
     genre = '',
+    outfitGroupId = null,
     locationName = '',
     sceneTitle = '',
     actorName = '',
@@ -619,8 +714,12 @@ export function prepareCampaignQigRequest({
     settingsOverride = null,
 } = {}) {
     assertWritableCampaign(root, campaignId);
-    const cleanKind = kind === 'sprite' ? 'sprite' : 'background';
-    const targetSlot = slot ? validateSlot(slot).slot : (autoAssign ? (cleanKind === 'sprite' ? 'gm:neutral' : 'scene') : null);
+    const isGmOutfit = purpose === 'gm-outfit';
+    const cleanKind = (isGmOutfit || kind === 'sprite') ? 'sprite' : 'background';
+    const effectiveAutoAssign = isGmOutfit ? false : (autoAssign !== false);
+    const targetSlot = slot
+        ? validateSlot(slot).slot
+        : (effectiveAutoAssign ? (cleanKind === 'sprite' ? 'gm:neutral' : 'scene') : null);
     if (targetSlot) {
         const parsed = validateSlot(targetSlot);
         if (parsed.kind !== cleanKind) {
@@ -628,10 +727,10 @@ export function prepareCampaignQigRequest({
         }
     }
 
-    const wantsReference = Boolean(useEditMode || useReference);
+    const wantsReference = Boolean(useEditMode || useReference || (isGmOutfit && referenceSource === 'gm'));
     if (referenceSource !== null && referenceSource !== undefined && referenceSource !== '') {
-        if (referenceSource !== 'persona' && referenceSource !== 'asset') {
-            throw new StoreError(400, 'bad_reference', 'Reference source must be either persona or asset.');
+        if (referenceSource !== 'persona' && referenceSource !== 'asset' && referenceSource !== 'gm') {
+            throw new StoreError(400, 'bad_reference', 'Reference source must be persona, asset, or gm.');
         }
         if (!wantsReference) {
             throw new StoreError(400, 'reference_not_enabled', 'Enable reference mode before choosing a reference source.');
@@ -664,8 +763,18 @@ export function prepareCampaignQigRequest({
     let resolvedRefSource = null;
     let resolvedRefAssetId = null;
     if (wantsReference) {
-        const effectiveSource = referenceSource || (referenceAssetId ? 'asset' : null);
-        if (effectiveSource === 'persona') {
+        const effectiveSource = referenceSource || (referenceAssetId ? 'asset' : (isGmOutfit ? 'gm' : null));
+        if (effectiveSource === 'gm') {
+            const gmBytes = readGmReferenceBytes(root, loaded.campaign?.frozen?.gm);
+            if (gmBytes && status.supportsEditing) {
+                editReference = {
+                    base64: gmBytes.toString('base64'),
+                    mimeType: detectImageMime(gmBytes),
+                    source: 'gm',
+                };
+                resolvedRefSource = 'gm';
+            }
+        } else if (effectiveSource === 'persona') {
             if (referenceAssetId) {
                 throw new StoreError(400, 'conflicting_reference', 'Do not pass a saved artwork reference when using your Persona portrait.');
             }
@@ -703,7 +812,7 @@ export function prepareCampaignQigRequest({
                 resolvedRefAssetId = cleanRefId;
             }
         } else if (referenceSource) {
-            throw new StoreError(400, 'bad_reference', 'Choose either your Persona portrait or a saved campaign asset as the reference.');
+            throw new StoreError(400, 'bad_reference', 'Choose either your Persona portrait, GM portrait, or a saved campaign asset as the reference.');
         }
     }
 
@@ -714,39 +823,73 @@ export function prepareCampaignQigRequest({
     const spriteSubject = isPersonaSlot
         ? [slotContext.actorName, cleanSnippet(subject, 160), slotContext.actorTraits].filter(Boolean).join(', ')
         : subject;
-    const promptSpec = cleanKind === 'sprite'
-        ? buildSpritePrompt({
+
+    const gmObj = loaded.campaign?.frozen?.gm ?? null;
+    const effectiveGenre = cleanSnippet(genre || loaded.campaign?.frozen?.wardrobeGenre || loaded.campaign?.frozen?.genre || '', 60);
+    const genreLabel = GENRES[effectiveGenre]?.name || effectiveGenre || 'campaign';
+    const wardrobeEntry = gmObj && isHouseGmIdentity(gmObj) ? wardrobeEntryFor(gmObj.id, effectiveGenre) : null;
+    const outfitExpression = cleanSnippet(expression || 'neutral', 24).toLowerCase() || 'neutral';
+    const outfitWearing = cleanSnippet(subject || wardrobeEntry?.wearing || '', 240);
+    const outfitGroup = isGmOutfit
+        ? {
+            groupId: cleanSnippet(outfitGroupId || `outfit-${newId().slice(0, 10)}`, 64),
+            gmId: gmObj?.id || 'gm',
+            genre: effectiveGenre || 'custom',
+            expression: /^[a-z][a-z-]{0,23}$/.test(outfitExpression) ? outfitExpression : 'neutral',
+            wearing: outfitWearing || `Wearing a custom ${genreLabel.toLowerCase()} outfit`,
+        }
+        : null;
+
+    const promptSpec = isGmOutfit
+        ? buildGmGenreOutfitPrompt({
             campaign: loaded.campaign,
             world,
-            subject: spriteSubject,
-            actorName: slotContext.actorName,
-            actorRole: slotContext.actorRole,
-            expression: slotContext.expression,
+            gmName: gmObj?.displayName || actorName || 'the Game Master',
+            genreKey: effectiveGenre,
+            genreLabel,
+            wearing: outfitWearing,
+            expression: outfitGroup.expression,
             styleNote: effectiveStyleNote,
             backdropColor: keyName,
-            editMode: Boolean(editReference),
+            hasReference: Boolean(editReference),
         })
-        : buildSceneBackgroundPrompt({
-            campaign: loaded.campaign,
-            world,
-            state: loaded.state,
-            genre: genre || loaded.campaign?.frozen?.genre || '',
-            locationName: slotContext.locationName,
-            sceneTitle: slotContext.sceneTitle,
-            subject,
-            styleNote: effectiveStyleNote,
-        });
+        : (cleanKind === 'sprite'
+            ? buildSpritePrompt({
+                campaign: loaded.campaign,
+                world,
+                subject: spriteSubject,
+                actorName: slotContext.actorName,
+                actorRole: slotContext.actorRole,
+                expression: slotContext.expression,
+                styleNote: effectiveStyleNote,
+                backdropColor: keyName,
+                editMode: Boolean(editReference),
+            })
+            : buildSceneBackgroundPrompt({
+                campaign: loaded.campaign,
+                world,
+                state: loaded.state,
+                genre: genre || loaded.campaign?.frozen?.genre || '',
+                locationName: slotContext.locationName,
+                sceneTitle: slotContext.sceneTitle,
+                subject,
+                styleNote: effectiveStyleNote,
+            }));
 
     const fx = normaliseFocalCoord(focalX ?? focal?.x, 50);
     const fy = normaliseFocalCoord(focalY ?? focal?.y, 50);
-    const fallbackLabel = cleanKind === 'sprite'
-        ? (slotContext.actorName ? `${slotContext.actorName}${slotContext.expression ? ` (${slotContext.expression})` : ''}` : 'Generated sprite')
-        : (slotContext.locationName || 'Generated background');
+    const fallbackLabel = isGmOutfit
+        ? `${gmObj?.displayName || 'GM'} · ${genreLabel} (${outfitGroup.expression})`
+        : (cleanKind === 'sprite'
+            ? (slotContext.actorName ? `${slotContext.actorName}${slotContext.expression ? ` (${slotContext.expression})` : ''}` : 'Generated sprite')
+            : (slotContext.locationName || 'Generated background'));
 
     return {
         campaignId,
+        purpose: isGmOutfit ? 'gm-outfit' : 'slot',
         kind: cleanKind,
         slot: targetSlot,
+        outfitGroup,
         status,
         settings,
         promptSpec,
@@ -756,9 +899,9 @@ export function prepareCampaignQigRequest({
         cutout: cutout !== false,
         focalX: fx,
         focalY: fy,
-        autoAssign: autoAssign !== false,
+        autoAssign: effectiveAutoAssign,
         auto: Boolean(auto),
-        label: cleanSnippet(label || (isPersonaSlot ? fallbackLabel : subject) || fallbackLabel, 80) || fallbackLabel,
+        label: cleanSnippet(label || (isGmOutfit ? fallbackLabel : (isPersonaSlot ? fallbackLabel : subject)) || fallbackLabel, 80) || fallbackLabel,
         expectedLocationId: slotContext.targetLocationId,
         sceneLocationAtStart: loaded.state?.scene?.location || null,
     };
@@ -858,6 +1001,7 @@ export function commitCampaignQigAsset({
         editReferenceId: prepared.referenceAssetId,
         cutout: Boolean(encoded.cutoutApplied),
         auto: Boolean(prepared.auto),
+        outfitGroup: prepared.outfitGroup ?? null,
         focalX: prepared.focalX,
         focalY: prepared.focalY,
     });

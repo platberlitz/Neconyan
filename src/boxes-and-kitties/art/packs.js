@@ -1,6 +1,6 @@
 // Downloadable Art Packs for Boxes & Kitties (platberlitz/neconyan-bk-art).
 //
-// Manifest v1.0.3 is bundled on disk (src/boxes-and-kitties/art/manifest-v1.json).
+// Manifest v1.1.0 is bundled on disk (src/boxes-and-kitties/art/manifest-v1.json).
 // Downloaded chapters live in shared DATA_ROOT/_cache/boxes-and-kitties/art-packs/<version>/<chapter>/
 // so every account shares one cache and account reset/backup/import never touch it.
 
@@ -12,7 +12,48 @@ import yauzl from 'yauzl';
 
 import { safeFetchFollowRedirects } from '../../safe-http.js';
 import { sharedCacheDir, StoreError } from '../store/paths.js';
+import {
+    ART_MANIFEST,
+    ART_MANIFEST_ACTUAL_SHA256,
+    ART_MANIFEST_SHA256,
+    ASSET_MAP,
+    CHAPTER_MAP,
+    ENDING_PLATE_IDS,
+    GENRE_CORE_BG,
+    GM_BASE_INDEX,
+    GM_OUTFIT_INDEX,
+    SCENARIO_COVER_IDS,
+    genreChapterIdFor,
+    lookupGmBaseAssets,
+    lookupGmOutfitAssets,
+} from './manifest.js';
+import {
+    buildWardrobeSnapshot,
+    houseGmGenrePreviews,
+    listSavedGmOutfits,
+    resolveGmAppearance,
+} from './gm-appearance.js';
 import { matchCampaignArt, matchScenarioArt } from './match.js';
+
+export {
+    ART_MANIFEST,
+    ART_MANIFEST_ACTUAL_SHA256,
+    ART_MANIFEST_SHA256,
+    ASSET_MAP,
+    CHAPTER_MAP,
+    ENDING_PLATE_IDS,
+    GENRE_CORE_BG,
+    GM_BASE_INDEX,
+    GM_OUTFIT_INDEX,
+    SCENARIO_COVER_IDS,
+    buildWardrobeSnapshot,
+    genreChapterIdFor,
+    houseGmGenrePreviews,
+    listSavedGmOutfits,
+    lookupGmBaseAssets,
+    lookupGmOutfitAssets,
+    resolveGmAppearance,
+};
 
 export const ALLOWED_DOWNLOAD_HOSTS = Object.freeze([
     'github.com',
@@ -28,7 +69,6 @@ export const DOWNLOAD_TIMEOUT_MS = 60_000;
 export const PACK_RECEIPT_FILE = '.pack.json';
 export const PACK_RECEIPT_SCHEMA = 'bk.art-pack-receipt/1';
 
-const MANIFEST_PATH = fileURLToPath(new URL('./manifest-v1.json', import.meta.url));
 export const CORE_IMG_DIR = fileURLToPath(new URL('../../../public/img/boxes-and-kitties/core/', import.meta.url));
 export const HOME_CHAR_IMG_DIR = fileURLToPath(new URL('../../../default/content/home-characters/', import.meta.url));
 
@@ -55,24 +95,6 @@ const CORE_GM_FACE = Object.freeze({
     'combat-ready': 'pleased',
     'combat-struck': 'worried',
 });
-
-function loadManifest() {
-    const raw = fs.readFileSync(MANIFEST_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (!parsed || parsed.schema !== 'bk.art-manifest/1' || !Array.isArray(parsed.chapters) || !Array.isArray(parsed.assets)) {
-        throw new Error('Boxes & Kitties art manifest is invalid.');
-    }
-    return Object.freeze(parsed);
-}
-
-export const ART_MANIFEST = loadManifest();
-export const CHAPTER_MAP = new Map(ART_MANIFEST.chapters.map(chapter => [chapter.id, chapter]));
-export const ASSET_MAP = new Map(ART_MANIFEST.assets.map(asset => [asset.id, asset]));
-export const GENRE_CORE_BG = new Map(
-    ART_MANIFEST.assets
-        .filter(asset => asset.kind === 'background' && asset.genre && asset.coreFile)
-        .map(asset => [asset.genre, asset.coreFile]),
-);
 
 const inflightDownloads = new Map();
 let testDownloadOverride = null;
@@ -625,31 +647,6 @@ export function resolveArtDataRoot(accountRoot = null) {
     return null;
 }
 
-export const SCENARIO_COVER_IDS = Object.freeze({
-    'the-lantern-below': 'cover-lantern-below',
-    'crown-of-thistles': 'cover-crown-of-thistles',
-    'the-ninth-bell': 'cover-ninth-bell',
-    'neon-wake': 'cover-neon-wake',
-    'last-train-to-perdition': 'cover-last-train',
-    'the-glass-vault': 'cover-glass-vault',
-    'salt-and-thunder': 'cover-salt-and-thunder',
-    'ashfall-road': 'cover-ashfall-road',
-    'murder-at-wren-cottage': 'cover-wren-cottage',
-    'the-quiet-between-stars': 'cover-quiet-between-stars',
-    'blackwater-manor': 'cover-blackwater-manor',
-    'the-jade-stair': 'cover-jade-stair',
-});
-
-export const ENDING_PLATE_IDS = Object.freeze({
-    triumph: 'ending-triumph',
-    victory: 'ending-victory',
-    pyrrhic: 'ending-pyrrhic',
-    defeat: 'ending-defeat',
-    broken: 'ending-broken',
-    death: 'ending-death',
-    forfeit: 'ending-forfeit',
-});
-
 const GM_EXPRESSION_LIST = Object.freeze([
     'neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked',
     'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning',
@@ -706,10 +703,24 @@ export function hallArt({ dataRoot = globalThis.DATA_ROOT } = {}) {
     };
 }
 
-export function campaignArt(campaign, state, { dataRoot = globalThis.DATA_ROOT, useArtPacks = true, world = null } = {}) {
+export function campaignArt(campaign, state, {
+    dataRoot = globalThis.DATA_ROOT,
+    useArtPacks = true,
+    world = null,
+    assetsManifest = [],
+    gmAppearance = null,
+} = {}) {
     const effectiveUseArtPacks = useArtPacks !== false && state?.table?.useArtPacks !== false;
     const installedChapters = dataRoot ? installedChaptersSet(dataRoot) : new Set();
-    return matchCampaignArt({ campaign, state, world, installedChapters, useArtPacks: effectiveUseArtPacks });
+    return matchCampaignArt({
+        campaign,
+        state,
+        world,
+        installedChapters,
+        useArtPacks: effectiveUseArtPacks,
+        assetsManifest,
+        gmAppearance,
+    });
 }
 
 export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalThis.DATA_ROOT } = {}) {
@@ -717,12 +728,117 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
     if (!ASSET_ID_PATTERN.test(cleanId)) {
         return { error: 'unknown_asset' };
     }
+
+    const packsDir = dataRoot ? artPacksRoot(dataRoot) : null;
+    const asset = ASSET_MAP.get(cleanId);
+
+    // Typed manifest assets run BEFORE base Mecha-Kris/Beau/Bella fallbacks so
+    // genre-outfit IDs (gm-<gmId>-<genre>-<expr>) are never intercepted or
+    // silently swapped for classic base portraits when their chapter is absent.
+    if (asset) {
+        const wantPhone = variant === 'phone' || variant === 'phone-portrait';
+        if (packsDir && wantPhone && Array.isArray(asset.renditions)) {
+            const phone = asset.renditions.find(item => item.variant === 'phone-portrait' && item.file);
+            if (phone) {
+                const phoneChapter = phone.chapter || asset.chapter;
+                if (phoneChapter && CHAPTER_MAP.has(phoneChapter)) {
+                    const candidate = path.join(packsDir, phoneChapter, phone.file);
+                    if (fs.existsSync(candidate)) {
+                        return {
+                            filePath: candidate,
+                            source: 'pack-phone',
+                            contentType: 'image/webp',
+                            fileName: phone.file,
+                            asset,
+                        };
+                    }
+                }
+            }
+        }
+
+        if (packsDir && asset.file && asset.chapter && CHAPTER_MAP.has(asset.chapter)) {
+            const candidate = path.join(packsDir, asset.chapter, asset.file);
+            if (fs.existsSync(candidate)) {
+                return {
+                    filePath: candidate,
+                    source: 'pack',
+                    contentType: 'image/webp',
+                    fileName: asset.file,
+                    asset,
+                };
+            }
+            invalidateChapterCache(dataRoot, asset.chapter);
+        }
+
+        // Strict family lock: an uninstalled genre outfit NEVER falls back to classic core art.
+        if (asset.subkind === 'genre-outfit') {
+            return {
+                error: 'art_not_installed',
+                chapter: asset.chapter || null,
+                asset,
+            };
+        }
+
+        if (asset.coreFile && SAFE_WEBP_NAME.test(asset.coreFile)) {
+            const corePath = path.join(CORE_IMG_DIR, asset.coreFile);
+            if (fs.existsSync(corePath)) {
+                return {
+                    filePath: corePath,
+                    source: 'core',
+                    contentType: 'image/webp',
+                    fileName: asset.coreFile,
+                    asset,
+                };
+            }
+        }
+
+        // Graceful fallback to bundled core art ONLY for canonical base Beau/Bella sprites.
+        if (asset.kind === 'gm-sprite' || asset.kind === 'gm-combat-pose') {
+            const match = /^gm-(beau|bella)-([a-z-]+)$/.exec(asset.id);
+            if (match && Object.hasOwn(CORE_GM_FACE, match[2])) {
+                const coreFace = CORE_GM_FACE[match[2]];
+                const fallbackName = `gm-${match[1]}-${coreFace}.webp`;
+                const fallbackPath = path.join(CORE_IMG_DIR, fallbackName);
+                if (fs.existsSync(fallbackPath)) {
+                    return {
+                        filePath: fallbackPath,
+                        source: 'core-fallback',
+                        contentType: 'image/webp',
+                        fileName: fallbackName,
+                        asset,
+                    };
+                }
+            }
+        }
+
+        if (asset.kind === 'background' && asset.genre) {
+            const coreBg = GENRE_CORE_BG.get(asset.genre);
+            if (coreBg && SAFE_WEBP_NAME.test(coreBg)) {
+                const fallbackPath = path.join(CORE_IMG_DIR, coreBg);
+                if (fs.existsSync(fallbackPath)) {
+                    return {
+                        filePath: fallbackPath,
+                        source: 'core-fallback',
+                        contentType: 'image/webp',
+                        fileName: coreBg,
+                        asset,
+                    };
+                }
+            }
+        }
+
+        return {
+            error: 'art_not_installed',
+            chapter: asset.chapter || null,
+            asset,
+        };
+    }
+
+    // Canonical base Mecha-Kris Home expressions (narrowed strictly to base expression slots).
     const mechaMatch = /^gm-mecha-kris-([a-z-]+)$/.exec(cleanId);
-    if (mechaMatch) {
+    if (mechaMatch && Object.hasOwn(CORE_GM_FACE, mechaMatch[1])) {
         const expr = mechaMatch[1];
         const coreFace = CORE_GM_FACE[expr];
-        if (!coreFace) return { error: 'unknown_asset' };
-        const packsDir = dataRoot ? artPacksRoot(dataRoot) : null;
         if (packsDir) {
             const packFile = `gm-mecha-kris-${expr}.webp`;
             const candidate = path.join(packsDir, 'gm', packFile);
@@ -749,99 +865,8 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
         }
         return { error: 'missing_asset' };
     }
-    const asset = ASSET_MAP.get(cleanId);
-    if (!asset) {
-        return { error: 'unknown_asset' };
-    }
 
-    const packsDir = dataRoot ? artPacksRoot(dataRoot) : null;
-    const wantPhone = variant === 'phone' || variant === 'phone-portrait';
-    if (packsDir && wantPhone && Array.isArray(asset.renditions)) {
-        const phone = asset.renditions.find(item => item.variant === 'phone-portrait' && item.file);
-        if (phone) {
-            const phoneChapter = phone.chapter || asset.chapter;
-            if (phoneChapter && CHAPTER_MAP.has(phoneChapter)) {
-                const candidate = path.join(packsDir, phoneChapter, phone.file);
-                if (fs.existsSync(candidate)) {
-                    return {
-                        filePath: candidate,
-                        source: 'pack-phone',
-                        contentType: 'image/webp',
-                        fileName: phone.file,
-                        asset,
-                    };
-                }
-            }
-        }
-    }
-
-    if (packsDir && asset.file && asset.chapter && CHAPTER_MAP.has(asset.chapter)) {
-        const candidate = path.join(packsDir, asset.chapter, asset.file);
-        if (fs.existsSync(candidate)) {
-            return {
-                filePath: candidate,
-                source: 'pack',
-                contentType: 'image/webp',
-                fileName: asset.file,
-                asset,
-            };
-        }
-        invalidateChapterCache(dataRoot, asset.chapter);
-    }
-
-    if (asset.coreFile && SAFE_WEBP_NAME.test(asset.coreFile)) {
-        const corePath = path.join(CORE_IMG_DIR, asset.coreFile);
-        if (fs.existsSync(corePath)) {
-            return {
-                filePath: corePath,
-                source: 'core',
-                contentType: 'image/webp',
-                fileName: asset.coreFile,
-                asset,
-            };
-        }
-    }
-
-    // Graceful fallback to bundled core art when a chapter is not installed yet.
-    if (asset.kind === 'gm-sprite' || asset.kind === 'gm-combat-pose') {
-        const match = /^gm-(beau|bella)-(.+)$/.exec(asset.id);
-        if (match) {
-            const coreFace = CORE_GM_FACE[match[2]] || 'neutral';
-            const fallbackName = `gm-${match[1]}-${coreFace}.webp`;
-            const fallbackPath = path.join(CORE_IMG_DIR, fallbackName);
-            if (fs.existsSync(fallbackPath)) {
-                return {
-                    filePath: fallbackPath,
-                    source: 'core-fallback',
-                    contentType: 'image/webp',
-                    fileName: fallbackName,
-                    asset,
-                };
-            }
-        }
-    }
-
-    if (asset.kind === 'background' && asset.genre) {
-        const coreBg = GENRE_CORE_BG.get(asset.genre);
-        if (coreBg && SAFE_WEBP_NAME.test(coreBg)) {
-            const fallbackPath = path.join(CORE_IMG_DIR, coreBg);
-            if (fs.existsSync(fallbackPath)) {
-                return {
-                    filePath: fallbackPath,
-                    source: 'core-fallback',
-                    contentType: 'image/webp',
-                    fileName: coreBg,
-                    asset,
-                };
-            }
-        }
-    }
-
-    return {
-        error: 'art_not_installed',
-        chapter: asset.chapter || null,
-        asset,
-    };
+    return { error: 'unknown_asset' };
 }
 
 export const artTesting = Object.freeze({
