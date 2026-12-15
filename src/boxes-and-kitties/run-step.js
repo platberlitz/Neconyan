@@ -417,7 +417,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
             lastSkipReason = reason;
             continue;
         }
-        jobContext.onStep?.({ step: `${module.id}:rewrite`, phase: 'polishing', attempt: attemptNum, role: resolved.role });
+        jobContext.onStep?.({ step: `${module.id}:rewrite`, phase: 'revising', attempt: attemptNum, role: resolved.role });
         let reply;
         try {
             reply = await callModel(jobContext, {

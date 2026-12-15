@@ -683,9 +683,9 @@ const STEP_LABELS = Object.freeze({
     'scene-plan': 'Planning the scene',
     'scene-extract': 'Updating the scene notes',
     'pc-card': 'Reading your character sheet',
-    proofread: 'Tightening the prose...',
-    humanise: 'Sharpening the dialogue...',
-    'trope-check': 'Checking for stale tropes...',
+    proofread: 'Proofreading prose...',
+    humanise: 'Tightening dialogue...',
+    'trope-check': 'Checking story craft...',
     'trope-rewrite': 'Steering past a trope...',
 });
 
@@ -699,14 +699,15 @@ function reportProgress(root, id, patch = {}) {
     const prev = jobProgress.get(key) ?? null;
     const nowMs = Date.now();
     const step = String(patch.step || prev?.step || 'working');
+    const isRewrite = step.endsWith(':rewrite');
     const baseStep = step.replace(/:rewrite$/, '');
     const phase = String(patch.phase || prev?.phase || 'working');
     const attempt = Number.isInteger(patch.attempt) && patch.attempt > 0 ? patch.attempt : (prev?.attempt ?? 1);
     const label = patch.label
-        || (STEP_LABELS[baseStep]
-            || (phase === 'polishing'
-                ? 'Polishing the scene'
-                : (phase === 'retrying'
+        || ((isRewrite || phase === 'revising')
+            ? 'Refining the draft'
+            : (STEP_LABELS[baseStep]
+                || (phase === 'retrying'
                     ? 'Taking a second pass'
                     : (prev?.label || 'The Game Master is writing'))));
     const next = {
@@ -2420,9 +2421,31 @@ function tableCommand(state, game, body, loaded = null) {
 
 export async function setTable(accountRoot, id, body) {
     const { view } = await play(accountRoot, id, tableCommand, body);
+    const root = rootFor(accountRoot);
+    if (body?.prose && Object.prototype.hasOwnProperty.call(body.prose, 'polishMode')) {
+        const nextPolish = view?.state?.table?.prose?.polishMode;
+        if (nextPolish) {
+            await withLock(accountLockKey(root), () => {
+                const settings = readSettings(root);
+                const currentProse = normaliseProseSettings(settings.values?.prose);
+                if (currentProse.polishMode !== nextPolish) {
+                    const next = {
+                        ...settings,
+                        schema: SETTINGS_SCHEMA,
+                        revision: settings.revision + 1,
+                        values: {
+                            ...settings.values,
+                            prose: { ...currentProse, polishMode: nextPolish },
+                        },
+                    };
+                    writeJsonAtomic(settingsPath(root), next);
+                }
+            });
+        }
+    }
     const autoArt = view?.state?.table?.autoArt;
     if (body?.autoArt && (autoArt?.backgrounds || autoArt?.sprites)) {
-        scheduleAutoArtCheck(rootFor(accountRoot), id);
+        scheduleAutoArtCheck(root, id);
     }
     return { status: 200, body: { seq: view.state.seq, state: view.state, campaign: view } };
 }

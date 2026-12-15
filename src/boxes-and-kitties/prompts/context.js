@@ -274,8 +274,14 @@ export function customPromptFor(campaign, state, accountSettings = null) {
 export function proseFor(state, accountSettings = null) {
     const campaignProse = normaliseProseSettings(state?.table?.prose);
     const globalPolish = accountSettings?.prose?.polishMode;
+    const campaignPolish = state?.table?.prose?.polishMode;
     if (typeof globalPolish === 'string' && POLISH_MODES.includes(globalPolish)) {
-        return { ...campaignProse, polishMode: globalPolish };
+        const hasExplicitCampaignMode = typeof campaignPolish === 'string'
+            && POLISH_MODES.includes(campaignPolish)
+            && campaignPolish !== 'auto';
+        if (globalPolish !== 'auto' || !hasExplicitCampaignMode) {
+            return { ...campaignProse, polishMode: globalPolish };
+        }
     }
     return campaignProse;
 }

@@ -1517,9 +1517,9 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     async function saveCampaignProse(next) {
         if (!campaignId || !api.putTable) return saveDefaultProse(next);
         await putCampaignTable({ prose: next });
-        if (next?.polishMode) {
-            const currentGlobalProse = look.get().values?.prose || {};
-            await putGlobalSetting({ prose: { ...currentGlobalProse, polishMode: next.polishMode } }).catch(() => {});
+        if (next?.polishMode && api.getSettings) {
+            const refreshed = await api.getSettings().catch(() => null);
+            if (refreshed) look.adopt(refreshed);
         }
         say('Campaign prose settings saved.');
         return 'Campaign prose settings saved.';
@@ -1530,10 +1530,17 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
         const globalProse = savedSettings?.values?.prose ?? look.get().values?.prose;
         const campaignProse = activeCampaign?.state?.table?.prose;
+        const effectiveGlobalPolish = globalProse?.polishMode;
+        const hasExplicitCampaignPolish = Boolean(campaignProse?.polishMode && campaignProse.polishMode !== 'auto');
         const initial = isCampaign
             ? (isSealed
                 ? campaignProse
-                : { ...(campaignProse || {}), ...(globalProse?.polishMode ? { polishMode: globalProse.polishMode } : {}) })
+                : {
+                    ...(campaignProse || {}),
+                    ...(effectiveGlobalPolish && (effectiveGlobalPolish !== 'auto' || !hasExplicitCampaignPolish)
+                        ? { polishMode: effectiveGlobalPolish }
+                        : {}),
+                })
             : globalProse;
         const orchestration = savedSettings?.values?.orchestration ?? look.get().values?.orchestration ?? 'swift';
         const panel = createProseControls({

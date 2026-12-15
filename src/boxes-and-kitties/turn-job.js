@@ -89,6 +89,62 @@ function report(artifact) {
     return { errors: artifact.errors ?? [], advisories: artifact.advisories ?? [] };
 }
 
+/**
+ * Runs optional post-narration passes (Proofreader, Dialogue Humaniser, Trope Guard)
+ * strictly fail-safe: if any optional pass fails, times out or throws while the job
+ * itself has not been cancelled, keeps the already-valid primary narration and records
+ * an advisory note rather than failing the turn.
+ */
+async function runOptionalPostPasses(jobContext, {
+    artifact,
+    ctx,
+    binding,
+    generate,
+    namespace,
+    orchestration = 'swift',
+    epilogue = false,
+    runTropeGuard = true,
+}) {
+    if (!artifact || artifact.source === 'fallback') return artifact;
+    let current = artifact;
+    try {
+        current = await polishArtifact(jobContext, {
+            artifact: current,
+            ctx,
+            binding,
+            generate,
+            namespace,
+            orchestration,
+            epilogue,
+        });
+    } catch (error) {
+        if (jobContext?.signal?.aborted || error?.code === 'CAMPAIGN_FENCED') throw error;
+        const reason = error?.name === 'AbortError' ? 'timeout' : (error?.message || 'error');
+        current = {
+            ...current,
+            advisories: [...(current.advisories ?? []), `Optional prose pass skipped (${reason}); kept primary narration.`],
+        };
+    }
+    if (!runTropeGuard) return current;
+    try {
+        current = await applyTropeGuard(jobContext, {
+            artifact: current,
+            ctx,
+            binding,
+            generate,
+            namespace,
+        });
+    } catch (error) {
+        if (jobContext?.signal?.aborted || error?.code === 'CAMPAIGN_FENCED') throw error;
+        const reason = error?.name === 'AbortError' ? 'timeout' : (error?.message || 'error');
+        current = {
+            ...current,
+            advisories: [...(current.advisories ?? []), `Optional trope guard pass skipped (${reason}); kept primary narration.`],
+        };
+    }
+    return current;
+}
+
 function taggedText(lines) {
     return renderLines(lines);
 }
@@ -603,23 +659,14 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         }
     }
 
-    if (artifact && artifact.source !== 'fallback') {
-        artifact = await polishArtifact(jobContext, {
-            artifact,
-            ctx,
-            binding,
-            generate,
-            namespace,
-            orchestration: profile?.id ?? 'swift',
-        });
-        artifact = await applyTropeGuard(jobContext, {
-            artifact,
-            ctx,
-            binding,
-            generate,
-            namespace,
-        });
-    }
+    artifact = await runOptionalPostPasses(jobContext, {
+        artifact,
+        ctx,
+        binding,
+        generate,
+        namespace,
+        orchestration: profile?.id ?? 'swift',
+    });
     const diff = narrationModule.toDiff(artifact.value, ctx);
     finishStoryStream(streamState, diff.lines, ctx, { prop: diff.prop ?? null });
     const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
@@ -718,23 +765,14 @@ async function narrateBattleRound(jobContext, options, state, close, step) {
         rulingSummary: close.name ? `Battle round - ${close.name}` : 'Battle round',
     });
     let artifact = await checkedNarration(jobContext, options, ctx, namespace, streamState.drafted, { module: battleNarrationModule });
-    if (artifact && artifact.source !== 'fallback') {
-        artifact = await polishArtifact(jobContext, {
-            artifact,
-            ctx,
-            binding,
-            generate,
-            namespace,
-            orchestration: options.profile?.id ?? 'swift',
-        });
-        artifact = await applyTropeGuard(jobContext, {
-            artifact,
-            ctx,
-            binding,
-            generate,
-            namespace,
-        });
-    }
+    artifact = await runOptionalPostPasses(jobContext, {
+        artifact,
+        ctx,
+        binding,
+        generate,
+        namespace,
+        orchestration: options.profile?.id ?? 'swift',
+    });
     const diff = battleNarrationModule.toDiff(artifact.value, ctx);
     finishStoryStream(streamState, diff.lines, ctx);
     return {
@@ -783,17 +821,16 @@ async function narrateEpilogue(jobContext, options, state, data) {
         epilogue: true,
     });
     let artifact = await checkedNarration(jobContext, options, ctx, namespace, streamState.drafted, { module: epilogueModule });
-    if (artifact && artifact.source !== 'fallback') {
-        artifact = await polishArtifact(jobContext, {
-            artifact,
-            ctx,
-            binding,
-            generate,
-            namespace,
-            orchestration: options.profile?.id ?? 'swift',
-            epilogue: true,
-        });
-    }
+    artifact = await runOptionalPostPasses(jobContext, {
+        artifact,
+        ctx,
+        binding,
+        generate,
+        namespace,
+        orchestration: options.profile?.id ?? 'swift',
+        epilogue: true,
+        runTropeGuard: false,
+    });
     const diff = epilogueModule.toDiff(artifact.value, ctx);
     finishStoryStream(streamState, diff.lines, ctx);
     return { ...data, text: diff.narration, lines: diff.lines, epitaph: diff.epitaph || data.epitaph, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
@@ -832,23 +869,14 @@ async function narrateOpening(jobContext, options, state, data) {
         rulingSummary: worldPublic.title || '',
     });
     let artifact = await checkedNarration(jobContext, options, ctx, namespace, streamState.drafted, { module: openingModule });
-    if (artifact && artifact.source !== 'fallback') {
-        artifact = await polishArtifact(jobContext, {
-            artifact,
-            ctx,
-            binding,
-            generate,
-            namespace,
-            orchestration: options.profile?.id ?? 'swift',
-        });
-        artifact = await applyTropeGuard(jobContext, {
-            artifact,
-            ctx,
-            binding,
-            generate,
-            namespace,
-        });
-    }
+    artifact = await runOptionalPostPasses(jobContext, {
+        artifact,
+        ctx,
+        binding,
+        generate,
+        namespace,
+        orchestration: options.profile?.id ?? 'swift',
+    });
     const diff = openingModule.toDiff(artifact.value, ctx);
     finishStoryStream(streamState, diff.lines, ctx, { prop: diff.prop ?? null });
     return {

@@ -19,8 +19,8 @@ import { NARRATE_PREFILL, StepParseError, stripOverreachingPlayerLines } from '.
 const TAG_START = /^\s*@[a-z]+\b/i;
 
 export const POLISH_STEP_LABELS = Object.freeze({
-    proofread: 'Tightening the prose...',
-    humanise: 'Sharpening the dialogue...',
+    proofread: 'Proofreading prose...',
+    humanise: 'Tightening dialogue...',
 });
 
 export function formatTaggedLines(lines) {
@@ -429,17 +429,32 @@ export async function polishArtifact(jobContext, {
                     polishes.push({ pass, status: 'applied' });
                     continue;
                 }
-                polishes.push({ pass, status: 'kept-draft', reason: verdict.errors.join(', ') });
+                const reason = verdict.errors.join(', ') || 'verification';
+                polishes.push({ pass, status: 'kept-draft', reason });
+                current = {
+                    ...current,
+                    advisories: [...(current.advisories ?? []), `Optional ${pass} pass skipped (${reason}); kept primary narration.`],
+                };
                 continue;
             }
+            const reason = out.errors?.join(', ') || 'fallback';
             polishes.push({
                 pass,
                 status: 'kept-draft',
-                reason: out.errors?.join(', ') || 'fallback',
+                reason,
             });
+            current = {
+                ...current,
+                advisories: [...(current.advisories ?? []), `Optional ${pass} pass skipped (${reason}); kept primary narration.`],
+            };
         } catch (error) {
-            if (error?.name === 'AbortError' || jobContext?.signal?.aborted) throw error;
-            polishes.push({ pass, status: 'kept-draft', reason: error?.message || 'error' });
+            if (jobContext?.signal?.aborted || error?.code === 'CAMPAIGN_FENCED') throw error;
+            const reason = error?.name === 'AbortError' ? 'timeout' : (error?.message || 'error');
+            polishes.push({ pass, status: 'kept-draft', reason });
+            current = {
+                ...current,
+                advisories: [...(current.advisories ?? []), `Optional ${pass} pass skipped (${reason}); kept primary narration.`],
+            };
         }
     }
 

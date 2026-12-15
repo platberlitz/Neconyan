@@ -237,18 +237,28 @@ export async function applyTropeGuard(jobContext, { artifact, ctx, binding, gene
     jobContext.onStep?.({
         step: 'trope-check',
         phase: 'polishing',
-        label: 'Checking for stale tropes...',
+        label: 'Checking story craft...',
     });
 
-    const checkRes = await runBkModelStep(jobContext, {
-        module: tropeCheckModule,
-        ctx: { draftText, tropes, pcName },
-        binding,
-        namespace,
-        generate,
-        allowRetry: false,
-        countFallback: false,
-    });
+    let checkRes;
+    try {
+        checkRes = await runBkModelStep(jobContext, {
+            module: tropeCheckModule,
+            ctx: { draftText, tropes, pcName },
+            binding,
+            namespace,
+            generate,
+            allowRetry: false,
+            countFallback: false,
+        });
+    } catch (error) {
+        if (jobContext?.signal?.aborted || error?.code === 'CAMPAIGN_FENCED') throw error;
+        const reason = error?.name === 'AbortError' ? 'timeout' : (error?.message || 'error');
+        return {
+            ...artifact,
+            advisories: [...(artifact.advisories ?? []), `Optional trope guard check skipped (${reason}); kept primary narration.`],
+        };
+    }
 
     if (checkRes.source === 'fallback' || !checkRes.value) {
         return artifact;
@@ -271,23 +281,34 @@ export async function applyTropeGuard(jobContext, { artifact, ctx, binding, gene
         label: 'Steering past a trope...',
     });
 
-    const rewriteRes = await runBkModelStep(jobContext, {
-        module: tropeRewriteModule,
-        ctx: {
-            draftText,
-            caught: report.caught,
-            tropes,
-            report,
-            ctx,
-            originalLines: lines,
-            originalValue: value,
-        },
-        binding,
-        namespace,
-        generate,
-        allowRetry: false,
-        countFallback: false,
-    });
+    let rewriteRes;
+    try {
+        rewriteRes = await runBkModelStep(jobContext, {
+            module: tropeRewriteModule,
+            ctx: {
+                draftText,
+                caught: report.caught,
+                tropes,
+                report,
+                ctx,
+                originalLines: lines,
+                originalValue: value,
+            },
+            binding,
+            namespace,
+            generate,
+            allowRetry: false,
+            countFallback: false,
+        });
+    } catch (error) {
+        if (jobContext?.signal?.aborted || error?.code === 'CAMPAIGN_FENCED') throw error;
+        const reason = error?.name === 'AbortError' ? 'timeout' : (error?.message || 'error');
+        return {
+            ...artifact,
+            advisories: [...(artifact.advisories ?? []), `Optional trope guard rewrite skipped (${reason}); kept primary narration.`],
+            tropeGuard: { ...report, rewritten: false, rewriteFailed: true },
+        };
+    }
 
     if (rewriteRes.source === 'fallback' || !rewriteRes.value?.lines?.length) {
         return {
@@ -296,24 +317,34 @@ export async function applyTropeGuard(jobContext, { artifact, ctx, binding, gene
         };
     }
 
-    const guarded = (!ctx?.writeForPlayer ? stripOverreachingPlayerLines(rewriteRes.value, ctx) : null) ?? rewriteRes.value;
-    const check = verifyNarration(guarded, ctx);
-    if (!check.ok || !checkPreservedDialogue(lines, guarded.lines).ok) {
+    try {
+        const guarded = (!ctx?.writeForPlayer ? stripOverreachingPlayerLines(rewriteRes.value, ctx) : null) ?? rewriteRes.value;
+        const check = verifyNarration(guarded, ctx);
+        if (!check.ok || !checkPreservedDialogue(lines, guarded.lines).ok) {
+            return {
+                ...artifact,
+                tropeGuard: { ...report, rewritten: false, rewriteFailed: true },
+            };
+        }
+
+        const plain = guarded.plain || guarded.lines.map(line => line.text).join('\n\n');
         return {
             ...artifact,
+            value: {
+                ...value,
+                plain,
+                lines: guarded.lines,
+                epitaph: guarded.epitaph ?? value.epitaph ?? null,
+            },
+            tropeGuard: { ...report, rewritten: true, rewriteFailed: false },
+        };
+    } catch (error) {
+        if (jobContext?.signal?.aborted || error?.code === 'CAMPAIGN_FENCED') throw error;
+        const reason = error?.message || 'error';
+        return {
+            ...artifact,
+            advisories: [...(artifact.advisories ?? []), `Optional trope guard rewrite skipped (${reason}); kept primary narration.`],
             tropeGuard: { ...report, rewritten: false, rewriteFailed: true },
         };
     }
-
-    const plain = guarded.plain || guarded.lines.map(line => line.text).join('\n\n');
-    return {
-        ...artifact,
-        value: {
-            ...value,
-            plain,
-            lines: guarded.lines,
-            epitaph: guarded.epitaph ?? value.epitaph ?? null,
-        },
-        tropeGuard: { ...report, rewritten: true, rewriteFailed: false },
-    };
 }
