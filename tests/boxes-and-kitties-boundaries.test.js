@@ -53,6 +53,20 @@ function relative(file) {
     return path.relative(repoRoot, file).split(path.sep).join('/');
 }
 
+function callsHostContext(source) {
+    for (const match of source.matchAll(/\bgetContext\s*(?:\?\.\s*)?\(/g)) {
+        const before = source.slice(Math.max(0, match.index - 40), match.index);
+        const after = source.slice(match.index + match[0].length, match.index + match[0].length + 24);
+        const isCanvas2d = /\.\s*$/.test(before)
+            && !/\b(?:SillyTavern|window|globalThis|self)\s*\??\.\s*$/.test(before)
+            && /^\s*['"]2d['"]\s*(?:,|\))/.test(after);
+        if (!isCanvas2d) {
+            return true;
+        }
+    }
+    return /\bSillyTavern\s*\??\.\s*getContext\b/.test(source);
+}
+
 describe('Boxes & Kitties boundaries', () => {
     test('the browser mode exists', () => {
         expect(browserFiles.length).toBeGreaterThan(10);
@@ -88,9 +102,19 @@ describe('Boxes & Kitties boundaries', () => {
     });
 
     test('never reaches into the chat context, host events or the server rules', () => {
+        expect(callsHostContext('getContext()')).toBe(true);
+        expect(callsHostContext('getContext("2d")')).toBe(true);
+        expect(callsHostContext('SillyTavern.getContext()')).toBe(true);
+        expect(callsHostContext('SillyTavern?.getContext?.()')).toBe(true);
+        expect(callsHostContext('SillyTavern.getContext("2d")')).toBe(true);
+        expect(callsHostContext('window.getContext()')).toBe(true);
+        expect(callsHostContext('ST.getContext()')).toBe(true);
+        expect(callsHostContext('cv.getContext("2d"); getContext()')).toBe(true);
+        expect(callsHostContext('cv.getContext("2d", { willReadFrequently: true })')).toBe(false);
+
         const problems = [];
         for (const [file, source] of sources) {
-            if (/\bgetContext\s*\(/.test(source)) {
+            if (callsHostContext(source)) {
                 problems.push(`${relative(file)} calls getContext()`);
             }
             for (const line of source.split('\n')) {

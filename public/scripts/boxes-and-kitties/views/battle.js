@@ -13,7 +13,7 @@ import {
 } from '../shared/battle-labels.js';
 import { bandLabel, roleLabel, stanceLabel } from '../shared/core-labels.js';
 import { resolveActorArt } from '../shared/actor-art.js';
-import { fitBattleBust } from '../shared/bust-fit.js';
+import { fitBattleBust } from '../components/bust-fit.js';
 
 export const DECK_PHONE_CARDS = 6;
 const PHONE_FOES = 3;
@@ -204,7 +204,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
             const img = h('img', { class: 'bk-speaker-img', alt: '', decoding: 'async', draggable: 'false' });
             setImageSource(img, art.url);
             portrait = h('span', { class: 'bk-speaker-frame', style: `--bk-focal-x: ${Number(art.focal?.x ?? 50)}%; --bk-focal-y: ${Number(art.focal?.y ?? 20)}%` }, [img]);
-            fitBattleBust(img, portrait, art.focal);
+            fitBattleBust(img, portrait, art.url, art.focal);
         }
         return h('div', { class: 'bk-battle-speaker', dataset: { bkSide: actor?.side === 'party' ? 'party' : 'foe' }, 'aria-live': 'polite' }, [
             portrait,
