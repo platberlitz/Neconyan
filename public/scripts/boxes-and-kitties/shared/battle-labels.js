@@ -31,7 +31,7 @@ const SHOWDOWN_ICONS = Object.freeze({
 });
 
 const CHASE_ICONS = Object.freeze({
-    attack: 'fa-person-running', heavy: 'fa-wind', area: 'fa-route', guard: 'fa-shoe-prints',
+    attack: 'fa-person-running', heavy: 'fa-bolt', area: 'fa-route', guard: 'fa-shoe-prints',
     buff: 'fa-arrow-up', debuff: 'fa-arrow-down', summon: 'fa-user-plus', special: 'fa-bolt',
     flee: 'fa-door-open', yield: 'fa-flag',
 });

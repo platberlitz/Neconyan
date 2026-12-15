@@ -37,7 +37,9 @@ function latestTurn(view) {
 }
 
 function inBattle(state) {
-    return state?.mode === 'battle' && state.battle ? state.battle : null;
+    if (state?.mode === 'battle' && state.battle) return state.battle;
+    if (state?.phase === 'narrating' && state.battleClose) return state.battleClose;
+    return null;
 }
 
 function clockUrgent(clock) {
@@ -309,6 +311,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             activeBeatExpression = beat?.role === 'gm' && beat.expression ? beat.expression : '';
             element.dataset.bkPageKind = activePageKind;
             renderGm();
+            if (inBattle(view.state)) battleView?.setSpeaker(beat);
         },
         onOpenLog: trigger => openStoryLog(trigger),
     });
@@ -652,6 +655,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                                 activePageKind = 'beat';
                                 activeBeatExpression = nextBeat.role === 'gm' && nextBeat.expression ? nextBeat.expression : '';
                                 renderGm();
+                                if (inBattle(view.state)) battleView?.setSpeaker(nextBeat);
                             }
                         },
                         onProp: nextProp => { if (!destroyed) { liveProp = nextProp || null; renderStageProp(); } },

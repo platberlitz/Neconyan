@@ -190,6 +190,27 @@ function publicIntent(intent, battle) {
     return view;
 }
 
+function publicCues(battle) {
+    const block = readBattleBlock(battle?.lastReport);
+    if (!block?.actions?.length) return {};
+    const byName = new Map(Object.values(battle.actors ?? {}).map(actor => [actor.name, actor.id]));
+    const cues = {};
+    for (const action of block.actions) {
+        const detail = String(action.detail ?? '').toLowerCase();
+        const actorId = byName.get(action.name);
+        const targetId = byName.get(action.targetName);
+        const outcome = String(action.outcome ?? '').toLowerCase();
+        if (/\b(heal|recov|stabilis|mends?|restor|reviv)/.test(detail) || /\b(heal|stabilis|mend|recover)\b/i.test(action.verb || '')) {
+            if (targetId || actorId) cues[targetId || actorId] = 'heal';
+        } else if (/\b(guard|alibi|footing|brace|deflect|shield)\b/.test(detail) || /\b(defend|guard|brace|deflect)\b/i.test(action.verb || '')) {
+            if (actorId) cues[actorId] = 'guard';
+        } else if (/\b(harm|hit|damage|down|shatter|rattl|wind|broke|strike)\b/.test(detail) || outcome === 'success' || outcome === 'critical success' || outcome === 'critical_success') {
+            if (targetId && targetId !== actorId) cues[targetId] = 'hit';
+        }
+    }
+    return cues;
+}
+
 export function publicBattle(battle, context = {}) {
     if (!battle) {
         return null;
@@ -221,6 +242,7 @@ export function publicBattle(battle, context = {}) {
         canEscape: battle.escape !== null,
         likelyOrder,
         chaseLead,
+        cues: publicCues(battle),
         objective: battle.objective ? {
             label: text(battle.objective.label),
             text: text(battle.objective.text),

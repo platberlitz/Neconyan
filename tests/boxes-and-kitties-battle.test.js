@@ -15,6 +15,9 @@ import { frameFor, framesFor } from '../src/boxes-and-kitties/rules/frames.js';
 import { BATTLE_TIERS, MAX_ROUNDS } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { LANTERN_BELOW_WORLD } from '../src/boxes-and-kitties/content/the-lantern-below.js';
+import { publicBattle } from '../src/boxes-and-kitties/store/public-battle.js';
+import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
+import { reduce } from '../src/boxes-and-kitties/store/reducer.js';
 import { newGame, playBattle, startBattle } from './boxes-and-kitties-play-harness.js';
 
 function setup({ tierId = 'alley-cat', encounterId = 'quay-wreckers', companion = 'beau', seedText = 'rules', ...rest } = {}) {
@@ -178,5 +181,65 @@ describe('Boxes & Kitties battle rules', () => {
             if (done.ending?.class === 'broken') broken += 1;
         }
         expect(broken).toBeGreaterThan(0);
+    });
+
+    it('projects likelyOrder, chaseLead, combat cues and closing battle snapshot while narrating', () => {
+        const { game, state } = setup();
+        const chaseBattle = clone(state.battle);
+        chaseBattle.frame = 'chase';
+        const pcName = chaseBattle.actors.pc.name;
+        const beauName = chaseBattle.actors.beau.name;
+        const captainName = chaseBattle.actors['e-wrecker-captain-1'].name;
+        chaseBattle.lastReport = [
+            '<battle_round_outcome round="1" of="6" frame="chase" trust="authoritative">',
+            `ORDER: ${pcName}, ${beauName}, ${captainName}`,
+            `1 ${pcName}: Strike on ${captainName}. roll 24 vs 65, SUCCESS. ${captainName} takes 4 harm.`,
+            `2 ${beauName}: Brace. roll 31 vs 60, SUCCESS. ${beauName} gains 1 guard.`,
+            `3 ${beauName}: Mend on ${pcName}. roll 20 vs 70, SUCCESS. ${pcName} heals 3 health.`,
+            '</battle_round_outcome>',
+        ].join('\n');
+        const pub = publicBattle(chaseBattle, { partyMembers: state.party?.members });
+        expect(Array.isArray(pub.likelyOrder)).toBe(true);
+        expect(pub.likelyOrder.length).toBeGreaterThan(1);
+        expect(pub.chaseLead).toEqual(expect.objectContaining({
+            partyPct: expect.any(Number),
+            foePct: expect.any(Number),
+            diffPct: expect.any(Number),
+        }));
+        expect(pub.cues).toEqual({
+            'e-wrecker-captain-1': 'hit',
+            beau: 'guard',
+            pc: 'heal',
+        });
+
+        const ended = reduce({ ...state, current: {} }, {
+            seq: state.seq + 1,
+            type: 'battle.ended',
+            data: {
+                result: 'victory',
+                report: chaseBattle.lastReport,
+                effects: [],
+                turnsUsed: 1,
+            },
+        });
+        expect(ended.battle).toBeNull();
+        expect(ended.current.battleClose.snapshot.result).toBe('victory');
+        const campaign = {
+            id: game.campaignId,
+            title: 'Test Battle',
+            tierId: game.tierId,
+            genreId: game.genreId,
+            signatureId: game.signatureId,
+            frozen: { gm: { id: 'beau', name: 'Beau' } },
+        };
+        const narrating = { ...ended, phase: 'narrating' };
+        const viewWhileStreaming = publicCampaign(campaign, LANTERN_BELOW_WORLD, narrating);
+        expect(viewWhileStreaming.state.battleClose).toBeTruthy();
+        expect(viewWhileStreaming.state.battleClose.result).toBe('victory');
+        expect(viewWhileStreaming.state.battleClose.actors.length).toBeGreaterThan(0);
+
+        const settled = { ...ended, phase: 'ready' };
+        const viewAfterStream = publicCampaign(campaign, LANTERN_BELOW_WORLD, settled);
+        expect(viewAfterStream.state.battleClose).toBeNull();
     });
 });

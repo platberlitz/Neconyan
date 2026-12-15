@@ -36,6 +36,16 @@ function warningLine(b) {
 
 const objectiveLine = b => (b.objective ? `${b.objective.label}: ${b.objective.progress} of ${b.objective.need}${b.objective.done ? ', done' : ''}` : '');
 
+const RESULT_WORDS = Object.freeze({
+    victory: 'Victory', escaped: 'Escaped', withdrew: 'Withdrew', yielded: 'Yielded',
+    surrendered: 'Surrendered', broken: 'Broken', defeat: 'Defeat', settled: 'Settled',
+});
+const battleOf = v => v?.state?.battle || (v?.state?.phase === 'narrating' && v.state.battleClose) || null;
+const motionReduced = () => Boolean(
+    (typeof document !== 'undefined' && document.body?.classList?.contains('reduced-motion'))
+    || (typeof globalThis !== 'undefined' && globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches),
+);
+
 export function createBattleView({ kittyless = false, onStance = null, onSheet = null, onChoose = null } = {}) {
     let view = null;
     let options = { stances: {}, choosing: false };
@@ -50,6 +60,8 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
     let previewSlot = null;
     let deckEl = null;
     let liveSpeaker = null;
+    let lastCueKey = '';
+    let cueTimer = null;
     let battleMotion = null;
     let battleMotionLoading = null;
 
@@ -172,10 +184,10 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         const byId = Object.fromEntries((b.actors || []).map(a => [a.id, a]));
         const items = order.slice(0, ORDER_LIMIT).map(id => byId[id]).filter(Boolean);
         if (!items.length) return null;
-        return h('div', { class: 'bk-order-strip bk-rail', role: 'list', 'aria-label': 'Likely order' }, [
+        return h('div', { class: 'bk-order-strip bk-rail', role: 'group', 'aria-label': 'Likely order' }, [
             h('span', { class: 'bk-order-label', text: 'Likely order' }),
             ...items.map((a, i) => h('span', {
-                class: 'bk-order-pip', role: 'listitem', 'data-i18n-ignore': 'true',
+                class: 'bk-order-pip', 'data-i18n-ignore': 'true',
                 dataset: { bkSide: a.side === 'party' ? 'party' : 'foe', bkFirst: String(i === 0), bkSpeaking: String(liveSpeaker?.actorId === a.id) },
                 text: a.name.split(/\s+/)[0],
             })),
@@ -235,8 +247,30 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         }).catch(() => { battleMotionLoading = null; });
     }
 
+    function applyCues(b) {
+        const key = `${b.encounterId || ''}:${b.round ?? ''}:${b.result || ''}`;
+        if (key === lastCueKey) return;
+        lastCueKey = key;
+        if (cueTimer) { clearTimeout(cueTimer); cueTimer = null; }
+        const cues = b.cues && typeof b.cues === 'object' ? Object.entries(b.cues) : [];
+        if (!cues.length || motionReduced()) return;
+        for (const [id, cue] of cues) {
+            const node = stage.querySelector(`.bk-actor[data-actor-id='${id}']`);
+            if (node) node.dataset.bkCue = cue;
+        }
+        cueTimer = setTimeout(() => {
+            cueTimer = null;
+            for (const n of stage.querySelectorAll('.bk-actor[data-bk-cue]')) delete n.dataset.bkCue;
+        }, 420);
+    }
+
+    function outcomeBanner(b) {
+        if (!b.result) return null;
+        return h('span', { class: 'bk-battle-outcome', role: 'status', dataset: { bkResult: b.result }, text: RESULT_WORDS[b.result] || b.result });
+    }
+
     function drawStage() {
-        const b = view?.state?.battle;
+        const b = battleOf(view);
         if (!b) return;
         const frame = b.frame || 'fight';
         const copy = frameCopy(frame);
@@ -247,6 +281,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         const targetState = previewTargets();
         stage.dataset.bkFrame = frame;
         stage.dataset.bkRound = String(b.round ?? '');
+        stage.dataset.bkClosing = String(Boolean(b.result));
         stage.dataset.bkInspecting = String(Boolean(inspectId));
         stage.dataset.bkPreviewing = String(Boolean(previewChoiceId));
         const prev = [...stage.childNodes];
@@ -273,7 +308,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
             ]),
             chaseTrack(b),
             foeRow(b, names, intents, targetState),
-            h('div', { class: 'bk-ground' }, [speakerCutout(b)].filter(Boolean)),
+            h('div', { class: 'bk-ground' }, [outcomeBanner(b), speakerCutout(b)].filter(Boolean)),
             partyStrip(b, {
                 names, kittyless, onInspect: inspect, onTarget: selectTarget, artForActor,
                 targetableIds: targetState.ids, targetedId: targetState.current, speakingId: liveSpeaker?.actorId || '',
@@ -291,10 +326,11 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         keepLoadedImages(prev, nextNodes);
         stage.replaceChildren(...nextNodes);
         syncBattleMotion(b);
+        applyCues(b);
     }
 
     function drawSide() {
-        const b = view?.state?.battle;
+        const b = battleOf(view);
         if (!b) return;
         const copy = frameCopy(b.frame);
         const pc = (b.actors || []).find(a => a.kind === 'pc');
@@ -390,7 +426,8 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
     function update(next, nextOptions = {}) {
         view = next;
         options = { stances: {}, choosing: false, ...nextOptions };
-        if (inspectId && !(view?.state?.battle?.actors || []).some(a => a.id === inspectId)) inspectId = null;
+        const b = battleOf(view);
+        if (inspectId && !(b?.actors || []).some(a => a.id === inspectId)) inspectId = null;
         if (!options.choosing) { previewGroupKey = ''; previewChoiceId = ''; }
         drawStage();
         drawSide();
@@ -441,12 +478,32 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         return [previewSlot, filters, group, more].filter(Boolean);
     }
 
+    function resolveSpeaker(beat) {
+        if (!beat || typeof beat !== 'object') return null;
+        const b = battleOf(view);
+        const actors = b?.actors || [];
+        const rawId = beat.actorId || beat.speakerId || beat.speaker || '';
+        const rawName = beat.speakerName || beat.name || '';
+        const norm = s => String(s || '').trim().toLowerCase();
+        const hit = actors.find(a => a.id === rawId || (rawId === 'pc' && a.kind === 'pc') || (rawId && a.gm === rawId) || (rawName && norm(a.name) === norm(rawName)));
+        const name = hit?.name || rawName || (rawId === 'pc' ? (view?.persona?.name || view?.state?.sheet?.name || '') : '');
+        if (!name) return null;
+        const line = String(beat.line ?? beat.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 110);
+        return { actorId: hit?.id || '', name, line, portraitUrl: beat.portraitUrl || beat.avatar || '', aside: beat.tag === 'aside' || beat.role === 'aside' };
+    }
+
     return {
         stage, side, update, preview, clearPreview, deck,
-        setSpeaker(sp) { liveSpeaker = sp && sp.name ? sp : null; drawStage(); },
-        report: (next, { short = false } = {}) => battleReport(next?.state?.battle?.report, { short, callout: next?.state?.battle?.report?.callout || null }),
-        reportBeats: (next, ro = {}) => buildReportBeats(next?.state?.battle?.report, { ...ro, callout: next?.state?.battle?.report?.callout || null }),
-        close() { previewGroupKey = ''; previewChoiceId = ''; liveSpeaker = null; closeInspect(); battleMotion?.stop(); },
-        destroy() { previewGroupKey = ''; previewChoiceId = ''; liveSpeaker = null; closeInspect(); battleMotion?.destroy(); battleMotion = null; },
+        setSpeaker(sp) {
+            const next = resolveSpeaker(sp);
+            const same = next?.actorId === liveSpeaker?.actorId && next?.name === liveSpeaker?.name && next?.line === liveSpeaker?.line;
+            if (same) return;
+            liveSpeaker = next;
+            if (battleOf(view)) drawStage();
+        },
+        report: (next, { short = false } = {}) => battleReport(battleOf(next)?.report, { short, callout: battleOf(next)?.report?.callout || null }),
+        reportBeats: (next, ro = {}) => buildReportBeats(battleOf(next)?.report, { ...ro, callout: battleOf(next)?.report?.callout || null }),
+        close() { previewGroupKey = ''; previewChoiceId = ''; liveSpeaker = null; lastCueKey = ''; if (cueTimer) { clearTimeout(cueTimer); cueTimer = null; } closeInspect(); battleMotion?.stop(); },
+        destroy() { previewGroupKey = ''; previewChoiceId = ''; liveSpeaker = null; lastCueKey = ''; if (cueTimer) { clearTimeout(cueTimer); cueTimer = null; } closeInspect(); battleMotion?.destroy(); battleMotion = null; },
     };
 }

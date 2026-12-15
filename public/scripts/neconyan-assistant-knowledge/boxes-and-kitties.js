@@ -21,7 +21,7 @@ export default [
     {
         id: 'bk.play-combat',
         title: 'Boxes & Kitties: pages, choices, speech, persona voice, powers and battles',
-        keys: ['Reroll choices', 'Add a spoken line', 'spoken dialogue', 'critical failure', 'Compile my powers', 'Power Compiler', 'Boxes & Kitties battle', 'Boxes & Kitties party', 'Stance', 'Book pages', 'Classic scroll', 'Story log', 'Game Master writes for your persona', 'Persona voice', 'write dialogue for my persona', 'write for my persona', 'persona dialogue', 'Use the house template', 'house template', 'taking a long time', 'taking longer'],
+        keys: ['Reroll choices', 'Add a spoken line', 'spoken dialogue', 'critical failure', 'Compile my powers', 'Power Compiler', 'Boxes & Kitties battle', 'Boxes & Kitties party', 'Stance', 'Confirm move', 'preview target', 'Showdown', 'Composure', 'Alibi', 'Chase', 'Stamina lead', 'Likely order', 'Book pages', 'Classic scroll', 'Story log', 'Game Master writes for your persona', 'Persona voice', 'write dialogue for my persona', 'write for my persona', 'persona dialogue', 'Use the house template', 'house template', 'taking a long time', 'taking longer'],
         sources: [
             bk + 'views/table.js',
             bk + 'views/story-pages.js',
@@ -29,14 +29,15 @@ export default [
             bk + 'views/table-studio.js',
             bk + 'components/working.js',
             bk + 'shared/labels.js',
+            bk + 'shared/battle-labels.js',
             bk + 'components/speech.js',
             bk + 'views/powers-panel.js',
             bk + 'views/battle.js',
             bk + 'components/party.js',
             bkServer + 'rules/constants.js',
         ],
-        anchors: ['Reroll choices', 'Add a spoken line', 'Compile my powers', 'Battle moves', 'Your party', 'Fair free actions under server dice', 'Story log', 'Game Master writes for your persona', 'Use the house template'],
-        content: 'Boxes & Kitties turns through each scene one speaker bubble per page by default, with Story log for re-reading earlier turns and a live status card while the Game Master writes (including Use the house template to finish a settled turn if a model runs slow). Each turn lets you pick an offered choice plaque or write your own free action, while server dice still decide every outcome and critical failures stay permanent. Reroll choices replaces the hand up to your difficulty tier\'s cap (Ironcat allows zero). Add a spoken line lets your character speak alongside your move for story flavour only: spoken dialogue never changes dice, odds or effects. Optional Game Master writes for your persona (off by default, toggleable in setup or Table Studio) lets the GM write short persona lines without changing rolls or choices. Compile my powers turns freeform abilities into balanced server-checked moves, and combat opens Battle moves alongside Your party companions.',
+        anchors: ['Reroll choices', 'Add a spoken line', 'Compile my powers', 'Battle moves', 'Your party', 'Confirm move', 'Composure', 'Alibi', 'Stamina lead', 'Likely order', 'Fair free actions under server dice', 'Story log', 'Game Master writes for your persona', 'Use the house template'],
+        content: 'Boxes & Kitties turns through each scene one speaker bubble per page by default, with Story log for re-reading earlier turns and a live status card while the Game Master writes (including Use the house template to finish a settled turn if a model runs slow). Each turn lets you pick an offered choice plaque or write your own free action, while server dice still decide every outcome and critical failures stay permanent. Reroll choices replaces the hand up to your difficulty tier\'s cap (Ironcat allows zero). Add a spoken line lets your character speak alongside your move for story flavour only: spoken dialogue never changes dice, odds or effects. Optional Game Master writes for your persona (off by default, toggleable in setup or Table Studio) lets the GM write short persona lines without changing rolls or choices. Compile my powers turns freeform abilities into balanced server-checked moves. Battles open a face-first hero stage with Likely order, Your party stances and Battle moves: tap a move to preview its odds and switch targets on the stage before pressing Confirm move. Showdowns track Composure and Alibi, Chases track Stamina and Stamina lead, and every battle round (including the closing round) streams live into speaker bubbles.',
     },
     {
         id: 'bk.free-actions',

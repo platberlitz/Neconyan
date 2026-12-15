@@ -29,7 +29,9 @@ function inBattle(state) {
 
 function hasPartyMembers(party) {
     if (!party) return false;
-    const members = Array.isArray(party) ? party : party.members;
+    if (Array.isArray(party)) return party.length > 0;
+    if ((party.active?.length || 0) + (party.reserve?.length || 0) > 0) return true;
+    const members = party.members;
     if (Array.isArray(members)) return members.length > 0;
     if (members && typeof members === 'object') return Object.keys(members).length > 0;
     return false;

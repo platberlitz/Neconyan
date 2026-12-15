@@ -377,14 +377,21 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
     await goToFirstStoryPage(page, true);
     await assertAllVisibleImagesHealthy('Table');
 
-    // 4. Medallion actor token check: fills its square medallion with object-fit: cover and object-position 50% 8%.
+    // 4. Face-first bust actor token check: lazy battle CSS frames standing art with object-fit: cover and calibrated focal point.
     const medallionCheck = await page.evaluate(async () => {
+        if (!document.getElementById('bk-battle-stylesheet')) {
+            const link = document.createElement('link');
+            link.id = 'bk-battle-stylesheet';
+            link.rel = 'stylesheet';
+            link.href = 'css/neconyan-boxes-and-kitties-battle.css';
+            await new Promise(resolve => { link.onload = resolve; link.onerror = resolve; document.head.appendChild(link); });
+        }
         const { actorToken } = await import('/scripts/boxes-and-kitties/components/actor.js');
         const host = document.createElement('div');
-        host.style.cssText = 'position:fixed;left:12px;top:12px;z-index:9999;--bk-medallion:56px;';
+        host.style.cssText = 'position:fixed;left:12px;top:12px;width:156px;z-index:9999;';
         const token = actorToken(
             { id: 'beau', name: 'Beau', kind: 'gm', hp: 10, hpMax: 10 },
-            { spriteUrl: 'img/boxes-and-kitties/core/gm-beau-neutral.webp' },
+            { art: { url: 'img/boxes-and-kitties/core/gm-beau-neutral.webp', focal: { x: 50, y: 20, framing: 'standing' } } },
         );
         host.appendChild(token);
         document.querySelector('#bk-root').appendChild(host);
@@ -406,12 +413,12 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
         host.remove();
         return result;
     });
-    expect(medallionCheck.medW).toBe(56);
-    expect(medallionCheck.medH).toBe(56);
-    expect(medallionCheck.imgW).toBe(56);
-    expect(medallionCheck.imgH).toBe(56);
+    expect(medallionCheck.medW).toBeGreaterThanOrEqual(120);
+    expect(medallionCheck.medH).toBeGreaterThanOrEqual(92);
+    expect(medallionCheck.imgW).toBeGreaterThanOrEqual(medallionCheck.medW);
+    expect(medallionCheck.imgH).toBeGreaterThanOrEqual(medallionCheck.medH);
     expect(medallionCheck.objectFit).toBe('cover');
-    expect(medallionCheck.objectPosition).toBe('50% 8%');
+    expect(medallionCheck.objectPosition).toBe('50% 20%');
     expect(medallionCheck.natW).toBe(512);
     expect(medallionCheck.natH).toBe(768);
 
@@ -469,9 +476,9 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
         bv.update({
             art: {
                 sceneBg: 'img/boxes-and-kitties/core/bg-hf-royal-road.webp',
-                battleSprites: {
-                    foes: ['img/boxes-and-kitties/core/gm-bella-grim.webp'],
-                    allies: ['img/boxes-and-kitties/core/gm-beau-neutral.webp'],
+                actorSprites: {
+                    'enemy:foe-1': 'img/boxes-and-kitties/core/gm-bella-grim.webp',
+                    'party:ally-1': 'img/boxes-and-kitties/core/gm-beau-neutral.webp',
                 },
             },
             state: {
@@ -514,10 +521,10 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
     expect(battleAudit.imgCount).toBeGreaterThanOrEqual(3);
     expect(battleAudit.broken).toEqual([]);
     for (const m of battleAudit.medallions) {
-        expect(m.imgW).toBe(m.medW);
-        expect(m.imgH).toBe(m.medH);
+        expect(m.imgW).toBeGreaterThanOrEqual(m.medW);
+        expect(m.imgH).toBeGreaterThanOrEqual(m.medH);
         expect(m.objectFit).toBe('cover');
-        expect(m.objectPosition).toBe('50% 8%');
+        expect(m.objectPosition).toBe('50% 20%');
     }
     expect(failedImgResponses).toEqual([]);
 });

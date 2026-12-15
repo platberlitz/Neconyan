@@ -743,7 +743,7 @@ function isAllySide(side) {
 
 function collectPublicEnemies(state) {
     const out = [];
-    const battle = state?.battle;
+    const battle = state?.battle || state?.current?.battleClose?.snapshot;
     if (!battle || typeof battle !== 'object') return out;
     const actors = battle.actors && typeof battle.actors === 'object' ? Object.values(battle.actors) : [];
     const foes = Array.isArray(battle.enemies) ? battle.enemies : [];

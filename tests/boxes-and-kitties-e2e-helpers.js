@@ -190,12 +190,20 @@ export async function chooseBest(page, phone) {
     await goToChoicesPage(page, phone);
     const { index } = await bestPlaque(page);
     const plaques = page.locator(`${ROOT} .bk-plaques .bk-plaque:not(.bk-offer)`);
+    const confirmMove = page.locator(`${ROOT} [data-bk-confirm-move='true']`);
     if (index >= 0) {
         await press(page, plaques.nth(index), phone);
+        if (await confirmMove.isVisible().catch(() => false)) {
+            await press(page, confirmMove, phone);
+        }
         return;
     }
-    // Every choice is Deadly: the second press confirms it.
+    // Every choice is Deadly: preview confirm in battle, or second press in exploration.
     await press(page, plaques.first(), phone);
+    if (await confirmMove.isVisible().catch(() => false)) {
+        await press(page, confirmMove, phone);
+        return;
+    }
     await expect(plaques.first()).toHaveAttribute('data-bk-confirm', 'true');
     await press(page, plaques.first(), phone);
 }

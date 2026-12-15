@@ -511,11 +511,30 @@ const HANDLERS = {
             }
         }
         const narration = state.battle?.lastNarration ?? '';
-        const close = state.battle?.lastReport ? {
-            report: state.battle.lastReport,
-            previous: state.battle.previousReport ?? null,
-            actors: clone(Object.values(state.battle.actors ?? {})),
+        const closeReport = state.battle?.lastReport ?? data.report ?? null;
+        const close = closeReport ? {
+            report: closeReport,
+            previous: state.battle?.previousReport ?? null,
+            actors: clone(Object.values(state.battle?.actors ?? {})),
             name: summary.name,
+            snapshot: clone({
+                encounterId: summary.encounterId,
+                name: summary.name,
+                frame: summary.frame,
+                round: state.battle?.round ?? summary.rounds ?? 1,
+                maxRounds: state.battle?.maxRounds ?? 6,
+                escalationFrom: state.battle?.escalationFrom ?? 5,
+                tierId: state.battle?.tierId ?? 'standard',
+                result: summary.result,
+                escape: state.battle?.escape ?? null,
+                objective: state.battle?.objective ?? null,
+                actors: state.battle?.actors ?? {},
+                intents: {},
+                setups: [],
+                revealed: state.battle?.revealed ?? {},
+                lastNarration: narration,
+                lastReport: closeReport,
+            }),
         } : null;
         syncAvatarHealth(state, { settle: true });
         state.mode = 'exploration';

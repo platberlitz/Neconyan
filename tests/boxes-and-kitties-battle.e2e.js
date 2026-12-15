@@ -118,6 +118,8 @@ for (const device of ['desktop', 'phone']) {
             if (await combo.count()) {
                 combos++;
                 await press(page, combo.first(), phone);
+                const confirm = page.locator(`${ROOT} [data-bk-confirm-move='true']:not([disabled])`);
+                if (await confirm.count()) await press(page, confirm.first(), phone);
                 continue;
             }
             await chooseBest(page, phone);

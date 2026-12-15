@@ -538,6 +538,9 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 lines: publicLines(state.battle.lastLines),
                 ...(publicTropeGuard(state.battle.tropeGuard) ? { tropeGuard: publicTropeGuard(state.battle.tropeGuard) } : {}),
             } : null,
+            battleClose: state.phase === 'narrating' && state.current?.battleClose?.snapshot
+                ? publicBattle(state.current.battleClose.snapshot, battleContext)
+                : null,
             battles: (state.battles ?? []).map(publicBattleSummary),
             party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits }),
             powers: publicPowers(state.powers),

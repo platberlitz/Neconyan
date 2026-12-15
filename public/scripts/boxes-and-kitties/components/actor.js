@@ -22,66 +22,63 @@ function actorLabel(actor, battle, intent, names, copy, targeted) {
     if (Number(actor.guardMax) > 0) p.push(`${battle?.guardLabel || copy.guard} ${Math.max(0, Number(actor.guard) || 0)} of ${actor.guardMax}`);
     if (actor.stance) p.push(`${stanceWord(actor.stance)} stance`);
     if (actor.statuses?.length) p.push(actor.statuses.map(s => s.label).join(', '));
-    if (intent) p.push(`Next: ${intent.label}${intent.targetId && names[intent.targetId] ? ` at ${names[intent.targetId]}` : ''}`);
+    if (intent) p.push(intent.targetId && names[intent.targetId] ? `Next: ${intent.label} at ${names[intent.targetId]}` : `Next: ${intent.label}`);
     if (targeted) p.push('Selected target');
     return p.join('. ');
 }
 
-export function actorToken(actor, {
-    battle = null, intent = null, names = {}, kittyless = false, compact = false,
-    onInspect = null, onTarget = null, art = null, spriteUrl = '',
-    targetable = false, targeted = false, speaking = false,
-} = {}) {
-    const state = actorStateOf(actor);
-    const frame = battle?.frame || 'fight';
-    const copy = frameCopy(frame);
-    const statuses = actor.statuses || [];
-    const word = actorStateWord(actor);
-    const hpNow = Math.max(0, Number(actor.hp) || 0);
-    const url = art?.url || spriteUrl || '';
-    const focal = art?.focal || { x: 50, y: 20, framing: 'standing' };
-    const monogram = art?.monogram || monogramOf(actor.name);
+export function actorToken(actor, opts = {}) {
+    const {
+        battle = null, intent = null, names = {}, kittyless = false, chip = false, compact = false,
+        onInspect = null, onTarget = null, art = null, spriteUrl = '', targetable = false, targeted = false, speaking = false,
+    } = opts;
+    const state = actorStateOf(actor), frame = battle?.frame || 'fight', copy = frameCopy(frame);
+    const statuses = actor.statuses || [], word = actorStateWord(actor), hpNow = Math.max(0, Number(actor.hp) || 0);
+    const url = art?.url || spriteUrl || '', focal = art?.focal || { x: 50, y: 20, framing: 'standing' }, monogram = art?.monogram || monogramOf(actor.name);
 
-    let portrait;
-    if (url) {
-        const img = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
+    const fallback = () => h('span', { class: 'bk-bust-motion bk-bust-fallback', 'aria-hidden': 'true' }, [
+        h('span', { class: 'bk-monogram', text: monogram }), icon(actorIcon(actor, { kittyless })),
+    ]);
+    let med = null;
+    const portrait = url ? h('span', { class: 'bk-bust-motion' }, [(() => {
+        const img = h('img', {
+            class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false',
+            onerror: () => {
+                if (!med) return;
+                med.dataset.bkHasSprite = 'false';
+                med.dataset.bkFraming = 'monogram';
+                portrait.replaceWith(fallback());
+            },
+        });
         setImageSource(img, url);
-        portrait = h('span', { class: 'bk-bust-motion' }, [img]);
-    } else {
-        portrait = h('span', { class: 'bk-bust-motion bk-bust-fallback', 'aria-hidden': 'true' }, [
-            h('span', { class: 'bk-monogram', text: monogram }),
-            icon(actorIcon(actor, { kittyless })),
-        ]);
-    }
+        return img;
+    })()]) : fallback();
 
     const tags = [
-        actor.kind === 'member' && actor.stance
-            ? h('span', { class: 'bk-stance-pill', dataset: { bkStance: actor.stance }, text: stanceWord(actor.stance) })
-            : null,
-        statuses.length
-            ? h('span', { class: 'bk-status-count', title: statuses.map(s => s.label).join(', '), text: `${statuses.length} ${statuses.length === 1 ? 'effect' : 'effects'}` })
-            : null,
-        targeted ? h('span', { class: 'bk-target-pill is-chosen', text: 'Target' })
-            : targetable ? h('span', { class: 'bk-target-pill', text: 'Tap to target' }) : null,
+        actor.kind === 'member' && actor.stance ? h('span', { class: 'bk-stance-pill', dataset: { bkStance: actor.stance }, text: stanceWord(actor.stance) }) : null,
+        statuses.length ? h('span', { class: 'bk-status-count', title: statuses.map(s => s.label).join(', '), text: `${statuses.length} ${statuses.length === 1 ? 'effect' : 'effects'}` }) : null,
+        targeted ? h('span', { class: 'bk-target-pill is-chosen', text: 'Target' }) : targetable ? h('span', { class: 'bk-target-pill', text: 'Tap to target' }) : null,
         word ? h('span', { class: 'bk-actor-word', text: word }) : null,
     ].filter(Boolean);
 
+    const tf = v => (v ? 'true' : 'false');
+    med = h('span', {
+        class: 'bk-medallion',
+        dataset: { bkHasSprite: tf(url), bkFraming: url ? (focal.framing || 'standing') : 'monogram' },
+        style: `--bk-focal-x:${Number(focal.x ?? 50)}%;--bk-focal-y:${Number(focal.y ?? 20)}%`,
+    }, [portrait, state === 'dead' ? h('span', { class: 'bk-ribbon', text: 'Fallen' }) : null]);
+
     const btn = h('button', {
-        type: 'button',
-        class: 'bk-actor-token',
+        type: 'button', class: 'bk-actor-token',
         'aria-label': actorLabel(actor, battle, intent, names, copy, targeted),
-        'aria-pressed': targetable ? String(Boolean(targeted)) : undefined,
-        onclick: () => (targetable && typeof onTarget === 'function' ? onTarget(actor.id) : onInspect?.(actor.id)),
+        'aria-pressed': targetable ? tf(targeted) : undefined,
+        onclick: () => (targetable && onTarget ? onTarget(actor.id) : onInspect?.(actor.id)),
     }, [
-        h('span', {
-            class: 'bk-medallion',
-            dataset: { bkHasSprite: url ? 'true' : 'false', bkFraming: url ? (focal.framing || 'standing') : 'monogram' },
-            style: `--bk-focal-x: ${Number(focal.x ?? 50)}%; --bk-focal-y: ${Number(focal.y ?? 20)}%`,
-        }, [portrait, state === 'dead' ? h('span', { class: 'bk-ribbon', text: 'Fallen' }) : null]),
+        med,
         h('span', { class: 'bk-actor-text' }, [
             h('span', { class: 'bk-actor-name', 'data-i18n-ignore': 'true', text: actor.name }),
             h('span', { class: 'bk-actor-health' }, [
-                h('span', { class: 'bk-meter', 'aria-hidden': 'true' }, [h('span', { class: 'bk-meter-fill', style: `--bk-fill: ${pct(hpNow, actor.hpMax)}%` })]),
+                h('span', { class: 'bk-meter', 'aria-hidden': 'true' }, [h('span', { class: 'bk-meter-fill', style: `--bk-fill:${pct(hpNow, actor.hpMax)}%` })]),
                 h('span', { class: 'bk-num', text: `${hpNow}/${actor.hpMax}` }),
             ]),
             guardPips(actor, battle?.guardLabel || copy.guard),
@@ -90,15 +87,10 @@ export function actorToken(actor, {
     ]);
 
     return h('li', {
-        class: `bk-actor${compact ? ' bk-actor-chip' : ''}`,
+        class: `bk-actor${chip || compact ? ' bk-actor-chip' : ''}`,
         dataset: {
-            actorId: actor.id,
-            bkSide: actor.side === 'party' ? 'party' : 'foe',
-            bkKind: actor.kind || 'enemy',
-            bkActorState: state,
-            bkTargetable: targetable ? 'true' : 'false',
-            bkTargeted: targeted ? 'true' : 'false',
-            bkSpeaking: speaking ? 'true' : 'false',
+            actorId: actor.id, bkSide: actor.side === 'party' ? 'party' : 'foe', bkKind: actor.kind || 'enemy',
+            bkActorState: state, bkTargetable: tf(targetable), bkTargeted: tf(targeted), bkSpeaking: tf(speaking),
         },
     }, [btn, intent ? intentBadge(intent, names, { frame }) : null]);
 }

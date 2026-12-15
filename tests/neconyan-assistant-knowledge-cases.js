@@ -932,6 +932,7 @@ export const refreshedKnowledgeCases = [
     ['How does Cosy Mystery handle zero health compared to permadeath in Boxes & Kitties?', 'bk.overview', 'non-lethal broken ending that still locks the archive permanently'],
     ['Can Add a spoken line change my dice roll or give me a free action in Boxes & Kitties?', 'bk.play-combat', 'spoken dialogue never changes dice, odds or effects'],
     ['How do Compile my powers and Party work in Boxes & Kitties battles?', 'bk.play-combat', 'Compile my powers turns freeform abilities into balanced server-checked moves'],
+    ['How do target preview, Confirm move, Showdowns and Chases work in Boxes & Kitties battles?', 'bk.play-combat', 'Showdowns track Composure and Alibi, Chases track Stamina and Stamina lead'],
     ['How do I install Art Packs or make custom portraits in Boxes & Kitties?', 'bk.lore-web-art', 'Sprite & Background Studio uses Quick Image Gen'],
     ['Can I attach Lorebooks or Web Search to a Boxes & Kitties campaign?', 'bk.lore-web-art', 'Lorebooks (optional)'],
     ['Can Custom narrator notes override Immutable hard rules in Boxes & Kitties?', 'bk.studio-prompts-perf', 'lower-priority tone and pacing guidance before Begin or during play without altering frozen rules'],

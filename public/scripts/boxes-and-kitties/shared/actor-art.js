@@ -27,8 +27,8 @@ export function partyLookup(view, id) {
 export function castLookup(view, id) {
     if (!id) return null;
     const list = view?.cast?.members || view?.state?.cast || [];
-    if (Array.isArray(list)) return list.find(e => e && (e.id === id || e.slug === id)) || null;
-    return list && typeof list === 'object' ? (list[id] || null) : null;
+    const hit = Array.isArray(list) ? (list.find(e => e && (e.id === id || e.slug === id)) || null) : (list && typeof list === 'object' ? (list[id] || null) : null);
+    return hit || invitedOf(view, id);
 }
 
 const invitedOf = (v, id) => (id && Array.isArray(v?.invitedCast?.members) ? (v.invitedCast.members.find(e => e?.id === id) || null) : null);
@@ -67,15 +67,16 @@ function assigned(v, slots, m) {
 
 function gmCombat(v, gmId, struck, expr, m) {
     const sp = v?.art?.actorSprites || {};
+    const gmObj = v?.frozen?.gm || v?.gm;
     const a = struck ? 'combat-struck' : 'combat-ready';
     const b = struck ? 'combat-ready' : 'combat-struck';
-    const key = gmId || v?.frozen?.gm?.id || '';
-    const same = !gmId || gmId === v?.frozen?.gm?.id;
+    const key = gmId || gmObj?.id || '';
+    const same = !gmId || gmId === gmObj?.id;
     const keys = key ? [`gm:${key}:${a}`, `gm:${key}:${b}`] : [];
     if (same) keys.push(`gm:${a}`, `gm:${b}`, 'gm:battle');
     for (const k of keys) if (safePortraitUrl(sp[k])) return slotArt(v, k, m, 'gm-combat');
     if (same) {
-        const d = spriteFor(v?.frozen?.gm?.sprites, expr || (struck ? 'wince' : 'grim'));
+        const d = spriteFor(gmObj?.sprites, expr || (struck ? 'wince' : 'grim'));
         if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
     }
     return CORE[key] ? pack(`img/boxes-and-kitties/core/${CORE[key]}-neutral.webp`, 'gm-sprite', m, F_STAND) : null;
@@ -115,8 +116,9 @@ export function resolveActorArt(view, actor, opts = {}) {
     }
 
     if (kind === 'gm' || kind === 'house') {
-        const gmId = String(w.gm || mem?.gm || view?.frozen?.gm?.id || '').trim();
-        const same = !gmId || gmId === view?.frozen?.gm?.id;
+        const gmObj = view?.frozen?.gm || view?.gm;
+        const gmId = String(w.gm || mem?.gm || gmObj?.id || '').trim();
+        const same = !gmId || gmId === gmObj?.id;
         const ov = assigned(view, [id && id !== 'gm' ? `party:${id}` : '', ...(same ? [struck ? 'gm:combat-struck' : 'gm:combat-ready', 'gm:combat-ready', 'gm:battle'] : [])], m);
         if (ov) return ov;
         if (opts.battle || kind === 'house') {
@@ -124,7 +126,7 @@ export function resolveActorArt(view, actor, opts = {}) {
             if (c) return c;
         }
         if (same) {
-            const d = spriteFor(view?.frozen?.gm?.sprites, expr || 'neutral');
+            const d = spriteFor(gmObj?.sprites, expr || 'neutral');
             if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
         }
         return CORE[gmId] ? pack(`img/boxes-and-kitties/core/${CORE[gmId]}-neutral.webp`, 'gm-sprite', m, F_STAND) : mono(m);

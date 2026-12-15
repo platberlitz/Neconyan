@@ -111,9 +111,8 @@ export function speakerOf(line, view) {
         };
     }
 
-    const party = partyLookup(view);
-    if (party.has(speakerId)) {
-        const member = party.get(speakerId);
+    const member = partyLookup(view, speakerId);
+    if (member) {
         const art = resolveActorArt(view, { ...member, id: speakerId, kind: 'member', side: 'party' }, { expression: expr });
         return {
             role: 'party',
@@ -127,7 +126,7 @@ export function speakerOf(line, view) {
         };
     }
 
-    const battleActors = view?.state?.battle?.actors;
+    const battleActors = view?.state?.battle?.actors || view?.state?.battleClose?.actors;
     const foeActor = Array.isArray(battleActors) ? battleActors.find(a => a?.id === speakerId && a.side !== 'party') : null;
     if (foeActor) {
         const art = resolveActorArt(view, foeActor, { expression: expr, battle: true });
@@ -143,8 +142,7 @@ export function speakerOf(line, view) {
         };
     }
 
-    const cast = castLookup(view);
-    const castMember = cast.get(speakerId);
+    const castMember = castLookup(view, speakerId);
     const npcs = view?.state?.npcs;
     const npc = Array.isArray(npcs) ? npcs.find(entry => entry?.id === speakerId) : npcs?.[speakerId];
     const art = resolveActorArt(view, {
