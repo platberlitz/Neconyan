@@ -5,10 +5,10 @@ import { describe, it } from 'node:test';
 
 import {
     ALL_BANNED_NAMES,
+    BASE_BANNED_NAMES,
     BK_EXTRA_DEFAULT_BANNED_NAMES,
     EXTENDED_LLM_BANNED_NAMES,
     PROSE_DEFAULTS,
-    PURA_BANNED_NAMES,
     bannedLexiconBlock,
     effectiveBannedLexicon,
     findBannedNameHits,
@@ -41,8 +41,8 @@ function scanJsonNode(value, pathPrefix, hits, file) {
 }
 
 describe('Boxes & Kitties banned-name lexicon and permanent CI guard', () => {
-    it('ships the full 90-name list on by default (54 Pura + Mara + 35 extended)', () => {
-        assert.equal(PURA_BANNED_NAMES.length, 54);
+    it('ships the full 90-name list on by default (54 base + Mara + 35 extended)', () => {
+        assert.equal(BASE_BANNED_NAMES.length, 54);
         assert.deepEqual([...BK_EXTRA_DEFAULT_BANNED_NAMES], ['Mara']);
         assert.equal(EXTENDED_LLM_BANNED_NAMES.length, 35);
         assert.equal(ALL_BANNED_NAMES.length, 90);

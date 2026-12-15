@@ -2,6 +2,7 @@ import { clone } from '../rules/canonical.js';
 import { emptyParty } from '../rules/party.js';
 import { DISPOSITIONS, DISPOSITION_MIN, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { normaliseProseSettings } from '../prompts/banned-names.js';
+import { normaliseStorySettings } from '../prompts/story-controls.js';
 import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
 import { normaliseAutoArtSettings } from '../art/qig.js';
 import { crashPoint } from './crash-points.js';
@@ -29,7 +30,7 @@ export function dispositionWord(value) {
  * The state a campaign starts with. It is logged whole inside campaign.begun,
  * so every later state can be rebuilt from the log alone.
  */
-export function createInitialState({ sheet, world, tierId, lengthId, customPrompt = '', writeForPlayer = false, prose = null, tropeGuard = null, useArtPacks = true, matchGmOutfitToGenre = true, autoArt = null }) {
+export function createInitialState({ sheet, world, tierId, lengthId, customPrompt = '', writeForPlayer = false, prose = null, tropeGuard = null, story = null, useArtPacks = true, matchGmOutfitToGenre = true, autoArt = null }) {
     const tier = TIERS[tierId];
     const length = LENGTHS[lengthId];
     if (!tier || !length) {
@@ -103,6 +104,7 @@ export function createInitialState({ sheet, world, tierId, lengthId, customPromp
             writeForPlayer: Boolean(writeForPlayer),
             prose: normaliseProseSettings(prose),
             tropeGuard: normaliseTropeGuardSettings(tropeGuard),
+            story: normaliseStorySettings(story),
         },
         promptCache: {},
         meta: { usage: {} },

@@ -101,9 +101,12 @@ function battleAftermathTask(ctx) {
 
 // Piece-level relaxations: an individual piece can be shorter than a full turn's minChars
 // because the combined block is validated against the full Layer A contract.
-function wrapPieceModule(base, { isBattle = false } = {}) {
+function wrapPieceModule(base, { isBattle = false, piece = null } = {}) {
     return Object.freeze({
         ...base,
+        buildMessages(ctx = {}) {
+            return base.buildMessages(piece ? { ...ctx, storyPiece: piece } : ctx);
+        },
         parse(text, ctx = {}) {
             const parsed = base.parse(text, ctx);
             if (!isBattle) return parsed;
@@ -173,42 +176,42 @@ export const narrationReactionModule = wrapPieceModule(narrativeModule({
     promptModuleId: 'narration',
     maxTokens: 160,
     task: reactionTask,
-}));
+}), { piece: 'part1' });
 
 export const narrationContinuationModule = wrapPieceModule(narrativeModule({
     id: 'narration-continuation',
     promptModuleId: 'narration',
     maxTokens: 160,
     task: continuationTask,
-}));
+}), { piece: 'part2' });
 
 export const openingArrivalModule = wrapPieceModule(narrativeModule({
     id: 'opening-arrival',
     promptModuleId: 'opening',
     maxTokens: 160,
     task: openingArrivalTask,
-}));
+}), { piece: 'part1' });
 
 export const openingSceneModule = wrapPieceModule(narrativeModule({
     id: 'opening-scene',
     promptModuleId: 'opening',
     maxTokens: 160,
     task: openingSceneTask,
-}));
+}), { piece: 'part2' });
 
 export const battleImpactModule = wrapPieceModule(narrativeModule({
     id: 'battle-impact',
     promptModuleId: 'battle-narration',
     maxTokens: 150,
     task: battleImpactTask,
-}), { isBattle: true });
+}), { isBattle: true, piece: 'part1' });
 
 export const battleAftermathModule = wrapPieceModule(narrativeModule({
     id: 'battle-aftermath',
     promptModuleId: 'battle-narration',
     maxTokens: 120,
     task: battleAftermathTask,
-}), { isBattle: true });
+}), { isBattle: true, piece: 'part2' });
 
 function normaliseKey(text) {
     return String(text ?? '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();

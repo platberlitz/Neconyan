@@ -17,6 +17,10 @@ import {
     STYLE_BUDGETS,
 } from '../boxes-and-kitties/prompts/banned-names.js';
 import {
+    isStoryPatchValid,
+    isToneDefaultsPatchValid,
+} from '../boxes-and-kitties/prompts/story-controls.js';
+import {
     TROPE_GUARD_LIMITS,
     TROPE_GUARD_MODES,
 } from '../boxes-and-kitties/prompts/trope-guard.js';
@@ -136,6 +140,7 @@ const settingsPatch = closed({
     artInstructions: { check: isString(ART_INSTRUCTIONS_MAX_CHARS), code: 'bad_art_instructions' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
+    toneInstructionDefaults: { check: value => isToneDefaultsPatchValid(value), code: 'bad_tone_defaults' },
     tropeGuard: { check: (value, key) => { tropeGuardShape(value, key); return true; }, code: 'bad_trope_guard' },
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
     matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
@@ -254,6 +259,7 @@ const BEGIN_FIELDS = {
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     prose: { check: nested(proseShape), code: 'bad_prose' },
+    story: { check: value => isStoryPatchValid(value), code: 'bad_story' },
     tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
     matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
@@ -398,6 +404,7 @@ export const SCHEMAS = Object.freeze({
         customPrompt: { check: value => value === null || isString(CUSTOM_PROMPT_MAX_CHARS)(value), code: 'bad_custom_prompt' },
         writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
         prose: { check: nested(proseShape), code: 'bad_prose' },
+        story: { check: value => isStoryPatchValid(value), code: 'bad_story' },
         tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
         useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
         matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },

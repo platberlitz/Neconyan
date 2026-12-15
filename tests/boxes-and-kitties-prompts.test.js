@@ -251,7 +251,7 @@ describe('prefix stability', () => {
     });
 });
 
-describe('Pura prose craft, grounded prose, banned names and context-scaled budgets', () => {
+describe('Standard prose craft, grounded prose, banned names and context-scaled budgets', () => {
     it('scales input budget dynamically by context window without touching RULES_CORE', () => {
         expect(contextBudgetFor(null)).toBe(SMALL_CONTEXT_BUDGET);
         expect(contextBudgetFor({ context: 16384 })).toBe(SMALL_CONTEXT_BUDGET);

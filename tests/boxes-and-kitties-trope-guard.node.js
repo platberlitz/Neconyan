@@ -40,7 +40,7 @@ function sampleContext(overrides = {}) {
         outcome: 'fail',
         bad: true,
         writeForPlayer: false,
-        prose: { directorStyle: 'pura', styleBudget: 'compact', groundedRules: 'off' },
+        prose: { directorStyle: 'standard', styleBudget: 'compact', groundedRules: 'off' },
         tropeGuard: {
             enabled: true,
             tropes: ['Characters repeating each other', 'Instant forgiveness for {{user}}'],

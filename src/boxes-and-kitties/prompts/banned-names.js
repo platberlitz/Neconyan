@@ -1,11 +1,11 @@
 // Banned LLM cliché names and user-editable prose lexicon rules for Boxes & Kitties.
-// Combines Pura's Director Preset 16.0 banned names (54), Mara (1), and the
-// extended 35-name LLM cliché pack (90 total), all enabled by default, plus
-// user-added banned names, banned phrases, and allow-list exemptions.
+// Combines the 54-name base banned list, Mara (1), and the extended 35-name
+// LLM cliché pack (90 total), all enabled by default, plus user-added banned
+// names, banned phrases, and allow-list exemptions.
 
 import { sanitiseText } from './sanitise.js';
 
-export const PURA_BANNED_NAMES = Object.freeze([
+export const BASE_BANNED_NAMES = Object.freeze([
     'Kira', 'Kael', 'Kaleb', 'Orion', 'Nova', 'Astra', 'Astraea', 'Jax', 'Jaxon',
     'Vesper', 'Ember', 'Lumen', 'Elara', 'Elaria', 'Silas', 'Seraphina', 'Seraphine',
     'Valerius', 'Valerian', 'Alastair', 'Lyra', 'Liora', 'Liria', 'Lysander',
@@ -20,7 +20,7 @@ export const BK_EXTRA_DEFAULT_BANNED_NAMES = Object.freeze([
 ]);
 
 export const DEFAULT_BANNED_NAMES = Object.freeze([
-    ...PURA_BANNED_NAMES,
+    ...BASE_BANNED_NAMES,
     ...BK_EXTRA_DEFAULT_BANNED_NAMES,
 ]);
 
@@ -49,7 +49,7 @@ const BENIGN_PROPER_PHRASES = Object.freeze([
     /\bIsla\s+Dorada\b/g,
 ]);
 
-export const DIRECTOR_STYLES = Object.freeze(['pura', 'minimal']);
+export const DIRECTOR_STYLES = Object.freeze(['standard', 'minimal']);
 export const STYLE_BUDGETS = Object.freeze(['auto', 'compact', 'full']);
 export const GROUNDED_MODES = Object.freeze(['auto', 'on', 'off']);
 export const POLISH_MODES = Object.freeze(['auto', 'off', 'proofreader', 'dialogue', 'both']);
@@ -64,7 +64,7 @@ export const PROSE_LIMITS = Object.freeze({
 });
 
 export const PROSE_DEFAULTS = Object.freeze({
-    directorStyle: 'pura',
+    directorStyle: 'standard',
     styleBudget: 'auto',
     groundedRules: 'auto',
     banDefaultNames: true,

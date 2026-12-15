@@ -6,6 +6,7 @@ import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
 import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
 import { nameTokensFrom, normaliseProseSettings, POLISH_MODES } from './banned-names.js';
+import { normaliseStorySettings } from './story-controls.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
 import { selectPromptGuests } from '../store/cast.js';
@@ -379,6 +380,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         guests,
         style: customPromptFor(campaign, state, accountSettings),
         prose: proseFor(state, accountSettings),
+        story: normaliseStorySettings(state?.table?.story),
         tropeGuard,
         tropeGuardText: tropeGuardAvoidanceBlock(tropeGuard, pcName),
         allowNames: allowNamesFor(state, world, resolvedPersona, cast),

@@ -48,6 +48,8 @@ export default Object.freeze({
             ruling: ctx.ruling,
             spoken: ctx.spoken ?? '',
             lastWords: Boolean(ctx.lastWords),
+            story: ctx.story ?? null,
+            dead: Boolean(ctx.death || ctx.dead || ctx.ruling?.dead),
             task: task(ctx),
             prefill: '-',
             budget: ctx.budget,

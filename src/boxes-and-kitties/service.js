@@ -178,8 +178,17 @@ import { countActive, emptyRegister, readRegister } from './store/register.js';
 import { SETTINGS_SCHEMA } from './store/schemas.js';
 import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
 import { campaignSeed } from './store/secret.js';
-import { createInitialState } from './store/state.js';
+import { hasOnlyTableChangesSince } from './store/events.js';
+import { createInitialState, eventsPath } from './store/state.js';
 import { normaliseProseSettings, PROSE_DEFAULTS } from './prompts/banned-names.js';
+import {
+    isStoryPatchValid,
+    isToneDefaultsPatchValid,
+    normaliseStorySettings,
+    normaliseToneInstructionDefaults,
+    publicStoryCatalog,
+    STORY_DEFAULTS,
+} from './prompts/story-controls.js';
 import { normaliseTropeGuardSettings, TROPE_GUARD_DEFAULTS } from './prompts/trope-guard.js';
 import {
     CUSTOM_GM_COPY,
@@ -1138,8 +1147,22 @@ function resolveEvidenceFor(root, loaded, world) {
     };
 }
 
+// Returns true when an in-flight narration or opening job may still commit its
+// finished events even if preference-only table.changed batches bumped seq.
+function canCommitAfterMidTurnTableChanges(loaded, fresh) {
+    if (!loaded?.state || !fresh?.state) return false;
+    if (fresh.state.seq === loaded.state.seq) return true;
+    if (fresh.state.seq < loaded.state.seq) return false;
+    if (fresh.state.status !== loaded.state.status) return false;
+    if (fresh.state.phase !== loaded.state.phase) return false;
+    if (fresh.state.turn !== loaded.state.turn) return false;
+    if ((fresh.state.pending?.jobId ?? null) !== (loaded.state.pending?.jobId ?? null)) return false;
+    return hasOnlyTableChangesSince(eventsPath(fresh.dir), fresh.campaign.id, loaded.state.seq, fresh.state.seq);
+}
+
 // Rulings are sealed under the lock; the model narrates outside it, and the
-// narrated events commit only when nothing moved the campaign meanwhile.
+// narrated events commit only when nothing moved the campaign meanwhile
+// (preference-only table.changed saves are preserved and never abort the job).
 async function executeJob(job) {
     if (job.kind === 'opening') return executeOpening(job);
     if (job.kind === 'gm-adapt') return executeGmAdapt(job);
@@ -1232,15 +1255,18 @@ async function executeJob(job) {
             });
             if (!prepared) return;
             const { loaded, world, game } = prepared;
+            const existingRec = reconcileCheckpoint(root, id, loaded.state);
+            const effectiveBaseSeq = (existingRec.action === 'resumable' && existingRec.checkpoint.operation === job.kind)
+                ? existingRec.checkpoint.baseSeq
+                : loaded.state.seq;
             const inputHash = checkpointInputHash({
                 operation: job.kind,
-                baseSeq: loaded.state.seq,
+                baseSeq: effectiveBaseSeq,
                 turn: loaded.state.turn,
                 phase: loaded.state.phase,
                 storyCalls: narrator.storyCalls ?? DEFAULT_STORY_CALLS,
                 eventTypes: prepared.events.map(event => event.type),
             });
-            const existingRec = reconcileCheckpoint(root, id, loaded.state);
             const isResumable = existingRec.action === 'resumable'
                 && existingRec.checkpoint.operation === job.kind
                 && existingRec.checkpoint.inputHash === inputHash;
@@ -1297,7 +1323,7 @@ async function executeJob(job) {
                     await withLock(campaignLockKey(root, id), () => {
                         if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return;
                         const fresh = loadCampaign(root, id);
-                        if (fresh.state.seq !== loaded.state.seq) return;
+                        if (!canCommitAfterMidTurnTableChanges(loaded, fresh)) return;
                         clearProgress(root, id);
                         const step = templateNotice(prepared.events);
                         noteStoryteller(root, id, { step: step?.step || (job.kind === 'epilogue' ? 'ending' : 'turn'), reason: 'timeout' });
@@ -1325,7 +1351,7 @@ async function executeJob(job) {
             const done = await withLock(campaignLockKey(root, id), () => {
                 if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return true;
                 const fresh = loadCampaign(root, id);
-                if (fresh.state.seq !== loaded.state.seq) return false;
+                if (!canCommitAfterMidTurnTableChanges(loaded, fresh)) return false;
                 clearProgress(root, id);
                 if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, templateNotice(narrated.events));
                 finishJob(root, id, fresh, world, narrated.events, game.at);
@@ -1433,14 +1459,17 @@ async function executeOpening(job) {
         checkFence: () => job.abandoned || isCampaignFenced(root, id),
         durableJob,
     });
+    const openingRec = reconcileCheckpoint(root, id, loaded.state);
+    const openingBaseSeq = (openingRec.action === 'resumable' && openingRec.checkpoint.operation === 'opening')
+        ? openingRec.checkpoint.baseSeq
+        : loaded.state.seq;
     const openingInputHash = checkpointInputHash({
         operation: 'opening',
-        baseSeq: loaded.state.seq,
+        baseSeq: openingBaseSeq,
         turn: loaded.state.turn,
         phase: loaded.state.phase,
         storyCalls: narrator.storyCalls ?? DEFAULT_STORY_CALLS,
     });
-    const openingRec = reconcileCheckpoint(root, id, loaded.state);
     const openingResumable = openingRec.action === 'resumable'
         && openingRec.checkpoint.operation === 'opening'
         && openingRec.checkpoint.inputHash === openingInputHash;
@@ -1529,7 +1558,7 @@ async function executeOpening(job) {
             job.openingDone = true;
             if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return;
             const fresh = loadCampaign(root, id);
-            if (fresh.state.seq !== loaded.state.seq) {
+            if (!canCommitAfterMidTurnTableChanges(loaded, fresh) || fresh.state.turns?.length || fresh.state.opening?.source !== 'template') {
                 publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
                 return;
             }
@@ -2364,6 +2393,12 @@ function tableCommand(state, game, body, loaded = null) {
     if (body.prose !== undefined) {
         table.prose = normaliseProseSettings(body.prose, table.prose);
     }
+    if (body.story !== undefined) {
+        if (!isStoryPatchValid(body.story)) {
+            throw new PlayError(400, 'bad_story', 'That story direction setting is not valid.');
+        }
+        table.story = normaliseStorySettings(body.story, table.story);
+    }
     if (body.tropeGuard !== undefined) {
         table.tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, table.tropeGuard);
     }
@@ -2764,6 +2799,11 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             ? Boolean(body.writeForPlayer)
             : Boolean(accountSettingsValues.writeForPlayer);
         const prose = normaliseProseSettings(body.prose, accountSettingsValues.prose);
+        const savedToneDefaults = normaliseToneInstructionDefaults(accountSettingsValues.toneInstructionDefaults);
+        const storyBase = body.story?.toneInstructions !== undefined
+            ? STORY_DEFAULTS
+            : { ...STORY_DEFAULTS, toneInstructions: savedToneDefaults };
+        const story = normaliseStorySettings(body.story, storyBase);
         const tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, accountSettingsValues.tropeGuard);
         const useArtPacks = body.useArtPacks !== undefined
             ? Boolean(body.useArtPacks)
@@ -2822,6 +2862,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             customPrompt,
             writeForPlayer,
             prose,
+            story,
             tropeGuard,
             useArtPacks,
             matchGmOutfitToGenre,
@@ -3604,6 +3645,7 @@ export function rules() {
         decision: { sources: [...DECISION_SOURCES], presets: decisionPresetOptions() },
         customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
         artInstructionsMaxChars: ART_INSTRUCTIONS_MAX_CHARS,
+        story: publicStoryCatalog(),
         hardRules: HARD_RULES_SUMMARY,
     };
 }
@@ -3632,6 +3674,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     artInstructions: '',
     writeForPlayer: false,
     prose: PROSE_DEFAULTS,
+    toneInstructionDefaults: Object.freeze({}),
     tropeGuard: TROPE_GUARD_DEFAULTS,
     useArtPacks: true,
     matchGmOutfitToGenre: true,
@@ -3662,6 +3705,7 @@ function settingsView(settings) {
             artInstructions: normaliseCustomPrompt(values.artInstructions, ART_INSTRUCTIONS_MAX_CHARS),
             writeForPlayer: values.writeForPlayer === true,
             prose: normaliseProseSettings(values.prose),
+            toneInstructionDefaults: normaliseToneInstructionDefaults(values.toneInstructionDefaults),
             tropeGuard: normaliseTropeGuardSettings(values.tropeGuard),
             useArtPacks: values.useArtPacks !== false,
             matchGmOutfitToGenre: values.matchGmOutfitToGenre !== false,
@@ -3799,6 +3843,15 @@ export async function putSettings(accountRoot, body) {
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
         if (patch.prose !== undefined) {
             nextValues.prose = normaliseProseSettings(patch.prose, settings.values?.prose);
+        }
+        if (patch.toneInstructionDefaults !== undefined) {
+            if (!isToneDefaultsPatchValid(patch.toneInstructionDefaults)) {
+                throw new StoreError(400, 'bad_tone_defaults', 'That tone default setting is not valid.');
+            }
+            nextValues.toneInstructionDefaults = normaliseToneInstructionDefaults(
+                patch.toneInstructionDefaults,
+                settings.values?.toneInstructionDefaults,
+            );
         }
         if (patch.tropeGuard !== undefined) {
             nextValues.tropeGuard = normaliseTropeGuardSettings(patch.tropeGuard, settings.values?.tropeGuard);

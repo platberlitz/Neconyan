@@ -184,3 +184,30 @@ export function verifyChain(records, campaignId) {
     }
     return { ok: true, head: prev };
 }
+
+/**
+ * Returns true when every committed non-marker event between `fromSeq`
+ * (exclusive) and `toSeq` (inclusive) is `table.changed`. Used so saving
+ * table preferences mid-turn does not discard an in-flight narration or
+ * opening job, while any real gameplay or lifecycle change still fences it.
+ */
+export function hasOnlyTableChangesSince(file, campaignId, fromSeq, toSeq) {
+    if (!Number.isInteger(fromSeq) || !Number.isInteger(toSeq)) return false;
+    if (toSeq === fromSeq) return true;
+    if (toSeq < fromSeq) return false;
+    let log;
+    try {
+        log = readLog(file, campaignId);
+    } catch {
+        return false;
+    }
+    if (log.head.seq < toSeq) return false;
+    let sawEvent = false;
+    for (const record of log.events) {
+        if (record.seq <= fromSeq || record.seq > toSeq) continue;
+        if (record.type === 'batch.end') continue;
+        sawEvent = true;
+        if (record.type !== 'table.changed') return false;
+    }
+    return sawEvent;
+}

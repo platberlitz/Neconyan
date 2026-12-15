@@ -1,6 +1,7 @@
 import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { normaliseProseSettings } from '../prompts/banned-names.js';
+import { cloneStorySettings } from '../prompts/story-controls.js';
 import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
 import { normaliseAutoArtSettings } from '../art/qig.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
@@ -535,6 +536,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 writeForPlayer: state.table?.writeForPlayer === true,
                 prose: normaliseProseSettings(state.table?.prose),
                 tropeGuard: normaliseTropeGuardSettings(state.table?.tropeGuard),
+                story: cloneStorySettings(state.table?.story),
             },
             mode: state.mode ?? 'exploration',
             battle: state.mode === 'battle' && state.battle ? {

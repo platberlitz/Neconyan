@@ -2,8 +2,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 
 import { canonicalJson } from '../rules/canonical.js';
+import { hasOnlyTableChangesSince } from './events.js';
 import { readJson, writeJsonAtomic } from './files.js';
-import { checkpointPath, checkpointsDir, isCampaignId } from './paths.js';
+import { campaignDir, checkpointPath, checkpointsDir, isCampaignId } from './paths.js';
+import { eventsPath } from './state.js';
 
 export const CHECKPOINT_SCHEMA = 'bk.checkpoint/1';
 const JOB_PHASES = new Set(['narrating', 'rerolling']);
@@ -213,10 +215,16 @@ export function reconcileCheckpoint(root, id, loadedState = null) {
         return { action: 'discarded-terminal', checkpoint: null };
     }
 
-    // Canonical state already advanced past the checkpoint's baseSeq: never double-commit.
+    // Canonical state already advanced past the checkpoint's baseSeq: never double-commit,
+    // unless every intervening batch was a preference-only table.changed event.
+    let seqValid = loadedState.seq === checkpoint.baseSeq;
     if (Number.isInteger(loadedState.seq) && loadedState.seq > checkpoint.baseSeq) {
-        clearCheckpoint(root, id);
-        return { action: 'discarded-committed', checkpoint: null };
+        const onlyTable = hasOnlyTableChangesSince(eventsPath(campaignDir(root, id)), id, checkpoint.baseSeq, loadedState.seq);
+        if (!onlyTable) {
+            clearCheckpoint(root, id);
+            return { action: 'discarded-committed', checkpoint: null };
+        }
+        seqValid = true;
     }
 
     const stillWaiting = loadedState.status === 'ending'
@@ -226,7 +234,7 @@ export function reconcileCheckpoint(root, id, loadedState = null) {
             && (!loadedState.turns || loadedState.turns.length === 0)
             && loadedState.opening?.source === 'template');
 
-    if (!stillWaiting || loadedState.seq !== checkpoint.baseSeq) {
+    if (!stillWaiting || !seqValid) {
         clearCheckpoint(root, id);
         return { action: 'discarded-stale', checkpoint: null };
     }

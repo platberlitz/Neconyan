@@ -1,4 +1,4 @@
-// Pura Director prose craft and Grounded Prose Rules adapted for Boxes & Kitties.
+// Standard prose craft and Grounded Prose Rules for Boxes & Kitties.
 // Placed strictly below the immutable hashed Hard Rules Core (L0), and reconciled
 // with Boxes & Kitties' tagged VN beat format, settled # RULING authority,
 // narrationPerson, and writeForPlayer setting.
@@ -58,7 +58,7 @@ function agencyLine(writeForPlayer) {
 }
 
 /**
- * Adapted Pura Director Main Prompt (compact or full).
+ * Standard prose craft block (compact or full).
  * Always stays subordinate to the settled # RULING and Rules of the table.
  */
 export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer = false } = {}) {
@@ -104,7 +104,7 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
 }
 
 /**
- * Adapted Pura Grounded Prose Rules (anti-slop reinforcement).
+ * Grounded prose rules (concrete action and anti-cliche reinforcement).
  */
 export function groundedProseBlock(enabled = false) {
     if (!enabled) return '';

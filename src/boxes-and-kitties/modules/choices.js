@@ -367,6 +367,8 @@ export default Object.freeze({
             history: ctx.history,
             persona: ctx.persona,
             ruling,
+            story: ctx.story ?? ctx.offer?.state?.table?.story ?? null,
+            dead: Boolean(ctx.death || ctx.dead || ctx.offer?.state?.status === 'dead'),
             task: task(ctx),
             prefill: PREFILL,
             budget: ctx.budget,

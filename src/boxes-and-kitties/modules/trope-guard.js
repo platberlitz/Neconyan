@@ -11,6 +11,7 @@ import {
 import { parseNarration, renderLines } from '../prompts/narration-format.js';
 import { stripOverreachingPlayerLines } from './narrative.js';
 import { verifyNarration } from '../narration-verify.js';
+import { storyEditorBlock } from '../prompts/story-controls.js';
 import { normaliseTropeGuardSettings, resolveTropeTags } from '../prompts/trope-guard.js';
 import { preservesAsideSpeakers, preservesSpokenSpeakers, spokenSpeakerSequence } from './prose-polish.js';
 import { runBkModelStep } from '../run-step.js';
@@ -162,7 +163,12 @@ export const tropeRewriteModule = {
             '- Preserve dialogue function through replacement: never drop @say lines.',
             '- Output only the complete rewritten tagged scene, with no commentary, headings, or code fences.',
         ].join('\n\n');
+        const storyGuide = storyEditorBlock(ctx?.story, {
+            dead: Boolean(ctx?.death || ctx?.dead || ctx?.ruling?.dead),
+            editor: 'trope-rewrite',
+        });
         const user = [
+            storyGuide,
             rulingLines.length ? `Settled mechanical truth:\n${rulingLines.join('\n')}` : '',
             report?.pivots?.length ? `Suggested fresh pivots:\n${report.pivots.map(p => `- ${p}`).join('\n')}` : '',
             `Scene to rewrite:\n<scene>\n${draftText}\n</scene>`,

@@ -701,7 +701,7 @@ async function narrateBattleRound(jobContext, options, state, close, step) {
         orchestration: options.profile?.id ?? 'swift',
     };
     const namespace = `bk:${loaded.campaign.id}:battle-${state.turn}-${step}`;
-    const battlePieces = Array.isArray(close.report?.actions) && close.report.actions.length >= 1
+    const battlePieces = Array.isArray(block.actions) && block.actions.length >= 1
         ? {
             first: battleImpactModule,
             second: battleAftermathModule,

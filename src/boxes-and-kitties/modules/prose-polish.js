@@ -9,6 +9,7 @@
 //   (verifyNarration) and falls back to the last valid draft on any violation.
 
 import { normaliseProseSettings, PROSE_DEFAULTS } from '../prompts/banned-names.js';
+import { storyEditorBlock } from '../prompts/story-controls.js';
 import { enforceHouseVoiceOnLines, gmAppearanceDirective, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration, renderLines } from '../prompts/narration-format.js';
 import { runBkModelStep } from '../run-step.js';
@@ -218,7 +219,7 @@ function speakerDirectoryBlock(ctx) {
     return `# Speakers\n${entries.join('\n')}`;
 }
 
-export function buildPolishUserMessage(draftText, ctx) {
+export function buildPolishUserMessage(draftText, ctx, editor = 'proofreader') {
     const parts = [];
     const policy = houseVoicePolicy(ctx?.gm);
     if (policy?.polishDirective) {
@@ -228,6 +229,11 @@ export function buildPolishUserMessage(draftText, ctx) {
     if (appearance) {
         parts.push(`# Game Master appearance on screen\n${appearance}`);
     }
+    const storyGuide = storyEditorBlock(ctx?.story, {
+        dead: Boolean(ctx?.death || ctx?.dead || ctx?.ruling?.dead),
+        editor,
+    });
+    if (storyGuide) parts.push(storyGuide);
     const ruling = rulingContextBlock(ctx);
     if (ruling) parts.push(ruling);
     const speakers = speakerDirectoryBlock(ctx);
@@ -277,10 +283,11 @@ function makePolishModule({ id, sourceTemplateId, systemPrompt, epilogue = false
         role: 'narrator',
         maxTokens: 900,
         buildMessages(ctx) {
+            const editor = preserveNonDialogue ? 'dialogue' : 'proofreader';
             return {
                 messages: [
                     { role: 'system', content: systemPrompt },
-                    { role: 'user', content: buildPolishUserMessage(ctx.draftText, ctx) },
+                    { role: 'user', content: buildPolishUserMessage(ctx.draftText, ctx, editor) },
                 ],
                 prefill: '',
             };

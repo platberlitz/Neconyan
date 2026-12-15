@@ -4,6 +4,7 @@ import { applyEffect } from '../rules/effects.js';
 import { battleStats, changeParty, emptyParty, joinParty } from '../rules/party.js';
 import { intentKey } from '../rules/stakes.js';
 import { ACT_HP_FACTOR, MAX_INJURIES } from '../rules/tables/battle-v1.js';
+import { normaliseStorySettings } from '../prompts/story-controls.js';
 import { isEventType } from './event-types.js';
 import { StoreError } from './paths.js';
 
@@ -552,7 +553,12 @@ const HANDLERS = {
         return state;
     },
     'table.changed'(state, data) {
-        state.table = { ...state.table, ...clone(data.table ?? {}) };
+        const patch = clone(data.table ?? {});
+        const prevStory = state.table?.story;
+        state.table = { ...state.table, ...patch };
+        if (Object.prototype.hasOwnProperty.call(patch, 'story')) {
+            state.table.story = normaliseStorySettings(patch.story, prevStory);
+        }
         return state;
     },
     'job.failed'(state, data) {
