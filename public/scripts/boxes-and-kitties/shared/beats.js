@@ -331,11 +331,9 @@ export function paginateBeats(beats, { maxChars = 0, maxLines = 4 } = {}) {
     return out;
 }
 
-const DOCK_LAYOUTS = new Set(['cinema-dock', 'casebook-column', 'tactical-minimal']);
-
 export function stageActorsForBeat(beat, {
     gm = null, persona = null, previousOther = null, pageKind = 'beat',
-    kittyless = false, personaMode = 'auto', pictureless = false, layout = '',
+    kittyless = false, personaMode = 'auto', pictureless = false,
 } = {}) {
     if (pictureless) return { primary: null, secondary: null, nextOther: null };
     const mode = personaMode === 'always' || personaMode === 'off' ? personaMode : 'auto';
@@ -351,7 +349,7 @@ export function stageActorsForBeat(beat, {
     const other = otherUrl && !(kittyless && previousOther?.isCatArt) && !(mode === 'off' && previousOther?.role === 'player')
         ? { ...previousOther, portraitUrl: otherUrl }
         : null;
-    const keepPc = Boolean(pcActor && (mode === 'always' || (mode === 'auto' && (pcActor.isSpriteArt || DOCK_LAYOUTS.has(layout)))));
+    const keepPc = Boolean(pcActor && mode !== 'off');
     const pcAsSecondary = () => (keepPc ? { ...pcActor, state: 'dimmed' } : null);
     const fallback = (gmState = 'dimmed') => {
         const primary = gmActor ? { ...gmActor, state: gmState } : (other ? { ...other, state: 'dimmed' } : (keepPc ? { ...pcActor, state: 'active' } : null));

@@ -1,12 +1,12 @@
 /* Single actor/speaker portrait resolver shared by battle, stage, party, trackers and beats. */
-import { personaPortraitOf, personaSpriteArtOf, personaSpriteOf, safePortraitUrl, spriteFor } from './gm-face.js';
+import { personaPortraitOf, personaSpriteArtOf, safePortraitUrl, spriteFor } from './gm-face.js';
 
 const CAT_RE = /(?:^|\/)(?:gm|ally|enemy|villain|cast|npcs?|pc|custom)-[a-z0-9-]+\.(?:png|webp|jpe?g)(?:$|[?#])/i;
 const CORE = { beau: 'gm-beau', bella: 'gm-bella', 'mecha-kris': 'gm-mecha-kris' };
 const F_STAND = { x: 50, y: 20, framing: 'standing' };
-const F_PORT = { x: 50, y: 28, framing: 'portrait' };
+const F_PORT = { x: 50, y: 25, framing: 'portrait' };
 const F_MONO = { x: 50, y: 50, framing: 'monogram' };
-const FRAMINGS = new Set(['standing', 'bust', 'portrait', 'custom', 'monogram']);
+const FRAMINGS = new Set(['standing', 'bust', 'creature', 'portrait', 'custom', 'monogram']);
 const clamp = (v, fb) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(100, Math.round(Number(v)))) : fb);
 const mono = (monogram, source = 'monogram') => ({ url: '', focal: { ...F_MONO }, source, monogram, isCatArt: false });
 
@@ -115,10 +115,10 @@ export function resolveActorArt(view, actor, opts = {}) {
         const ov = assigned(view, [expr ? `pc:${expr}` : '', 'pc:neutral'], m);
         if (ov) return ov;
         const want = expr || (opts.battle ? 'grim' : 'neutral');
-        const sp = personaSpriteArtOf(view, want) || personaSpriteOf(view, want);
+        const sp = personaSpriteArtOf(view, want);
         if (safePortraitUrl(sp)) return pack(sp, 'persona-sprite', m, focusFor(view, 'pc:neutral', F_STAND));
         const por = personaPortraitOf(view);
-        return safePortraitUrl(por) ? pack(por, 'persona-portrait', m, F_PORT) : mono(m);
+        return safePortraitUrl(por) ? pack(por, 'persona-portrait', m, focusFor(view, 'pc:neutral', F_PORT)) : mono(m);
     }
 
     if (kind === 'gm' || kind === 'house') {

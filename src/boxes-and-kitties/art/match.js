@@ -250,6 +250,19 @@ function stripIdPrefix(id) {
     return parts.join(' ');
 }
 
+// Calibrated upper-body/head focal percentages for low or crouching creatures whose
+// 512x768 canvas in the signed v1.1.0 art pack carries substantial transparent headroom.
+const CREATURE_FOCUS_OVERRIDES = Object.freeze({
+    'sp-df-corpse-rat-swarm': Object.freeze({ x: 49, y: 68 }),
+    'sp-sw-wolf-pack': Object.freeze({ x: 44, y: 51 }),
+    'sp-hf-wyvern-whelp': Object.freeze({ x: 52, y: 48 }),
+    'sp-pa-ash-hound': Object.freeze({ x: 30, y: 47 }),
+    'sp-ww-bone-coyote': Object.freeze({ x: 29, y: 45 }),
+    'sp-gh-gargoyle': Object.freeze({ x: 49, y: 43 }),
+    'sp-ww-mine-horror': Object.freeze({ x: 49, y: 38 }),
+    'sp-cm-angry-goose': Object.freeze({ x: 50, y: 36 }),
+});
+
 function indexAsset(asset) {
     const slugPhrase = normalisePhrase(stripIdPrefix(asset.id));
     const slugTokens = normaliseTokens(slugPhrase, { expandAliases: false });
@@ -280,7 +293,7 @@ function indexAsset(asset) {
         side,
         isCore: Boolean(asset.coreFile) || tags.includes('core'),
         coreFile: asset.coreFile || null,
-        focus: focusToPercent(asset.focus),
+        focus: CREATURE_FOCUS_OVERRIDES[asset.id] || focusToPercent(asset.focus),
         slugPhrase,
         slugTokens,
         archetypePhrase,
@@ -781,7 +794,10 @@ function collectPublicEnemies(state) {
 function actorFocusEntry(focus, framing = 'standing') {
     const x = Number.isFinite(Number(focus?.x)) ? Math.round(Number(focus.x)) : 50;
     const y = Number.isFinite(Number(focus?.y)) ? Math.round(Number(focus.y)) : 20;
-    return { x, y, framing };
+    const resolvedFraming = typeof focus?.framing === 'string' && focus.framing
+        ? focus.framing
+        : (y >= 34 ? 'creature' : framing);
+    return { x, y, framing: resolvedFraming };
 }
 
 /**

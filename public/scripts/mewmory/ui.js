@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261215-bk-story-prose-controls';
+        style.href = 'css/mewmory.css?v=20261215-bk-playtest-polish';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

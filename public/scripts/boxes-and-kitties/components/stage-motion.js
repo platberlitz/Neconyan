@@ -87,26 +87,16 @@ export function createTableStageMotion(root) {
         }
     }
 
-    function syncSlot(slot, prevFp, nextFp, animate) {
+    function syncSlot(slot, prevFp, nextFp, animate, prevStagedIds) {
         const inner = track(findInnerFigure(slot));
         if (!inner) return;
-        if (!nextFp) {
-            finishUiMotion(inner);
-            return;
-        }
-        if (!animate) {
+        if (!nextFp || !animate || prevStagedIds?.has(nextFp.id)) {
             finishUiMotion(inner);
             return;
         }
         if (!prevFp || prevFp.id !== nextFp.id) {
-            // Animate inner figure only: never touch outer .bk-actor-slot translate.
             finishUiMotion(inner);
             revealUi(inner, { distance: 6, duration: TIMING.speakerEnterMs });
-            return;
-        }
-        if (prevFp.url !== nextFp.url || prevFp.expression !== nextFp.expression) {
-            finishUiMotion(inner);
-            revealUi(inner, { distance: 0, duration: TIMING.expressionFadeMs });
         }
     }
 
@@ -183,11 +173,12 @@ export function createTableStageMotion(root) {
             stopAll();
         }
 
+        const prevStagedIds = new Set([lastPrimary?.id, lastSecondary?.id].filter(Boolean));
         const nextPrimary = actorFingerprint(snapshot.primaryActor);
         const nextSecondary = actorFingerprint(snapshot.secondaryActor);
         syncBackdrop(snapshot.stagePlate, snapshot.stageBg, snapshot.backdropUrl, animate);
-        syncSlot(snapshot.primarySlot, lastPrimary, nextPrimary, animate);
-        syncSlot(snapshot.secondarySlot, lastSecondary, nextSecondary, animate);
+        syncSlot(snapshot.primarySlot, lastPrimary, nextPrimary, animate, prevStagedIds);
+        syncSlot(snapshot.secondarySlot, lastSecondary, nextSecondary, animate, prevStagedIds);
         syncCue(snapshot.cueEl, snapshot.cueKey, animate);
 
         initialized = true;

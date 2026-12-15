@@ -95,10 +95,6 @@ export function battleReport(report, { short = false, callout = null } = {}) {
     return section;
 }
 
-/**
- * Turns a settled battle round report into discrete speaker/tally beats for
- * Battle's page-turn flow. MUST SHOW items always come through as their own beat.
- */
 export function reportBeats(report, { short = false, callout = null } = {}) {
     if (!report || !report.actions?.length) return [];
     const beats = [];
@@ -106,39 +102,22 @@ export function reportBeats(report, { short = false, callout = null } = {}) {
     if (activeCallout) {
         const hook = activeCallout.gmLine || activeCallout.inCharacterHook || activeCallout.reason || 'The Game Master calls out that shortcut.';
         beats.push({
-            kind: 'report',
-            tag: 'report',
-            role: 'gm',
-            speakerId: 'gm',
-            speakerName: 'GM Call-out',
-            roleLabel: `Round ${report.round}`,
-            text: hook,
-            roll: '',
-            outcomeWord: activeCallout.lethalAllowed ? 'Lethal in this fight' : '',
-            detail: activeCallout.reason && activeCallout.reason !== hook ? activeCallout.reason : '',
-            fumble: false,
-            callout: true,
+            kind: 'report', tag: 'report', role: 'gm', speakerId: 'gm', speakerName: 'GM Call-out', roleLabel: `Round ${report.round}`,
+            text: hook, roll: '', outcomeWord: activeCallout.lethalAllowed ? 'Lethal in this fight' : '',
+            detail: activeCallout.reason && activeCallout.reason !== hook ? activeCallout.reason : '', fumble: false, callout: true,
         });
     }
     if (short) {
         for (const [side, label] of [['party', 'Your side'], ['foe', 'Their side']]) {
-            const mine = report.actions.filter(action => (action.side || 'foe') === side);
+            const mine = report.actions.filter(a => (a.side || 'foe') === side);
             if (!mine.length) continue;
-            const landed = mine.filter(action => ['critical', 'success', 'partial'].includes(outcomeOf(action.outcome).key)).length;
-            const checked = mine.filter(action => action.roll !== null && action.roll !== undefined).length;
+            const landed = mine.filter(a => ['critical', 'success', 'partial'].includes(outcomeOf(a.outcome).key)).length;
+            const checked = mine.filter(a => a.roll !== null && a.roll !== undefined).length;
             const tally = checked ? `${landed} of ${checked} landed` : `${mine.length} moved`;
             beats.push({
-                kind: 'report',
-                tag: 'report',
-                role: side === 'party' ? 'party' : 'npc',
-                speakerId: side,
-                speakerName: label,
-                roleLabel: `Round ${report.round}`,
-                text: `${label}: ${tally}.`,
-                detail: mine.map(action => `${action.name} ${outcomeOf(action.outcome).word.toLowerCase() || 'moves'}`).join(', '),
-                roll: '',
-                outcomeWord: '',
-                fumble: false,
+                kind: 'report', tag: 'report', role: side === 'party' ? 'party' : 'npc', speakerId: side, speakerName: label, roleLabel: `Round ${report.round}`,
+                text: `${label}: ${tally}.`, detail: mine.map(a => `${a.name} ${outcomeOf(a.outcome).word.toLowerCase() || 'moves'}`).join(', '),
+                roll: '', outcomeWord: '', fumble: false,
             });
         }
     } else {
@@ -147,34 +126,17 @@ export function reportBeats(report, { short = false, callout = null } = {}) {
             const { what, roll, detail } = lineText(action);
             const isCallout = action.verb === 'GM Call-out' || Boolean(action.callout);
             beats.push({
-                kind: 'report',
-                tag: 'report',
-                role: isCallout ? 'gm' : ((action.side || 'foe') === 'party' ? 'party' : 'npc'),
-                speakerId: isCallout ? 'gm' : (action.actorId || action.side || 'foe'),
-                speakerName: isCallout ? 'GM Call-out' : (action.name || 'Fighter'),
-                roleLabel: isCallout ? 'GM Call-out' : `Round ${report.round}`,
-                text: what,
-                roll,
-                outcomeWord: outcome.word,
-                detail,
-                fumble: Boolean(!isCallout && (action.fumble || outcome.key === 'fumble')),
-                callout: isCallout,
+                kind: 'report', tag: 'report', role: isCallout ? 'gm' : ((action.side || 'foe') === 'party' ? 'party' : 'npc'),
+                speakerId: isCallout ? 'gm' : (action.actorId || action.side || 'foe'), speakerName: isCallout ? 'GM Call-out' : (action.name || 'Fighter'),
+                roleLabel: isCallout ? 'GM Call-out' : `Round ${report.round}`, text: what, roll, outcomeWord: outcome.word, detail,
+                fumble: Boolean(!isCallout && (action.fumble || outcome.key === 'fumble')), callout: isCallout,
             });
         }
     }
     if (report.mustShow?.length) {
         beats.push({
-            kind: 'report',
-            tag: 'report',
-            role: 'gm',
-            speakerId: 'gm',
-            speakerName: `Round ${report.round}`,
-            roleLabel: 'What happened',
-            text: report.mustShow.join(' '),
-            roll: '',
-            outcomeWord: '',
-            detail: '',
-            fumble: false,
+            kind: 'report', tag: 'report', role: 'gm', speakerId: 'gm', speakerName: `Round ${report.round}`,
+            roleLabel: 'What happened', text: report.mustShow.join(' '), roll: '', outcomeWord: '', detail: '', fumble: false,
         });
     }
     return beats;

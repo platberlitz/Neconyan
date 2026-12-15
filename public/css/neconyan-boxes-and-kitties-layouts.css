@@ -176,6 +176,9 @@
  #bk-root[data-bk-layout='tactical-minimal'] .bk-crest { top: 50%; bottom: auto; inset-inline-end: 0.75rem; translate: 0 -50%; }
  #bk-root[data-bk-layout='tactical-minimal'] .bk-crest-disc { width: 48px; height: 48px; border-width: 2px; font-size: 1rem; }
  #bk-root[data-bk-layout='tactical-minimal'] .bk-caption { display: none; }
+ #bk-root[data-bk-layout][data-bk-sprite-bias='left'] .bk-stage-actors:not([data-bk-actors='duo']) .bk-actor-primary { inset-inline-start: 4%; inset-inline-end: auto; translate: 0 0; }
+ #bk-root[data-bk-layout][data-bk-sprite-bias='centre'] .bk-stage-actors:not([data-bk-actors='duo']) .bk-actor-primary { inset-inline-start: 50%; inset-inline-end: auto; translate: -50% 0; }
+ #bk-root[data-bk-layout][data-bk-sprite-bias='right'] .bk-stage-actors:not([data-bk-actors='duo']) .bk-actor-primary { inset-inline-start: auto; inset-inline-end: 4%; translate: 0 0; }
 }
 
 #bk-root[data-bk-flow='pages'] .bk-story-pager .bk-pages { align-items: end; }
