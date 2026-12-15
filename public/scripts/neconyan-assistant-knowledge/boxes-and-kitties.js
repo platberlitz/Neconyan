@@ -155,4 +155,17 @@ export default [
         anchors: ['Save once', 'Save used', 'Load save', 'Nano-GPT Jev Latest', 'OpenRouter Jev Latest', 'Open-Jev 9B', 'Model roles and fallbacks'],
         content: 'Each Boxes & Kitties campaign allows a single one-time snapshot through Save once in the table menu (the button switches to Save used after you spend it). You can click Load save at any time from the table or Hall to continue from that saved turn even after the original run has ended or been archived. For models, each role under Model roles and fallbacks can use its own saved connection profile, and the Decisions picker offers one-tap presets including Nano-GPT Jev Latest, OpenRouter Jev Latest and Open-Jev 9B alongside Mewmory or Off.',
     },
+    {
+        id: 'bk.gm-outfits',
+        title: 'Boxes & Kitties: Game Master genre outfits and Sprite Studio outfit generator',
+        keys: ['Match GM outfit to genre', 'GM genre outfit', 'GM genre outfits', 'Game Master outfit', 'Game Master genre outfit', 'Generate genre outfit', 'Download genre pack', 'Use downloaded outfit', 'Use saved outfit', 'Restore my GM art', 'butler outfit', 'Cyberpunk outfit'],
+        sources: [
+            bk + 'views/setup.js',
+            bk + 'views/asset-studio.js',
+            bkServer + 'content/gm-wardrobe.js',
+            bkServer + 'art/gm-appearance.js',
+        ],
+        anchors: ['Match GM outfit to genre', 'Generate genre outfit', 'Download genre pack', 'Use downloaded outfit', 'Use saved outfit', 'Restore my GM art'],
+        content: 'Match GM outfit to genre is on by default in setup and Sprite & Background Studio so Beau, Bella and Mecha-Kris wear downloaded genre outfits (all 14 expressions, including battle poses) across all 16 genres instead of staying in classic household attire, and narration matches only the confirmed outfit on screen. If a genre chapter is not installed yet, setup and Sprite & Background Studio show Download genre pack to install it from Art Packs, and narration leaves clothing unnamed until an outfit is shown. For custom Game Masters or custom looks, open Sprite & Background Studio on any GM expression and choose Generate genre outfit to create and save a campaign-local outfit via Quick Image Gen, then switch freely with Use downloaded outfit, Use saved outfit or Restore my GM art.',
+    },
 ];
