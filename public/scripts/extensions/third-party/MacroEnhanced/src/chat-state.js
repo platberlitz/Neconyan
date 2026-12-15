@@ -14,6 +14,8 @@ import { notifyMacroDataChanged } from './data-events.js';
 
 export const CHAT_STATE_VERSION = 3;
 
+const MAX_COUNTED_RECENT = 32;
+
 /** The four maps that hold stored macro values, keyed by user-chosen key. */
 export const VALUE_KINDS = Object.freeze(['frozen', 'sticky', 'daily', 'rolls']);
 
@@ -69,6 +71,19 @@ function repair(state) {
     }
     if (!state.pronouns || typeof state.pronouns !== 'object' || Array.isArray(state.pronouns)) {
         state.pronouns = { user: '', char: '' };
+    }
+    if (state.countedMessages !== undefined) {
+        if (!state.countedMessages || typeof state.countedMessages !== 'object' || Array.isArray(state.countedMessages)) {
+            delete state.countedMessages;
+        } else {
+            const first = typeof state.countedMessages.first === 'string' && state.countedMessages.first
+                ? state.countedMessages.first
+                : null;
+            const recent = Array.isArray(state.countedMessages.recent)
+                ? state.countedMessages.recent.filter(item => typeof item === 'string' && item).slice(-MAX_COUNTED_RECENT)
+                : [];
+            state.countedMessages = { first, recent };
+        }
     }
     return state;
 }
@@ -197,29 +212,152 @@ export function resolveMacroState(env, { write = false } = {}) {
     };
 }
 
+function hashMessageText(text) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i += 1) {
+        hash ^= text.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16);
+}
+
+function messageSignature(kind, messageId, message) {
+    const sendDate = typeof message.send_date === 'string' || typeof message.send_date === 'number'
+        ? String(message.send_date)
+        : '';
+    const swipeId = Number.isInteger(message.swipe_id) ? String(message.swipe_id) : '';
+    const text = typeof message.mes === 'string' ? message.mes : '';
+    return `${kind}|${messageId}|${sendDate}|${swipeId}|${text.length}:${hashMessageText(text)}`;
+}
+
+function normaliseMessageEvent(event) {
+    if (typeof event === 'number') {
+        return { messageId: event };
+    }
+    return event && typeof event === 'object' ? event : {};
+}
+
+function resolveMessageForEvent(messageId) {
+    if (!Number.isInteger(messageId) || messageId < 0) {
+        return null;
+    }
+    const ctx = SillyTavern.getContext();
+    const message = Array.isArray(ctx.chat) ? ctx.chat[messageId] : null;
+    return message && typeof message === 'object' ? message : null;
+}
+
+function isMessageCounted(state, signature, isFirstMessage) {
+    const counted = state?.countedMessages;
+    if (!counted || typeof counted !== 'object' || Array.isArray(counted)) {
+        return false;
+    }
+    if (isFirstMessage && counted.first === signature) {
+        return true;
+    }
+    return Array.isArray(counted.recent) && counted.recent.includes(signature);
+}
+
+function rememberCountedMessage(state, signature, isFirstMessage) {
+    if (!state.countedMessages || typeof state.countedMessages !== 'object' || Array.isArray(state.countedMessages)) {
+        state.countedMessages = { first: null, recent: [] };
+    }
+    if (isFirstMessage) {
+        state.countedMessages.first = signature;
+    }
+    const recent = Array.isArray(state.countedMessages.recent)
+        ? state.countedMessages.recent.filter(item => typeof item === 'string' && item && item !== signature)
+        : [];
+    recent.push(signature);
+    if (recent.length > MAX_COUNTED_RECENT) {
+        recent.splice(0, recent.length - MAX_COUNTED_RECENT);
+    }
+    state.countedMessages.recent = recent;
+}
+
 function bumpCounter(key) {
     const state = getChatState();
     if (!state) {
-        return;
+        return false;
     }
     state.counters[key] += 1;
     touchChatState('values');
+    return true;
+}
+
+function recordMessageCounter(counterKey, kind, event) {
+    const { messageId, type, context } = normaliseMessageEvent(event);
+    const isFirstMessage = kind === 'char' && type === 'first_message';
+    // Reopening an existing one-message chat emits MESSAGE_RECEIVED('first_message', { freshChat: false }).
+    // Skip it before reading/creating MacroEnhanced state so navigation never dirties chat metadata.
+    if (isFirstMessage && context?.freshChat === false) {
+        return false;
+    }
+    const message = resolveMessageForEvent(messageId);
+    const signature = message ? messageSignature(kind, messageId, message) : null;
+    if (signature) {
+        const existing = peekChatState();
+        if (existing && isMessageCounted(existing, signature, isFirstMessage)) {
+            return false;
+        }
+    }
+    const state = getChatState();
+    if (!state) {
+        return false;
+    }
+    if (signature && isMessageCounted(state, signature, isFirstMessage)) {
+        return false;
+    }
+    state.counters[counterKey] += 1;
+    if (signature) {
+        rememberCountedMessage(state, signature, isFirstMessage);
+    }
+    touchChatState('values');
+    return true;
+}
+
+/** Drop remembered signatures for deleted message slots without touching metadata if none exist. */
+export function pruneCountedMessagesFrom(deletedIndex) {
+    const state = peekChatState();
+    const counted = state?.countedMessages;
+    if (!counted || typeof counted !== 'object' || Array.isArray(counted)) {
+        return;
+    }
+    const ctx = SillyTavern.getContext();
+    const chatLength = Array.isArray(ctx.chat) ? ctx.chat.length : Number.POSITIVE_INFINITY;
+    const rawIndex = Number.isInteger(deletedIndex) && deletedIndex >= 0 ? deletedIndex : Number.POSITIVE_INFINITY;
+    const cutoff = Math.min(rawIndex, chatLength);
+    if (!Number.isFinite(cutoff)) {
+        return;
+    }
+    if (cutoff === 0) {
+        counted.first = null;
+    }
+    if (Array.isArray(counted.recent)) {
+        counted.recent = counted.recent.filter(sig => {
+            if (typeof sig !== 'string') {
+                return false;
+            }
+            const parts = sig.split('|');
+            const idx = Number.parseInt(parts[1], 10);
+            return Number.isInteger(idx) && idx < cutoff;
+        });
+    }
 }
 
 // Counters are maintained ONLY from chat events (index.js), never from macro
 // handlers. Prompt builds and token-count dry runs must not drift them.
-export function recordUserMessage() {
-    bumpCounter('userMessages');
+export function recordUserMessage(event) {
+    return recordMessageCounter('userMessages', 'user', event);
 }
 
-export function recordCharMessage() {
-    bumpCounter('charMessages');
+export function recordCharMessage(event) {
+    return recordMessageCounter('charMessages', 'char', event);
 }
 
 export function recordSwipe() {
-    bumpCounter('swipes');
+    return bumpCounter('swipes');
 }
 
 export function recordGeneration() {
-    bumpCounter('generations');
+    return bumpCounter('generations');
 }

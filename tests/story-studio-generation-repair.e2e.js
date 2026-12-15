@@ -237,13 +237,6 @@ test('a bound native passage survives refused Retry and Story prompts stay out o
         expect(original.at(-1).extra.story_mode.cuts).toHaveLength(1);
         const untouched = (await fixture.read(fixture.cards[1])).at(-1);
         await openSavedStudioChat(page, fixture.cards[1], fixture.filename);
-        // Opening a one-message chat schedules a debounced metadata save (MacroEnhanced counts the
-        // first message again). Switching chats flushes that save for its original chat, which rewrites
-        // the file in the app's saved form, so settle what a switch would write and compare against it.
-        const settled = await page.evaluate(async () => (await import('/script.js')).flushPendingChatSavesForNavigation());
-        expect(settled).toBe(true);
-        const other = await fixture.read(fixture.cards[1]);
-        expect(other.at(-1)).toMatchObject({ name: untouched.name, is_user: untouched.is_user, mes: untouched.mes, extra: untouched.extra });
         expect(await page.evaluate(() => window.studioFixture.api.retry())).toBe(false);
         await openSavedStudioChat(page, fixture.cards[0], fixture.filename);
         expect(await page.evaluate(() => {
@@ -252,7 +245,7 @@ test('a bound native passage survives refused Retry and Story prompts stay out o
             return api.retry();
         })).toBe(false);
         expect((await fixture.read(fixture.cards[0])).at(-1)).toEqual(original.at(-1));
-        expect((await fixture.read(fixture.cards[1])).at(-1)).toEqual(other.at(-1));
+        expect((await fixture.read(fixture.cards[1])).at(-1)).toEqual(untouched);
         expect(bound.calls).toHaveLength(1);
         expect(active.calls).toHaveLength(0);
         await page.evaluate(async () => {

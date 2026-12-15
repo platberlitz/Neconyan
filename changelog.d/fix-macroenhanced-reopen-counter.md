@@ -1,0 +1,1 @@
+Reopening a one-message chat no longer recounts the greeting in **MacroEnhanced** (**This chat**'s character message counter and **{{charmsgcount}}**) or schedules an unnecessary chat save when switching chats.
