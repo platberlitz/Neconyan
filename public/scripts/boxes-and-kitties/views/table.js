@@ -1011,6 +1011,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function renderGm() {
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
+        const appKey = view?.art?.gmAppearance?.appearanceKey || '';
+        if (stage.dataset.bkGmAppearance !== appKey) {
+            stage.dataset.bkGmAppearance = appKey;
+            const live = new Set(distinctSprites(activeSprites));
+            for (const [u, img] of [...faces.entries()]) if (!live.has(u)) { img.removeAttribute('src'); img.remove(); faces.delete(u); }
+        }
         const expression = activeBeatExpression || expressionFor(view);
         const shown = spriteFor(activeSprites, expression);
         if (shown && !faces.has(shown)) {

@@ -9,10 +9,11 @@ const NOTICE = 'Parts of this card read like instructions. They are used as desc
 const POLL_MS = 1500;
 const POLL_LIMIT = 80;
 
-function gmCard(gm, selected, onPick, { useArtPacks = true } = {}) {
+function gmCard(gm, selected, onPick, { useArtPacks = true, genre = '', matchGmOutfitToGenre = true } = {}) {
     const isHouse = gm.kind === 'house' || gm.kind === 'bundled';
+    const genrePreview = (isHouse && useArtPacks && matchGmOutfitToGenre && genre) ? gm.genrePreviews?.[genre]?.url : '';
     const gmSprites = (!useArtPacks && isHouse && gm.coreSprites) ? gm.coreSprites : gm.sprites;
-    const portrait = spriteUrl(gm.portrait || gmSprites?.neutral);
+    const portrait = spriteUrl(genrePreview || gm.portrait || gmSprites?.neutral);
     const adapting = gm.status === 'adapting';
     return h('button', {
         type: 'button',
@@ -58,10 +59,12 @@ function characterRow(character, onAdapt) {
  * The Game Master picker on the New game page: the house GMs, the player's
  * adapted characters and any character card. Every GM runs the same rules.
  */
-export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPacks = true }) {
+export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPacks = true, matchGmOutfitToGenre = true, genre = '' }) {
     const house = Array.isArray(gms?.house) ? gms.house : [];
     let custom = Array.isArray(gms?.custom) ? gms.custom : [];
     let artPacksEnabled = useArtPacks !== false;
+    let outfitMatch = matchGmOutfitToGenre !== false;
+    let previewGenre = String(genre || '').trim();
     const tabs = [
         { id: 'house', label: 'House GMs' },
         ...(api ? [{ id: 'mine', label: 'My GMs' }, { id: 'characters', label: 'Choose a character' }] : []),
@@ -121,7 +124,7 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
     }
 
     function renderCards(items, empty) {
-        const fresh = items.map(gm => gmCard(gm, selected, pick, { useArtPacks: artPacksEnabled }));
+        const fresh = items.map(gm => gmCard(gm, selected, pick, { useArtPacks: artPacksEnabled, genre: previewGenre, matchGmOutfitToGenre: outfitMatch }));
         const previous = cards;
         cards = fresh;
         list.setAttribute('role', 'radiogroup');
@@ -258,6 +261,14 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
             const next = enabled !== false;
             if (next === artPacksEnabled) return;
             artPacksEnabled = next;
+            if (tab === 'house') render();
+        },
+        setOutfitPreview({ genre: nextGenre, matchGmOutfitToGenre: nextMatch } = {}) {
+            const g = nextGenre !== undefined ? String(nextGenre || '').trim() : previewGenre;
+            const m = nextMatch !== undefined ? nextMatch !== false : outfitMatch;
+            if (g === previewGenre && m === outfitMatch) return;
+            previewGenre = g;
+            outfitMatch = m;
             if (tab === 'house') render();
         },
     });

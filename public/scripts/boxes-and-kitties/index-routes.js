@@ -155,9 +155,12 @@ export function renderSetupRoute(ctx, state, overview) {
             signal: state.signal,
             initialUseArtPacks: state.setupUseArtPacks,
             onUseArtPacksChange: value => { state.setupUseArtPacks = Boolean(value); },
+            initialMatchGmOutfit: state.setupMatchGmOutfit,
+            onMatchGmOutfitChange: value => { state.setupMatchGmOutfit = Boolean(value); },
             actions: {
                 back: () => {
                     state.setupUseArtPacks = null;
+                    state.setupMatchGmOutfit = null;
                     void ctx.showHall(state);
                 },
                 artPacks: chapter => void ctx.showArtPacks(state, { setup: true, highlightChapter: chapter || '' }),
@@ -167,6 +170,7 @@ export function renderSetupRoute(ctx, state, overview) {
                     try {
                         const result = await state.api.begin(body);
                         state.setupUseArtPacks = null;
+                        state.setupMatchGmOutfit = null;
                         await ctx.showTable(state, result.campaign);
                     } finally {
                         ctx.setBusy(state, false);
@@ -177,6 +181,7 @@ export function renderSetupRoute(ctx, state, overview) {
                     try {
                         const result = await waitAndBegin(state, await state.api.createDraft({ scenarioId }), body, onProgress);
                         state.setupUseArtPacks = null;
+                        state.setupMatchGmOutfit = null;
                         if (ctx.isCurrentSession(state)) await ctx.showTable(state, result.campaign);
                     } finally {
                         ctx.setBusy(state, false);
@@ -187,6 +192,7 @@ export function renderSetupRoute(ctx, state, overview) {
                     try {
                         const result = await waitAndBegin(state, await state.api.draft(draftId), body, onProgress);
                         state.setupUseArtPacks = null;
+                        state.setupMatchGmOutfit = null;
                         if (ctx.isCurrentSession(state)) await ctx.showTable(state, result.campaign);
                     } finally {
                         ctx.setBusy(state, false);

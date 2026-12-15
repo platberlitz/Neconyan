@@ -93,6 +93,10 @@ function isPersonaSlot(slot) {
     return typeof slot === 'string' && slot.startsWith('pc:');
 }
 
+function isGmSlot(slot) {
+    return typeof slot === 'string' && slot.startsWith('gm:');
+}
+
 function expressionTitle(expr) {
     const clean = String(expr || 'neutral').trim();
     return clean ? `${clean.slice(0, 1).toUpperCase()}${clean.slice(1)}` : 'Neutral';
@@ -213,19 +217,24 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             };
         }
 
+        const gmApp = isGmSlot(selectedSlot) ? (data.packDefaults?.gmAppearance || null) : null;
+        const gmManaged = Boolean(gmApp?.overrideManualGm);
         const personaFallbackUrl = isPersonaSlot(selectedSlot)
             ? (data.slots?.['pc:neutral']?.url ? withVersion(data.slots['pc:neutral'].url) : (data.persona?.portraitUrl || ''))
             : '';
         const spriteUrl = pendingDataUrl && sourceTab === 'upload'
             ? pendingDataUrl
-            : (assigned?.url ? withVersion(assigned.url) : (personaFallbackUrl || packUrl));
+            : (!gmManaged && assigned?.url ? withVersion(assigned.url) : (personaFallbackUrl || packUrl));
+        const gmSourceLabel = gmApp?.source === 'pack-genre'
+            ? 'Genre outfit'
+            : (gmApp?.source === 'saved' ? 'Saved genre outfit' : 'Pack default');
         const activeSource = pendingDataUrl && sourceTab === 'upload'
             ? 'Unsaved preview'
-            : (assigned?.url
+            : (!gmManaged && assigned?.url
                 ? sourceBadgeLabel(assigned.source)
                 : (isPersonaSlot(selectedSlot)
                     ? (data.slots?.['pc:neutral']?.url ? 'Neutral fallback' : (data.persona?.portraitUrl ? 'Persona portrait' : 'No sprite yet'))
-                    : 'Pack default'));
+                    : gmSourceLabel));
         return {
             bgUrl: sceneBgUrl ? withVersion(sceneBgUrl) : '',
             spriteUrl,
@@ -543,10 +552,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         }
     }
 
-    async function handleAutoArtToggle(patch) {
-        if (!canMutate() || typeof api.putTable !== 'function') return;
-        const next = { ...(data.autoArt || { backgrounds: false, sprites: false }), ...patch, limit: 4 };
-        const save = seq => api.putTable(campaignId, { seq, autoArt: next });
+    async function putTablePatch(patch, okText, errText) {
+        if (!canMutate() || typeof api.putTable !== 'function') return false;
+        const save = seq => api.putTable(campaignId, { seq, ...patch });
         const readSeq = async () => { const v = await api.campaign?.(campaignId); return v?.state?.seq ?? v?.seq; };
         try {
             let res;
@@ -557,16 +565,110 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 res = await save(await readSeq());
             }
             const nextSeq = res?.state?.seq ?? res?.seq;
-            data = { ...data, autoArt: next, seq: Number.isInteger(nextSeq) ? nextSeq : data.seq };
-            renderSourceBody();
-            status.textContent = (next.backgrounds || next.sprites)
-                ? 'Automatic Quick Image Gen updated (fills missing art only, capped at 4 per campaign).'
-                : 'Automatic Quick Image Gen turned off for this campaign.';
+            data = { ...data, ...(patch.autoArt ? { autoArt: patch.autoArt } : {}), seq: Number.isInteger(nextSeq) ? nextSeq : data.seq };
             await refreshAssets();
-            scheduleJobPoll();
+            status.textContent = okText;
+            return true;
         } catch (error) {
-            status.textContent = error?.message || 'Could not update automatic art settings.';
+            status.textContent = error?.message || errText;
+            return false;
         }
+    }
+
+    async function handleAutoArtToggle(patch) {
+        const next = { ...(data.autoArt || { backgrounds: false, sprites: false }), ...patch, limit: 4 };
+        const ok = (next.backgrounds || next.sprites)
+            ? 'Automatic Quick Image Gen updated (fills missing art only, capped at 4 per campaign).'
+            : 'Automatic Quick Image Gen turned off for this campaign.';
+        if (await putTablePatch({ autoArt: next }, ok, 'Could not update automatic art settings.')) scheduleJobPoll();
+    }
+
+    async function handleGenerateGmOutfit() {
+        const qig = activeQig();
+        if (!canMutate() || !qig.available) return;
+        const pd = data.packDefaults || {};
+        await runAction('Generating genre outfit with Quick Image Gen...', async () => {
+            const res = await api.generateCampaignAsset(campaignId, {
+                purpose: 'gm-outfit',
+                slot: 'gm:neutral',
+                expression: 'neutral',
+                genre: pd.wardrobeGenre || undefined,
+                referenceSource: qig.supportsEdit ? 'gm' : null,
+                details: qigDetails.trim() || undefined,
+                cutout: qigCutout,
+                autoAssign: false,
+                applyOutfit: true,
+                focalX,
+                focalY,
+                provider: qig.provider || undefined,
+                model: qig.model || undefined,
+                endpoint: qig.endpoint || undefined,
+            });
+            await refreshAssets();
+            if (res?.job) scheduleJobPoll();
+            status.textContent = res?.job
+                ? 'Queued genre outfit generation in the background.'
+                : 'Generated and applied the genre outfit.';
+        });
+    }
+
+    function renderGmOutfitPanel() {
+        const pd = data.packDefaults || {};
+        const app = isGmSlot(selectedSlot) ? pd.gmAppearance : null;
+        if (!app) return null;
+        const qig = activeQig();
+        const saved = Array.isArray(pd.savedGmOutfits) ? pd.savedGmOutfits : [];
+        const matchOn = pd.matchGmOutfitToGenre !== false;
+        const expr = selectedSlot.slice(3);
+        const sub = app.substitutions?.[expr];
+        const labels = { 'pack-genre': 'Downloaded genre outfit', saved: 'Saved genre outfit', manual: 'Manual GM art' };
+        const noteText = app.needsChapterDownload
+            ? 'Classic outfit shown until this genre art pack is downloaded.'
+            : (sub ? `Using ${expressionTitle(sub).toLowerCase()} from this outfit for ${expressionTitle(expr).toLowerCase()}.` : '');
+        const canPack = app.source === 'pack-genre' || (!app.needsChapterDownload && app.gmIdentity !== 'custom');
+        const setChoice = (patch, msg) => void putTablePatch(patch, msg, 'Could not update GM outfit setting.');
+        return h('div', { class: 'bk-as-gm-outfit', dataset: { bkOutfitSource: app.source } }, [
+            h('div', { class: 'bk-as-status-head' }, [
+                h('strong', { text: 'GM genre outfit' }),
+                h('span', { class: 'bk-badge', text: labels[app.source] || 'Classic outfit' }),
+            ]),
+            canMutate() ? h('label', { class: 'bk-as-check' }, [
+                h('input', {
+                    id: 'bk-as-match-gm-outfit',
+                    type: 'checkbox',
+                    checked: matchOn,
+                    disabled: busy,
+                    onchange: e => setChoice({ matchGmOutfitToGenre: Boolean(e.target.checked) }, e.target.checked ? 'GM outfit matching turned on.' : 'GM outfit matching turned off.'),
+                }),
+                h('span', { text: 'Match GM outfit to genre' }),
+            ]) : null,
+            noteText ? h('p', { class: 'bk-quiet', text: noteText }) : null,
+            h('div', { class: 'bk-as-actions' }, [
+                canMutate() ? button('Generate genre outfit', {
+                    variant: 'primary',
+                    iconName: 'fa-wand-magic-sparkles',
+                    className: 'bk-as-gm-outfit-gen',
+                    disabled: !qig.available || busy,
+                    onclick: () => void handleGenerateGmOutfit(),
+                }) : null,
+                app.needsChapterDownload && actions.artPacks ? button('Download genre pack', {
+                    iconName: 'fa-images',
+                    onclick: () => actions.artPacks(app.chapter || pd.sceneBgChapter || ''),
+                }) : null,
+                canMutate() && canPack && app.source !== 'pack-genre' && matchOn ? button('Use downloaded outfit', {
+                    disabled: busy,
+                    onclick: () => setChoice({ gmOutfitChoice: { source: 'pack' }, matchGmOutfitToGenre: true }, 'Switched to the downloaded genre outfit.'),
+                }) : null,
+                canMutate() && saved.length > 0 && app.source !== 'saved' ? button('Use saved outfit', {
+                    disabled: busy,
+                    onclick: () => setChoice({ gmOutfitChoice: { source: 'saved', groupId: saved[0].groupId }, matchGmOutfitToGenre: true }, 'Switched to the saved genre outfit.'),
+                }) : null,
+                canMutate() && app.hasManualGm && app.overrideManualGm ? button('Restore my GM art', {
+                    disabled: busy,
+                    onclick: () => setChoice({ gmOutfitChoice: { source: 'manual' } }, 'Restored your manual GM artwork.'),
+                }) : null,
+            ]),
+        ]);
     }
 
     async function handleUploadFile() {
@@ -743,6 +845,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         const assigned = data.slots?.[selectedSlot] || null;
         const personaTarget = isPersonaSlot(selectedSlot);
         return h('div', { class: 'bk-as-source-body', dataset: { bkSourcePanel: 'pack' } }, [
+            renderGmOutfitPanel(),
             h('p', {
                 class: 'bk-quiet',
                 text: personaTarget
@@ -1030,6 +1133,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 : (qigUseEdit && canEditRef ? 'Refine sprite with Quick Image Gen' : 'Generate sprite'));
 
         return h('div', { class: 'bk-as-source-body', dataset: { bkSourcePanel: 'qig' } }, [
+            renderGmOutfitPanel(),
             h('div', { class: 'bk-as-status-card', dataset: { bkReady: String(ready) } }, [
                 h('div', { class: 'bk-as-status-head' }, [
                     h('strong', { text: ready ? 'Quick Image Gen ready' : 'Quick Image Gen unavailable' }),

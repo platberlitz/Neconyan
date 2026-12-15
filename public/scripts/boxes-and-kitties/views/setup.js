@@ -85,7 +85,7 @@ const WEB_SEARCH_MODES = Object.freeze([
 
 const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
@@ -95,6 +95,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const initialArtPacks = typeof initialUseArtPacks === 'boolean'
         ? initialUseArtPacks
         : (settings?.useArtPacks !== false);
+    const initialMatchOutfit = typeof initialMatchGmOutfit === 'boolean'
+        ? initialMatchGmOutfit
+        : (settings?.matchGmOutfitToGenre !== false);
     const draft = {
         scenarioId: '',
         tier: settings?.defaultTier || 'alley-cat',
@@ -106,6 +109,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         gmInStory: false,
         writeForPlayer: Boolean(settings?.writeForPlayer),
         useArtPacks: initialArtPacks,
+        matchGmOutfitToGenre: initialMatchOutfit,
         openingArt: false,
         autoArt: false,
         loreBooks: [],
@@ -168,7 +172,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         gms: overview?.gms,
         api,
         useArtPacks: draft.useArtPacks,
+        matchGmOutfitToGenre: draft.matchGmOutfitToGenre,
         onPick: (_gm, meta) => {
+            renderGmOutfitHint();
             refreshTerms();
             advance.reveal([inStoryField, pagerNextButton], { origin: meta?.origin, key: 'gm:choice' });
         },
@@ -184,6 +190,54 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         onEdit: scenario => void openEditor(scenario),
     });
 
+    const gmOutfitHint = h('div', { class: 'bk-gm-outfit-hint', hidden: true });
+    const matchGmOutfitInput = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-match-gm-outfit',
+        class: 'bk-accept-box',
+        checked: draft.matchGmOutfitToGenre,
+        onchange: event => {
+            draft.matchGmOutfitToGenre = Boolean(event.target.checked);
+            onMatchGmOutfitChange?.(draft.matchGmOutfitToGenre);
+            picker.setOutfitPreview({ genre: card?.genre || '', matchGmOutfitToGenre: draft.matchGmOutfitToGenre });
+            renderGmOutfitHint();
+            refreshTerms();
+        },
+    });
+    const matchGmOutfitRow = h('div', { class: 'bk-field bk-setup-gm-outfit' }, [
+        h('label', { class: 'bk-accept', for: 'bk-setup-match-gm-outfit' }, [
+            matchGmOutfitInput,
+            h('span', { text: 'Match GM outfit to genre' }),
+        ]),
+        gmOutfitHint,
+    ]);
+
+    function renderGmOutfitHint() {
+        const gm = picker.current();
+        const genreId = card?.genre || '';
+        const genreLabel = genreById.get(genreId)?.label || genreId || 'this genre';
+        const isHouse = gm && (gm.kind === 'house' || gm.kind === 'bundled');
+        gmOutfitHint.hidden = false;
+        let text = '';
+        let chapter = '';
+        if (!draft.matchGmOutfitToGenre) text = 'Your Game Master keeps their classic outfit.';
+        else if (!isHouse) text = 'Custom Game Masters keep their own portrait until you generate a genre outfit in Asset Studio.';
+        else if (!draft.useArtPacks) text = 'Downloaded art is off, so your Game Master wears their classic outfit.';
+        else {
+            const name = gm.displayName || 'Your Game Master';
+            if (genreId && gm.genrePreviews?.[genreId]?.url) text = `${name} wears their ${genreLabel} outfit.`;
+            else if (genreId === 'cosy-mystery' && (gm.id === 'beau' || gm.id === 'bella')) text = `${name} wears their classic outfit for Cosy Mystery.`;
+            else {
+                text = `${name} wears their classic outfit until the ${genreLabel} art pack is downloaded.`;
+                chapter = card?.art?.chapter || (genreId ? `genre-${genreId}` : '');
+            }
+        }
+        gmOutfitHint.replaceChildren(...[
+            h('span', { class: 'bk-quiet', text }),
+            chapter && actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks(chapter) }) : null,
+        ].filter(Boolean));
+    }
+
     const useArtPacksInput = h('input', {
         type: 'checkbox',
         id: 'bk-setup-use-art-packs',
@@ -195,6 +249,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             gallery.setUseArtPacks(draft.useArtPacks);
             picker.setUseArtPacks(draft.useArtPacks);
             renderArtPrompt();
+            renderGmOutfitHint();
             refreshTerms();
         },
     });
@@ -253,7 +308,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const preferred = card?.content?.intensity || genreById.get(card?.genre)?.content?.defaultIntensity;
         draft.intensity = allowed.includes(preferred) ? preferred : allowed[0];
         powersPanel.reset();
+        picker.setOutfitPreview({ genre: card?.genre || '', matchGmOutfitToGenre: draft.matchGmOutfitToGenre });
         renderArtPrompt();
+        renderGmOutfitHint();
         renderRules();
         refreshTerms();
         refreshBegin();
@@ -540,6 +597,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.gmInStory ? { gmInStory: true } : {}),
             writeForPlayer: Boolean(draft.writeForPlayer),
             useArtPacks: Boolean(draft.useArtPacks),
+            matchGmOutfitToGenre: Boolean(draft.matchGmOutfitToGenre),
             ...(draft.openingArt ? { openingArt: { background: true, gm: true } } : {}),
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
@@ -726,6 +784,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             label: 'Game Master',
             nodes: [
                 picker.element,
+                matchGmOutfitRow,
                 inStoryField,
                 writeForPlayerField,
                 narratorField ? h('div', { class: 'bk-setup-storyteller' }, [

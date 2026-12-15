@@ -37,26 +37,21 @@ export function personaNameOf(view) {
     return clean(view?.persona?.name) || clean(view?.state?.sheet?.name) || clean(view?.state?.character?.name) || 'You';
 }
 
-function gmPackKey(gm) {
+function gmPackKey(gm, view) {
     const id = clean(gm?.id || gm?.packId || gm?.slug).toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    return id ? `gm:${id}` : 'gm:house';
+    const rev = view?.art?.gmAppearance?.revision || '';
+    return `${id ? `gm:${id}` : 'gm:house'}${rev ? `:${rev}` : ''}`;
 }
 
 function cleanKeyPart(value, fallback) {
     return clean(value).toLowerCase().replace(/[^a-z0-9_-]/g, '') || fallback;
 }
 
-/**
- * Resolves a narration line into its speaker role, display nameplate,
- * expression and safe portrait URL.
- * @param {{tag?: string, speaker?: string, expression?: string, text?: string}} line
- * @param {object} view
- */
 export function speakerOf(line, view) {
     const tag = line?.tag || 'narrate';
     const gm = view?.frozen?.gm || view?.gm || {};
     const gmExpr = line?.expression || expressionFor(view);
-    const gmKey = gmPackKey(gm);
+    const gmKey = gmPackKey(gm, view);
 
     const speakerId = clean(line?.speaker);
     const pcName = personaNameOf(view);

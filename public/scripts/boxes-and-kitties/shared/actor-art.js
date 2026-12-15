@@ -65,6 +65,8 @@ function assigned(v, slots, m) {
     return null;
 }
 
+const isOutfitSrc = s => s === 'pack-genre' || s === 'saved';
+
 function gmCombat(v, gmId, struck, expr, m) {
     const sp = v?.art?.actorSprites || {};
     const gmObj = v?.frozen?.gm || v?.gm;
@@ -75,9 +77,13 @@ function gmCombat(v, gmId, struck, expr, m) {
     const keys = key ? [`gm:${key}:${a}`, `gm:${key}:${b}`] : [];
     if (same) keys.push(`gm:${a}`, `gm:${b}`, 'gm:battle');
     for (const k of keys) if (safePortraitUrl(sp[k])) return slotArt(v, k, m, 'gm-combat');
+    const bc = same ? v?.art?.battleSprites?.gmCombat : null;
+    const bUrl = safePortraitUrl(struck ? (bc?.struck || bc?.ready) : (bc?.ready || bc?.struck));
+    if (bUrl) return pack(bUrl, 'gm-combat', m, focusFor(v, `gm:${a}`, F_STAND));
     if (same) {
         const d = spriteFor(gmObj?.sprites, expr || (struck ? 'wince' : 'grim'));
         if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
+        if (isOutfitSrc(v?.art?.gmAppearance?.source)) return null;
     }
     return CORE[key] ? pack(`img/boxes-and-kitties/core/${CORE[key]}-neutral.webp`, 'gm-sprite', m, F_STAND) : null;
 }
@@ -128,6 +134,7 @@ export function resolveActorArt(view, actor, opts = {}) {
         if (same) {
             const d = spriteFor(gmObj?.sprites, expr || 'neutral');
             if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
+            if (isOutfitSrc(view?.art?.gmAppearance?.source)) return mono(m);
         }
         return CORE[gmId] ? pack(`img/boxes-and-kitties/core/${CORE[gmId]}-neutral.webp`, 'gm-sprite', m, F_STAND) : mono(m);
     }

@@ -23,7 +23,7 @@ const ENDING_FACES = Object.freeze({
     forfeit: 'grim',
 });
 
-const SPRITE_PATH = /^(?:img\/boxes-and-kitties\/[\w./-]{1,160}\.webp|api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}|api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]{1,64}|\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/assets\/[a-z0-9-]{1,40})$/;
+const SPRITE_PATH = /^(?:img\/boxes-and-kitties\/[\w./-]{1,160}\.webp|api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}|\/?api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]{1,64}(?:\?v=[\w.-]{1,64})?|\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/assets\/[a-z0-9-]{1,40})$/;
 const PORTRAIT_PATH = /^\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/(?:portrait|cast\/c-[a-f0-9]{20}\/portrait)(?:\?v=[a-z0-9._-]{1,64})?$/i;
 
 function newestTurn(turns) {
