@@ -125,3 +125,59 @@ test('Chat values and counters refresh after commands and generation events', as
     await expect(workbench.getByRole('tab', { name: 'Playground', exact: true })).toHaveAttribute('aria-selected', 'true');
     expect(app.provider.calls).toHaveLength(0);
 });
+
+test('Reopening a one-message chat does not recount the greeting or schedule a metadata save', async ({ app }) => {
+    const { page, account, workbench } = await openMacros(app);
+    await page.waitForFunction(async () => {
+        const { eventSource, event_types } = await import('/scripts/events.js');
+        return eventSource.autoFireLastArgs.has(event_types.APP_READY);
+    }, undefined, { timeout: 60000 });
+    await selectMacroCharacter(page, account.avatar);
+    await settlePersistence(page);
+    await page.waitForTimeout(2000);
+    await settlePersistence(page);
+
+    const beforeReopen = await page.evaluate(() => {
+        const ctx = window.SillyTavern.getContext();
+        return {
+            chatFile: ctx.getCurrentChatId(),
+            state: JSON.stringify(ctx.chatMetadata.MacroEnhanced),
+            counters: { ...ctx.chatMetadata.MacroEnhanced.counters },
+        };
+    });
+    expect(beforeReopen.counters.charMessages).toBe(1);
+    expect(beforeReopen.counters.userMessages).toBe(0);
+
+    await page.evaluate(() => {
+        window.__meMetadataSaveCalls = 0;
+        const ctx = window.SillyTavern.getContext();
+        const original = ctx.saveMetadataDebounced;
+        ctx.saveMetadataDebounced = function (...args) {
+            window.__meMetadataSaveCalls += 1;
+            return original.apply(this, args);
+        };
+    });
+
+    await page.evaluate(async name => {
+        const core = await import('/script.js');
+        await core.openCharacterChat(name);
+    }, beforeReopen.chatFile);
+    await page.waitForTimeout(1500);
+
+    const afterReopen = await page.evaluate(() => {
+        const ctx = window.SillyTavern.getContext();
+        return {
+            metadataSaveCalls: window.__meMetadataSaveCalls,
+            state: JSON.stringify(ctx.chatMetadata.MacroEnhanced),
+            counters: { ...ctx.chatMetadata.MacroEnhanced.counters },
+        };
+    });
+    expect(afterReopen.metadataSaveCalls).toBe(0);
+    expect(afterReopen.counters.charMessages).toBe(1);
+    expect(afterReopen.counters.userMessages).toBe(0);
+    expect(afterReopen.state).toBe(beforeReopen.state);
+
+    await workbench.getByRole('tab', { name: 'This chat', exact: true }).click();
+    await expect(workbench.locator('#me-panel-chat')).toContainText('0 of your messages, 1 replies, 0 swipes, 0 generations.');
+    expect(app.provider.calls).toHaveLength(0);
+});

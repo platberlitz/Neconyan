@@ -15848,7 +15848,7 @@ async function getChatResult({ emitCreated = false, switchMenu = true, readOnlyR
 
     if (chat.length === 1 && !readOnlyRoute) {
         const chat_id = (chat.length - 1);
-        await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, 'first_message');
+        await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, 'first_message', { freshChat });
         await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, 'first_message');
     }
 }
