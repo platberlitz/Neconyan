@@ -113,6 +113,7 @@ import { createBackgroundKeepAlive, isBackgroundKeepAliveDevice } from './backgr
 import { getBackgroundMemorySaver } from './background-memory-saver.js';
 import { saveFailureKind, settingsSaveFailureMessage } from './save-failure-wording.js';
 import { followRenamedCharacter, markChatOpenRequests } from './chat-open-requests.js';
+import { ACCENT_GRADIENT_PRIMARY_SHARE, ACCENT_GRADIENT_SECONDARY_SHARE, getAccentPastelChannels } from './accent-gradient-contrast.js';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -1922,6 +1923,61 @@ function applyAccentContrastPalette() {
     document.documentElement.style.setProperty('--neco-accent-secondary-deep', getDeepAccentColor(secondaryChannels, 4.5));
 }
 
+let accentTokenCanvas = null;
+
+// Reads a CSS colour the way the browser paints it, whether it arrives as hex, rgb(), oklch() or a
+// var()-substituted colour the user picked. Returns null for anything that is not opaque.
+function readPaintedColorChannels(value) {
+    if (typeof value !== 'string' || !value.trim()) {
+        return null;
+    }
+    const trimmed = value.trim();
+    const rgb = trimmed.match(/^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*(?:,\s*(\d+(?:\.\d+)?)\s*)?\)$/i);
+    if (rgb) {
+        const alpha = rgb[4] === undefined ? 1 : Number(rgb[4]);
+        return alpha === 1 ? [Math.round(Number(rgb[1])), Math.round(Number(rgb[2])), Math.round(Number(rgb[3]))] : null;
+    }
+    accentTokenCanvas ??= Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+    const context = accentTokenCanvas.getContext('2d', { willReadFrequently: true });
+    if (!context) {
+        return null;
+    }
+    context.fillStyle = '#010203';
+    context.fillStyle = trimmed;
+    if (context.fillStyle === '#010203') {
+        return null;
+    }
+    context.clearRect(0, 0, 1, 1);
+    context.fillRect(0, 0, 1, 1);
+    const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+    return alpha === 255 ? [red, green, blue] : null;
+}
+
+// Home and assistant Open buttons label --neco-action-gradient with --neco-charcoal. The later stops
+// of that gradient are the accent washed with cream, so a dark accent would swallow the label. When a
+// stop fails, it takes a lighter wash of the same accent instead; --neco-ginger itself never changes,
+// and an accent that already passes keeps the gradient it had.
+function applyAccentPastelTokens() {
+    const bodyStyle = getComputedStyle(document.body);
+    const creamChannels = readPaintedColorChannels(bodyStyle.getPropertyValue('--neco-cream'));
+    const labelChannels = readPaintedColorChannels(bodyStyle.getPropertyValue('--neco-charcoal'));
+    const rootStyle = document.documentElement.style;
+    for (const [property, source, share] of [
+        ['--neco-accent-pastel', '--neco-ginger', ACCENT_GRADIENT_PRIMARY_SHARE],
+        ['--neco-accent-secondary-pastel', '--neco-accent-secondary', ACCENT_GRADIENT_SECONDARY_SHARE],
+    ]) {
+        const pastelChannels = getAccentPastelChannels(readPaintedColorChannels(bodyStyle.getPropertyValue(source)), creamChannels, labelChannels, share);
+        const nextValue = pastelChannels ? `rgb(${pastelChannels.join(', ')})` : '';
+        if (nextValue) {
+            if (rootStyle.getPropertyValue(property) !== nextValue) {
+                rootStyle.setProperty(property, nextValue);
+            }
+        } else if (rootStyle.getPropertyValue(property)) {
+            rootStyle.removeProperty(property);
+        }
+    }
+}
+
 function applyLandingContrastPalette() {
     const blurChannels = parseColorChannels(power_user.blur_tint_color);
     if (!blurChannels) {
@@ -1949,7 +2005,7 @@ function applyLandingContrastPalette() {
     document.documentElement.style.setProperty('--sb-contrast-muted', landingMuted);
 }
 
-function applyThemeColor(type) {
+function applyThemeColor(type, { skipPastelTokens = false } = {}) {
     if (type === 'main') {
         document.documentElement.style.setProperty('--SmartThemeBodyColor', power_user.main_text_color);
         const color = power_user.main_text_color.split('(')[1].split(')')[0].split(',');
@@ -1996,6 +2052,9 @@ function applyThemeColor(type) {
     }
     applyAccentContrastPalette();
     syncNeconyanPaletteAttribute();
+    if (!skipPastelTokens && (!type || type === 'quote' || type === 'underline')) {
+        applyAccentPastelTokens();
+    }
 }
 
 // The colour pickers store 'rgba(r, g, b, 1)' while accessibleTheme() writes 'rgb(r, g, b)'.
@@ -2060,6 +2119,48 @@ function markNeconyanPaletteCustom() {
     if ([NECONYAN_THEME_NAME, NECONYAN_DARK_THEME_NAME].includes(power_user.theme)) {
         syncNeconyanPaletteAttribute();
     }
+}
+
+// True when both accent colours are the ones the active theme ships with, before or after the
+// contrast pass. Accent Profiles and the colour pickers store anything else, and that is the user's
+// choice rather than theme text, so the pass must not repaint it.
+function isThemeOwnedAccent(values) {
+    const accentKeys = ['quote_text_color', 'underline_text_color'];
+    if (!accentKeys.every(key => typeof values?.[key] === 'string')) {
+        return false;
+    }
+    const activeThemeName = String(power_user.theme ?? '');
+    const calicoOwners = [NECONYAN_DARK_THEME_NAME, NECONYAN_THEME_NAME].includes(activeThemeName)
+        ? [
+            NECONYAN_CALICO_DARK_THEME_FALLBACK,
+            NECONYAN_CALICO_THEME_FALLBACK,
+            NECONYAN_CALICO_DARK_THEME_V2_BASELINE,
+            NECONYAN_CALICO_THEME_V2_BASELINE,
+            DARK_V_THEME_BASELINE,
+        ]
+        : [];
+    const activeTheme = Array.isArray(themes) ? themes.find(theme => theme?.name === activeThemeName) : null;
+    return [...calicoOwners, activeTheme].some(theme => !!theme
+        && accentKeys.every(key => Object.hasOwn(theme, key))
+        && [theme, accessibleTheme(theme)].some(candidate => accentKeys.every(key => themeValuesEqual(values[key], candidate[key]))));
+}
+
+// True when the contrast pass, run on an Accent Profile's colours, reproduces the stored pair: an
+// earlier load repainted that profile on the way in, and the saved accent is the repaint.
+function isRepaintedAccentProfile(profile) {
+    const accentKeys = ['quote_text_color', 'underline_text_color'];
+    if (!accentKeys.every(key => typeof profile?.[key] === 'string' && typeof power_user[key] === 'string')) {
+        return false;
+    }
+    if (accentKeys.every(key => themeValuesEqual(power_user[key], profile[key]))) {
+        return false;
+    }
+    const repainted = accessibleTheme({
+        ...power_user,
+        quote_text_color: profile.quote_text_color,
+        underline_text_color: profile.underline_text_color,
+    });
+    return accentKeys.every(key => themeValuesEqual(power_user[key], repainted[key]));
 }
 
 function applyNeconyanThemeValues(target, source) {
@@ -2251,8 +2352,9 @@ function renderAccentProfiles() {
 function applyAccentColors(quoteColor, underlineColor) {
     power_user.quote_text_color = quoteColor;
     power_user.underline_text_color = underlineColor;
-    applyThemeColor('quote');
-    applyThemeColor('underline');
+    applyThemeColor('quote', { skipPastelTokens: true });
+    applyThemeColor('underline', { skipPastelTokens: true });
+    applyAccentPastelTokens();
     syncCustomAccentPickersFromState();
     renderAccentProfiles();
     saveSettingsDebounced();
@@ -2826,7 +2928,7 @@ function applyTheme(name) {
             const newValue = theme[key];
             power_user[key] = newValue;
             if (selector) $(selector).attr('color', newValue);
-            if (type) applyThemeColor(type);
+            if (type) applyThemeColor(type, { skipPastelTokens: true });
         } else {
             console.debug(`Empty theme key: ${key}`);
         }
@@ -2853,6 +2955,7 @@ function applyTheme(name) {
 
     power_user.theme = theme.name;
     syncNeconyanPaletteAttribute();
+    applyAccentPastelTokens();
     if (typeof syncUiThemePicker === 'function') syncUiThemePicker();
     // Imported theme variables must not replace the font selected in Google Font.
     applyGoogleFonts();
@@ -2904,7 +3007,7 @@ export function applyPowerUserSettings() {
     applyFontScale('forced');
     applyLineSpacing('forced');
     applyMessageMarginSize('forced');
-    applyThemeColor();
+    applyThemeColor(undefined, { skipPastelTokens: true });
     applyChatWidth('forced');
     applyAvatarStyle();
     applyBlurStrength();
@@ -2916,6 +3019,7 @@ export function applyPowerUserSettings() {
     switchMovingUI();
     applyNoShadows();
     syncNeconyanPaletteAttribute();
+    applyAccentPastelTokens();
     switchHotswap();
     switchTimer();
     switchTimestamps();
@@ -3244,6 +3348,31 @@ export async function loadPowerUserSettings(settings, data) {
 
     if (migrateNeconyanTheme(settings)) {
         saveSettingsDebounced();
+    }
+
+    // The contrast pass keeps theme text readable, but it also repaints a picked accent (Accent
+    // Profiles, the colour pickers) and the next save would keep the repaint. Put the saved pair back
+    // unless the theme owns it; a pair an earlier load already repainted returns to its profile.
+    const pickedAccent = {
+        quote_text_color: savedPowerUserSettings.quote_text_color,
+        underline_text_color: savedPowerUserSettings.underline_text_color,
+    };
+    if (!isThemeOwnedAccent(pickedAccent)) {
+        const repaintedProfile = Array.isArray(power_user.sb_accent_profiles)
+            ? power_user.sb_accent_profiles.find(profile => isRepaintedAccentProfile(profile))
+            : null;
+        let restoredRepaint = false;
+        for (const key of ['quote_text_color', 'underline_text_color']) {
+            if (typeof repaintedProfile?.[key] === 'string') {
+                restoredRepaint ||= power_user[key] !== repaintedProfile[key];
+                power_user[key] = repaintedProfile[key];
+            } else if (typeof pickedAccent[key] === 'string') {
+                power_user[key] = pickedAccent[key];
+            }
+        }
+        if (restoredRepaint) {
+            saveSettingsDebounced();
+        }
     }
 
     if (data.movingUIPresets !== undefined) {
