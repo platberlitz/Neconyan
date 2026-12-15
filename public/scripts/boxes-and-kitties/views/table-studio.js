@@ -10,6 +10,7 @@ import { decisionPickerField } from '../components/decision-picker.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls } from '../components/prose-controls.js';
+import { createStoryControls } from '../components/story-controls.js';
 import { createTropeGuardControls } from '../components/trope-guard-controls.js';
 import { createLookEditor } from '../components/look-editor.js';
 import { createDialogueColoursPanel } from '../components/dialogue-colours.js';
@@ -366,6 +367,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     });
     const promptHost = h('div', { class: 'bk-studio-prompt-host' });
     const artInstructionsHost = h('div', { class: 'bk-studio-art-instructions-host' });
+    const storyHost = h('div', { class: 'bk-studio-story-host' });
     const proseHost = h('div', { class: 'bk-studio-prose-host' });
     const tropeGuardHost = h('div', { class: 'bk-studio-trope-guard-host' });
     const personaVoiceHost = h('div', { class: 'bk-studio-persona-voice-host' });
@@ -380,7 +382,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         { id: 'choices-widgets', label: 'Choices & widgets' },
         { id: 'looks', label: 'Saved looks' },
     ];
-    let activeTab = focus === 'storyteller' ? 'table' : 'layout';
+    let activeTab = focus === 'storyteller' ? 'table' : (focus === 'story' ? 'notes' : 'layout');
     const studioPanels = {
         layout: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'layout' } }, [
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
@@ -418,6 +420,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             ]),
         ]),
         notes: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'notes' } }, [
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'story' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Story & prose')]),
+                storyHost,
+            ]),
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prose' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Prose polish & banned names')]),
                 proseHost,
@@ -1473,6 +1479,35 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         );
     }
 
+    async function saveCampaignStory(next) {
+        if (!campaignId || !api.putTable) return '';
+        await putCampaignTable({ story: next });
+        say('Story settings saved for this campaign.');
+        return 'Saved for this campaign; applies from the next turn.';
+    }
+
+    async function saveToneDefault(toneId, text) {
+        const saved = await putGlobalSetting({ toneInstructionDefaults: { [toneId]: text } });
+        say(text ? 'Tone default saved for future campaigns.' : 'Tone default reset to built-in.');
+        return saved?.values?.toneInstructionDefaults ?? look.get().values?.toneInstructionDefaults ?? {};
+    }
+
+    function mountStoryPanel(savedSettings) {
+        const isCampaign = Boolean(activeCampaign && campaignId);
+        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const panel = createStoryControls({
+            catalog: rulesMeta?.story ?? null,
+            initial: isCampaign ? activeCampaign.state?.table?.story : null,
+            toneDefaults: savedSettings?.values?.toneInstructionDefaults ?? look.get().values?.toneInstructionDefaults ?? {},
+            mode: isCampaign ? 'campaign' : 'defaults',
+            readOnly: isSealed,
+            idPrefix: 'bk-studio-story',
+            onSaveCampaign: isCampaign ? saveCampaignStory : null,
+            onSaveToneDefault: saveToneDefault,
+        });
+        storyHost.replaceChildren(panel.element);
+    }
+
     async function saveDefaultProse(next) {
         await putGlobalSetting({ prose: next });
         say('Default prose settings saved.');
@@ -1621,6 +1656,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     activeSeq = Number(activeCampaign?.state?.seq) || 0;
     mountPersonaVoice(loadedSettings);
     mountArtPacks(loadedSettings);
+    mountStoryPanel(loadedSettings);
     mountProsePanel(loadedSettings);
     mountTropeGuardPanel(loadedSettings);
     mountPromptPanel(loadedSettings);

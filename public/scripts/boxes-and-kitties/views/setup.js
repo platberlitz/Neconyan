@@ -9,6 +9,7 @@ import { decisionPickerField } from '../components/decision-picker.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls, normaliseProseUi } from '../components/prose-controls.js';
+import { createStoryControls, normaliseStoryUi } from '../components/story-controls.js';
 import { createTropeGuardControls, normaliseTropeGuardUi } from '../components/trope-guard-controls.js';
 import { createPager } from '../components/pager.js';
 import { createSetupAdvance } from '../components/setup-advance.js';
@@ -118,6 +119,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         customPrompt: String(settings?.customPrompt || '').slice(0, Number(rules?.customPromptMaxChars) || 1200),
         artInstructions: String(settings?.artInstructions || '').slice(0, Number(rules?.artInstructionsMaxChars) || 240),
         prose: normaliseProseUi(settings?.prose),
+        story: normaliseStoryUi(null, settings?.toneInstructionDefaults),
         tropeGuard: normaliseTropeGuardUi(settings?.tropeGuard),
         views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
     };
@@ -612,6 +614,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             webSearch: draft.webSearch,
             customPrompt: draft.customPrompt,
             prose: draft.prose,
+            story: draft.story,
             tropeGuard: draft.tropeGuard,
             views: { ...draft.views },
         };
@@ -691,6 +694,38 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         sectionTitle('Image generation instructions (global)'),
         h('p', { class: 'bk-quiet', text: 'Shared across active campaigns for Quick Image Gen backgrounds and sprites.' }),
         artInstructionsInput,
+    ]);
+
+    async function saveSetupToneDefault(toneId, text) {
+        if (!api?.putSettings) return {};
+        const patch = { toneInstructionDefaults: { [toneId]: text } };
+        try {
+            savedSettings = await api.putSettings(savedSettings?.revision ?? 0, patch);
+        } catch (err) {
+            if (err?.code === 'settings_conflict' && err.data?.settings) {
+                savedSettings = err.data.settings;
+                savedSettings = await api.putSettings(savedSettings.revision ?? 0, patch);
+            } else {
+                throw err;
+            }
+        }
+        return savedSettings?.values?.toneInstructionDefaults ?? {};
+    }
+
+    const storyPanel = createStoryControls({
+        catalog: rules?.story ?? null,
+        initial: draft.story,
+        toneDefaults: savedSettings?.values?.toneInstructionDefaults ?? settings?.toneInstructionDefaults ?? {},
+        mode: 'setup',
+        idPrefix: 'bk-setup-story',
+        onChange: next => {
+            draft.story = next;
+        },
+        onSaveToneDefault: api?.putSettings ? saveSetupToneDefault : null,
+    });
+    const storyField = h('div', { class: 'bk-field bk-setup-story' }, [
+        sectionTitle('Story & prose'),
+        storyPanel.element,
     ]);
 
     const prosePanel = createProseControls({
@@ -812,6 +847,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             nodes: [
                 rulesHost,
                 h('div', { class: 'bk-setup-extras' }, [
+                    extraDrawer('Story & prose', 'story', storyField),
                     extraDrawer('Prose, polish & banned names', 'prose', proseField),
                     extraDrawer('Trope Guard (optional)', 'trope-guard', tropeGuardField),
                     extraDrawer('Lorebooks (optional)', 'lore', loreField),

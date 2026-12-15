@@ -919,4 +919,49 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-as-gm-outfit { display: grid; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
 #bk-root .bk-as-gm-outfit .bk-as-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
+/* Story & prose controls (Setup & Table Studio) */
+#bk-root .bk-setup-story { display: grid; gap: 0.75rem; min-width: 0; }
+#bk-root .bk-story-controls { display: grid; gap: 0.875rem; min-width: 0; }
+#bk-root .bk-story-status { margin: 0; color: var(--bk-accent-ink); font-size: 0.8125rem; font-weight: 600; line-height: 1.35; }
+#bk-root .bk-story-status:empty { display: none; }
+#bk-root .bk-story-modes-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem; }
+#bk-root .bk-story-mode-field { display: grid; gap: 0.375rem; align-content: start; padding: 0.625rem 0.75rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); min-width: 0; }
+#bk-root .bk-story-flag { --neconyan-control-radius: 999px; display: inline-flex; align-items: center; justify-self: start; gap: 0.5rem; min-height: 44px; margin: 0; padding: 0.25rem 0.875rem 0.25rem 0.375rem; border: 1px solid var(--bk-rule); border-radius: 999px; background: var(--bk-page); color: var(--bk-ink); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+#bk-root .bk-story-flag[aria-checked='true'] { border-color: color-mix(in oklch, var(--neco-ginger) 65%, var(--bk-rule)); background: color-mix(in oklch, var(--neco-ginger) 14%, var(--bk-page)); }
+#bk-root .bk-story-flag .bk-studio-flag-knob { width: 2.5rem; height: 1.5rem; border-radius: 999px; background: var(--bk-tray); box-shadow: inset 0 0 0 1px var(--bk-rule); position: relative; flex-shrink: 0; }
+#bk-root .bk-story-flag .bk-studio-flag-knob::after { content: ''; position: absolute; top: 3px; left: 3px; width: calc(1.5rem - 6px); height: calc(1.5rem - 6px); border-radius: 50%; background: var(--bk-ink-quiet); transition: translate 120ms ease; }
+#bk-root .bk-story-flag[aria-checked='true'] .bk-studio-flag-knob { background: var(--neco-ginger); }
+#bk-root .bk-story-flag[aria-checked='true'] .bk-studio-flag-knob::after { translate: 1rem 0; background: var(--neco-on-accent); }
+#bk-root .bk-story-flag:focus-visible, #bk-root .bk-story-select:focus-visible, #bk-root .bk-story-tone-chip:focus-visible, #bk-root .bk-story-textarea:focus-visible, #bk-root .bk-story-note-input:focus-visible { outline: 2px solid var(--bk-accent-line); outline-offset: 2px; }
+#bk-root .bk-story-flag-state { font-size: 0.8125rem; font-weight: 700; color: var(--bk-ink); }
+#bk-root .bk-story-focus-field, #bk-root .bk-story-switches-field, #bk-root .bk-story-tones-field, #bk-root .bk-story-note-field { display: grid; gap: 0.375rem; min-width: 0; }
+#bk-root .bk-story-focus-note { margin: 0; }
+#bk-root .bk-story-select, #bk-root .bk-story-note-input, #bk-root .bk-story-textarea { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0.5rem 0.75rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-plaque); background: var(--bk-page); color: var(--bk-ink); font: inherit; font-size: 0.875rem; line-height: 1.4; }
+#bk-root .bk-story-textarea { min-height: 5.5rem; resize: vertical; }
+#bk-root .bk-story-select:disabled, #bk-root .bk-story-note-input:disabled, #bk-root .bk-story-textarea:disabled, #bk-root .bk-story-flag:disabled, #bk-root .bk-story-tone-chip:disabled { opacity: 0.62; cursor: not-allowed; }
+#bk-root .bk-story-switches-list { display: grid; gap: 0.25rem; min-width: 0; }
+#bk-root .bk-story-switch-row { padding: 0.375rem 0.625rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); align-items: center; }
+#bk-root .bk-story-switch-text { flex: 1 1 auto; min-width: 0; font-size: 0.875rem; line-height: 1.35; overflow-wrap: anywhere; }
+#bk-root .bk-story-tones-grid { display: flex; flex-wrap: wrap; gap: 0.45rem; min-width: 0; }
+#bk-root .bk-story-tone-chip { --neconyan-control-radius: 999px; display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; max-width: 100%; padding: 0.35rem 0.75rem; border: 1px solid var(--bk-rule); border-radius: 999px; background: var(--bk-plaque); color: var(--bk-ink); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
+#bk-root .bk-story-tone-chip[aria-pressed='true'] { border-color: color-mix(in oklch, var(--neco-ginger) 68%, var(--bk-rule)); background: color-mix(in oklch, var(--neco-ginger) 16%, var(--bk-page)); }
+#bk-root .bk-story-tone-name { overflow-wrap: anywhere; text-align: start; }
+#bk-root .bk-story-tone-rank { padding: 0.1rem 0.45rem; border-radius: 999px; background: var(--neco-ginger); color: var(--neco-on-accent); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em; white-space: nowrap; }
+#bk-root .bk-story-tone-rank[hidden] { display: none; }
+#bk-root .bk-story-editor-drawer { min-width: 0; }
+#bk-root .bk-story-editor-body { display: grid; gap: 0.625rem; min-width: 0; }
+#bk-root .bk-story-tone-meta { margin: 0; font-variant-numeric: tabular-nums; }
+#bk-root .bk-story-tone-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+#bk-root .bk-story-btn-campaign, #bk-root .bk-story-btn-default, #bk-root .bk-story-btn-reset { min-height: 44px; font-size: 0.8125rem; }
+@media (max-width: 768px) {
+  #bk-root .bk-story-modes-grid { grid-template-columns: 1fr; }
+  #bk-root .bk-story-select, #bk-root .bk-story-note-input, #bk-root .bk-story-textarea { font-size: max(1rem, 16px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #bk-root .bk-story-flag .bk-studio-flag-knob::after, #bk-root .bk-story-tone-chip { transition: none; }
+}
+body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.reduced-motion #bk-root .bk-story-tone-chip { transition: none; }
+#bk-root[data-bk-perf='lite'] .bk-story-flag .bk-studio-flag-knob::after, #bk-root[data-bk-perf='lite'] .bk-story-tone-chip { transition: none; }
+
+
 

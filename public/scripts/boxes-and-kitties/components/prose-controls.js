@@ -4,7 +4,7 @@
 import { button, h, icon } from '../ui.js';
 
 export const PROSE_UI_DEFAULTS = Object.freeze({
-    directorStyle: 'pura',
+    directorStyle: 'standard',
     styleBudget: 'auto',
     groundedRules: 'auto',
     banDefaultNames: true,
@@ -34,7 +34,7 @@ function parseList(text, { splitComma = true, maxItems = 100, maxChars = 40 } = 
 export function normaliseProseUi(input) {
     const src = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
     return {
-        directorStyle: src.directorStyle === 'minimal' ? 'minimal' : 'pura',
+        directorStyle: src.directorStyle === 'minimal' ? 'minimal' : 'standard',
         styleBudget: ['auto', 'compact', 'full'].includes(src.styleBudget) ? src.styleBudget : 'auto',
         groundedRules: ['auto', 'on', 'off'].includes(src.groundedRules) ? src.groundedRules : 'auto',
         banDefaultNames: src.banDefaultNames !== false,
@@ -137,7 +137,7 @@ export function createProseControls({
     const polishHint = h('p', { class: 'bk-quiet bk-studio-note' });
 
     const directorButtons = [
-        { id: 'pura', label: 'Pura Director' },
+        { id: 'standard', label: 'Standard prose' },
         { id: 'minimal', label: 'Minimal' },
     ].map(option => h('button', {
         type: 'button',
@@ -269,11 +269,11 @@ export function createProseControls({
         ]),
         h('label', { class: 'bk-accept', for: `${idPrefix}-ban-default` }, [
             banDefaultBox,
-            h('span', { text: 'Ban 55 default overused LLM names (Pura list + Mara)' }),
+            h('span', { text: 'Ban 55 common names' }),
         ]),
         h('label', { class: 'bk-accept', for: `${idPrefix}-ban-extended` }, [
             banExtendedBox,
-            h('span', { text: 'Ban 35 extended overused LLM names (on by default)' }),
+            h('span', { text: 'Ban 35 extended common names (on by default)' }),
         ]),
         h('div', { class: 'bk-studio-field' }, [
             h('label', { class: 'bk-studio-label', for: `${idPrefix}-extra-names`, text: 'Custom banned names' }),

@@ -17,7 +17,7 @@ import {
     waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
-// Part 2 Pura Prose, Banned Names, Trope Guard & Rich Agent Panel Parity E2E.
+// Part 2 Standard Prose, Banned Names, Trope Guard & Rich Agent Panel Parity E2E.
 // Checks Setup Step 4 + Table Studio controls, Trope Guard Verdict card,
 // speaker bubble head-and-shoulders crop, Visual Map / Vitals / Cast / Journal
 // panels, and contrast across Calico default, Mint Glass (pale) and Plum Wine (dark).

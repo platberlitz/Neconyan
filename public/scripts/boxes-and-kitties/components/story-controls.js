@@ -1,0 +1,417 @@
+// Unified Story & prose controls for Setup Step 4 and Table Studio.
+
+import { button, h, icon } from '../ui.js';
+
+const FOCUS_IDS = ['none', 'everydayMagic', 'quiet', 'keepsakes', 'bargains', 'farce'];
+const SWITCH_IDS = ['friction', 'warningSigns', 'callbacks'];
+const TONE_IDS = ['comedy', 'angst', 'romance', 'fluff', 'melodrama', 'dryWit', 'grit', 'whimsy', 'darkHumour'];
+
+function clean(text, max) {
+    return String(text ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+export function normaliseStoryUi(input, defaults = null) {
+    const src = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
+    const sw = (src.switches && typeof src.switches === 'object') ? src.switches : {};
+    const tones = [];
+    for (const id of Array.isArray(src.tones) ? src.tones : []) {
+        if (TONE_IDS.includes(id) && !tones.includes(id) && tones.length < 2) tones.push(id);
+    }
+    const rawMap = src.toneInstructions && typeof src.toneInstructions === 'object'
+        ? src.toneInstructions
+        : (defaults && typeof defaults === 'object' ? defaults : {});
+    const toneInstructions = {};
+    for (const id of TONE_IDS) {
+        const text = clean(rawMap[id], 320);
+        if (text) toneInstructions[id] = text;
+    }
+    return {
+        nsfwMode: Boolean(src.nsfwMode),
+        goonerMode: Boolean(src.goonerMode),
+        focus: FOCUS_IDS.includes(src.focus) ? src.focus : 'none',
+        switches: {
+            friction: Boolean(sw.friction),
+            warningSigns: Boolean(sw.warningSigns),
+            callbacks: Boolean(sw.callbacks),
+        },
+        tones,
+        toneInstructions,
+        note: clean(src.note, 160),
+    };
+}
+
+function cloneStory(v) {
+    return { ...v, switches: { ...v.switches }, tones: [...v.tones], toneInstructions: { ...v.toneInstructions } };
+}
+
+export function createStoryControls({
+    catalog = null,
+    initial = null,
+    toneDefaults = null,
+    mode = 'campaign',
+    readOnly = false,
+    idPrefix = 'bk-story',
+    onChange = null,
+    onSaveCampaign = null,
+    onSaveToneDefault = null,
+} = {}) {
+    const focuses = Array.isArray(catalog?.focuses) ? catalog.focuses : FOCUS_IDS.map(id => ({ id, label: id, summary: '' }));
+    const switches = Array.isArray(catalog?.switches) ? catalog.switches : SWITCH_IDS.map(id => ({ id, label: id, summary: '' }));
+    const tones = Array.isArray(catalog?.tones) ? catalog.tones : TONE_IDS.map(id => ({ id, label: id, subtitle: '', defaultInstruction: '' }));
+    const toneById = Object.fromEntries(tones.map(t => [t.id, t]));
+    const focusById = Object.fromEntries(focuses.map(f => [f.id, f]));
+    const maxTone = Number(catalog?.limits?.toneInstructionChars) || 320;
+    const maxNote = Number(catalog?.limits?.toneNoteChars) || 160;
+    const isDefaultsOnly = mode === 'defaults';
+    const isCampaign = mode === 'campaign';
+
+    let savedDefaults = {};
+    for (const id of TONE_IDS) {
+        const t = clean(toneDefaults?.[id], maxTone);
+        if (t && t !== toneById[id]?.defaultInstruction) savedDefaults[id] = t;
+    }
+    let value = normaliseStoryUi(initial, mode === 'setup' ? savedDefaults : null);
+    let selectedTone = value.tones[0] || tones[0]?.id || 'comedy';
+    let busy = false;
+
+    const status = h('p', { class: 'bk-quiet bk-studio-note bk-story-status', role: 'status', 'aria-live': 'polite' });
+
+    function builtIn(id) {
+        return String(toneById[id]?.defaultInstruction || '');
+    }
+
+    function effectiveText(id) {
+        if (isDefaultsOnly) return savedDefaults[id] || builtIn(id);
+        return value.toneInstructions[id] || builtIn(id);
+    }
+
+    async function persistCampaign(next, notice = 'Saved for this campaign; applies from the next turn.') {
+        const prev = cloneStory(value);
+        value = normaliseStoryUi(next);
+        syncUi();
+        onChange?.(cloneStory(value));
+        if (!isCampaign || typeof onSaveCampaign !== 'function') return;
+        busy = true;
+        status.textContent = 'Saving...';
+        try {
+            const msg = await onSaveCampaign(cloneStory(value));
+            status.textContent = msg || notice;
+        } catch (error) {
+            value = prev;
+            syncUi();
+            onChange?.(cloneStory(value));
+            status.textContent = error?.message || 'Story settings could not be saved.';
+        } finally {
+            busy = false;
+        }
+    }
+
+    function makeSwitch(key, label, noteText) {
+        const btn = h('button', {
+            type: 'button',
+            id: `${idPrefix}-${key}`,
+            class: 'bk-studio-flag bk-story-flag',
+            role: 'switch',
+            dataset: { bkStoryToggle: key },
+            disabled: readOnly,
+            onclick: () => {
+                if (busy || readOnly) return;
+                void persistCampaign({ ...value, [key]: !value[key] });
+            },
+        }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-story-flag-state' })]);
+        return {
+            btn,
+            node: h('div', { class: 'bk-studio-field bk-story-mode-field', dataset: { bkField: `story.${key}` } }, [
+                h('label', { class: 'bk-studio-label', for: `${idPrefix}-${key}`, text: label }),
+                btn,
+                h('p', { class: 'bk-quiet bk-studio-note', text: noteText }),
+            ]),
+        };
+    }
+
+    const nsfwControl = makeSwitch('nsfwMode', 'NSFW Mode', 'Explicit adult prose once intimacy begins. Guides choices too; off on new campaigns.');
+    const goonerControl = makeSwitch('goonerMode', 'Gooner Mode', 'Over-the-top erotic comedy immediately. Independent of NSFW Mode; off on new campaigns.');
+
+    const focusSelect = h('select', {
+        id: `${idPrefix}-focus`,
+        class: 'bk-select bk-story-select',
+        dataset: { bkStoryFocus: 'true' },
+        disabled: readOnly,
+        onchange: event => {
+            if (busy || readOnly) return;
+            void persistCampaign({ ...value, focus: event.target.value });
+        },
+    }, focuses.map(f => h('option', { value: f.id, text: f.label })));
+    const focusSummary = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note' });
+
+    const switchBoxes = switches.map(sw => {
+        const input = h('input', {
+            type: 'checkbox',
+            id: `${idPrefix}-sw-${sw.id}`,
+            class: 'bk-accept-box',
+            dataset: { bkStorySwitch: sw.id },
+            disabled: readOnly,
+            onchange: event => {
+                if (busy || readOnly) return;
+                void persistCampaign({ ...value, switches: { ...value.switches, [sw.id]: Boolean(event.target.checked) } });
+            },
+        });
+        return {
+            id: sw.id,
+            input,
+            node: h('label', { class: 'bk-accept bk-story-switch-row', for: `${idPrefix}-sw-${sw.id}` }, [
+                input,
+                h('span', { class: 'bk-story-switch-text' }, [
+                    h('strong', { text: sw.label }),
+                    sw.summary ? h('span', { class: 'bk-quiet', text: ` - ${sw.summary}` }) : null,
+                ]),
+            ]),
+        };
+    });
+
+    const toneButtons = tones.map(tone => {
+        const rank = h('span', { class: 'bk-story-tone-rank', hidden: true });
+        const btn = h('button', {
+            type: 'button',
+            class: 'bk-story-tone-chip',
+            dataset: { bkStoryTone: tone.id },
+            disabled: readOnly,
+            onclick: () => {
+                if (busy || readOnly) return;
+                const idx = value.tones.indexOf(tone.id);
+                if (idx >= 0) {
+                    const nextTones = value.tones.filter(id => id !== tone.id);
+                    void persistCampaign({ ...value, tones: nextTones });
+                    return;
+                }
+                if (value.tones.length >= 2) {
+                    status.textContent = 'Two tones are on. Turn one off to choose another.';
+                    return;
+                }
+                selectedTone = tone.id;
+                void persistCampaign({ ...value, tones: [...value.tones, tone.id] });
+            },
+        }, [h('span', { class: 'bk-story-tone-name', text: tone.label }), rank]);
+        return { id: tone.id, btn, rank };
+    });
+
+    const editToneSelect = h('select', {
+        id: `${idPrefix}-edit-tone`,
+        class: 'bk-select bk-story-select',
+        dataset: { bkStoryEditTone: 'true' },
+        onchange: event => {
+            selectedTone = event.target.value;
+            syncEditor(true);
+        },
+    }, tones.map(t => h('option', { value: t.id, text: `${t.label}${t.subtitle ? ` - ${t.subtitle}` : ''}` })));
+
+    const toneTextarea = h('textarea', {
+        id: `${idPrefix}-tone-text`,
+        class: 'bk-custom-prompt-input bk-prose-textarea bk-story-textarea',
+        rows: 3,
+        maxlength: String(maxTone),
+        disabled: readOnly && !isDefaultsOnly,
+        dataset: { bkStoryToneText: 'true' },
+        oninput: () => {
+            if (mode === 'setup') {
+                const nextText = clean(toneTextarea.value, maxTone);
+                const nextMap = { ...value.toneInstructions };
+                if (nextText && nextText !== builtIn(selectedTone)) nextMap[selectedTone] = nextText;
+                else delete nextMap[selectedTone];
+                value = { ...value, toneInstructions: nextMap };
+                onChange?.(cloneStory(value));
+            }
+            updateEditorMeta();
+        },
+    });
+    const toneMeta = h('p', { class: 'bk-quiet bk-studio-note bk-story-tone-meta' });
+
+    function updateEditorMeta() {
+        const current = clean(toneTextarea.value, maxTone);
+        const def = builtIn(selectedTone);
+        const saved = savedDefaults[selectedTone] || '';
+        const badge = isDefaultsOnly
+            ? (saved ? 'Saved as your default' : 'Built-in default')
+            : (value.toneInstructions[selectedTone] && value.toneInstructions[selectedTone] !== def
+                ? (value.toneInstructions[selectedTone] === saved ? 'Using your saved default' : 'Custom for this campaign')
+                : 'Built-in default');
+        toneMeta.textContent = `${badge} · ${current.length}/${maxTone} characters`;
+    }
+
+    function syncEditor(forceValue = false) {
+        editToneSelect.value = selectedTone;
+        if (forceValue || document.activeElement !== toneTextarea) toneTextarea.value = effectiveText(selectedTone);
+        updateEditorMeta();
+    }
+
+    function withToneText(id, text) {
+        const nextMap = { ...value.toneInstructions };
+        if (text && text !== builtIn(id)) nextMap[id] = text;
+        else delete nextMap[id];
+        return { ...value, toneInstructions: nextMap };
+    }
+
+    async function saveToneForCampaign() {
+        if (busy || readOnly) return;
+        const text = clean(toneTextarea.value, maxTone);
+        await persistCampaign(withToneText(selectedTone, text), `${toneById[selectedTone]?.label || 'Tone'} instruction saved for this campaign.`);
+        syncEditor(true);
+    }
+
+    async function saveToneAsDefault() {
+        if (busy || typeof onSaveToneDefault !== 'function') return;
+        const text = clean(toneTextarea.value, maxTone);
+        const isBuiltIn = !text || text === builtIn(selectedTone);
+        busy = true;
+        status.textContent = 'Saving default...';
+        try {
+            const nextDefaults = await onSaveToneDefault(selectedTone, isBuiltIn ? null : text);
+            if (nextDefaults && typeof nextDefaults === 'object') savedDefaults = { ...nextDefaults };
+            else if (isBuiltIn) delete savedDefaults[selectedTone];
+            else savedDefaults[selectedTone] = text;
+            if (!isDefaultsOnly && !readOnly) {
+                value = normaliseStoryUi(withToneText(selectedTone, isBuiltIn ? '' : text));
+                if (isCampaign && typeof onSaveCampaign === 'function') await onSaveCampaign(cloneStory(value));
+                onChange?.(cloneStory(value));
+            }
+            status.textContent = isBuiltIn
+                ? `${toneById[selectedTone]?.label || 'Tone'} default reset to built-in for future campaigns.`
+                : `${toneById[selectedTone]?.label || 'Tone'} saved as your default for future campaigns.`;
+            syncEditor(true);
+        } catch (error) {
+            status.textContent = error?.message || 'Tone default could not be saved.';
+        } finally {
+            busy = false;
+        }
+    }
+
+    async function resetToneInstruction() {
+        if (busy || (readOnly && !isDefaultsOnly)) return;
+        toneTextarea.value = builtIn(selectedTone);
+        if (isDefaultsOnly) {
+            await saveToneAsDefault();
+            return;
+        }
+        await persistCampaign(withToneText(selectedTone, ''), `${toneById[selectedTone]?.label || 'Tone'} reset to built-in for this campaign.`);
+        syncEditor(true);
+    }
+
+    const toneActions = h('div', { class: 'bk-story-tone-actions' }, [
+        isCampaign && !readOnly ? button('Save for this campaign', {
+            iconName: 'fa-check',
+            className: 'bk-story-btn-campaign',
+            dataset: { bkStoryAction: 'save-campaign' },
+            onclick: () => void saveToneForCampaign(),
+        }) : null,
+        typeof onSaveToneDefault === 'function' && (!readOnly || isDefaultsOnly) ? button('Save as my default', {
+            iconName: 'fa-bookmark',
+            className: 'bk-story-btn-default',
+            dataset: { bkStoryAction: 'save-default' },
+            onclick: () => void saveToneAsDefault(),
+        }) : null,
+        !readOnly || isDefaultsOnly ? button('Reset to built-in', {
+            iconName: 'fa-rotate-left',
+            className: 'bk-story-btn-reset',
+            dataset: { bkStoryAction: 'reset-tone' },
+            onclick: () => void resetToneInstruction(),
+        }) : null,
+    ].filter(Boolean));
+
+    const noteInput = h('input', {
+        type: 'text',
+        id: `${idPrefix}-note`,
+        class: 'bk-input bk-story-note-input',
+        maxlength: String(maxNote),
+        placeholder: 'Optional short tone note (only active when 1 or 2 tones are on)',
+        dataset: { bkStoryNote: 'true' },
+        disabled: readOnly,
+        oninput: () => {
+            if (mode === 'setup') {
+                value = { ...value, note: clean(noteInput.value, maxNote) };
+                onChange?.(cloneStory(value));
+            }
+        },
+        onchange: () => {
+            if (isCampaign && !readOnly) void persistCampaign({ ...value, note: clean(noteInput.value, maxNote) }, 'Tone note saved for this campaign.');
+        },
+    });
+
+    const editorBody = h('div', { class: 'bk-story-editor-body' }, [
+        h('div', { class: 'bk-studio-field' }, [
+            h('label', { class: 'bk-studio-label', for: `${idPrefix}-edit-tone`, text: 'Tone to edit' }),
+            editToneSelect,
+        ]),
+        h('div', { class: 'bk-studio-field' }, [
+            h('label', { class: 'bk-studio-label', for: `${idPrefix}-tone-text`, text: 'Tone instructions' }),
+            toneTextarea,
+            toneMeta,
+        ]),
+        toneActions,
+        !isDefaultsOnly ? h('div', { class: 'bk-studio-field bk-story-note-field' }, [
+            h('label', { class: 'bk-studio-label', for: `${idPrefix}-note`, text: 'Extra tone note (campaign only)' }),
+            noteInput,
+        ]) : null,
+    ].filter(Boolean));
+
+    function syncUi() {
+        for (const [key, ctrl] of [['nsfwMode', nsfwControl], ['goonerMode', goonerControl]]) {
+            const on = Boolean(value[key]);
+            ctrl.btn.setAttribute('aria-checked', String(on));
+            ctrl.btn.querySelector('.bk-story-flag-state').textContent = on ? 'On' : 'Off';
+        }
+        focusSelect.value = value.focus;
+        focusSummary.textContent = focusById[value.focus]?.summary || '';
+        for (const item of switchBoxes) item.input.checked = Boolean(value.switches[item.id]);
+        for (const item of toneButtons) {
+            const idx = value.tones.indexOf(item.id);
+            const on = idx >= 0;
+            item.btn.setAttribute('aria-pressed', String(on));
+            item.rank.hidden = !on;
+            item.rank.textContent = idx === 0 ? 'Main' : (idx === 1 ? 'Second' : '');
+        }
+        noteInput.disabled = readOnly || value.tones.length === 0;
+        if (document.activeElement !== noteInput) noteInput.value = value.note;
+        syncEditor(false);
+    }
+
+    const element = h('div', { class: 'bk-story-controls', dataset: { bkStoryControls: 'true', bkStoryMode: mode } }, isDefaultsOnly ? [
+        h('p', { class: 'bk-quiet bk-studio-note', text: 'NSFW Mode, Gooner Mode, scene focus, story switches, and active tones are chosen per campaign and always start off on new campaigns.' }),
+        editorBody,
+        status,
+    ] : [
+        readOnly ? h('p', { class: 'bk-quiet bk-studio-note', text: 'This campaign is sealed in the archive. Story settings can no longer be changed.' }) : null,
+        h('div', { class: 'bk-story-modes-grid' }, [nsfwControl.node, goonerControl.node]),
+        h('div', { class: 'bk-studio-field bk-story-focus-field' }, [
+            h('label', { class: 'bk-studio-label', for: `${idPrefix}-focus`, text: 'Scene focus' }),
+            focusSelect,
+            focusSummary,
+        ]),
+        h('div', { class: 'bk-studio-field bk-story-switches-field' }, [
+            h('span', { class: 'bk-studio-label', text: 'Story switches' }),
+            h('div', { class: 'bk-story-switches-list' }, switchBoxes.map(s => s.node)),
+        ]),
+        h('div', { class: 'bk-studio-field bk-story-tones-field' }, [
+            h('span', { class: 'bk-studio-label', text: 'Tones (choose up to 2)' }),
+            h('div', { class: 'bk-story-tones-grid', role: 'group', 'aria-label': 'Story tones' }, toneButtons.map(t => t.btn)),
+        ]),
+        h('details', { class: 'bk-setup-extra bk-story-editor-drawer', dataset: { bkStoryEditor: 'true' } }, [
+            h('summary', { class: 'bk-setup-extra-summary' }, [
+                h('span', { text: 'Edit tone instructions' }),
+                icon('fa-chevron-down'),
+            ]),
+            h('div', { class: 'bk-setup-extra-body' }, [editorBody]),
+        ]),
+        status,
+    ].filter(Boolean));
+
+    syncUi();
+
+    return {
+        element,
+        value: () => cloneStory(value),
+        set(next) {
+            value = normaliseStoryUi(next);
+            syncUi();
+        },
+    };
+}
