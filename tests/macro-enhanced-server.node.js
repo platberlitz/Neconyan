@@ -93,3 +93,17 @@ test('card cast macros run beside the shared packs and stay with forks', () => {
     assert.equal(env.fork().evaluate('{{char1}} {{char3}}{{castCount}}', options), 'Kaveh 2');
     assert.equal(createMacroEnvironment({ ...snapshot(), names: { user: 'User', char: 'Solo' } }).evaluate('{{char1}}/{{cast}}/{{castCount}}', options), 'Solo/Solo/0');
 });
+
+test('countedMessages tracking survives server state normalisation', () => {
+    const data = snapshot();
+    data.extra.chatMetadata.MacroEnhanced = {
+        counters: { userMessages: 1, charMessages: 2, swipes: 0, generations: 1, firstSeenAt: 1000 },
+        countedMessages: { first: 'char|0||0|4:abc', recent: ['char|0||0|4:abc', 'user|1||0|3:def'] },
+    };
+    const env = createMacroEnvironment(data);
+    assert.equal(env.evaluate('{{usermsgcount}}/{{charmsgcount}}', options), '1/2');
+    assert.deepEqual(env.captureState().chatMetadata.MacroEnhanced.countedMessages, {
+        first: 'char|0||0|4:abc',
+        recent: ['char|0||0|4:abc', 'user|1||0|3:def'],
+    });
+});

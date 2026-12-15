@@ -1,7 +1,7 @@
 import { isEngineAvailable } from './src/engine-gate.js';
 import { getSettings } from './src/settings.js';
 import { teardownRegistrations } from './src/registration.js';
-import { recordCharMessage, recordGeneration, recordSwipe, recordUserMessage } from './src/chat-state.js';
+import { pruneCountedMessagesFrom, recordCharMessage, recordGeneration, recordSwipe, recordUserMessage } from './src/chat-state.js';
 import { registerUtilityMacros } from './src/utility-macros.js';
 import { registerStateMacros } from './src/state-macros.js';
 import { registerLogicMacros } from './src/logic-macros.js';
@@ -212,15 +212,21 @@ export function init() {
     // Counters for {{usermsgcount}}/{{sticky}}/etc. are maintained only from
     // events, never from macro evaluation, so prompt builds and dry runs cannot
     // drift them.
-    subscribe(events.MESSAGE_SENT, () => {
+    subscribe(events.MESSAGE_SENT, (messageId) => {
         if (initialized && macrosRegistered) {
-            recordUserMessage();
+            recordUserMessage({ messageId });
         }
     });
 
-    subscribe(events.MESSAGE_RECEIVED, () => {
+    subscribe(events.MESSAGE_RECEIVED, (messageId, type, context) => {
         if (initialized && macrosRegistered) {
-            recordCharMessage();
+            recordCharMessage({ messageId, type, context });
+        }
+    });
+
+    subscribe(events.MESSAGE_DELETED, (deletedIndex) => {
+        if (initialized && macrosRegistered) {
+            pruneCountedMessagesFrom(deletedIndex);
         }
     });
 

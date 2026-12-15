@@ -114,6 +114,8 @@
 - Fixed quiet generations and **Story Mode** rewrites failing when a linked active lorebook was missing, switching away from the **Editor** tab while it refreshes no longer jumps back, and opening **Dialogue Colors** settings right after load no longer lands on **Regexes**.
 - Going to **Home** from an open chat and using **General Scratchpad** no longer reopens that chat or drops your chosen **Home** persona when a background chat refresh or **Conversation** close event runs.
 - Fixed **Accent Profiles** losing their picked colours after a reload, and the **Home** Open button's label is now readable with dark accents on both Calico tones.
+- Inline links and inline code now stay readable when a very pale or dark **Accent Profile** is used on matching light or dark themes.
+- Reopening a one-message chat no longer recounts the greeting in **MacroEnhanced** (**This chat**'s character message counter and **{{charmsgcount}}**) or schedules an unnecessary chat save when switching chats.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -251,6 +253,8 @@
 - PR #1252 (2026-12-14) `fix: resolve nightly browser check failures and races`
 - PR #1253 (2026-12-14) `fix(home): keep Home open on same-chat refresh and conversation close`
 - PR #1254 (2026-12-15) `fix(theme): preserve picked accents and fix #782 browser checks`
+- PR #1255 (2026-12-15) `fix(macros): keep MacroEnhanced from recounting reopened greetings`
+- PR #1256 (2026-12-15) `fix(theme): keep inline links and code readable with extreme accents`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

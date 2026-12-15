@@ -34,6 +34,7 @@ import {
     TOPBAR_EXTENSION_SLOT_ID,
 } from './topbar-extension-slot/index.js';
 import { power_user, setCharacterSpoilerFreeFieldsHidden } from './power-user.js';
+import { syncAccentTextToken } from './accent-gradient-contrast.js';
 import { escapeRegex } from './util/escape-regex.js';
 import { createSearchMatcher, foldSearchText } from './util/fuzzy-search.js';
 import { searchSavedContent, openSavedSearchResult } from './account-search.js';
@@ -6226,6 +6227,7 @@ function applyPanelLook() {
     syncPanelBlurGate();
     updatePanelLookUi();
     bindPanelLookObservers();
+    syncAccentTextToken();
 }
 
 function updatePanelLookStyle(mutate) {
