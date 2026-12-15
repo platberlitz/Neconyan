@@ -110,6 +110,7 @@ function createPaletteRuntime(powerUserOverrides = {}, useDarkTheme = true, cont
         }),
         applyAccentContrastPalette: () => undefined,
         applyAccentPastelTokens: () => undefined,
+        syncAccentTextToken: () => undefined,
         applyLandingContrastPalette: () => undefined,
         applyThemeEffects: () => undefined,
         applyBlurStrength: () => undefined,
