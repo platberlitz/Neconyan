@@ -98,8 +98,8 @@ export default [
     },
     {
         id: 'bk.prose-trope-panels',
-        title: 'Boxes & Kitties: Pura prose, banned names, Proofreader, Dialogue Humaniser, Trope Guard and panels',
-        keys: ['Pura Director', 'Grounded Prose Rules', 'banned names', 'Proofreader pass', 'Dialogue Humaniser pass', 'Trope Guard', 'Trope Guard (optional)', 'Auto-rewrite when Slipped', 'Verdict card', 'Boxes & Kitties map', 'Boxes & Kitties cast', 'Boxes & Kitties sheet'],
+        title: 'Boxes & Kitties: Standard prose, banned names, Proofreader, Dialogue Humaniser, Trope Guard and panels',
+        keys: ['Standard prose', 'Grounded Prose Rules', 'banned names', 'Proofreader pass', 'Dialogue Humaniser pass', 'Trope Guard', 'Trope Guard (optional)', 'Auto-rewrite when Slipped', 'Verdict card', 'Boxes & Kitties map', 'Boxes & Kitties cast', 'Boxes & Kitties sheet'],
         sources: [
             bk + 'views/setup.js',
             bk + 'components/prose-controls.js',
@@ -108,8 +108,21 @@ export default [
             bk + 'components/trackers.js',
             bk + 'components/sheet.js',
         ],
-        anchors: ['Pura Director', 'Grounded Prose Rules', 'Proofreader pass', 'Dialogue Humaniser pass', 'Ban 55 default overused LLM names (Pura list + Mara)', 'Ban 35 extended overused LLM names (on by default)', 'Trope Guard (optional)', 'Auto-rewrite when Slipped (opt-in, max 1 pass; rulings stay locked)'],
-        content: 'Under Rules & narrator notes (in setup and Table Studio), Boxes & Kitties layers Pura Director prose craft with Grounded Prose Rules and 90 default banned names (55 Pura + Mara and 35 extended cliché names, plus your own custom bans and allow-list exceptions) strictly below Immutable hard rules. Post-narration Proofreader pass and Dialogue Humaniser pass default to off on Swift and Proofreader on Careful, with one-click toggles; every rewrite is mechanically re-checked so rolls and rulings never shift. Optional Trope Guard injects watched tropes before writing and shows a collapsible Verdict card below beats, with an opt-in one-pass auto-rewrite. The Map, Sheet, Cast and Journal panels show parchment cartography alongside your character sheet and clue log.',
+        anchors: ['Standard prose', 'Grounded Prose Rules', 'Proofreader pass', 'Dialogue Humaniser pass', 'Ban 55 common names', 'Ban 35 extended common names (on by default)', 'Trope Guard (optional)', 'Auto-rewrite when Slipped (opt-in, max 1 pass; rulings stay locked)'],
+        content: 'Under Rules & narrator notes (in setup and Table Studio), Boxes & Kitties layers Standard prose craft with Grounded Prose Rules and 90 default banned names (55 common names and 35 extended common names, plus your own custom bans and allow-list exceptions) strictly below Immutable hard rules. Post-narration Proofreader pass and Dialogue Humaniser pass default to off on Swift and Proofreader on Careful, with one-click toggles; every rewrite is mechanically re-checked so rolls and rulings never shift. Optional Trope Guard injects watched tropes before writing and shows a collapsible Verdict card below beats, with an opt-in one-pass auto-rewrite. The Map, Sheet, Cast and Journal panels show parchment cartography alongside your character sheet and clue log.',
+    },
+    {
+        id: 'bk.story-controls',
+        title: 'Boxes & Kitties: NSFW Mode, Gooner Mode, scene focus, switches and tones',
+        keys: ['NSFW Mode', 'Gooner Mode', 'Story & prose', 'Scene focus', 'Everyday magic', 'Quiet moments', 'Keepsakes', 'Fairy-tale bargains', 'Straight-faced farce', 'Social friction', 'Warning signs', 'Callbacks', 'Slow-burn romance', 'Dark humour', 'Dry wit', 'Save as my default', 'tone instructions', 'two tones'],
+        sources: [
+            bk + 'components/story-controls.js',
+            bk + 'views/setup.js',
+            bk + 'views/table-studio.js',
+            bkServer + 'prompts/story-controls.js',
+        ],
+        anchors: ['Story & prose', 'NSFW Mode', 'Gooner Mode', 'Scene focus', 'As written', 'Everyday magic', 'Quiet moments', 'Keepsakes', 'Fairy-tale bargains', 'Straight-faced farce', 'Social friction', 'Warning signs', 'Callbacks', 'Save as my default', 'Reset to built-in'],
+        content: 'Story & prose lives in setup and Table Studio (Notes tab), and every switch can be changed mid-campaign without cancelling a turn in progress. NSFW Mode and Gooner Mode are independent per-campaign switches that always start off on new campaigns and steer both prose and turn choices when active. Scene focus picks As written or one of five focuses (Everyday magic, Quiet moments, Keepsakes, Fairy-tale bargains, Straight-faced farce), alongside three independent switches (Social friction, Warning signs, Callbacks). Up to two of nine editable tones (Comedy, Angst, Slow-burn romance, Fluff, Melodrama, Dry wit, Grit, Whimsy, Dark humour) can be active together with an optional note; editing a tone\'s instructions saves only to the current campaign unless you choose Save as my default for future campaigns, and Reset to built-in restores the built-in wording.',
     },
     {
         id: 'bk.looks-bubbles-motion',
