@@ -18,5 +18,8 @@ export function homePersonaChoice() {
 /** Registered at startup, so a switch made before Scratchpad opens still counts. */
 export function wireHomePersonaChoice() {
     eventSource.on(event_types.PERSONA_CHANGED, (avatar, options) => noteHomePersonaChoice(avatar, options));
-    eventSource.on(event_types.CHAT_CHANGED, clearHomePersonaChoice);
+    eventSource.on(event_types.CHAT_CHANGED, (_chatId, change) => {
+        if (change?.sameChat === true) return;
+        clearHomePersonaChoice();
+    });
 }

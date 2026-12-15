@@ -3999,7 +3999,11 @@ export function initWelcomeScreen() {
     window.addEventListener(SIMPLE_MODE_EVENT, () => {
         if (activeTutorialPanel) setTutorialUiState(activeTutorialPanel, activeTutorialPanel.dataset.tutorialIndex, true, { persist: false });
     });
-    window.addEventListener('sb:conversation-workspace-state-changed', concealWelcomeHome);
+    window.addEventListener('sb:conversation-workspace-state-changed', event => {
+        if (event?.detail?.open === true) {
+            concealWelcomeHome();
+        }
+    });
     window.addEventListener('sb:panel-look-notice', () => renderPanelLookNotice());
     // One resume can fire focus, visibilitychange and pageshow together. Refresh
     // the recent list once per burst so another device or a server job is seen
@@ -4038,10 +4042,15 @@ export function initWelcomeScreen() {
         void railRefresh;
     });
     // Chat change opens Home through makeFirst. The wrapper invalidates before
-    // openWelcomeScreen runs, matching the awaited listener order.
-    eventSource.makeFirst(event_types.CHAT_CHANGED, async (...args) => {
+    // openWelcomeScreen runs, matching the awaited listener order. A same-chat
+    // refresh only caught the loaded chat up with its saved copy, so it must
+    // not conceal Home and reopen that chat.
+    eventSource.makeFirst(event_types.CHAT_CHANGED, async (_chatId, change) => {
         invalidateRecentChats();
-        await openWelcomeScreen(...args);
+        if (change?.sameChat === true) {
+            return;
+        }
+        await openWelcomeScreen();
     });
     const syncAssistantTools = syncNeconyanAssistantTools;
     eventSource.on(event_types.CHAT_CHANGED, syncAssistantTools);

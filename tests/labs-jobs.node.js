@@ -1378,3 +1378,60 @@ test('World Info Lab saved test replay passes from a Lab-attached scan with no a
     assert.equal(replayRecord.result.passed, true);
     assert.equal(replayRecord.result.tests[0].passed, true);
 });
+
+test('missing implicit active lorebooks are skipped with a warning while explicit Lab books still fail', async () => {
+    const f = fixture();
+    const { capturePromptingContext } = await import('../src/labs/prompting-context.js');
+    const settingsPath = path.join(f.base.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    settings.power_user = {
+        ...(settings.power_user ?? {}),
+        persona_description_lorebook: 'Missing active persona lorebook',
+    };
+    fs.writeFileSync(settingsPath, JSON.stringify(settings));
+
+    const captured = capturePromptingContext(f.base, f.account, {
+        characterAvatar: 'nova.png',
+        chat: 'scene',
+        connectionProfileId: 'saved',
+        savedChat: true,
+    });
+    assert.deepEqual(captured.scan.sourcePlan.all, []);
+    assert.deepEqual(captured.scan.books, {});
+    assert.ok(captured.scan.warnings.some(line => line.includes('Missing active persona lorebook')));
+
+    const combined = await acceptLabJob(f.request, {
+        key: 'wi-missing-implicit-with-attached',
+        kind: 'world-info.scan',
+        mode: 'text',
+        text: 'Earth',
+        locator: { group: false, avatar: 'nova.png', chat: 'scene' },
+        books: ['Garden'],
+        includeActiveBooks: true,
+    });
+    await runLabJob(f.context(combined));
+    const combinedResult = readLabRecord(f.base, 'wi-missing-implicit-with-attached').result;
+    assert.deepEqual(combinedResult.replay.sourcePlan.all, ['Garden']);
+    assert.deepEqual(combinedResult.activated.map(entry => entry.world), ['Garden']);
+
+    await assert.rejects(
+        acceptLabJob(f.request, {
+            key: 'wi-missing-explicit-book',
+            kind: 'world-info.scan',
+            mode: 'text',
+            text: 'Earth',
+            book: 'Missing active persona lorebook',
+        }),
+        /no longer exists/i,
+    );
+    await assert.rejects(
+        acceptLabJob(f.request, {
+            key: 'wi-missing-explicit-books',
+            kind: 'world-info.scan',
+            mode: 'text',
+            text: 'Earth',
+            books: ['Missing active persona lorebook'],
+        }),
+        /no longer exists/i,
+    );
+});

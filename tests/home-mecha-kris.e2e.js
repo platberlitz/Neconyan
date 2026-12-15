@@ -141,6 +141,64 @@ async function getCsrfToken(page) {
     return data.token;
 }
 
+/**
+ * An attempt that fails partway leaves Mecha-Kris and its lorebook installed, and a serial
+ * retry reruns the first test from the top, so every attempt starts by removing both.
+ */
+async function removeLeftoverMechaKris(page) {
+    const csrfToken = await getCsrfToken(page);
+    const characterRes = await page.request.post('/api/characters/delete', {
+        headers: { 'X-CSRF-Token': csrfToken },
+        data: { avatar_url: 'Mecha-Kris.png', delete_chats: true },
+    });
+    // 400 answers a character file that is already gone.
+    expect([200, 400], 'remove leftover Mecha-Kris').toContain(characterRes.status());
+    const worldRes = await page.request.post('/api/worldinfo/delete', {
+        headers: { 'X-CSRF-Token': csrfToken },
+        data: { name: LOREBOOK_NAME },
+    });
+    // 404 answers a lorebook that is already gone.
+    expect([200, 404], 'remove leftover lorebook').toContain(worldRes.status());
+}
+
+async function readAccent(page) {
+    return page.evaluate(() => import('/scripts/power-user.js').then(({ power_user }) => ({
+        theme: power_user.theme,
+        quote: power_user.quote_text_color,
+        underline: power_user.underline_text_color,
+        accent: document.documentElement.dataset.neconyanAccent,
+    })));
+}
+
+async function selectColorTheme(page, themeName) {
+    await page.evaluate(name => {
+        const select = document.getElementById('themes');
+        if (!select) throw new Error('Missing #themes');
+        select.value = name;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    }, themeName);
+    // Picking a theme also applies the theme's own accent.
+    await expect.poll(() => readAccent(page), { timeout: 15_000 }).toMatchObject({ theme: themeName, accent: 'theme' });
+}
+
+async function applyAccentProfile(page, name) {
+    const profile = await page.evaluate(profileName => import('/scripts/power-user.js').then(({ power_user }) => {
+        const index = power_user.sb_accent_profiles.findIndex(entry => entry.name === profileName);
+        if (index < 0) throw new Error(`Missing Accent Profile ${profileName}`);
+        return { index, quote: power_user.sb_accent_profiles[index].quote_text_color, underline: power_user.sb_accent_profiles[index].underline_text_color };
+    }), name);
+    // The pick saves through a one-second debounce. Wait for that save so a reload reads the picked colours back.
+    const saved = page.waitForRequest(request => request.url().endsWith('/api/settings/save')
+        && request.method() === 'POST'
+        && request.postDataJSON()?.power_user?.quote_text_color === profile.quote, { timeout: 15_000 });
+    await page.evaluate(index => {
+        document.querySelector(`[data-accent-profile-index="${index}"]`)?.click();
+    }, profile.index);
+    await saved;
+    await expect.poll(() => readAccent(page), { timeout: 15_000 }).toMatchObject({ quote: profile.quote, underline: profile.underline });
+    return profile;
+}
+
 test('fresh account lazy-installs Mecha-Kris, links lorebook and sprites, stays deleted on reload, and recreates cleanly', async ({ page }) => {
     const pageErrors = [];
     const failedMechaResponses = [];
@@ -160,6 +218,7 @@ test('fresh account lazy-installs Mecha-Kris, links lorebook and sprites, stays 
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await installUiDismissHandlers(page);
+    await removeLeftoverMechaKris(page);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await waitForHomeReady(page);
 
@@ -183,8 +242,11 @@ test('fresh account lazy-installs Mecha-Kris, links lorebook and sprites, stays 
     await expect(card).toContainText('Mecha-Kris');
     await expect(card).toContainText('Roleplay character');
     const openBtn = card.locator('[data-home-character-open]');
-    // The portrait is lazy-loaded, so it only fetches once the card is near the viewport.
-    await card.scrollIntoViewIfNeeded();
+    // The portrait is lazy-loaded, so it only fetches once the card is near the viewport; retry if
+    // the post-pageshow foreground refresh replaces the panel mid-scroll.
+    await expect(async () => {
+        await card.scrollIntoViewIfNeeded();
+    }).toPass({ timeout: 10_000 });
     await expect.poll(async () => page.evaluate(() => {
         const img = document.querySelector('article[data-home-character-id="mecha-kris"] .neconyan-home-character-portrait');
         return Boolean(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -393,7 +455,10 @@ test('phone layout (393x852) keeps Mecha-Kris Home card and Open button unclippe
         await waitForHomeReady(page);
 
         const card = page.locator('article[data-home-character-id="mecha-kris"]');
-        await card.scrollIntoViewIfNeeded();
+        // Retry if the post-pageshow foreground refresh replaces the panel mid-scroll.
+        await expect(async () => {
+            await card.scrollIntoViewIfNeeded();
+        }).toPass({ timeout: 10_000 });
         await expect.poll(async () => page.evaluate(() => {
             const img = document.querySelector('article[data-home-character-id="mecha-kris"] .neconyan-home-character-portrait');
             return Boolean(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
@@ -444,9 +509,22 @@ test('phone layout (393x852) keeps Mecha-Kris Home card and Open button unclippe
     }
 });
 
-test('Mecha-Kris Home Open button preserves contrast across default Calico, pale Mint Glass, and dark Plum Wine accents', async ({ page }) => {
+// Accent Profiles that cover a pale pair, a dark primary and a dark secondary accent.
+const CONTRAST_PROFILES = [
+    { name: 'Mint Glass' },
+    { name: 'Plum Wine', reloadOn: ['light'] },
+    { name: 'Warning Tape', reloadOn: ['dark', 'light'] },
+];
+const CALICO_THEMES = [['dark', 'Neconyan Calico Dark'], ['light', 'Neconyan Calico']];
+
+test('Mecha-Kris Home Open button keeps its label readable on both Calico tones with the theme accent and real Accent Profiles, before and after a reload', async ({ page }) => {
     const pageErrors = [];
-    page.on('pageerror', err => pageErrors.push(err.message));
+    let reloading = false;
+    page.on('pageerror', err => {
+        // See the first test: WebKit logs an access-control error for every request a reload cancels.
+        if (reloading && /due to access control checks\.$/.test(err.message)) return;
+        pageErrors.push(err.message);
+    });
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await isolateSettingsSaves(page);
@@ -456,32 +534,40 @@ test('Mecha-Kris Home Open button preserves contrast across default Calico, pale
 
     const openBtn = page.locator('article[data-home-character-id="mecha-kris"] [data-home-character-open]');
     const results = {};
-
-    try {
+    const measure = async label => {
         await settleCssTransitions(page);
-        results.defaultCalico = await measureButtonContrast(openBtn);
-        expect(results.defaultCalico.contrast).toBeGreaterThanOrEqual(4.5);
-
-        const samples = [
-            ['mintGlass', 'rgba(110,231,183,1)'],
-            ['plumWine', 'rgba(126,34,206,1)'],
-        ];
-
-        for (const [label, rgba] of samples) {
-            await page.evaluate(colour => {
-                const picker = document.getElementById('sb-accent-primary-picker');
-                if (!picker) throw new Error('Missing #sb-accent-primary-picker');
-                picker.dispatchEvent(new CustomEvent('change', { detail: { rgba: colour }, bubbles: true }));
-            }, rgba);
-            await settleCssTransitions(page);
-            results[label] = await measureButtonContrast(openBtn);
-            expect(results[label].contrast).toBeGreaterThanOrEqual(4.5);
+        results[label] = await measureButtonContrast(openBtn);
+        expect(results[label].contrast, label).toBeGreaterThanOrEqual(4.5);
+    };
+    const reload = async () => {
+        reloading = true;
+        try {
+            await page.reload({ waitUntil: 'domcontentloaded' });
+        } finally {
+            reloading = false;
         }
-    } finally {
-        await page.evaluate(() => {
-            window.NeconyanShell?.applyTheme?.('calico');
-        }).catch(() => {});
-        await settleCssTransitions(page).catch(() => {});
+        await waitForHomeReady(page);
+    };
+
+    // A reload used to repaint a picked accent on Calico Light, because the contrast pass treats the two
+    // accent colours as text, and a dark secondary accent used to make the label unreadable on the fill.
+    for (const [tone, themeName] of CALICO_THEMES) {
+        await selectColorTheme(page, themeName);
+        await measure(`${tone} Calico, theme accent`);
+
+        for (const { name, reloadOn = [] } of CONTRAST_PROFILES) {
+            const profile = await applyAccentProfile(page, name);
+            await measure(`${tone} Calico, ${name}`);
+            if (!reloadOn.includes(tone)) continue;
+
+            await reload();
+            expect(await readAccent(page), `${tone} Calico, ${name} after reload`).toMatchObject({
+                theme: themeName,
+                quote: profile.quote,
+                underline: profile.underline,
+            });
+            await measure(`${tone} Calico, ${name} after reload`);
+        }
     }
 
     expect(pageErrors).toEqual([]);

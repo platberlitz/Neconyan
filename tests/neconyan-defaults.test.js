@@ -109,6 +109,7 @@ function createPaletteRuntime(powerUserOverrides = {}, useDarkTheme = true, cont
             },
         }),
         applyAccentContrastPalette: () => undefined,
+        applyAccentPastelTokens: () => undefined,
         applyLandingContrastPalette: () => undefined,
         applyThemeEffects: () => undefined,
         applyBlurStrength: () => undefined,
@@ -132,6 +133,8 @@ function createPaletteRuntime(powerUserOverrides = {}, useDarkTheme = true, cont
         getFunctionSource('applyTheme'),
         getFunctionSource('resetToNeconyanCalicoTheme'),
         getFunctionSource('applyAccentColors'),
+        getFunctionSource('isThemeOwnedAccent'),
+        getFunctionSource('isRepaintedAccentProfile'),
     ].join('\n'), context);
     return { context, styleWrites, themeSelectWrites, accentRefresh };
 }
@@ -351,6 +354,61 @@ describe('Neconyan Calico defaults', () => {
         const darkRuntime = createPaletteRuntime({}, true, accessibleTheme);
         darkRuntime.context.syncNeconyanPaletteAttribute();
         expect(dataset(darkRuntime)).toMatchObject({ neconyanPalette: 'calico', neconyanCalicoTone: 'dark', neconyanAccent: 'theme' });
+    });
+
+    test('tells a theme\'s accent apart from a picked one after the contrast pass', () => {
+        const plumWine = { quote_text_color: 'rgba(126, 34, 206, 1)', underline_text_color: 'rgba(216, 180, 254, 1)' };
+        const lightRuntime = createPaletteRuntime(plumWine, false, accessibleTheme);
+
+        // An Accent Profile on Calico Light is the user's choice, not theme text.
+        expect(lightRuntime.context.isThemeOwnedAccent(plumWine)).toBe(false);
+
+        // The theme's own accent stays theme text, raw, after the pass, or from the retired baseline.
+        for (const values of [calicoTheme, accessibleTheme(calicoTheme), oldCalicoTheme]) {
+            expect(lightRuntime.context.isThemeOwnedAccent(values)).toBe(true);
+        }
+        expect(lightRuntime.context.isThemeOwnedAccent({ quote_text_color: 'rgba(1, 2, 3, 1)' })).toBe(false);
+        expect(lightRuntime.context.isThemeOwnedAccent(null)).toBe(false);
+
+        // Another theme owns the accent it ships with while it is the active theme.
+        const retroTheme = { name: 'Windows 98', blur_tint_color: 'rgba(192, 192, 192, 1)', quote_text_color: 'rgba(0, 0, 182, 1)', underline_text_color: 'rgba(0, 0, 128, 1)' };
+        const retroRuntime = createPaletteRuntime({ ...retroTheme, theme: retroTheme.name });
+        retroRuntime.context.themes.push(retroTheme);
+        expect(retroRuntime.context.isThemeOwnedAccent(retroTheme)).toBe(true);
+        expect(retroRuntime.context.isThemeOwnedAccent(accessibleTheme(retroTheme))).toBe(true);
+        expect(lightRuntime.context.isThemeOwnedAccent(retroTheme)).toBe(false);
+
+        // A theme that is no longer in the list has no accent to compare against.
+        const missingRuntime = createPaletteRuntime({ theme: 'Deleted theme', ...plumWine });
+        expect(missingRuntime.context.isThemeOwnedAccent(plumWine)).toBe(false);
+    });
+
+    test('returns an accent an earlier load repainted to its Accent Profile', () => {
+        // The pass ran on Calico Light with Mint Glass applied and stored these in place of the profile.
+        const mintGlass = { name: 'Mint Glass', quote_text_color: 'rgba(110, 231, 183, 1)', underline_text_color: 'rgba(167, 243, 208, 1)' };
+        const repainted = { quote_text_color: 'rgba(59, 111, 90, 1)', underline_text_color: 'rgba(77, 108, 93, 1)' };
+        const plumWine = { name: 'Plum Wine', quote_text_color: 'rgba(126, 34, 206, 1)', underline_text_color: 'rgba(216, 180, 254, 1)' };
+        const appliedLight = accessibleTheme(calicoTheme);
+        const runtime = createPaletteRuntime(Object.fromEntries(themeColorKeys.map(key => [key, appliedLight[key]])), false, accessibleTheme);
+        expect(accessibleTheme({ ...runtime.context.power_user, quote_text_color: mintGlass.quote_text_color, underline_text_color: mintGlass.underline_text_color }))
+            .toMatchObject({ quote_text_color: 'rgb(59, 111, 90)', underline_text_color: 'rgb(77, 108, 93)' });
+
+        Object.assign(runtime.context.power_user, repainted);
+        expect(runtime.context.isRepaintedAccentProfile(mintGlass)).toBe(true);
+        expect(runtime.context.isRepaintedAccentProfile(plumWine)).toBe(false);
+
+        // The profile's own colours are not a repaint, nor is a profile the pass leaves alone.
+        Object.assign(runtime.context.power_user, { quote_text_color: plumWine.quote_text_color, underline_text_color: plumWine.underline_text_color });
+        expect(runtime.context.isRepaintedAccentProfile(plumWine)).toBe(false);
+        expect(runtime.context.isRepaintedAccentProfile(null)).toBe(false);
+    });
+
+    test('restores a picked accent after the contrast pass on load', () => {
+        const load = powerUserSource.match(/^export async function loadPowerUserSettings\([\s\S]*?^}/m)?.[0] ?? '';
+        expect(load).toContain('if (!isThemeOwnedAccent(pickedAccent)) {');
+        expect(load).toContain('power_user[key] = pickedAccent[key];');
+        expect(load).toContain('.find(profile => isRepaintedAccentProfile(profile))');
+        expect(load.indexOf('accessibleTheme({ ...power_user, name: power_user.theme })')).toBeLessThan(load.indexOf('isThemeOwnedAccent(pickedAccent)'));
     });
 
     test('marks manually edited Calico colours and CSS as custom', () => {

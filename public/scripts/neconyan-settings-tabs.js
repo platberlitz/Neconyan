@@ -1686,6 +1686,27 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
                 .some(candidate => normalize(candidate) === normalize(extensionId)))) || null;
     }
 
+    function findIncludedToolDefinitionByLabel(label) {
+        const target = normalizeIncludedToolLookup(label);
+        if (!target) {
+            return null;
+        }
+        return getNeconyanNativeToolDefinitions().find(definition => {
+            const labelKey = normalizeIncludedToolLookup(definition?.label);
+            const idKey = normalizeIncludedToolLookup(definition?.id);
+            return labelKey === target || idKey === target;
+        }) || null;
+    }
+
+    function openIncludedToolDefinition(definition) {
+        const opener = globalThis.NeconyanNativeTools?.openSettings;
+        if (!definition || typeof opener !== 'function') {
+            return false;
+        }
+        void opener(definition);
+        return true;
+    }
+
     function openIncludedToolSettings(info) {
         const definition = getIncludedToolDefinition(info);
         const opener = globalThis.NeconyanNativeTools?.openSettings;
@@ -2039,6 +2060,11 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             refresh();
         };
         state.focusUnit = label => {
+            refresh();
+            const directDefinition = findIncludedToolDefinitionByLabel(label);
+            if (openIncludedToolDefinition(directDefinition)) {
+                return true;
+            }
             const included = findExtensionGroupForLabel(state.allGroups, label);
             if (openIncludedToolSettings(included)) {
                 return true;
@@ -2111,7 +2137,11 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             focusUnit: label => state.focusUnit(label),
             mountUnit: (label, host, extensionId = label, unitSelector = '') => {
                 if (!(host instanceof HTMLElement)) return false;
-                const target = findIncludedToolGroup(state.allGroups, label, extensionId, unitSelector);
+                let target = findIncludedToolGroup(state.allGroups, label, extensionId, unitSelector);
+                if (!target?.units?.length) {
+                    refresh();
+                    target = findIncludedToolGroup(state.allGroups, label, extensionId, unitSelector);
+                }
                 if (!target?.units?.length) return false;
                 state.mountedHost = host;
                 state.mountedKey = target.key;

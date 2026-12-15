@@ -1637,6 +1637,7 @@ const nnState = {
         stateObserver: null,
         observedOpen: null,
         lastTab: 'characters',
+        navigationEpoch: 0,
         displacedWhilePinned: false,
         displacedCreator: false,
         restoreFrame: 0,
@@ -10801,7 +10802,17 @@ function ensureCharacterListToolbarLayout() {
     }
 }
 
+function advanceCharacterDrawerNavigationEpoch() {
+    nnState.characterDrawer.navigationEpoch += 1;
+    return nnState.characterDrawer.navigationEpoch;
+}
+
+function isCharacterDrawerNavigationCurrent(epoch) {
+    return epoch === nnState.characterDrawer.navigationEpoch;
+}
+
 async function showCharacterListView(view = 'characters') {
+    const navEpoch = advanceCharacterDrawerNavigationEpoch();
     setCharacterEditorEmptyState(false);
     setCharacterPersonaPanelVisible(false);
     setCharacterImportPanelVisible(false);
@@ -10817,6 +10828,9 @@ async function showCharacterListView(view = 'characters') {
 
     // A tab opened while the library loads, such as Catelier, wins over this restore.
     if (panel instanceof HTMLElement && panel.dataset.menuType !== normalizedView) {
+        return false;
+    }
+    if (!isCharacterDrawerNavigationCurrent(navEpoch)) {
         return false;
     }
 
@@ -11346,6 +11360,7 @@ function hideCharacterMainPanels() {
 }
 
 function openCharacterWorldInfoTab() {
+    const navEpoch = advanceCharacterDrawerNavigationEpoch();
     const panel = getCharacterPanel();
     nnState.characterDrawer.lastTab = 'world-info';
 
@@ -11366,10 +11381,15 @@ function openCharacterWorldInfoTab() {
     syncDrawerIconState('#WIDrawerIcon', true);
     syncCharacterShellTabs('world-info');
     syncCharacterTitlebarVisibility();
-    window.requestAnimationFrame(() => focusCharacterPanelTab('world-info'));
+    window.requestAnimationFrame(() => {
+        if (isCharacterDrawerNavigationCurrent(navEpoch)) {
+            focusCharacterPanelTab('world-info');
+        }
+    });
 }
 
 function openCharacterPersonaTab({ editAvatarId } = {}) {
+    advanceCharacterDrawerNavigationEpoch();
     const panel = getCharacterPanel();
     nnState.characterDrawer.lastTab = 'persona';
 
@@ -11404,6 +11424,7 @@ function openCharacterPersonaTab({ editAvatarId } = {}) {
 }
 
 function openCharacterCreatorTab({ avatar = null, draftId = null } = {}) {
+    const navEpoch = advanceCharacterDrawerNavigationEpoch();
     const panel = getCharacterPanel();
     const creatorStylesReady = preloadPanelStylesheets('characters', 'creator', { priority: 'high' });
     holdPanelUntilStyled(document.getElementById('sb_character_creator_panel'), creatorStylesReady);
@@ -11415,7 +11436,13 @@ function openCharacterCreatorTab({ avatar = null, draftId = null } = {}) {
     hideCharacterMainPanels();
     syncCharacterShellTabs('creator');
     syncCharacterTitlebarVisibility();
-    void import('./creator/index.js').then(module => module.mountCreator(document.getElementById('sb_character_creator_panel'), { avatar, draftId }))
+    void import('./creator/index.js')
+        .then(module => {
+            if (!isCharacterDrawerNavigationCurrent(navEpoch)) {
+                return;
+            }
+            return module.mountCreator(document.getElementById('sb_character_creator_panel'), { avatar, draftId });
+        })
         .catch(error => { console.error('[Creator]', error); toastr.error('Catelier could not open. Try again.'); });
 }
 
@@ -11426,14 +11453,19 @@ async function openEditedCharacterInCreator() {
         toastr.info('Save this character first, or start a new draft in Catelier.');
         return;
     }
+    const navEpoch = advanceCharacterDrawerNavigationEpoch();
     if (await flushCharacterSaveDebounced() === false) {
         toastr.error('Save the editor changes before opening Catelier.');
+        return;
+    }
+    if (!isCharacterDrawerNavigationCurrent(navEpoch)) {
         return;
     }
     openCharacterCreatorTab({ avatar });
 }
 
 function openCharacterImportTab() {
+    advanceCharacterDrawerNavigationEpoch();
     const panel = getCharacterPanel();
     nnState.characterDrawer.lastTab = 'import';
 
@@ -11519,6 +11551,7 @@ function setCharacterShellMode(mode) {
 }
 
 function openCharacterPanelTab(tabId, options = {}) {
+    const navEpoch = advanceCharacterDrawerNavigationEpoch();
     const normalizedTabId = normalizeCharacterPanelTab(tabId);
     nnState.characterDrawer.lastTab = normalizedTabId;
 
@@ -11542,6 +11575,9 @@ function openCharacterPanelTab(tabId, options = {}) {
     }
 
     const activateRequestedTab = () => {
+        if (!isCharacterDrawerNavigationCurrent(navEpoch) || !isCharacterPanelOpen()) {
+            return;
+        }
         const panel = getCharacterPanel();
         if (normalizedTabId === 'persona') {
             setCharacterPanelMenuType(panel, 'persona');
@@ -11555,7 +11591,7 @@ function openCharacterPanelTab(tabId, options = {}) {
             setCharacterPanelMenuType(panel, 'groups');
             void showCharacterListView('groups');
         } else if (normalizedTabId === 'editor') {
-            setCharacterPanelMenuType(panel, 'character_edit');
+            setCharacterPanelMenuType(panel, getSillyTavernContext()?.groupId ? 'group_edit' : 'character_edit');
             void openCharacterEditorTab();
         } else if (normalizedTabId === 'world-info') {
             setCharacterPanelMenuType(panel, 'world-info');
@@ -11594,17 +11630,24 @@ function restoreLastCharacterPanelView() {
 }
 
 async function openCharacterEditorTab() {
+    const navEpoch = advanceCharacterDrawerNavigationEpoch();
     nnState.characterDrawer.lastTab = 'editor';
     setCharacterEditorEmptyState(false);
     setCharacterPersonaPanelVisible(false);
     setCharacterImportPanelVisible(false);
     setCharacterWorldInfoPanelVisible(false);
 
-    if (await showActiveCharacterEditor()) {
+    if (await showActiveCharacterEditor({ navEpoch })) {
+        if (!isCharacterDrawerNavigationCurrent(navEpoch)) {
+            return false;
+        }
         syncCharacterShellTabs('editor');
         return true;
     }
 
+    if (!isCharacterDrawerNavigationCurrent(navEpoch)) {
+        return false;
+    }
     showCharacterEditorEmptyState();
     return false;
 }
@@ -11739,7 +11782,7 @@ async function refreshActiveCharacterBeforeEditorOpen() {
     }
 }
 
-async function showActiveCharacterEditor() {
+async function showActiveCharacterEditor({ navEpoch = null } = {}) {
     if (!hasActiveCharacterChat()) {
         return false;
     }
@@ -11749,11 +11792,19 @@ async function showActiveCharacterEditor() {
         return false;
     }
 
-    if (await refreshActiveCharacterBeforeEditorOpen()) {
+    const activeEpoch = navEpoch ?? advanceCharacterDrawerNavigationEpoch();
+    const refreshed = await refreshActiveCharacterBeforeEditorOpen();
+    if (!isCharacterDrawerNavigationCurrent(activeEpoch)) {
+        return false;
+    }
+
+    const editorMenuType = getSillyTavernContext()?.groupId ? 'group_edit' : 'character_edit';
+    if (refreshed) {
+        setCharacterPanelMenuType(getCharacterPanel(), editorMenuType);
         selectedCharacterButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     } else {
         selectRightMenuWithAnimation('rm_ch_create_block');
-        setCharacterPanelMenuType(getCharacterPanel(), 'character_edit');
+        setCharacterPanelMenuType(getCharacterPanel(), editorMenuType);
     }
     setCharacterEditorEmptyState(false);
     setCharacterPersonaPanelVisible(false);
@@ -11764,6 +11815,7 @@ async function showActiveCharacterEditor() {
 }
 
 function resetCharacterPanelView() {
+    advanceCharacterDrawerNavigationEpoch();
     const panel = getCharacterPanel();
     const listButton = document.getElementById('rm_button_characters');
     const selectedTitle = document.querySelector('#rm_button_selected_ch h2');
@@ -11876,6 +11928,7 @@ function bindCharacterDrawerStateObserver() {
 }
 
 function closeCharacterPanel() {
+    advanceCharacterDrawerNavigationEpoch();
     nnState.characterDrawer.displacedCreator = false;
     const panel = getCharacterPanel();
     const shouldResetViewport = panel instanceof HTMLElement
@@ -12648,7 +12701,6 @@ function buildTopBar() {
                 return;
             }
             openCharacterPanelTab('editor');
-            void openCharacterEditorTab();
         },
     );
     editCardButton.hidden = true;
