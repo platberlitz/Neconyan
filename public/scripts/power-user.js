@@ -113,7 +113,7 @@ import { createBackgroundKeepAlive, isBackgroundKeepAliveDevice } from './backgr
 import { getBackgroundMemorySaver } from './background-memory-saver.js';
 import { saveFailureKind, settingsSaveFailureMessage } from './save-failure-wording.js';
 import { followRenamedCharacter, markChatOpenRequests } from './chat-open-requests.js';
-import { ACCENT_GRADIENT_PRIMARY_SHARE, ACCENT_GRADIENT_SECONDARY_SHARE, getAccentPastelChannels } from './accent-gradient-contrast.js';
+import { ACCENT_GRADIENT_PRIMARY_SHARE, ACCENT_GRADIENT_SECONDARY_SHARE, getAccentPastelChannels, syncAccentTextToken } from './accent-gradient-contrast.js';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -1976,6 +1976,7 @@ function applyAccentPastelTokens() {
             rootStyle.removeProperty(property);
         }
     }
+    syncAccentTextToken(bodyStyle);
 }
 
 function applyLandingContrastPalette() {
@@ -2054,6 +2055,8 @@ function applyThemeColor(type, { skipPastelTokens = false } = {}) {
     syncNeconyanPaletteAttribute();
     if (!skipPastelTokens && (!type || type === 'quote' || type === 'underline')) {
         applyAccentPastelTokens();
+    } else if (!skipPastelTokens && (type === 'chatTint' || type === 'blurTint' || type === 'userMesBlurTint')) {
+        syncAccentTextToken();
     }
 }
 

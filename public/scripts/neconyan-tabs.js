@@ -34,6 +34,7 @@ import {
     TOPBAR_EXTENSION_SLOT_ID,
 } from './topbar-extension-slot/index.js';
 import { power_user, setCharacterSpoilerFreeFieldsHidden } from './power-user.js';
+import { syncAccentTextToken } from './accent-gradient-contrast.js';
 import { escapeRegex } from './util/escape-regex.js';
 import { createSearchMatcher, foldSearchText } from './util/fuzzy-search.js';
 import { searchSavedContent, openSavedSearchResult } from './account-search.js';
@@ -178,10 +179,10 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261215-accent-pastel-stops';
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261215-inline-link-accent-contrast';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261215-accent-pastel-stops', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261215-inline-link-accent-contrast', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
@@ -6169,6 +6170,7 @@ function applyPanelLook() {
     syncPanelBlurGate();
     updatePanelLookUi();
     bindPanelLookObservers();
+    syncAccentTextToken();
 }
 
 function updatePanelLookStyle(mutate) {

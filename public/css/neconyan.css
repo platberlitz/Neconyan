@@ -183,6 +183,10 @@ body.neconyan {
     --sb-state-active-border: var(--neco-ginger);
 }
 
+body.neconyan:not(.sbterm) :is(a:not(.menu_button, .right_menu_button, .sb-nav-item, .paginationjs-pages a, .interactable), code:not(pre code)) {
+    color: var(--neco-accent-text, var(--neco-ginger));
+}
+
 body.neconyan :is(button, input, textarea, select, .menu_button) { text-shadow: none; }
 body.neconyan :is(.menu_button, .sb-proxy-button, .sb-shell-tab, .sb-settings-tab-btn) {
     border-radius: 6px; box-shadow: none; font-weight: 500;
