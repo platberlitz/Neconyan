@@ -1,10 +1,15 @@
 import { setImageSource } from '../../loaded-images.js';
-import { button, clear, h, sectionTitle } from '../ui.js';
+import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { avatar, errText, fileInput, keepFocus, patchTable, readImage, readiness, sourceOf } from './asset-studio.js';
 
 const ACTIVE = new Set(['queued', 'running', 'saving']);
 const OUTFITS = { 'pack-genre': 'Downloaded genre outfit', saved: 'Saved genre outfit', manual: 'Manual GM art' };
 const faceLabel = face => ({ 'combat-ready': 'Combat ready', 'combat-struck': 'Combat struck' })[face] || face[0].toUpperCase() + face.slice(1);
+// The head box fills fill% of a square frame, its top at top%.
+const frameFace = (pic, box, x, fill, top) => {
+    const w = fill * pic.naturalWidth / (box.headH / 100 * pic.naturalHeight);
+    if (w) pic.style.cssText = `height:auto;width:${w}%;left:${50 - x / 100 * w}%;top:${top - fill * box.headTop / box.headH}%`;
+};
 const faceSlot = (base, face) => (base === 'pc' || base === 'gm' ? `${base}:${face}` : face === 'neutral' ? base : `${base}:${face}`);
 
 export function renderPerson({ person, roster, campaignId, api, say, back, refresh, artPacks }) {
@@ -21,6 +26,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const frames = {};
     const heads = {};
     let gmData = null;
+    let standImg = null;
     const faces = roster.faces || [];
     const core = roster.core || faces.slice(0, 6);
     const cid = p.base ? campaignId : '';
@@ -64,7 +70,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             seen = done;
             if (mine !== polls || !root.isConnected) return;
         }
-        draw();
+        if (!root.querySelector('.bk-ws-adjust input:active')) draw();
         if (active().length || fails) timer = setTimeout(sync, Math.min(15000, 1500 * 2 ** fails));
     }
 
@@ -100,13 +106,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         const box = { headTop: 3, headH: 16, ...headOf(f) };
         const pic = h('img', { alt: '', decoding: 'async' });
         const view = h('span', { class: 'bk-ws-headbox-view', 'aria-hidden': 'true' }, [pic]);
-        const paint = () => {
-            const nw = pic.naturalWidth, nh = pic.naturalHeight;
-            if (!nw || !nh) return;
-            const s = 72 / (box.headH / 100 * nh);
-            pic.style.width = `${nw * s}px`;
-            pic.style.translate = `${36 - x / 100 * nw * s}px ${-box.headTop / 100 * nh * s}px`;
-        };
+        const paint = () => frameFace(pic, box, x, 100, 0);
         pic.addEventListener('load', paint);
         if (url) setImageSource(pic, url);
         const slider = (key, label, min, max) => {
@@ -122,11 +122,12 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         await run('Saving framing...', () => api.assignCampaignAsset(cid, { slot: faceSlot(p.base, face), assetId: f.assetId, focal: frameOf() }), 'Saved framing for this expression.');
     }
 
-    function standPanel() {
+    function standPanel(kept) {
         const url = urlOf(face) || urlOf('neutral') || p.thumb || '';
         const { x, y } = frameOf();
         const img = h('img', { class: 'bk-ws-stand-img', alt: `${p.name}, ${faceLabel(face)}`, decoding: 'async', style: `object-position: ${x}% ${y}%` });
         if (url) setImageSource(img, url);
+        standImg = img;
         const children = [h('figure', { class: 'bk-ws-stand' }, [url ? img : avatar(p, 'bk-ws-stand-empty'), h('figcaption', { text: `${faceLabel(face)} · ${stateOf(face)}` })])];
         const row = h('div', { class: 'bk-as-actions' });
         if (canEdit) {
@@ -136,10 +137,14 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             );
         }
         children.push(row, picker);
-        if (cid && canEdit && p.faces?.[face]) {
+        const key = face + p.faces?.[face]?.assetId;
+        if (kept?.dataset.bkKey === key) {
+            kept.querySelector('.bk-as-save-focal').disabled = busy;
+            children.push(kept);
+        } else if (cid && canEdit && p.faces?.[face]) {
             const range = h('input', { type: 'range', class: 'bk-as-range bk-ws-frame', min: '0', max: '100', value: String(y), 'aria-label': 'Vertical framing percentage' });
-            range.addEventListener('input', () => { frames[p.faces[face].assetId] = Number(range.value); img.style.objectPosition = `${x}% ${range.value}%`; });
-            children.push(h('details', { class: 'bk-ws-adjust' }, [h('summary', { text: 'Adjust frame' }), range, faceBox(url, x),
+            range.addEventListener('input', () => { frames[p.faces[face].assetId] = Number(range.value); standImg.style.objectPosition = `${x}% ${range.value}%`; });
+            children.push(h('details', { class: 'bk-ws-adjust', dataset: { bkKey: key } }, [h('summary', { text: 'Adjust frame' }), range, faceBox(url, x),
                 button('Save framing', { iconName: 'fa-check', className: 'bk-as-save-focal', disabled: busy, onclick: saveFrame })]));
         }
         return h('div', { class: 'bk-ws-stand-col' }, children);
@@ -148,8 +153,9 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     function tile(f) {
         const state = stateOf(f);
         const url = urlOf(f);
-        const img = url ? h('img', { alt: '', loading: 'lazy', decoding: 'async' }) : h('span', { class: 'bk-ws-face-empty', 'aria-hidden': 'true' });
+        const img = h('img', { alt: '', loading: 'lazy', decoding: 'async', onload: () => frameFace(img, { headTop: 3, headH: 16, ...headOf(p.faces?.[f]) }, p.faces?.[f]?.x ?? 50, 55, 12) });
         if (url) setImageSource(img, url);
+        const pic = h('span', { class: 'bk-ws-face-pic', 'aria-hidden': 'true' }, [url ? img : icon('fa-image')]);
         return h('button', {
             type: 'button',
             class: 'bk-ws-face',
@@ -157,7 +163,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             'aria-pressed': String(face === f),
             'aria-label': `${faceLabel(f)}, ${state}`,
             onclick: () => { face = f; draw(); },
-        }, [img, h('span', { class: 'bk-ws-face-name', text: faceLabel(f) }), h('span', { class: 'bk-ws-face-state', text: state })]);
+        }, [pic, h('span', { class: 'bk-ws-face-name', text: faceLabel(f) }), h('span', { class: 'bk-ws-face-state', text: state })]);
     }
 
     function queuePanel() {
@@ -222,6 +228,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     }
 
     function draw() {
+        const kept = root.querySelector('.bk-ws-adjust[open]');
         const live = active();
         const todo = missing();
         const has = Boolean(p.faces?.[face]);
@@ -243,7 +250,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                 h('div', { class: 'bk-ws-row-copy' }, [h('h2', { class: 'bk-heading', text: p.name, 'data-i18n-ignore': 'true' }), h('span', { class: 'bk-ws-quiet', text: [sourceOf(p), readiness(p)].filter(Boolean).join(' · ') })]),
             ]),
             h('div', { class: 'bk-ws-person-grid' }, [
-                standPanel(),
+                standPanel(kept),
                 h('div', { class: 'bk-ws-faces-col' }, [
                     gmPanel(),
                     sectionTitle('Expressions'),

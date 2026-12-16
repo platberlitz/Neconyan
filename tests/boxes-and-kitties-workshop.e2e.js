@@ -34,10 +34,12 @@ async function spritePng() {
 
 async function startPainter(bytes) {
     const requests = [];
+    const control = { delay: 0 };
     const server = http.createServer((req, res) => {
         const chunks = [];
         req.on('data', chunk => chunks.push(chunk));
-        req.on('end', () => {
+        req.on('end', async () => {
+            if (control.delay) await new Promise(resolve => setTimeout(resolve, control.delay));
             let body = {};
             try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* ignore */ }
             requests.push(String(body.prompt || ''));
@@ -46,7 +48,7 @@ async function startPainter(bytes) {
         });
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    return { url: `http://127.0.0.1:${server.address().port}`, requests, close: () => new Promise(resolve => server.close(resolve)) };
+    return { url: `http://127.0.0.1:${server.address().port}`, requests, control, close: () => new Promise(resolve => server.close(resolve)) };
 }
 
 function writeQig(dataRoot, url) {
@@ -203,6 +205,23 @@ for (const device of ['phone', 'desktop']) {
         await expect(person.locator('.bk-ws-use-set')).toBeVisible();
         await expect(person.locator('.bk-as-gm-outfit')).toBeVisible();
         await shot(page, `workshop-campaign-gm-${device}`);
+        // P1-22: an open Adjust frame panel survives the queue's redraws with the same slider.
+        painter.control.delay = 1500;
+        await press(page, person.locator('.bk-ws-scope-btn[data-bk-scope="all"]'), phone);
+        await press(page, person.locator('.bk-ws-batch-go'), phone);
+        await expect(person.locator('.bk-ws-queue')).toBeVisible({ timeout: 30000 });
+        await press(page, person.locator('.bk-ws-adjust > summary'), phone);
+        await expect(person.locator('.bk-ws-adjust')).toHaveAttribute('open', '');
+        await page.evaluate(() => {
+            document.querySelector('#bk-root .bk-ws-adjust .bk-ws-frame').dataset.bkMark = 'kept';
+            document.querySelector('#bk-root .bk-ws-person-head').dataset.bkMark = 'old';
+        });
+        await page.waitForTimeout(2000);
+        await expect.poll(() => page.evaluate(() => !document.querySelector('#bk-root .bk-ws-person-head[data-bk-mark]')), { timeout: 15000 }).toBe(true);
+        await expect(person.locator('.bk-ws-adjust[open] .bk-ws-frame[data-bk-mark="kept"]')).toHaveCount(1);
+        await shot(page, `workshop-adjust-open-${device}`);
+        if (await person.locator('.bk-ws-cancel').count()) await press(page, person.locator('.bk-ws-cancel'), phone);
+        painter.control.delay = 0;
         // P0-05: the real button passes the route validator and reaches the image provider.
         const drawn = painter.requests.length;
         await press(page, person.locator('.bk-as-gm-outfit-gen'), phone);

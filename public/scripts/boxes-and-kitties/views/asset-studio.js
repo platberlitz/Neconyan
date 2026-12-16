@@ -223,7 +223,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
     return h('section', { class: 'bk-asset-studio bk-workshop', 'aria-label': 'Workshop' }, [
         h('header', { class: 'bk-page-head bk-ws-head' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back?.() }),
-            heading('Workshop', 1),
+            heading('Workshop', 1, 'bk-heading bk-page-title'),
         ]),
         roster.readOnly ? h('p', { class: 'bk-as-banner', text: 'This campaign is sealed. Its backgrounds and sprites are frozen for the Chronicle and cannot be changed.' }) : null,
         tabRow,
