@@ -1,3 +1,20 @@
+const BLOCK_HTML_TAGS = [
+    'pre', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote',
+    'table', 'dl', 'ol', 'ul', 'script', 'noscript', 'form', 'fieldset',
+    'iframe', 'math', 'style', 'section', 'header', 'footer', 'nav',
+    'article', 'aside', 'address', 'audio', 'canvas', 'figure', 'hgroup',
+    'output', 'video', 'p',
+];
+const BLOCK_HTML_TAG_PATTERNS = BLOCK_HTML_TAGS.map(tag => ({
+    openRegex: new RegExp(`^ {0,3}(<${tag}\\b[^>]*>)`, 'im'),
+    patLeft: `<${tag}\\b[^>]*>`,
+    patRight: `</${tag}>`,
+}));
+const BLOCK_HTML_ANY_OPEN_TAG_REGEX = new RegExp(`^ {0,3}<(?:${BLOCK_HTML_TAGS.join('|')})\\b[^>]*>`, 'im');
+const BACKSLASH_ESCAPED_HTML_TAG_REGEX = /\\<(\/?[^>]+?)>/g;
+const HTML_BLOCK_HR_REGEX = /(\n {0,3}(<(hr)\b([^<>])*?\/?>)[ \t]*(?=\n{2,}))/g;
+const HTML_BLOCK_PHP_REGEX = /(?:\n\n)( {0,3}(?:<([?%])[^\r]*?\2>)[ \t]*(?=\n{2,}))/g;
+
 const EMPTY_LINK_URL_REGEX = /^[ \t]*\([ \t]?<?\s*>?[ \t]*(?:"[^"\n]*"|'[^'\n]*')?[ \t]?\)$/m;
 const REF_LINK_REGEX = /\[((?:\[[^[\]]*]|[^[\]])*)] ?(?:\n *)?\[([^[\]]*)]()()()()/g;
 const ANGLE_LINK_REGEX = /\[((?:\[[^[\]]*]|[^[\]])*)]()[ \t]*\([ \t]?<([^<>\n]*)>(?:[ \t]*()(?:"([^"]*)"|'([^']*)'))?[ \t]?\)/g;
@@ -138,14 +155,107 @@ function extractLineTitle(text, lineStart, lineEnd) {
     return null;
 }
 
+function hasOwnProperties(obj) {
+    for (const key in obj) {
+        if (Object.hasOwn(obj, key)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /**
- * Patches showdown to unrestrictedly unhash HTML spans and harden link, image, tag, header, and spanGamut subParsers against ReDoS.
+ * Patches showdown to unrestrictedly unhash HTML spans and harden link, image, tag, header, and spanGamut subParsers against ReDoS, while skipping regex scans whose delimiters are absent.
  * @param {import('showdown')} showdown The showdown object to patch
  */
 export function addShowdownPatch(showdown) {
     if (!showdown || typeof showdown.subParser !== 'function') {
         return;
     }
+
+    showdown.subParser('detab', function (text, options, globals) {
+        'use strict';
+        text = globals.converter._dispatch('detab.before', text, options, globals);
+
+        if (text.includes('\t') || text.includes('¨A') || text.includes('¨B')) {
+            if (!text.includes('¨A') && !text.includes('¨B')) {
+                let tabRuns = 0;
+                text = text.replace(/\t+/g, (tabs) => {
+                    tabRuns++;
+                    return (tabs.length > 1 ? '    '.repeat(tabs.length - 1) : '') + '¨A¨B';
+                });
+                if (tabRuns === 1) {
+                    text = text.replace('¨A¨B', '    ');
+                } else {
+                    text = text.replace(/¨B(.+?)¨A/g, (_wholeMatch, m1) => m1 + ' '.repeat(4 - (m1.length % 4)));
+                    text = text.replace(/¨A/g, '    ');
+                    text = text.replace(/¨B/g, '');
+                }
+            } else {
+                text = text.replace(/\t(?=\t)/g, '    ');
+                text = text.replace(/\t/g, '¨A¨B');
+                text = text.replace(/¨B(.+?)¨A/g, (_wholeMatch, m1) => m1 + ' '.repeat(4 - (m1.length % 4)));
+                text = text.replace(/¨A/g, '    ');
+                text = text.replace(/¨B/g, '');
+            }
+        }
+
+        text = globals.converter._dispatch('detab.after', text, options, globals);
+        return text;
+    });
+
+    showdown.subParser('hashHTMLBlocks', function (text, options, globals) {
+        'use strict';
+        text = globals.converter._dispatch('hashHTMLBlocks.before', text, options, globals);
+
+        if (text.includes('<')) {
+            const repFunc = function (wholeMatch, match, left, right) {
+                let txt = wholeMatch;
+                if (left.search(/\bmarkdown\b/) !== -1) {
+                    txt = left + globals.converter.makeHtml(match) + right;
+                }
+                return '\n\n¨K' + (globals.gHtmlBlocks.push(txt) - 1) + 'K\n\n';
+            };
+
+            if (options.backslashEscapesHTMLTags) {
+                text = text.replace(BACKSLASH_ESCAPED_HTML_TAG_REGEX, function (_wm, inside) {
+                    return '&lt;' + inside + '&gt;';
+                });
+            }
+
+            if (BLOCK_HTML_ANY_OPEN_TAG_REGEX.test(text)) {
+                for (let i = 0; i < BLOCK_HTML_TAG_PATTERNS.length; ++i) {
+                    const { openRegex, patLeft, patRight } = BLOCK_HTML_TAG_PATTERNS[i];
+                    let opTagPos;
+                    while ((opTagPos = showdown.helper.regexIndexOf(text, openRegex)) !== -1) {
+                        const subTexts = showdown.helper.splitAtIndex(text, opTagPos);
+                        const newSubText1 = showdown.helper.replaceRecursiveRegExp(subTexts[1], repFunc, patLeft, patRight, 'im');
+                        if (newSubText1 === subTexts[1]) {
+                            break;
+                        }
+                        text = subTexts[0].concat(newSubText1);
+                    }
+                }
+            }
+
+            if (text.includes('<hr')) {
+                text = text.replace(HTML_BLOCK_HR_REGEX, showdown.subParser('hashElement')(text, options, globals));
+            }
+
+            if (text.includes('<!--')) {
+                text = showdown.helper.replaceRecursiveRegExp(text, function (txt) {
+                    return '\n\n¨K' + (globals.gHtmlBlocks.push(txt) - 1) + 'K\n\n';
+                }, '^ {0,3}<!--', '-->', 'gm');
+            }
+
+            if (text.includes('<?') || text.includes('<%')) {
+                text = text.replace(HTML_BLOCK_PHP_REGEX, showdown.subParser('hashElement')(text, options, globals));
+            }
+        }
+
+        text = globals.converter._dispatch('hashHTMLBlocks.after', text, options, globals);
+        return text;
+    });
 
     showdown.subParser('unhashHTMLSpans', function (text, options, globals) {
         'use strict';
@@ -176,16 +286,20 @@ export function addShowdownPatch(showdown) {
         'use strict';
         text = globals.converter._dispatch('escapeSpecialCharsWithinTagAttributes.before', text, options, globals);
 
-        text = text.replace(TAG_ATTR_HTML_TAG_REGEX, function (wholeMatch) {
-            return wholeMatch
-                .replace(/(.)<\/?code>(?=.)/g, '$1`')
-                .replace(TAG_ATTR_SPECIAL_CHARS_REGEX, showdown.helper.escapeCharactersCallback);
-        });
+        if (text.includes('<')) {
+            text = text.replace(TAG_ATTR_HTML_TAG_REGEX, function (wholeMatch) {
+                return wholeMatch
+                    .replace(/(.)<\/?code>(?=.)/g, '$1`')
+                    .replace(TAG_ATTR_SPECIAL_CHARS_REGEX, showdown.helper.escapeCharactersCallback);
+            });
 
-        text = text.replace(TAG_ATTR_HTML_COMMENT_REGEX, function (wholeMatch) {
-            return wholeMatch
-                .replace(TAG_ATTR_SPECIAL_CHARS_REGEX, showdown.helper.escapeCharactersCallback);
-        });
+            if (text.includes('<!--')) {
+                text = text.replace(TAG_ATTR_HTML_COMMENT_REGEX, function (wholeMatch) {
+                    return wholeMatch
+                        .replace(TAG_ATTR_SPECIAL_CHARS_REGEX, showdown.helper.escapeCharactersCallback);
+                });
+            }
+        }
 
         text = globals.converter._dispatch('escapeSpecialCharsWithinTagAttributes.after', text, options, globals);
         return text;
@@ -195,22 +309,24 @@ export function addShowdownPatch(showdown) {
         'use strict';
         text = globals.converter._dispatch('hashHTMLSpans.before', text, options, globals);
 
-        function hashHTMLSpan(html) {
-            return '¨C' + (globals.gHtmlSpans.push(html) - 1) + 'C';
-        }
+        if (text.includes('<')) {
+            function hashHTMLSpan(html) {
+                return '¨C' + (globals.gHtmlSpans.push(html) - 1) + 'C';
+            }
 
-        text = text.replace(HTML_SPAN_SELF_CLOSING_REGEX, function (wm) {
-            return hashHTMLSpan(wm);
-        });
-        text = text.replace(HTML_SPAN_NO_ATTR_REGEX, function (wm) {
-            return hashHTMLSpan(wm);
-        });
-        text = text.replace(HTML_SPAN_WITH_ATTR_REGEX, function (wm) {
-            return hashHTMLSpan(wm);
-        });
-        text = text.replace(HTML_SPAN_OPEN_TAG_REGEX, function (wm) {
-            return hashHTMLSpan(wm);
-        });
+            text = text.replace(HTML_SPAN_SELF_CLOSING_REGEX, function (wm) {
+                return hashHTMLSpan(wm);
+            });
+            text = text.replace(HTML_SPAN_NO_ATTR_REGEX, function (wm) {
+                return hashHTMLSpan(wm);
+            });
+            text = text.replace(HTML_SPAN_WITH_ATTR_REGEX, function (wm) {
+                return hashHTMLSpan(wm);
+            });
+            text = text.replace(HTML_SPAN_OPEN_TAG_REGEX, function (wm) {
+                return hashHTMLSpan(wm);
+            });
+        }
 
         text = globals.converter._dispatch('hashHTMLSpans.after', text, options, globals);
         return text;
@@ -225,7 +341,7 @@ export function addShowdownPatch(showdown) {
             linkId = (linkId || '').toLowerCase();
 
             // Special case for explicit empty url
-            if (EMPTY_LINK_URL_REGEX.test(wholeMatch.slice(linkText.length + 2))) {
+            if (url !== undefined && EMPTY_LINK_URL_REGEX.test(wholeMatch.slice(linkText.length + 2))) {
                 url = '';
             } else if (!url) {
                 if (!linkId) {
@@ -263,12 +379,21 @@ export function addShowdownPatch(showdown) {
             return result;
         };
 
-        text = text.replace(REF_LINK_REGEX, writeAnchorTag);
-        text = text.replace(ANGLE_LINK_REGEX, writeAnchorTag);
-        text = text.replace(INLINE_LINK_REGEX, writeAnchorTag);
-        text = text.replace(SHORTCUT_LINK_REGEX, writeAnchorTag);
+        if (text.includes('[')) {
+            const hasDefinedUrls = hasOwnProperties(globals.gUrls);
+            if (hasDefinedUrls) {
+                text = text.replace(REF_LINK_REGEX, writeAnchorTag);
+            }
+            if (text.includes('(')) {
+                text = text.replace(ANGLE_LINK_REGEX, writeAnchorTag);
+                text = text.replace(INLINE_LINK_REGEX, writeAnchorTag);
+            }
+            if (hasDefinedUrls) {
+                text = text.replace(SHORTCUT_LINK_REGEX, writeAnchorTag);
+            }
+        }
 
-        if (options.ghMentions) {
+        if (options.ghMentions && text.includes('@')) {
             text = text.replace(GH_MENTIONS_REGEX, function (wm, st, escape, mentions, username) {
                 if (escape === '\\') {
                     return st + mentions;
@@ -307,7 +432,7 @@ export function addShowdownPatch(showdown) {
             linkId = (linkId || '').toLowerCase();
             title = title || m5 || '';
 
-            if (EMPTY_LINK_URL_REGEX.test(wholeMatch.slice(altText.length + 3))) {
+            if (url !== undefined && EMPTY_LINK_URL_REGEX.test(wholeMatch.slice(altText.length + 3))) {
                 url = '';
             } else if (url === '' || url === null) {
                 if (linkId === '' || linkId === null) {
@@ -355,11 +480,20 @@ export function addShowdownPatch(showdown) {
             return result;
         }
 
-        text = text.replace(REF_IMAGE_REGEX, writeImageTag);
-        text = text.replace(BASE64_IMAGE_REGEX, writeImageTagBase64);
-        text = text.replace(ANGLE_IMAGE_REGEX, writeImageTag);
-        text = text.replace(INLINE_IMAGE_REGEX, writeImageTag);
-        text = text.replace(SHORTCUT_IMAGE_REGEX, writeImageTag);
+        if (text.includes('![')) {
+            const hasDefinedUrls = hasOwnProperties(globals.gUrls);
+            if (hasDefinedUrls) {
+                text = text.replace(REF_IMAGE_REGEX, writeImageTag);
+            }
+            if (text.includes('(')) {
+                text = text.replace(BASE64_IMAGE_REGEX, writeImageTagBase64);
+                text = text.replace(ANGLE_IMAGE_REGEX, writeImageTag);
+                text = text.replace(INLINE_IMAGE_REGEX, writeImageTag);
+            }
+            if (hasDefinedUrls) {
+                text = text.replace(SHORTCUT_IMAGE_REGEX, writeImageTag);
+            }
+        }
 
         text = globals.converter._dispatch('images.after', text, options, globals);
         return text;
@@ -390,9 +524,11 @@ export function addShowdownPatch(showdown) {
                 for (const match of text.matchAll(BRACKET_SPAN_REGEX)) {
                     const raw = match[1].toLowerCase();
                     addBracketCount(raw);
-                    const normalized = raw.replace(/ ?\n/g, ' ');
-                    if (normalized !== raw) {
-                        addBracketCount(normalized);
+                    if (raw.includes('\n')) {
+                        const normalized = raw.replace(/ ?\n/g, ' ');
+                        if (normalized !== raw) {
+                            addBracketCount(normalized);
+                        }
                     }
                 }
             }
@@ -463,8 +599,11 @@ export function addShowdownPatch(showdown) {
             let isBase64 = false;
             let isMultiLineBase64 = false;
 
-            BASE64_DATA_URI_STICKY_REGEX.lastIndex = urlStart;
-            const b64Match = BASE64_DATA_URI_STICKY_REGEX.exec(text);
+            let b64Match = null;
+            if (text[urlStart] === 'd' || text[urlStart] === 'D') {
+                BASE64_DATA_URI_STICKY_REGEX.lastIndex = urlStart;
+                b64Match = BASE64_DATA_URI_STICKY_REGEX.exec(text);
+            }
             if (b64Match) {
                 url = b64Match[0];
                 afterUrl = urlStart + url.length;
@@ -497,12 +636,14 @@ export function addShowdownPatch(showdown) {
 
             let width;
             let height;
-            DIMENSIONS_STICKY_REGEX.lastIndex = afterUrl;
-            const dimMatch = DIMENSIONS_STICKY_REGEX.exec(text);
-            if (dimMatch && afterUrl + dimMatch[0].length <= urlLineEnd) {
-                width = dimMatch[1];
-                height = dimMatch[2];
-                afterUrl += dimMatch[0].length;
+            if (afterUrl + 1 < urlLineEnd && text[afterUrl] === ' ' && text[afterUrl + 1] === '=') {
+                DIMENSIONS_STICKY_REGEX.lastIndex = afterUrl;
+                const dimMatch = DIMENSIONS_STICKY_REGEX.exec(text);
+                if (dimMatch && afterUrl + dimMatch[0].length <= urlLineEnd) {
+                    width = dimMatch[1];
+                    height = dimMatch[2];
+                    afterUrl += dimMatch[0].length;
+                }
             }
 
             const afterUrlSpaces = skipSpacesAndTabs(text, afterUrl, urlLineEnd);
@@ -689,41 +830,47 @@ export function addShowdownPatch(showdown) {
             return title;
         }
 
-        text = text.replace(setextRegexH1, function (wholeMatch, m1) {
-            const spanGamut = showdown.subParser('spanGamut')(m1, options, globals);
-            const hID = options.noHeaderId ? '' : ' id="' + headerId(m1) + '"';
-            const hLevel = headerLevelStart;
-            const hashBlock = '<h' + hLevel + hID + '>' + spanGamut + '</h' + hLevel + '>';
-            return showdown.subParser('hashBlock')(hashBlock, options, globals);
-        });
+        if (text.includes('\n=')) {
+            text = text.replace(setextRegexH1, function (wholeMatch, m1) {
+                const spanGamut = showdown.subParser('spanGamut')(m1, options, globals);
+                const hID = options.noHeaderId ? '' : ' id="' + headerId(m1) + '"';
+                const hLevel = headerLevelStart;
+                const hashBlock = '<h' + hLevel + hID + '>' + spanGamut + '</h' + hLevel + '>';
+                return showdown.subParser('hashBlock')(hashBlock, options, globals);
+            });
+        }
 
-        text = text.replace(setextRegexH2, function (matchFound, m1) {
-            const spanGamut = showdown.subParser('spanGamut')(m1, options, globals);
-            const hID = options.noHeaderId ? '' : ' id="' + headerId(m1) + '"';
-            const hLevel = headerLevelStart + 1;
-            const hashBlock = '<h' + hLevel + hID + '>' + spanGamut + '</h' + hLevel + '>';
-            return showdown.subParser('hashBlock')(hashBlock, options, globals);
-        });
+        if (text.includes('\n-')) {
+            text = text.replace(setextRegexH2, function (matchFound, m1) {
+                const spanGamut = showdown.subParser('spanGamut')(m1, options, globals);
+                const hID = options.noHeaderId ? '' : ' id="' + headerId(m1) + '"';
+                const hLevel = headerLevelStart + 1;
+                const hashBlock = '<h' + hLevel + hID + '>' + spanGamut + '</h' + hLevel + '>';
+                return showdown.subParser('hashBlock')(hashBlock, options, globals);
+            });
+        }
 
-        const requireSpace = Boolean(options.requireSpaceBeforeHeadingText);
-        text = text.replace(ATX_HEADER_LINE_REGEX, function (wholeMatch, line) {
-            const parsed = parseAtxHeaderLine(line, requireSpace);
-            if (!parsed) {
-                return wholeMatch;
-            }
+        if (text.includes('#')) {
+            const requireSpace = Boolean(options.requireSpaceBeforeHeadingText);
+            text = text.replace(ATX_HEADER_LINE_REGEX, function (wholeMatch, line) {
+                const parsed = parseAtxHeaderLine(line, requireSpace);
+                if (!parsed) {
+                    return wholeMatch;
+                }
 
-            let hText = parsed.text;
-            if (options.customizedHeaderId) {
-                hText = hText.replace(CUSTOM_HEADER_ID_STRIP_REGEX, '');
-            }
+                let hText = parsed.text;
+                if (options.customizedHeaderId) {
+                    hText = hText.replace(CUSTOM_HEADER_ID_STRIP_REGEX, '');
+                }
 
-            const span = showdown.subParser('spanGamut')(hText, options, globals);
-            const hID = options.noHeaderId ? '' : ' id="' + headerId(parsed.text) + '"';
-            const hLevel = headerLevelStart - 1 + parsed.levelOffset;
-            const header = '<h' + hLevel + hID + '>' + span + '</h' + hLevel + '>';
+                const span = showdown.subParser('spanGamut')(hText, options, globals);
+                const hID = options.noHeaderId ? '' : ' id="' + headerId(parsed.text) + '"';
+                const hLevel = headerLevelStart - 1 + parsed.levelOffset;
+                const header = '<h' + hLevel + hID + '>' + span + '</h' + hLevel + '>';
 
-            return showdown.subParser('hashBlock')(header, options, globals);
-        });
+                return showdown.subParser('hashBlock')(header, options, globals);
+            });
+        }
 
         text = globals.converter._dispatch('headers.after', text, options, globals);
         return text;
@@ -763,7 +910,7 @@ export function addShowdownPatch(showdown) {
         if (options.simpleLineBreaks) {
             // GFM style hard breaks
             // only add line breaks if the text does not contain a block (special case for lists)
-            if (!/\n\n¨K/.test(text)) {
+            if (text.includes('\n') && !text.includes('\n\n¨K')) {
                 text = text.replace(/\n+/g, '<br />\n');
             }
         } else {
