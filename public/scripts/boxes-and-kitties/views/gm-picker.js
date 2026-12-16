@@ -109,7 +109,7 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
         const name = gm?.displayName || 'This Game Master';
         noticeHost.replaceChildren(...[reason ? storytellerNotice({ step: 'gm', reason }, {
             onSettings,
-            text: `${name} speaks in the house voice for now, because ${reasonClause(reason)}.`,
+            text: `${name} speaks in the house voice for now, because ${reasonClause(reason, gm.voiceDetail)}.`,
         }) : null].filter(Boolean));
     }
 

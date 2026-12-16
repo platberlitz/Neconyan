@@ -44,7 +44,7 @@ import { checkSay } from '../src/boxes-and-kitties/rules/speech.js';
 import { validateChoiceSet } from '../src/boxes-and-kitties/rules/stakes.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
-import { beginCampaign, choose, getCampaign, sayCheck, testing } from '../src/boxes-and-kitties/service.js';
+import { beginCampaign, choose, getCampaign, getSettings, putSettings, sayCheck, testing } from '../src/boxes-and-kitties/service.js';
 import { startEncounter } from '../src/boxes-and-kitties/rules/battle-flow.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
@@ -573,6 +573,38 @@ test('J13 with the role off keeps say-check and choose exactly as before', async
     const chosen = await choose(accountRoot, id, { seq: state.seq, choiceId: state.choices.offered[0].id, say: 'I dodge behind the pillar and stab him.' });
     assert.equal(chosen.status, 202);
     assert.equal(chosen.body.speechWarning, undefined);
+});
+
+test('Offline preview never asks the Decisions model, and asks again once play goes online', async t => {
+    const accountRoot = account(t);
+    const { calls, decision } = fakeDecision({ score: () => 0.04 });
+    testing.setDecision(decision);
+    const settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { narrator: { kind: 'none' } } });
+    const begun = await beginCampaign(accountRoot, { scenarioId: 'the-lantern-below', tier: 'alley-cat', length: 'short', character: { name: 'Pip', archetype: 'scout' }, accept: true });
+    const id = begun.body.campaignId;
+    await testing.idle();
+    let state = loadCampaign(featureRoot(accountRoot), id).state;
+    const say = 'Evening, all.';
+    const checked = await sayCheck(accountRoot, id, { seq: state.seq, say, choiceId: state.choices.offered[0].id });
+    assert.deepEqual(checked.body.speechGuard, { status: 'code-only', flags: [] });
+    const spoken = await choose(accountRoot, id, { seq: state.seq, choiceId: state.choices.offered[0].id, say });
+    assert.equal(spoken.status, 202);
+    await testing.idle();
+    state = loadCampaign(featureRoot(accountRoot), id).state;
+    assert.equal(state.phase, 'awaiting-choice');
+    const free = await choose(accountRoot, id, { seq: state.seq, freeAction: 'I check the lantern for cracks.', say: 'Hold still.' });
+    assert.equal(free.status, 202);
+    await testing.idle();
+    assert.equal(calls.length, 0, 'offline play made no Decisions requests');
+
+    const saved = await getSettings(accountRoot);
+    assert.deepEqual(saved.values.decision ?? null, settings.values.decision ?? null, 'the saved Decisions choice is kept');
+    await putSettings(accountRoot, { revision: saved.revision, patch: { narrator: { kind: 'active' } } });
+    state = loadCampaign(featureRoot(accountRoot), id).state;
+    assert.equal(state.phase, 'awaiting-choice');
+    await sayCheck(accountRoot, id, { seq: state.seq, say: 'Back online.', choiceId: state.choices.offered[0].id });
+    assert.ok(calls.length > 0, 'online play asks the Decisions model again');
 });
 
 // ---------------------------------------------------------------- J14

@@ -48,35 +48,50 @@ export const FREE_ACTION_ADJUDICATE_SCHEMA = Object.freeze({
     },
 });
 
-function sceneDigest(ctx) {
-    const state = ctx.state ?? {};
-    const battle = state.battle ?? null;
-    const sheet = state.sheet ?? {};
-    const items = (sheet.inventory ?? [])
-        .filter(item => item && (item.qty ?? 1) > 0)
-        .map(item => `${item.id || item.key || item.name} (${item.name || item.id})`)
-        .slice(0, 12);
-    const powers = (sheet.powers ?? [])
-        .map(power => `${power.id || power.name} (${power.name || power.id})`)
-        .slice(0, 10);
-    const npcs = (state.scene?.npcsPresent ?? [])
+/**
+ * What the player really has and faces, read from server state: inventory
+ * with uses left, the compiled power cards, living NPCs present (named from
+ * the world cast) and, in battle, the standing foes and party members.
+ * Each entry is `{ id, name }`, plus `position` for foes and `downed` for members.
+ */
+export function freeActionScene(state = {}, world = null) {
+    const battle = state?.battle && !state.battle.result ? state.battle : null;
+    const cast = new Map((world?.sealed?.cast ?? []).map(person => [person.id, person]));
+    const actors = Object.values(battle?.actors ?? {});
+    const items = (state?.sheet?.inventory ?? [])
+        .filter(item => item && (item.uses ?? 1) > 0)
+        .map(item => ({ id: item.key || item.id || item.name, name: item.name || item.key || item.id }))
+        .filter(item => item.id);
+    const powers = (state?.powers?.cards ?? [])
+        .map(card => ({ id: card.id || card.name, name: card.name || card.id }))
+        .filter(card => card.id);
+    const npcs = (state?.scene?.npcsPresent ?? [])
         .filter(id => state.npcs?.[id]?.alive !== false)
-        .map(id => `${id} (${state.npcs?.[id]?.name ?? id})`)
-        .slice(0, 10);
+        .map(id => ({ id, name: cast.get(id)?.name || id }));
+    const foes = actors
+        .filter(actor => actor.side === 'foe' && !actor.out && !actor.downed)
+        .map(actor => ({ id: actor.id, name: actor.name || actor.id, position: actor.position || '' }));
+    const members = actors
+        .filter(actor => actor.side === 'party' && actor.kind === 'member' && !actor.out)
+        .map(actor => ({ id: actor.id, name: actor.name || actor.id, downed: Boolean(actor.downed) }));
+    return { battle, items, powers, npcs, foes, members };
+}
+
+function sceneDigest(ctx) {
+    const scene = freeActionScene(ctx.state ?? {}, ctx.world);
+    const { battle } = scene;
+    const list = (entries, max, extra = () => '') => (entries.length
+        ? entries.slice(0, max).map(entry => `${entry.id} (${entry.name}${extra(entry)})`).join(', ')
+        : 'none');
     const lines = [
-        `Mode: ${battle && !battle.result ? `battle (${battle.frame}, round ${battle.round})` : 'exploration'}`,
-        `Owned items: ${items.length ? items.join(', ') : 'none'}`,
-        `Owned powers: ${powers.length ? powers.join(', ') : 'none'}`,
-        `Present living NPCs: ${npcs.length ? npcs.join(', ') : 'none'}`,
+        `Mode: ${battle ? `battle (${battle.frame}, round ${battle.round})` : 'exploration'}`,
+        `Owned items: ${list(scene.items, 12)}`,
+        `Owned powers: ${list(scene.powers, 10)}`,
+        `Present living NPCs: ${list(scene.npcs, 10)}`,
     ];
-    if (battle && !battle.result) {
-        const foes = Object.values(battle.enemies ?? {})
-            .filter(enemy => !enemy.downed && !enemy.out)
-            .map(enemy => `${enemy.id} (${enemy.name}, ${enemy.range})`);
-        const allies = Object.values(battle.members ?? {})
-            .map(member => `${member.id} (${member.name}${member.downed ? ', DOWNED' : ''})`);
-        lines.push(`Standing foes: ${foes.length ? foes.join(', ') : 'none'}`);
-        lines.push(`Party members: ${allies.length ? allies.join(', ') : 'none'}`);
+    if (battle) {
+        lines.push(`Standing foes: ${list(scene.foes, 10, foe => (foe.position ? `, ${foe.position}` : ''))}`);
+        lines.push(`Party members: ${list(scene.members, 6, member => (member.downed ? ', DOWNED' : ''))}`);
         if (battle.objective && !battle.objective.done) lines.push(`Battle objective: ${battle.objective.label ?? battle.objective.id}`);
     }
     if (ctx.guardVerdict?.signals?.length) {
@@ -133,7 +148,7 @@ export const freeActionAdjudicateModule = Object.freeze({
         });
     },
     parse(text) {
-        const parsed = firstJson(String(text ?? ''));
+        const parsed = firstJson(String(text ?? ''), '{');
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
             throw new StepParseError(['expected_json_object']);
         }

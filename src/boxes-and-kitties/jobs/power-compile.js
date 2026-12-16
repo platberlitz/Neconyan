@@ -95,7 +95,9 @@ export async function compilePowerSheet({
     if (!text && !canAsk) {
         const allowed = allowedDomainsFor(scenario, genreId);
         const result = clampPowerSheet({ mode: 'fit' }, budget, { genreId, allowedDomains: allowed, seed, hints });
-        return { result, source: 'fit', sources };
+        // A connection that could not be used says why; plain stock work carries no reason.
+        const why = narratorReason && narratorReason !== 'offline_mode' ? { reason: narratorReason, ...(narratorDetail ? { detail: narratorDetail } : {}) } : {};
+        return { result, source: 'fit', sources, ...why };
     }
 
     // Instructions hidden in the description never reach a model, connected or not.

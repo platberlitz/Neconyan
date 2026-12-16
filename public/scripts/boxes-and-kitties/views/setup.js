@@ -14,6 +14,7 @@ import { createTropeGuardControls, normaliseTropeGuardUi } from '../components/t
 import { createPager } from '../components/pager.js';
 import { createSetupAdvance } from '../components/setup-advance.js';
 import { createWorkingCard } from '../components/working.js';
+import { putSettingsPatch } from '../components/settings-patch.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
@@ -125,6 +126,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     };
     let card = null;
     let beginning = false;
+    let stockPowers = false;
+    const opened = { ...draft, polishMode: draft.prose?.polishMode };
 
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
     const progressCard = createWorkingCard({
@@ -434,6 +437,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 card,
                 tier: draft.tier,
                 persona: chosen ? { id: chosen.id, noteIds: chosen.noteIds, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } : null,
+                lore: draft.loreBooks.length ? { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } : null,
             };
         },
     });
@@ -587,7 +591,15 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         error.hidden = true;
         beginning = true;
         refreshBegin();
-        await powersPanel.settle();
+        // A sheet still compiling never gives way silently: the second press begins with the setting's own powers.
+        if (!(await powersPanel.settle()) && !stockPowers) {
+            stockPowers = true;
+            error.textContent = 'Your powers are still being written. Wait for them, or press Begin again to start with the setting\'s own powers.';
+            error.hidden = false;
+            beginning = false;
+            refreshBegin();
+            return;
+        }
         const chosen = personaPicker.current();
         const body = {
             tier: draft.tier,
@@ -603,7 +615,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             matchGmOutfitToGenre: Boolean(draft.matchGmOutfitToGenre),
             ...(draft.openingArt ? { openingArt: { background: true, gm: true } } : {}),
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
-            ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
+            ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
             ...(draft.castSelection?.id && draft.castSelection.count > 0 ? {
                 castSelection: {
                     id: draft.castSelection.id,
@@ -621,22 +633,17 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         };
         try {
             if (api?.putSettings && savedSettings) {
+                // Only the notes edited here; a failed save keeps Setup open with them.
                 const cur = savedSettings.values || {};
                 const patch = {};
-                if (draft.artInstructions !== String(cur.artInstructions || '')) patch.artInstructions = draft.artInstructions;
-                if (draft.customPrompt !== String(cur.customPrompt || '')) patch.customPrompt = draft.customPrompt;
-                if (draft.prose?.polishMode && draft.prose.polishMode !== (cur.prose?.polishMode || 'auto')) {
-                    patch.prose = { ...(cur.prose || {}), polishMode: draft.prose.polishMode };
-                }
-                if (Object.keys(patch).length > 0) {
-                    try {
-                        savedSettings = await api.putSettings(savedSettings.revision ?? 0, patch);
-                    } catch (saveErr) {
-                        if (saveErr?.code === 'settings_conflict' && saveErr.data?.settings) {
-                            savedSettings = saveErr.data.settings;
-                            savedSettings = await api.putSettings(savedSettings.revision ?? 0, patch).catch(() => savedSettings);
-                        }
-                    }
+                for (const key of ['artInstructions', 'customPrompt']) if (draft[key] !== opened[key] && draft[key] !== String(cur[key] || '')) patch[key] = draft[key];
+                const polish = draft.prose?.polishMode;
+                if (polish && polish !== opened.polishMode && polish !== (cur.prose?.polishMode || 'auto')) patch.prose = { ...(cur.prose || {}), polishMode: polish };
+                if (Object.keys(patch).length) {
+                    savedSettings = await putSettingsPatch(api, savedSettings, patch).catch(failure => {
+                        if (failure?.data?.settings) savedSettings = failure.data.settings;
+                        throw new Error(`Your notes were not saved: ${failure?.message || 'try again'}`);
+                    });
                 }
             }
             if (card.source === 'bundled' || card.prebuilt) {
@@ -699,17 +706,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
 
     async function saveSetupToneDefault(toneId, text) {
         if (!api?.putSettings) return {};
-        const patch = { toneInstructionDefaults: { [toneId]: text } };
-        try {
-            savedSettings = await api.putSettings(savedSettings?.revision ?? 0, patch);
-        } catch (err) {
-            if (err?.code === 'settings_conflict' && err.data?.settings) {
-                savedSettings = err.data.settings;
-                savedSettings = await api.putSettings(savedSettings.revision ?? 0, patch);
-            } else {
-                throw err;
-            }
-        }
+        savedSettings = await putSettingsPatch(api, savedSettings, { toneInstructionDefaults: { [toneId]: text } });
         return savedSettings?.values?.toneInstructionDefaults ?? {};
     }
 

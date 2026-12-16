@@ -327,3 +327,25 @@ test('persona portrait snapshots use 768px cap and remain downscale-only', async
     assert.equal(smallFrame.bitmap.width, 256);
     assert.equal(smallFrame.bitmap.height, 256);
 });
+
+test('a successful opening is kept when only the player card refinement runs late', async t => {
+    const { accountRoot, root } = await setup(t);
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock' },
+        generate: async request => {
+            const step = String(request.stepNamespace ?? '').replace(/:repair$/, '').split(':').at(-1);
+            if (step === 'pc-card') return new Promise(() => {});
+            if (step === 'opening') return { text: 'Lantern light pools on the wet steps as Wren unrolls an old map and the harbour bell answers once.' };
+            return { text: 'ok' };
+        },
+    });
+    testing.setStallTimeoutMs(900);
+    const begun = await beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png' } });
+    assert.equal(begun.status, 201);
+    const started = Date.now();
+    await testing.idle();
+    const loaded = loadCampaign(root, begun.body.campaignId);
+    assert.equal(loaded.state.opening.source, 'model', 'the valid opening is committed');
+    assert.ok(Date.now() - started < 900, 'the late card gave way before the job deadline');
+    assert.equal(readPersona(loaded.dir).card.madeBy, 'code', 'the code-made card stays');
+});

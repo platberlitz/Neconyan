@@ -9,6 +9,7 @@ import {
     beginCampaign,
     choose,
     forfeit,
+    getArchive,
     getCampaign,
     getSettings,
     putSettings,
@@ -16,6 +17,7 @@ import {
     resume,
     retryOpening,
     subscribe,
+    templateNotice,
     testing,
 } from '../src/boxes-and-kitties/service.js';
 import { BK_OUTPUT_FLOOR } from '../src/boxes-and-kitties/run-step.js';
@@ -476,4 +478,38 @@ test('retryOpening retries a template opening and rejects narrated or archived c
         retryOpening(accountRoot, id2),
         error => error.status === 409 && error.code === 'campaign_sealed',
     );
+});
+
+test('the notice scan skips good steps and finds a later template, in either order', () => {
+    const good = (type, data = {}) => ({ type, data: { source: 'model', verify: { errors: [], advisories: [] }, ...data } });
+    const stock = (type, detail = 'HTTP 503: Upstream overloaded') => ({ type, data: { source: 'template', verify: { errors: ['provider'], advisories: [], detail } } });
+    assert.deepEqual(templateNotice([good('turn.narrated'), stock('epilogue.narrated')]), { step: 'ending', reason: 'model_error', detail: 'HTTP 503: Upstream overloaded' });
+    assert.deepEqual(templateNotice([stock('turn.narrated'), good('epilogue.narrated')]), { step: 'turn', reason: 'model_error', detail: 'HTTP 503: Upstream overloaded' });
+    assert.equal(templateNotice([good('turn.narrated'), good('epilogue.narrated')]), null);
+    const partial = good('turn.narrated', { verify: { errors: ['provider'], advisories: [], partial: { stage: 'narration-continuation', errors: ['provider'], detail: 'HTTP 503: Upstream overloaded' } } });
+    assert.deepEqual(templateNotice([partial, good('epilogue.narrated')]), { step: 'turn', reason: 'model_error', partial: 'narration-continuation', detail: 'HTTP 503: Upstream overloaded' });
+    assert.equal(templateNotice([partial, stock('epilogue.narrated')]).step, 'ending', 'a wholly template step outranks a partial one');
+});
+
+test('a good final turn followed by a failing epilogue is reported and kept in the Chronicle', async t => {
+    const accountRoot = account(t);
+    const { calls, modules } = activeConnection();
+    const answer = modules.service.runChatProfile;
+    modules.service.runChatProfile = async request => {
+        if (stepOf(request) === 'epilogue') {
+            calls.push(request);
+            throw Object.assign(new Error(`Upstream overloaded for ${SECRET}`), { providerStatus: 503 });
+        }
+        return answer(request);
+    };
+    testing.setGenerationModules(modules);
+    const id = await begin(accountRoot);
+    const run = await playToEnd(accountRoot, id);
+    assert.ok(run.sealed);
+    assert.ok(calls.some(call => stepOf(call) === 'epilogue'), 'the ending was asked');
+    assert.equal(run.epilogue.source, 'template');
+    const { chronicle } = await getArchive(accountRoot, id);
+    assert.deepEqual(chronicle.epilogue.notice, { step: 'ending', reason: 'model_error', detail: 'HTTP 503: Upstream overloaded for [redacted]' });
+    assert.equal(run.turns.at(-1).narrationSource, 'model', 'the final turn itself stayed model-written');
+    assert.doesNotMatch(JSON.stringify(chronicle), new RegExp(SECRET));
 });

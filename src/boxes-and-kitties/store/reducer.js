@@ -599,6 +599,10 @@ const HANDLERS = {
     'epilogue.narrated'(state, data) {
         state.epilogue = { text: String(data.text ?? ''), source: data.source ?? 'template', epitaph: data.epitaph ?? '' };
         if (Array.isArray(data.lines)) state.epilogue.lines = clone(data.lines);
+        if (typeof data.notice?.reason === 'string') {
+            const { step, reason, detail } = data.notice;
+            state.epilogue.notice = { step: String(step ?? 'ending').slice(0, 32), reason: reason.slice(0, 48), ...(typeof detail === 'string' && detail ? { detail: detail.slice(0, 240) } : {}) };
+        }
         state.pending = null;
         return state;
     },

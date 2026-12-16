@@ -380,15 +380,17 @@ export function validateAndNormalizeAdjudication(raw, rawTextOrCtx = '', maybeCt
     const fallbackText = cleanText(raw.text || raw.actionSummary || rawText, 140);
 
     if (cls === 'callout') {
-        const category = CATEGORY_SET.has(raw.category) ? raw.category : 'deus_ex_machina';
-        const severity = SEVERITY_SET.has(raw.severity) ? raw.severity : 'major';
+        // Flat model fields, or the nested form this function returns (so a ruling survives a second pass).
+        const call = raw.callout && typeof raw.callout === 'object' ? raw.callout : raw;
+        const category = CATEGORY_SET.has(call.category) ? call.category : 'deus_ex_machina';
+        const severity = SEVERITY_SET.has(call.severity) ? call.severity : 'major';
         return {
             classification: 'callout',
             callout: {
                 category,
                 severity,
-                reason: cleanText(raw.reason || 'Impossible or rule-breaking free action.', 200),
-                inCharacterHook: cleanText(raw.inCharacterHook || defaultCalloutHook(category), 220),
+                reason: cleanText(call.reason || 'Impossible or rule-breaking free action.', 200),
+                inCharacterHook: cleanText(call.inCharacterHook || defaultCalloutHook(category), 220),
             },
             source: 'llm',
         };

@@ -300,6 +300,29 @@ test('a custom GM without a connection says why it uses the fallback sheet', asy
     assert.equal(gm.voiceReason, 'no_connection');
 });
 
+test('a custom GM whose provider fails keeps the provider words for its notice, and a later success clears them', async (t) => {
+    const { accountRoot, directories, addCard } = setup(t);
+    t.after(() => testing.setGenerationModules(null));
+    let fail = true;
+    const calls = activeGeneration(accountRoot, () => {
+        if (fail) throw Object.assign(new Error('Upstream overloaded, key=sk-live-0123456789abcdefSECRET'), { providerStatus: 503 });
+        return { text: JSON.stringify(GOOD_SHEET).slice(1) };
+    });
+    const avatar = addCard('mirelle.png', cardJson());
+    const { body } = await adaptGm(accountRoot, { avatar }, directories);
+    const gm = await settled(accountRoot, body.gm.id);
+    assert.ok(calls.length >= 1);
+    assert.equal(gm.voiceSource, 'fallback');
+    assert.equal(gm.voiceReason, 'model_error');
+    assert.equal(gm.voiceDetail, 'HTTP 503: Upstream overloaded, key=[redacted]');
+    assert.doesNotMatch(JSON.stringify(gm), /SECRET/);
+    fail = false;
+    const again = await adaptGm(accountRoot, { avatar: addCard('mirelle-2.png', cardJson({ name: 'Mirelle Again', description: 'Mirelle keeps a second lighthouse further down the coast and never hurries.' })) }, directories);
+    const fixed = await settled(accountRoot, again.body.gm.id);
+    assert.equal(fixed.voiceSource, 'model');
+    assert.equal(fixed.voiceDetail, undefined);
+});
+
 test('instruction-like Voice Sheet fields are dropped one by one', () => {
     const fallback = fallbackVoiceSheet(extractCardFields(cardJson()));
     const sheet = cleanVoiceSheet({

@@ -86,7 +86,7 @@ import { buildCharacter, CharacterError } from './rules/character.js';
 import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
-import freeActionAdjudicateModule from './modules/free-action-adjudicate.js';
+import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
 import { sheetSummary } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
@@ -228,7 +228,7 @@ import {
     normaliseConcurrency,
     runParallelSteps,
 } from './concurrency.js';
-import { createStepContext, fallbackReason, runBkModelStep } from './run-step.js';
+import { createStepContext, fallbackReason, optionalStepContext, runBkModelStep } from './run-step.js';
 import { failureDetail } from './llm-dispatch.js';
 import {
     DECISION_DEFAULTS,
@@ -246,6 +246,7 @@ import {
     SPECIALIST_ROLE_IDS,
     STORY_CALL_MODES,
     dropPrimaryFallbacks,
+    expandRoleChoices,
     normaliseDecisionFallbacks,
     normaliseEditorRole,
     normaliseFallbackList,
@@ -709,6 +710,9 @@ export function rememberDirectories(accountRoot, directories) {
 const NARRATOR_PROFILE_ID = /^[\w-]{1,128}$/;
 // The latest step that fell back to template words, per campaign: { step, reason }.
 const storytellerNotices = new Map();
+// Why stock words stand in outside narration (a world part at Begin, or the
+// last free action's ruling) after a failed model call: { step, reason, detail? }.
+const sideNotices = new Map();
 // Live progress of an active narration job, per campaign: { kind, step, phase, label, attempt, startedAt, updatedAt }.
 const jobProgress = new Map();
 
@@ -866,12 +870,17 @@ function positiveNumber(value) {
 
 // The connection's own output limit and context window. Read-only: the
 // roleplay chat's settings are never written.
-function connectionLimits(profiles, directories, binding) {
+const LEGACY_REPLY_BACKENDS = new Set(['kobold', 'novel', 'horde']);
+
+function connectionLimits(profiles, directories, binding, settings = {}) {
     try {
         const material = profiles.resolveGenerationProfile(directories, binding);
+        // Text and the older backends keep their reply length at the settings root.
         const configured = material.backend === 'text'
-            ? material.preset?.genamt ?? material.active?.amount_gen
-            : material.preset?.openai_max_tokens ?? material.active?.openai_max_tokens;
+            ? positiveNumber(material.preset?.genamt) ?? positiveNumber(settings?.amount_gen) ?? material.active?.amount_gen
+            : LEGACY_REPLY_BACKENDS.has(material.backend)
+                ? settings?.amount_gen
+                : material.preset?.openai_max_tokens ?? material.active?.openai_max_tokens;
         return {
             configured: positiveNumber(configured),
             context: positiveNumber(profiles.getChatProfileContextLimit(directories, binding)),
@@ -905,7 +914,7 @@ function labelForChoice(settings, choice) {
  * suppresses all text calls even when fallbacks or editor roles are saved.
  * @returns {Promise<{narrator: object|null, reason: 'offline_mode'|'no_connection'|null}>}
  */
-async function resolveNarrator(root) {
+async function resolveNarrator(root, role = 'story') {
     const setting = narratorSetting(root);
     if (narratorOverride) {
         return {
@@ -923,21 +932,23 @@ async function resolveNarrator(root) {
     const directories = accountDirectories.get(root);
     if (!directories) return { narrator: null, reason: 'no_connection' };
     const settings = accountSettings(directories);
-    const storyConfigured = [setting, ...setting.narratorFallbacks].some(choice => connectionConfigured(settings, choice));
-    if (!storyConfigured) return { narrator: null, reason: 'no_connection' };
+    const routingValues = {
+        narrator: narratorChoice(setting),
+        narratorFallbacks: setting.narratorFallbacks,
+        ...specialistRolesOf(setting),
+    };
+    // Each role stands on its own chain: a specialist with a working connection
+    // serves its own tasks even when the Storyteller has none.
+    const configured = expandRoleChoices(role, routingValues).choices.some(choice => connectionConfigured(settings, choice));
+    if (!configured) return { narrator: null, reason: 'no_connection' };
     try {
         const modules = await generationModules();
-        const routingValues = {
-            narrator: narratorChoice(setting),
-            narratorFallbacks: setting.narratorFallbacks,
-            ...specialistRolesOf(setting),
-        };
         const routeOpts = {
             values: routingValues,
             accountSettings: settings,
             isConfigured: choice => connectionConfigured(settings, choice),
             capture: choice => captureNarrator(modules, directories, choice, settings),
-            limitsOf: binding => connectionLimits(modules.profiles, directories, binding),
+            limitsOf: binding => connectionLimits(modules.profiles, directories, binding, settings),
             labelOf: choice => labelForChoice(settings, choice),
         };
         const routes = {
@@ -946,9 +957,10 @@ async function resolveNarrator(root) {
         for (const role of SPECIALIST_ROLE_IDS) {
             routes[role] = resolveRoleCandidates(role, routeOpts);
         }
-        const firstReady = routes.story.candidates.find(candidate => Boolean(candidate.binding));
+        const chain = routes[role] ?? routes.story;
+        const firstReady = chain.candidates.find(candidate => Boolean(candidate.binding));
         if (!firstReady) {
-            const detail = failureDetail(routes.story.candidates.find(candidate => candidate.unavailableDetail)?.unavailableDetail);
+            const detail = failureDetail(chain.candidates.find(candidate => candidate.unavailableDetail)?.unavailableDetail);
             return { narrator: null, reason: 'no_connection', ...(detail ? { detail } : {}) };
         }
         return {
@@ -971,11 +983,6 @@ async function resolveNarrator(root) {
     }
 }
 
-// The model connection a job narrates with, or null for template narration.
-async function narratorFor(root) {
-    return (await resolveNarrator(root)).narrator;
-}
-
 const NOTICE_STEPS = Object.freeze({
     'opening.narrated': 'opening',
     'turn.narrated': 'turn',
@@ -983,16 +990,36 @@ const NOTICE_STEPS = Object.freeze({
     'epilogue.narrated': 'ending',
 });
 
-/** The step that fell back to template words in a narrated batch, or null. */
+/**
+ * The step that fell back to template words in a narrated batch, or null.
+ * A wholly template step wins; otherwise the first step whose two-piece story
+ * kept one model piece and told the other from the template (`partial`).
+ */
 export function templateNotice(events) {
+    let partial = null;
     for (const event of events ?? []) {
         const step = NOTICE_STEPS[event?.type];
         if (!step) continue;
-        if (event.data?.source !== 'template') return null;
-        const detail = failureDetail(event.data?.verify?.detail);
-        return { step, reason: fallbackReason(event.data?.verify?.errors), ...(detail ? { detail } : {}) };
+        const verify = event.data?.verify;
+        if (event.data?.source === 'template') {
+            const detail = failureDetail(verify?.detail);
+            return { step, reason: fallbackReason(verify?.errors), ...(detail ? { detail } : {}) };
+        }
+        if (!partial && verify?.partial) {
+            const detail = failureDetail(verify.partial.detail);
+            partial = { step, reason: fallbackReason(verify.partial.errors), partial: String(verify.partial.stage ?? '').slice(0, 64), ...(detail ? { detail } : {}) };
+        }
     }
-    return null;
+    return partial;
+}
+
+// The final job's notice travels with the epilogue into the Chronicle, so
+// the ending page can say why stock words stand in. Offline play stays quiet.
+function withEndingNotice(events, notice) {
+    if (!notice || notice.reason === 'offline_mode') return events;
+    return events.map(event => (event?.type === 'epilogue.narrated'
+        ? { ...event, data: { ...event.data, notice: { step: notice.step, reason: notice.reason, ...(notice.detail ? { detail: notice.detail } : {}) } } }
+        : event));
 }
 
 function openingJobKey(root, id) {
@@ -1055,6 +1082,8 @@ function storytellerNotice(root, id, state = null, openingPending = false) {
         }
         return { step: 'opening', reason: 'opening_fallback' };
     }
+    const side = sideNotices.get(streamKey(root, id));
+    if (side) return { ...side };
     if (!narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
     return null;
 }
@@ -1064,6 +1093,8 @@ function storytellerNotice(root, id, state = null, openingPending = false) {
  * unconfigured or unreadable. Keys are read now and never saved in a job.
  */
 async function decisionFor(root, { onRouteNotice = null } = {}) {
+    // Offline play never calls a model; the saved Decisions choice waits for it to end.
+    if (!narratorOverride && narratorSetting(root).kind === 'none') return null;
     if (decisionOverride !== NO_OVERRIDE) return decisionOverride;
     const values = readSettings(root).values ?? {};
     const setting = values.decision;
@@ -1091,6 +1122,33 @@ async function stepContext(root, narrator, { signal = null, onStep = null, onRou
         checkFence,
         durableJob,
     });
+}
+
+/**
+ * A context for model work that runs outside the job runner (free-action
+ * judgement, character suggestion), with the same per-attempt and total
+ * limits a job gets, so a silent connection gives way to the next route or
+ * the stock result.
+ */
+function directStepContext(root, narrator, { signal = null, checkFence = null } = {}) {
+    const total = runner.getStallTimeoutMs();
+    return stepContext(root, narrator, {
+        signal,
+        checkFence,
+        attemptTimeoutMs: Math.min(runner.getAttemptTimeoutMs(), total),
+        deadlineAt: Date.now() + total,
+    });
+}
+
+/**
+ * Why a model step gave its stock result: { reason, detail? }, with the
+ * provider's own sanitised words when they exist. Deliberate offline play
+ * keeps its own reason.
+ */
+function stepFailure(step, narratorReason = null, narratorDetail = '') {
+    const reason = narratorReason || fallbackReason(step?.errors);
+    const detail = failureDetail(narratorDetail || step?.detail);
+    return { reason, ...(detail && reason !== 'offline_mode' ? { detail } : {}) };
 }
 
 function finishJob(root, id, loaded, world, events, at) {
@@ -1314,8 +1372,9 @@ async function executeJob(job) {
                 if (!narrator || !events.length || pass === NARRATION_PASSES - 1) {
                     clearProgress(root, id);
                     const step = templateNotice(events);
-                    if (step) noteStoryteller(root, id, { step: step.step, reason: reason ?? 'model_error', ...(narratorDetail ? { detail: narratorDetail } : {}) });
-                    finishJob(root, id, loaded, world, events, game.at);
+                    const notice = step ? { step: step.step, reason: reason ?? 'model_error', ...(narratorDetail ? { detail: narratorDetail } : {}) } : null;
+                    if (notice) noteStoryteller(root, id, notice);
+                    finishJob(root, id, loaded, world, withEndingNotice(events, notice), game.at);
                     return null;
                 }
                 return { loaded, world, game, events };
@@ -1387,8 +1446,9 @@ async function executeJob(job) {
                         if (!canCommitAfterMidTurnTableChanges(loaded, fresh)) return;
                         clearProgress(root, id);
                         const step = templateNotice(prepared.events);
-                        noteStoryteller(root, id, { step: step?.step || (job.kind === 'epilogue' ? 'ending' : 'turn'), reason: 'timeout' });
-                        finishJob(root, id, fresh, world, prepared.events, game.at);
+                        const notice = { step: step?.step || (job.kind === 'epilogue' ? 'ending' : 'turn'), reason: 'timeout' };
+                        noteStoryteller(root, id, notice);
+                        finishJob(root, id, fresh, world, withEndingNotice(prepared.events, notice), game.at);
                     });
                     return;
                 }
@@ -1414,8 +1474,9 @@ async function executeJob(job) {
                 const fresh = loadCampaign(root, id);
                 if (!canCommitAfterMidTurnTableChanges(loaded, fresh)) return false;
                 clearProgress(root, id);
-                if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, templateNotice(narrated.events));
-                finishJob(root, id, fresh, world, narrated.events, game.at);
+                const notice = templateNotice(narrated.events);
+                if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, notice);
+                finishJob(root, id, fresh, world, withEndingNotice(narrated.events, notice), game.at);
                 return true;
             });
             if (done) return;
@@ -1572,7 +1633,7 @@ async function executeOpening(job) {
             {
                 key: 'pc-card',
                 stepNamespace: `bk-pc-card:${id}`,
-                run: stepCtx => refinePlayerCard(job, narrator, stepCtx),
+                run: stepCtx => refinePlayerCard(job, narrator, optionalStepContext(stepCtx)),
             },
             {
                 key: 'opening',
@@ -1600,13 +1661,13 @@ async function executeOpening(job) {
         const narrated = openingStep?.ok
             ? openingStep.value
             : { events: prepared.events, usage: jobContext.usage };
-        const notice = job.timedOut
-            ? { step: 'opening', reason: 'timeout' }
-            : (openingStep?.ok === false
-                ? openingFailureNotice(openingStep.error)
-                : templateNotice(narrated.events));
+        // A finished opening is kept even when only the card refinement ran late.
+        const notice = openingStep?.ok
+            ? templateNotice(narrated.events)
+            : (job.timedOut ? { step: 'opening', reason: 'timeout' } : openingFailureNotice(openingStep?.error));
         noteStoryteller(root, id, notice);
-        if (notice) {
+        // A partly template opening still replaces the stock one; it keeps its notice.
+        if (notice && !notice.partial) {
             clearProgress(root, id);
             clearOwnedCheckpoint(root, id, job.id);
             job.openingDone = true;
@@ -1640,7 +1701,7 @@ async function executeOpening(job) {
 async function refinePlayerCard(job, narrator, jobContext) {
     const { root, campaignId: id } = job;
     const persona = readPersona(campaignDir(root, id));
-    if (!persona || persona.card?.madeBy !== 'code') return;
+    if (!jobContext || !persona || persona.card?.madeBy !== 'code') return;
     const step = await runBkModelStep(jobContext, {
         module: pcCardModule,
         ctx: { persona },
@@ -1682,8 +1743,8 @@ async function executeGmAdapt(job) {
     const pack = readGmPack(root, gmId);
     if (!pack || pack.status !== 'adapting') return;
     const source = readGmSource(root, gmId);
-    const { narrator, reason } = await resolveNarrator(root);
-    let result = { voiceSource: 'fallback', voiceReason: source ? reason : null };
+    const { narrator, reason, detail } = await resolveNarrator(root, 'preparation');
+    let result = { voiceSource: 'fallback', voiceReason: source ? reason : null, ...(source && detail ? { voiceDetail: detail } : {}) };
     if (source && narrator) {
         const jobContext = await stepContext(root, narrator, {
             signal: job.signal,
@@ -1699,9 +1760,10 @@ async function executeGmAdapt(job) {
         });
         const voiceSheet = gmVoiceModule.toDiff(artifact.value).voiceSheet;
         const safety = artifact.source === 'fallback' ? null : await checkVoiceSheet(jobContext.decision, voiceSheet);
+        const failed = artifact.source === 'fallback' ? stepFailure(artifact) : null;
         result = safety?.ok && safety.unsafe
             ? { voiceSource: 'fallback', voiceReason: null }
-            : { voiceSheet, voiceSource: artifact.source, voiceReason: artifact.source === 'fallback' ? fallbackReason(artifact.errors) : null };
+            : { voiceSheet, voiceSource: artifact.source, voiceReason: failed?.reason ?? null, ...(failed?.detail ? { voiceDetail: failed.detail } : {}) };
     }
     await settleGm(root, gmId, result);
 }
@@ -1710,7 +1772,9 @@ function settleGm(root, gmId, result) {
     return withLock(gmLockKey(root), () => {
         const pack = readGmPack(root, gmId);
         if (!pack || pack.status !== 'adapting') return;
-        writeGmPack(root, { ...pack, ...result, status: 'ready' });
+        const next = { ...pack, ...result, status: 'ready' };
+        if (!result.voiceDetail) delete next.voiceDetail;
+        writeGmPack(root, next);
     });
 }
 
@@ -1754,7 +1818,7 @@ async function executeWorldgen(job) {
         fault.remaining -= 1;
         throw new Error(fault.code);
     }
-    const narrator = await narratorFor(job.root);
+    const { narrator, reason, detail } = await resolveNarrator(job.root, 'preparation');
     const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
     const result = await runWorldgen(await stepContext(job.root, narrator, {
         signal: job.signal,
@@ -1770,15 +1834,27 @@ async function executeWorldgen(job) {
             job.progress = progress;
         },
     });
-    await settleWorld(job, job.input, result.world, result.stockUsed);
+    await settleWorld(job, job.input, result.world, result.stockUsed, worldNotice(result, reason, detail));
 }
 
-function settleWorld(job, input, world, stockUsed) {
+// Why stock parts stand in a written world: { reason, detail? }, or null when
+// the model wrote every part or no model was asked to.
+function worldNotice(result, narratorReason = null, narratorDetail = '') {
+    if (!result?.stockUsed?.length) return null;
+    if (result.failure) return stepFailure(result.failure);
+    if (narratorReason && narratorReason !== 'offline_mode') return stepFailure(null, narratorReason, narratorDetail);
+    return null;
+}
+
+function settleWorld(job, input, world, stockUsed, notice = null) {
     return withLock(draftLockKey(job.root), () => {
         const draft = readDraft(job.root, job.draftId);
         if (!draft || draftWorldInput(draft).hash !== input.hash) return;
         writeDraftWorld(job.root, draft.id, world);
-        writeDraft(job.root, { ...draft, worldReady: true, worldInputHash: input.hash, stockUsed: [...stockUsed], updatedAt: now() });
+        const next = { ...draft, worldReady: true, worldInputHash: input.hash, stockUsed: [...stockUsed], updatedAt: now() };
+        if (notice) next.worldNotice = notice;
+        else delete next.worldNotice;
+        writeDraft(job.root, next);
         job.progress = { stage: 'done', completed: WORLDGEN_TOTAL, total: WORLDGEN_TOTAL };
     });
 }
@@ -1793,8 +1869,10 @@ function surpriseGmIds(root) {
 // Architect call settles, and no world until the new premise is written.
 function drawnDraft(draft, roll, options, gmIds) {
     const draws = drawSurprise({ seed: draft.seed, draftId: draft.id, roll, options, gmIds });
+    const kept = { ...draft };
+    delete kept.worldNotice;
     return {
-        ...draft,
+        ...kept,
         scenarioId: null,
         scenario: surpriseScenario(draws, templateSurprise(draws)),
         surprise: { roll, options, draws, ready: false, source: 'template' },
@@ -1823,14 +1901,17 @@ function startSurpriseJob(root, draft) {
 
 // Writes the words for one draw, unless the player has drawn again since.
 // Returns the world input for the settled premise, or null when stale.
-function settleSurprise(job, words, source) {
+function settleSurprise(job, words, source, notice = null) {
     return withLock(draftLockKey(job.root), () => {
         const draft = readDraft(job.root, job.draftId);
         if (!draft?.surprise || draft.surprise.roll !== job.roll) return null;
+        const surprise = { ...draft.surprise, ready: true, source };
+        if (notice) surprise.notice = notice;
+        else delete surprise.notice;
         const next = writeDraft(job.root, {
             ...draft,
             scenario: surpriseScenario(draft.surprise.draws, words),
-            surprise: { ...draft.surprise, ready: true, source },
+            surprise,
             updatedAt: now(),
         });
         return draftWorldInput(next);
@@ -1846,7 +1927,7 @@ async function executeSurprise(job) {
         fault.remaining -= 1;
         throw new Error(fault.code);
     }
-    const narrator = await narratorFor(job.root);
+    const { narrator, reason, detail } = await resolveNarrator(job.root, 'preparation');
     const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
     const jobContext = await stepContext(job.root, narrator, {
         signal: job.signal,
@@ -1860,7 +1941,8 @@ async function executeSurprise(job) {
         generate: narrator?.generate ?? null,
         namespace: `bk-surprise:${job.draftId}:${job.roll}`,
     });
-    const input = await settleSurprise(job, step.value, step.source === 'fallback' ? 'template' : 'model');
+    const failed = step.source === 'fallback' && reason !== 'offline_mode' ? stepFailure(step, reason, detail) : null;
+    const input = await settleSurprise(job, step.value, step.source === 'fallback' ? 'template' : 'model', failed);
     if (!input || job.abandoned) return;
     job.input = input;
     job.progress = { stage: 'core', completed: 0, total: WORLDGEN_TOTAL };
@@ -1874,7 +1956,7 @@ async function executeSurprise(job) {
             job.progress = progress;
         },
     });
-    await settleWorld(job, input, result.world, result.stockUsed);
+    await settleWorld(job, input, result.world, result.stockUsed, worldNotice(result, reason, detail));
 }
 
 async function executePowerCompile(job) {
@@ -1886,12 +1968,13 @@ async function executePowerCompile(job) {
     }
     const draft = readDraft(job.root, job.draftId);
     if (!draft?.scenario) return;
-    const { narrator, reason, detail: narratorDetail } = await resolveNarrator(job.root);
+    const { narrator, reason, detail: narratorDetail } = await resolveNarrator(job.root, 'preparation');
     const attachedBooks = job.lore?.books ?? draft.lore?.books ?? [];
     const directories = accountDirectories.get(job.root) ?? null;
     const loadedLore = attachedBooks.length && directories
-        ? loadLorebookEntries(directories, attachedBooks).entries
+        ? (await loadLorebookEntries(directories, attachedBooks)).entries
         : [];
+    if (job.abandoned || readDraftPowers(job.root, job.draftId)?.jobId !== job.id) return;
     const loreEntries = [...(draft.lore?.entries ?? []), ...loadedLore];
     const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
     const jobContext = narrator ? await stepContext(job.root, narrator, {
@@ -1960,6 +2043,11 @@ async function settlePowers(job, out) {
     });
 }
 
+function crashNotice(error) {
+    const detail = failureDetail(error);
+    return { reason: 'model_error', ...(detail ? { detail } : {}) };
+}
+
 async function handleJobFailure(job, error) {
     if (job.kind === 'opening') {
         job.openingDone = true;
@@ -1969,18 +2057,19 @@ async function handleJobFailure(job, error) {
         return;
     }
     if (job.kind === 'gm-adapt') {
-        await settleGm(job.root, job.gmId, { voiceSource: 'fallback', voiceReason: 'model_error' });
+        const detail = failureDetail(error);
+        await settleGm(job.root, job.gmId, { voiceSource: 'fallback', voiceReason: 'model_error', ...(detail ? { voiceDetail: detail } : {}) });
         return;
     }
     if (job.kind === 'worldgen') {
         // A crashed pipeline still leaves a playable world: the genre's stock one.
-        await settleWorld(job, job.input, stockWorld(job.input), ['all']);
+        await settleWorld(job, job.input, stockWorld(job.input), ['all'], crashNotice(error));
         return;
     }
     if (job.kind === 'scenario-surprise') {
         // Template words and the stock world: the surprise still arrives.
-        const input = job.input ?? await settleSurprise(job, templateSurprise(job.draws), 'template');
-        if (input) await settleWorld(job, input, stockWorld(input), ['all']);
+        const input = job.input ?? await settleSurprise(job, templateSurprise(job.draws), 'template', crashNotice(error));
+        if (input) await settleWorld(job, input, stockWorld(input), ['all'], crashNotice(error));
         return;
     }
     if (job.kind === 'power-compile') {
@@ -2130,24 +2219,31 @@ export async function getCampaign(accountRoot, id) {
  * refuse the choice, and neither reaches a roll, a target or an effect: J13
  * only labels the line, and J15 only reorders the code's own top three moves.
  */
-function freeActionSnapshot(root, id) {
+// The campaign as the free action will see it, or null when it can no longer
+// take one (gone, moved on, already locked in): the locked commit then answers.
+function freeActionSnapshot(root, id, body) {
+    let loaded;
     try {
-        const loaded = loadCampaign(root, id);
-        return {
-            campaign: loaded.campaign,
-            world: readWorld(root, id),
-            persona: readPersona(root, id),
-            state: loaded.state,
-        };
-    } catch {
-        return null;
+        loaded = loadCampaign(root, id);
+    } catch (error) {
+        if (error instanceof StoreError || error?.code === 'ENOENT') return null;
+        throw error;
     }
+    const { state } = loaded;
+    if (state.status !== 'active' || state.phase !== 'awaiting-choice' || body?.seq !== state.seq) return null;
+    if (state.current && state.current.turn === state.turn && state.current.choiceId) return null;
+    return {
+        campaign: loaded.campaign,
+        world: readWorld(loaded.dir),
+        persona: readPersona(loaded.dir),
+        state,
+    };
 }
 
-async function adjudicateFreeActionForChoose(root, id, rawFreeAction, decision, concurrency) {
-    const rawText = String(rawFreeAction ?? '').trim();
+async function adjudicateFreeActionForChoose(root, id, body, decision, concurrency) {
+    const rawText = String(body?.freeAction ?? '').trim();
     if (!rawText) return { adjudication: null, voiceSheet: null };
-    const snap = freeActionSnapshot(root, id);
+    const snap = freeActionSnapshot(root, id, body);
     if (!snap) return { adjudication: null, voiceSheet: null };
     const { campaign, world, persona, state } = snap;
     const voiceSheet = gmVoiceFor(campaign).voiceSheet;
@@ -2168,45 +2264,31 @@ async function adjudicateFreeActionForChoose(root, id, rawFreeAction, decision, 
         };
     }
 
-    const inventory = (state.sheet?.inventory ?? [])
-        .filter(item => item && (item.qty ?? 1) > 0)
-        .map(item => item.name || item.id || item.key)
-        .filter(Boolean);
-    const powers = (state.sheet?.powers ?? [])
-        .map(power => power.name || power.id)
-        .filter(Boolean);
-    const npcs = (state.scene?.npcsPresent ?? [])
-        .filter(npcId => state.npcs?.[npcId]?.alive !== false)
-        .map(npcId => state.npcs?.[npcId]?.name || npcId);
-    const foes = battle
-        ? Object.values(battle.enemies ?? {}).filter(enemy => !enemy.downed && !enemy.out).map(enemy => enemy.name || enemy.id)
-        : [];
-
+    const scene = freeActionScene(state, world);
+    const names = list => list.map(entry => entry.name);
     const runJ13 = () => (decision
         ? guardFreeAction(decision, {
             freeAction: rawText,
             sceneTitle: state.scene?.title ?? '',
             mode: battle ? `battle (${battle.frame})` : 'exploration',
-            inventory,
-            powers,
-            npcs,
-            foes,
+            inventory: names(scene.items),
+            powers: names(scene.powers),
+            npcs: names(scene.npcs),
+            foes: names(scene.foes),
             limit: 'choose',
         })
         : Promise.resolve(null));
 
+    let failure = null;
+    const houseRuling = () => adjudicateFreeActionDeterministic(rawText, { state, world, battle });
     const runLlmAdjudicate = async () => {
-        if (isCampaignFenced(root, id)) {
-            return adjudicateFreeActionDeterministic(rawText, { state, world, battle });
-        }
-        const narrator = await narratorFor(root);
-        if (!narrator || isCampaignFenced(root, id)) {
-            return adjudicateFreeActionDeterministic(rawText, { state, world, battle });
-        }
+        if (isCampaignFenced(root, id)) return houseRuling();
+        const { narrator } = await resolveNarrator(root, 'adjudicator');
+        if (!narrator || isCampaignFenced(root, id)) return houseRuling();
         const controller = new AbortController();
         const unregister = runner.registerAbortable(campaignJobKey(root, id), controller);
         try {
-            const jobContext = await stepContext(root, narrator, {
+            const jobContext = await directStepContext(root, narrator, {
                 signal: controller.signal,
                 checkFence: () => isCampaignFenced(root, id),
             });
@@ -2225,11 +2307,16 @@ async function adjudicateFreeActionForChoose(root, id, rawFreeAction, decision, 
                 },
                 binding: narrator.binding,
                 generate: narrator.generate,
+                namespace: `bk-free-action:${id}:${state.seq}`,
             });
-            return step.value ?? adjudicateFreeActionDeterministic(rawText, { state, world, battle });
-        } catch {
-            return adjudicateFreeActionDeterministic(rawText, { state, world, battle });
+            if (step.source === 'fallback') failure = stepFailure(step);
+            return step.value ?? houseRuling();
+        } catch (error) {
+            const detail = failureDetail(error);
+            if (!controller.signal.aborted && !isCampaignFenced(root, id)) failure = { reason: 'model_error', ...(detail ? { detail } : {}) };
+            return houseRuling();
         } finally {
+            controller.abort();
             unregister();
         }
     };
@@ -2245,6 +2332,7 @@ async function adjudicateFreeActionForChoose(root, id, rawFreeAction, decision, 
 
     return {
         voiceSheet,
+        failure,
         adjudication: combineGuardAndAdjudication({
             rawText,
             deterministicGuard,
@@ -2268,6 +2356,7 @@ export async function choose(accountRoot, id, body) {
     let speechVoice = null;
     let freeActionAdjudication = null;
     let calloutVoice = null;
+    let judgeFailure = null;
 
     if (isFreeAction) {
         const spoken = guardedLine(body.say);
@@ -2280,19 +2369,21 @@ export async function choose(accountRoot, id, body) {
                 : Promise.resolve(null);
         };
         if (concurrency === 'single-slot') {
-            const adj = await adjudicateFreeActionForChoose(root, id, body.freeAction, decision, concurrency);
+            const adj = await adjudicateFreeActionForChoose(root, id, body, decision, concurrency);
             freeActionAdjudication = adj.adjudication;
             calloutVoice = adj.voiceSheet;
+            judgeFailure = adj.failure ?? null;
             speechVerdict = await runSpeech();
             tactics = decision ? await waitForTactics(root, id) : null;
         } else {
             const [adj, speechRes, tacticsRes] = await Promise.all([
-                adjudicateFreeActionForChoose(root, id, body.freeAction, decision, concurrency),
+                adjudicateFreeActionForChoose(root, id, body, decision, concurrency),
                 runSpeech(),
                 decision ? waitForTactics(root, id) : Promise.resolve(null),
             ]);
             freeActionAdjudication = adj.adjudication;
             calloutVoice = adj.voiceSheet;
+            judgeFailure = adj.failure ?? null;
             speechVerdict = speechRes;
             tactics = tacticsRes;
         }
@@ -2321,6 +2412,12 @@ export async function choose(accountRoot, id, body) {
     if (!result.duplicate && result.ruling?.callout) {
         const gmLine = calloutLineFor(calloutVoice, body.freeAction);
         extra.callout = { ...result.ruling.callout, ...(gmLine ? { gmLine } : {}) };
+    }
+    if (!result.duplicate) {
+        // A free action the house rules judged after a failed model call says why on the table.
+        if (judgeFailure) sideNotices.set(streamKey(root, id), { step: 'turn', ...judgeFailure });
+        else sideNotices.delete(streamKey(root, id));
+        if (judgeFailure) extra.judgement = { source: 'code', ...judgeFailure };
     }
     return { status: 202, body: { seq: view.state.seq, ruling: result.ruling, duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
 }
@@ -2781,9 +2878,9 @@ export async function suggestCharacter(accountRoot, directories, body) {
         description: sanitiseText(detail.description, { max: PERSONA_CAPS.description, stripInstructions: true }),
         notes: notes.map(note => ({ id: note.id, name: note.name, description: sanitiseText(note.description, { max: PERSONA_CAPS.note, stripInstructions: true }) })),
     };
-    const narrator = await narratorFor(root);
+    const { narrator, reason: narratorReason, detail: narratorDetail } = await resolveNarrator(root, 'preparation');
     const prose = normaliseProseSettings(readSettings(root).values?.prose);
-    const step = await runBkModelStep(createStepContext({ directories: narrator?.directories ?? null, limits: narrator?.limits ?? null }), {
+    const step = await runBkModelStep(await directStepContext(root, narrator), {
         module: pcSuggestModule,
         ctx: { persona, prose, allowNames: persona?.name ? [persona.name] : [], limits: narrator?.limits ?? null },
         binding: narrator?.binding ?? null,
@@ -2797,6 +2894,7 @@ export async function suggestCharacter(accountRoot, directories, body) {
         label: ARCHETYPES[archetype].label,
         reasons: Array.isArray(value?.reasons) ? value.reasons.slice(0, 3) : [],
         source: step.source === 'fallback' ? 'code' : 'model',
+        ...(step.source === 'fallback' ? stepFailure(step, narratorReason, narratorDetail) : {}),
     };
 }
 
@@ -2887,7 +2985,7 @@ export async function beginCampaign(accountRoot, body) {
     try {
         const result = await beginWith(root, body, withMemberPowers(root, powersDraftId, entry), {
             powersDraftId,
-            assertSetup: claim ? () => assertBeginClaim(root, claim, powersDraftId) : null,
+            assertSetup: claim ? () => assertBeginClaim(root, claim, powersDraftId, { scenarioId: body.scenarioId, powersRevision: body.powersRevision }) : null,
         });
         if (claim) await consumeBeginClaim(root, claim);
         return result;
@@ -2914,14 +3012,20 @@ function releaseBeginClaim(claim) {
 }
 
 // Runs inside the publication lock, just before the campaign is created.
-function assertBeginClaim(root, claim, powersDraftId) {
+function assertBeginClaim(root, claim, powersDraftId, { scenarioId = null, powersRevision = null } = {}) {
     for (const [draftId, revision] of Object.entries(claim.revisions)) {
         if (readDraft(root, draftId)?.revision !== revision) {
             throw new StoreError(409, 'stale_revision', 'This setup changed while the adventure was starting. Review it and try again.');
         }
     }
-    if (powersDraftId && readDraftPowers(root, powersDraftId)?.status === 'compiling') {
+    const powers = powersDraftId ? readDraftPowers(root, powersDraftId) : null;
+    if (powers?.status === 'compiling') {
         throw new StoreError(409, 'powers_compiling', 'Your powers are still being written. Try again when they are ready.');
+    }
+    // The sheet shown at Begin must be this scenario's, at the revision the player accepted.
+    if (powersDraftId && ((scenarioId && readDraft(root, powersDraftId)?.scenarioId !== scenarioId)
+        || (Number.isInteger(powersRevision) && powers?.revision !== powersRevision))) {
+        throw new StoreError(409, 'powers_changed', 'Your powers changed or belong to another scenario. Review them and try again.');
     }
 }
 
@@ -3353,6 +3457,7 @@ export async function putDraft(accountRoot, id, body) {
             next.worldReady = false;
             next.worldInputHash = null;
             next.stockUsed = [];
+            delete next.worldNotice;
             dropDraftWorld(root, id);
         }
         writeDraft(root, next);
@@ -3406,6 +3511,8 @@ function powersView(draft, powers) {
     const genreId = draft.scenario?.genre ?? null;
     const tier = powers?.tier ?? draft.scenario?.recommendedTier ?? 'alley-cat';
     const budget = TIERS[tier] ? budgetFor(tier) : null;
+    // A code-read or stock sheet that stood in for a failed model request.
+    const stockReason = (powers?.source === 'code' || powers?.source === 'fit') && Boolean(powers.reason);
     return {
         draftId: draft.id,
         revision: powers?.revision ?? 0,
@@ -3420,8 +3527,8 @@ function powersView(draft, powers) {
         typed: powers?.typed ?? '',
         source: powers?.source ?? null,
         // Why the sheet came from code rather than the model (never a connection detail).
-        reason: powers?.source === 'code' ? (powers.reason ?? null) : null,
-        reasonDetail: powers?.source === 'code' ? failureDetail(powers.reasonDetail) : '',
+        reason: stockReason ? powers.reason : null,
+        reasonDetail: stockReason ? failureDetail(powers.reasonDetail) : '',
         genreId,
         stock: genreId ? stockOptions(genreId) : [],
         ...(Array.isArray(powers?.fits) ? { fits: powers.fits.filter(id => (powers.cards ?? []).some(card => card.id === id)) } : {}),
@@ -3636,9 +3743,14 @@ export async function beginDraft(accountRoot, id, body) {
         const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
         const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), {
             powersDraftId,
-            assertSetup: () => assertBeginClaim(root, claim, powersDraftId),
+            assertSetup: () => assertBeginClaim(root, claim, powersDraftId, {
+                scenarioId: powersDraftId !== id ? draft.scenarioId : null,
+                powersRevision: body.powersRevision,
+            }),
         });
         await consumeBeginClaim(root, claim);
+        const campaignId = result?.body?.campaignId;
+        if (campaignId && draft.worldNotice?.reason) sideNotices.set(streamKey(root, campaignId), { step: 'world', ...draft.worldNotice });
         return result;
     } finally {
         releaseBeginClaim(claim);
@@ -5494,6 +5606,7 @@ export const testing = Object.freeze({
         jobFaults.clear();
         tacticJobs.clear();
         storytellerNotices.clear();
+        sideNotices.clear();
         jobProgress.clear();
     },
 });

@@ -34,12 +34,13 @@ export function sealedWorldView(world) {
  * @param {{roll: number, ready: boolean, options: object, draws: object}} surprise
  */
 export function surpriseView(surprise) {
-    const { roll, ready, options, draws } = surprise;
+    const { roll, ready, options, draws, notice } = surprise;
     return {
         roll,
         ready,
         options: clone(options),
         picks: { gm: draws.gm ?? null, tier: draws.tier ?? null },
+        ...(notice?.reason ? { notice: clone(notice) } : {}),
     };
 }
 
@@ -80,6 +81,7 @@ export function publicDraftView(draft, world, job, art = null) {
             prebuilt: draft.prebuilt === true,
             worldReady: Boolean(world),
             stockUsed: draft.stockUsed ?? [],
+            ...(draft.worldNotice?.reason ? { notice: clone(draft.worldNotice) } : {}),
             updatedAt: draft.updatedAt,
             ...(art ? { art: publicDraftArt(art) } : {}),
         },

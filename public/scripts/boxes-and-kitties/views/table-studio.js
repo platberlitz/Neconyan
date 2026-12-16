@@ -15,6 +15,7 @@ import { createTropeGuardControls } from '../components/trope-guard-controls.js'
 import { createLookEditor } from '../components/look-editor.js';
 import { createDialogueColoursPanel } from '../components/dialogue-colours.js';
 import { renderAside, renderBubble } from '../components/bubble.js';
+import { putSettingsPatch } from '../components/settings-patch.js';
 import { classifyBubbleToneDetail, isAutoComicEnabled } from '../shared/bubble-tone.js';
 import {
     DEFAULT_DESKTOP_PRESET,
@@ -658,38 +659,21 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         await saving;
     }
 
-    async function setSpokenLore(next) {
-        await flush();
+    async function savePref(patch, said) {
         try {
-            look.adopt(await api.putSettings(look.get().revision, { spokenLinesWakeLore: next }));
-            say(next ? 'Spoken lines can wake lore entries.' : 'Spoken lines no longer wake lore entries.');
+            await putGlobalSetting(patch);
+            say(said);
         } catch (error) {
-            if (error?.name === 'AbortError') return;
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                look.adopt(error.data.settings);
-                say('Your settings changed on another device. Showing the latest.');
-            } else {
-                say(error?.message || 'That setting could not be saved.');
-            }
+            if (error?.name !== 'AbortError') say(error?.message || 'That setting could not be saved.');
         }
-        groupSections();
     }
 
-    async function setWebSearch(next) {
-        await flush();
-        try {
-            look.adopt(await api.putSettings(look.get().revision, { webSearch: next }));
-            say(next === 'off' ? 'Default Web Search turned off.' : `Default Web Search set to ${next}.`);
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                look.adopt(error.data.settings);
-                say('Your settings changed on another device. Showing the latest.');
-            } else {
-                say(error?.message || 'That setting could not be saved.');
-            }
-        }
-        groupSections();
+    function setSpokenLore(next) {
+        return savePref({ spokenLinesWakeLore: next }, next ? 'Spoken lines can wake lore entries.' : 'Spoken lines no longer wake lore entries.').then(groupSections);
+    }
+
+    function setWebSearch(next) {
+        return savePref({ webSearch: next }, next === 'off' ? 'Default Web Search turned off.' : `Default Web Search set to ${next}.`).then(groupSections);
     }
 
     function webSearchField() {
@@ -1302,19 +1286,12 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
 
     async function putGlobalSetting(patch) {
         await flush();
-        try {
-            const saved = await api.putSettings(look.get().revision, patch);
-            look.adopt(saved);
-            return saved;
-        } catch (error) {
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                look.adopt(error.data.settings);
-                const retry = await api.putSettings(look.get().revision, patch);
-                look.adopt(retry);
-                return retry;
-            }
+        const saved = await putSettingsPatch(api, look.get(), patch).catch(error => {
+            if (error?.data?.settings) look.adopt(error.data.settings);
             throw error;
-        }
+        });
+        look.adopt(saved);
+        return saved;
     }
 
     function adoptCampaign(payload) {
@@ -1347,19 +1324,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         if (!campaignId || !api.putTable) return saveDefaultCustomPrompt(next);
         const text = String(next ?? '');
         await putCampaignTable({ customPrompt: text });
-        await putGlobalSetting({ customPrompt: text }).catch(() => {});
-        say('Campaign narrator notes saved.');
-        return 'Campaign narrator notes saved.';
+        // The default notes lead the prompt, so a failed default save is reported, not hidden.
+        const said = await putGlobalSetting({ customPrompt: text }).then(() => 'Campaign narrator notes saved.', error => `Saved for this campaign, but your default notes still apply: ${error?.message || 'they could not be saved'}`);
+        say(said);
+        return said;
     }
 
-    async function saveDefaultWriteForPlayer(next) {
-        const enabled = Boolean(next);
-        try {
-            await putGlobalSetting({ writeForPlayer: enabled });
-            say(enabled ? 'Default persona voice turned on for new campaigns.' : 'Default persona voice turned off.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') say(error?.message || 'That setting could not be saved.');
-        }
+    function saveDefaultWriteForPlayer(next) {
+        return savePref({ writeForPlayer: Boolean(next) }, next ? 'Default persona voice turned on for new campaigns.' : 'Default persona voice turned off.');
     }
 
     async function saveCampaignWriteForPlayer(next) {

@@ -117,7 +117,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
 
     // Typed powers read by the house rules because no model answered.
     function drawNotice() {
-        const reason = view?.status === 'ready' && view.source === 'code' ? view.reason : null;
+        const reason = view?.status === 'ready' ? view.reason : null;
         noticeHost.replaceChildren(...[reason ? storytellerNotice({ step: 'powers', reason }, {
             onSettings,
             text: `The house rules read your powers, because ${reasonClause(reason, view.reasonDetail)}.`,
@@ -176,22 +176,33 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         return (view?.stock || []).filter(option => !taken.has(option.name) && option.name !== card.name);
     }
 
-    async function swap(card, option) {
-        if (!view || busy) return;
+    // A reply for a scenario the player has left is dropped.
+    async function change(patch, done, fail) {
+        if (!view || view.status !== 'ready' || busy) return;
+        const mine = token;
         busy = true;
         showError('');
         refreshControls();
         try {
-            const next = await api.putPowers(view.draftId, { revision: view.revision, swap: { out: card.id, in: option.id } });
+            const next = await api.putPowers(view.draftId, { revision: view.revision, ...patch });
+            if (mine !== token) return;
             view = next;
+            done?.();
+        } catch (failure) {
+            if (mine === token) showError(failure?.message || fail);
+        } finally {
+            if (mine === token) {
+                busy = false;
+                renderSheet();
+            }
+        }
+    }
+
+    function swap(card, option) {
+        return change({ swap: { out: card.id, in: option.id } }, () => {
             openSwap = '';
             status.textContent = `${option.name} took the place of ${card.name}.`;
-        } catch (failure) {
-            showError(failure?.message || 'That swap did not work. Try another power.');
-        } finally {
-            busy = false;
-            renderSheet();
-        }
+        }, 'That swap did not work. Try another power.');
     }
 
     function powerItem(card) {
@@ -262,7 +273,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
     }
 
     async function run(useFit) {
-        const { tier, persona } = current();
+        const { tier, persona, lore } = current();
         const typed = String(textarea.value ?? '').trim();
         if (busy || (!useFit && !typed)) return;
         busy = true;
@@ -272,16 +283,20 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         workingCard.setActive(true);
         workingCard.setLabel(useFit ? 'Picking powers that fit the setting...' : 'Compiling your powers...');
         refreshControls();
+        let id = '';
         try {
-            const id = await draftId();
+            id = await draftId();
+            if (mine !== token) return;
             if (!id) throw new Error('Pick a scenario first.');
             const body = {
                 revision: view?.draftId === id ? Number(view.revision) || 0 : 0,
                 tier,
                 ...(useFit ? { fit: true } : { typed }),
                 ...(persona ? { persona } : {}),
+                ...(lore ? { lore } : {}),
             };
             const sent = await api.compilePowers(id, body);
+            if (mine !== token) return;
             view = sent?.powers || null;
             const done = await waitForSheet(id, mine);
             if (mine !== token) return;
@@ -291,6 +306,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         } catch (failure) {
             if (mine !== token) return;
             if (failure?.code === 'unknown_draft' && current().card) drafts.delete(current().card.id);
+            if (failure?.code === 'draft_changed' && id) view = await api.powers(id).catch(() => view);
             status.textContent = '';
             showError(failure?.message || 'Your powers could not be compiled. Try again.');
         } finally {
@@ -311,7 +327,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
             return;
         }
         scenarioKey = key;
-        token += 1;
+        const mine = ++token;
         busy = false;
         workingCard.setActive(false);
         view = null;
@@ -320,21 +336,24 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         showError('');
         renderSheet();
         drawNotice();
+        void restore(mine);
     }
 
-    async function setTier(tier) {
+    // Back on a known scenario: its latest sheet, once any compile still running ends.
+    async function restore(mine) {
+        const { card } = current();
+        const id = card?.source === 'surprise' ? card.draftId : drafts.get(card?.id);
+        let known = id && await api.powers(id).catch(() => null);
+        if (known?.status === 'compiling') known = await waitForSheet(id, mine).catch(() => null);
+        if (mine !== token || !known?.draftId || known.status === 'none') return;
+        view = known;
+        renderSheet();
+        drawNotice();
+    }
+
+    function setTier(tier) {
         refreshBudget();
-        if (!view || view.status !== 'ready' || view.tier === tier || busy) return;
-        busy = true;
-        refreshControls();
-        try {
-            view = await api.putPowers(view.draftId, { revision: view.revision, tier });
-        } catch (failure) {
-            showError(failure?.message || 'Your powers could not follow the new difficulty.');
-        } finally {
-            busy = false;
-            renderSheet();
-        }
+        if (view?.tier !== tier) change({ tier }, null, 'Your powers could not follow the new difficulty.');
     }
 
     renderSheet();
@@ -345,10 +364,14 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
     return {
         element,
         reset,
-        // Begin waits up to 15 s.
-        settle: async () => { for (let i = 0; busy && i < 50; i += 1) await new Promise(done => setTimeout(done, 300)); },
-        setTier: tier => void setTier(tier),
+        // False while a requested sheet is still compiling.
+        settle: async () => {
+            for (let i = 0; busy && i < 200; i += 1) await new Promise(done => setTimeout(done, 300));
+            return !busy && view?.status !== 'compiling';
+        },
+        setTier,
         // The draft that holds an accepted sheet, for Begin to freeze.
         draftId: () => (view?.status === 'ready' && (view.cards || []).length ? view.draftId : ''),
+        revision: () => view?.revision,
     };
 }

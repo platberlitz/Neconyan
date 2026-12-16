@@ -84,6 +84,21 @@ function positive(value) {
     return Number.isFinite(number) && number > 0 ? Math.floor(number) : null;
 }
 
+/** Time kept back from the job deadline when optional work (editors, card refinement) runs. */
+export const OPTIONAL_STEP_RESERVE_MS = 30_000;
+
+/**
+ * A step context for optional work whose deadline ends strictly before the
+ * job's own, so a slow editor gives up while the valid primary result can
+ * still be committed. Null when no time is left for optional work.
+ */
+export function optionalStepContext(jobContext) {
+    if (!jobContext?.deadlineAt) return jobContext ?? null;
+    const remaining = jobContext.deadlineAt - Date.now();
+    const deadlineAt = jobContext.deadlineAt - Math.min(OPTIONAL_STEP_RESERVE_MS, Math.floor(remaining / 2));
+    return deadlineAt > Date.now() ? { ...jobContext, deadlineAt } : null;
+}
+
 /**
  * The output budget for one request: always at least BK_OUTPUT_FLOOR (16,384),
  * or the connection's own higher limit. Never clamps below BK_OUTPUT_FLOOR even
@@ -317,6 +332,15 @@ function check(module, text, ctx) {
     }
     const verdict = module.validate(parsed, ctx);
     return verdict.ok ? { ok: true, value: verdict.value ?? parsed, advisories: verdict.advisories ?? [] } : { ok: false, errors: verdict.errors ?? ['invalid'] };
+}
+
+// The failed reply as the model wrote it, with the requested prefix added
+// only when the reply does not already begin with it.
+export function withReplyPrefix(text, prefill) {
+    const reply = String(text ?? '');
+    const prefix = String(prefill ?? '');
+    if (!prefix.trim() || reply.trimStart().startsWith(prefix.trim())) return reply;
+    return `${prefix}${reply}`;
 }
 
 function withoutPrefill(messages) {
@@ -709,7 +733,7 @@ export async function runBkModelStep(jobContext, {
         jobContext.onStep?.({ step: module.id, phase: 'retrying', attempt: attemptNum, role: resolved.role });
         const repairMessages = [
             ...withoutPrefill(built.messages),
-            ...(first.text ? [{ role: 'assistant', content: `${built.prefill ?? ''}${first.text}`.slice(0, 4000) }] : []),
+            ...(first.text ? [{ role: 'assistant', content: withReplyPrefix(first.text, built.prefill).slice(0, 4000) }] : []),
             { role: 'user', content: module.repairHint(candidateErrors) },
             ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
         ];

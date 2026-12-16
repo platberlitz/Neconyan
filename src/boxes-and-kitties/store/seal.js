@@ -185,6 +185,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
             text: state.epilogue.text,
             source: state.epilogue.source,
             ...(publicLines(state.epilogue.lines) ? { lines: publicLines(state.epilogue.lines) } : {}),
+            ...(state.epilogue.notice ? { notice: clone(state.epilogue.notice) } : {}),
         } : null,
         epitaph: state.epilogue?.epitaph ?? '',
         customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',

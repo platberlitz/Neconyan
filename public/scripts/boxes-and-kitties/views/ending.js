@@ -1,6 +1,7 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
+import { storytellerNotice } from '../components/storyteller.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel } from '../shared/labels.js';
 
@@ -101,6 +102,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
                 ? h('div', { class: 'bk-narration bk-epilogue', dataset: { i18nIgnore: '' } }, epilogue.map(text => h('p', { text })))
                 : null,
             epitaph ? h('p', { class: 'bk-epitaph', dataset: { i18nIgnore: '' }, text: epitaph }) : null,
+            storytellerNotice(chronicle.epilogue?.notice),
             h('div', { class: 'bk-ceremony' }, [
                 h('div', { class: 'bk-wax', role: 'img', 'aria-label': `${endingClassLabel(cls)} seal` }, [
                     icon(ENDING_ICONS[cls] || 'fa-book'),

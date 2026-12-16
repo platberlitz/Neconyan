@@ -263,9 +263,12 @@ export function publicPack(pack) {
         ...(pack.kind === 'custom' ? {
             voiceSource: pack.voiceSource ?? 'fallback',
             voiceReason: FALLBACK_REASONS.has(pack.voiceReason) ? pack.voiceReason : null,
+            ...(FALLBACK_REASONS.has(pack.voiceReason) && typeof pack.voiceDetail === 'string' && pack.voiceDetail
+                ? { voiceDetail: pack.voiceDetail.slice(0, 200) }
+                : {}),
             notice: Boolean(pack.notice),
         } : {}),
     };
 }
 
-const FALLBACK_REASONS = new Set(['no_connection', 'model_error', 'empty_reply', 'offline_mode']);
+const FALLBACK_REASONS = new Set(['no_connection', 'model_error', 'empty_reply', 'offline_mode', 'timeout', 'context_too_small']);

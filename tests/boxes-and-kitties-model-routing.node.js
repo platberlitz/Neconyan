@@ -11,6 +11,7 @@ import { after, describe, it } from 'node:test';
 import {
     MAX_FALLBACKS,
     expandRoleChoices,
+    resolveRoleCandidates,
     roleForModuleId,
     validateChoice,
     validateDecisionFallbacks,
@@ -26,7 +27,7 @@ import {
     runBkRewrite,
 } from '../src/boxes-and-kitties/run-step.js';
 import { askDecision, createDecision, decisionPresetOptions, inspectDecisionOptions, resolveDecisionChain } from '../src/boxes-and-kitties/decision.js';
-import { getSettings, putSettings, rememberDirectories } from '../src/boxes-and-kitties/service.js';
+import { beginCampaign, createDraft, getSettings, putSettings, rememberDirectories, suggestCharacter, testing } from '../src/boxes-and-kitties/service.js';
 
 const tempDirs = [];
 function makeTempDir(prefix) {
@@ -147,6 +148,9 @@ describe('Boxes & Kitties Wave 1B: model-routing schema & validation', () => {
         assert.equal(roleForModuleId('scene-extract'), 'turnChecks');
         assert.equal(roleForModuleId('choices'), 'turnChecks');
         assert.equal(roleForModuleId('worldgen'), 'preparation');
+        for (const part of ['core', 'cast', 'places', 'loot', 'calamities', 'finale', 'endings', 'encounters', 'bestiary']) {
+            assert.equal(roleForModuleId(`worldgen-${part}`), 'preparation', part);
+        }
         assert.equal(roleForModuleId('surprise'), 'preparation');
         assert.equal(roleForModuleId('gm-voice'), 'preparation');
         assert.equal(roleForModuleId('pc-suggest'), 'preparation');
@@ -661,5 +665,167 @@ describe('Boxes & Kitties Wave 1B: Settings persistence & service validation', (
         assert.equal(res.route.profileId, 'adj-backup');
         assert.deepEqual(seen.map(s => s.id), ['adj-primary', 'adj-backup']);
         assert.ok(seen.every(s => s.maxTokens >= 16384));
+    });
+});
+
+describe('Boxes & Kitties Wave 3B: every model call follows its own role', () => {
+    const PROFILES = ['main', 'prep', 'alt', 'judge'];
+    const stepOf = request => String(request.stepNamespace).replace(/:(?:repair|fb\d+)$/, '').replace(/:fb\d+:repair$/, '').split(':').at(-1);
+
+    function recorder({ fail = {}, material = {}, captureFail = {} } = {}) {
+        const calls = [];
+        const modules = {
+            profiles: {
+                captureGenerationBinding(_directories, selection) {
+                    const id = selection.kind === 'profile' ? selection.profileId : 'current';
+                    if (captureFail[id]) throw new Error(captureFail[id]);
+                    const backend = material[id]?.backend ?? 'chat';
+                    return { kind: selection.kind, profileId: selection.kind === 'profile' ? id : null, backend, fingerprint: `fp-${id}` };
+                },
+                resolveGenerationProfile: (_directories, binding) => material[binding?.profileId ?? 'current'] ?? { backend: 'chat', preset: {}, active: { openai_max_tokens: 300 } },
+                getChatProfileContextLimit: () => 200000,
+            },
+            service: {
+                runChatProfile: async request => {
+                    const profile = request.binding?.profileId ?? 'current';
+                    calls.push({ profile, step: stepOf(request), maxTokens: request.maxTokens });
+                    if (fail[profile]) throw Object.assign(new Error(`Upstream overloaded on ${profile}`), { providerStatus: 503 });
+                    return { text: ' The lantern swings and the quay waits for your move.', model: profile };
+                },
+            },
+            version: { getSettingsRevision: () => 7 },
+        };
+        return { calls, modules };
+    }
+
+    async function routed(t, generation, { patch = {}, extra = {} } = {}) {
+        const base = makeTempDir('neconyan-bk-routes-');
+        const accountRoot = path.join(base, 'default-user');
+        const avatars = path.join(accountRoot, 'User Avatars');
+        fs.mkdirSync(avatars, { recursive: true });
+        fs.writeFileSync(path.join(avatars, 'wren.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+        fs.writeFileSync(path.join(accountRoot, 'settings.json'), JSON.stringify({
+            main_api: 'openai',
+            active_generation: { api: 'openai', source: 'openai', model: 'mock-active' },
+            extension_settings: { connectionManager: { selectedProfile: 'main', profiles: PROFILES.map(id => ({ id, name: id })) } },
+            power_user: { personas: { 'wren.png': 'Wren Hollow' }, persona_descriptions: { 'wren.png': { description: 'Wren reads old maps by candlelight and duels at dawn.' } } },
+            ...extra,
+        }));
+        const directories = { root: accountRoot, avatars };
+        rememberDirectories(accountRoot, directories);
+        testing.setGenerationModules(generation.modules);
+        t.after(async () => {
+            await testing.idle();
+            testing.setGenerationModules(null);
+            testing.restart();
+        });
+        const settings = await getSettings(accountRoot);
+        await putSettings(accountRoot, { revision: settings.revision, patch });
+        return { accountRoot, directories };
+    }
+
+    const prepSteps = call => call.step === 'surprise' || call.step === 'pc-suggest' || call.step.startsWith('worldgen-');
+
+    it('sends Surprise, every world part and character suggestions to Preparation, and its fallback when it fails', async t => {
+        const generation = recorder({ fail: { prep: true } });
+        const { accountRoot, directories } = await routed(t, generation, {
+            patch: {
+                narrator: { kind: 'profile', profileId: 'main' },
+                preparation: { primary: { kind: 'profile', profileId: 'prep' }, fallbacks: [{ kind: 'profile', profileId: 'alt' }] },
+            },
+        });
+        const made = await createDraft(accountRoot, { surprise: { genres: [], gm: false, tier: false, ironcat: false } });
+        assert.equal(made.status, 201, JSON.stringify(made.body));
+        await testing.idle();
+        const suggested = await suggestCharacter(accountRoot, directories, { personaId: 'wren.png', noteIds: [] });
+        const prep = generation.calls.filter(prepSteps);
+        const steps = new Set(prep.map(call => call.step));
+        for (const step of ['surprise', 'worldgen-core', 'worldgen-cast', 'worldgen-places', 'worldgen-endings', 'pc-suggest']) {
+            assert.ok(steps.has(step), `${step} was asked: ${[...steps].join(', ')}`);
+        }
+        assert.ok(prep.every(call => call.profile === 'prep' || call.profile === 'alt'), JSON.stringify(prep));
+        assert.ok(!generation.calls.some(call => prepSteps(call) && call.profile === 'main'), 'the Storyteller never prepared');
+        for (const step of steps) {
+            const order = prep.filter(call => call.step === step).map(call => call.profile);
+            assert.equal(order[0], 'prep', `${step} tried Preparation first`);
+            assert.ok(order.includes('alt'), `${step} fell over to the fallback: ${order.join(', ')}`);
+        }
+        assert.ok(prep.every(call => call.maxTokens >= 16384));
+        assert.ok(['model', 'code'].includes(suggested.source));
+    });
+
+    it('a stock suggestion says what the provider answered', async t => {
+        const generation = recorder({ fail: { prep: true, alt: true } });
+        const { accountRoot, directories } = await routed(t, generation, {
+            patch: { preparation: { primary: { kind: 'profile', profileId: 'prep' }, fallbacks: [{ kind: 'profile', profileId: 'alt' }] } },
+        });
+        const suggested = await suggestCharacter(accountRoot, directories, { personaId: 'wren.png', noteIds: [] });
+        assert.equal(suggested.source, 'code');
+        assert.equal(suggested.reason, 'model_error');
+        assert.equal(suggested.detail, 'HTTP 503: Upstream overloaded on alt');
+    });
+
+    it('a working specialist serves its own tasks when the main connection is missing, and Offline still stops it', async t => {
+        const generation = recorder();
+        const { accountRoot } = await routed(t, generation, {
+            patch: {
+                narrator: { kind: 'profile', profileId: 'gone' },
+                preparation: { primary: { kind: 'profile', profileId: 'prep' }, fallbacks: [] },
+            },
+        });
+        await createDraft(accountRoot, { surprise: { genres: [], gm: false, tier: false, ironcat: false } });
+        await testing.idle();
+        const prep = generation.calls.filter(prepSteps);
+        assert.ok(prep.length > 0, 'Preparation still worked without a Storyteller');
+        assert.ok(prep.every(call => call.profile === 'prep'));
+
+        const settings = await getSettings(accountRoot);
+        await putSettings(accountRoot, { revision: settings.revision, patch: { narrator: { kind: 'none' } } });
+        const before = generation.calls.length;
+        await createDraft(accountRoot, { surprise: { genres: [], gm: false, tier: false, ironcat: false } });
+        await testing.idle();
+        assert.equal(generation.calls.length, before, 'Offline makes no requests at all');
+    });
+
+    it('tries a saved fallback even when Current points at it but cannot be read', () => {
+        const values = { narrator: { kind: 'active' }, narratorFallbacks: [{ kind: 'profile', profileId: 'backup' }] };
+        const accountSettings = { extension_settings: { connectionManager: { selectedProfile: 'backup' } } };
+        const broken = resolveRoleCandidates('story', {
+            values,
+            accountSettings,
+            isConfigured: () => true,
+            capture: choice => {
+                if (choice.kind === 'active') throw new Error('Save the current active provider before generating a reply.');
+                return { kind: 'profile', profileId: choice.profileId, backend: 'chat', fingerprint: 'fp-backup' };
+            },
+        });
+        assert.deepEqual(broken.candidates.map(entry => [entry.choice.kind, Boolean(entry.binding)]), [['active', false], ['profile', true]]);
+
+        const working = resolveRoleCandidates('story', {
+            values,
+            accountSettings,
+            isConfigured: () => true,
+            capture: choice => ({ kind: choice.kind, profileId: choice.profileId ?? null, backend: 'chat', fingerprint: 'fp-backup' }),
+        });
+        assert.equal(working.candidates.length, 1, 'a working Current already covers the same profile');
+    });
+
+    it('keeps a higher configured text or legacy reply length and never asks for less than 16,384', async t => {
+        for (const [backend, root, expected] of [
+            ['text', { amount_gen: 32768 }, 32768],
+            ['kobold', { amount_gen: 20000 }, 20000],
+            ['chat', { amount_gen: 50000 }, 16384],
+        ]) {
+            const generation = recorder({ material: { current: { backend, preset: {}, active: backend === 'chat' ? { openai_max_tokens: 300 } : {} } } });
+            const { accountRoot } = await routed(t, generation, { patch: { narrator: { kind: 'active' }, narratorFallbacks: [] }, extra: root });
+            const begun = await beginCampaign(accountRoot, { scenarioId: 'the-lantern-below', tier: 'alley-cat', length: 'standard', character: { name: 'Pip', archetype: 'scout' }, accept: true });
+            assert.equal(begun.status, 201);
+            await testing.idle();
+            const opening = generation.calls.find(call => call.step === 'opening');
+            assert.ok(opening, `${backend}: the opening was asked`);
+            assert.equal(opening.maxTokens, expected, backend);
+            testing.setGenerationModules(null);
+            testing.restart();
+        }
     });
 });

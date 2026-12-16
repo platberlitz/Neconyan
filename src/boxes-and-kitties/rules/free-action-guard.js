@@ -94,7 +94,7 @@ function ownsTerm(term, ctx) {
         if ((item?.uses ?? 1) <= 0) continue;
         ownedPool.push(item.name, item.key, item.consumable, item.tag);
     }
-    for (const power of sheet?.powers || []) {
+    for (const power of [...(sheet?.powers || []), ...(ctx?.state?.powers?.cards || [])]) {
         ownedPool.push(power?.name, power?.id);
     }
     for (const power of ctx?.battle?.actors?.pc?.powers || []) {

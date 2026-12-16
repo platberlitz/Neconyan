@@ -60,6 +60,27 @@ export function preservesAsideSpeakers(beforeLines, afterLines) {
 }
 
 /**
+ * The accepted draft with only its spoken @say text taken from the edit, or
+ * null when the edit changed the ordered tag, speaker or expression layout.
+ * Narration, asides, player lines, the epitaph and the prop stay verbatim.
+ */
+export function mergeSpokenEdits(draft, editedLines) {
+    const before = Array.isArray(draft?.lines) ? draft.lines : [];
+    const after = Array.isArray(editedLines) ? editedLines : [];
+    if (before.length !== after.length) return null;
+    const lines = [];
+    for (let i = 0; i < before.length; i += 1) {
+        const was = before[i];
+        const now = after[i];
+        if (was?.tag !== now?.tag || (was.speaker ?? null) !== (now.speaker ?? null) || (was.expression ?? null) !== (now.expression ?? null)) return null;
+        const text = was.tag === 'say' && String(now.text ?? '').trim() ? now.text : was.text;
+        lines.push({ ...was, text });
+    }
+    const chars = lines.reduce((sum, line) => sum + String(line.text ?? '').length, 0);
+    return { ...draft, ok: true, lines, chars };
+}
+
+/**
  * Resolves which post-narration polish passes should run.
  * Locked Q2 default ('auto'): Off on Swift, Proofreader On on Careful.
  */
@@ -324,6 +345,11 @@ function makePolishModule({ id, sourceTemplateId, systemPrompt, epilogue = false
                 if (beforeNonSay.length !== afterNonSay.length) {
                     return { ok: false, errors: ['humaniser-altered-narration-count'] };
                 }
+                const merged = mergeSpokenEdits(ctx.draftParsed, parsed.lines);
+                if (!merged) return { ok: false, errors: ['humaniser-altered-structure'] };
+                const mergedVerdict = verifyNarration(merged, ctx);
+                if (!mergedVerdict.ok) return { ok: false, errors: mergedVerdict.errors };
+                return { ok: true, errors: [], verdict: mergedVerdict, value: merged };
             }
             return { ok: true, errors: [], verdict };
         },

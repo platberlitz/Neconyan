@@ -67,6 +67,7 @@ function unknownKey(obj, allowed) {
  */
 export function roleForModuleId(moduleId) {
     const id = String(moduleId ?? '').trim();
+    if (id.startsWith('worldgen-')) return 'preparation';
     return ROLE_MODULE_MAP[id] || 'story';
 }
 
@@ -322,8 +323,9 @@ function bindingFingerprint(binding) {
 
 /**
  * Resolves a role's ordered candidate bindings once for a job snapshot.
- * Deduplicates `{kind:'active'}` against its underlying selected profile so the
- * exact same connection is never attempted twice.
+ * Deduplicates successful bindings, including `{kind:'active'}` against its
+ * underlying selected profile, so the exact same connection is never
+ * attempted twice.
  */
 export function resolveRoleCandidates(role, {
     values,
@@ -350,8 +352,9 @@ export function resolveRoleCandidates(role, {
 
         if (seenBindings.has(canonicalChoice)) continue;
 
+        // Only a working binding marks its connection as tried: a failed
+        // lookup must not hide a distinct saved route to the same profile.
         if (typeof isConfigured === 'function' && !isConfigured(choice)) {
-            seenBindings.add(canonicalChoice);
             candidates.push({
                 role,
                 choice,
@@ -370,7 +373,6 @@ export function resolveRoleCandidates(role, {
         try {
             binding = capture(choice);
         } catch (error) {
-            seenBindings.add(canonicalChoice);
             candidates.push({
                 role,
                 choice,

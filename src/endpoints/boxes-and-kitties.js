@@ -269,6 +269,7 @@ const BEGIN_FIELDS = {
     intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
     persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
     powersDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
+    powersRevision: { check: isSeq, code: 'bad_revision' },
     lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },

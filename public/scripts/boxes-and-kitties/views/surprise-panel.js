@@ -1,3 +1,4 @@
+import { reasonClause } from '../components/storyteller.js';
 import { createWorkingCard } from '../components/working.js';
 import { button, h } from '../ui.js';
 
@@ -108,6 +109,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
             workingCard.destroy();
             workingCard = null;
         }
+        const notice = view?.draft?.surprise?.notice;
         if (!ready) {
             result.replaceChildren(h('p', { class: 'bk-quiet bk-scn-empty', text: 'Tick genres to narrow it down, or leave them all clear for anything.' }));
             return;
@@ -120,6 +122,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
                     h('span', { class: 'bk-scn-meta', text: describe?.meta(ready) || '' }),
                     ready.pitch ? h('span', { class: 'bk-scn-pitch', 'data-i18n-ignore': 'true', text: ready.pitch }) : null,
                     h('span', { class: 'bk-scn-note', text: 'The rest stays sealed until you begin.' }),
+                    notice ? h('span', { class: 'bk-scn-note', text: `Named by the house template: ${reasonClause(notice.reason, notice.detail)}.` }) : null,
                 ]),
             ]),
         ]));

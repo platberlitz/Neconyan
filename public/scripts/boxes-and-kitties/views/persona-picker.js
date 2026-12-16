@@ -1,6 +1,7 @@
 import { button, h, icon } from '../ui.js';
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { createWorkingCard } from '../components/working.js';
+import { reasonClause } from '../components/storyteller.js';
 
 const NEW_ID = 'new';
 const FROZEN_COPY = 'This is a copy for this campaign. Changing the persona later will not change this story.';
@@ -258,7 +259,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 try {
                     const result = await api.suggestCharacter({ personaId: chosen.id, noteIds: [...noteIds] });
                     onSuggest?.(result.archetype);
-                    suggestion.textContent = `Suggested: ${result.label || result.archetype}`;
+                    suggestion.textContent = `Suggested: ${result.label || result.archetype}${result.reason ? `. House pick, because ${reasonClause(result.reason, result.detail)}.` : ''}`;
                     reasons.replaceChildren(...(result.reasons || []).map(text => h('li', { 'data-i18n-ignore': 'true', text })));
                     reasons.hidden = !reasons.childNodes.length;
                 } catch (failure) {

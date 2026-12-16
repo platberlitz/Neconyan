@@ -130,6 +130,8 @@ let prevDocument;
 let prevNode;
 let decisionPickerField;
 let storytellerField;
+let createPowersPanel;
+let putSettingsPatch;
 
 beforeAll(async () => {
     prevDocument = globalThis.document;
@@ -142,6 +144,8 @@ beforeAll(async () => {
     };
     ({ decisionPickerField } = await import('../public/scripts/boxes-and-kitties/components/decision-picker.js'));
     ({ storytellerField } = await import('../public/scripts/boxes-and-kitties/components/storyteller.js'));
+    ({ createPowersPanel } = await import('../public/scripts/boxes-and-kitties/views/powers-panel.js'));
+    ({ putSettingsPatch } = await import('../public/scripts/boxes-and-kitties/components/settings-patch.js'));
 });
 
 afterAll(() => {
@@ -293,5 +297,119 @@ describe('Boxes & Kitties Wave 1C: Decisions (Jev) picker and per-role routing U
                 fallbacks: [],
             },
         });
+    });
+});
+
+describe('Boxes & Kitties Wave 3B: Setup powers and preference saves', () => {
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const names = panel => panel.element.findAll(el => el.dataset.bkPower).map(el => el.dataset.bkPower);
+    const button = (panel, className) => panel.element.findAll(el => el.tagName === 'BUTTON' && el.className.includes(className))[0];
+
+    function powersApi() {
+        const sheets = new Map();
+        const gates = new Map();
+        const sent = [];
+        const sheet = (draftId, revision, status, cards) => ({ draftId, revision, status, cards, compiles: 1, compileLimit: 8, tier: 'alley-cat', budget: null, stock: [] });
+        return {
+            sent,
+            gates,
+            sheets,
+            api: {
+                createDraft: async ({ scenarioId }) => ({ draft: { id: `draft-${scenarioId}` } }),
+                compilePowers: async (id, body) => {
+                    sent.push({ id, body });
+                    const revision = (sheets.get(id)?.revision ?? 0) + 1;
+                    sheets.set(id, sheet(id, revision, 'compiling', []));
+                    if (gates.has(id)) await gates.get(id).promise;
+                    return { powers: sheets.get(id) };
+                },
+                powers: async id => sheets.get(id) ?? { draftId: id, status: 'none' },
+                putPowers: async (id, body) => {
+                    if (gates.has(`put-${id}`)) await gates.get(`put-${id}`).promise;
+                    const current = sheets.get(id);
+                    const next = { ...current, revision: current.revision + 1, tier: body.tier ?? current.tier };
+                    sheets.set(id, next);
+                    return next;
+                },
+                settings: async () => null,
+            },
+            finish(id, cards) {
+                sheets.set(id, sheet(id, sheets.get(id).revision, 'ready', cards.map(name => ({ id: name, name, kind: 'attack', clampNotes: [] }))));
+            },
+            gate(key) {
+                let open;
+                const promise = new Promise(resolve => { open = resolve; });
+                gates.set(key, { promise, open: () => { gates.delete(key); open(); } });
+                return gates.get(key);
+            },
+        };
+    }
+
+    test('a late reply for the previous scenario never lands on the next one, and returning restores the latest sheet', async () => {
+        const server = powersApi();
+        let card = { id: 'a', source: 'bundled' };
+        const panel = createPowersPanel({ api: server.api, context: () => ({ card, tier: 'alley-cat', persona: null, lore: { books: ['Harbour Lore'], pathfinder: false } }) });
+        panel.reset();
+        const gateA = server.gate('draft-a');
+        button(panel, 'bk-powers-fit').click();
+        await sleep(0);
+        expect(server.sent[0].body.lore).toEqual({ books: ['Harbour Lore'], pathfinder: false });
+        card = { id: 'b', source: 'bundled' };
+        panel.reset();
+        server.finish('draft-a', ['Harpoon Cast']);
+        gateA.open();
+        await sleep(500);
+        expect(names(panel)).toEqual([]);
+        expect(panel.draftId()).toBe('');
+
+        card = { id: 'a', source: 'bundled' };
+        panel.reset();
+        await sleep(50);
+        expect(names(panel)).toEqual(['Harpoon Cast']);
+        expect(panel.draftId()).toBe('draft-a');
+        expect(panel.revision()).toBe(server.sheets.get('draft-a').revision);
+
+        const putGate = server.gate('put-draft-a');
+        panel.setTier('feral');
+        card = { id: 'b', source: 'bundled' };
+        panel.reset();
+        putGate.open();
+        await sleep(20);
+        expect(panel.draftId()).toBe('');
+    });
+
+    test('Begin waits for a requested sheet and reports one still compiling', async () => {
+        const server = powersApi();
+        const card = { id: 'c', source: 'bundled' };
+        const panel = createPowersPanel({ api: server.api, context: () => ({ card, tier: 'alley-cat', persona: null }) });
+        panel.reset();
+        button(panel, 'bk-powers-fit').click();
+        await sleep(10);
+        const waiting = panel.settle();
+        await sleep(100);
+        server.finish('draft-c', ['Saltglass Ward']);
+        expect(await waiting).toBe(true);
+        expect(panel.draftId()).toBe('draft-c');
+    });
+
+    test('a preference save retries over an unrelated change and refuses to overwrite the same field', async () => {
+        const conflict = values => Object.assign(new Error('conflict'), { code: 'settings_conflict', data: { settings: { revision: 9, values } } });
+        const calls = [];
+        const api = {
+            putSettings: async (revision, patch) => {
+                calls.push(revision);
+                if (calls.length === 1) throw conflict({ customPrompt: 'old', webSearch: 'auto' });
+                return { revision: revision + 1, values: { customPrompt: 'old', ...patch } };
+            },
+        };
+        const saved = await putSettingsPatch(api, { revision: 4, values: { customPrompt: 'old', webSearch: 'off' } }, { customPrompt: 'new' });
+        expect(saved.values.customPrompt).toBe('new');
+        expect(calls).toEqual([4, 9]);
+
+        const clash = { putSettings: async () => { throw conflict({ customPrompt: 'from the phone' }); } };
+        await expect(putSettingsPatch(clash, { revision: 4, values: { customPrompt: 'old' } }, { customPrompt: 'new' })).rejects.toMatchObject({ data: { settings: { revision: 9 } } });
+
+        const offline = { putSettings: async () => { throw new Error('offline'); } };
+        await expect(putSettingsPatch(offline, { revision: 4, values: {} }, { customPrompt: 'new' })).rejects.toThrow('offline');
     });
 });

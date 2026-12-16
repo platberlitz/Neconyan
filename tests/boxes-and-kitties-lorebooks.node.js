@@ -14,6 +14,9 @@ setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.ur
 import { router } from '../src/endpoints/boxes-and-kitties.js';
 import { testing as bkTesting } from '../src/boxes-and-kitties/service.js';
 import {
+    chatPickMessages,
+    chatPickedIds,
+    hasPathfinderSupport,
     listAvailableLorebooks,
     normalizeLoreConfig,
     retrieveLoreForScene,
@@ -389,4 +392,86 @@ test('M4.2: graceful empty and missing-book handling plus read-only GET /loreboo
         pathfinder: true,
     });
     assert.equal(fs.readFileSync(env.settingsPath, 'utf8'), beforeSettings, 'campaign begin must not touch RP settings.json');
+});
+
+test('Wave 3B: a saved chat-mode Pawthfinder reads the offered ids and picks entries by them', async (t) => {
+    const env = makeTempEnv();
+    t.after(() => fs.rmSync(env.dir, { recursive: true, force: true }));
+    writeBook(env.worlds, 'Starlight Codex', [
+        { uid: 1, comment: 'Orbital Law', constant: true, content: 'Every ship logs its jump coordinates.' },
+        { uid: 2, comment: 'Glass Nebula', key: ['nebula'], content: 'Sensors scramble inside the Glass Nebula.', extensions: { neconyan_pathfinder: { version: 1, nodeId: 'wp_space' } } },
+        { uid: 3, comment: 'Drydock Tavern', key: ['tavern'], content: 'Mechanics trade spare fuel cells at the Drydock Tavern.', extensions: { neconyan_pathfinder: { version: 1, nodeId: 'wp_dock' } } },
+    ], {
+        extensions: { neconyan_pathfinder: { version: 1, tree: { id: 'root', name: 'Root', description: 'Root', children: [
+            { id: 'wp_space', name: 'Deep Space Hazards', description: 'Nebulae beyond the gate', children: [] },
+            { id: 'wp_dock', name: 'Station Hangars', description: 'Taverns and repair bays', children: [] },
+        ] } } },
+    });
+    const asked = [];
+    let answer = request => {
+        const lines = request.messages.at(-1).content.split('\n');
+        const line = lines.find(entry => /Deep Space Hazards|Glass Nebula/.test(entry) && entry.startsWith('- ')) ?? '';
+        return `Here you go:\n- ${line.slice(2).split(': ')[0]}`;
+    };
+    const server = http.createServer((req, res) => {
+        const chunks = [];
+        req.on('data', chunk => chunks.push(chunk));
+        req.on('end', () => {
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            asked.push(body);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: answer(body) } }] }));
+        });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const agents = path.join(env.root, 'InChatAgents');
+    fs.mkdirSync(agents, { recursive: true });
+    fs.writeFileSync(path.join(agents, 'pawthfinder.json'), JSON.stringify({
+        id: 'pawthfinder', category: 'tool', name: 'Pawthfinder', enabled: true,
+        settings: { modelConnection: 'manual', modelEndpoint: `http://127.0.0.1:${server.address().port}/v1/chat/completions`, modelOverride: 'mock-chat', decisionMode: 'chat' },
+    }));
+    const scene = { directories: env.directories, loreConfig: { books: ['Starlight Codex'], pathfinder: true }, scanText: 'Our frigate drifts into an uncharted sector with flickering sensors.', budgetTokens: 600 };
+
+    const picked = await retrieveLoreForScene(scene);
+    assert.equal(asked.length, 2, 'one waypoint request and one entry request');
+    for (const body of asked) {
+        assert.equal(body.messages.at(-1).role, 'user');
+        assert.match(body.messages.at(-1).content, /Reply with the chosen ids, one per line/);
+        assert.ok(body.max_tokens >= 16384);
+    }
+    assert.ok(picked.hits.some(hit => hit.title === 'Glass Nebula' && hit.source === 'pathfinder'), JSON.stringify(picked.hits));
+    assert.equal(picked.hits.some(hit => hit.title === 'Drydock Tavern'), false);
+
+    asked.length = 0;
+    answer = () => 'none';
+    const nothing = await retrieveLoreForScene(scene);
+    assert.ok(asked.length >= 1);
+    assert.equal(nothing.hits.some(hit => hit.source === 'pathfinder'), false, 'no pick leaves the keyword scan in charge');
+});
+
+test('Wave 3B: chat Pawthfinder replies are read against the offered ids only', () => {
+    const offered = [{ id: 'Starlight Codex::2', text: 'Glass Nebula' }, { id: 'Starlight Codex::12', text: 'Void Beacon' }, { id: 'wp_space', text: 'Deep Space Hazards' }];
+    assert.deepEqual(chatPickedIds('- Starlight Codex::12\n2. wp_space\nStarlight Codex::99\nnot an id', offered), ['Starlight Codex::12', 'wp_space']);
+    assert.deepEqual(chatPickedIds('["Starlight Codex::2", "made-up"]', offered), ['Starlight Codex::2']);
+    assert.deepEqual(chatPickedIds('none', offered), []);
+    assert.deepEqual(chatPickedIds('```\n{ "broken": \n```', offered), []);
+    const [message] = chatPickMessages('The scene.', offered, 'entries');
+    assert.equal(message.role, 'user');
+    assert.match(message.content, /^The scene\./);
+    assert.match(message.content, /- Starlight Codex::2: Glass Nebula/);
+});
+
+test('Wave 3B: Setup shows Pawthfinder only when a Decisions model or an enabled saved agent exists', async (t) => {
+    const env = makeTempEnv();
+    t.after(() => fs.rmSync(env.dir, { recursive: true, force: true }));
+    assert.equal(await hasPathfinderSupport(env.directories, null), false, 'absent');
+    assert.equal(await hasPathfinderSupport(env.directories, { model: 'jev' }), true, 'a Decisions model');
+    const agents = path.join(env.root, 'InChatAgents');
+    fs.mkdirSync(agents, { recursive: true });
+    const agent = { id: 'pawthfinder', category: 'tool', name: 'Pawthfinder', enabled: false, settings: { modelConnection: 'manual' } };
+    fs.writeFileSync(path.join(agents, 'pawthfinder.json'), JSON.stringify(agent));
+    assert.equal(await hasPathfinderSupport(env.directories, null), false, 'disabled');
+    fs.writeFileSync(path.join(agents, 'pawthfinder.json'), JSON.stringify({ ...agent, enabled: true }));
+    assert.equal(await hasPathfinderSupport(env.directories, null), true, 'enabled');
 });

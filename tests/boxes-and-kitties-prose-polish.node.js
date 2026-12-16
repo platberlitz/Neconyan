@@ -266,3 +266,73 @@ test('Proofreader preserves NPC aside speakers and rejects polish-reassigned-asi
     assert.equal(reassigned.value.lines[1].speaker, 'ada');
     assert.equal(reassigned.polishes[0].status, 'kept-draft');
 });
+
+test('Dialogue Humaniser keeps narration, asides, player lines and the order verbatim, taking only spoken edits', async () => {
+    const draftLines = [
+        { tag: 'narrate', text: 'Your boot slips on the wet quay stone and your ribs slam hard into the bollard.' },
+        { tag: 'aside', speaker: 'ada', expression: 'worried', text: 'She is already eyeing the dry rope coil.' },
+        { tag: 'say', speaker: 'ada', expression: 'worried', text: 'Are you sure you want to climb down there in this tide?' },
+        { tag: 'narrate', text: 'The lantern gutters as the wave pulls back.' },
+    ];
+    const ctx = baseCtx({ prose: { polishMode: 'dialogue' }, speakers: { ada: { alive: true } }, names: { ada: 'Ada Marsh' } });
+    const polish = text => polishArtifact(createStepContext(), {
+        artifact: baseArtifact(draftLines),
+        ctx,
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async () => ({ text, model: 'mock' }),
+        namespace: `bk:test:humanise-${text.length}`,
+        orchestration: 'swift',
+    });
+
+    const edited = await polish([
+        '@narrate: Your boot slips on the wet quay stone and your ribs slam hard into the bollard.',
+        '@aside ada (worried): She is already eyeing the dry rope coil.',
+        '@say ada (worried): You really climbing down in this tide?',
+        '@narrate: The lantern gutters as the wave pulls back.',
+    ].join('\n'));
+    assert.equal(edited.polishes[0].status, 'applied');
+    assert.equal(edited.value.lines[2].text, 'You really climbing down in this tide?');
+    assert.deepEqual(edited.value.lines.filter(line => line.tag !== 'say'), draftLines.filter(line => line.tag !== 'say'));
+
+    const rewrites = [
+        // Same counts and speakers, but a rewritten narration sentence.
+        ['@narrate: You trip on the quay and hit the bollard.', '@aside ada (worried): She is already eyeing the dry rope coil.', '@say ada (worried): You really climbing down?', '@narrate: The lantern gutters as the wave pulls back.'],
+        // A rewritten aside.
+        ['@narrate: Your boot slips on the wet quay stone and your ribs slam hard into the bollard.', '@aside ada (worried): She has a new plan involving a rowing boat.', '@say ada (worried): You really climbing down?', '@narrate: The lantern gutters as the wave pulls back.'],
+        // Narration moved around a spoken line.
+        ['@narrate: Your boot slips on the wet quay stone and your ribs slam hard into the bollard.', '@aside ada (worried): She is already eyeing the dry rope coil.', '@narrate: The lantern gutters as the wave pulls back.', '@say ada (worried): You really climbing down?'],
+    ];
+    for (const [index, lines] of rewrites.entries()) {
+        const out = await polish(lines.join('\n'));
+        assert.equal(out.polishes[0].status, index < 2 ? 'applied' : 'kept-draft', out.polishes[0].reason);
+        if (index < 2) assert.equal(out.value.lines[2].text, 'You really climbing down?', 'the spoken edit still lands');
+        assert.deepEqual(out.value.lines.filter(line => line.tag !== 'say'), draftLines.filter(line => line.tag !== 'say'), lines.join(' | '));
+        assert.deepEqual(out.value.lines.map(line => line.tag), draftLines.map(line => line.tag), 'the order never moves');
+    }
+});
+
+test('Dialogue Humaniser keeps the epitaph and the stage prop from the accepted draft', async () => {
+    const draftLines = [
+        { tag: 'narrate', text: 'The tide takes the last of the lantern light from the harbour wall.' },
+        { tag: 'say', speaker: 'ada', expression: 'worried', text: 'We did what we could, and the sea did the rest of it.' },
+    ];
+    const artifact = baseArtifact(draftLines);
+    artifact.value.epitaph = 'Pip kept the harbour honest.';
+    artifact.value.prop = { kind: 'note', text: 'A soaked map of the quay.' };
+    const out = await polishArtifact(createStepContext(), {
+        artifact,
+        ctx: baseCtx({ prose: { polishMode: 'dialogue' }, speakers: { ada: { alive: true } }, names: { ada: 'Ada Marsh' }, ruling: null }),
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async () => ({
+            text: '@narrate: The tide takes the last of the lantern light from the harbour wall.\n@say ada (worried): We did what we could. The sea did the rest.\n@epitaph: Pip owned the harbour.',
+            model: 'mock',
+        }),
+        namespace: 'bk:test:humanise-epitaph',
+        orchestration: 'swift',
+        epilogue: true,
+    });
+    assert.equal(out.polishes[0].status, 'applied', out.polishes[0].reason);
+    assert.equal(out.value.lines[1].text, 'We did what we could. The sea did the rest.');
+    assert.equal(out.value.epitaph, 'Pip kept the harbour honest.');
+    assert.deepEqual(out.value.prop, { kind: 'note', text: 'A soaked map of the quay.' });
+});

@@ -7,6 +7,7 @@
 import { canonicalJson, deepFreeze, sha256Hex } from '../rules/canonical.js';
 import { runParallelSteps } from '../concurrency.js';
 import { runBkModelStep } from '../run-step.js';
+import { failureDetail } from '../llm-dispatch.js';
 import {
     FAN_OUT_MODULES,
     isStockValue,
@@ -255,11 +256,13 @@ async function decidedParts(jobContext, { skeleton, values, binding, generate, n
  * @param {(progress: {stage: string, completed: number, total: number}) => void} [options.progress]
  * @param {string} [options.namespace] artifact namespace for cached steps
  * @param {object} [options.evidence] {lore, web} background notes
- * @returns {Promise<{world: object, stockUsed: string[], sources: object, errors: string[], dropped: string[]}>}
+ * @returns {Promise<{world: object, stockUsed: string[], sources: object, errors: string[], dropped: string[], failure: {errors: string[], detail?: string}|null}>}
  */
 export async function runWorldgen(jobContext, { input, binding = null, generate = null, progress = null, namespace = 'bk-world', evidence = null, budget, prose = null, allowNames = [] } = {}) {
     let completed = 0;
     const sources = {};
+    // The first part a configured model failed to write: { errors, detail }.
+    let failure = null;
     const report = stage => progress?.({ stage, completed, total: WORLDGEN_TOTAL });
     const step = async (module, skeleton, activeContext = jobContext) => {
         const result = await runBkModelStep(activeContext, {
@@ -271,6 +274,9 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
         });
         const value = isStockValue(result.value) ? null : result.value;
         sources[module.part] = value ? result.source : 'stock';
+        if (!failure && result.source === 'fallback' && !result.errors?.includes('no-model')) {
+            failure = { errors: result.errors ?? [], ...(result.detail ? { detail: result.detail } : {}) };
+        }
         completed += 1;
         return value;
     };
@@ -305,6 +311,7 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
             values[item.key] = item.value;
         } else {
             values[item.key] = null;
+            failure ??= { errors: ['provider'], detail: failureDetail(item.error) };
             if (!sources[item.key]) {
                 sources[item.key] = 'stock';
                 completed += 1;
@@ -345,10 +352,10 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     if (!verdict.ok) {
         const world = stockWorld(input);
         report('done');
-        return { world, stockUsed: ['all'], sources, errors: verdict.errors, dropped: [] };
+        return { world, stockUsed: ['all'], sources, errors: verdict.errors, dropped: [], failure };
     }
     report('done');
-    return { world: deepFreeze(verdict.world), stockUsed, sources, errors: [], dropped: verdict.dropped };
+    return { world: deepFreeze(verdict.world), stockUsed, sources, errors: [], dropped: verdict.dropped, failure };
 }
 
 export function usedStock(world) {

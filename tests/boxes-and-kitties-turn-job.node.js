@@ -14,6 +14,8 @@ import {
     testing,
 } from '../src/boxes-and-kitties/service.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
+import { templateNotice } from '../src/boxes-and-kitties/service.js';
+import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
 import { HOUSE_GMS } from '../src/boxes-and-kitties/content/gm-packs.js';
 import { extractCardFields, fallbackVoiceSheet } from '../src/boxes-and-kitties/gms.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
@@ -496,4 +498,47 @@ test('finale and battle offers stay code-made; a code-made scene move keeps its 
     assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
     assert.deepEqual(out.events[1].data.scene, { location: 'tide-caves', title: 'The Tide Caves', npcsPresent: [], stage: 1, act: 1, artCue: { mood: 'tense', timeOfDay: 'dusk' }, timeAdvance: 'minutes' });
     assert.ok(!out.events[2].data.choices.some(choice => choice.npc === 'ada'), 'cards are checked against the scene the code moved to');
+});
+
+test('a stalled editor after valid narration gives way before the job deadline and keeps the narration', async () => {
+    const { game, template, loaded } = pendingTurn();
+    const model = wiringModel();
+    const hang = model.generate;
+    const generate = request => (stepOf(request) === 'proofread' ? new Promise(() => {}) : hang(request));
+    const controller = new AbortController();
+    const started = Date.now();
+    const jobContext = createStepContext({ signal: controller.signal, deadlineAt: started + 600, attemptTimeoutMs: 60_000 });
+    const jobTimer = setTimeout(() => controller.abort(new Error('job deadline')), 600);
+    try {
+        const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate, orchestration: 'careful', game, at: game.at, jobContext });
+        assert.ok(Date.now() - started < 600, 'finished inside the job deadline');
+        assert.equal(controller.signal.aborted, false);
+        const narrated = out.events[0].data;
+        assert.equal(narrated.source, 'model', 'the valid primary narration is committed');
+        assert.match(narrated.narration, /gulls watch you go/);
+        assert.ok(narrated.verify.advisories.some(note => /proofreader pass skipped/i.test(note)), narrated.verify.advisories.join(' | '));
+    } finally {
+        clearTimeout(jobTimer);
+    }
+});
+
+test('a two-piece story that keeps one model piece reports the failed piece and its reason, in either order', async () => {
+    for (const failed of ['narration-continuation', 'narration-reaction']) {
+        const { game, template, loaded } = pendingTurn(`pieces-${failed}`);
+        const model = wiringModel();
+        const generate = request => (stepOf(request) === failed
+            ? Promise.reject(Object.assign(new Error('Upstream overloaded'), { providerStatus: 503 }))
+            : model.generate(request));
+        const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate, storyCalls: 'pieces', game, at: game.at });
+        const narrated = out.events[0].data;
+        assert.notEqual(narrated.source, 'template', 'the good piece survives');
+        assert.equal(narrated.verify.partial.stage, failed);
+        assert.equal(narrated.verify.partial.detail, 'HTTP 503: Upstream overloaded');
+        assert.deepEqual(templateNotice(out.events), { step: 'turn', reason: 'model_error', partial: failed, detail: 'HTTP 503: Upstream overloaded' });
+    }
+    const { game, template, loaded } = pendingTurn('pieces-clean');
+    const model = wiringModel();
+    const clean = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, storyCalls: 'pieces', game, at: game.at });
+    assert.equal(clean.events[0].data.verify.partial, undefined);
+    assert.equal(templateNotice(clean.events), null, 'a fully model-written story carries no notice');
 });

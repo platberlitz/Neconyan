@@ -35,7 +35,7 @@ import { renderLines } from './prompts/narration-format.js';
 import { battleTemplate } from './templates/battle-narration.js';
 import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
 import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
-import { createStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
+import { createStepContext, optionalStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
 import { failureDetail } from './llm-dispatch.js';
 import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
 import { sealChoices } from './rules/fallback-choices.js';
@@ -87,7 +87,20 @@ function narratable(state, data) {
 }
 
 function report(artifact) {
-    return { errors: artifact.errors ?? [], advisories: artifact.advisories ?? [], ...(artifact.detail ? { detail: artifact.detail } : {}) };
+    return {
+        errors: artifact.errors ?? [],
+        advisories: artifact.advisories ?? [],
+        ...(artifact.detail ? { detail: artifact.detail } : {}),
+        ...(artifact.partial ? { partial: artifact.partial } : {}),
+    };
+}
+
+/** The piece a two-piece story wrote from its template while the other piece held: { stage, errors, detail? }. */
+function partialPiece(firstPart, secondPart, pieceModules) {
+    const failed = firstPart.source === 'fallback' ? [firstPart, pieceModules.first] : secondPart.source === 'fallback' ? [secondPart, pieceModules.second] : null;
+    if (!failed) return null;
+    const [part, module] = failed;
+    return { stage: module.id, errors: part.errors ?? [], ...(part.detail ? { detail: part.detail } : {}) };
 }
 
 /**
@@ -107,6 +120,11 @@ async function runOptionalPostPasses(jobContext, {
     runTropeGuard = true,
 }) {
     if (!artifact || artifact.source === 'fallback') return artifact;
+    const optional = optionalStepContext(jobContext);
+    if (!optional) {
+        return { ...artifact, advisories: [...(artifact.advisories ?? []), 'Optional passes skipped (timeout); kept primary narration.'] };
+    }
+    jobContext = optional;
     let current = artifact;
     try {
         current = await polishArtifact(jobContext, {
@@ -429,6 +447,7 @@ async function draftNarrativeBlock(stepCtx, options, {
         });
         const verdict = baseModule.validate(combined, ctx);
         if (verdict.ok) {
+            const partial = partialPiece(firstPart, secondPart, pieceModules);
             const drafted = {
                 value: verdict.value ?? combined,
                 source: combinePieceSources(firstPart.source, secondPart.source),
@@ -436,6 +455,7 @@ async function draftNarrativeBlock(stepCtx, options, {
                 errors: [...(firstPart.errors ?? []), ...(secondPart.errors ?? [])],
                 advisories: [...(firstPart.advisories ?? []), ...(secondPart.advisories ?? []), ...(verdict.advisories ?? [])],
                 ...(secondPart.route || firstPart.route ? { route: secondPart.route ?? firstPart.route } : {}),
+                ...(partial ? { partial } : {}),
             };
             return { drafted, parser: parser1, wantStream, holdLiveProse };
         }

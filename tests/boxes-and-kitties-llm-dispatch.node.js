@@ -3,15 +3,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
+
+import { setConfigFilePath } from '../src/util.js';
 
 import {
     advance,
     beginCampaign,
+    beginDraft,
     choose,
     compilePowers,
     createDraft,
     getCampaign,
+    getDraft,
     getPowers,
     getSettings,
     putSettings,
@@ -32,6 +37,8 @@ import {
 import { createStepContext, runBkModelStep } from '../src/boxes-and-kitties/run-step.js';
 import narrationModule from '../src/boxes-and-kitties/modules/narration.js';
 import { stockOptions } from '../src/boxes-and-kitties/rules/powers.js';
+
+setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
 // Every Boxes & Kitties model request ends on a user message, LLM-drafted
 // powers reach the campaign, the chosen connection profile is the one that
@@ -75,12 +82,13 @@ function reply(request) {
     return step === 'epilogue' ? `${body}\n@epitaph: Pip kept the garden honest.` : body;
 }
 
-function connection({ fail = null } = {}) {
+function connection({ fail = null, captureFail = null } = {}) {
     const calls = [];
     const modules = {
         profiles: {
             captureGenerationBinding(_directories, selection) {
                 const id = selection.kind === 'profile' ? selection.profileId : 'first';
+                if (captureFail?.(id)) throw new Error(`The saved connection ${id} needs its API key again (key=${SECRET}).`);
                 return { kind: selection.kind, profileId: selection.kind === 'profile' ? id : null, backend: 'chat', fingerprint: `fp-${id}` };
             },
             resolveGenerationProfile(_directories, binding) {
@@ -91,7 +99,8 @@ function connection({ fail = null } = {}) {
         service: {
             runChatProfile: async request => {
                 calls.push(request);
-                if (fail) throw fail(request);
+                const failure = fail?.(request);
+                if (failure) throw failure;
                 const text = reply(request);
                 if (text === null) return { outcome: { version: 1, status: 'error', reason: 'error' }, text: '' };
                 return { text, model: `mock-${request.binding?.profileId ?? 'active'}` };
@@ -102,16 +111,23 @@ function connection({ fail = null } = {}) {
     return { calls, modules };
 }
 
-function account(t) {
+function account(t, { books = null } = {}) {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-llm-dispatch-'));
     const accountRoot = path.join(base, 'default-user');
     fs.mkdirSync(accountRoot, { recursive: true });
+    const worlds = path.join(accountRoot, 'worlds');
+    for (const [name, entries] of Object.entries(books ?? {})) {
+        fs.mkdirSync(worlds, { recursive: true });
+        fs.writeFileSync(path.join(worlds, `${name}.json`), JSON.stringify({ entries: Object.fromEntries(entries.map((entry, index) => [String(index), {
+            uid: index, key: entry.key ?? [], keysecondary: [], comment: entry.comment, content: entry.content, constant: Boolean(entry.constant), disable: false, order: 100 - index, selective: false, selectiveLogic: 0, useRegex: false,
+        }])) }));
+    }
     fs.writeFileSync(path.join(accountRoot, 'settings.json'), JSON.stringify({
         main_api: 'openai',
         active_generation: { api: 'openai', source: 'openai', model: 'mock-active' },
         extension_settings: { connectionManager: { selectedProfile: 'first', profiles: [{ id: 'first', name: 'First' }, { id: 'second', name: 'Second' }] } },
     }));
-    rememberDirectories(accountRoot, { root: accountRoot });
+    rememberDirectories(accountRoot, books ? { root: accountRoot, worlds } : { root: accountRoot });
     t.after(async () => {
         await testing.idle();
         testing.setGenerationModules(null);
@@ -399,4 +415,81 @@ test('a Quick Image Gen failure answers with the provider words, never a key', a
     assert.equal(limited.status, 429);
     assert.equal(limited.data.message, 'Rate limited: Bearer [redacted]');
     assert.equal(redactSecrets('Choose a difficulty from the list.'), 'Choose a difficulty from the list.');
+});
+
+test('attached lorebooks reach the power compiler at compile time, and a missing book is skipped', async t => {
+    const accountRoot = account(t, { books: { 'Harbour Lore': [{ comment: 'Bell Law', constant: true, content: 'The harbour bells ring once for every drowned sailor.' }] } });
+    const { calls, modules } = connection();
+    testing.setGenerationModules(modules);
+    const draft = await createDraft(accountRoot, { scenarioId: 'the-lantern-below' });
+    const draftId = draft.body.draft.id;
+    const sent = await compilePowers(accountRoot, draftId, { revision: 0, typed: 'A harpoon, a lantern and steady hands', tier: 'alley-cat', lore: { books: ['Harbour Lore', 'Missing Book'], pathfinder: false } });
+    assert.equal(sent.status ?? 202, 202);
+    await testing.idle();
+    const drafts = calls.filter(call => stepOf(call) === 'power-draft');
+    const player = drafts.find(call => !/party member/.test(promptOf(call)));
+    assert.ok(player, 'the player sheet was asked');
+    assert.match(promptOf(player), /drowned sailor/, 'the chosen lore is in the request');
+    const powers = await getPowers(accountRoot, draftId);
+    assert.equal(powers.status, 'ready');
+    assert.equal(powers.source, 'model');
+    assert.ok(powers.cards.every(card => PC_POWERS.includes(card.name)), powers.cards.map(card => card.name).join(', '));
+    const result = await beginCampaign(accountRoot, { scenarioId: 'the-lantern-below', tier: 'alley-cat', length: 'standard', character: { name: 'Pip', archetype: 'scout' }, accept: true, powersDraftId: draftId, powersRevision: powers.revision });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    const saved = JSON.parse(fs.readFileSync(path.join(accountRoot, 'boxes-and-kitties', 'campaigns', result.body.campaignId, 'powers.json'), 'utf8'));
+    assert.deepEqual(saved.sources.lore, [{ book: 'Harbour Lore', uid: 0 }]);
+    const party = JSON.stringify((await getCampaign(accountRoot, result.body.campaignId)).state.party);
+    assert.ok(MEMBER_POWERS.some(name => party.includes(name)), 'the members keep their drafted powers');
+});
+
+test('Begin refuses a sheet from another scenario or an older revision', async t => {
+    const accountRoot = account(t);
+    const { modules } = connection();
+    testing.setGenerationModules(modules);
+    const draft = await createDraft(accountRoot, { scenarioId: 'the-lantern-below' });
+    const draftId = draft.body.draft.id;
+    await compilePowers(accountRoot, draftId, { revision: 0, fit: true, tier: 'alley-cat' });
+    await testing.idle();
+    const powers = await getPowers(accountRoot, draftId);
+    const body = { tier: 'alley-cat', length: 'short', character: { name: 'Pip', archetype: 'scout' }, accept: true, powersDraftId: draftId };
+    await assert.rejects(beginCampaign(accountRoot, { ...body, scenarioId: 'crown-of-thistles' }), error => error.code === 'powers_changed');
+    await assert.rejects(beginCampaign(accountRoot, { ...body, scenarioId: 'the-lantern-below', powersRevision: powers.revision + 1 }), error => error.code === 'powers_changed');
+    const begun = await beginCampaign(accountRoot, { ...body, scenarioId: 'the-lantern-below', powersRevision: powers.revision });
+    assert.equal(begun.status, 201);
+});
+
+test('a provider error reaches the Surprise card, the stock world notice and a fitted sheet whose connection cannot be read', async t => {
+    const accountRoot = account(t);
+    const preparing = request => /surprise|worldgen-/.test(String(request.stepNamespace));
+    const { modules } = connection({
+        fail: request => (preparing(request) ? Object.assign(new Error(`Rate limit reached for ${SECRET}`), { providerStatus: 429 }) : null),
+    });
+    testing.setGenerationModules(modules);
+    const made = await createDraft(accountRoot, { surprise: { genres: [], gm: false, tier: false, ironcat: false } });
+    await testing.idle();
+    const draftId = made.body.draft.id;
+    const { draft } = await getDraft(accountRoot, draftId);
+    const expected = { reason: 'model_error', detail: 'HTTP 429: Rate limit reached for [redacted]' };
+    assert.deepEqual(draft.surprise.notice, expected);
+    assert.deepEqual(draft.notice, expected);
+
+    const begun = await beginDraft(accountRoot, draftId, { revision: draft.revision, tier: 'alley-cat', length: 'short', character: { name: 'Pip', archetype: 'scout' }, accept: true });
+    assert.equal(begun.status, 201, JSON.stringify(begun.body));
+    await testing.idle();
+    const table = await getCampaign(accountRoot, begun.body.campaignId);
+    assert.deepEqual(table.storyteller.notice, { step: 'world', ...expected });
+    assert.doesNotMatch(JSON.stringify(table), new RegExp(SECRET));
+
+    const broken = connection({ captureFail: id => id === 'second' });
+    testing.setGenerationModules(broken.modules);
+    const settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { narrator: { kind: 'profile', profileId: 'second' }, narratorFallbacks: [] } });
+    const fitDraft = await createDraft(accountRoot, { scenarioId: 'the-lantern-below' });
+    await compilePowers(accountRoot, fitDraft.body.draft.id, { revision: 0, fit: true, tier: 'alley-cat' });
+    await testing.idle();
+    const fitted = await getPowers(accountRoot, fitDraft.body.draft.id);
+    assert.equal(fitted.source, 'fit');
+    assert.equal(fitted.reason, 'no_connection');
+    assert.equal(fitted.reasonDetail, 'The saved connection second needs its API key again (key=[redacted])');
+    assert.equal(broken.calls.length, 0);
 });

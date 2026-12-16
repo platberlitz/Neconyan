@@ -1,13 +1,6 @@
 /* Prose craft, Proofreader, Dialogue Humaniser, and Banned Names controls. */
 import { button, h, icon } from '../ui.js';
 
-export const PROSE_UI_DEFAULTS = Object.freeze({
-    directorStyle: 'standard', styleBudget: 'auto', groundedRules: 'auto',
-    banDefaultNames: true, banExtendedNames: true,
-    extraBannedNames: Object.freeze([]), allowNames: Object.freeze([]), extraBannedPhrases: Object.freeze([]),
-    polishMode: 'auto',
-});
-
 function parseList(text, { splitComma = true, maxItems = 100, maxChars = 40 } = {}) {
     const seen = new Set(), out = [];
     for (const part of String(text ?? '').split(splitComma ? /[\n,;]+/ : /\n+/)) {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import narrationModule from '../src/boxes-and-kitties/modules/narration.js';
-import { BK_OUTPUT_FLOOR, contextFitsBudget, createStepContext, fallbackReason, outputBudget, reasoningOptions, runBkModelStep, visibleReply } from '../src/boxes-and-kitties/run-step.js';
+import { BK_OUTPUT_FLOOR, OPTIONAL_STEP_RESERVE_MS, contextFitsBudget, createStepContext, fallbackReason, optionalStepContext, outputBudget, reasoningOptions, runBkModelStep, visibleReply, withReplyPrefix } from '../src/boxes-and-kitties/run-step.js';
 import { PLAIN_VOICE } from '../src/boxes-and-kitties/prompts/voice.js';
 import { rulesPromptTerms } from '../src/boxes-and-kitties/prompts/rules-core.js';
 
@@ -235,4 +235,40 @@ test('model steps pass a read-only macro environment and mark active chat messag
     assert.equal(calls[1].preparedMessages, undefined);
     assert.equal(typeof calls[2].macroEnvironment?.evaluate, 'function');
     assert.equal(calls[2].preparedMessages, undefined);
+});
+
+test('the repair transcript shows the failed reply once, with the requested prefix added only when missing', async () => {
+    for (const [first, expected] of [
+        [`@narrate:${SOFTENED}`, `@narrate:${SOFTENED}`.trim()],
+        [SOFTENED, `@narrate:${SOFTENED.trim()}`],
+    ]) {
+        const job = createStepContext();
+        const { calls, generate } = scripted([first, GOOD]);
+        const artifact = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: `bk:t:prefix-${first.length}`, generate });
+        assert.equal(artifact.source, 'repair');
+        const repair = calls[1].messages;
+        assert.deepEqual(repair.map(message => message.role).slice(-2), ['assistant', 'user']);
+        assert.equal(repair.at(-2).content, expected);
+        assert.equal((repair.at(-2).content.match(/@narrate:/g) ?? []).length, 1, 'the prefix appears once');
+        assert.match(repair.at(-1).content, /Fix these points[\s\S]*Start your reply with exactly this text, then continue it:\n@narrate:$/);
+    }
+    assert.equal(withReplyPrefix('{"a":1}', '{'), '{"a":1}');
+    assert.equal(withReplyPrefix('"a":1}', '{'), '{"a":1}');
+    assert.equal(withReplyPrefix('1 | attack', '1 |'), '1 | attack');
+    assert.equal(withReplyPrefix('attack', ''), 'attack');
+});
+
+test('optional work gets its own deadline strictly inside the job deadline, or none when no time is left', () => {
+    const now = Date.now();
+    const job = createStepContext({ deadlineAt: now + 300_000, attemptTimeoutMs: 120_000 });
+    const optional = optionalStepContext(job);
+    assert.ok(optional.deadlineAt <= job.deadlineAt - OPTIONAL_STEP_RESERVE_MS);
+    assert.equal(optional.artifacts, job.artifacts, 'the same job artifacts and usage');
+    assert.equal(optional.usage, job.usage);
+    const late = createStepContext({ deadlineAt: now + 20 });
+    const squeezed = optionalStepContext(late);
+    assert.ok(squeezed === null || squeezed.deadlineAt < late.deadlineAt);
+    assert.equal(optionalStepContext(createStepContext({ deadlineAt: now - 1 })), null);
+    const open = createStepContext();
+    assert.equal(optionalStepContext(open), open, 'no job deadline, no change');
 });
