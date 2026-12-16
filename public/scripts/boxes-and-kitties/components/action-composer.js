@@ -108,12 +108,7 @@ function freeActionField({ value, multiline = false, disabled = false, onSubmit,
     return { input, parts: multiline ? [row, help, reason, actions] : [row, actions, reason] };
 }
 
-/**
- * Free-action & unified phone composer for one table.
- * - Phone: single utility trigger pill opening a keyboard-safe dialog.popup sheet
- *   with 'Write action' and 'Say a line' tabs (zero vertical height added to stage).
- * - Wide screen: compact 'Own action' pill or always-available inline single-line bar.
- */
+// Free-action composer: a phone pill opening a keyboard-safe sheet, or a wide-screen inline bar.
 export function createActionComposer({ root, speech, onSubmit, onChange }) {
     let draft = '';
     let open = false;

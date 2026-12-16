@@ -352,10 +352,7 @@ function diffValues(base, values) {
     return out;
 }
 
-// Checks a `ui` block. Unknown keys and out-of-list values are refused;
-// numbers are clamped. Legacy preset IDs map seamlessly to the current 9-preset
-// catalogue. Overrides equal to the active baseline are dropped so the block
-// keeps only real changes.
+// Checks a `ui` block: unknown values refused, numbers clamped, legacy presets mapped, no-op overrides dropped.
 function checkDialoguePalette(raw) {
     if (raw === undefined || raw === null) return null;
     if (!isPlainObject(raw)) throw badValue('dialoguePalette', 'Dialogue palette must be an object.');

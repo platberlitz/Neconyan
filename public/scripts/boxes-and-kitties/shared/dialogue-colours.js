@@ -1,10 +1,4 @@
-/**
- * Pure dialogue colour palette, assignment, conflict separation, and WCAG
- * contrast engine for Boxes & Kitties. Reproduces Neconyan's Dialogue Colors
- * extension palettes and colour maths without touching host RP settings.
- *
- * Pure module: no DOM, deterministic (no random calls), runs identically in Node and browser.
- */
+// Dialogue colours: palette, assignment and contrast checks. Pure and deterministic, no DOM.
 
 export const DIALOGUE_MODES = Object.freeze(['off', 'names', 'speech', 'both']);
 export const DIALOGUE_THEME_MODES = Object.freeze(['auto', 'light', 'dark']);
@@ -387,11 +381,7 @@ export function checkColourChangeList(changes) {
     return { ok: true, changes: clean };
 }
 
-/**
- * Resolve effective contrast-checked colours for a list of speakers.
- * Never mutates stored assignments or repeatedly re-adjusts prior effective
- * outputs, so toggling light/dark themes produces zero colour drift.
- */
+// Contrast-checked colours for speakers; stored picks stay untouched, so theme flips never drift.
 export function resolveSpeakerColours(speakersOrOptions, maybeOptions = {}) {
     const isSingleObject = speakersOrOptions && !Array.isArray(speakersOrOptions) && typeof speakersOrOptions === 'object';
     const rawSpeakers = isSingleObject ? (speakersOrOptions.speakers ?? []) : (speakersOrOptions ?? []);
