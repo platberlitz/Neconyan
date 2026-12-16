@@ -2,7 +2,7 @@ import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { createPager } from '../components/pager.js';
-import { renderBubble } from '../components/bubble.js';
+import { renderAside, renderBubble } from '../components/bubble.js';
 import { beatsForLines } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { bandLabel, battleResultLabel, chosenChoice, endingClassLabel, frameLabel, roleLabel, tierDisplayLabel } from '../shared/labels.js';
@@ -64,7 +64,7 @@ function renderLinesOrProse(lines, fallbackText, viewShape, kittyless) {
         const hasSpeakers = lines.some(line => line?.tag === 'say' || line?.tag === 'player' || (line?.tag === 'aside' && line?.speaker));
         if (hasSpeakers) {
             const beats = beatsForLines(lines, fallbackText, viewShape);
-            return h('div', { class: 'bk-chronicle-bubbles' }, beats.map(beat => renderBubble(beat, { kittyless, compact: true })));
+            return h('div', { class: 'bk-chronicle-bubbles' }, beats.map(beat => (beat.tag === 'aside' ? renderAside(beat, null, { kittyless, compact: true })[1] : renderBubble(beat, { kittyless, compact: true }))));
         }
     }
     const parts = paragraphs(fallbackText);

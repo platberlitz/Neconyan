@@ -52,7 +52,7 @@
 #bk-root .bk-studio-stage-frame[data-bk-preview-layout='pantheon-plaque'] .bk-studio-bubble { border: 2px solid var(--bk-accent-line); background: var(--bk-plaque-frame); color: var(--bk-ink); }
 #bk-root .bk-studio-stage-frame[data-bk-preview-layout='classic-adv'] .bk-studio-stage-actor { inset-inline-start: 50%; translate: -50% 0; inset-block-end: 30%; width: 56%; height: 64%; }
 #bk-root .bk-studio-stage-frame[data-bk-preview-layout='classic-adv'] .bk-studio-bubble { border: 1px solid var(--bk-rule); border-radius: 12px; background: color-mix(in oklch, var(--bk-page) 94%, transparent); color: var(--bk-ink); }
-#bk-root .bk-studio-stage-frame[data-bk-preview-layout='nvl-overlay'] .bk-studio-stage-actor { opacity: 0.25; }
+#bk-root .bk-studio-stage-frame[data-bk-preview-layout='nvl-overlay'] .bk-studio-stage-actor { opacity: 0.6; }
 #bk-root .bk-studio-stage-frame[data-bk-preview-layout='nvl-overlay'] .bk-studio-stage-pane { position: absolute; inset: 0; align-content: end; background: color-mix(in oklch, var(--bk-page) 84%, transparent); }
 #bk-root .bk-studio-stage-frame[data-bk-preview-layout='storybook-folio'] { grid-template-rows: 38% minmax(0, 1fr); }
 #bk-root .bk-studio-stage-frame[data-bk-preview-layout='tactical-minimal'] { grid-template-rows: 22% minmax(0, 1fr); }
@@ -249,7 +249,7 @@ body.reduced-motion #bk-root .bk-studio-flag-knob::after { transition: none; }
   #bk-root #bk-studio-title { font-size: 1.375rem; }
   #bk-root .bk-studio-body { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   #bk-root .bk-studio-preview-holder { margin-inline: -0.75rem; padding: 0 0.75rem 0.5rem; background: var(--bk-table); }
-  #bk-root .bk-studio-preview { max-height: 38dvh; max-height: round(down, 38dvh, 1px); overscroll-behavior: auto; -webkit-overflow-scrolling: touch; }
+  #bk-root .bk-studio-preview { max-height: 30dvh; max-height: round(down, 30dvh, 1px); overscroll-behavior: auto; -webkit-overflow-scrolling: touch; }
   #bk-root .bk-studio-preview-mode { min-height: 44px; }
   #bk-root .bk-studio-sample > * { margin-inline: 0.625rem; }
   #bk-root .bk-studio-stage-frame { order: -1; }

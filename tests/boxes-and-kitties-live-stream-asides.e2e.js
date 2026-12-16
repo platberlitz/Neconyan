@@ -1,3 +1,4 @@
+/* global document, getComputedStyle */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -246,6 +247,35 @@ for (const device of ['phone', 'desktop']) {
         const npcAsideText = await npcAside.locator('.bk-bubble-body').textContent();
         expect(npcAsideText).toContain('Still thinks the rusted bolt will hold.');
         expect(npcAsideText).not.toMatch(/[´ω✧]/);
+        // Wave 2: the aside sits in its own Aside box, with the interrupted line faded beneath it and no overlap.
+        const asideBox = page.locator(`${ROOT} .bk-page[data-bk-active='true'] .bk-aside-box`).first();
+        await expect(asideBox).toBeVisible();
+        await expect(asideBox).toHaveAttribute('role', 'note');
+        await expect(asideBox).toHaveAttribute('aria-label', `Aside from ${activeNpc.name}`);
+        await expect(asideBox.locator(`.bk-bubble[data-bk-speaker='${activeNpc.id}']`)).toHaveCount(1);
+        await page.waitForTimeout(450);
+        const asideGeometry = await page.evaluate((root) => {
+            const page = document.querySelector(`${root} .bk-page[data-bk-active='true']`);
+            const box = page?.querySelector('.bk-aside-box')?.getBoundingClientRect();
+            const contextEl = page?.querySelector('.bk-bubble--context');
+            const context = contextEl?.getBoundingClientRect();
+            const pageRect = page?.getBoundingClientRect();
+            const overlap = box && context ? Math.max(0, Math.min(box.bottom, context.bottom) - Math.max(box.top, context.top)) * Math.max(0, Math.min(box.right, context.right) - Math.max(box.left, context.left)) : 0;
+            return {
+                hasContext: Boolean(contextEl),
+                contextHidden: contextEl?.getAttribute('aria-hidden') || '',
+                contextOpacity: contextEl ? Number.parseFloat(getComputedStyle(contextEl).opacity) : 1,
+                overlap,
+                inside: box && pageRect ? box.left >= pageRect.left - 1 && box.right <= pageRect.right + 1 : false,
+                width: box?.width || 0,
+            };
+        }, ROOT);
+        expect(asideGeometry.hasContext).toBe(true);
+        expect(asideGeometry.contextHidden).toBe('true');
+        expect(asideGeometry.contextOpacity).toBeLessThan(0.8);
+        expect(asideGeometry.overlap).toBe(0);
+        expect(asideGeometry.inside).toBe(true);
+        expect(asideGeometry.width).toBeGreaterThan(160);
         await screenshot(page, info, `npc-aside-table-${device}`);
 
         // Verify Beau's own GM aside still renders separately under Beau without an Aside character badge.
@@ -307,6 +337,7 @@ for (const device of ['phone', 'desktop']) {
         const chronAside = page.locator(`${ROOT} .bk-chronicle .bk-page[data-bk-active='true'] .bk-bubble[data-bk-tag='aside'][data-bk-speaker='${activeNpc.id}']`).first();
         await expect(chronAside).toBeVisible({ timeout: 10000 });
         await expect(chronAside).toHaveAttribute('data-bk-role', 'npc');
+        await expect(page.locator(`${ROOT} .bk-chronicle .bk-page[data-bk-active='true'] .bk-aside-box[role='note'] .bk-bubble[data-bk-speaker='${activeNpc.id}']`).first()).toBeVisible();
         await expect(chronAside.locator('.bk-bubble-name')).toHaveText(activeNpc.name);
         await expect(chronAside.locator('.bk-bubble-badge[data-bk-badge="aside"]')).toHaveText('Aside');
         await expect(chronAside.locator('.bk-bubble-body')).toContainText('Still thinks the rusted bolt will hold.');

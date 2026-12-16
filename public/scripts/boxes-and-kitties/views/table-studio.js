@@ -14,7 +14,7 @@ import { createStoryControls } from '../components/story-controls.js';
 import { createTropeGuardControls } from '../components/trope-guard-controls.js';
 import { createLookEditor } from '../components/look-editor.js';
 import { createDialogueColoursPanel } from '../components/dialogue-colours.js';
-import { renderBubble } from '../components/bubble.js';
+import { renderAside, renderBubble } from '../components/bubble.js';
 import { classifyBubbleToneDetail, isAutoComicEnabled } from '../shared/bubble-tone.js';
 import {
     DEFAULT_DESKTOP_PRESET,
@@ -1062,6 +1062,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             autoComic: comicActive,
         });
         dialogueCard.classList.add('bk-studio-bubble');
+        const dialogueNode = sampleTag === 'aside' ? renderAside({ speakerName: previewGm.name }, null, {}, dialogueCard)[1] : dialogueCard;
         const previewActions = editDevice === 'phone'
             ? [
                 actSpeakPill({ disabled: true, showSpeech: values.plaques.speech !== 'hidden' }),
@@ -1118,7 +1119,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 partyPips,
             ]),
             h('div', { class: 'bk-studio-stage-pane' }, [
-                previewMode === 'dialogue' ? dialogueCard : choicesCard,
+                previewMode === 'dialogue' ? dialogueNode : choicesCard,
                 h('div', { class: 'bk-studio-stage-pager', 'aria-hidden': 'true' }, [
                     h('span', { class: 'bk-quiet', text: previewMode === 'dialogue' ? 'Page 1 of 3' : 'Choices' }),
                     h('span', { class: 'bk-studio-stage-next', text: previewMode === 'dialogue' ? 'Next' : 'Log' }),

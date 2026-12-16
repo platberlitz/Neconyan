@@ -3,7 +3,7 @@
 import { h } from '../ui.js';
 import { classifyBubbleToneDetail } from '../shared/bubble-tone.js';
 import { hasPersonaSpriteArt, personaNameOf, personaSpriteOf, speakerOf } from '../shared/beats.js';
-import { renderBubble } from './bubble.js';
+import { renderAside, renderBubble } from './bubble.js';
 
 const clean = value => (typeof value === 'string' ? value.trim() : '');
 
@@ -206,11 +206,16 @@ export function createLiveStoryController({ getView, kittyless = false, onChange
         if (!list.length) return null;
         const pages = [];
         const add = (cls, firstPrefix = null, dataset = null) => {
+            let main = null;
             list.forEach((entry, i) => {
-                allBeats.push(entry.beat);
-                const props = { class: `bk-page-inner ${cls} is-live`, 'data-i18n-ignore': 'true' };
-                if (dataset) props.dataset = dataset;
-                pages.push({ kind: 'beat', live: true, label: entry.beat.speakerName, beat: entry.beat, node: h('div', props, [i === 0 ? firstPrefix : null, entry.node].filter(Boolean)) });
+                const beat = entry.beat;
+                const aside = beat.tag === 'aside';
+                allBeats.push(beat);
+                const props = { class: `bk-page-inner ${cls} is-live${aside ? ' bk-page-inner--aside' : ''}`, 'data-i18n-ignore': 'true' };
+                if (dataset || aside) props.dataset = aside ? { ...dataset, bkAsideSide: beat.role === 'player' ? 'end' : 'start' } : dataset;
+                const body = aside ? renderAside(beat, main, { kittyless }, entry.node) : [entry.node];
+                if (!aside) main = beat;
+                pages.push({ kind: 'beat', live: true, label: beat.speakerName, beat, node: h('div', props, [i === 0 ? firstPrefix : null, ...body].filter(Boolean)) });
             });
         };
         if (battle && state.phase === 'narrating') {

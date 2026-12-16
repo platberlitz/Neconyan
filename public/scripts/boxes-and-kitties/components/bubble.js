@@ -223,3 +223,13 @@ export function renderBubble(beat, options = {}) {
         ]),
     ]);
 }
+
+export function renderAside(beat, context, options = {}, node = renderBubble(beat, options)) {
+    const prev = context ? renderBubble(context, { ...options, compact: true }) : null;
+    if (prev) {
+        prev.classList.add('bk-bubble--context');
+        prev.dataset.bkContext = 'true';
+        prev.setAttribute('aria-hidden', 'true');
+    }
+    return [prev, h('aside', { class: 'bk-aside-box', role: 'note', 'aria-label': `Aside from ${beat?.speakerName || 'the table'}` }, [node])];
+}

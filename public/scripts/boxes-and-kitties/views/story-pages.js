@@ -1,21 +1,23 @@
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, h } from '../ui.js';
 import { createPager } from '../components/pager.js';
-import { renderBubble } from '../components/bubble.js';
+import { renderAside, renderBubble } from '../components/bubble.js';
 import { tray } from '../components/tray.js';
 
-let tropeCardModule = null;
-function renderTropeCardSlot(report, { showCard = true } = {}) {
-    if (!report || showCard === false) return null;
-    if (tropeCardModule) return tropeCardModule.renderTropeGuardCard(report, { showCard });
+const lazyMods = {};
+function lazySlot(key, load, make) {
+    const mod = lazyMods[key];
+    if (mod) return make(mod);
     const slot = h('div', { class: 'bk-tg-slot' });
-    import('../components/trope-guard-card.js').then((mod) => {
-        tropeCardModule = mod;
-        const card = mod.renderTropeGuardCard(report, { showCard });
-        if (card) slot.replaceChildren(card);
+    load().then((m) => {
+        lazyMods[key] = m;
+        const node = make(m);
+        if (node) slot.replaceChildren(node);
     }).catch(() => {});
     return slot;
 }
+const renderTropeCardSlot = (report, { showCard = true } = {}) => (report && showCard !== false ? lazySlot('tg', () => import('../components/trope-guard-card.js'), m => m.renderTropeGuardCard(report, { showCard })) : null);
+const pageCitations = sources => (Array.isArray(sources) && sources.length ? lazySlot('cite', () => import('./story-scroll.js'), m => m.webCitations(sources)) : null);
 import {
     beatsForLines,
     beatsForOpening,
@@ -27,24 +29,6 @@ import {
     personaSpriteOf,
     phoneCharLimitForPreset,
 } from '../shared/beats.js';
-
-function safeWebUrl(url) {
-    const text = String(url || '').trim();
-    return /^https?:\/\/\S+$/i.test(text) ? text : '';
-}
-
-function pageCitations(sources) {
-    const items = (Array.isArray(sources) ? sources : [])
-        .map(source => ({ title: String(source?.title || '').trim(), url: safeWebUrl(source?.url) }))
-        .filter(source => source.title && source.url);
-    if (!items.length) return null;
-    return h('details', { class: 'bk-web-citations', dataset: { bkWebCitations: 'true' } }, [
-        h('summary', { class: 'bk-web-citations-summary', text: items.length === 1 ? '1 web source' : `${items.length} web sources` }),
-        h('ul', { class: 'bk-web-citations-list', 'data-i18n-ignore': 'true' }, items.map(item => h('li', { class: 'bk-web-citation-item' }, [
-            h('a', { class: 'bk-web-citation-link', href: item.url, target: '_blank', rel: 'noopener noreferrer', text: item.title }),
-        ]))),
-    ]);
-}
 
 function latestTurn(view) {
     const turns = Array.isArray(view?.state?.turns) ? view.state.turns : [];
@@ -188,14 +172,18 @@ export function createStoryPages({
         }
         function pushBeats(cls, list, { prefix, suffix = [], dataset } = {}) {
             allBeats.push(...list);
+            let main = null;
             list.forEach((beat, i) => {
-                const props = { class: `bk-page-inner ${cls}`, 'data-i18n-ignore': 'true' };
-                if (dataset) props.dataset = dataset;
+                const aside = beat.tag === 'aside';
+                const props = { class: `bk-page-inner ${cls}${aside ? ' bk-page-inner--aside' : ''}`, 'data-i18n-ignore': 'true' };
+                if (dataset || aside) props.dataset = aside ? { ...dataset, bkAsideSide: beat.role === 'player' ? 'end' : 'start' } : dataset;
+                const body = aside ? renderAside(beat, main, { kittyless }) : [renderBubble(beat, { kittyless })];
+                if (!aside) main = beat;
                 pages.push({
                     kind: 'beat',
                     label: beat.speakerName,
                     beat,
-                    node: h('div', props, [i === 0 ? prefix : null, renderBubble(beat, { kittyless }), ...(i === list.length - 1 ? suffix : [])].filter(Boolean)),
+                    node: h('div', props, [i === 0 ? prefix : null, ...body, ...(i === list.length - 1 ? suffix : [])].filter(Boolean)),
                 });
             });
         }

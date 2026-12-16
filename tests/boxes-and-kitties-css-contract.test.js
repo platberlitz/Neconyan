@@ -352,6 +352,8 @@ beforeAll(async () => {
     const battle = createBattleView({ onStance: noop, onSheet: noop });
     battle.update(battleView, { stances: {}, choosing: true });
     battle.stage.querySelector('.bk-actor-token').listeners.get('click')[0]();
+    await import('../public/scripts/boxes-and-kitties/views/battle-inspect.js');
+    await new Promise(resolve => setTimeout(resolve, 0));
     const battleDeck = battle.deck(battleView, battleChoices.map(entry => ({ choice: entry, node: plaque(entry, { state: 'rest', onChoose: noop }) })), 'b');
     const root = new FakeElement('div');
     root.append(
@@ -492,6 +494,18 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
         for (const hook of ['[data-bk-mode=\'battle\']', '--bk-hp:', '--bk-guard:', '--bk-resource:', '--bk-intent:', '--bk-downed:', '[data-bk-b-report=\'short\']', '[data-bk-b-harm=\'bars\']', '[data-bk-b-deck=\'list\']', '[data-bk-b-layout=\'compact\']', '[data-bk-b-party-strip=\'sheet\']', '[data-bk-b-enemies=\'sprites\']']) {
             expect({ hook, styled: combinedStylesheet.includes(hook) }).toEqual({ hook, styled: true });
         }
+    });
+
+    test('styles the speaker focus, aside box, sprite fit and motion hooks', () => {
+        for (const hook of [
+            '[data-bk-focus=\'listening\']', '[data-bk-focus=\'speaking\']', '[data-bk-talk=\'true\']', '[data-bk-framing=\'whole\']',
+            '[data-bk-fresh=\'true\']', '[data-bk-cue=\'hit\']', '[data-bk-aside-side=\'start\']',
+            '.bk-aside-box', '.bk-bubble--context', '.bk-page-inner--aside', '.bk-hit-num',
+            '--bk-fit-scale', '--bk-fit-drop', '--bk-fit-lift', '--bk-dock-h', '--bk-focal-zoom', '--bk-rest-filter',
+        ]) {
+            expect({ hook, styled: combinedStylesheet.includes(hook) }).toEqual({ hook, styled: true });
+        }
+        expect(combinedStylesheet).toMatch(/--bk-rest-filter:\s*grayscale\(/);
     });
 
     test('draws headings as h1, h2 or role=heading only', () => {

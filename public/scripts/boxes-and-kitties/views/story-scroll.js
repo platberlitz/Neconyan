@@ -1,7 +1,7 @@
 import { clear, h } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { spokenLine } from '../components/speech.js';
-import { renderBubble } from '../components/bubble.js';
+import { renderAside, renderBubble } from '../components/bubble.js';
 import { beatsForLines, beatsForOpening, beatsForTurn } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
 
@@ -41,7 +41,7 @@ export function webCitations(sources) {
 
 function scrollBeats(beats, { kittyless = false, className = 'bk-scroll-beats' } = {}) {
     if (!beats.length) return null;
-    return h('div', { class: className }, beats.map(beat => renderBubble(beat, { kittyless, compact: true })));
+    return h('div', { class: className }, beats.map(beat => (beat.tag === 'aside' ? renderAside(beat, null, { kittyless, compact: true })[1] : renderBubble(beat, { kittyless, compact: true }))));
 }
 
 function turnEntry(turn, view, names, speaker, kittyless) {
