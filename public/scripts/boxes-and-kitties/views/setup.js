@@ -949,7 +949,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
 
     pickScenario(gallery.current());
 
-    return h('section', { class: 'bk-setup', 'aria-label': 'New game' }, [
+    const section = h('section', { class: 'bk-setup', 'aria-label': 'New game' }, [
         h('header', { class: 'bk-page-head' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
             heading('New game', 2, 'bk-heading bk-page-title'),
@@ -958,4 +958,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         setupBody,
         editorHost,
     ]);
+    section.bkRefreshArt = () => Promise.all([api?.overview(), gallery.refresh(undefined, true)]).then(([fresh]) => {
+        picker.setGms(fresh?.gms);
+        card = gallery.current() || card;
+        renderArtPrompt();
+        renderGmOutfitHint();
+    }).catch(() => {});
+    return section;
 }

@@ -55,7 +55,7 @@ function tinyPngBuffer() {
 const QIG_READY_SETTINGS = Object.freeze({
     enabled: true,
     provider: 'gptimage',
-    gptImageApiKey: 'test-key',
+    gptImageKey: 'test-key',
     gptImageModel: 'gpt-image-1',
     size: '1024x1024',
 });

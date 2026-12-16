@@ -130,7 +130,7 @@ test('prepareCampaignQigRequest applies precedence: explicit styleNote > global 
     const qigSettings = {
         enabled: true,
         provider: 'nanobanana',
-        nanobananaApiKey: 'test-key-not-real',
+        nanobananaKey: 'test-key-not-real',
         nanobananaModel: 'gemini-nano-banana-3',
     };
 

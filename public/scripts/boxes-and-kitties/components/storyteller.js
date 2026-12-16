@@ -42,17 +42,6 @@ const STEPS = Object.freeze({
     ending: 'The ending',
 });
 
-const ROLE_NAMES = Object.freeze({
-    story: 'Storyteller',
-    proofreader: 'Proofreader',
-    humaniser: 'Dialogue humaniser',
-    adjudicator: 'Roll and action checks',
-    turnChecks: 'Scene planning and choices',
-    preparation: 'Scenario and character prep',
-    tropeGuardRoute: 'Trope Guard',
-    decision: 'Decision check',
-});
-
 const SPECIALIST_ROLES = Object.freeze([
     {
         key: 'adjudicator',
@@ -123,15 +112,6 @@ export function reasonText(reason, detail = '') {
 export function reasonClause(reason, detail = '') {
     const clause = CLAUSES[reason] || CLAUSES.model_error;
     return detail ? `${clause} (${String(detail).slice(0, 200)})` : clause;
-}
-
-export function routeNoticeText(notice) {
-    if (!notice || typeof notice !== 'object') return '';
-    const role = ROLE_NAMES[notice.role] || 'Storyteller';
-    if (notice.label) {
-        return `${role} switched to fallback connection ${notice.label}.`;
-    }
-    return `${role} used a fallback connection.`;
 }
 
 function choiceValue(choice, { allowStory = false, allowNone = false } = {}) {

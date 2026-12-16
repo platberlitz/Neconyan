@@ -50,7 +50,7 @@ const TINY_PNG = Buffer.from(
 const QIG_READY_SETTINGS = {
     enabled: true,
     provider: 'gptimage',
-    gptImageApiKey: 'test-key',
+    gptImageKey: 'test-key',
     model: 'gpt-image-1',
 };
 

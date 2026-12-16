@@ -131,8 +131,16 @@ for (const device of ['phone', 'desktop']) {
         await expect(batch).toHaveText(/Batch generate expressions \(14\)/);
         await press(page, person.locator('.bk-ws-scope-btn[data-bk-scope="core"]'), phone);
         await expect(batch).toHaveText(/Batch generate expressions \(6\)/);
+        // P1-54: one failed queue read keeps the batch on screen and polling carries on.
+        let dropJobsRead = true;
+        await page.route('**/api/boxes-and-kitties/workshop/jobs**', route => {
+            if (!dropJobsRead) return route.continue();
+            dropJobsRead = false;
+            return route.abort();
+        });
         await press(page, batch, phone);
         await expect.poll(() => person.locator('.bk-ws-face[data-bk-state="custom"]').count(), { timeout: 90000 }).toBe(6);
+        expect(dropJobsRead).toBe(false);
         for (const face of ['neutral', 'pleased', 'worried', 'grim', 'smug', 'shocked']) {
             await expect(person.locator(`.bk-ws-face[data-bk-face="${face}"]`)).toHaveAttribute('data-bk-state', 'custom');
         }
@@ -195,6 +203,11 @@ for (const device of ['phone', 'desktop']) {
         await expect(person.locator('.bk-ws-use-set')).toBeVisible();
         await expect(person.locator('.bk-as-gm-outfit')).toBeVisible();
         await shot(page, `workshop-campaign-gm-${device}`);
+        // P0-05: the real button passes the route validator and reaches the image provider.
+        const drawn = painter.requests.length;
+        await press(page, person.locator('.bk-as-gm-outfit-gen'), phone);
+        await expect(page.locator(`${ROOT} .bk-workshop .bk-announce`)).toHaveText(/Queued genre outfit generation/);
+        await expect.poll(() => painter.requests.length, { timeout: 60000 }).toBeGreaterThan(drawn);
         expect(errors).toEqual([]);
     });
 }

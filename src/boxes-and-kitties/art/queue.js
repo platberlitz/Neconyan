@@ -13,12 +13,19 @@ import {
 import {
     assignCampaignAssetSlot,
     listCampaignAssets,
+    readAssetManifest,
+    readCampaignAssetById,
+    resolveCampaignOrArchiveDir,
 } from './store.js';
 import { loadCampaign, readPersona, readWorld } from '../store/campaign-store.js';
 import { StoreError } from '../store/paths.js';
 import { failureDetail } from '../llm-dispatch.js';
+import { revisionTick, slotKey, writtenSince } from './revisions.js';
 
 const MAX_RECENT_JOBS = 32;
+const SUPERSEDED = 'A newer picture replaced this face first, so this drawing was discarded.';
+const PENDING = new Set(['queued', 'running', 'saving']);
+const BASE_MISSING = 'The base picture did not finish, so this expression was not drawn. Retry to draw the base first.';
 
 /** Slot a face lands in: `pc:<face>`, `gm:<face>`, or `<base>` / `<base>:<face>` for characters. */
 export function packFaceSlot(base, face) {
@@ -242,7 +249,7 @@ export function createCampaignArtQueue({
 
     function emitProgress(root, campaignId, entry, limit = BK_AUTO_ART_MAX) {
         const key = campaignKey(root, campaignId);
-        const activeList = getQueue(key).filter(item => item.status === 'queued' || item.status === 'running');
+        const activeList = getQueue(key).filter(item => PENDING.has(item.status));
         const budget = autoStats(root, campaignId, limit);
         onProgress?.(root, campaignId, {
             ...safePublicJob(entry),
@@ -256,7 +263,7 @@ export function createCampaignArtQueue({
         const live = getQueue(key).map(safePublicJob);
         const liveIds = new Set(live.map(item => item.jobId));
         const history = (recent.get(key) || []).filter(item => !liveIds.has(item.jobId));
-        const activeCount = live.filter(item => item.status === 'running').length;
+        const activeCount = live.filter(item => item.status === 'running' || item.status === 'saving').length;
         const queuedCount = live.filter(item => item.status === 'queued').length;
         return {
             jobs: [...live, ...history],
@@ -329,6 +336,7 @@ export function createCampaignArtQueue({
                 auto: Boolean(auto),
                 autoLimit: cap,
                 status: 'queued',
+                tick: revisionTick(),
                 prepared,
                 applyOutfit: Boolean(applyOutfit) && prepared.purpose === 'gm-outfit',
                 qigRunner: qigRunner ?? getQigRunner?.() ?? null,
@@ -410,17 +418,17 @@ export function createCampaignArtQueue({
             settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
             getArtInstructions: () => getArtInstructions?.(root) ?? '',
         });
-        groups.set(groupId, { root, directories, campaignId, payload, qigRunner, settingsOverride, autoLimit });
-
         const planned = await withCampaignLock(root, campaignId, () => {
             if (isFenced?.(root, campaignId)) {
                 throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
             }
             const preparedList = faces.map(expr => ({ expr, prepared: prepareFace(expr) }));
+            groups.set(groupId, { key, root, directories, campaignId, payload, qigRunner, settingsOverride, autoLimit });
 
             const list = getQueue(key);
             const created = [];
             const allEntries = [];
+            let baseEntry = null;
             for (const { expr, prepared } of preparedList) {
                 const existing = list.find(
                     item => (item.status === 'queued' || item.status === 'running')
@@ -428,6 +436,7 @@ export function createCampaignArtQueue({
                         && item.kind === prepared.kind,
                 );
                 if (existing) {
+                    if (expr === 'neutral') baseEntry = existing;
                     allEntries.push(existing);
                     continue;
                 }
@@ -444,14 +453,16 @@ export function createCampaignArtQueue({
                     auto: false,
                     autoLimit: cap,
                     status: 'queued',
+                    tick: revisionTick(),
                     paused: paused.has(groupId),
                     prepared,
+                    // An anchored face waits for the base drawn in this batch and never falls back to an unanchored prompt.
+                    base: expr !== 'neutral' && payload.chainReference ? baseEntry : null,
                     // Faces after the base are re-prepared at run time so they can use the fresh base as reference.
                     reprepare: expr !== 'neutral' && payload.chainReference
                         ? () => {
                             const baseSlot = packFaceSlot(base, 'neutral');
-                            const assetId = groups.get(groupId)?.baseAssetId
-                                || loadCampaign(root, campaignId).state?.assets?.[baseSlot]?.assetId;
+                            const assetId = baseEntry?.assetId || loadCampaign(root, campaignId).state?.assets?.[baseSlot]?.assetId;
                             return assetId ? prepareFace(expr, { useReference: true, referenceSource: 'asset', referenceAssetId: assetId }) : null;
                         }
                         : null,
@@ -465,6 +476,7 @@ export function createCampaignArtQueue({
                     startedAt: null,
                     finishedAt: null,
                 };
+                if (expr === 'neutral') baseEntry = entry;
                 list.push(entry);
                 recordRecent(key, entry);
                 created.push(entry);
@@ -478,6 +490,8 @@ export function createCampaignArtQueue({
         }
         if (planned.created.length > 0) {
             ensureDraining(key);
+        } else {
+            pruneGroups(key);
         }
         const jobs = planned.allEntries.map(safePublicJob);
         return {
@@ -492,37 +506,56 @@ export function createCampaignArtQueue({
         };
     }
 
+    const waiting = item => item.base && PENDING.has(item.base.status);
+    const runnable = key => (queues.get(key) || []).find(item => item.status === 'queued' && !paused.has(item.groupId) && !waiting(item));
+
+    /** Forgets batches no queued, running or retryable job refers to any more. */
+    function pruneGroups(key) {
+        const live = new Set((queues.get(key) || []).map(item => item.groupId));
+        const failed = new Set((recent.get(key) || []).filter(item => item.status === 'failed').map(item => item.groupId));
+        for (const [groupId, group] of groups) {
+            if (group.key === key && !live.has(groupId) && !failed.has(groupId)) {
+                groups.delete(groupId);
+                paused.delete(groupId);
+            }
+        }
+    }
+
     function ensureDraining(key) {
         if (draining.has(key)) return draining.get(key);
-        const promise = (async () => {
-            try {
-                while (true) {
-                    const list = getQueue(key);
-                    const next = list.find(item => item.status === 'queued' && !paused.has(item.groupId));
-                    if (!next) break;
-                    await runSingleJob(key, next);
-                    const idx = list.indexOf(next);
-                    if (idx >= 0) list.splice(idx, 1);
-                }
-            } finally {
-                draining.delete(key);
-                const list = queues.get(key);
-                if (list && list.length === 0) queues.delete(key);
+        // The body starts after registration, so an empty run never leaves a settled promise behind.
+        const promise = Promise.resolve().then(async () => {
+            const list = getQueue(key);
+            for (let next = runnable(key); next; next = runnable(key)) {
+                await runSingleJob(key, next);
+                const idx = list.indexOf(next);
+                if (idx >= 0) list.splice(idx, 1);
+                pruneGroups(key);
             }
-        })();
+        }).finally(() => {
+            if (draining.get(key) === promise) draining.delete(key);
+            const list = queues.get(key);
+            if (list && list.length === 0) queues.delete(key);
+            if (runnable(key)) ensureDraining(key);
+        });
         draining.set(key, promise);
         return promise;
     }
 
     async function runSingleJob(key, entry) {
         const { root, campaignId, directories, controller } = entry;
-        if (controller.signal.aborted || isFenced?.(root, campaignId)) {
-            entry.status = 'cancelled';
+        const finish = (status, error = null) => {
+            entry.status = status;
+            entry.error = error;
             entry.finishedAt = new Date().toISOString();
             recordRecent(key, entry);
             emitProgress(root, campaignId, entry, entry.autoLimit);
-            return;
+        };
+        if (controller.signal.aborted || isFenced?.(root, campaignId)) return finish('cancelled');
+        if (entry.prepared.autoAssign !== false && entry.slot && writtenSince(slotKey(root, campaignId, entry.slot), entry.tick)) {
+            return finish('superseded', SUPERSEDED);
         }
+        if (entry.base && !entry.base.assetId && entry.base.status !== 'superseded') return finish('failed', BASE_MISSING);
 
         entry.status = 'running';
         entry.startedAt = new Date().toISOString();
@@ -533,8 +566,10 @@ export function createCampaignArtQueue({
         let prepared = entry.prepared;
         try {
             if (entry.reprepare) {
-                prepared = await withCampaignLock(root, campaignId, () => entry.reprepare()) || prepared;
-                entry.prepared = prepared;
+                const fresh = await withCampaignLock(root, campaignId, () => entry.reprepare());
+                if (!fresh) return finish('failed', BASE_MISSING);
+                prepared = fresh;
+                entry.prepared = fresh;
             }
             encoded = await runCampaignQigProvider({
                 prepared,
@@ -547,21 +582,10 @@ export function createCampaignArtQueue({
                 || err?.code === 'aborted'
                 || err?.name === 'AbortError'
                 || isFenced?.(root, campaignId);
-            entry.status = cancelled ? 'cancelled' : 'failed';
-            entry.error = cancelled ? null : (failureDetail(err) || 'Quick Image Gen could not create that picture.');
-            entry.finishedAt = new Date().toISOString();
-            recordRecent(key, entry);
-            emitProgress(root, campaignId, entry, entry.autoLimit);
-            return;
+            return finish(cancelled ? 'cancelled' : 'failed', cancelled ? null : (failureDetail(err) || 'Quick Image Gen could not create that picture.'));
         }
 
-        if (controller.signal.aborted || isFenced?.(root, campaignId)) {
-            entry.status = 'cancelled';
-            entry.finishedAt = new Date().toISOString();
-            recordRecent(key, entry);
-            emitProgress(root, campaignId, entry, entry.autoLimit);
-            return;
-        }
+        if (controller.signal.aborted || isFenced?.(root, campaignId)) return finish('cancelled');
 
         try {
             const committed = await withCampaignLock(root, campaignId, () => {
@@ -574,16 +598,12 @@ export function createCampaignArtQueue({
                     prepared,
                     encoded,
                     deferAssignIfPending: true,
+                    since: entry.tick,
                 });
             });
 
-            if (committed.cancelled) {
-                entry.status = 'cancelled';
-                entry.finishedAt = new Date().toISOString();
-                recordRecent(key, entry);
-                emitProgress(root, campaignId, entry, entry.autoLimit);
-                return;
-            }
+            if (committed.cancelled) return finish('cancelled');
+            if (committed.superseded) return finish('superseded', SUPERSEDED);
 
             if (committed.deferredAssignment) {
                 let pendingDefs = deferred.get(key);
@@ -595,39 +615,33 @@ export function createCampaignArtQueue({
                 entry.deferred = true;
             }
 
-            entry.status = 'done';
             entry.assetId = committed.asset?.id ?? null;
             entry.slot = committed.slot ?? entry.slot;
             entry.assigned = Boolean(committed.assigned);
-            entry.finishedAt = new Date().toISOString();
-            if (entry.expression === 'neutral' && groups.has(entry.groupId)) groups.get(entry.groupId).baseAssetId = entry.assetId;
-            recordRecent(key, entry);
-            emitProgress(root, campaignId, entry, entry.autoLimit);
             if (committed.assigned) {
                 await onStateChanged?.(root, campaignId);
             }
-            try {
-                await onCommitted?.(root, campaignId, {
-                    prepared,
-                    committed,
-                    encoded,
-                    applyOutfit: entry.applyOutfit,
-                    expression: entry.expression,
-                    library: groups.get(entry.groupId)?.payload?.library ?? null,
-                });
-            } catch (hookErr) {
-                console.warn('[boxes-and-kitties] art commit follow-up failed:', hookErr?.message || hookErr);
+            const library = groups.get(entry.groupId)?.payload?.library ?? null;
+            if (onCommitted && (library || entry.applyOutfit)) {
+                // The Library copy or outfit is part of the request, so it finishes before 'done'.
+                entry.status = 'saving';
+                recordRecent(key, entry);
+                emitProgress(root, campaignId, entry, entry.autoLimit);
+                try {
+                    await onCommitted(root, campaignId, { prepared, committed, encoded, applyOutfit: entry.applyOutfit, expression: entry.expression, library, since: entry.tick });
+                } catch (hookErr) {
+                    return finish('failed', entry.applyOutfit
+                        ? 'The outfit was drawn and saved, but it could not be applied. Use saved outfit to apply it.'
+                        : `The picture was saved in this campaign, but not in your Library (${failureDetail(hookErr) || 'write failed'}). Retry to save it again.`);
+                }
             }
+            finish('done');
         } catch (err) {
             const closedCampaign = err?.code === 'campaign_sealed'
                 || err?.code === 'campaign_not_found'
                 || err?.code === 'campaign_removed'
                 || err?.code === 'campaign_fenced';
-            entry.status = closedCampaign ? 'cancelled' : 'failed';
-            entry.error = closedCampaign ? null : String(err?.message || 'Could not save generated artwork.');
-            entry.finishedAt = new Date().toISOString();
-            recordRecent(key, entry);
-            emitProgress(root, campaignId, entry, entry.autoLimit);
+            finish(closedCampaign ? 'cancelled' : 'failed', closedCampaign ? null : String(err?.message || 'Could not save generated artwork.'));
         }
     }
 
@@ -639,6 +653,7 @@ export function createCampaignArtQueue({
         if (isFenced?.(root, campaignId)) return 0;
         let applied = 0;
         for (const item of list) {
+            if (writtenSince(slotKey(root, campaignId, item.slot), item.tick)) continue;
             try {
                 assignCampaignAssetSlot(root, campaignId, item);
                 applied += 1;
@@ -683,6 +698,7 @@ export function createCampaignArtQueue({
                 }
                 cancelledJobs.push(safePublicJob(entry));
             }
+            pruneGroups(key);
             return {
                 cancelled: true,
                 groupId: jobId,
@@ -730,6 +746,12 @@ export function createCampaignArtQueue({
                 activeDrain.catch(() => {}),
                 new Promise(resolve => setTimeout(resolve, waitMs)),
             ]);
+        }
+        for (const [groupId, group] of groups) {
+            if (group.key === key) {
+                groups.delete(groupId);
+                paused.delete(groupId);
+            }
         }
         return { cancelled };
     }
@@ -833,6 +855,7 @@ export function createCampaignArtQueue({
             return cancelJob(root, campaignId, groupId);
         }
         if (action === 'pause' || action === 'resume') {
+            if (!members.length) return { groupId, paused: false, jobs: [] };
             if (action === 'pause') paused.add(groupId);
             else paused.delete(groupId);
             for (const entry of members) {
@@ -846,13 +869,44 @@ export function createCampaignArtQueue({
         if (action === 'retry') {
             const group = groups.get(groupId);
             const failed = (recent.get(key) || []).filter(item => item.groupId === groupId && item.status === 'failed');
-            const faces = [...new Set(failed.map(item => item.expression).filter(Boolean))];
-            if (!group || !faces.length) return { groupId, queued: false, total: 0, jobs: [] };
-            recent.set(key, (recent.get(key) || []).filter(item => !(item.groupId === groupId && item.status === 'failed')));
+            if (!group || !failed.length) return { groupId, queued: false, total: 0, jobs: [] };
+            recent.set(key, (recent.get(key) || []).filter(item => !failed.includes(item)));
+            // A face whose picture was saved but whose Library copy failed only repeats that copy.
+            const saved = failed.filter(item => item.assetId);
+            for (const item of saved) {
+                const entry = { ...item, root, directories: group.directories, status: 'saving', error: null };
+                recordRecent(key, entry);
+                try {
+                    const picture = readCampaignAssetById(root, campaignId, item.assetId);
+                    if (!picture?.bytes) throw new StoreError(404, 'asset_not_found', 'the saved picture is missing');
+                    const meta = readAssetManifest(resolveCampaignOrArchiveDir(root, campaignId).dir).items[item.assetId] || {};
+                    await onCommitted?.(root, campaignId, {
+                        committed: { asset: { id: item.assetId } },
+                        encoded: { bytes: picture.bytes, width: meta.width, height: meta.height, sha256: meta.sha256 },
+                        expression: item.expression,
+                        library: group.payload?.library ?? null,
+                    });
+                    entry.status = 'done';
+                } catch (error) {
+                    entry.status = 'failed';
+                    entry.error = `The picture was saved in this campaign, but not in your Library (${failureDetail(error) || 'write failed'}). Retry to save it again.`;
+                }
+                entry.finishedAt = new Date().toISOString();
+                recordRecent(key, entry);
+                emitProgress(root, campaignId, entry, entry.autoLimit);
+            }
+            const faces = [...new Set(failed.filter(item => !item.assetId).map(item => item.expression).filter(Boolean))];
+            if (!faces.length) {
+                pruneGroups(key);
+                return { groupId, queued: false, total: saved.length, jobs: [] };
+            }
             return enqueueExpressionPack({ ...group, expressions: faces, groupId });
         }
         throw new StoreError(400, 'bad_action', 'Choose pause, resume, cancel or retry.');
     }
+
+    /** True while a batch is paused, including the face that was already drawing. */
+    const isGroupPaused = groupId => paused.has(groupId);
 
     async function idle() {
         while (draining.size > 0) {
@@ -864,6 +918,7 @@ export function createCampaignArtQueue({
         enqueue,
         enqueueExpressionPack,
         controlGroup,
+        isGroupPaused,
         listJobs,
         cancelJob,
         cancelCampaignJobs,
@@ -872,5 +927,6 @@ export function createCampaignArtQueue({
         maybeQueueMissingAutoArt,
         autoStats,
         idle,
+        retained: () => ({ groups: groups.size, paused: paused.size, draining: draining.size }),
     });
 }

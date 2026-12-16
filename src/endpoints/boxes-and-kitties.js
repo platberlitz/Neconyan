@@ -35,6 +35,20 @@ import {
 
 export const router = express.Router();
 
+/**
+ * Mounts the mode's JSON body parsers on the app, before the shared parsers.
+ * Picture uploads (campaign art and Workshop faces) take up to 10 MiB of
+ * base64 JSON, scenario files 512 KiB and every other route 256 KiB. Each
+ * route-specific parser runs first, so the 256 KiB parser skips that body.
+ */
+export function useBodyParsers(app) {
+    const upload = express.json({ limit: '10mb', inflate: false });
+    app.use('/api/boxes-and-kitties/campaigns/:id/assets/upload', upload);
+    app.use('/api/boxes-and-kitties/workshop/upload', upload);
+    app.use('/api/boxes-and-kitties/scenarios/import', express.json({ limit: '512kb' }));
+    app.use('/api/boxes-and-kitties', express.json({ limit: '256kb' }));
+}
+
 const BUNDLED_ID = /^[a-z0-9-]{3,48}$/;
 const ASSET_ID = /^[a-z0-9-]{1,48}$/;
 const SERVER_FAULT = 'Something went wrong. Your campaign is safe; try again.';
@@ -525,6 +539,7 @@ export const SCHEMAS = Object.freeze({
         cutout: { check: isBoolean, code: 'bad_cutout' },
         data: { check: value => typeof value === 'string' && value.length > 0, code: 'missing_image' },
         groupId: { check: isString(64), code: 'bad_request' },
+        person: { check: isString(80), code: 'bad_target' },
         action: { check: isString(16), code: 'bad_action' },
     }),
     artAssign: closed({

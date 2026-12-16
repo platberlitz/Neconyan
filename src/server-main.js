@@ -100,7 +100,7 @@ import { checkForNewContent, PRESET_CONTENT_TYPES } from './endpoints/content-ma
 import { init as settingsInit } from './endpoints/settings.js';
 import { ServerStartup, setupPrivateEndpoints } from './server-startup.js';
 import { router as storyStudioRouter } from './endpoints/story-studio.js';
-import { router as boxesAndKittiesRouter } from './endpoints/boxes-and-kitties.js';
+import { router as boxesAndKittiesRouter, useBodyParsers as useBoxesAndKittiesBodyParsers } from './endpoints/boxes-and-kitties.js';
 import { writeStartupNote } from './startup-note.js';
 import { diskCache } from './endpoints/characters.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
@@ -550,11 +550,8 @@ app.use('/api/roleplay', express.json({ limit: '256kb' }), express.urlencoded({ 
 app.use('/api/notebooks', express.json({ limit: '8mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/scratchpad', express.json({ limit: '4mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/story-studio', express.json({ limit: '4mb' }));
-// Scenario files may be up to 512 KiB; custom campaign art uploads up to 10 MiB base64 JSON.
-// These route-specific parsers run first, so the shared 256 KiB parser skips them.
-app.use('/api/boxes-and-kitties/campaigns/:id/assets/upload', express.json({ limit: '10mb', inflate: false }));
-app.use('/api/boxes-and-kitties/scenarios/import', express.json({ limit: '512kb' }));
-app.use('/api/boxes-and-kitties', express.json({ limit: '256kb' }));
+// Picture uploads (campaign art and Workshop faces) take 10 MiB, scenarios 512 KiB, the rest 256 KiB.
+useBoxesAndKittiesBodyParsers(app);
 app.use('/api/creator', express.json({ limit: '24mb' }));
 app.use('/api/meower', express.json({ limit: '32kb' }), express.urlencoded({ extended: false, limit: '32kb' }));
 app.use('/api/labs', express.json({ limit: '32mb' }), express.urlencoded({ extended: false, limit: '32mb' }));

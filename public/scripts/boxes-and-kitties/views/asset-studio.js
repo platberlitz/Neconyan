@@ -43,6 +43,16 @@ export function readImage(file, say) {
     });
 }
 
+export function keepFocus(redraw) {
+    const el = document.activeElement;
+    const [a, b] = [el?.selectionStart, el?.selectionEnd];
+    redraw();
+    if (el?.isConnected && el !== document.activeElement) {
+        el.focus();
+        if (a != null) el.setSelectionRange(a, b);
+    }
+}
+
 export function fileInput(onFile) {
     const input = h('input', { type: 'file', class: 'bk-as-file-input', accept: UPLOAD_TYPES.join(','), tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Choose a custom picture file' });
     input.addEventListener('change', () => { const file = input.files?.[0]; input.value = ''; if (file) onFile(file); });
@@ -68,6 +78,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
     let tab = initialTab || (/^(scene|location:)/.test(initialSlot) ? 'backgrounds' : 'sprites');
     let query = '';
     let searchTimer = 0;
+    let reloads = 0;
     let openKey = /^pc/.test(initialSlot) ? 'pc' : '';
     let chapter = '';
     const status = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
@@ -79,10 +90,12 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
     const findPerson = key => people().find(p => p.key === key) || null;
 
     async function reload() {
+        const mine = ++reloads;
         try {
-            roster = await api.workshop(campaignId, query);
+            const next = await api.workshop(campaignId, query);
+            if (mine === reloads) roster = next;
         } catch (error) {
-            say(errText(error, 'Could not load the Workshop.'));
+            if (mine === reloads) say(errText(error, 'Could not load the Workshop.'));
         }
         return roster;
     }
@@ -121,7 +134,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
 
     function row(p) {
         const source = sourceOf(p);
-        return h('li', {}, [h('button', { type: 'button', class: 'bk-ws-row', dataset: { bkKey: p.key }, onclick: () => { openKey = p.key; void draw(); } }, [
+        return h('li', {}, [h('button', { type: 'button', class: 'bk-ws-row', dataset: { bkKey: p.key }, onclick: () => { clearTimeout(searchTimer); openKey = p.key; void draw(); } }, [
             avatar(p, 'bk-ws-thumb'),
             h('span', { class: 'bk-ws-row-copy' }, [
                 h('strong', { text: p.name }),

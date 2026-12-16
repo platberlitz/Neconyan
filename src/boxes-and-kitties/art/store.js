@@ -15,6 +15,7 @@ import {
 } from '../store/paths.js';
 import { readArchive } from '../store/seal.js';
 import { readRegister } from '../store/register.js';
+import { markWritten, slotKey } from './revisions.js';
 
 export const ASSETS_MANIFEST_SCHEMA = 'bk-assets/1';
 export const ASSET_ID_PATTERN = /^[a-z0-9-]{4,36}$/;
@@ -434,15 +435,23 @@ export function listCampaignAssets(root, id) {
     };
 }
 
-export function assignCampaignAssetSlot(root, id, { slot, assetId = null, focalX, focalY } = {}) {
-    const dir = assertWritableCampaign(root, id);
-    const parsed = validateSlot(slot);
-    const loaded = loadCampaign(root, id);
+export function assignCampaignAssetSlot(root, id, item = {}) {
+    const { rows, slots } = assignCampaignAssetSlots(root, id, [item]);
+    return { slot: rows[0].slot, asset: rows[0].asset, slots };
+}
 
-    let assigned = null;
-    if (assetId !== null && assetId !== '') {
+/** Assigns several slots in one committed batch, so a copy is never half applied. */
+export function assignCampaignAssetSlots(root, id, items) {
+    const dir = assertWritableCampaign(root, id);
+    const parsedSlots = items.map(item => validateSlot(item.slot));
+    const loaded = loadCampaign(root, id);
+    const manifest = readAssetManifest(dir);
+    let manifestChanged = false;
+
+    const rows = items.map(({ assetId = null, focalX, focalY }, index) => {
+        const parsed = parsedSlots[index];
+        if (assetId === null || assetId === '') return { slot: parsed.slot, asset: null };
         assertAssetId(assetId);
-        const manifest = readAssetManifest(dir);
         const entry = manifest.items[assetId];
         if (!entry) {
             throw new StoreError(404, 'asset_not_found', 'That artwork asset does not exist.');
@@ -455,33 +464,37 @@ export function assignCampaignAssetSlot(root, id, { slot, assetId = null, focalX
         const fy = clampFocal(focalY, entry.focalY ?? 50);
         if (fx !== entry.focalX || fy !== entry.focalY) {
             manifest.items[assetId] = { ...entry, focalX: fx, focalY: fy };
-            writeAssetManifest(dir, manifest);
+            manifestChanged = true;
         }
-        assigned = {
-            assetId,
-            url: campaignAssetUrl(id, assetId),
-            kind: parsed.kind,
-            source: assetSource(entry.source),
-            focalX: fx,
-            focalY: fy,
-            cutout: Boolean(entry.cutout),
-            label: entry.label || '',
-            model: entry.model || null,
-            sha256: entry.sha256 || '',
-            createdAt: entry.createdAt || null,
+        return {
+            slot: parsed.slot,
+            asset: {
+                assetId,
+                url: campaignAssetUrl(id, assetId),
+                kind: parsed.kind,
+                source: assetSource(entry.source),
+                focalX: fx,
+                focalY: fy,
+                cutout: Boolean(entry.cutout),
+                label: entry.label || '',
+                model: entry.model || null,
+                sha256: entry.sha256 || '',
+                createdAt: entry.createdAt || null,
+            },
         };
+    });
+    if (manifestChanged) writeAssetManifest(dir, manifest);
+
+    const state = commitEvents(root, id, loaded.state, rows.map(row => ({
+        type: 'asset.assigned',
+        data: { slot: row.slot, asset: row.asset },
+    })), { campaign: loaded.campaign });
+    // A clear always counts, so an empty slot the person cleared stays empty.
+    for (const row of rows) {
+        if (!row.asset || loaded.state?.assets?.[row.slot]?.assetId !== row.asset.assetId) markWritten(slotKey(root, id, row.slot));
     }
 
-    const state = commitEvents(root, id, loaded.state, [{
-        type: 'asset.assigned',
-        data: { slot: parsed.slot, asset: assigned },
-    }], { campaign: loaded.campaign });
-
-    return {
-        slot: parsed.slot,
-        asset: assigned,
-        slots: clone(state.assets ?? {}),
-    };
+    return { rows, slots: clone(state.assets ?? {}) };
 }
 
 export function deleteCampaignAsset(root, id, assetId) {
@@ -505,6 +518,7 @@ export function deleteCampaignAsset(root, id, assetId) {
     let state = loaded.state;
     if (clears.length) {
         state = commitEvents(root, id, loaded.state, clears, { campaign: loaded.campaign });
+        for (const item of clears) markWritten(slotKey(root, id, item.data.slot));
     }
     return {
         deleted: assetId,

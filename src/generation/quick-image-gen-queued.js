@@ -12,6 +12,7 @@ import { abortableSleep, buildCivitaiWorkflowBody, createHostedProviderDeadline,
 import { readResponseArrayBuffer, readResponseText } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { buildPixaiImageRequestFromSettings, createPixaiTask, pollPixaiTask, PIXAI_CREATE_URL,
 } from '../../public/scripts/extensions/quick-image-gen/lib/pixai.js';
+import { QUEUED_IMAGE_PROVIDERS } from './quick-image-gen-config.js';
 
 const fail = (message, code = 'QIG_PROVIDER_ERROR') => Object.assign(new Error(message), { status: 409, code });
 const endpoint = Object.freeze({
@@ -21,8 +22,7 @@ const endpoint = Object.freeze({
 });
 const KEY_FIELDS = Object.freeze({ replicate: 'replicateKey', civitai: 'civitaiKey', pixai: 'pixaiKey' });
 
-/** Providers whose paid submission is saved before read-only polling. */
-export const QUEUED_IMAGE_PROVIDERS = Object.freeze(Object.keys(endpoint));
+export { QUEUED_IMAGE_PROVIDERS };
 
 /** Build only the input that may be persisted, never the account's private API key. */
 export function buildQueuedImageRequest(provider, settings, prompt, negative) {

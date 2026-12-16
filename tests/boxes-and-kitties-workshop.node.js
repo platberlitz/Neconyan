@@ -6,9 +6,14 @@ import test from 'node:test';
 
 import { listSavedGmOutfits } from '../src/boxes-and-kitties/art/gm-appearance.js';
 import { libraryKey, readLibrary } from '../src/boxes-and-kitties/art/library.js';
+import { SCHEMAS } from '../src/endpoints/boxes-and-kitties.js';
 import { CORE_FACES, WORKSHOP_FACES, validateSlot } from '../src/boxes-and-kitties/art/store.js';
 import {
+    assignCampaignArtSlot,
     beginCampaign,
+    generateCampaignArtAsset,
+    getSettings,
+    putSettings,
     readLibraryAsset,
     testing,
     workshopClear,
@@ -20,7 +25,7 @@ import {
     workshopUpload,
 } from '../src/boxes-and-kitties/service.js';
 import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
-import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { featureRoot, libraryDir } from '../src/boxes-and-kitties/store/paths.js';
 
 const PNG = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -30,7 +35,7 @@ const PNG = Buffer.from(
 const QIG_READY_SETTINGS = Object.freeze({
     enabled: true,
     provider: 'gptimage',
-    gptImageApiKey: 'test-key',
+    gptImageKey: 'test-key',
     gptImageModel: 'gpt-image-1',
     size: '1024x1024',
 });
@@ -188,4 +193,291 @@ test('Begin copies the Library set into the campaign, campaign sprites auto-save
     await workshopLibrary(root, { campaignId: first.id, target: gmRow, action: 'use' });
     const used = loadCampaign(featureRoot(root), first.id).state;
     assert.equal(used.assets['gm:worried']?.source, 'library', 'Use this set copies the Library faces into an older campaign');
+});
+
+const DATA_URL = `data:image/png;base64,${PNG.toString('base64')}`;
+
+/** A runner whose calls wait while the gate is closed. */
+function gatedRunner(onCall = () => {}) {
+    let open = Promise.resolve();
+    let release = () => {};
+    const calls = [];
+    const runner = async args => {
+        calls.push(args);
+        onCall(args, calls.length);
+        await open;
+        return { bytes: PNG };
+    };
+    return {
+        calls,
+        runner,
+        close() { open = new Promise(resolve => { release = resolve; }); },
+        open() { release(); },
+    };
+}
+
+async function waitFor(check) {
+    const deadline = Date.now() + 6000;
+    while (Date.now() < deadline) {
+        if (await check()) return;
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error('Condition was not met in time.');
+}
+
+const rowOf = async (root, campaignId, base) => (await workshopRoster(root, { campaignId })).groups.flatMap(group => group.people).find(person => person.base === base);
+
+test('P0-04: a late Library drawing never replaces a newer upload or a clear, even of an empty face', async t => {
+    const root = makeAccount(t);
+    const gate = gatedRunner();
+    useRunner(gate.runner);
+    const target = { kind: 'character', owner: 'mina.png', name: 'Mina' };
+    gate.close();
+    await workshopGenerate(root, { target, expressions: ['grim', 'smug'] });
+    await waitFor(() => gate.calls.length === 1);
+
+    const uploaded = await workshopUpload(root, { target, expression: 'grim', data: DATA_URL });
+    await workshopClear(root, { target, expression: 'smug' });
+    gate.open();
+    await settle(root);
+
+    assert.equal(gate.calls.length, 1, 'the cleared face is never drawn');
+    const set = readLibrary(featureRoot(root)).sets[libraryKey('character', 'mina.png')];
+    assert.equal(set.faces.grim.assetId, uploaded.assetId, 'the upload survives the late drawing');
+    assert.equal(set.faces.grim.source, 'upload');
+    assert.equal(set.faces.smug, undefined, 'the cleared face stays empty');
+    assert.ok((await readLibraryAsset(root, uploaded.assetId)).bytes.length > 0, 'the uploaded object is not deleted');
+    const list = (await workshopJobs(root, {})).jobs;
+    assert.deepEqual(list.map(job => job.status).sort(), ['superseded', 'superseded']);
+});
+
+test('P0-04: a late campaign drawing never replaces a newer upload or clear, and never reaches the Library', async t => {
+    const root = makeAccount(t);
+    const gate = gatedRunner();
+    useRunner(gate.runner);
+    const campaign = await begin(root);
+    const gm = await rowOf(root, campaign.id, 'gm');
+    gate.close();
+    await workshopGenerate(root, { campaignId: campaign.id, target: gm, expressions: ['neutral', 'grim'] });
+    await waitFor(() => gate.calls.length === 1);
+    const uploaded = await workshopUpload(root, { campaignId: campaign.id, target: gm, expression: 'neutral', data: DATA_URL });
+    await workshopClear(root, { campaignId: campaign.id, target: gm, expression: 'grim' });
+    gate.open();
+    await settle(root, campaign.id);
+
+    const state = loadCampaign(featureRoot(root), campaign.id).state;
+    assert.equal(state.assets['gm:neutral'].assetId, uploaded.asset.id, 'the upload stays assigned');
+    assert.ok(!state.assets['gm:grim'], 'the cleared face stays empty');
+    assert.equal(gate.calls.length, 1, 'the cleared face is not drawn');
+    const libraryFace = readLibrary(featureRoot(root)).sets[libraryKey('gm', gm.lib.owner)].faces.neutral;
+    assert.equal(libraryFace.source, 'upload', 'the late drawing does not replace the Library copy of the upload');
+    const statuses = (await workshopJobs(root, { campaignId: campaign.id })).jobs.filter(job => job.person === 'gm').map(job => job.status);
+    assert.ok(statuses.every(status => status === 'superseded'), statuses.join());
+});
+
+test('P1-47: Library rows opened inside a campaign stay Library requests', async t => {
+    const root = makeAccount(t);
+    useRunner(async () => ({ bytes: PNG }));
+    const campaign = await begin(root);
+    const roster = await workshopRoster(root, { campaignId: campaign.id });
+    const row = roster.groups.find(group => group.id === 'gms' && group.scope === 'library').people.find(person => person.lib.owner === 'bella');
+    // The editor sends the row's own fields plus its campaign ID, which a Library row must not use.
+    const bella = { ...row.lib, name: row.name, base: row.base, lib: row.lib, autoSave: row.autoSave };
+    const queued = await workshopGenerate(root, { campaignId: campaign.id, target: bella, expressions: ['neutral'] });
+    assert.match(queued.groupId, /^bklib_/);
+    await settle(root, campaign.id);
+    await workshopUpload(root, { campaignId: campaign.id, target: bella, expression: 'grim', data: DATA_URL });
+    await workshopClear(root, { campaignId: campaign.id, target: bella, expression: 'neutral' });
+    const set = readLibrary(featureRoot(root)).sets[libraryKey('gm', 'bella')];
+    assert.deepEqual(Object.keys(set.faces), ['grim']);
+    assert.ok(!loadCampaign(featureRoot(root), campaign.id).state.assets?.['gm:grim'], 'the campaign copy is untouched');
+});
+
+test('P1-49: the roster returns each face\'s saved framing', async t => {
+    const root = makeAccount(t);
+    useRunner(async () => ({ bytes: PNG }));
+    const campaign = await begin(root);
+    const gm = await rowOf(root, campaign.id, 'gm');
+    const one = await workshopUpload(root, { campaignId: campaign.id, target: gm, expression: 'grim', data: DATA_URL });
+    const two = await workshopUpload(root, { campaignId: campaign.id, target: gm, expression: 'smug', data: DATA_URL });
+    await assignCampaignArtSlot(root, campaign.id, { slot: 'gm:grim', assetId: one.asset.id, focal: { x: 1, y: 70 } });
+    await assignCampaignArtSlot(root, campaign.id, { slot: 'gm:smug', assetId: two.asset.id, focal: { x: 64, y: 2 } });
+    const faces = (await rowOf(root, campaign.id, 'gm')).faces;
+    assert.deepEqual([faces.grim.assetId, faces.grim.x, faces.grim.y], [one.asset.id, 1, 70]);
+    assert.deepEqual([faces.smug.x, faces.smug.y], [64, 2]);
+});
+
+test('P1-50: Use this set refuses missing pictures, applies the rest in one batch and reports unchanged faces', async t => {
+    const root = makeAccount(t);
+    useRunner(async () => ({ bytes: PNG }));
+    const campaign = await begin(root);
+    const gm = await rowOf(root, campaign.id, 'gm');
+    const target = { kind: 'gm', owner: gm.lib.owner, name: 'GM' };
+    await workshopGenerate(root, { target, expressions: ['pleased', 'worried'] });
+    await settle(root);
+    const set = readLibrary(featureRoot(root)).sets[libraryKey('gm', gm.lib.owner)];
+    const before = loadCampaign(featureRoot(root), campaign.id).state;
+    fs.renameSync(path.join(libraryDir(featureRoot(root)), 'objects', `${set.faces.worried.assetId}.webp`), path.join(libraryDir(featureRoot(root)), 'held.webp'));
+    await assert.rejects(workshopLibrary(root, { campaignId: campaign.id, target: gm, action: 'use' }), error => error.code === 'library_incomplete');
+    const unchangedState = loadCampaign(featureRoot(root), campaign.id).state;
+    assert.equal(unchangedState.seq, before.seq, 'nothing is assigned when a requested face is unavailable');
+    assert.ok(!unchangedState.assets?.['gm:pleased']);
+
+    fs.renameSync(path.join(libraryDir(featureRoot(root)), 'held.webp'), path.join(libraryDir(featureRoot(root)), 'objects', `${set.faces.worried.assetId}.webp`));
+    const used = await workshopLibrary(root, { campaignId: campaign.id, target: gm, action: 'use' });
+    assert.equal(used.copied, 2);
+    const after = loadCampaign(featureRoot(root), campaign.id).state;
+    assert.equal(after.seq, unchangedState.seq + 1, 'both faces land in one committed batch');
+    const again = await workshopLibrary(root, { campaignId: campaign.id, target: gm, action: 'use' });
+    assert.deepEqual([again.copied, again.unchanged], [0, 2]);
+    assert.match(again.message, /Copied 0 expressions, 2 already matched/);
+
+    const saved = await workshopLibrary(root, { campaignId: campaign.id, target: { ...gm, lib: { kind: 'foe', owner: 'gm twin' } }, action: 'save' });
+    assert.equal(saved.copied, 2);
+    assert.deepEqual(Object.keys(readLibrary(featureRoot(root)).sets[libraryKey('foe', 'gm twin')].faces).sort(), ['pleased', 'worried']);
+});
+
+test('P1-51, P1-52: person controls cover every batch and standalone drawings can only be cancelled', async t => {
+    const root = makeAccount(t);
+    const gate = gatedRunner();
+    useRunner(gate.runner);
+    const target = { kind: 'foe', owner: 'gutter rat', name: 'Gutter Rat' };
+    const person = libraryKey('foe', 'gutter rat');
+    gate.close();
+    const first = await workshopGenerate(root, { target, expressions: ['pleased'] });
+    const second = await workshopGenerate(root, { target, expressions: ['grim'] });
+    assert.notEqual(first.groupId, second.groupId);
+    await waitFor(() => gate.calls.length === 1);
+    await workshopControl(root, { person, action: 'pause' });
+    let list = (await workshopJobs(root, {})).jobs;
+    assert.ok(list.every(job => job.paused), 'the drawing face and the queued batch both show as paused');
+    await workshopControl(root, { person, action: 'cancel' });
+    gate.open();
+    await settle(root);
+    list = (await workshopJobs(root, {})).jobs;
+    assert.deepEqual(list.map(job => job.status), ['cancelled', 'cancelled']);
+    assert.ok(SCHEMAS.workshop({ person, action: 'cancel', campaignId: null }));
+});
+
+test('P1-51: the jobs list shows the latest attempt per face, so a redrawn face is not still failed', async t => {
+    const root = makeAccount(t);
+    let fail = true;
+    useRunner(async () => {
+        if (fail) {
+            fail = false;
+            throw new Error('Provider said no.');
+        }
+        return { bytes: PNG };
+    });
+    const target = { kind: 'foe', owner: 'moth', name: 'Moth' };
+    await workshopGenerate(root, { target, expressions: ['grim'] });
+    await settle(root);
+    await workshopGenerate(root, { target, expressions: ['grim'] });
+    await settle(root);
+    const list = (await workshopJobs(root, {})).jobs;
+    assert.deepEqual(list.map(job => job.status), ['done']);
+});
+
+test('P1-55: a failed base blocks its anchored expressions in both scopes, and Retry draws the base first', async t => {
+    const root = makeAccount(t);
+    let failBase = true;
+    const slots = [];
+    useRunner(async ({ slot, prompt }) => {
+        slots.push(slot || prompt.slice(0, 0));
+        if (failBase && (slot === 'gm:neutral' || (!slot && slots.length === 1))) {
+            throw new Error('Base refused.');
+        }
+        return { bytes: PNG };
+    });
+    const target = { kind: 'foe', owner: 'crow', name: 'Crow' };
+    await workshopGenerate(root, { target, expressions: ['neutral', 'pleased'] });
+    await settle(root);
+    let list = (await workshopJobs(root, {})).jobs;
+    assert.equal(slots.length, 1, 'no unanchored expression is drawn');
+    assert.match(list.find(job => job.expression === 'pleased').error, /base picture did not finish/);
+
+    const campaign = await begin(root);
+    const gm = await rowOf(root, campaign.id, 'gm');
+    slots.length = 0;
+    await workshopGenerate(root, { campaignId: campaign.id, target: gm, expressions: ['neutral', 'pleased', 'worried'] });
+    await settle(root, campaign.id);
+    assert.deepEqual(slots, ['gm:neutral']);
+    list = (await workshopJobs(root, { campaignId: campaign.id })).jobs.filter(job => job.person === 'gm');
+    assert.deepEqual(list.map(job => job.status), ['failed', 'failed', 'failed']);
+
+    failBase = false;
+    await workshopControl(root, { campaignId: campaign.id, person: 'gm', action: 'retry' });
+    await settle(root, campaign.id);
+    assert.equal(slots[1], 'gm:neutral', 'the base is redrawn before its expressions');
+    assert.deepEqual(slots.slice(2).sort(), ['gm:pleased', 'gm:worried']);
+    const state = loadCampaign(featureRoot(root), campaign.id).state;
+    assert.ok(['gm:neutral', 'gm:pleased', 'gm:worried'].every(slot => state.assets[slot]?.source === 'qig'));
+});
+
+test('P1-56: a failed Library copy keeps the drawing, reports the job unfinished and Retry saves without redrawing', async t => {
+    const root = makeAccount(t);
+    let calls = 0;
+    useRunner(async () => {
+        calls += 1;
+        return { bytes: PNG };
+    });
+    const campaign = await begin(root);
+    const gm = await rowOf(root, campaign.id, 'gm');
+    const objects = path.join(libraryDir(featureRoot(root)), 'objects');
+    fs.rmSync(objects, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(objects), { recursive: true });
+    fs.writeFileSync(objects, 'blocked');
+    await workshopGenerate(root, { campaignId: campaign.id, target: gm, expressions: ['smug'] });
+    await settle(root, campaign.id);
+    let job = (await workshopJobs(root, { campaignId: campaign.id })).jobs.find(item => item.expression === 'smug');
+    assert.equal(job.status, 'failed');
+    assert.ok(job.assetId, 'the drawn picture is kept');
+    assert.match(job.error, /not in your Library/);
+    assert.equal(loadCampaign(featureRoot(root), campaign.id).state.assets['gm:smug'].assetId, job.assetId);
+
+    fs.rmSync(objects, { force: true });
+    await workshopControl(root, { campaignId: campaign.id, person: 'gm', action: 'retry' });
+    await settle(root, campaign.id);
+    job = (await workshopJobs(root, { campaignId: campaign.id })).jobs.find(item => item.expression === 'smug');
+    assert.equal(job.status, 'done');
+    assert.equal(calls, 1, 'Retry does not call the image provider again');
+    assert.ok(readLibrary(featureRoot(root)).sets[libraryKey('gm', gm.lib.owner)].faces.smug);
+});
+
+test('P1-57: Library drawings use the global art instructions when the local cues are empty', async t => {
+    const root = makeAccount(t);
+    const prompts = [];
+    useRunner(async ({ prompt }) => {
+        prompts.push(prompt);
+        return { bytes: PNG };
+    });
+    const { revision } = await getSettings(root);
+    await putSettings(root, { revision, patch: { artInstructions: 'Ink wash on rough paper' } });
+    const target = { kind: 'foe', owner: 'heron', name: 'Heron' };
+    await workshopGenerate(root, { target, expressions: ['neutral'] });
+    await workshopGenerate(root, { target, expressions: ['grim'], details: 'A torn red scarf' });
+    await settle(root);
+    assert.match(prompts[0], /Ink wash on rough paper/);
+    assert.match(prompts[1], /A torn red scarf/);
+    assert.doesNotMatch(prompts[1], /Ink wash/);
+});
+
+test('P1-52: a drawing outside any batch is listed for its person and can be cancelled, not paused', async t => {
+    const root = makeAccount(t);
+    const gate = gatedRunner();
+    useRunner(gate.runner);
+    const campaign = await begin(root);
+    gate.close();
+    const queued = await generateCampaignArtAsset(root, campaign.id, { kind: 'sprite', slot: 'gm:neutral', backgroundJob: true });
+    assert.equal(queued.groupId, null);
+    await waitFor(() => gate.calls.length === 1);
+    const paused = await workshopControl(root, { campaignId: campaign.id, person: 'gm', action: 'pause' });
+    assert.equal(paused.count, 0, 'there is no batch to pause');
+    const cancelled = await workshopControl(root, { campaignId: campaign.id, person: 'gm', action: 'cancel' });
+    assert.equal(cancelled.count, 1);
+    gate.open();
+    await settle(root, campaign.id);
+    const job = (await workshopJobs(root, { campaignId: campaign.id })).jobs.find(item => item.jobId === queued.jobId);
+    assert.equal(job.status, 'cancelled');
+    assert.ok(!loadCampaign(featureRoot(root), campaign.id).state.assets?.['gm:neutral']);
 });

@@ -9,11 +9,13 @@ import { withLock } from '../store/lock.js';
 import { StoreError, assertInside, campaignAsset, libraryDir, newId } from '../store/paths.js';
 import {
     WORKSHOP_FACES,
-    assignCampaignAssetSlot,
+    assignCampaignAssetSlots,
+    deleteCampaignAsset,
     readAssetManifest,
     resolveCampaignOrArchiveDir,
     saveCampaignAsset,
 } from './store.js';
+import { faceKey, markWritten, writtenSince } from './revisions.js';
 
 // The account Library keeps reusable sprite sets (one per person and outfit)
 // outside any campaign, so deleting a campaign never deletes Library art.
@@ -74,37 +76,76 @@ function removeObject(root, assetId) {
     } catch { /* already gone */ }
 }
 
-export async function putLibraryFace(root, { kind, owner, outfit = '', name = '', face, bytes, width = 0, height = 0, sha256 = '', source = 'qig' }) {
-    if (!FACE_SET.has(face)) throw new StoreError(400, 'bad_slot', 'That expression is not valid.');
-    if (!bytes?.length) throw new StoreError(400, 'bad_image', 'That picture is empty.');
+/**
+ * Writes several faces of one set with a single index update. A face written
+ * after `since` (a revision tick) is newer work and is left alone.
+ */
+export async function putLibraryFaces(root, { kind, owner, outfit = '', name = '', faces = [], source = 'qig', since } = {}) {
+    for (const item of faces) {
+        if (!FACE_SET.has(item.face)) throw new StoreError(400, 'bad_slot', 'That expression is not valid.');
+        if (!item.bytes?.length) throw new StoreError(400, 'bad_image', 'That picture is empty.');
+    }
     const key = libraryKey(kind, owner, outfit);
     return withLock(lockKey(root), async () => {
         const library = readLibrary(root);
         const set = library.sets[key] ?? { kind, owner, outfit: outfit || '', name: '', faces: {} };
-        const assetId = `lib-${newId().slice(0, 12)}`;
-        writeFileAtomic(objectPath(root, assetId), bytes);
-        const previous = set.faces[face]?.assetId;
-        const createdAt = new Date().toISOString();
-        set.name = String(name || set.name || '').slice(0, 80);
-        set.faces[face] = {
-            assetId,
-            width: Number(width) || 0,
-            height: Number(height) || 0,
-            sha256: String(sha256 || createHash('sha256').update(bytes).digest('hex')),
-            source: source === 'upload' ? 'upload' : 'qig',
-            createdAt,
-        };
-        set.updatedAt = createdAt;
-        library.sets[key] = set;
-        writeLibrary(root, library);
-        if (previous && previous !== assetId) removeObject(root, previous);
-        return { key, face, url: libraryAssetUrl(assetId), assetId };
+        const result = { key, saved: [], unchanged: [], superseded: [] };
+        const staged = [];
+        const replaced = [];
+        try {
+            for (const item of faces) {
+                if (writtenSince(faceKey(root, key, item.face), since)) {
+                    result.superseded.push(item.face);
+                    continue;
+                }
+                const sha = String(item.sha256 || createHash('sha256').update(item.bytes).digest('hex'));
+                const current = set.faces[item.face];
+                if (current?.sha256 === sha && exists(objectPath(root, current.assetId))) {
+                    result.unchanged.push({ face: item.face, assetId: current.assetId });
+                    continue;
+                }
+                const assetId = `lib-${newId().slice(0, 12)}`;
+                writeFileAtomic(objectPath(root, assetId), item.bytes);
+                staged.push(assetId);
+                if (current?.assetId) replaced.push(current.assetId);
+                const createdAt = new Date().toISOString();
+                set.faces[item.face] = {
+                    assetId,
+                    width: Number(item.width) || 0,
+                    height: Number(item.height) || 0,
+                    sha256: sha,
+                    source: source === 'upload' ? 'upload' : 'qig',
+                    createdAt,
+                };
+                set.updatedAt = createdAt;
+                result.saved.push({ face: item.face, assetId });
+            }
+            if (staged.length) {
+                set.name = String(name || set.name || '').slice(0, 80);
+                library.sets[key] = set;
+                writeLibrary(root, library);
+            }
+        } catch (error) {
+            for (const assetId of staged) removeObject(root, assetId);
+            throw error;
+        }
+        for (const assetId of replaced) removeObject(root, assetId);
+        for (const { face } of [...result.saved, ...result.unchanged]) markWritten(faceKey(root, key, face));
+        return result;
     });
+}
+
+export async function putLibraryFace(root, { face, bytes, width = 0, height = 0, sha256 = '', since, ...target }) {
+    const result = await putLibraryFaces(root, { ...target, since, faces: [{ face, bytes, width, height, sha256 }] });
+    const written = result.saved[0] || result.unchanged[0];
+    if (!written) return { key: result.key, face, superseded: true };
+    return { key: result.key, face, url: libraryAssetUrl(written.assetId), assetId: written.assetId };
 }
 
 export async function clearLibraryFace(root, kind, owner, outfit, face) {
     const key = libraryKey(kind, owner, outfit);
     return withLock(lockKey(root), async () => {
+        markWritten(faceKey(root, key, face));
         const library = readLibrary(root);
         const set = library.sets[key];
         const ref = set?.faces?.[face];
@@ -131,41 +172,63 @@ export function faceSlot(base, face) {
 
 /**
  * Copies a Library set into a campaign so the campaign keeps its own copy.
- * Faces the campaign already holds are kept unless `overwrite` is set (Use this set).
- * Callers hold the campaign lock.
+ * Faces the campaign already holds are kept unless `overwrite` is set (Use this set),
+ * and a face already holding the same picture is unchanged. All pictures are
+ * read first and assigned in one batch; `strict` refuses a set with missing
+ * pictures. Callers hold the campaign lock and read `set` in the same tick.
  */
-export function copyLibrarySetToCampaign(root, campaignId, set, base, { overwrite = false } = {}) {
-    if (!set?.faces) return { copied: 0 };
+export function copyLibrarySetToCampaign(root, campaignId, set, base, { overwrite = false, strict = false } = {}) {
+    const result = { copied: 0, unchanged: 0, unavailable: [] };
+    if (!set?.faces) return result;
     const assigned = loadCampaign(root, campaignId).state?.assets ?? {};
-    let copied = 0;
+    const picks = [];
     for (const face of WORKSHOP_FACES) {
         const ref = set.faces[face];
         if (!ref?.assetId) continue;
         const slot = faceSlot(base, face);
-        if (!overwrite && assigned[slot]?.assetId) continue;
-        let bytes;
-        try {
-            bytes = fs.readFileSync(objectPath(root, ref.assetId));
-        } catch {
+        const current = assigned[slot];
+        if (current?.assetId && (!overwrite || (ref.sha256 && current.sha256 === ref.sha256))) {
+            result.unchanged += 1;
             continue;
         }
-        const asset = saveCampaignAsset(root, campaignId, {
-            prefix: 'lib',
-            kind: 'sprite',
-            source: 'library',
-            bytes,
-            width: ref.width,
-            height: ref.height,
-            sha256: ref.sha256,
-            label: `${set.name || 'Library'} (${face})`,
-            cutout: true,
-            focalX: 50,
-            focalY: 20,
-        });
-        assignCampaignAssetSlot(root, campaignId, { slot, assetId: asset.id, focalX: 50, focalY: 20 });
-        copied += 1;
+        let bytes = null;
+        try {
+            bytes = fs.readFileSync(objectPath(root, ref.assetId));
+        } catch { /* reported as unavailable */ }
+        if (bytes?.length) picks.push({ face, slot, ref, bytes });
+        else result.unavailable.push(face);
     }
-    return { copied };
+    if (strict && result.unavailable.length) {
+        throw new StoreError(409, 'library_incomplete', `Some Library pictures for this person are missing (${result.unavailable.join(', ')}). Redraw, upload or clear them in the Library first.`);
+    }
+    const staged = [];
+    try {
+        for (const { face, slot, ref, bytes } of picks) {
+            staged.push({ slot, asset: saveCampaignAsset(root, campaignId, {
+                prefix: 'lib',
+                kind: 'sprite',
+                source: 'library',
+                bytes,
+                width: ref.width,
+                height: ref.height,
+                sha256: ref.sha256,
+                label: `${set.name || 'Library'} (${face})`,
+                cutout: true,
+                focalX: 50,
+                focalY: 20,
+            }) });
+        }
+        if (staged.length) assignCampaignAssetSlots(root, campaignId, staged.map(({ slot, asset }) => ({ slot, assetId: asset.id, focalX: 50, focalY: 20 })));
+    } catch (error) {
+        for (const { asset } of staged) {
+            try {
+                deleteCampaignAsset(root, campaignId, asset.id);
+            } catch { /* best-effort cleanup of staged copies */ }
+        }
+        throw error;
+    }
+    result.copied = staged.length;
+    return result;
 }
 
 /** Reads a campaign's own faces of one sprite base, for Save to Library. */
@@ -174,14 +237,17 @@ export function readCampaignFaces(root, campaignId, base) {
     const assigned = loadCampaign(root, campaignId).state?.assets ?? {};
     const manifest = readAssetManifest(dir);
     const faces = [];
+    const unavailable = [];
     for (const face of WORKSHOP_FACES) {
         const ref = assigned[faceSlot(base, face)];
-        const entry = ref?.assetId ? manifest.items[ref.assetId] : null;
-        if (!entry) continue;
+        if (!ref?.assetId) continue;
+        const entry = manifest.items[ref.assetId];
         try {
             const bytes = fs.readFileSync(campaignAsset(dir, entry.file || `${ref.assetId}.webp`));
             faces.push({ face, bytes, width: entry.width, height: entry.height, sha256: entry.sha256 });
-        } catch { /* skip a missing file */ }
+        } catch {
+            unavailable.push(face);
+        }
     }
-    return faces;
+    return { faces, unavailable };
 }

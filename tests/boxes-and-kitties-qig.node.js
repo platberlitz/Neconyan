@@ -22,6 +22,8 @@ import {
     buildSpritePrompt,
     getQigStatus,
 } from '../src/boxes-and-kitties/art/qig.js';
+import { supportsQuickImageEditing } from '../src/generation/quick-image-gen-edit.js';
+import { DIRECT_IMAGE_PROVIDERS, QUEUED_IMAGE_PROVIDERS } from '../src/generation/quick-image-gen-config.js';
 import {
     cleanAndEncodeSpriteWebp,
     encodeBackgroundWebp,
@@ -188,7 +190,7 @@ describe('Boxes & Kitties M4.4 Quick Image Gen integration', () => {
             settings: {
                 enabled: true,
                 provider: 'nanobanana',
-                nanobananaApiKey: 'test-key-not-real',
+                nanobananaKey: 'test-key-not-real',
                 nanobananaModel: 'gemini-nano-banana-3',
             },
             runner: async ({ prompt, negative, editReference, settings }) => {
@@ -410,5 +412,112 @@ describe('Boxes & Kitties M4.4 Quick Image Gen integration', () => {
         assert.equal(sprite.width, 768);
         assert.equal(sprite.height, 1152);
         assert.equal(sprite.aspectRatio, '2:3');
+    });
+});
+
+describe('Workshop image capability and framing (Wave 3)', () => {
+    test('P1-60: reference support uses the real editing rules from the first request on', async () => {
+        const cases = [
+            [{ provider: 'nanogpt', nanogptKey: 'k', nanogptModel: 'flux-schnell' }, false],
+            [{ provider: 'nanogpt', nanogptKey: 'k', nanogptModel: 'nano-banana' }, true],
+            [{ provider: 'custom', customApiUrl: 'https://img.example/api', customApiRequestTemplate: '{"prompt":"{{prompt}}","images":"{{referenceImages}}"}' }, true],
+            [{ provider: 'custom', customApiUrl: 'https://img.example/api', customApiRequestTemplate: '{"prompt":"{{prompt}}"}' }, false],
+            [{ provider: 'proxy', proxyUrl: 'https://img.example/v1', proxyRefImageMode: 'url_only' }, false],
+        ];
+        for (const [settings, expected] of cases) {
+            const status = getQigStatus({ settingsOverride: { enabled: true, ...settings } });
+            assert.equal(status.available, true, JSON.stringify(settings));
+            assert.equal(status.supportsEditing, expected, JSON.stringify(settings));
+            assert.equal(status.supportsEditing, supportsQuickImageEditing(settings));
+        }
+
+        const root = makeAccount();
+        const server = await startServer(root);
+        try {
+            const id = await beginCampaign(server.url);
+            const seen = [];
+            const draw = settings => bk.generateCampaignArtAsset(root, id, { kind: 'sprite', slot: 'gm:neutral', useReference: true, referenceSource: 'gm' }, {
+                settingsOverride: { enabled: true, ...settings },
+                qigRunner: async ({ editReference }) => {
+                    seen.push(Boolean(editReference));
+                    return { base64: (await makeMagentaSpriteWithInteriorPocketPng()).toString('base64'), format: 'png' };
+                },
+            });
+            // The same settings send the same reference on the first and the second request.
+            await draw(cases[0][0]);
+            await draw(cases[0][0]);
+            await draw(cases[1][0]);
+            assert.deepEqual(seen, [false, false, true]);
+        } finally {
+            await server.close();
+        }
+    });
+
+    test('P1-60: configuration answers come from the real executor, cold and warm alike', async () => {
+        // Each of these was judged differently by the old Boxes & Kitties rules.
+        const disputed = [
+            { provider: 'pollinations' },
+            { provider: 'gptimage', gptImageApiKey: 'legacy-field-only' },
+            { provider: 'local', localType: 'a1111', localUrl: 'ftp://painter.local' },
+            { provider: 'local', localType: 'comfyui', localUrl: 'http://user:pass@painter.local:8188' },
+            { provider: 'GPTImage', gptImageKey: 'k' },
+            { provider: 'custom', customApiUrl: 'https://img.example/api' },
+        ];
+        const agreed = [
+            { provider: 'gptimage', gptImageKey: 'k' },
+            { provider: 'nanogpt', nanogptKey: 'k', nanogptModel: 'flux-schnell' },
+            { provider: 'replicate', replicateKey: 'k' },
+            { provider: 'openai', openaiKey: 'k' },
+        ];
+        const all = [...disputed, ...agreed].map(settings => ({ enabled: true, ...settings }));
+        const cold = all.map(settings => getQigStatus({ settingsOverride: settings }));
+
+        // Warm: the full executor is loaded, and it is the authority on what can be sent.
+        const executor = await import('../src/generation/quick-image-gen.js');
+        assert.deepEqual([...DIRECT_IMAGE_PROVIDERS].sort(), Object.keys(executor.testExports.PROVIDER_GENERATORS).sort(), 'one generator per listed provider');
+        assert.deepEqual([...QUEUED_IMAGE_PROVIDERS], [...(await import('../src/generation/quick-image-gen-queued.js')).QUEUED_IMAGE_PROVIDERS]);
+        const warm = all.map(settings => getQigStatus({ settingsOverride: settings }));
+        assert.deepEqual(warm, cold, 'the same settings get the same answer before and after the executor loads');
+
+        all.forEach((settings, index) => {
+            let real = null;
+            try {
+                executor.assertQuickImageGenConfigured(settings);
+            } catch (error) {
+                real = error;
+            }
+            const label = JSON.stringify(settings);
+            assert.equal(cold[index].available, !real, label);
+            if (real) {
+                assert.equal(cold[index].reason, real.message, label);
+                assert.equal(cold[index].code, String(real.code || 'not_configured').toLowerCase(), label);
+            }
+        });
+        assert.deepEqual(cold.map(status => status.available), [true, false, false, false, false, false, true, true, true, false]);
+    });
+
+    test('P1-63: framing is a whole percentage on every route, so 1% never jumps to the far edge', async () => {
+        const root = makeAccount();
+        const server = await startServer(root);
+        bk.testing.setQig({
+            settings: { enabled: true, provider: 'nanobanana', nanobananaKey: 'k', nanobananaModel: 'gemini-nano-banana-3' },
+            runner: async () => ({ base64: (await makeLandscapePng()).toString('base64'), format: 'png' }),
+        });
+        try {
+            const id = await beginCampaign(server.url);
+            for (const [x, y] of [[1, 50], [0, 100], [2, 1], [100, 1]]) {
+                const made = await call(server.url, 'POST', `/campaigns/${id}/assets/generate`, { kind: 'background', slot: 'scene', focal: { x, y } });
+                assert.equal(made.status, 201, JSON.stringify(made.data));
+                assert.deepEqual(made.data.view.art.sceneBgFocal, { x, y });
+            }
+            const upload = await call(server.url, 'POST', `/campaigns/${id}/assets/upload`, {
+                kind: 'background', slot: 'scene', data: (await makeLandscapePng()).toString('base64'), mime: 'image/png', focal: { x: 1, y: 1 },
+            });
+            assert.equal(upload.status, 201, JSON.stringify(upload.data));
+            assert.deepEqual(upload.data.asset.focal, { x: 1, y: 1 });
+        } finally {
+            bk.testing.setQig(null);
+            await server.close();
+        }
     });
 });

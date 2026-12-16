@@ -405,4 +405,23 @@ describe('Boxes & Kitties GM genre outfits', () => {
             'high-fantasy',
         );
     });
+    it('P1-58: reports whether a downloadable outfit exists, independently of the source shown now', () => {
+        const beau = { id: 'beau', kind: 'bundled', displayName: 'Beau', sprites: housePackFor('beau').sprites };
+        const resolve = (gm, genreKey, table, installed, assets = null) => resolveGmAppearance({
+            gm, genreKey, table: { matchGmOutfitToGenre: true, useArtPacks: true, ...table }, assets, installedChapters: new Set(installed), useArtPacks: true,
+        });
+        const custom = { id: 'custom-9', kind: 'custom', displayName: 'Nib', sprites: { neutral: 'api/boxes-and-kitties/gms/custom-9/portrait.webp' } };
+        assert.equal(resolve(custom, 'cyberpunk', {}, ['genre-cyberpunk']).packOutfit, '', 'a custom GM has no house outfit');
+        assert.equal(resolve(beau, 'cyberpunk', { useArtPacks: false }, ['genre-cyberpunk']).packOutfit, '', 'packs off offers neither');
+        assert.equal(resolve(beau, 'cosy-mystery', {}, ['genre-cosy-mystery']).packOutfit, '', 'a classic alias has no separate outfit');
+        const manual = { 'gm:neutral': { url: '/api/boxes-and-kitties/campaigns/c1/assets/manual-1' } };
+        const hidden = resolve(beau, 'cyberpunk', {}, [], manual);
+        assert.equal(hidden.source, 'manual');
+        assert.equal(hidden.needsChapterDownload, false);
+        assert.equal(hidden.packOutfit, 'download', 'manual art no longer hides the missing chapter');
+        const installed = resolve(beau, 'cyberpunk', {}, ['genre-cyberpunk'], manual);
+        assert.equal(installed.source, 'manual');
+        assert.equal(installed.packOutfit, 'ready', 'the installed alternative can be offered');
+        assert.equal(resolve(beau, 'cyberpunk', { matchGmOutfitToGenre: false }, ['genre-cyberpunk']).packOutfit, 'ready');
+    });
 });

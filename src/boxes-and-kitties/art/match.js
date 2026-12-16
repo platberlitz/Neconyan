@@ -1015,6 +1015,7 @@ export function matchCampaignArt({
             chapter: resolvedGm.chapter,
             chapterInstalled: resolvedGm.chapterInstalled,
             needsChapterDownload: resolvedGm.needsChapterDownload,
+            packOutfit: resolvedGm.packOutfit,
             matchEnabled: resolvedGm.matchEnabled,
             groupId: resolvedGm.groupId,
             overrideManualGm: Boolean(resolvedGm.overrideManualGm),

@@ -263,6 +263,10 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
             artPacksEnabled = next;
             if (tab === 'house') render();
         },
+        setGms(next) {
+            house.splice(0, house.length, ...(next?.house || house));
+            if (tab === 'house') render();
+        },
         setOutfitPreview({ genre: nextGenre, matchGmOutfitToGenre: nextMatch } = {}) {
             const g = nextGenre !== undefined ? String(nextGenre || '').trim() : previewGenre;
             const m = nextMatch !== undefined ? nextMatch !== false : outfitMatch;

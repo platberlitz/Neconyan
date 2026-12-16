@@ -11,6 +11,9 @@ import { GENRES } from '../content/genres.js';
 import { isHouseGmIdentity, wardrobeEntryFor } from '../content/gm-wardrobe.js';
 import { gmFilePath } from '../gms.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
+import { slotKey, writtenSince } from './revisions.js';
+import { supportsQuickImageEditing } from '../../generation/quick-image-gen-edit.js';
+import { assertQuickImageGenConfigured } from '../../generation/quick-image-gen-config.js';
 import {
     WORKSHOP_FACES,
     assertAssetId,
@@ -99,75 +102,6 @@ function readQigSettingsDirect(directories) {
     }
 }
 
-function supportsEditingFallback(settings) {
-    const provider = String(settings?.provider || '').trim().toLowerCase();
-    if (!provider) return false;
-    if (provider === 'gptimage' || provider === 'nanobanana' || provider === 'nanogpt') return true;
-    if (provider === 'local') return settings.localType !== 'comfyui';
-    if (provider === 'custom') return Boolean(settings.customHasRefImages);
-    if (provider === 'proxy') {
-        const style = String(settings.proxyStyle || '').trim().toLowerCase();
-        return style !== 'comfy' && style !== 'url_only';
-    }
-    return false;
-}
-
-const SERVER_QIG_PROVIDERS = new Set([
-    'gptimage', 'routeway', 'navy', 'together', 'zai', 'fal', 'arliai',
-    'stability', 'chutes', 'nanogpt', 'nanobanana', 'novelai',
-    'local', 'custom', 'proxy', 'replicate', 'civitai', 'pixai',
-]);
-
-function checkConfiguredFallback(settings) {
-    const provider = String(settings?.provider || '').trim().toLowerCase();
-    if (!provider) {
-        throw new StoreError(400, 'qig_not_configured', DEFAULT_QIG_GUIDANCE);
-    }
-    if (!SERVER_QIG_PROVIDERS.has(provider)) {
-        throw new StoreError(
-            409,
-            'qig_provider_unsupported',
-            `Quick Image Gen provider '${provider}' is not configured for server-side generation yet. Choose a supported provider in Extensions -> Quick Image Gen, or use Pack Art or Custom Upload.`,
-        );
-    }
-    const keyFields = {
-        nanobanana: ['nanobananaProxyKey', 'nanobananaKey', 'nanobananaApiKey'],
-        gptimage: ['gptImageProxyKey', 'gptImageKey', 'gptImageApiKey'],
-        nanogpt: ['nanogptKey', 'nanogptApiKey'],
-        together: ['togetherKey', 'togetherApiKey'],
-        fal: ['falKey', 'falApiKey'],
-        stability: ['stabilityKey', 'stabilityApiKey'],
-        novelai: ['naiProxyKey', 'naiKey', 'naiApiKey'],
-        chutes: ['chutesKey', 'chutesApiKey'],
-        routeway: ['routewayKey', 'routewayApiKey'],
-        navy: ['navyKey', 'navyApiKey'],
-        zai: ['zaiKey', 'zaiApiKey'],
-        arliai: ['arliKey', 'arliApiKey'],
-        replicate: ['replicateKey', 'replicateApiKey'],
-        civitai: ['civitaiKey', 'civitaiApiKey'],
-        pixai: ['pixaiKey', 'pixaiApiKey'],
-    };
-    const fields = keyFields[provider];
-    if (fields && !fields.some(name => String(settings[name] || '').trim())) {
-        throw new StoreError(400, 'qig_missing_key', `Quick Image Gen provider '${provider}' needs an API key before generating artwork.`);
-    }
-    if (provider === 'proxy' && !String(settings.proxyUrl || '').trim()) {
-        throw new StoreError(400, 'qig_missing_url', 'Quick Image Gen proxy provider needs a URL before generating artwork.');
-    }
-    if (provider === 'custom' && !String(settings.customApiUrl || settings.customUrl || '').trim()) {
-        throw new StoreError(400, 'qig_missing_url', 'Quick Image Gen custom provider needs a URL before generating artwork.');
-    }
-    if (provider === 'local') {
-        const localUrl = settings.localType === 'comfyui'
-            ? (settings.comfyUrl || settings.localUrl)
-            : (settings.a1111Url || settings.sdUrl || settings.localUrl);
-        if (!String(localUrl || '').trim()) {
-            throw new StoreError(400, 'qig_missing_url', 'Quick Image Gen local provider needs a server URL before generating artwork.');
-        }
-    }
-    return provider;
-}
-
 function pickConfiguredModel(settings, provider) {
     if (!settings || typeof settings !== 'object') return null;
     switch (provider) {
@@ -201,10 +135,8 @@ function isQuickImageGenDisabled(settings) {
 
 function normaliseFocalCoord(value, fallback = 50) {
     if (value === undefined || value === null || value === '') return fallback;
-    const num = Number(value);
-    if (!Number.isFinite(num)) return fallback;
-    if (num >= 0 && num <= 1) return clampFocal(num * 100, fallback);
-    return clampFocal(num, fallback);
+    // Whole percentages on every route: 1 means 1%, never the opposite edge.
+    return clampFocal(Number(value), fallback);
 }
 
 /**
@@ -212,18 +144,11 @@ function normaliseFocalCoord(value, fallback = 50) {
  * throwing, mutating settings, or triggering setup wizards.
  */
 export function getQigStatus({ directories = null, settingsOverride = null } = {}) {
-    let settings = null;
-    if (settingsOverride && typeof settingsOverride === 'object') {
-        settings = settingsOverride;
-    } else if (cachedQigModules?.qig && directories?.root) {
-        try {
-            settings = cachedQigModules.qig.readQuickImageGenSettings(directories);
-        } catch {
-            settings = readQigSettingsDirect(directories);
-        }
-    } else {
-        settings = readQigSettingsDirect(directories);
-    }
+    // The executor's own configuration and editing rules, loaded without its
+    // server state, so the first request is judged exactly like later ones.
+    const settings = settingsOverride && typeof settingsOverride === 'object'
+        ? settingsOverride
+        : readQigSettingsDirect(directories);
 
     if (!settings || typeof settings !== 'object' || Object.keys(settings).length === 0) {
         return {
@@ -256,13 +181,9 @@ export function getQigStatus({ directories = null, settingsOverride = null } = {
     }
 
     try {
-        const provider = cachedQigModules?.qig
-            ? cachedQigModules.qig.assertQuickImageGenConfigured(settings)
-            : checkConfiguredFallback(settings);
+        const provider = assertQuickImageGenConfigured(settings);
         const model = pickConfiguredModel(settings, provider);
-        const canEdit = cachedQigModules?.edit
-            ? cachedQigModules.edit.supportsQuickImageEditing(settings)
-            : supportsEditingFallback(settings);
+        const canEdit = Boolean(supportsQuickImageEditing(settings));
         return {
             available: true,
             configured: true,
@@ -284,7 +205,7 @@ export function getQigStatus({ directories = null, settingsOverride = null } = {
             model: pickConfiguredModel(settings, provider),
             supportsEditing: false,
             supportsEdit: false,
-            code: error?.code || 'not_configured',
+            code: String(error?.code || 'not_configured').toLowerCase(),
             reason: msg,
             guidance: msg,
         };
@@ -950,6 +871,7 @@ export function prepareLibraryQigRequest({
     gm = null,
     cutout = true,
     settingsOverride = null,
+    getArtInstructions = null,
 } = {}) {
     const status = getQigStatus({ directories, settingsOverride });
     if (!status.available) {
@@ -967,7 +889,8 @@ export function prepareLibraryQigRequest({
         actorName: cleanName,
         actorRole: cleanSnippet(role, 60),
         expression: face,
-        styleNote: cleanSnippet(styleNote, 240),
+        // Same resolution as campaign art: the local cues, otherwise the global instructions.
+        styleNote: cleanSnippet(styleNote, 240) || cleanSnippet(typeof getArtInstructions === 'function' ? getArtInstructions() : '', 240),
         backdropColor: chromaKey === 'green' ? 'green' : 'magenta',
         editMode: Boolean(editReference),
     });
@@ -1061,9 +984,22 @@ export function commitCampaignQigAsset({
     prepared,
     encoded,
     deferAssignIfPending = false,
+    since,
 } = {}) {
     assertWritableCampaign(root, campaignId);
     const loaded = loadCampaign(root, campaignId);
+    const movedScene = prepared.slot === 'scene'
+        && prepared.sceneLocationAtStart
+        && loaded.state?.scene?.location
+        && loaded.state.scene.location !== prepared.sceneLocationAtStart;
+
+    const effectiveSlot = movedScene && prepared.sceneLocationAtStart
+        ? `location:${prepared.sceneLocationAtStart}`
+        : prepared.slot;
+    // A slot written after the request was accepted holds newer work; the late picture is discarded.
+    if (effectiveSlot && prepared.autoAssign !== false && writtenSince(slotKey(root, campaignId, effectiveSlot), since)) {
+        return { superseded: true, slot: effectiveSlot, asset: null, assigned: false, deferredAssignment: null };
+    }
     const saved = saveCampaignAsset(root, campaignId, {
         prefix: 'qig',
         kind: prepared.kind,
@@ -1086,15 +1022,6 @@ export function commitCampaignQigAsset({
 
     let assignment = null;
     let deferredAssignment = null;
-    const movedScene = prepared.slot === 'scene'
-        && prepared.sceneLocationAtStart
-        && loaded.state?.scene?.location
-        && loaded.state.scene.location !== prepared.sceneLocationAtStart;
-
-    const effectiveSlot = movedScene && prepared.sceneLocationAtStart
-        ? `location:${prepared.sceneLocationAtStart}`
-        : prepared.slot;
-
     if (effectiveSlot && prepared.autoAssign !== false) {
         const shouldDefer = Boolean(deferAssignIfPending && loaded.state?.pending);
         if (shouldDefer) {
@@ -1103,6 +1030,7 @@ export function commitCampaignQigAsset({
                 assetId: saved.id,
                 focalX: prepared.focalX,
                 focalY: prepared.focalY,
+                tick: since,
             };
         } else {
             assignment = assignCampaignAssetSlot(root, campaignId, {

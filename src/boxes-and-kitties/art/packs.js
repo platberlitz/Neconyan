@@ -603,13 +603,15 @@ async function runChapterDownload(chapter, options = {}) {
     };
 }
 
+const downloadKey = (dataRoot, chapterId) => `${path.resolve(String(dataRoot || ''))}::${ART_MANIFEST.artVersion}::${chapterId}`;
+
 export async function downloadChapter(chapterId, options = {}) {
     if (!CHAPTER_ID_PATTERN.test(String(chapterId || '')) || !CHAPTER_MAP.has(chapterId)) {
         throw new StoreError(404, 'art_pack_not_found', `Art pack "${chapterId}" does not exist.`);
     }
     const chapter = chapterSpecFor(chapterId);
     const dataRoot = options.dataRoot ?? globalThis.DATA_ROOT;
-    const key = `${path.resolve(String(dataRoot || ''))}::${ART_MANIFEST.artVersion}::${chapter.id}`;
+    const key = downloadKey(dataRoot, chapter.id);
     const existing = inflightDownloads.get(key);
     if (existing) {
         return existing;
@@ -625,6 +627,8 @@ export async function downloadChapter(chapterId, options = {}) {
 
 export async function removeChapter(chapterId, { dataRoot = globalThis.DATA_ROOT } = {}) {
     const dir = chapterDir(chapterId, dataRoot);
+    // A download already under way publishes first, so it can never undo this removal afterwards.
+    await inflightDownloads.get(downloadKey(dataRoot, chapterId))?.catch(() => {});
     const existed = fs.existsSync(dir);
     if (existed) {
         await fs.promises.rm(dir, { recursive: true, force: true });
@@ -723,6 +727,23 @@ export function campaignArt(campaign, state, {
     });
 }
 
+/**
+ * A pack file counts only when it is a regular file of the size the chapter
+ * inventory expects, so a truncated picture never beats a healthy fallback.
+ * A mismatch also drops the chapter's cached availability.
+ */
+function intactPackFile(packsDir, chapterId, file, dataRoot) {
+    const full = path.join(packsDir, chapterId, file);
+    const expected = chapterSpecFor(chapterId)?.files?.find(item => item.file === file)?.bytes;
+    let stat = null;
+    try {
+        stat = fs.statSync(full);
+    } catch { /* missing */ }
+    if (stat?.isFile() && (expected === undefined || stat.size === expected)) return full;
+    if (stat || expected !== undefined) invalidateChapterCache(dataRoot, chapterId);
+    return null;
+}
+
 export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalThis.DATA_ROOT } = {}) {
     const cleanId = String(assetId || '');
     if (!ASSET_ID_PATTERN.test(cleanId)) {
@@ -742,8 +763,8 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
             if (phone) {
                 const phoneChapter = phone.chapter || asset.chapter;
                 if (phoneChapter && CHAPTER_MAP.has(phoneChapter)) {
-                    const candidate = path.join(packsDir, phoneChapter, phone.file);
-                    if (fs.existsSync(candidate)) {
+                    const candidate = intactPackFile(packsDir, phoneChapter, phone.file, dataRoot);
+                    if (candidate) {
                         return {
                             filePath: candidate,
                             source: 'pack-phone',
@@ -757,8 +778,8 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
         }
 
         if (packsDir && asset.file && asset.chapter && CHAPTER_MAP.has(asset.chapter)) {
-            const candidate = path.join(packsDir, asset.chapter, asset.file);
-            if (fs.existsSync(candidate)) {
+            const candidate = intactPackFile(packsDir, asset.chapter, asset.file, dataRoot);
+            if (candidate) {
                 return {
                     filePath: candidate,
                     source: 'pack',
@@ -767,7 +788,6 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
                     asset,
                 };
             }
-            invalidateChapterCache(dataRoot, asset.chapter);
         }
 
         // Strict family lock: an uninstalled genre outfit NEVER falls back to classic core art.
@@ -841,8 +861,8 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
         const coreFace = CORE_GM_FACE[expr];
         if (packsDir) {
             const packFile = `gm-mecha-kris-${expr}.webp`;
-            const candidate = path.join(packsDir, 'gm', packFile);
-            if (fs.existsSync(candidate)) {
+            const candidate = intactPackFile(packsDir, 'gm', packFile, dataRoot);
+            if (candidate) {
                 return {
                     filePath: candidate,
                     source: 'pack',

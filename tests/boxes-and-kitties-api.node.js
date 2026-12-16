@@ -208,6 +208,22 @@ test('play schemas are closed and carry no free-text or rewrite fields', () => {
     assert.deepEqual([...SCHEMAS.reroll.fields], ['seq']);
 });
 
+test('P0-05: the Generate genre outfit body passes the real route validator with empty and written cues', () => {
+    // The exact body workshop-person.js sends for 'Generate genre outfit'.
+    const outfit = subject => ({
+        purpose: 'gm-outfit', slot: 'gm:neutral', expression: 'neutral', genre: 'cyberpunk', referenceSource: 'gm',
+        subject, cutout: true, autoAssign: false, applyOutfit: true, backgroundJob: true,
+    });
+    assert.ok(SCHEMAS.artGenerate(outfit('')));
+    assert.ok(SCHEMAS.artGenerate(outfit('A long rain coat with brass buttons')));
+    assert.throws(() => SCHEMAS.artGenerate({ ...outfit(''), details: '' }), error => error.code === 'unknown_field');
+    const source = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/views/workshop-person.js', import.meta.url), 'utf8');
+    const call = source.slice(source.indexOf('purpose: \'gm-outfit\''), source.indexOf('\'Queued genre outfit generation'));
+    assert.match(call, /subject: details\.value\.trim\(\)/);
+    assert.doesNotMatch(call, /\bdetails:/);
+    assert.ok(SCHEMAS.workshop({ person: 'gm', action: 'retry', campaignId: null }), 'person-wide queue controls are accepted');
+});
+
 test('character thumbnails redirect to the host thumbnail route', async t => {
     const server = await startServer(t);
     const thumb = (pathname) => fetch(server.url + pathname, { redirect: 'manual' });

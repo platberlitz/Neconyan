@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import express from 'express';
 import { Jimp } from '../src/jimp.js';
-import { router as bkRouter } from '../src/endpoints/boxes-and-kitties.js';
+import { router as bkRouter, useBodyParsers } from '../src/endpoints/boxes-and-kitties.js';
 import * as bk from '../src/boxes-and-kitties/service.js';
 import { verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
 import { cleanAndEncodeSpriteWebp } from '../src/boxes-and-kitties/art/sprite-cleanup.js';
@@ -64,8 +64,8 @@ function startHarness(t) {
     fs.mkdirSync(userRoot, { recursive: true });
     const directories = { root: userRoot };
     const app = express();
-    app.use('/api/boxes-and-kitties/campaigns/:id/assets/upload', express.json({ limit: '10mb', inflate: false }));
-    app.use('/api/boxes-and-kitties', express.json({ limit: '256kb' }));
+    // The same parser mounting the server uses, so body limits are tested as shipped.
+    useBodyParsers(app);
     app.use((req, _res, next) => {
         req.user = { directories };
         next();
@@ -208,6 +208,35 @@ test('upload rejects invalid MIME, forged magic bytes, oversized payloads and ba
     assert.equal(badDel.status, 400);
 });
 
+test('P0-06: Workshop uploads above 256 KiB reach the upload route; other Workshop routes keep the small limit', async t => {
+    const h = startHarness(t);
+    let seed = 7;
+    const noise = () => (seed = (seed * 1103515245 + 12345) % 2147483648) % 256;
+    const png = await makeImageBuffer('image/png', 300, 300, () => [noise(), noise(), noise(), 255]);
+    const data = `data:image/png;base64,${png.toString('base64')}`;
+    assert.ok(Buffer.byteLength(JSON.stringify({ data })) > 256 * 1024, 'the request body is above the shared 256 KiB limit');
+
+    const target = { kind: 'foe', owner: 'big moth', name: 'Big Moth' };
+    const saved = await h.json('/workshop/upload', { method: 'POST', body: { campaignId: null, target, expression: 'grim', data, cutout: false } });
+    assert.equal(saved.status, 201, JSON.stringify(saved.data).slice(0, 200));
+    const picture = await h.raw(`/library/assets/${saved.data.assetId}`);
+    assert.equal(picture.status, 200);
+    assert.ok(picture.bytes.length > 0);
+
+    const id = await createCampaign(h);
+    const roster = await h.json(`/workshop?campaign=${id}`);
+    const gm = roster.data.groups.flatMap(group => group.people).find(person => person.base === 'gm');
+    const campaignSaved = await h.json('/workshop/upload', { method: 'POST', body: { campaignId: id, target: { name: gm.name, base: gm.base, lib: gm.lib, autoSave: gm.autoSave }, expression: 'grim', data, cutout: false } });
+    assert.equal(campaignSaved.status, 201, JSON.stringify(campaignSaved.data).slice(0, 200));
+    const after = await h.json(`/workshop?campaign=${id}`);
+    assert.ok(after.data.groups.flatMap(group => group.people).find(person => person.base === 'gm').faces.grim, 'the stored face is listed after reload');
+
+    const tooLarge = await h.json('/workshop/upload', { method: 'POST', body: { campaignId: null, target, expression: 'smug', data: Buffer.alloc(6 * 1024 * 1024 + 64, 0x41).toString('base64') } });
+    assert.equal(tooLarge.status, 413, 'the decoded 6 MiB picture limit still applies');
+    const bigGenerate = await h.json('/workshop/generate', { method: 'POST', body: { campaignId: null, target, expressions: ['grim'], details: 'x'.repeat(300 * 1024) } });
+    assert.equal(bigGenerate.status, 413, 'routes other than upload keep the 256 KiB body limit');
+});
+
 test('one-click cut-out removes chroma border and interior pocket, and slot assign/revert/delete update live view', async t => {
     const h = startHarness(t);
     const id = await createCampaign(h);
@@ -313,7 +342,7 @@ test('archived campaign freezes custom and QIG assets into Chronicle read-only a
 
     // QIG sprite for gm:neutral
     bk.testing.setQig({
-        settings: { enabled: true, provider: 'nanobanana', nanobananaModel: 'gemini-nano-banana-3', nanobananaApiKey: 'test-key' },
+        settings: { enabled: true, provider: 'nanobanana', nanobananaModel: 'gemini-nano-banana-3', nanobananaKey: 'test-key' },
         runner: async () => ({ base64: spriteBuf.toString('base64'), format: 'png' }),
     });
     const qigSprite = await h.json(`/campaigns/${id}/assets/generate`, {
@@ -419,7 +448,7 @@ test('full account backup -> wipe -> import round-trip preserves live and archiv
         data: bgBuf.toString('base64'),
     });
     bk.testing.setQig({
-        settings: { enabled: true, provider: 'nanobanana', nanobananaModel: 'gemini-nano-banana-3', nanobananaApiKey: 'test-key' },
+        settings: { enabled: true, provider: 'nanobanana', nanobananaModel: 'gemini-nano-banana-3', nanobananaKey: 'test-key' },
         runner: async () => ({ base64: spriteBuf.toString('base64'), format: 'png' }),
     });
     t.after(() => bk.testing.setQig(null));

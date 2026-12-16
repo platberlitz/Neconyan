@@ -355,6 +355,35 @@ test('chapter availability cache ignores staging dirs and evicts on missing file
     }
 });
 
+test('P1-62: a truncated pack file never beats a healthy rendition or fallback, warm or cold', () => {
+    const dataRoot = tmpDir('bk-art-truncate-');
+    const truncate = file => fs.writeFileSync(file, fs.readFileSync(file).subarray(0, 10));
+    try {
+        const covers = installFakeChapter(dataRoot, 'covers');
+        assert.equal(installedChaptersSet(dataRoot).has('covers'), true, 'warm the availability cache');
+        truncate(path.join(covers, 'cover-lantern-below-720x1280.webp'));
+        const phone = resolveArtAsset('cover-lantern-below', { variant: 'phone', dataRoot });
+        assert.equal(phone.source, 'pack', 'a broken phone file falls back to the healthy full file');
+        assert.equal(installedChaptersSet(dataRoot).has('covers'), false, 'the warm availability is dropped');
+
+        truncate(path.join(covers, 'cover-lantern-below.webp'));
+        const full = resolveArtAsset('cover-lantern-below', { variant: 'full', dataRoot });
+        assert.notEqual(full.source, 'pack');
+        assert.notEqual(full.source, 'pack-phone');
+
+        const outfits = installFakeChapter(dataRoot, 'genre-high-fantasy');
+        assert.equal(resolveArtAsset('gm-beau-high-fantasy-neutral', { dataRoot }).source, 'pack');
+        truncate(path.join(outfits, 'gm-beau-high-fantasy-neutral.webp'));
+        const outfit = resolveArtAsset('gm-beau-high-fantasy-neutral', { dataRoot });
+        assert.equal(outfit.error, 'art_not_installed', 'a genre outfit keeps its strict family rule');
+        artTesting.reset();
+        assert.equal(resolveArtAsset('gm-beau-high-fantasy-neutral', { dataRoot }).error, 'art_not_installed', 'cold resolution rejects it too');
+    } finally {
+        artTesting.reset();
+        fs.rmSync(dataRoot, { recursive: true, force: true });
+    }
+});
+
 test('buildChronicle omits useArtPacks for legacy saves without it and records boolean for new saves', () => {
     const world = { sealed: { locations: [{ id: 'start', name: 'Start' }], cast: [] } };
     const sheet = { name: 'Pip', archetype: 'scout', stats: {} };

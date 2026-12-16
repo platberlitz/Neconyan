@@ -10,6 +10,7 @@ import {
     libraryFaces,
     libraryKey,
     putLibraryFace,
+    putLibraryFaces,
     readCampaignFaces,
     readLibrary,
     readLibraryObject,
@@ -21,6 +22,7 @@ import { assignCampaignSlot, decodeUploadPayload, uploadCampaignAsset } from './
 import { loadCampaign, readPersona, readWorld } from './store/campaign-store.js';
 import { readCampaignCast } from './store/cast.js';
 import { StoreError, assertCampaignId } from './store/paths.js';
+import { faceKey, revisionTick, writtenSince } from './art/revisions.js';
 import { failureDetail } from './llm-dispatch.js';
 
 // Workshop: one place to prepare sprites for every person, before or during a
@@ -29,6 +31,9 @@ import { failureDetail } from './llm-dispatch.js';
 const FACE_SET = new Set(WORKSHOP_FACES);
 const BASE_PATTERN = /^(pc|gm|(party|cast|enemy):[a-z0-9_-]{1,48})$/;
 const MAX_LIBRARY_RECENT = 32;
+const PENDING = new Set(['queued', 'running', 'saving']);
+const SUPERSEDED = 'A newer picture replaced this face first, so this drawing was discarded.';
+const BASE_MISSING = 'The base picture did not finish, so this expression was not drawn. Retry to draw the base first.';
 
 const urlOf = value => (typeof value === 'string' ? value : value?.url || '');
 const foeOwner = name => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80);
@@ -65,7 +70,7 @@ function libraryPerson(set, extra) {
     return { faces, have: Object.keys(faces).length, ...extra };
 }
 
-export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAsset, publishFresh, isFenced, withCampaignLock, directoriesOf, qigOverride }) {
+export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAsset, publishFresh, isFenced, withCampaignLock, directoriesOf, qigOverride, artInstructions = () => '' }) {
     const libraryQueues = new Map();
 
     async function accountGroups(root, q) {
@@ -136,7 +141,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             const faces = {};
             for (const face of WORKSHOP_FACES) {
                 const ref = assets[faceSlot(base, face)];
-                if (ref?.assetId) faces[face] = { url: campaignAssetUrl(campaignId, ref.assetId), source: ref.source || 'qig' };
+                if (ref?.assetId) faces[face] = { url: campaignAssetUrl(campaignId, ref.assetId), source: ref.source || 'qig', assetId: ref.assetId, x: ref.focalX ?? 50, y: ref.focalY ?? 20 };
             }
             const lib = extra.lib ?? null;
             const set = lib ? library[libraryKey(lib.kind, lib.owner)] : null;
@@ -221,7 +226,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         }
         groups.push(...(await accountGroups(root, String(q || '').slice(0, 80))).map(group => ({ ...group, scope: 'library' })));
         const status = getQigStatus({ directories: directoriesOf(root), settingsOverride: qigOverride()?.settings ?? null });
-        const qig = { available: Boolean(status.available), reason: status.available ? '' : String(status.reason || '') };
+        const qig = { available: Boolean(status.available), edit: Boolean(status.supportsEditing), reason: status.available ? '' : String(status.reason || '') };
         return { campaignId, readOnly, faces: WORKSHOP_FACES, core: CORE_FACES, qig, groups };
     }
 
@@ -234,7 +239,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
 
     const publicLibJob = job => ({
         jobId: job.jobId, groupId: job.groupId, person: job.person, expression: job.expression,
-        status: job.status, paused: job.paused, error: job.error,
+        status: job.status, paused: job.paused, error: job.error, createdAt: job.createdAt,
     });
 
     async function referenceFor(root, directories, job) {
@@ -264,8 +269,17 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         queue.draining = true;
         try {
             for (;;) {
-                const job = queue.jobs.find(item => item.status === 'queued' && !item.paused);
+                const job = queue.jobs.find(item => item.status === 'queued' && !item.paused && !PENDING.has(item.base?.status));
                 if (!job) break;
+                const key = faceKey(root, job.person, job.expression);
+                if (writtenSince(key, job.tick)) {
+                    Object.assign(job, { status: 'superseded', error: SUPERSEDED });
+                    continue;
+                }
+                if (job.base && job.base.status !== 'done' && job.base.status !== 'superseded') {
+                    Object.assign(job, { status: 'failed', error: BASE_MISSING });
+                    continue;
+                }
                 job.status = 'running';
                 try {
                     const reference = await referenceFor(root, job.directories, job);
@@ -280,13 +294,14 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                         referenceBytes: reference.bytes ?? null,
                         gm: reference.gm ?? null,
                         settingsOverride: qigOverride()?.settings ?? null,
+                        getArtInstructions: () => artInstructions(root),
                     });
                     const encoded = await runCampaignQigProvider({
                         prepared, directories: job.directories, qigRunner: qigOverride()?.runner ?? null, signal: job.controller.signal,
                     });
                     if (job.status === 'cancelled') continue;
-                    await putLibraryFace(root, { ...job.target, face: job.expression, ...encoded, source: 'qig' });
-                    job.status = 'done';
+                    const saved = await putLibraryFace(root, { ...job.target, face: job.expression, ...encoded, source: 'qig', since: job.tick });
+                    Object.assign(job, saved.superseded ? { status: 'superseded', error: SUPERSEDED } : { status: 'done' });
                 } catch (error) {
                     if (job.status !== 'cancelled') {
                         job.status = 'failed';
@@ -296,7 +311,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             }
         } finally {
             queue.draining = false;
-            const finished = queue.jobs.filter(item => !['queued', 'running'].includes(item.status));
+            const finished = queue.jobs.filter(item => !PENDING.has(item.status));
             if (finished.length > MAX_LIBRARY_RECENT) {
                 const drop = new Set(finished.slice(0, finished.length - MAX_LIBRARY_RECENT));
                 queue.jobs = queue.jobs.filter(item => !drop.has(item));
@@ -309,13 +324,22 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const person = libraryKey(target.kind, target.owner);
         const sorted = [...faces].sort((a, b) => Number(b === 'neutral') - Number(a === 'neutral'));
         const jobs = [];
+        let base = null;
         for (const expression of sorted) {
-            if (queue.jobs.some(item => item.person === person && item.expression === expression && ['queued', 'running'].includes(item.status))) continue;
+            const existing = queue.jobs.find(item => item.person === person && item.expression === expression && PENDING.has(item.status));
+            if (existing) {
+                if (expression === 'neutral') base = existing;
+                continue;
+            }
             const job = {
                 jobId: `bklibjob_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
                 groupId, person, expression, target, status: 'queued', paused: false, error: null,
+                tick: revisionTick(), createdAt: new Date().toISOString(),
+                // Expressions drawn with a new base wait for it and never fall back to an unrelated reference.
+                base: expression === 'neutral' ? null : base,
                 directories: directoriesOf(root), controller: new AbortController(), ...options,
             };
+            if (expression === 'neutral') base = job;
             queue.jobs.push(job);
             jobs.push(job);
         }
@@ -332,17 +356,20 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         return { loaded, hasNeutral, person };
     }
 
+    // A Library row shown inside a campaign has no campaign base, so it stays a Library request.
+    const campaignOf = body => (body.target?.base ? body.campaignId || '' : '');
+
     async function generate(accountRoot, body = {}) {
         const root = await ready(accountRoot);
         let faces = cleanFaces(body.expressions);
         const details = typeof body.details === 'string' ? body.details.slice(0, 400) : '';
         const chromaKey = body.chromaKey === 'green' ? 'green' : 'magenta';
         const cutout = body.cutout !== false;
-        if (!body.campaignId) {
+        const campaignId = campaignOf(body);
+        if (!campaignId) {
             const target = cleanTarget(body.target);
             return enqueueLibrary(root, target, faces, { details, chromaKey, cutout });
         }
-        const campaignId = body.campaignId;
         assertCampaignId(campaignId);
         const base = cleanBase(body.target?.base);
         const lib = body.target?.lib && body.target?.autoSave ? cleanTarget({ ...body.target.lib, name: body.target.name }) : null;
@@ -370,63 +397,94 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         });
     }
 
-    async function jobs(accountRoot, { campaignId = '' } = {}) {
-        const root = await ready(accountRoot);
-        const list = libQueue(root).jobs.map(publicLibJob);
+    /** Every Library and campaign drawing, newest attempt per face, with batch pauses shown on the drawing face too. */
+    function listAll(root, campaignId) {
+        // Newest first before the stable sort, so attempts made in the same millisecond still order correctly.
+        const all = libQueue(root).jobs.map(publicLibJob).reverse();
         if (campaignId) {
             assertCampaignId(campaignId);
-            const campaign = artQueue.listJobs(root, campaignId);
-            for (const job of campaign.jobs ?? []) {
+            for (const job of artQueue.listJobs(root, campaignId).jobs ?? []) {
                 if (job.kind !== 'sprite') continue;
-                list.push({ ...job, person: baseOfSlot(job.slot) });
+                all.push({ ...job, person: baseOfSlot(job.slot), paused: job.paused || artQueue.isGroupPaused(job.groupId) });
             }
         }
-        return { jobs: list, pending: list.filter(job => job.status === 'queued' || job.status === 'running').length };
+        all.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        const seen = new Set();
+        return all.filter(job => {
+            const face = job.expression ? `${job.person}|${job.expression}` : job.jobId;
+            if (seen.has(face)) return false;
+            seen.add(face);
+            return true;
+        });
     }
 
-    async function control(accountRoot, { campaignId = '', groupId = '', action = '' } = {}) {
+    async function jobs(accountRoot, { campaignId = '' } = {}) {
+        const root = await ready(accountRoot);
+        const list = listAll(root, campaignId);
+        return { jobs: list, pending: list.filter(job => PENDING.has(job.status)).length };
+    }
+
+    function controlLibrary(root, groupId, action) {
+        const queue = libQueue(root);
+        const group = queue.jobs.filter(job => job.groupId === groupId);
+        if (action === 'retry') {
+            const failed = group.filter(job => job.status === 'failed');
+            queue.jobs = queue.jobs.filter(job => !failed.includes(job));
+            if (failed.length) {
+                const first = failed[0];
+                return enqueueLibrary(root, first.target, failed.map(job => job.expression), {
+                    details: first.details, chromaKey: first.chromaKey, cutout: first.cutout,
+                }, groupId);
+            }
+            return { accepted: true, groupId, jobs: [] };
+        }
+        for (const job of group) {
+            if (action === 'pause' && PENDING.has(job.status)) job.paused = true;
+            if (action === 'resume') job.paused = false;
+            if (action === 'cancel' && PENDING.has(job.status)) {
+                job.status = 'cancelled';
+                job.controller.abort();
+            }
+        }
+        if (action === 'resume' && group.some(job => job.status === 'queued')) void drainLibrary(root);
+        return { accepted: true, groupId, jobs: group.map(publicLibJob) };
+    }
+
+    /**
+     * Controls one batch by `groupId`, or every batch of one `person` at once, so
+     * the single status a person shows always matches what the buttons change.
+     * A drawing outside any batch (opening art, an outfit) can only be cancelled.
+     */
+    async function control(accountRoot, { campaignId = '', groupId = '', person = '', action = '' } = {}) {
         const root = await ready(accountRoot);
         if (!['pause', 'resume', 'cancel', 'retry'].includes(action)) throw new StoreError(400, 'bad_action', 'That job action is not valid.');
-        if (String(groupId).startsWith('bklib_')) {
-            const queue = libQueue(root);
-            const group = queue.jobs.filter(job => job.groupId === groupId);
-            if (action === 'retry') {
-                const failed = group.filter(job => job.status === 'failed');
-                queue.jobs = queue.jobs.filter(job => !failed.includes(job));
-                if (failed.length) {
-                    const first = failed[0];
-                    return enqueueLibrary(root, first.target, failed.map(job => job.expression), {
-                        details: first.details, chromaKey: first.chromaKey, cutout: first.cutout,
-                    }, groupId);
-                }
-                return { accepted: true, groupId, jobs: [] };
-            }
-            for (const job of group) {
-                if (action === 'pause' && job.status === 'queued') job.paused = true;
-                if (action === 'resume') job.paused = false;
-                if (action === 'cancel' && ['queued', 'running'].includes(job.status)) {
-                    job.status = 'cancelled';
-                    job.controller.abort();
-                }
-            }
-            if (action === 'resume') void drainLibrary(root);
-            return { accepted: true, groupId, jobs: group.map(publicLibJob) };
+        const one = id => {
+            if (String(id).startsWith('bklib_')) return controlLibrary(root, id, action);
+            assertCampaignId(campaignId);
+            return artQueue.controlGroup(root, campaignId, id, action);
+        };
+        if (!person) return one(groupId);
+        const mine = listAll(root, campaignId).filter(job => job.person === person
+            && (action === 'retry' ? job.status === 'failed' : PENDING.has(job.status)));
+        const results = [];
+        for (const id of new Set(mine.map(job => job.groupId).filter(Boolean))) results.push(await one(id));
+        if (action === 'cancel') {
+            for (const job of mine.filter(item => !item.groupId)) results.push(artQueue.cancelJob(root, campaignId, job.jobId));
         }
-        assertCampaignId(campaignId);
-        return artQueue.controlGroup(root, campaignId, groupId, action);
+        return { accepted: true, person, count: results.length };
     }
 
     async function upload(accountRoot, body = {}) {
         const root = await ready(accountRoot);
         const face = cleanFaces([body.expression])[0];
         const cutout = body.cutout !== false;
-        if (!body.campaignId) {
+        const campaignId = campaignOf(body);
+        if (!campaignId) {
             const target = cleanTarget(body.target);
             const { buffer, mime } = decodeUploadPayload(body.data);
             const encoded = await cleanAndEncodeSpriteWebp(buffer, { removeBackground: cutout, forceCutout: cutout, declaredMime: mime });
             return putLibraryFace(root, { ...target, face, ...encoded, source: 'upload' });
         }
-        const campaignId = body.campaignId;
         assertCampaignId(campaignId);
         const base = cleanBase(body.target?.base);
         const lib = body.target?.lib && body.target?.autoSave ? cleanTarget({ ...body.target.lib, name: body.target.name }) : null;
@@ -450,17 +508,23 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
     async function clear(accountRoot, body = {}) {
         const root = await ready(accountRoot);
         const face = cleanFaces([body.expression])[0];
-        if (!body.campaignId) {
+        const campaignId = campaignOf(body);
+        if (!campaignId) {
             const target = cleanTarget(body.target);
             return clearLibraryFace(root, target.kind, target.owner, '', face);
         }
-        const campaignId = body.campaignId;
         assertCampaignId(campaignId);
         const base = cleanBase(body.target?.base);
         await withCampaignLock(root, campaignId, () => assignCampaignSlot(root, campaignId, { slot: faceSlot(base, face), assetId: null }));
         publishFresh(root, campaignId);
         return { ok: true };
     }
+
+    const describeCopy = ({ copied, unchanged, unavailable }, verb) => [
+        `${verb} ${copied} expression${copied === 1 ? '' : 's'}`,
+        unchanged ? `${unchanged} already matched` : '',
+        unavailable.length ? `${unavailable.length} unavailable` : '',
+    ].filter(Boolean).join(', ') + '.';
 
     // Save to Library copies a campaign set out; Use this set copies a Library set in.
     async function library(accountRoot, body = {}) {
@@ -470,47 +534,65 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const base = cleanBase(body.target?.base);
         const target = cleanTarget({ ...body.target?.lib, name: body.target?.name });
         if (body.action === 'save') {
-            const faces = readCampaignFaces(root, campaignId, base);
-            for (const face of faces) await putLibraryFace(root, { ...target, ...face, source: 'qig' });
-            return { ok: true, saved: faces.length };
+            // Read the whole set in one tick under the campaign lock, then publish it with one Library index write.
+            const { faces, unavailable } = await withCampaignLock(root, campaignId, () => readCampaignFaces(root, campaignId, base));
+            if (!faces.length) throw new StoreError(404, 'not_found', 'This person has no campaign pictures to save yet.');
+            const saved = await putLibraryFaces(root, { ...target, faces, source: 'qig' });
+            const result = { copied: saved.saved.length, unchanged: saved.unchanged.length, unavailable };
+            return { ok: true, saved: result.copied, ...result, message: describeCopy(result, 'Saved') };
         }
         if (body.action !== 'use') throw new StoreError(400, 'bad_action', 'That Library action is not valid.');
-        const { set } = findLibrarySet(root, target.kind, target.owner);
-        if (!set) throw new StoreError(404, 'not_found', 'This person has no Library set yet.');
         const result = await withCampaignLock(root, campaignId, () => {
             if (isFenced(root, campaignId)) throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
             assertWritableCampaign(root, campaignId);
-            return copyLibrarySetToCampaign(root, campaignId, set, base, { overwrite: true });
+            // The set and its pictures are read in the same tick as the copy, so a replacement cannot slip between them.
+            const { set } = findLibrarySet(root, target.kind, target.owner);
+            if (!set) throw new StoreError(404, 'not_found', 'This person has no Library set yet.');
+            return copyLibrarySetToCampaign(root, campaignId, set, base, { overwrite: true, strict: true });
         });
         publishFresh(root, campaignId);
-        return { ok: true, copied: result.copied };
+        return { ok: true, ...result, message: describeCopy(result, 'Copied') };
     }
 
     /** Begin: copy Library sets for the Persona, GM and cast into the new campaign. Caller holds the lock. */
     function copyOnBegin(root, campaignId) {
         let copied = 0;
+        let loaded;
+        let sets;
         try {
-            const loaded = loadCampaign(root, campaignId);
-            const sets = readLibrary(root).sets;
-            const copy = (kind, owner, base) => {
-                const set = owner ? sets[libraryKey(kind, owner)] : null;
-                if (set) copied += copyLibrarySetToCampaign(root, campaignId, set, base).copied;
-            };
-            copy('persona', readPersona(loaded.dir)?.personaId, 'pc');
-            copy('gm', loaded.campaign?.frozen?.gm?.id, 'gm');
-            for (const member of readCampaignCast(loaded.dir)?.members ?? []) {
-                if (member.avatar && /^[a-z0-9_-]{1,48}$/.test(member.id)) copy('character', member.avatar, `cast:${member.id}`);
-            }
+            loaded = loadCampaign(root, campaignId);
+            sets = readLibrary(root).sets;
         } catch (error) {
             console.warn('[boxes-and-kitties] Library copy on Begin skipped:', error?.message);
+            return 0;
+        }
+        // Each person is best-effort on its own, so one broken set never skips the rest.
+        const copy = (kind, owner, base) => {
+            try {
+                const set = owner ? sets[libraryKey(kind, owner)] : null;
+                if (set) copied += copyLibrarySetToCampaign(root, campaignId, set, base).copied;
+            } catch (error) {
+                console.warn(`[boxes-and-kitties] Library copy on Begin skipped ${base}:`, error?.message);
+            }
+        };
+        let persona = null;
+        let cast = [];
+        try {
+            persona = readPersona(loaded.dir);
+            cast = readCampaignCast(loaded.dir)?.members ?? [];
+        } catch { /* copy whatever can be read */ }
+        copy('persona', persona?.personaId, 'pc');
+        copy('gm', loaded.campaign?.frozen?.gm?.id, 'gm');
+        for (const member of cast) {
+            if (member.avatar && /^[a-z0-9_-]{1,48}$/.test(member.id)) copy('character', member.avatar, `cast:${member.id}`);
         }
         return copied;
     }
 
-    /** Queue hook: new campaign cast sprites also land in the account Library. */
-    async function autoSave(root, { library: lib, expression, encoded }) {
-        if (!lib || lib.kind === 'foe' || !encoded?.bytes || !FACE_SET.has(expression || 'neutral')) return;
-        await putLibraryFace(root, { ...lib, face: expression || 'neutral', ...encoded, source: 'qig' });
+    /** Queue hook: new campaign cast sprites also land in the account Library, unless that face changed since the request. */
+    async function autoSave(root, { library: lib, expression, encoded, since }) {
+        if (!lib || lib.kind === 'foe' || !encoded?.bytes || !FACE_SET.has(expression || 'neutral')) return null;
+        return putLibraryFace(root, { ...lib, face: expression || 'neutral', ...encoded, source: 'qig', since });
     }
 
     async function libraryAsset(accountRoot, assetId) {

@@ -145,14 +145,14 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         }
     }
 
-    async function refresh(keepId = selected) {
+    async function refresh(keepId = selected, quiet = false) {
         if (!api) return;
         const fresh = await api.scenarios();
         bundled = Array.isArray(fresh?.bundled) ? fresh.bundled : bundled;
         mine = Array.isArray(fresh?.mine) ? fresh.mine : [];
         selected = all().some(card => card.id === keepId) || (surpriseCard && keepId === surpriseCard.id) ? keepId : (bundled[0]?.id || '');
         render();
-        onPick?.(current(), { origin: 'programmatic' });
+        if (!quiet) onPick?.(current(), { origin: 'programmatic' });
     }
 
     async function guarded(work, failure) {

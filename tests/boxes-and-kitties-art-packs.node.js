@@ -449,6 +449,23 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
         }
     });
 
+    it('P1-61: a removal issued during a pending download is never undone by it', async () => {
+        artTesting.setChapterOverrides({ 'genre-high-fantasy': hfFixture.spec });
+        artTesting.setDownloadOverride({ baseUrl: packBaseUrl, allowLocalhost: true });
+        try {
+            const pending = downloadChapter('genre-high-fantasy', { dataRoot: tempDataRoot });
+            const removed = await removeChapter('genre-high-fantasy', { dataRoot: tempDataRoot });
+            assert.equal(removed.ok, true);
+            assert.equal((await pending).ok, true);
+            assert.equal(fs.existsSync(path.join(artPacksRoot(tempDataRoot), 'genre-high-fantasy')), false, 'nothing is left on disk');
+            assert.equal(isChapterInstalled('genre-high-fantasy', tempDataRoot), false);
+            assert.equal(listArtPacks({ dataRoot: tempDataRoot }).packs.find(pack => pack.id === 'genre-high-fantasy').installed, false);
+        } finally {
+            await removeChapter('genre-high-fantasy', { dataRoot: tempDataRoot });
+            artTesting.reset();
+        }
+    });
+
     it('serves art pack routes and refuses user-supplied download URLs', async () => {
         artTesting.setChapterOverrides({ covers: coversFixture.spec });
         artTesting.setDownloadOverride({ baseUrl: packBaseUrl, allowLocalhost: true });

@@ -248,7 +248,7 @@ function backTo(ctx, state, from) {
                 const page = Number(track.querySelector(':scope > [data-bk-active="true"]')?.dataset.bkPageIndex) || 0;
                 track.scrollLeft = page * track.clientWidth;
             }
-            return;
+            return void from.setupEl.bkRefreshArt?.();
         }
         return void state.api.overview().then(overview => ctx.showSetup(state, overview));
     }

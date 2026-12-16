@@ -54,7 +54,7 @@ function tinyPngBuffer() {
 const QIG_READY_SETTINGS = Object.freeze({
     enabled: true,
     provider: 'gptimage',
-    gptImageApiKey: 'test-key',
+    gptImageKey: 'test-key',
     gptImageModel: 'gpt-image-1',
     size: '1024x1024',
 });
@@ -454,4 +454,108 @@ test('HTTP routes expose GET /campaigns/:id/assets/jobs before :assetId and canc
     const cancelRes = await call('POST', `/campaigns/${created.id}/assets/jobs/bkart_missing/cancel`, {});
     assert.equal(cancelRes.status, 200);
     assert.equal(cancelRes.body.cancelled, false);
+});
+
+async function queueCampaign(t, name) {
+    const root = makeAccount(t);
+    const created = await begin(root, {
+        scenarioId: 'crown-of-thistles',
+        tier: 'alley-cat',
+        length: 'short',
+        character: { name, archetype: 'scout' },
+        accept: true,
+    });
+    await testing.idle();
+    return { bkRoot: featureRoot(root), id: created.id };
+}
+
+async function within(promise, label) {
+    let timer;
+    try {
+        return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} did not finish`)), 4000); })]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+test('P1-53: resuming an empty, paused or cancelled batch never stops later drawings', async t => {
+    const { bkRoot, id } = await queueCampaign(t, 'Wren');
+    const png = tinyPngBuffer();
+    let release = () => {};
+    let gate = Promise.resolve();
+    const queue = createCampaignArtQueue({
+        withCampaignLock: (_r, _id, fn) => fn(),
+        getQigSettingsOverride: () => QIG_READY_SETTINGS,
+        getQigRunner: () => async () => {
+            await gate;
+            return { bytes: png };
+        },
+    });
+
+    assert.deepEqual(await queue.controlGroup(bkRoot, id, 'bkgrp_000000000000', 'resume'), { groupId: 'bkgrp_000000000000', paused: false, jobs: [] });
+    gate = new Promise(resolve => { release = resolve; });
+    const pack = await queue.enqueueExpressionPack({ root: bkRoot, campaignId: id, payload: { kind: 'sprite', slot: 'gm:neutral' }, expressions: ['neutral', 'pleased'] });
+    await queue.controlGroup(bkRoot, id, pack.groupId, 'pause');
+    await queue.controlGroup(bkRoot, id, pack.groupId, 'cancel');
+    await queue.controlGroup(bkRoot, id, pack.groupId, 'resume');
+    release();
+    await within(queue.idle(), 'the cancelled batch');
+
+    const next = await queue.enqueue({ root: bkRoot, campaignId: id, payload: { kind: 'background', slot: 'scene' } });
+    await within(queue.idle(), 'the next drawing');
+    const job = queue.listJobs(bkRoot, id).jobs.find(item => item.jobId === next.jobId);
+    assert.equal(job.status, 'done');
+    assert.equal(queue.retained().draining, 0);
+});
+
+test('P2-15: finished batches release their preparation inputs; failed ones only until retried', async t => {
+    const { bkRoot, id } = await queueCampaign(t, 'Finch');
+    const png = tinyPngBuffer();
+    let fail = false;
+    const queue = createCampaignArtQueue({
+        withCampaignLock: (_r, _id, fn) => fn(),
+        getQigSettingsOverride: () => QIG_READY_SETTINGS,
+        getQigRunner: () => async () => {
+            if (fail) throw new Error('Provider said no.');
+            return { bytes: png };
+        },
+    });
+    for (let index = 0; index < 3; index++) {
+        await queue.enqueueExpressionPack({ root: bkRoot, campaignId: id, payload: { kind: 'sprite', slot: 'gm:neutral' }, expressions: ['pleased'] });
+        await queue.idle();
+    }
+    assert.equal(queue.retained().groups, 0, 'completed batches are forgotten');
+
+    fail = true;
+    const failed = await queue.enqueueExpressionPack({ root: bkRoot, campaignId: id, payload: { kind: 'sprite', slot: 'gm:neutral' }, expressions: ['grim'] });
+    await queue.idle();
+    assert.equal(queue.retained().groups, 1, 'a failed batch stays retryable');
+    fail = false;
+    await queue.controlGroup(bkRoot, id, failed.groupId, 'retry');
+    await queue.idle();
+    assert.equal(queue.retained().groups, 0);
+
+    await assert.rejects(queue.enqueueExpressionPack({ root: bkRoot, campaignId: id, payload: { kind: 'sprite', slot: 'gm:neutral' }, expressions: ['grim'], settingsOverride: { enabled: false } }));
+    assert.equal(queue.retained().groups, 0, 'a batch that fails planning is never registered');
+});
+
+test('P0-04: a deferred drawing never overwrites a slot assigned after the request', async t => {
+    const { bkRoot, id } = await queueCampaign(t, 'Sedge');
+    const png = tinyPngBuffer();
+    const loaded = loadCampaign(bkRoot, id);
+    writeJsonAtomic(campaignFile(loaded.dir, 'state.json'), { ...loaded.state, pending: { jobId: 'bkjob_fake', kind: 'turn', seq: loaded.state.seq } });
+    const queue = createCampaignArtQueue({
+        withCampaignLock: (_r, _id, fn) => fn(),
+        getQigSettingsOverride: () => QIG_READY_SETTINGS,
+        getQigRunner: () => async () => ({ bytes: png }),
+    });
+    await queue.enqueue({ root: bkRoot, campaignId: id, payload: { kind: 'background', slot: 'scene' } });
+    await queue.idle();
+
+    const mid = loadCampaign(bkRoot, id);
+    writeJsonAtomic(campaignFile(mid.dir, 'state.json'), { ...mid.state, pending: null });
+    const manual = saveCampaignAsset(bkRoot, id, { kind: 'background', bytes: png, label: 'Mine' });
+    assignCampaignAssetSlot(bkRoot, id, { slot: 'scene', assetId: manual.id });
+    assert.equal(queue.flushDeferredAssignmentsSync(bkRoot, id), 0);
+    assert.equal(loadCampaign(bkRoot, id).state.assets.scene.assetId, manual.id);
 });

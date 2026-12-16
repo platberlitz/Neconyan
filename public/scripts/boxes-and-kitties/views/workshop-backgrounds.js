@@ -1,7 +1,7 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { createWorkingCard } from '../components/working.js';
-import { errText, fileInput, patchTable, readImage } from './asset-studio.js';
+import { errText, fileInput, keepFocus, patchTable, readImage } from './asset-studio.js';
 
 const SOURCES = [['pack', 'Art Pack', 'fa-images'], ['qig', 'Quick Image Gen', 'fa-wand-magic-sparkles'], ['upload', 'Custom Upload', 'fa-upload']];
 const sourceLabel = source => source === 'qig' ? 'Quick Image Gen' : source === 'upload' ? 'Custom Upload' : 'Pack default';
@@ -18,10 +18,11 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
     let busy = false;
     let version = 0;
     let pollTimer = 0;
-    let lastPending = 0;
-    let details = '';
-    let instructions = '';
+    let watch = '';
     let settingsRev = 0;
+    const cues = h('textarea', { class: 'text_pole bk-as-textarea', maxlength: '400', rows: '3', placeholder: 'Optional scene cues, such as rain-slick cobblestones under lantern light...' });
+    const global = h('textarea', { id: 'bk-as-art-instructions', class: 'text_pole bk-as-textarea', maxlength: '240', rows: '2', placeholder: 'Optional global Quick Image Gen instructions shared across active campaigns...' });
+    global.oninput = () => { global.dataset.bkTouched = '1'; };
     const working = createWorkingCard({ label: 'Working on artwork...', compact: true });
     working.setActive(false);
     const root = h('div', { class: 'bk-ws-backgrounds' });
@@ -75,19 +76,19 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
 
     function poll() {
         clearTimeout(pollTimer);
-        if (!jobs().length) return;
+        if (!watch && !jobs().length) return;
         pollTimer = setTimeout(async () => {
             if (!root.isConnected) return;
             try {
-                const next = await api.campaignArtJobs(campaignId);
-                const count = (next?.jobs || []).filter(job => job.status === 'queued' || job.status === 'running').length;
-                data.artJobs = { ...data.artJobs, ...next };
-                if (count < lastPending) {
-                    await refresh();
-                    say(count ? `Finished artwork (${count} remaining in queue).` : 'Artwork generation finished.');
-                }
-                lastPending = count;
-                draw();
+                const before = jobs().map(job => job.jobId).join();
+                data.artJobs = { ...data.artJobs, ...await api.campaignArtJobs(campaignId) };
+                const mine = watch && data.artJobs.jobs?.find(job => job.jobId === watch);
+                if (watch && !['queued', 'running', 'saving'].includes(mine?.status)) {
+                    watch = '';
+                    if (mine?.status === 'done' || !mine) await refresh();
+                    say(mine?.status === 'done' || !mine ? 'Artwork generation finished.' : mine.status === 'failed' ? `That background was not drawn: ${mine.error || 'the image provider failed.'} Try again.` : `That background was ${mine.status === 'superseded' ? 'replaced by newer art first' : 'cancelled'}.`);
+                    draw();
+                } else if (jobs().map(job => job.jobId).join() !== before) draw();
             } catch { /* keep polling quietly */ }
             poll();
         }, 1400);
@@ -102,10 +103,10 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
     function generate(quick) {
         return run('Queueing artwork with Quick Image Gen...', async () => {
             const payload = { kind: 'background', slot, focal: { x: focalX, y: focalY }, backgroundJob: true };
-            if (!quick && details.trim()) payload.subject = details.trim();
+            if (!quick && cues.value.trim()) payload.subject = cues.value.trim();
             const res = await api.generateCampaignAsset(campaignId, payload);
+            watch = res?.jobId || '';
             await refresh();
-            lastPending = jobs().length;
             poll();
             say(res?.jobId ? 'Queued scene background in the background. You can keep playing while it draws.' : 'Generated a new scene background and assigned it to this slot.');
         });
@@ -246,19 +247,13 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
     function qigTab() {
         const q = qig();
         const target = [q.provider || 'configured provider', q.model ? `(${q.model})` : ''].filter(Boolean).join(' ');
-        const cues = h('textarea', { class: 'text_pole bk-as-textarea', maxlength: '400', rows: '3', placeholder: 'Optional scene cues, such as rain-slick cobblestones under lantern light...' });
-        cues.value = details;
-        cues.addEventListener('input', () => { details = cues.value; });
-        const global = h('textarea', { id: 'bk-as-art-instructions', class: 'text_pole bk-as-textarea', maxlength: '240', rows: '2', placeholder: 'Optional global Quick Image Gen instructions shared across active campaigns...' });
-        global.value = instructions;
-        global.addEventListener('input', () => { instructions = global.value; });
         const saveGlobal = () => run('Saving image instructions...', async () => {
             let saved;
             try {
-                saved = await api.putSettings(settingsRev, { artInstructions: instructions.trim() });
+                saved = await api.putSettings(settingsRev, { artInstructions: global.value.trim() });
             } catch (error) {
                 if (error?.code !== 'settings_conflict') throw error;
-                saved = await api.putSettings(Number(error.data?.settings?.revision) || settingsRev, { artInstructions: instructions.trim() });
+                saved = await api.putSettings(Number(error.data?.settings?.revision) || settingsRev, { artInstructions: global.value.trim() });
             }
             settingsRev = Number(saved?.revision) || settingsRev;
             say('Saved global image generation instructions.');
@@ -349,22 +344,22 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
     }
 
     function draw() {
-        renderSlots();
-        renderSources();
-        clear(sourceBody);
-        sourceBody.append(...(source === 'qig' ? qigTab() : source === 'upload' ? uploadTab() : packTab()).filter(Boolean));
-        paint();
-        renderGallery();
+        keepFocus(() => {
+            renderSlots();
+            renderSources();
+            clear(sourceBody);
+            sourceBody.append(...(source === 'qig' ? qigTab() : source === 'upload' ? uploadTab() : packTab()).filter(Boolean));
+            paint();
+            renderGallery();
+        });
     }
 
     loadFocal();
-    lastPending = jobs().length;
     draw();
     poll();
     api.settings().then(res => {
         settingsRev = Number(res?.revision) || 0;
-        instructions = String(res?.values?.artInstructions ?? '');
-        if (source === 'qig' && !busy) draw();
+        if (!global.dataset.bkTouched) global.value = String(res?.values?.artInstructions ?? '');
     }).catch(() => {});
 
     root.append(

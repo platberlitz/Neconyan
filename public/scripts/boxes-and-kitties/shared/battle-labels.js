@@ -88,7 +88,6 @@ const ACTOR_ICONS = Object.freeze({
 });
 
 const HARM_WORDS = Object.freeze({ light: 'Light', solid: 'Solid', heavy: 'Heavy', deadly: 'Deadly' });
-const STANCE_LETTERS = Object.freeze({ balanced: 'B', aggressive: 'A', protective: 'P', supportive: 'S' });
 const STANCE_WORDS = Object.freeze({ balanced: 'Balanced', aggressive: 'Aggressive', protective: 'Protective', supportive: 'Supportive' });
 const POOL_WORDS = Object.freeze({ health: 'Health', resolve: 'Composure', stamina: 'Stamina' });
 const FRAME_CARD_ICONS = Object.freeze({
@@ -104,7 +103,6 @@ export const isExitCard = card => Object.hasOwn(EXIT_CARDS, card?.type ?? '');
 export const intentIcon = (kind, frame = 'fight') => (frame === 'showdown' ? SHOWDOWN_ICONS[kind] ?? 'fa-comment-dots' : frame === 'chase' ? CHASE_ICONS[kind] ?? 'fa-person-running' : INTENT_ICONS[kind] ?? 'fa-crosshairs');
 export const intentWord = (kind, frame = 'fight') => (frame === 'showdown' ? SHOWDOWN_INTENTS[kind] ?? 'Acts' : frame === 'chase' ? CHASE_INTENTS[kind] ?? 'Moves' : INTENT_WORDS[kind] ?? 'Acts');
 export const harmWord = band => HARM_WORDS[band] ?? '';
-export const stanceLetter = stance => STANCE_LETTERS[stance] ?? 'B';
 export const stanceWord = stance => STANCE_WORDS[stance] ?? 'Balanced';
 export const poolLabel = (pool, frame = null) => (frame ? frameCopy(frame).pool : POOL_WORDS[pool] ?? 'Health');
 export const guardLabel = (frame = 'fight') => frameCopy(frame).guard;
@@ -140,7 +138,6 @@ export function actorStateWord(actor) {
 }
 
 export const roundLine = b => `Round ${Number(b?.round) || 1} of ${Number(b?.maxRounds) || 10}`;
-export const shortRound = b => `R${Number(b?.round) || 1}/${Number(b?.maxRounds) || 10}`;
 export const isTurning = b => Number(b?.escalation) > 0;
 export const cooldownLine = r => {
     const n = Number(r) || 0;

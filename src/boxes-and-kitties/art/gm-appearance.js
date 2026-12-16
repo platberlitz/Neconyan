@@ -280,6 +280,10 @@ export function resolveGmAppearance({
         ? listSavedGmOutfits({ assetsManifest, gmIdentity, genreKey: cleanGenre, campaignId })
         : [];
     const hasManualGm = hasManualGmAssignments(assets, assetsManifest);
+    // Whether this genre has a downloadable house outfit at all, independent of the source shown now.
+    const packOutfit = houseId && genreChapter && !classicAlias && effectiveUseArtPacks && lookupGmOutfitAssets(houseId, cleanGenre, manifest)?.neutral
+        ? (chapterInstalled ? 'ready' : 'download')
+        : '';
 
     // 1. Campaign-local saved outfit (explicitly selected, or latest valid saved outfit for custom GM when matching is on).
     const selectedSaved = (() => {
@@ -300,6 +304,7 @@ export function resolveGmAppearance({
         const revision = `saved:${selectedSaved.groupId}:${selectedSaved.count}`;
         return {
             gmIdentity,
+            packOutfit,
             isHouseGm: isHouse,
             genreKey: cleanGenre,
             familyKey: `saved:${selectedSaved.groupId}`,
@@ -330,6 +335,7 @@ export function resolveGmAppearance({
         const base = buildBaseFamily({ gm, houseId, installedChapters, useArtPacks: effectiveUseArtPacks, manifest });
         return {
             gmIdentity,
+            packOutfit,
             isHouseGm: isHouse,
             genreKey: cleanGenre,
             familyKey: `manual:${gmIdentity}`,
@@ -373,6 +379,7 @@ export function resolveGmAppearance({
             const revision = `genre:${artVersion}:${houseId}:${cleanGenre}`;
             return {
                 gmIdentity,
+                packOutfit,
                 isHouseGm: true,
                 genreKey: cleanGenre,
                 familyKey: `pack:${houseId}:${cleanGenre}`,
@@ -436,6 +443,7 @@ export function resolveGmAppearance({
 
     return {
         gmIdentity,
+        packOutfit,
         isHouseGm: isHouse,
         genreKey: cleanGenre,
         familyKey: base.familyKey,

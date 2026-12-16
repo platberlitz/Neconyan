@@ -1,8 +1,8 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, clear, h, heading, sectionTitle } from '../ui.js';
-import { avatar, errText, fileInput, patchTable, readImage, readiness, sourceOf } from './asset-studio.js';
+import { avatar, errText, fileInput, keepFocus, patchTable, readImage, readiness, sourceOf } from './asset-studio.js';
 
-const ACTIVE = new Set(['queued', 'running']);
+const ACTIVE = new Set(['queued', 'running', 'saving']);
 const OUTFITS = { 'pack-genre': 'Downloaded genre outfit', saved: 'Saved genre outfit', manual: 'Manual GM art' };
 const faceLabel = face => ({ 'combat-ready': 'Combat ready', 'combat-struck': 'Combat struck' })[face] || face[0].toUpperCase() + face.slice(1);
 const faceSlot = (base, face) => (base === 'pc' || base === 'gm' ? `${base}:${face}` : face === 'neutral' ? base : `${base}:${face}`);
@@ -14,11 +14,16 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     let jobs = [];
     let busy = false;
     let timer = 0;
-    let frameY = 50;
+    let fails = 0;
+    let polls = 0;
+    let seen = null;
+    let pickFor = face;
+    const frames = {};
     let gmData = null;
     const faces = roster.faces || [];
     const core = roster.core || faces.slice(0, 6);
-    const canEdit = !roster.readOnly;
+    const cid = p.base ? campaignId : '';
+    const canEdit = !(roster.readOnly && cid);
     const qigOk = Boolean(roster.qig?.available) && canEdit;
     const root = h('section', { class: 'bk-ws-person', dataset: { bkKey: p.key }, 'aria-label': p.name });
     const details = h('textarea', { class: 'bk-as-textarea bk-ws-details', maxlength: '400', rows: '2', placeholder: 'Optional cues, such as a scarf, a scar or a colour palette...' });
@@ -32,23 +37,34 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
 
     function stateOf(f) {
         const job = jobFor(f);
-        if (job) return job.status === 'running' ? 'Drawing' : job.status === 'failed' ? 'Failed' : job.paused ? 'Paused' : 'Queued';
+        if (job) return { running: 'Drawing', saving: 'Saving', failed: 'Failed' }[job.status] || (job.paused ? 'Paused' : 'Queued');
         return p.faces?.[f] ? 'Custom' : p.defaults?.[f] ? 'Default' : 'Missing';
     }
 
     async function sync() {
-        const before = active().length;
-        try {
-            const res = await api.workshopJobs(campaignId);
-            jobs = (res?.jobs || []).filter(job => job.person === p.key);
-        } catch {
-            jobs = [];
-        }
-        if (active().length < before) p = (await refresh()) || p;
-        if (!root.isConnected && timer) return;
-        draw();
+        const mine = ++polls;
         clearTimeout(timer);
-        timer = active().length && root.isConnected !== false ? setTimeout(() => root.isConnected && void sync(), 1500) : 0;
+        let res = null;
+        try {
+            res = await api.workshopJobs(campaignId);
+            fails = 0;
+        } catch {
+            fails += 1;
+            say('Could not check the drawing queue. Trying again...');
+        }
+        if (mine !== polls || !root.isConnected) return;
+        if (res) {
+            jobs = (res.jobs || []).filter(job => job.person === p.key);
+            const done = jobs.filter(job => !ACTIVE.has(job.status)).map(job => job.jobId + job.status).join();
+            if (seen !== null && done !== seen) {
+                p = (await refresh()) || p;
+                gmData = null;
+            }
+            seen = done;
+            if (mine !== polls || !root.isConnected) return;
+        }
+        draw();
+        if (active().length || fails) timer = setTimeout(sync, Math.min(15000, 1500 * 2 ** fails));
     }
 
     async function run(label, task, done) {
@@ -57,9 +73,9 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         say(label);
         draw();
         try {
-            await task();
-            say(done);
+            say((await task())?.message || done);
             p = (await refresh()) || p;
+            gmData = null;
         } catch (error) {
             say(errText(error, 'That did not finish. Try again.'));
         }
@@ -69,31 +85,36 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
 
     const generate = list => run('Queuing sprites...', () => api.workshopDo('generate', body({ expressions: list, details: details.value.trim() })),
         list.length > 1 ? `Queued ${list.length} expressions. You can keep working while they draw.` : 'Queued that expression. You can keep working while it draws.');
-    const upload = file => readImage(file, say).then(data => data && run('Uploading your picture...', () => api.workshopDo('upload', body({ expression: face, data, cutout: true })), 'Uploaded your picture.'));
-    const picker = fileInput(upload);
-    const control = (groupId, action) => run('Updating the queue...', () => api.workshopDo('jobs/control', body({ groupId, action })), 'Queue updated.');
+    const picker = fileInput(file => {
+        const f = pickFor;
+        return readImage(file, say).then(data => data && root.isConnected && run('Uploading your picture...', () => api.workshopDo('upload', body({ expression: f, data, cutout: true })), 'Uploaded your picture.'));
+    });
+    const pick = () => { pickFor = face; picker.click(); };
+    const control = action => run('Updating the queue...', () => api.workshopDo('jobs/control', body({ person: p.key, action })), 'Queue updated.');
+    const frameOf = () => ({ x: p.faces?.[face]?.x ?? 50, y: frames[p.faces?.[face]?.assetId] ?? p.faces?.[face]?.y ?? 50 });
 
     async function saveFrame() {
-        const url = p.faces?.[face]?.url || '';
-        await run('Saving framing...', () => api.assignCampaignAsset(campaignId, { slot: faceSlot(p.base, face), assetId: url.split('/').pop(), focal: { x: 50, y: frameY } }), 'Saved framing for this expression.');
+        const f = p.faces?.[face];
+        await run('Saving framing...', () => api.assignCampaignAsset(cid, { slot: faceSlot(p.base, face), assetId: f.assetId, focal: frameOf() }), 'Saved framing for this expression.');
     }
 
     function standPanel() {
         const url = urlOf(face) || urlOf('neutral') || p.thumb || '';
-        const img = h('img', { class: 'bk-ws-stand-img', alt: `${p.name}, ${faceLabel(face)}`, decoding: 'async', style: `object-position: 50% ${frameY}%` });
+        const { x, y } = frameOf();
+        const img = h('img', { class: 'bk-ws-stand-img', alt: `${p.name}, ${faceLabel(face)}`, decoding: 'async', style: `object-position: ${x}% ${y}%` });
         if (url) setImageSource(img, url);
         const children = [h('figure', { class: 'bk-ws-stand' }, [url ? img : avatar(p, 'bk-ws-stand-empty'), h('figcaption', { text: `${faceLabel(face)} · ${stateOf(face)}` })])];
         const row = h('div', { class: 'bk-as-actions' });
         if (canEdit) {
             row.append(
                 button(p.faces?.neutral ? 'Redraw base' : 'Generate base', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', className: 'bk-ws-base', disabled: busy || !qigOk, onclick: () => generate(['neutral']) }),
-                button('Upload', { iconName: 'fa-upload', className: 'bk-ws-upload', disabled: busy, onclick: () => picker.click() }),
+                button('Upload', { iconName: 'fa-upload', className: 'bk-ws-upload', disabled: busy, onclick: pick }),
             );
         }
         children.push(row, picker);
-        if (campaignId && canEdit && p.faces?.[face]) {
-            const range = h('input', { type: 'range', class: 'bk-as-range bk-ws-frame', min: '0', max: '100', value: String(frameY), 'aria-label': 'Vertical framing percentage' });
-            range.addEventListener('input', () => { frameY = Number(range.value); img.style.objectPosition = `50% ${frameY}%`; });
+        if (cid && canEdit && p.faces?.[face]) {
+            const range = h('input', { type: 'range', class: 'bk-as-range bk-ws-frame', min: '0', max: '100', value: String(y), 'aria-label': 'Vertical framing percentage' });
+            range.addEventListener('input', () => { frames[p.faces[face].assetId] = Number(range.value); img.style.objectPosition = `${x}% ${range.value}%`; });
             children.push(h('details', { class: 'bk-ws-adjust' }, [h('summary', { text: 'Adjust frame' }), range,
                 button('Save framing', { iconName: 'fa-check', className: 'bk-as-save-focal', disabled: busy, onclick: saveFrame })]));
         }
@@ -116,20 +137,20 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     }
 
     function queuePanel() {
-        if (!jobs.length) return null;
         const live = active();
         const failed = jobs.filter(job => job.status === 'failed');
-        const groupId = (live[0] || failed[0] || jobs[0]).groupId;
-        const paused = live.length > 0 && live.every(job => job.paused);
+        if (!live.length && !failed.length) return null;
+        const paused = live.some(job => job.groupId) && live.every(job => job.paused || !job.groupId);
         const doneCount = jobs.filter(job => job.status === 'done').length;
         const row = h('div', { class: 'bk-as-actions' });
         if (live.length) {
             row.append(
-                button(paused ? 'Resume' : 'Pause', { iconName: paused ? 'fa-play' : 'fa-pause', className: 'bk-ws-pause', disabled: busy, onclick: () => control(groupId, paused ? 'resume' : 'pause') }),
-                button('Cancel', { iconName: 'fa-xmark', className: 'bk-ws-cancel', disabled: busy, onclick: () => control(groupId, 'cancel') }),
+                live.some(job => job.groupId) ? button(paused ? 'Resume' : 'Pause', { iconName: paused ? 'fa-play' : 'fa-pause', className: 'bk-ws-pause', disabled: busy, onclick: () => control(paused ? 'resume' : 'pause') }) : '',
+                button('Cancel', { iconName: 'fa-xmark', className: 'bk-ws-cancel', disabled: busy, onclick: () => control('cancel') }),
             );
         }
-        if (failed.length) row.append(button(`Retry failed (${failed.length})`, { iconName: 'fa-rotate-right', className: 'bk-ws-retry', disabled: busy || !qigOk, onclick: () => control(failed[0].groupId, 'retry') }));
+        const retry = failed.filter(job => job.groupId).length;
+        if (retry) row.append(button(`Retry failed (${retry})`, { iconName: 'fa-rotate-right', className: 'bk-ws-retry', disabled: busy || !qigOk, onclick: () => control('retry') }));
         const text = live.length
             ? `${paused ? 'Paused' : 'Drawing'}: ${doneCount} of ${doneCount + live.length} ready.`
             : `${failed.length} expression${failed.length === 1 ? '' : 's'} failed.`;
@@ -141,7 +162,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     }
 
     function gmPanel() {
-        if (!campaignId || p.base !== 'gm' || !canEdit) return null;
+        if (!cid || p.base !== 'gm' || !canEdit) return null;
         const host = h('div', { class: 'bk-as-gm-outfit', dataset: { bkOutfitSource: 'classic' } });
         const fill = () => {
             const pd = gmData?.packDefaults || {};
@@ -149,22 +170,19 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             const saved = pd.savedGmOutfits || [];
             const matchOn = pd.matchGmOutfitToGenre !== false;
             const setChoice = (patch, ok) => run('Updating GM outfit...', async () => {
-                await patchTable(api, campaignId, gmData, patch);
-                gmData = await api.campaignAssets(campaignId);
-                fill();
+                await patchTable(api, cid, gmData, patch);
             }, ok);
             host.dataset.bkOutfitSource = app.source || 'classic';
             const check = h('input', { type: 'checkbox', id: 'bk-as-match-gm-outfit', checked: matchOn, disabled: busy });
             check.addEventListener('change', () => setChoice({ matchGmOutfitToGenre: check.checked }, check.checked ? 'GM outfit matching turned on.' : 'GM outfit matching turned off.'));
             const row = h('div', { class: 'bk-as-actions' }, [
-                button('Generate genre outfit', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', className: 'bk-as-gm-outfit-gen', disabled: busy || !qigOk, onclick: () => run('Queuing genre outfit...', () => api.generateCampaignAsset(campaignId, {
+                button('Generate genre outfit', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', className: 'bk-as-gm-outfit-gen', disabled: busy || !qigOk, onclick: () => run('Queuing genre outfit...', () => api.generateCampaignAsset(cid, {
                     purpose: 'gm-outfit', slot: 'gm:neutral', expression: 'neutral', genre: pd.wardrobeGenre, referenceSource: gmData?.qig?.supportsEdit ? 'gm' : null,
-                    details: details.value.trim(), cutout: true, autoAssign: false, applyOutfit: true, backgroundJob: true,
+                    subject: details.value.trim(), cutout: true, autoAssign: false, applyOutfit: true, backgroundJob: true,
                 }), 'Queued genre outfit generation in the background.') }),
             ]);
-            if (app.needsChapterDownload) row.append(button('Download genre pack', { iconName: 'fa-images', onclick: () => artPacks(app.chapter || pd.sceneBgChapter) }));
-            const canPack = app.source === 'pack-genre' || (!app.needsChapterDownload && app.gmIdentity !== 'custom');
-            if (canPack && app.source !== 'pack-genre' && matchOn) row.append(button('Use downloaded outfit', { onclick: () => setChoice({ gmOutfitChoice: { source: 'pack' }, matchGmOutfitToGenre: true }, 'Switched to the downloaded genre outfit.') }));
+            if (app.packOutfit === 'download') row.append(button('Download genre pack', { iconName: 'fa-images', onclick: () => artPacks(app.chapter || pd.sceneBgChapter) }));
+            if (app.packOutfit === 'ready' && app.source !== 'pack-genre') row.append(button('Use downloaded outfit', { onclick: () => setChoice({ gmOutfitChoice: { source: 'pack' }, matchGmOutfitToGenre: true }, 'Switched to the downloaded genre outfit.') }));
             if (saved.length && app.source !== 'saved') row.append(button('Use saved outfit', { onclick: () => setChoice({ gmOutfitChoice: { source: 'saved', groupId: saved[0].groupId }, matchGmOutfitToGenre: true }, 'Switched to the saved genre outfit.') }));
             if (app.hasManualGm && app.overrideManualGm) row.append(button('Restore my GM art', { onclick: () => setChoice({ gmOutfitChoice: { source: 'manual' } }, 'Restored your manual GM artwork.') }));
             clear(host).append(
@@ -175,7 +193,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             );
         };
         if (gmData) fill();
-        else api.campaignAssets(campaignId).then(data => { gmData = data; fill(); }, () => {});
+        else api.campaignAssets(cid).then(data => { gmData = data; fill(); }, () => {});
         return host;
     }
 
@@ -184,17 +202,17 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         const todo = missing();
         const has = Boolean(p.faces?.[face]);
         const libraryRow = h('div', { class: 'bk-as-actions bk-ws-library' });
-        if (campaignId && canEdit && p.libraryCount) libraryRow.append(button('Use this set', { iconName: 'fa-box-open', className: 'bk-ws-use-set', disabled: busy, onclick: () => run('Copying your Library set...', () => api.workshopDo('library', body({ action: 'use' })), 'Copied your Library set into this campaign.') }));
-        if (campaignId && canEdit && p.have && p.lib && !p.autoSave) libraryRow.append(button('Save to Library', { iconName: 'fa-bookmark', className: 'bk-ws-save-lib', disabled: busy, onclick: () => run('Saving to your Library...', () => api.workshopDo('library', body({ action: 'save' })), 'Saved to your Library for future campaigns.') }));
+        if (cid && canEdit && p.libraryCount) libraryRow.append(button('Use this set', { iconName: 'fa-box-open', className: 'bk-ws-use-set', disabled: busy, onclick: () => run('Copying your Library set...', () => api.workshopDo('library', body({ action: 'use' })), 'Copied your Library set into this campaign.') }));
+        if (cid && canEdit && p.have && p.lib && !p.autoSave) libraryRow.append(button('Save to Library', { iconName: 'fa-bookmark', className: 'bk-ws-save-lib', disabled: busy, onclick: () => run('Saving to your Library...', () => api.workshopDo('library', body({ action: 'save' })), 'Saved to your Library for future campaigns.') }));
         const scopeRow = h('div', { class: 'bk-ws-scope', role: 'group', 'aria-label': 'Batch size' }, [['core', 'Core 6'], ['all', 'All 14']].map(([id, label]) => h('button', {
             type: 'button', class: 'bk-ws-scope-btn', dataset: { bkScope: id }, 'aria-pressed': String(scope === id), onclick: () => { scope = id; draw(); },
         }, [label])));
         const faceRow = canEdit ? h('div', { class: 'bk-as-actions bk-ws-face-actions' }, [
             button(`Generate ${faceLabel(face)}`, { iconName: 'fa-wand-magic-sparkles', className: 'bk-ws-face-gen', disabled: busy || !qigOk || live.some(job => job.expression === face), onclick: () => generate([face]) }),
-            button('Upload', { iconName: 'fa-upload', className: 'bk-ws-face-upload', disabled: busy, onclick: () => picker.click() }),
+            button('Upload', { iconName: 'fa-upload', className: 'bk-ws-face-upload', disabled: busy, onclick: pick }),
             has ? button('Clear', { iconName: 'fa-eraser', className: 'bk-ws-face-clear', disabled: busy, onclick: () => run('Clearing...', () => api.workshopDo('clear', body({ expression: face })), `Cleared ${faceLabel(face)}.`) }) : null,
         ]) : null;
-        clear(root).append(
+        keepFocus(() => clear(root).append(
             h('div', { class: 'bk-ws-person-head' }, [
                 button('All people', { iconName: 'fa-arrow-left', className: 'bk-ws-back', onclick: () => { clearTimeout(timer); back(); } }),
                 avatar(p, 'bk-ws-thumb'),
@@ -212,10 +230,11 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                     queuePanel(),
                     canEdit ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Extra art cues (optional)' }), details]) : null,
                     qigOk || !canEdit ? null : h('p', { class: 'bk-ws-note', text: roster.qig?.reason || 'Quick Image Gen is not configured yet. You can still upload pictures.' }),
+                    qigOk && !roster.qig.edit ? h('p', { class: 'bk-ws-quiet', text: 'This provider cannot use a reference picture, so each face is drawn from the description alone.' }) : null,
                     libraryRow.childElementCount ? libraryRow : null,
                 ]),
             ]),
-        );
+        ));
     }
 
     draw();

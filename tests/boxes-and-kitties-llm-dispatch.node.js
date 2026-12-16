@@ -387,7 +387,7 @@ test('a Quick Image Gen failure answers with the provider words, never a key', a
     await testing.idle();
     let failure = null;
     testing.setQig({
-        settings: { enabled: true, provider: 'nanobanana', nanobananaApiKey: 'test-key-not-real', nanobananaModel: 'gemini-nano-banana-3' },
+        settings: { enabled: true, provider: 'nanobanana', nanobananaKey: 'test-key-not-real', nanobananaModel: 'gemini-nano-banana-3' },
         runner: async () => { throw failure; },
     });
     failure = Object.assign(new Error(`Upstream image model overloaded (try later) for key=AIzaSyA-${'x'.repeat(30)}`), { status: 503 });

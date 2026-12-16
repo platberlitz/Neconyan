@@ -299,8 +299,9 @@ const artQueue = createCampaignArtQueue({
     onStateChanged: (root, id) => {
         publishFresh(root, id);
     },
-    onCommitted: async (root, id, { committed, applyOutfit, library, expression, encoded }) => {
-        await workshop.autoSave(root, { library, expression, encoded }).catch(error => console.warn('[boxes-and-kitties] Library auto-save failed:', error?.message));
+    // Failures here reach the queue, which reports the job as not finished instead of done.
+    onCommitted: async (root, id, { committed, applyOutfit, library, expression, encoded, since }) => {
+        await workshop.autoSave(root, { library, expression, encoded, since });
         const groupId = committed?.asset?.outfitGroup?.groupId;
         if (!applyOutfit || !groupId) return;
         await withLock(campaignLockKey(root, id), () => {
@@ -324,6 +325,7 @@ const workshop = createWorkshop({
     withCampaignLock: (root, id, fn) => withLock(campaignLockKey(root, id), fn),
     directoriesOf: root => accountDirectories.get(root) ?? null,
     qigOverride: () => qigOverride,
+    artInstructions: root => readSettings(root).values?.artInstructions ?? '',
 });
 
 function scheduleAutoArtCheck(root, id) {

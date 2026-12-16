@@ -26,13 +26,6 @@ function humanise(id) {
         .trim() || 'Someone';
 }
 
-export function assetPortraitFor(view, speakerId, slotPrefix = '') {
-    if (!speakerId) return '';
-    const kind = slotPrefix === 'enemy' ? 'foe' : (slotPrefix === 'party' ? 'member' : '');
-    const side = slotPrefix === 'enemy' ? 'foe' : (slotPrefix === 'party' ? 'party' : '');
-    return resolveActorArt(view, { id: speakerId, kind, side }).url;
-}
-
 export function personaNameOf(view) {
     return clean(view?.persona?.name) || clean(view?.state?.sheet?.name) || clean(view?.state?.character?.name) || 'You';
 }

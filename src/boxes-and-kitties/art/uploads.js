@@ -34,15 +34,8 @@ const MAX_BASE64_CHARS = Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 512;
 function normaliseFocalInput(focal, focalX, focalY) {
     const rawX = focal && typeof focal === 'object' ? focal.x : focalX;
     const rawY = focal && typeof focal === 'object' ? focal.y : focalY;
-    const scale = (value, fallback) => {
-        if (value === undefined || value === null || value === '') return fallback;
-        const n = Number(value);
-        if (!Number.isFinite(n)) return fallback;
-        if (n >= 0 && n <= 1 && rawX !== undefined && rawY !== undefined && Number(rawX) <= 1 && Number(rawY) <= 1) {
-            return clampFocal(n * 100, fallback);
-        }
-        return clampFocal(n, fallback);
-    };
+    // Whole percentages, the format every Workshop route sends: 1 means 1%.
+    const scale = (value, fallback) => (value === undefined || value === null || value === '' ? fallback : clampFocal(Number(value), fallback));
     return {
         x: scale(rawX, 50),
         y: scale(rawY, 50),
