@@ -407,7 +407,10 @@ export function createTableSide({
             if (isDestroyed()) return;
             stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean), getArt: () => getView()?.art });
             stageFit.refit();
-        }).catch(() => { stageFitLoading = null; });
+        }).catch(() => {
+            stageFitLoading = null;
+            for (const slot of [primaryActorSlot, secondaryActorSlot]) delete slot?.dataset.bkFit;
+        });
     }
 
     function syncStageMotion(isHistory = false) {

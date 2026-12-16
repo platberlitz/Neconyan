@@ -1,47 +1,178 @@
 import { describe, expect, test } from '@jest/globals';
-import { CORE_HEADS, STAGE_SPOTS, cardFit, computeHeadFit, coreHeadFor, estimateHeadBox, manualHeadBox, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
+import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, fitFigure, manualHeadBox, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
 import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { stageFocusFor } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
-const art = { naturalWidth: 512, naturalHeight: 768 };
+const ROWS = 72;
 
-describe('Boxes & Kitties head-fit placement', () => {
-    test('full-body and bust Game Masters reach the same head size', () => {
-        const target = 180;
-        const heights = ['beau', 'bella', 'mecha-kris'].map(id => {
-            const head = CORE_HEADS[id];
-            const fit = computeHeadFit({ ...art, head, target, anchorX: 196, anchorTop: 130 });
-            return head.h * art.naturalHeight * fit.scale;
+/** Builds scanned row outlines the way components/bust-fit.js does: `[left, right]` shares or null. */
+function outline(nw, nh, at) {
+    const rows = Array.from({ length: ROWS }, (_, i) => at((i + 0.5) / ROWS));
+    const filled = rows.map((row, i) => row ? i : -1).filter(i => i >= 0);
+    const bounds = {
+        minX: Math.min(...rows.filter(Boolean).map(r => r[0])),
+        maxX: Math.max(...rows.filter(Boolean).map(r => r[1])),
+        minY: filled[0] / ROWS,
+        maxY: (filled[filled.length - 1] + 1) / ROWS,
+    };
+    return { nw, nh, rows, bounds };
+}
+
+const fullBodyShape = y => y < 0.02 ? null : y < 0.16 ? [0.42, 0.6] : y < 0.18 ? [0.47, 0.55] : [0.25, 0.85];
+
+const OUTLINES = {
+    'full-body 512x768': outline(512, 768, fullBodyShape),
+    'half-body 512x768': outline(512, 768, y => y < 0.03 ? null : y < 0.33 ? [0.35, 0.65] : y < 0.36 ? [0.43, 0.57] : [0.05, 0.95]),
+    'no-neck bust 512x768': outline(512, 768, y => {
+        if (y < 0.03) return null;
+        const half = Math.min(0.5, 0.22 + 0.28 * (y - 0.03) / 0.4);
+        return [0.5 - half, 0.5 + half];
+    }),
+    'square opaque avatar 512x512': { ...outline(512, 512, () => [0, 1]), bounds: null },
+    'wide crouching creature 768x512': outline(768, 512, y => y < 0.3 ? null : y < 0.48 ? [0.6, 0.8] : y < 0.5 ? [0.62, 0.74] : [0.04, 0.96]),
+    'tiny 96x96': outline(96, 96, y => y < 0.05 ? null : y < 0.3 ? [0.4, 0.6] : y < 0.33 ? [0.45, 0.55] : [0.25, 0.75]),
+    'full-body 1024x1536': outline(1024, 1536, fullBodyShape),
+};
+
+/** The viewport-sized boxes from the audit plus the real stage boxes of each layout. */
+const STAGES = {
+    phone: { default: [[393, 852]], 'cinema-dock': [[393, 852], [393, 358]], 'casebook-column': [[393, 852], [393, 255]], 'storybook-folio': [[393, 852], [369, 330]], 'tactical-minimal': [[393, 852], [393, 300]], 'nvl-overlay': [[112, 112]] },
+    desktop: { default: [[1280, 900], [820, 700]], 'cinema-dock': [[1280, 900], [820, 396]], 'casebook-column': [[1280, 900], [450, 700]], 'storybook-folio': [[1280, 900], [780, 380]], 'tactical-minimal': [[1280, 900], [400, 300]] },
+};
+
+const headOf = art => art.bounds === null ? null : estimateHeadBox(art.rows, art.nw, art.nh);
+
+function cases() {
+    const list = [];
+    for (const [name, art] of Object.entries(OUTLINES)) {
+        for (const layout of UI_PRESETS) {
+            for (const phone of [true, false]) {
+                const sizes = STAGES[phone ? 'phone' : 'desktop'];
+                for (const [stageW, stageH] of sizes[layout] || sizes.default) {
+                    for (const [duo, index] of [[false, 0], [true, 0], [true, 1]]) list.push({ name, art, layout, phone, stageW, stageH, duo, index });
+                }
+            }
+        }
+    }
+    return list;
+}
+
+// Lists every broken guard so one unconditional expect covers cards, crops and cutouts.
+function guardFailures({ fit, art, head, phone, crop, stageW, stageH, maxW, lo, hi, room, dock, anchorTop }) {
+    const failures = [];
+    const check = (ok, label) => { if (!ok) failures.push(label); };
+    if (!fit.cutout) {
+        check(art.bounds === null, 'card only for opaque art');
+        check(fit.width <= maxW + 0.1, 'G1 card width');
+        check(fit.left >= lo * stageW - 0.1, 'G7 card left');
+        check(fit.left + fit.width <= hi * stageW + 0.1, 'G7 card right');
+        return failures;
+    }
+    const b = art.bounds;
+    const figW = (b.maxX - b.minX) * art.nw;
+    const figH = (b.maxY - b.minY) * art.nh;
+    const s = fit.scale;
+    check(s > 0, 'positive scale');
+    // G3: sharpness cap, raised only for tiny art.
+    check(s <= Math.max(phone ? 1 : 1.5, 0.3 * stageH / figH) + 0.001, 'G3 sharpness');
+    if (crop) return failures;
+    // G1: opaque width share.
+    check(figW * s <= maxW + 0.5, 'G1 width share');
+    // G2: at least 30% of the figure above the dialogue box reference.
+    check(0.3 * figH * s <= room + 0.5, 'G2 visible body');
+    // G4: the head bottom clears the dialogue box by 12 px.
+    const headPx = Math.min(Math.max(head.h * art.nh, figH / 8.5), 0.7 * figH);
+    check(anchorTop + headPx * s <= dock - 12 + 0.5, 'G4 head above dock');
+    // G7: the opaque figure stays inside 2% to 98% of the stage (its own side for a duo).
+    if (figW * s <= (hi - lo) * stageW) {
+        check(fit.left + b.minX * art.nw * s >= lo * stageW - 0.5, 'G7 left');
+        check(fit.left + b.maxX * art.nw * s <= hi * stageW + 0.5, 'G7 right');
+    }
+    return failures;
+}
+
+describe('Boxes & Kitties guarded stage fit', () => {
+    test.each(cases().map(c => [`${c.name} ${c.layout} ${c.phone ? 'phone' : 'desktop'} ${c.stageW}x${c.stageH} ${c.duo ? `duo ${c.index}` : 'solo'}`, c]))('%s keeps every guard', (_label, c) => {
+        const { art, layout, phone, stageW, stageH, duo, index } = c;
+        const head = headOf(art);
+        const fit = fitFigure({ layout, phone, duo, index, stageW, stageH, nw: art.nw, nh: art.nh, head, bounds: art.bounds });
+        const two = duo && STAGE_SPOTS[layout][phone ? 1 : 0].length > 2;
+        const spot = stageSpot(layout, phone, two, index);
+        const crop = phone && layout === 'nvl-overlay';
+        const dock = dockReference(layout, phone, stageH);
+        const anchorTop = spot.ay * stageH;
+        const room = dock - anchorTop;
+        const maxW = (phone ? (two ? 0.52 : 0.86) : (two ? 0.4 : 0.5)) * stageW;
+        const [lo, hi] = two ? (spot.ax > 0.5 ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
+
+        // G6: finite, positive numbers.
+        expect(fit).not.toBeNull();
+        for (const key of ['width', 'height', 'left', 'top']) expect(Number.isFinite(fit[key])).toBe(true);
+        expect(fit.width).toBeGreaterThan(0);
+        expect(fit.height).toBeGreaterThan(0);
+
+        expect(guardFailures({ fit, art, head, phone, crop, stageW, stageH, maxW, lo, hi, room, dock, anchorTop })).toEqual([]);
+    });
+
+    test('a bust with no neck gets a head of 30% to 70% of the figure, never a giant forehead', () => {
+        const art = OUTLINES['no-neck bust 512x768'];
+        const head = headOf(art);
+        const figH = (art.bounds.maxY - art.bounds.minY) * art.nh;
+        expect(head.h * art.nh / figH).toBeGreaterThanOrEqual(0.3);
+        expect(head.h * art.nh / figH).toBeLessThanOrEqual(0.7);
+    });
+
+    test('a 512x768 full-body figure on Phantom Stage phone is never upscaled', () => {
+        const art = OUTLINES['full-body 512x768'];
+        for (const stageH of [852, 700, 600]) {
+            const fit = fitFigure({ layout: 'phantom-stage', phone: true, stageW: 393, stageH, nw: 512, nh: 768, head: headOf(art), bounds: art.bounds });
+            expect(fit.cutout).toBe(true);
+            expect(fit.scale).toBeLessThanOrEqual(1);
+        }
+    });
+
+    test('the bundled Game Masters land at the same head size and never upscale on phone', () => {
+        const heads = ['beau', 'bella'].map(id => {
+            const core = CORE_HEADS[id];
+            const fit = fitFigure({ layout: 'standing-stage', phone: false, stageW: 1280, stageH: 900, nw: 512, nh: 768, head: core, bounds: core.bounds });
+            return core.h * 768 * fit.scale;
         });
-        for (const h of heights) expect(h / heights[2]).toBeCloseTo(1, 2);
+        expect(Math.abs(heads[0] - heads[1])).toBeLessThanOrEqual(3);
+        expect(heads[0]).toBeLessThanOrEqual(0.24 * 900);
+        for (const id of ['beau', 'bella']) {
+            const core = CORE_HEADS[id];
+            const phone = fitFigure({ layout: 'classic-adv', phone: true, stageW: 393, stageH: 700, nw: 512, nh: 768, head: core, bounds: core.bounds });
+            expect(phone.scale).toBeLessThanOrEqual(1);
+        }
     });
 
-    test('the head top lands on the anchor and the head centre on the anchor line', () => {
-        const head = CORE_HEADS.beau;
-        const fit = computeHeadFit({ ...art, head, target: 200, anchorX: 150, anchorTop: 120 });
-        expect(fit.top + head.top * art.naturalHeight * fit.scale).toBeCloseTo(120, 0);
-        expect(fit.left + head.cx * art.naturalWidth * fit.scale).toBeCloseTo(150, 0);
-        expect(fit.scale).toBeGreaterThan(1.5);
+    test('the same inputs give the same fit on 100 calls while the page text changes', () => {
+        const art = OUTLINES['half-body 512x768'];
+        const input = { layout: 'classic-adv', phone: true, stageW: 393, stageH: 760, nw: art.nw, nh: art.nh, head: headOf(art), bounds: art.bounds };
+        const first = fitFigure(input);
+        for (let i = 0; i < 100; i += 1) {
+            fitFigure({ ...input, stageH: 500 + i, dockTop: 300 + i * 3 });
+            expect(fitFigure({ ...input, dockTop: 200 + i * 5, manuscriptHeight: i * 7 })).toEqual(first);
+        }
     });
 
-    test('a short bust moves down to meet the floor line', () => {
-        const head = { top: 0.05, h: 0.6, cx: 0.5 };
-        const fit = computeHeadFit({ naturalWidth: 400, naturalHeight: 400, head, target: 150, anchorX: 100, anchorTop: 40, floor: 600 });
-        expect(fit.top + fit.height).toBeCloseTo(600, 0);
+    test('broken numbers fall back to a capped standee card or nothing', () => {
+        const base = { nw: 512, nh: 768, target: 120, anchorX: 200, anchorTop: 80, stageW: 393, stageH: 700, dockRef: 400, phone: true, duo: false };
+        const card = safeStageFit({ ...base, head: { top: 0.1, h: Number.NaN, cx: 0.5 } });
+        expect(card.cutout).toBe(false);
+        expect(card.width).toBeLessThanOrEqual(0.86 * 393);
+        expect(safeStageFit({ ...base, head: { top: 0.1, h: 0, cx: 0.5 } }).cutout).toBe(false);
+        expect(safeStageFit({ ...base, bounds: null, head: CORE_HEADS.beau }).cutout).toBe(false);
+        expect(safeStageFit({ ...base, nw: 0, head: CORE_HEADS.beau })).toBeNull();
+        expect(safeStageFit({ ...base, stageW: Number.POSITIVE_INFINITY, head: CORE_HEADS.beau })).toBeNull();
     });
 
-    test('returns null without size or head', () => {
-        expect(computeHeadFit({ naturalWidth: 0, naturalHeight: 10, head: CORE_HEADS.beau, target: 10, anchorX: 0, anchorTop: 0 })).toBeNull();
-        expect(computeHeadFit({ ...art, head: null, target: 10, anchorX: 0, anchorTop: 0 })).toBeNull();
-    });
-
-    test('opaque square art becomes a framed standee card', () => {
-        expect(cardFit({ target: 100, anchorX: 200, anchorTop: 50 })).toEqual({ width: 150, height: 165, left: 125, top: 33.5 });
-    });
-
-    test('bundled Game Master art is recognised from file and asset URLs', () => {
+    test('the classic head box only fits the classic art, never a genre outfit', () => {
         expect(coreHeadFor('img/boxes-and-kitties/core/gm-beau-neutral.webp')).toBe(CORE_HEADS.beau);
         expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-mecha-kris-pleased')).toBe(CORE_HEADS['mecha-kris']);
+        expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-bella-worried?v=3')).toBe(CORE_HEADS.bella);
+        expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-beau-cyberpunk-neutral')).toBeNull();
+        expect(coreHeadFor('api/boxes-and-kitties/art/asset/outfit-kris-noir-grim')).toBeNull();
         expect(coreHeadFor('img/user/beau.png')).toBeNull();
     });
 
@@ -80,6 +211,16 @@ describe('Boxes & Kitties head-fit placement', () => {
         expect(left.ax).toBeLessThan(right.ax);
         expect(stageSpot('phantom-stage', false, false, 0, 'right').ax).toBeCloseTo(0.8, 5);
         expect(stageSpot('classic-adv', true, true, 1).ax).toBe(0.5);
+    });
+
+    test('phone head shares are lowered so full-body art reads at bust scale', () => {
+        expect(stageSpot('phantom-stage', true, false).head).toBe(0.17);
+        expect(stageSpot('standing-stage', true, false).head).toBe(0.16);
+        expect(stageSpot('pantheon-plaque', true, false).head).toBe(0.16);
+        expect(stageSpot('classic-adv', true, false).head).toBe(0.17);
+        expect(stageSpot('cinema-dock', true, false).head).toBe(0.3);
+        expect(stageSpot('storybook-folio', true, false).head).toBe(0.31);
+        expect(stageSpot('tactical-minimal', true, false).head).toBe(0.38);
     });
 });
 

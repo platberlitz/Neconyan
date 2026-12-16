@@ -27,7 +27,7 @@ function scanBounds(img) {
             if (y < y0) y0 = y;
             if (y > y1) y1 = y;
         }
-        if (x1 < x0 || y1 < y0 || !tr) return { bounds: null, failed: false };
+        if (x1 < x0 || y1 < y0 || tr < 0.06 * w * h) return { bounds: null, failed: false };
         const cap = Math.min(y1 + 1, Math.ceil(y0 + (y1 - y0 + 1) * 0.42));
         let sx = 0, sw = 0;
         for (let y = y0; y < cap; y += 1) {
@@ -47,7 +47,7 @@ export function readImageBounds(img, url) {
     if (info) return info;
     const scan = scanBounds(img);
     info = { nw: img.naturalWidth, nh: img.naturalHeight, bounds: scan.bounds, rows: scan.rows, failed: scan.failed };
-    if (url && !scan.failed) {
+    if (url && info.nw) {
         if (CACHE.size >= 128) CACHE.delete(CACHE.keys().next().value);
         CACHE.set(url, info);
     }

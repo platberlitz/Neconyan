@@ -1,21 +1,21 @@
 /**
- * Head-fit placement for stage sprites. Every figure is scaled so its head
- * reaches the layout's head target, whatever the art shows below it, so a
- * full-body Game Master and a bust portrait read at the same head size.
- * Pure maths: no DOM, so it is unit tested and reused by Table Studio.
+ * Head-fit placement for stage sprites, shared with Table Studio. Pure maths:
+ * no DOM, so it is unit tested.
  */
 
 const round = n => Math.round(n * 10) / 10;
+const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
 
-/** Head boxes of the bundled Game Master art, as shares of the image. */
+/** Head boxes and opaque bounds of the bundled Game Master art, as shares of the image. */
 export const CORE_HEADS = Object.freeze({
-    beau: Object.freeze({ top: 0.021, h: 0.141, cx: 0.561 }),
-    bella: Object.freeze({ top: 0.021, h: 0.143, cx: 0.467 }),
-    'mecha-kris': Object.freeze({ top: 0.026, h: 0.323, cx: 0.49 }),
+    beau: { top: 0.021, h: 0.141, cx: 0.561, bounds: { minX: 0.184, maxX: 0.887, minY: 0.021, maxY: 1 } },
+    bella: { top: 0.021, h: 0.143, cx: 0.467, bounds: { minX: 0.279, maxX: 0.719, minY: 0.021, maxY: 1 } },
+    'mecha-kris': { top: 0.026, h: 0.323, cx: 0.49 },
 });
 
+/** Classic art only (core file or house `asset/gm-<id>-<expression>`); a genre outfit never borrows it. */
 export function coreHeadFor(url) {
-    const m = /(?:core|asset)\/gm-(beau|bella|mecha-kris)-/.exec(String(url || ''));
+    const m = /(?:^|\/)(?:core|asset)\/gm-(beau|bella|mecha-kris)-[a-z]+(?:\.webp)?(?:$|[?#])/.exec(String(url || ''));
     return m ? CORE_HEADS[m[1]] : null;
 }
 
@@ -25,54 +25,40 @@ export function coreHeadFor(url) {
  * the two duo spots. The first list is desktop, the second phone.
  */
 export const STAGE_SPOTS = Object.freeze({
-    'phantom-stage': [[[0.36, 0.2, 0.2]], [[0.25, 0.38, 0.17]]],
-    'cinema-dock': [[[0.38, 0.5, 0.04], [0.38, 0.3, 0.03], [0.38, 0.7, 0.06]], [[0.38, 0.5, 0.04], [0.38, 0.29, 0.03], [0.38, 0.73, 0.07]]],
-    'standing-stage': [[[0.24, 0.5, 0.2], [0.23, 0.34, 0.2], [0.23, 0.68, 0.22]], [[0.2, 0.5, 0.2], [0.18, 0.31, 0.2], [0.18, 0.73, 0.23]]],
+    'phantom-stage': [[[0.36, 0.2, 0.2]], [[0.17, 0.38, 0.17]]],
+    'cinema-dock': [[[0.38, 0.5, 0.04], [0.38, 0.3, 0.03], [0.38, 0.7, 0.06]], [[0.3, 0.5, 0.04], [0.3, 0.29, 0.03], [0.3, 0.73, 0.07]]],
+    'standing-stage': [[[0.24, 0.5, 0.2], [0.23, 0.34, 0.2], [0.23, 0.68, 0.22]], [[0.16, 0.5, 0.2], [0.15, 0.31, 0.2], [0.15, 0.73, 0.23]]],
     'casebook-column': [[[0.23, 0.47, 0.18]], [[0.38, 0.5, 0.08]]],
-    'pantheon-plaque': [[[0.25, 0.2, 0.1]], [[0.2, 0.6, 0.13]]],
-    'classic-adv': [[[0.27, 0.5, 0.15], [0.27, 0.42, 0.15], [0.27, 0.8, 0.18]], [[0.21, 0.5, 0.15]]],
+    'pantheon-plaque': [[[0.25, 0.2, 0.1]], [[0.16, 0.6, 0.13]]],
+    'classic-adv': [[[0.27, 0.5, 0.15], [0.27, 0.42, 0.15], [0.27, 0.8, 0.18]], [[0.17, 0.5, 0.15]]],
     'nvl-overlay': [[[0.28, 0.8, 0.18]], [[0.79, 0.5, 0.1]]],
-    'storybook-folio': [[[0.43, 0.5, 0.06], [0.43, 0.29, 0.05], [0.43, 0.66, 0.1]], [[0.42, 0.5, 0.08], [0.42, 0.27, 0.06], [0.42, 0.72, 0.1]]],
-    'tactical-minimal': [[[0.25, 0.22, 0.15]], [[0.46, 0.33, 0.12]]],
+    'storybook-folio': [[[0.43, 0.5, 0.06], [0.43, 0.29, 0.05], [0.43, 0.66, 0.1]], [[0.31, 0.5, 0.08], [0.31, 0.27, 0.06], [0.31, 0.72, 0.1]]],
+    'tactical-minimal': [[[0.25, 0.22, 0.15]], [[0.38, 0.33, 0.12]]],
 });
+
+const spotsOf = (layout, phone) => (STAGE_SPOTS[layout] || STAGE_SPOTS['classic-adv'])[phone ? 1 : 0];
 
 /** Where one figure stands: duo spots when two share the stage, else the solo spot. */
 export function stageSpot(layout, phone, duo, index = 0, bias = 'left') {
-    const spots = (STAGE_SPOTS[layout] || STAGE_SPOTS['classic-adv'])[phone ? 1 : 0];
+    const spots = spotsOf(layout, phone);
     const two = duo && spots.length > 2;
-    let [head, ax, ay] = two ? spots[1 + (index ? 1 : 0)] : spots[0];
+    let [head, ax, ay] = spots[two ? 1 + (index ? 1 : 0) : 0];
     if (bias === 'right') ax = 1 - ax;
     else if (bias === 'centre' && !two) ax = 0.5;
     return { head, ax, ay };
 }
 
-/**
- * Scales the art so the head box is `target` pixels tall and places the head
- * top at (anchorX, anchorTop). When the art would end above `floor` it moves
- * down to meet it, so a bust never floats over the dialogue box.
- */
-export function computeHeadFit({ naturalWidth, naturalHeight, head, target, anchorX, anchorTop, floor }) {
-    const nw = Number(naturalWidth) || 0;
-    const nh = Number(naturalHeight) || 0;
-    if (!nw || !nh || !head || !(target > 0)) return null;
-    const scale = target / Math.max(1, head.h * nh);
-    const height = nh * scale;
-    let top = anchorTop - head.top * nh * scale;
-    if (Number.isFinite(floor) && top + height < floor) top = floor - height;
-    return { scale: Math.round(scale * 1000) / 1000, width: round(nw * scale), height: round(height), left: round(anchorX - head.cx * nw * scale), top: round(top) };
-}
-
-/** A framed standee card for opaque square art: the face sits near the top. */
-export function cardFit({ target, anchorX, anchorTop }) {
-    const width = target * 1.5;
-    const height = target * 1.65;
-    return { width: round(width), height: round(height), left: round(anchorX - width / 2), top: round(anchorTop - height * 0.1) };
+/** Worst-case top of the dialogue box in the stage, never the live box, so text length cannot move a figure. */
+export function dockReference(layout, phone, stageH) {
+    if (phone && ['phantom-stage', 'standing-stage', 'pantheon-plaque', 'classic-adv'].includes(layout)) return stageH - Math.min(0.48 * stageH, 384);
+    if (!phone && ['standing-stage', 'classic-adv'].includes(layout)) return stageH - Math.min(0.4 * stageH, 300);
+    return stageH;
 }
 
 /**
- * Guesses the head box of cut-out art from its row widths, each row `[left,
- * right]` as shares of the width or null when empty. The head runs from the
- * top to the narrowest row before the shoulders spread.
+ * Guesses the head box of cut-out art from its rows (`[left, right]` shares
+ * or null). The neck walk is trusted only near half the 75th percentile
+ * upper-body width, so a bust with no neck never becomes a giant forehead.
  */
 export function estimateHeadBox(rows, naturalWidth = 1, naturalHeight = 1) {
     const list = Array.isArray(rows) ? rows : [];
@@ -81,21 +67,21 @@ export function estimateHeadBox(rows, naturalWidth = 1, naturalHeight = 1) {
     let bottom = list.length - 1;
     while (!list[bottom]) bottom -= 1;
     const rowH = naturalHeight / list.length;
+    const figH = (bottom - top + 1) * rowH;
     const widthAt = i => list[i] ? (list[i][1] - list[i][0]) * naturalWidth : 0;
-    const peakEnd = top + Math.max(1, Math.round((bottom - top + 1) * 0.12));
+    const upper = [];
+    for (let i = top; i <= top + (bottom - top) / 2; i += 1) upper.push(widthAt(i));
+    upper.sort((a, b) => a - b);
+    const prior = 0.5 * upper[Math.floor(upper.length * 0.75)];
     let peak = top;
-    for (let i = top; i < peakEnd; i += 1) if (widthAt(i) > widthAt(peak)) peak = i;
-    const peakW = widthAt(peak);
+    for (let i = top; i < top + Math.max(1, Math.round((bottom - top + 1) * 0.12)); i += 1) if (widthAt(i) > widthAt(peak)) peak = i;
     let neck = peak;
-    for (let i = peak + 1; i <= bottom && widthAt(i) > 0 && widthAt(i) <= 1.45 * peakW; i += 1) {
-        if (widthAt(i) < widthAt(neck)) neck = i;
-    }
-    const height = Math.min(Math.max(neck - top, 1) * rowH, 1.32 * peakW);
+    for (let i = peak + 1; i <= bottom && widthAt(i) > 0 && widthAt(i) <= 1.45 * widthAt(peak); i += 1) if (widthAt(i) < widthAt(neck)) neck = i;
+    const guess = Math.max(neck - top, 1) * rowH;
+    const height = clamp(guess >= 0.6 * prior && guess <= 1.6 * prior ? guess : prior, figH / 8.5, 0.7 * figH);
     let sum = 0;
     let n = 0;
-    for (let i = top; i <= neck; i += 1) {
-        if (list[i]) { sum += (list[i][0] + list[i][1]) / 2; n += 1; }
-    }
+    for (let i = top; i < top + Math.max(1, Math.round(height / rowH)); i += 1) if (list[i]) { sum += list[i][0] + list[i][1]; n += 2; }
     return { top: top / list.length, h: height / naturalHeight, cx: n ? sum / n : 0.5 };
 }
 
@@ -106,4 +92,46 @@ export function manualHeadBox(focus) {
     if (!Number.isFinite(t) || !(h > 0)) return null;
     const x = Number(focus?.x);
     return { top: t / 100, h: h / 100, cx: Number.isFinite(x) ? x / 100 : 0.5 };
+}
+
+const FULL = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
+
+/**
+ * The one guarded fit for every stage figure. The scale is the smallest of the
+ * head target, the width share (G1), 30% of the figure above the dialogue box
+ * (G2), the sharpness cap (G3) and a face clear of the box (G4); the figure
+ * stays inside the stage (G7). Opaque art (`bounds: null`) or art with no head
+ * box becomes a framed standee card (G6). `crop` (a face disc) keeps only the
+ * head target and sharpness cap.
+ */
+export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false }) {
+    const maxW = phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
+    const room = Math.max(1, (Number.isFinite(dockRef) ? dockRef : stageH) - anchorTop);
+    const [lo, hi] = duo ? (side ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
+    const place = (left, from, to) => {
+        const a = lo * stageW - from;
+        const b = hi * stageW - to;
+        return clamp(left, Math.min(a, b), Math.max(a, b));
+    };
+    const ok = [nw, nh, target, stageW, stageH, anchorX, anchorTop].every(Number.isFinite) && nw > 0 && nh > 0 && target > 0 && stageW > 0 && stageH > 0;
+    const b = bounds || FULL;
+    const figW = Math.max(0.05, b.maxX - b.minX) * nw;
+    const figH = Math.max(0.05, b.maxY - b.minY) * nh;
+    const fine = ok && bounds !== null && head && [head.top, head.h, head.cx].every(Number.isFinite) && head.h > 0;
+    const headPx = fine ? clamp(head.h * nh, figH / 8.5, figH * 0.7) : 0;
+    const res = Math.max(phone ? 1 : 1.5, 0.3 * stageH / figH);
+    const scale = !fine ? 0 : crop ? Math.min(target / headPx, res) : Math.min(target / headPx, maxW * stageW / figW, res, (room - 12) / headPx, room / (0.3 * figH));
+    if (scale > 0 && Number.isFinite(scale)) {
+        const left = anchorX - head.cx * nw * scale;
+        return { cutout: true, scale: Math.round(scale * 1000) / 1000, width: round(nw * scale), height: round(nh * scale), left: round(crop ? left : place(left, b.minX * nw * scale, b.maxX * nw * scale)), top: round(anchorTop - head.top * nh * scale) };
+    }
+    const w = ok ? Math.max(1, Math.min(target * 1.5, maxW * stageW, (room - 12) / 0.44)) : 0;
+    return w ? { cutout: false, scale: 0, width: round(w), height: round(w * 1.1), left: round(place(anchorX - w / 2, 0, w)), top: round(anchorTop - w * 0.11) } : null;
+}
+
+/** Fits one figure on a stage box for a layout: spot, head target and dialogue box reference. */
+export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size = 1, stageW, stageH, ...art }) {
+    const two = Boolean(duo) && spotsOf(layout, phone).length > 2;
+    const spot = stageSpot(layout, phone, two, index, bias);
+    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay' });
 }

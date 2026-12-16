@@ -41,7 +41,7 @@ import {
     safeUi,
     stripLookStyle,
 } from '../shared/ui-schema.js';
-import { computeHeadFit, coreHeadFor } from '../shared/stage-fit.js';
+import { coreHeadFor, dockReference, fitFigure, safeStageFit } from '../shared/stage-fit.js';
 
 const SAVE_DELAY_MS = 400;
 
@@ -103,32 +103,34 @@ const PREVIEW_GMS = Object.freeze([
 const MINI_SIZE = { desktop: [730, 600], phone: [393, 852] };
 const MINI = {
     'phantom-stage': [[[[150, 120, 215]], [['box', 252, 400, 460, 182], ['tag', 240, 378, 170, 36], ['roll', 600, 374, 100, 28]]],
-        [[[150, 150, 210]], [['box', 10, 588, 373, 196], ['tag', 16, 568, 150, 34], ['roll', 290, 560, 84, 26]]]],
+        [[[150, 150, 145]], [['box', 10, 588, 373, 196], ['tag', 16, 568, 150, 34], ['roll', 290, 560, 84, 26]]]],
     'cinema-dock': [[[], [['bar', 0, 0, 730, 40], ['band', 0, 40, 730, 332, [[230, 4, 125], [500, 14, 125]]], ['dock', 0, 372, 730, 228], ['card', 26, 392, 150, 150, [[75, 14, 118]]], ['tag', 198, 392, 180, 30], ['roll', 610, 392, 96, 26], ['text', 198, 446, 512, 96]]],
-        [[], [['bar', 0, 0, 393, 46], ['band', 0, 46, 393, 338, [[118, 4, 130], [286, 18, 130]]], ['dock', 0, 384, 393, 468], ['card', 20, 404, 112, 112, [[56, 10, 90]]], ['tag', 148, 404, 150, 28], ['roll', 148, 452, 84, 24], ['text', 20, 536, 353, 230]]]],
+        [[], [['bar', 0, 0, 393, 46], ['band', 0, 46, 393, 338, [[118, 4, 101], [286, 18, 101]]], ['dock', 0, 384, 393, 468], ['card', 20, 404, 112, 112, [[56, 10, 90]]], ['tag', 148, 404, 150, 28], ['roll', 148, 452, 84, 24], ['text', 20, 536, 353, 230]]]],
     'standing-stage': [[[[250, 120, 140], [500, 135, 140]], [['shade', 0, 370, 730, 230], ['tag', 40, 446, 180, 32], ['text', 40, 486, 650, 66]]],
-        [[[122, 190, 150], [286, 215, 150]], [['shade', 0, 500, 393, 352], ['tag', 18, 606, 160, 30], ['text', 18, 648, 357, 136]]]],
+        [[[122, 190, 128], [286, 215, 128]], [['shade', 0, 500, 393, 352], ['tag', 18, 606, 160, 30], ['text', 18, 648, 357, 136]]]],
     'casebook-column': [[[], [['band', 0, 0, 420, 600, [[196, 110, 140]]], ['col', 420, 0, 310, 600], ['card', 388, 60, 64, 80, [[32, 8, 52]]], ['text', 470, 40, 240, 330], ['opt', 470, 400, 240, 40], ['opt', 470, 448, 240, 40], ['opt', 470, 496, 240, 40]]],
         [[], [['band', 0, 0, 393, 250, [[230, 40, 120]]], ['col', 0, 250, 393, 602], ['card', 16, 150, 96, 120, [[48, 14, 70]]], ['text', 18, 300, 357, 310], ['opt', 18, 640, 357, 44], ['opt', 18, 692, 357, 44], ['opt', 18, 744, 357, 44]]]],
     'pantheon-plaque': [[[[150, 60, 150]], [['plaque', 216, 396, 498, 184], ['tag', 228, 366, 190, 34], ['seal', 650, 381, 52, 52]]],
-        [[[236, 110, 170]], [['plaque', 12, 560, 369, 222], ['tag', 24, 536, 170, 34], ['seal', 318, 545, 52, 52]]]],
+        [[[236, 110, 136]], [['plaque', 12, 560, 369, 222], ['tag', 24, 536, 170, 34], ['seal', 318, 545, 52, 52]]]],
     'classic-adv': [[[[306, 90, 160], [584, 108, 160]], [['box', 30, 426, 670, 154], ['tag', 54, 410, 120, 30], ['roll', 590, 411, 92, 28]]],
-        [[[196, 130, 180]], [['box', 10, 580, 373, 204], ['tag', 26, 564, 110, 30], ['roll', 296, 565, 76, 26]]]],
+        [[[196, 130, 145]], [['box', 10, 580, 373, 204], ['tag', 26, 564, 110, 30], ['roll', 296, 565, 76, 26]]]],
     'nvl-overlay': [[[[598, 110, 170]], [['panel', 20, 62, 450, 518]]],
         [[], [['ring', 16, 60, 112, 112, [[56, 12, 88]]], ['tag', 142, 84, 150, 30], ['panel', 10, 186, 373, 598]]]],
     'storybook-folio': [[[], [['page', 0, 0, 730, 600], ['frame', 24, 24, 682, 292, [[196, 16, 126], [444, 30, 126]]], ['cap', 44, 308, 260, 14], ['text', 60, 346, 610, 242]]],
-        [[], [['page', 0, 0, 393, 852], ['frame', 12, 58, 369, 330, [[96, 52, 138], [260, 66, 138]]], ['cap', 24, 396, 200, 14], ['text', 24, 420, 345, 364]]]],
+        [[], [['page', 0, 0, 393, 852], ['frame', 12, 58, 369, 330, [[96, 52, 102], [260, 66, 102]]], ['cap', 24, 396, 200, 14], ['text', 24, 420, 345, 364]]]],
     'tactical-minimal': [[[[160, 90, 150]], [['bar', 0, 0, 730, 40], ['opt', 410, 96, 300, 52], ['opt', 410, 156, 300, 52], ['opt', 410, 216, 300, 52], ['opt', 410, 276, 300, 52], ['roll', 410, 342, 120, 28], ['text', 0, 490, 730, 110]]],
-        [[[130, 136, 150]], [['bar', 0, 0, 393, 96], ['text', 0, 420, 393, 130], ['roll', 10, 556, 120, 26], ['opt', 10, 592, 373, 44], ['opt', 10, 641, 373, 44], ['opt', 10, 690, 373, 44], ['opt', 10, 739, 373, 44]]]],
+        [[[130, 136, 124]], [['bar', 0, 0, 393, 96], ['text', 0, 420, 393, 130], ['roll', 10, 556, 120, 26], ['opt', 10, 592, 373, 44], ['opt', 10, 641, 373, 44], ['opt', 10, 690, 373, 44], ['opt', 10, 739, 373, 44]]]],
 };
 const pct = (n, of) => `${Math.round(n / of * 1000) / 10}%`;
 
-function miniSprites(list, w, hgt, urls) {
+const artOf = url => coreHeadFor(url) || { top: 0.03, h: 0.16, cx: 0.5 };
+
+function miniSprites(list, w, hgt, urls, { layout, phone, kind } = {}) {
     return list.map(([cx, top, head], i) => {
         const url = urls[i ? 1 : 0];
-        const fit = computeHeadFit({ naturalWidth: 512, naturalHeight: 768, head: coreHeadFor(url) || { top: 0.03, h: 0.16, cx: 0.5 }, target: head, anchorX: cx, anchorTop: top });
-        return h('img', { class: i ? 'bk-mini-sp bk-mini-dim' : 'bk-mini-sp', src: url, alt: '', loading: 'lazy', decoding: 'async', style: `left:${pct(fit.left, w)};top:${pct(fit.top, hgt)};width:${pct(fit.width, w)}` });
-    });
+        const fit = safeStageFit({ nw: 512, nh: 768, head: artOf(url), bounds: artOf(url).bounds, target: head, anchorX: cx, anchorTop: top, stageW: w, stageH: hgt, dockRef: kind ? hgt : dockReference(layout, phone, hgt), phone, duo: list.length > 1, side: +(cx > w / 2), crop: kind === 'card' || kind === 'ring' });
+        return fit && h('img', { class: i ? 'bk-mini-sp bk-mini-dim' : 'bk-mini-sp', src: url, alt: '', loading: 'lazy', decoding: 'async', style: `left:${pct(fit.left, w)};top:${pct(fit.top, hgt)};width:${pct(fit.width, w)}` });
+    }).filter(Boolean);
 }
 
 function presetMiniature(id, device, urls) {
@@ -136,11 +138,11 @@ function presetMiniature(id, device, urls) {
     const [sprites, parts] = (MINI[id] || MINI['classic-adv'])[device === 'phone' ? 1 : 0];
     return h('span', { class: 'bk-studio-mini', dataset: { bkMini: id, bkDevice: device }, style: `aspect-ratio:${w}/${hgt}`, 'aria-hidden': 'true' }, [
         h('img', { class: 'bk-mini-bg', src: 'img/boxes-and-kitties/core/bg-ps-ship-deck.webp', alt: '', loading: 'lazy', decoding: 'async' }),
-        ...miniSprites(sprites, w, hgt, urls),
+        ...miniSprites(sprites, w, hgt, urls, { layout: id, phone: device === 'phone' }),
         ...parts.map(([kind, x, y, pw, ph, inner]) => h('span', {
             class: `bk-mini-${kind}`,
             style: `left:${pct(x, w)};top:${pct(y, hgt)};width:${pct(pw, w)};height:${pct(ph, hgt)}`,
-        }, inner ? miniSprites(inner, pw, ph, urls) : [])),
+        }, inner ? miniSprites(inner, pw, ph, urls, { layout: id, phone: device === 'phone', kind }) : [])),
     ]);
 }
 
@@ -290,6 +292,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     let previewMode = 'dialogue';
     let previewGmId = 'beau';
     let previewTone = 'normal';
+    let previewFit = null;
     let profiles = [];
     let saveTimer = 0;
     let dirty = false;
@@ -1172,6 +1175,25 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         ]);
         clear(previewBox);
         previewBox.append(next);
+        previewFit?.disconnect();
+        previewFit = null;
+        const phone = editDevice === 'phone';
+        if (actorImg && globalThis.ResizeObserver && !(phone && activePreset === 'nvl-overlay')) {
+            const holder = actorImg.parentElement;
+            const scene = holder.parentElement;
+            const fit = () => {
+                const box = scene.getBoundingClientRect();
+                const art = artOf(actorImg.getAttribute('src'));
+                const at = actorImg.naturalWidth && box.height && fitFigure({ layout: activePreset, phone, bias: values.stage?.spriteBias, size: (Number(values.stage?.spriteScale) || 100) / 100, stageW: box.width, stageH: box.height, nw: actorImg.naturalWidth, nh: actorImg.naturalHeight, head: art, bounds: art.bounds });
+                if (!at) return;
+                actorImg.style.cssText = `left:${at.left}px;top:${at.top}px;width:${at.width}px`;
+                holder.dataset.bkFit = 'head';
+            };
+            holder.dataset.bkFit = 'pending';
+            actorImg.addEventListener('load', fit);
+            previewFit = new ResizeObserver(fit);
+            previewFit.observe(scene);
+        }
     }
 
     async function loadProfiles() {

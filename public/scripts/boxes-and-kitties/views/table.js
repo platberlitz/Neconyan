@@ -206,9 +206,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
     let shownStageBg = '';
     const secondaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
-    const secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty' }, hidden: true }, [secondaryActorImg]);
+    const secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [secondaryActorImg]);
     const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
-    const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty' }, hidden: true }, [primaryActorImg]);
+    const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
     const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot]);
     const stagePropDock = h('div', { class: 'bk-prop-dock', hidden: true });
     let lastResolvedActors = { primary: null, secondary: null };
@@ -937,8 +937,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         });
         previousOtherActor = resolved.nextOther;
         let a = resolved.primary || null, b = resolved.secondary || null;
-        const was = primaryActorSlot.dataset.bkSpeaker;
-        if (a && b && (a.role === 'player' || (b.role !== 'player' && b.id === was && a.id !== was))) [a, b] = [b, a];
+        const held = (slot, actor) => !slot.hidden && slot.dataset.bkSpeaker === (actor.id || actor.role || 'gm');
+        if (a && b && (held(primaryActorSlot, b) || held(secondaryActorSlot, a) || (a.role === 'player' && !held(primaryActorSlot, a)))) [a, b] = [b, a];
         const focus = stageFocusFor(activeBeat, activePageKind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
         applyActorSlot(primaryActorSlot, primaryActorImg, a, focus[0]);

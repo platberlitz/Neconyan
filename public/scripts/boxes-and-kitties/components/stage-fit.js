@@ -1,15 +1,17 @@
-import { cardFit, computeHeadFit, coreHeadFor, estimateHeadBox, manualHeadBox, stageSpot } from '../shared/stage-fit.js';
+import { coreHeadFor, estimateHeadBox, fitFigure, manualHeadBox } from '../shared/stage-fit.js';
 import { readImageBounds } from './bust-fit.js';
 
 const VARS = ['--bk-x', '--bk-y', '--bk-w', '--bk-h'];
+const EXPRESSION = /-(?:neutral|pleased|smug|flustered|worried|shocked|wince|grim|laughing|thinking|proud|mourning|combat-ready|approval|nervousness|disapproval)(?:\.webp)?$/;
+const HEADS = new Map();
 
 function clearFit(slot) {
     for (const name of VARS) slot.style.removeProperty(name);
-    delete slot.dataset.bkFit;
-    delete slot.dataset.bkCutout;
+    for (const key of ['bkFit', 'bkCutout', 'bkFitSig', 'bkFitGlide']) delete slot.dataset[key];
 }
 
 const shown = el => Boolean(el && !el.hidden && el.getClientRects().length);
+const ready = img => Boolean(img.complete && img.naturalWidth);
 
 /** The face box saved with 'Frame the face' for the art at this address, if any. */
 function savedHead(art, src) {
@@ -21,96 +23,100 @@ function savedHead(art, src) {
     return null;
 }
 
-function headBoxOf(img, info, url, art) {
-    const manual = savedHead(art, img.getAttribute('src'));
-    if (manual) return manual;
+/** Head box and bounds of one figure: a saved face box, else one box per character per outfit, so a new face never rescales it. */
+function figureOf(slot, img, url, art) {
+    const info = readImageBounds(img, url);
     const core = coreHeadFor(url);
-    if (core) return core;
-    const guess = info.rows && estimateHeadBox(info.rows, info.nw, info.nh);
-    if (guess && guess.h > 0.02) return guess;
-    const b = info.bounds;
-    return b ? { top: b.minY, h: Math.min(0.3, (b.maxY - b.minY) * 0.3), cx: b.upperX } : null;
+    const bounds = info.failed ? core?.bounds : info.bounds;
+    const manual = savedHead(art, img.getAttribute('src'));
+    if (manual) return { info, head: manual, bounds };
+    const key = `${slot.dataset.bkSpeaker}|${url.replace(/[?#].*$/, '').replace(EXPRESSION, '')}`;
+    let figure = HEADS.get(key);
+    if (!figure) {
+        figure = { head: core || (info.rows ? estimateHeadBox(info.rows, info.nw, info.nh) : null), bounds };
+        if (HEADS.size >= 64) HEADS.delete(HEADS.keys().next().value);
+        HEADS.set(key, figure);
+    }
+    return { info, ...figure };
 }
 
-/**
- * Places each stage figure by its head: the layout sets a head size and a
- * spot, and the art is scaled and moved so its face lands there. Opaque
- * square art becomes a framed standee card instead of a ghostly cut-out.
- */
+/** Places each stage figure by its head with `fitFigure`; new art stays hidden until its fit is written, so it never jumps. */
 export function createStageFit({ stage, slots = [], getArt = () => null }) {
     if (!stage) return Object.freeze({ refit() {}, destroy() {} });
     let frame = 0;
-    let watchedDock = null;
     const root = stage.closest('#bk-root');
     const phoneQuery = globalThis.matchMedia?.('(max-width: 768px)');
     const imgs = slots.map(slot => slot.querySelector('img')).filter(Boolean);
 
     const measure = () => {
+        if (frame) cancelAnimationFrame(frame);
         frame = 0;
-        const dock = stage.parentElement?.querySelector(':scope > .bk-manuscript') || null;
-        if (dock !== watchedDock) {
-            if (watchedDock) observer?.unobserve(watchedDock);
-            if (dock) observer?.observe(dock);
-            watchedDock = dock;
-        }
-        const dockTop = shown(dock) ? dock.getBoundingClientRect().top : Infinity;
-        const visible = slots.filter(slot => shown(slot) && slot.querySelector('img')?.naturalWidth);
+        const present = slots.filter((slot) => {
+            const src = slot.querySelector('img')?.getAttribute('src');
+            return src && shown(slot) && slot.querySelector('img').dataset.bkErr !== src;
+        });
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
         const bias = root?.dataset.bkSpriteBias || 'left';
-        const size = (Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1) * (phone && globalThis.innerHeight < 700 ? 0.8 : 1);
+        const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
+        const duo = present.length > 1;
         for (const slot of slots) {
             const img = slot.querySelector('img');
-            if (!visible.includes(slot) || !img) {
-                clearFit(slot);
+            const d = slot.dataset;
+            if (!img || !present.includes(slot)) {
+                if (d.bkFit) d.bkFit = 'pending';
                 continue;
             }
-            slot.dataset.bkFit = 'head';
-            const r = slot.getBoundingClientRect();
-            const url = img.currentSrc || img.src;
-            const info = readImageBounds(img, url);
+            if (!ready(img)) {
+                d.bkFit = 'pending';
+                continue;
+            }
+            if (!d.bkFit) d.bkFit = 'pending';
+            const url = img.src;
             const index = slot.classList.contains('bk-actor-secondary') ? 1 : 0;
-            const spot = stageSpot(layout, phone, visible.length > 1, index, bias);
-            const target = spot.head * r.height * size;
-            const anchorX = spot.ax * r.width;
-            const anchorTop = spot.ay * r.height;
-            const card = !coreHeadFor(url) && !info.failed && !info.bounds;
-            const head = card ? null : headBoxOf(img, info, url, getArt());
-            const fit = card || !head
-                ? cardFit({ target, anchorX, anchorTop })
-                : computeHeadFit({ naturalWidth: info.nw, naturalHeight: info.nh, head, target, anchorX, anchorTop, floor: dockTop > r.top && dockTop < r.bottom ? dockTop - r.top + 24 : r.height });
-            if (!fit) {
-                clearFit(slot);
-                continue;
-            }
-            slot.dataset.bkCutout = card || !head ? 'false' : 'true';
+            const speaker = d.bkSpeaker || '';
+            const r = slot.getBoundingClientRect();
+            const sig = [layout, phone, duo, index, bias, size, Math.round(r.width), Math.round(r.height), url, speaker].join('|');
+            if (d.bkFitSig === sig && d.bkFit === 'head') continue;
+            const { info, head, bounds } = figureOf(slot, img, url, getArt());
+            const fit = fitFigure({ layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds });
+            if (!fit) continue;
+            if (d.bkFit === 'head' && d.bkFitSig?.endsWith(`|${speaker}`)) d.bkFitGlide = '';
+            else delete d.bkFitGlide;
             slot.style.setProperty('--bk-x', `${fit.left}px`);
             slot.style.setProperty('--bk-y', `${fit.top}px`);
             slot.style.setProperty('--bk-w', `${fit.width}px`);
             slot.style.setProperty('--bk-h', `${fit.height}px`);
+            d.bkCutout = String(fit.cutout);
+            d.bkFitSig = sig;
+            d.bkFit = 'head';
         }
     };
     const schedule = () => {
         if (!frame) frame = requestAnimationFrame(measure);
     };
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
     observer?.observe(stage);
-    const looks = root && typeof MutationObserver === 'function' ? new MutationObserver(schedule) : null;
+    const looks = root && typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     looks?.observe(root, { attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-sprite-bias', 'style'] });
+    const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
+    for (const slot of slots) swaps?.observe(slot, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'data-bk-speaker', 'data-bk-solo'] });
     const failed = img => {
         const src = img.getAttribute('src');
         if (!src || !img.isConnected) return;
         img.dataset.bkErr = src;
         img.parentElement.hidden = true;
         img.parentElement.dataset.bkActorState = 'empty';
+        clearFit(img.parentElement);
     };
-    const onError = event => { failed(event.target); schedule(); };
-    const onLoad = event => { delete event.target.dataset.bkTry; schedule(); };
+    const onError = event => { failed(event.target); measure(); };
+    const onLoad = event => { delete event.target.dataset.bkTry; measure(); };
     for (const img of imgs) {
         img.addEventListener('load', onLoad);
         img.addEventListener('error', onError);
-        if (img.complete && !img.naturalWidth) failed(img);
+        if (img.complete && img.getAttribute('src') && !img.naturalWidth) failed(img);
     }
+    measure();
     return Object.freeze({
         refit: schedule,
         destroy() {
@@ -118,6 +124,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             frame = 0;
             observer?.disconnect();
             looks?.disconnect();
+            swaps?.disconnect();
             for (const img of imgs) {
                 img.removeEventListener('load', onLoad);
                 img.removeEventListener('error', onError);
