@@ -19,6 +19,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     let seen = null;
     let pickFor = face;
     const frames = {};
+    const heads = {};
     let gmData = null;
     const faces = roster.faces || [];
     const core = roster.core || faces.slice(0, 6);
@@ -91,7 +92,30 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     });
     const pick = () => { pickFor = face; picker.click(); };
     const control = action => run('Updating the queue...', () => api.workshopDo('jobs/control', body({ person: p.key, action })), 'Queue updated.');
-    const frameOf = () => ({ x: p.faces?.[face]?.x ?? 50, y: frames[p.faces?.[face]?.assetId] ?? p.faces?.[face]?.y ?? 50 });
+    const headOf = f => heads[f?.assetId] || (f?.headH ? { headTop: f.headTop ?? 0, headH: f.headH } : null);
+    const frameOf = () => ({ x: p.faces?.[face]?.x ?? 50, y: frames[p.faces?.[face]?.assetId] ?? p.faces?.[face]?.y ?? 50, ...headOf(p.faces?.[face]) });
+
+    function faceBox(url, x) {
+        const f = p.faces[face];
+        const box = { headTop: 3, headH: 16, ...headOf(f) };
+        const pic = h('img', { alt: '', decoding: 'async' });
+        const view = h('span', { class: 'bk-ws-headbox-view', 'aria-hidden': 'true' }, [pic]);
+        const paint = () => {
+            const nw = pic.naturalWidth, nh = pic.naturalHeight;
+            if (!nw || !nh) return;
+            const s = 72 / (box.headH / 100 * nh);
+            pic.style.width = `${nw * s}px`;
+            pic.style.translate = `${36 - x / 100 * nw * s}px ${-box.headTop / 100 * nh * s}px`;
+        };
+        pic.addEventListener('load', paint);
+        if (url) setImageSource(pic, url);
+        const slider = (key, label, min, max) => {
+            const range = h('input', { type: 'range', class: 'bk-as-range', min, max, value: String(box[key]) });
+            range.addEventListener('input', () => { box[key] = Number(range.value); heads[f.assetId] = box; paint(); });
+            return h('label', { class: 'bk-ws-headbox-row' }, [h('span', { text: label }), range]);
+        };
+        return h('fieldset', { class: 'bk-ws-headbox' }, [h('legend', { text: 'Frame the face' }), view, slider('headTop', 'Face top', '0', '60'), slider('headH', 'Face height', '4', '60')]);
+    }
 
     async function saveFrame() {
         const f = p.faces?.[face];
@@ -115,7 +139,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         if (cid && canEdit && p.faces?.[face]) {
             const range = h('input', { type: 'range', class: 'bk-as-range bk-ws-frame', min: '0', max: '100', value: String(y), 'aria-label': 'Vertical framing percentage' });
             range.addEventListener('input', () => { frames[p.faces[face].assetId] = Number(range.value); img.style.objectPosition = `${x}% ${range.value}%`; });
-            children.push(h('details', { class: 'bk-ws-adjust' }, [h('summary', { text: 'Adjust frame' }), range,
+            children.push(h('details', { class: 'bk-ws-adjust' }, [h('summary', { text: 'Adjust frame' }), range, faceBox(url, x),
                 button('Save framing', { iconName: 'fa-check', className: 'bk-as-save-focal', disabled: busy, onclick: saveFrame })]));
         }
         return h('div', { class: 'bk-ws-stand-col' }, children);

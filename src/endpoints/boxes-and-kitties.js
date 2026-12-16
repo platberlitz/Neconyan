@@ -549,7 +549,9 @@ export const SCHEMAS = Object.freeze({
         focal: {
             check: value => value === null || (isPlainObject(value)
                 && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x)))
-                && (value.y === undefined || (typeof value.y === 'number' && Number.isFinite(value.y)))),
+                && (value.y === undefined || (typeof value.y === 'number' && Number.isFinite(value.y)))
+                && (value.headTop === undefined || (typeof value.headTop === 'number' && Number.isFinite(value.headTop)))
+                && (value.headH === undefined || (typeof value.headH === 'number' && Number.isFinite(value.headH)))),
             code: 'bad_focal',
         },
         focalX: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },

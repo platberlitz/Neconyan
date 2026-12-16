@@ -1,11 +1,14 @@
 import { describe, expect, it } from '@jest/globals';
 
 import {
+    CAST_LABELS,
     DEFAULT_DESKTOP_PRESET,
     DEFAULT_PHONE_PRESET,
     LEGACY_PRESET_MAP,
     PERF_NOTE,
+    PRESET_CAST,
     PRESET_LABELS,
+    PRESET_STYLES,
     PRESET_SUMMARIES,
     UI_FIELDS,
     UI_GROUPS,
@@ -59,6 +62,9 @@ describe('Table Studio schema', () => {
         for (const preset of UI_PRESETS) {
             expect(PRESET_LABELS[preset]).toEqual(expect.any(String));
             expect(PRESET_SUMMARIES[preset]).toEqual(expect.any(String));
+            expect(PRESET_STYLES[preset]).toEqual(expect.any(String));
+            expect(CAST_LABELS[PRESET_CAST[preset].desktop]).toEqual(expect.any(String));
+            expect(CAST_LABELS[PRESET_CAST[preset].phone]).toEqual(expect.any(String));
             const values = presetValues(preset);
             for (const group of UI_GROUPS) {
                 expect(Object.keys(values[group]).sort()).toEqual(Object.keys(UI_FIELDS[group]).sort());

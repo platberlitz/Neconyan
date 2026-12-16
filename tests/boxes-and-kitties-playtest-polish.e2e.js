@@ -91,7 +91,9 @@ async function settleFrames(page, count = 4) {
 
 async function measureStagedSprites(page) {
     return page.evaluate(() => {
-        const slots = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot:not([hidden])')];
+        // Solo layouts hide the listener's slot on purpose; only staged slots must stay visible.
+        const slots = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot:not([hidden])')]
+            .filter(slot => slot.dataset.bkSolo !== 'drop' || getComputedStyle(slot).display !== 'none');
         return slots.map(slot => {
             const inner = slot.querySelector('.bk-actor-inner');
             const img = slot.querySelector('img.bk-actor-sprite');
@@ -117,8 +119,8 @@ async function measureStagedSprites(page) {
     });
 }
 
-function assertAllSpritesVisible(sprites, label) {
-    expect(sprites.length, `${label}: at least one staged sprite present`).toBeGreaterThanOrEqual(2);
+function assertAllSpritesVisible(sprites, label, minimum = 2) {
+    expect(sprites.length, `${label}: staged sprites present`).toBeGreaterThanOrEqual(minimum);
     for (const s of sprites) {
         expect(s.display, `${label} (${s.slot}): display`).not.toBe('none');
         expect(s.visibility, `${label} (${s.slot}): visibility`).not.toBe('hidden');
@@ -194,7 +196,7 @@ async function runSwipeVisibilityCheck(app, info, { phone, tag }) {
             }, idx);
             await settleFrames(page, 2);
             const sprites = await measureStagedSprites(page);
-            assertAllSpritesVisible(sprites, `${tag} swipe-forward page ${idx}`);
+            assertAllSpritesVisible(sprites, `${tag} swipe-forward page ${idx}`, phone ? 1 : 2);
         }
 
         // Swipe back to the beginning and check sprites stay visible the whole way.
@@ -212,7 +214,7 @@ async function runSwipeVisibilityCheck(app, info, { phone, tag }) {
             }, idx);
             await settleFrames(page, 2);
             const sprites = await measureStagedSprites(page);
-            assertAllSpritesVisible(sprites, `${tag} swipe-back page ${idx}`);
+            assertAllSpritesVisible(sprites, `${tag} swipe-back page ${idx}`, phone ? 1 : 2);
         }
 
         // Move stage alignment left -> centre -> right (overlapping the message box) and confirm sprites stay visible behind it.
@@ -223,7 +225,7 @@ async function runSwipeVisibilityCheck(app, info, { phone, tag }) {
             }, bias);
             await settleFrames(page, 2);
             const sprites = await measureStagedSprites(page);
-            assertAllSpritesVisible(sprites, `${tag} bias=${bias}`);
+            assertAllSpritesVisible(sprites, `${tag} bias=${bias}`, phone ? 1 : 2);
         }
 
         if (process.env.BK_SAVE_SCREENS === '1') {

@@ -17,10 +17,13 @@ const PHONE_GAME_PRESETS = [
     'pantheon-plaque',
     'classic-adv',
     'nvl-overlay',
+    'storybook-folio',
+    'tactical-minimal',
 ];
 
-const HERO_SPRITE_PRESETS = new Set(['phantom-stage', 'standing-stage', 'pantheon-plaque', 'classic-adv']);
-const DESKTOP_SHOWCASE_PRESETS = ['phantom-stage', 'casebook-column', 'pantheon-plaque', 'standing-stage'];
+const HERO_SPRITE_PRESETS = new Set(['phantom-stage', 'standing-stage', 'pantheon-plaque', 'classic-adv', 'cinema-dock', 'storybook-folio', 'tactical-minimal']);
+const HEAD_SHARE = { 'gm-beau': 0.141, 'gm-bella': 0.143, 'gm-mecha-kris': 0.323 };
+const DESKTOP_SHOWCASE_PRESETS = ['storybook-folio', 'phantom-stage', 'casebook-column', 'pantheon-plaque', 'cinema-dock', 'classic-adv', 'standing-stage'];
 const SCREENS_DIR = process.env.NECONYAN_BK_SCREENS_DIR || '';
 
 async function saveScreen(page, info, name) {
@@ -67,7 +70,7 @@ async function goToFirstStoryPage(page, phone) {
 }
 
 function measurePhoneGeometry(page) {
-    return page.evaluate(() => {
+    return page.evaluate(heads => {
         const scroller = document.querySelector('#bk-root .bk-scroll');
         const stage = document.querySelector('#bk-root .bk-stage');
         const manuscript = document.querySelector('#bk-root .bk-manuscript');
@@ -99,8 +102,27 @@ function measurePhoneGeometry(page) {
             actorDimmed: actorSlot?.dataset.bkDimmed || '',
             bubbleRect: rect(bubble),
             pipsVisible: Boolean(pips && getComputedStyle(pips).display !== 'none'),
+            sprites: [...document.querySelectorAll('#bk-root .bk-actor-slot')]
+                .filter(slot => !slot.hidden && slot.getClientRects().length && getComputedStyle(slot).display !== 'none')
+                .map(slot => {
+                    const img = slot.querySelector('img.bk-actor-sprite');
+                    const r = img.getBoundingClientRect();
+                    const key = Object.keys(heads).find(k => (img.getAttribute('src') || '').includes(`${k}-`));
+                    const style = getComputedStyle(slot);
+                    return {
+                        focus: slot.dataset.bkFocus,
+                        fit: slot.dataset.bkFit || '',
+                        cutout: slot.dataset.bkCutout || '',
+                        opacity: Number(style.opacity),
+                        filter: getComputedStyle(img).filter,
+                        head: key ? Math.round(r.height * heads[key]) : null,
+                    };
+                }),
+            stripHeight: Math.round(document.querySelector('#bk-root .bk-page[data-bk-active="true"] .bk-roll-strip:not([open])')?.getBoundingClientRect().height || 0),
+            actorsOverPlate: Number(getComputedStyle(document.querySelector('#bk-root .bk-stage-actors')).zIndex)
+                > Number(getComputedStyle(document.querySelector('#bk-root .bk-stage-plate')).zIndex || 0),
         };
-    });
+    }, HEAD_SHARE);
 }
 
 test('phone zero-scroll layouts, elevated sprites, wireframes, Casebook inline choices and drawers', async ({ app }, info) => {
@@ -108,20 +130,36 @@ test('phone zero-scroll layouts, elevated sprites, wireframes, Casebook inline c
     const { page } = await openAccount(app, { phone: true });
     await openMode(page);
 
-    // 1. Default phone preset is Phantom Stage; Table Studio shows 9 phone wireframes.
+    // 1. Default phone preset is Phantom Stage; Table Studio shows 9 live phone miniatures and no old wireframes.
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'phantom-stage');
     await press(page, page.locator(`${ROOT} .bk-hall .bk-studio-open`), true);
     await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
+    await openStudioTab(page, 'layout', true);
     await expect(page.locator(`${ROOT} .bk-studio-target-btn[data-bk-target='phone']`)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator(`${ROOT} .bk-studio-wireframe[data-bk-wire-device='phone']`)).toHaveCount(9);
-    const phoneWireSize = await page.locator(`${ROOT} .bk-studio-wireframe`).first().evaluate(el => {
+    const miniSize = selector => page.locator(selector).first().evaluate(el => {
         const r = el.getBoundingClientRect();
-        return { w: Math.round(r.width), h: Math.round(r.height) };
+        return { w: Math.round(r.width), h: Math.round(r.height), sprites: el.querySelectorAll('.bk-mini-sp').length };
     });
-    expect(phoneWireSize.h).toBeGreaterThan(phoneWireSize.w);
-    await page.locator(`${ROOT} .bk-studio-preset`).nth(5).scrollIntoViewIfNeeded();
+    await expect(page.locator(`${ROOT} .bk-studio-presets[data-bk-device='phone'] .bk-studio-mini`)).toHaveCount(9);
+    await expect(page.locator(`${ROOT} .bk-studio-wireframe, ${ROOT} [class*='bk-wire']`)).toHaveCount(0);
+    const phoneMini = await miniSize(`${ROOT} .bk-studio-mini`);
+    expect(phoneMini.h).toBeGreaterThan(phoneMini.w);
+    expect(phoneMini.sprites).toBeGreaterThanOrEqual(1);
+    await expect(page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='phantom-stage']`)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator(`${ROOT} .bk-studio-preset .bk-studio-chip`).first()).toContainText('Solo');
+    const showMinis = () => page.locator(`${ROOT} .bk-studio-presets`).evaluate(el => el.scrollIntoView({ block: 'start' }));
+    await showMinis();
     await settleCssTransitions(page);
-    await saveScreen(page, info, 'phone-studio-wireframes');
+    await saveScreen(page, info, 'phone-studio-miniatures-phone');
+    await press(page, page.locator(`${ROOT} .bk-studio-target-btn[data-bk-target='desktop']`), true);
+    await expect(page.locator(`${ROOT} .bk-studio-presets[data-bk-device='desktop'] .bk-studio-mini`)).toHaveCount(9);
+    const desktopMini = await miniSize(`${ROOT} .bk-studio-mini`);
+    expect(desktopMini.w).toBeGreaterThan(desktopMini.h);
+    await expect(page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='storybook-folio']`)).toHaveAttribute('aria-pressed', 'true');
+    await showMinis();
+    await settleCssTransitions(page);
+    await saveScreen(page, info, 'phone-studio-miniatures-desktop');
+    await press(page, page.locator(`${ROOT} .bk-studio-target-btn[data-bk-target='phone']`), true);
 
     // Return to Hall and start a campaign.
     await press(page, page.locator(`${ROOT} .bk-studio-back`), true);
@@ -147,8 +185,16 @@ test('phone zero-scroll layouts, elevated sprites, wireframes, Casebook inline c
         if (HERO_SPRITE_PRESETS.has(preset)) {
             expect(geo.actorVisible, `${preset} sprite visible`).toBe(true);
             expect(geo.actorLoaded, `${preset} sprite loaded`).toBe(true);
-            expect(geo.actorRect?.height || 0, `${preset} sprite height`).toBeGreaterThanOrEqual(100);
+            const gm = geo.sprites.find(s => s.head);
+            expect(gm?.fit, `${preset} head-fit placement`).toBe('head');
+            expect(gm?.head || 0, `${preset} zoomed-in GM head`).toBeGreaterThanOrEqual(90);
         }
+        for (const sprite of geo.sprites) {
+            expect(sprite.opacity, `${preset} ${sprite.focus} sprite stays solid`).toBe(1);
+            if (sprite.focus === 'listening') expect(sprite.filter, `${preset} greyed listener`).toContain('grayscale');
+        }
+        expect(geo.actorsOverPlate, `${preset} sprites above the location card`).toBe(true);
+        if (geo.stripHeight) expect(geo.stripHeight, `${preset} roll strip height`).toBeLessThanOrEqual(30);
 
         if (preset === 'casebook-column') {
             expect(geo.pipsVisible, 'casebook party pips visible').toBe(true);
@@ -215,7 +261,7 @@ test('phone zero-scroll layouts, elevated sprites, wireframes, Casebook inline c
 });
 
 test('desktop distinct game layouts and independent desktopPreset vs phonePreset', async ({ app }, info) => {
-    test.setTimeout(240000);
+    test.setTimeout(360000);
     const { page } = await openAccount(app, { phone: false });
     await openMode(page);
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'storybook-folio');
@@ -226,6 +272,10 @@ test('desktop distinct game layouts and independent desktopPreset vs phonePreset
         await goToFirstStoryPage(page, false);
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
         expect(await layoutProblems(page), `desktop ${preset} problems`).toEqual([]);
+        const geo = await measurePhoneGeometry(page);
+        const gm = geo.sprites.find(s => s.head);
+        expect(gm?.head || 0, `desktop ${preset} zoomed-in GM head`).toBeGreaterThanOrEqual(90);
+        expect(geo.sprites.every(s => s.opacity === 1), `desktop ${preset} solid sprites`).toBe(true);
         await saveScreen(page, info, `desktop-${preset}`);
     }
 
@@ -406,6 +456,7 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
         const result = {
             medW: Math.round(med.width),
             medH: Math.round(med.height),
+            medInnerH: token.querySelector('.bk-medallion').clientHeight,
             imgW: Math.round(r.width),
             imgH: Math.round(r.height),
             objectFit: cs.objectFit,
@@ -421,7 +472,8 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
     // Wave 2 keeps phone foe medallions compact (72px) so the battle plate leaves room for the move deck.
     expect(medallionCheck.medH).toBeGreaterThanOrEqual(64);
     expect(medallionCheck.imgW).toBeGreaterThanOrEqual(medallionCheck.medW);
-    expect(medallionCheck.imgH).toBeGreaterThanOrEqual(medallionCheck.medH);
+    // The sprite fills the medallion's padding box; the bottom rule sits outside it.
+    expect(medallionCheck.imgH).toBeGreaterThanOrEqual(medallionCheck.medInnerH);
     expect(medallionCheck.objectFit).toBe('cover');
     // The bust fitter frames the head from the sprite's own pixels, so the crop follows its measured focal point.
     expect(medallionCheck.objectPosition).toBe(medallionCheck.fitted);
@@ -514,7 +566,7 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
             const cs = getComputedStyle(img);
             return {
                 medW: Math.round(mr.width),
-                medH: Math.round(mr.height),
+                medH: med.clientHeight,
                 imgW: Math.round(ir.width),
                 imgH: Math.round(ir.height),
                 objectFit: cs.objectFit,

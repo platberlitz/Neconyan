@@ -211,16 +211,42 @@ export const PRESET_LABELS = Object.freeze({
 });
 
 export const PRESET_SUMMARIES = Object.freeze({
-    'phantom-stage': 'Bust-up sprite overlapping an angled dialogue box',
-    'cinema-dock': 'Widescreen scene band above a framed portrait dock',
-    'standing-stage': 'Full-bleed canvas with tall standing sprites',
-    'casebook-column': 'Portrait rail and dark column with inline choices',
-    'pantheon-plaque': 'Large side sprite framing an ornate plaque',
-    'classic-adv': 'Centred standing sprite above a rounded speech box',
-    'nvl-overlay': 'Tinted full-screen story overlay with top portrait',
-    'storybook-folio': 'Illustrated folio page with framed stage',
-    'tactical-minimal': 'Compact HUD and dense choice bars',
+    'phantom-stage': 'Big corner bust, slanted black box, tilted nameplate',
+    'cinema-dock': 'Letterboxed scene band over a framed portrait dock',
+    'standing-stage': 'Row of waist-up sprites, text straight on the scene',
+    'casebook-column': 'Portrait rail, dark column, roll and choices inline',
+    'pantheon-plaque': 'Tall side figure beside a parchment plaque',
+    'classic-adv': 'Centred bust above a rounded speech box',
+    'nvl-overlay': 'Full-page story overlay beside the speaker',
+    'storybook-folio': 'Framed illustration over a printed page',
+    'tactical-minimal': 'Dense HUD, choices always on screen',
 });
+
+export const PRESET_STYLES = Object.freeze({
+    'phantom-stage': 'Bold slanted comic',
+    'cinema-dock': 'Letterbox film',
+    'standing-stage': 'Theatre line-up',
+    'casebook-column': 'Dark detective notebook',
+    'pantheon-plaque': 'Ornate myth plaque',
+    'classic-adv': 'Classic visual novel',
+    'nvl-overlay': 'Full-page novel',
+    'storybook-folio': 'Storybook',
+    'tactical-minimal': 'Tactics HUD',
+});
+
+export const PRESET_CAST = Object.freeze({
+    'phantom-stage': { desktop: 'solo', phone: 'solo' },
+    'cinema-dock': { desktop: 'duo', phone: 'duo' },
+    'standing-stage': { desktop: 'duo', phone: 'duo' },
+    'casebook-column': { desktop: 'rail', phone: 'rail' },
+    'pantheon-plaque': { desktop: 'solo', phone: 'solo' },
+    'classic-adv': { desktop: 'duo', phone: 'solo' },
+    'nvl-overlay': { desktop: 'solo', phone: 'solo' },
+    'storybook-folio': { desktop: 'duo', phone: 'duo' },
+    'tactical-minimal': { desktop: 'solo', phone: 'solo' },
+});
+
+export const CAST_LABELS = Object.freeze({ solo: 'Solo', duo: 'Duo', rail: 'Solo + rail' });
 
 export function normalizePreset(value) {
     if (typeof value !== 'string') return null;

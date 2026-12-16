@@ -1,71 +1,85 @@
 import { describe, expect, test } from '@jest/globals';
-import { STAGE_FIT, computeStageFit, dockLineFor } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
+import { CORE_HEADS, STAGE_SPOTS, cardFit, computeHeadFit, coreHeadFor, estimateHeadBox, manualHeadBox, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
+import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { stageFocusFor } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
-const slot = { slotWidth: 200, slotHeight: 400, slotBottom: 0, stageHeight: 600 };
+const art = { naturalWidth: 512, naturalHeight: 768 };
 
-describe('Boxes & Kitties stage sprite fit', () => {
-    test('a tall tight sprite keeps its natural size', () => {
-        const fit = computeStageFit({ ...slot, naturalWidth: 400, naturalHeight: 800, bounds: { minX: 0.1, minY: 0.01, maxX: 0.9, maxY: 0.99 }, dockLine: 0 });
-        expect(fit).toEqual({ scale: 1, drop: 4, lift: 0, mode: 'bounds' });
+describe('Boxes & Kitties head-fit placement', () => {
+    test('full-body and bust Game Masters reach the same head size', () => {
+        const target = 180;
+        const heights = ['beau', 'bella', 'mecha-kris'].map(id => {
+            const head = CORE_HEADS[id];
+            const fit = computeHeadFit({ ...art, head, target, anchorX: 196, anchorTop: 130 });
+            return head.h * art.naturalHeight * fit.scale;
+        });
+        for (const h of heights) expect(h / heights[2]).toBeCloseTo(1, 2);
     });
 
-    test('a Hollow Deputy shaped low sprite grows and lifts its head above the dialogue', () => {
-        const bounds = { minX: 0.3, minY: 0.62, maxX: 0.7, maxY: 0.98 };
-        const fit = computeStageFit({ ...slot, naturalWidth: 512, naturalHeight: 768, bounds, dockLine: 220 });
-        expect(fit.mode).toBe('bounds');
-        expect(fit.scale).toBeGreaterThanOrEqual(1.4);
-        expect(fit.scale).toBeLessThanOrEqual(STAGE_FIT.maxScale);
-        expect(fit.lift).toBeGreaterThan(0);
-        const drawH = Math.min(200 / 512, 400 / 768) * 768;
-        const opaque = (bounds.maxY - bounds.minY) * drawH * fit.scale;
-        const top = fit.lift + opaque;
-        expect(top).toBeGreaterThan(220);
-        expect(top).toBeLessThanOrEqual(600 - STAGE_FIT.headroom + 1);
+    test('the head top lands on the anchor and the head centre on the anchor line', () => {
+        const head = CORE_HEADS.beau;
+        const fit = computeHeadFit({ ...art, head, target: 200, anchorX: 150, anchorTop: 120 });
+        expect(fit.top + head.top * art.naturalHeight * fit.scale).toBeCloseTo(120, 0);
+        expect(fit.left + head.cx * art.naturalWidth * fit.scale).toBeCloseTo(150, 0);
+        expect(fit.scale).toBeGreaterThan(1.5);
     });
 
-    test('a wide creature is held by the slot width', () => {
-        const fit = computeStageFit({ ...slot, naturalWidth: 1200, naturalHeight: 600, bounds: { minX: 0.02, minY: 0.5, maxX: 0.98, maxY: 0.95 }, dockLine: 0 });
-        expect(fit.scale).toBeLessThanOrEqual(1.13);
+    test('a short bust moves down to meet the floor line', () => {
+        const head = { top: 0.05, h: 0.6, cx: 0.5 };
+        const fit = computeHeadFit({ naturalWidth: 400, naturalHeight: 400, head, target: 150, anchorX: 100, anchorTop: 40, floor: 600 });
+        expect(fit.top + fit.height).toBeCloseTo(600, 0);
     });
 
-    test('a sprite near the stage edge never grows past it', () => {
-        const bounds = { minX: 0.3, minY: 0.62, maxX: 0.7, maxY: 0.98 };
-        const free = computeStageFit({ ...slot, naturalWidth: 512, naturalHeight: 768, bounds, dockLine: 0 });
-        const edged = computeStageFit({ ...slot, naturalWidth: 512, naturalHeight: 768, bounds, dockLine: 0, roomEnd: 50 });
-        const drawW = Math.min(200 / 512, 400 / 768) * 512;
-        expect(edged.scale).toBeLessThan(free.scale);
-        expect((bounds.maxX - 0.5) * drawW * edged.scale).toBeLessThanOrEqual(50.5);
+    test('returns null without size or head', () => {
+        expect(computeHeadFit({ naturalWidth: 0, naturalHeight: 10, head: CORE_HEADS.beau, target: 10, anchorX: 0, anchorTop: 0 })).toBeNull();
+        expect(computeHeadFit({ ...art, head: null, target: 10, anchorX: 0, anchorTop: 0 })).toBeNull();
     });
 
-    test('an opaque square photo is drawn whole', () => {
-        expect(computeStageFit({ ...slot, naturalWidth: 500, naturalHeight: 500, bounds: null, dockLine: 160 }).mode).toBe('whole');
-        expect(computeStageFit({ ...slot, naturalWidth: 500, naturalHeight: 500, bounds: null, dockLine: 0 }).scale).toBe(1);
+    test('opaque square art becomes a framed standee card', () => {
+        expect(cardFit({ target: 100, anchorX: 200, anchorTop: 50 })).toEqual({ width: 150, height: 165, left: 125, top: 33.5 });
     });
 
-    test('a very tall thin sprite needs no lift', () => {
-        const fit = computeStageFit({ ...slot, naturalWidth: 120, naturalHeight: 1200, bounds: { minX: 0.3, minY: 0, maxX: 0.7, maxY: 1 }, dockLine: 120 });
-        expect(fit).toEqual({ scale: 1, drop: 0, lift: 0, mode: 'bounds' });
+    test('bundled Game Master art is recognised from file and asset URLs', () => {
+        expect(coreHeadFor('img/boxes-and-kitties/core/gm-beau-neutral.webp')).toBe(CORE_HEADS.beau);
+        expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-mecha-kris-pleased')).toBe(CORE_HEADS['mecha-kris']);
+        expect(coreHeadFor('img/user/beau.png')).toBeNull();
     });
 
-    test('a grown sprite never pushes its head past the top of a short phone stage', () => {
-        const bounds = { minX: 0.3, minY: 0.3, maxX: 0.7, maxY: 0.9 };
-        const fit = computeStageFit({ naturalWidth: 320, naturalHeight: 480, bounds, slotWidth: 212, slotHeight: 545, slotBottom: 260, stageHeight: 520, dockLine: 260 });
-        const drawH = Math.min(212 / 320, 545 / 480) * 480;
-        const top = 260 + fit.lift + (bounds.maxY - bounds.minY) * drawH * fit.scale;
-        expect(fit.scale).toBeGreaterThanOrEqual(1);
-        expect(fit.scale).toBeLessThan(STAGE_FIT.maxScale);
-        expect(top).toBeLessThanOrEqual(520 - STAGE_FIT.headroom + 1);
+    test('estimates the head from the row widths of a cut-out sprite', () => {
+        const rows = Array.from({ length: 72 }, (_, i) => {
+            if (i < 4) return null;
+            if (i < 16) return [0.4, 0.6];
+            if (i < 18) return [0.45, 0.55];
+            return [0.15, 0.85];
+        });
+        const box = estimateHeadBox(rows, 512, 768);
+        expect(box.top).toBeCloseTo(4 / 72, 3);
+        expect(box.cx).toBeCloseTo(0.5, 2);
+        expect(box.h * 768).toBeGreaterThan(100);
+        expect(box.h * 768).toBeLessThanOrEqual(1.32 * 0.2 * 512 + 0.01);
+        expect(estimateHeadBox([null, null])).toBeNull();
     });
 
-    test('missing sizes fall back to the whole picture', () => {
-        expect(computeStageFit({ naturalWidth: 0, naturalHeight: 0 })).toEqual({ scale: 1, drop: 0, lift: 0, mode: 'whole' });
+    test('a framed face from the art editor wins over guesses', () => {
+        expect(manualHeadBox({ headTop: 10, headH: 20, x: 40 })).toEqual({ top: 0.1, h: 0.2, cx: 0.4 });
+        expect(manualHeadBox({ headTop: 10 })).toBeNull();
     });
 
-    test('the dock line ignores an overlay that covers most of the stage', () => {
-        expect(dockLineFor({ stageTop: 0, stageBottom: 600, dockTop: 420 })).toBe(180);
-        expect(dockLineFor({ stageTop: 0, stageBottom: 600, dockTop: 100 })).toBe(0);
-        expect(dockLineFor({ stageTop: 0, stageBottom: 0, dockTop: 100 })).toBe(0);
+    test('every layout has a solo spot for phone and desktop, duo spots mirror with the side setting', () => {
+        for (const id of UI_PRESETS) {
+            expect(STAGE_SPOTS[id]).toHaveLength(2);
+            for (const phone of [false, true]) {
+                const spot = stageSpot(id, phone, false);
+                expect(spot.head).toBeGreaterThan(0.15);
+                expect(spot.ax).toBeGreaterThan(0);
+                expect(spot.ax).toBeLessThan(1);
+            }
+        }
+        const left = stageSpot('storybook-folio', false, true, 0);
+        const right = stageSpot('storybook-folio', false, true, 1);
+        expect(left.ax).toBeLessThan(right.ax);
+        expect(stageSpot('phantom-stage', false, false, 0, 'right').ax).toBeCloseTo(0.8, 5);
+        expect(stageSpot('classic-adv', true, true, 1).ax).toBe(0.5);
     });
 });
 

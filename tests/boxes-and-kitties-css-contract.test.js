@@ -501,7 +501,7 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
             '[data-bk-focus=\'listening\']', '[data-bk-focus=\'speaking\']', '[data-bk-talk=\'true\']', '[data-bk-framing=\'whole\']',
             '[data-bk-fresh=\'true\']', '[data-bk-cue=\'hit\']', '[data-bk-aside-side=\'start\']',
             '.bk-aside-box', '.bk-bubble--context', '.bk-page-inner--aside', '.bk-hit-num',
-            '--bk-fit-scale', '--bk-fit-drop', '--bk-fit-lift', '--bk-dock-h', '--bk-focal-zoom', '--bk-rest-filter',
+            '--bk-x', '--bk-y', '--bk-w', '--bk-h', '[data-bk-cutout=\'false\']', '[data-bk-solo=\'drop\']', '.bk-roll-strip', '--bk-focal-zoom', '--bk-rest-filter',
         ]) {
             expect({ hook, styled: combinedStylesheet.includes(hook) }).toEqual({ hook, styled: true });
         }

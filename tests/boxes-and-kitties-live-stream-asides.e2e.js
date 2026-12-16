@@ -281,7 +281,7 @@ for (const device of ['phone', 'desktop']) {
             const stage = document.querySelector(`${root} .bk-stage`);
             const plate = stage?.querySelector('.bk-stage-plate');
             const sprites = [...(stage?.querySelectorAll('.bk-actor-slot:not([hidden]) .bk-actor-sprite') || [])].filter(img => img.getClientRects().length);
-            if (!stage || !plate || !sprites.length) return { checked: 0, covered: [], headroom: [] };
+            if (!stage || !plate || !sprites.length) return { checked: 0, covered: [], headroom: [], actorsAbove: false };
             const touched = [stage.querySelector('.bk-stage-actors'), ...sprites.map(img => img.closest('.bk-actor-slot')), ...sprites];
             const saved = touched.map(el => el.style.pointerEvents);
             touched.forEach(el => { el.style.pointerEvents = 'auto'; });
@@ -332,9 +332,11 @@ for (const device of ['phone', 'desktop']) {
             } finally {
                 touched.forEach((el, index) => { el.style.pointerEvents = saved[index]; });
             }
-            return { checked, covered, headroom };
+            const z = el => Number.parseInt(getComputedStyle(el).zIndex, 10) || 0;
+            return { checked, covered, headroom, actorsAbove: z(stage.querySelector('.bk-stage-actors')) > z(plate) };
         }, ROOT);
-        expect(titleLayering.checked, 'a sprite overlaps the title card in this scene').toBeGreaterThan(0);
+        // Head-fit can keep every sprite clear of the card, so the stacking order is checked as well as any overlap.
+        expect(titleLayering.actorsAbove, 'sprites stack above the title card').toBe(true);
         expect(titleLayering.covered, 'title card painted over a sprite').toEqual([]);
         for (const gap of titleLayering.headroom) expect(gap, 'sprite head keeps a clear gap under the stage top').toBeGreaterThanOrEqual(6);
         await screenshot(page, info, `npc-aside-table-${device}`);

@@ -352,33 +352,21 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 /* Wave 4: Persona Sprites (stage placement, duo framing across all layouts + Asset Studio) */
 #bk-root .bk-stage-plate { z-index: 1; }
 #bk-root[data-bk-persona='off'] .bk-actor-slot[data-bk-persona-actor='true'], #bk-root[data-bk-pictureless='true'] .bk-actor-slot[data-bk-persona-actor='true'] { display: none; }
-#bk-root .bk-stage-actors[data-bk-duo='true'] .bk-actor-primary { z-index: 2; inset-inline-start: var(--bk-d1-s, 4%); inset-inline-end: var(--bk-d1-e, auto); inset-block-end: var(--bk-d1-y, 18%); translate: none; width: var(--bk-d1-w, 44%); height: calc(var(--bk-d1-h, 80%) * var(--bk-actor-scale, 1)); }
-#bk-root .bk-stage-actors[data-bk-duo='true'] .bk-actor-secondary { z-index: 1; inset-inline-start: var(--bk-d2-s, auto); inset-inline-end: var(--bk-d2-e, 4%); inset-block-end: var(--bk-d2-y, 18%); translate: none; width: var(--bk-d2-w, 42%); height: calc(var(--bk-d2-h, 76%) * var(--bk-actor-scale, 1)); }
-#bk-root[data-bk-sprite-bias='right']:not([data-bk-layout='tactical-minimal']) .bk-stage-actors[data-bk-duo='true'] .bk-actor-primary { inset-inline-start: auto; inset-inline-end: var(--bk-d2-e, 4%); inset-block-end: var(--bk-d2-y, 18%); }
-#bk-root[data-bk-sprite-bias='right']:not([data-bk-layout='tactical-minimal']) .bk-stage-actors[data-bk-duo='true'] .bk-actor-secondary { inset-inline-start: var(--bk-d1-s, 4%); inset-inline-end: auto; inset-block-end: var(--bk-d1-y, 18%); }
-#bk-root .bk-actor-slot[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-actor-sprite { width: 148px; height: 184px; max-height: 184px; max-width: 148px; border-radius: 10px; object-fit: cover; object-position: 50% 18%; border: 2px solid var(--bk-accent-line); background: var(--neco-surface); transform: none; }
-#bk-root { --bk-rest-filter: grayscale(0.92) brightness(0.62) contrast(0.86); --bk-rest-opacity: 0.82; --bk-speak-scale: 1.035; --bk-focus-ms: 240ms; --bk-ease: cubic-bezier(0.22, 1, 0.36, 1); }
-#bk-root .bk-stage-actors .bk-actor-slot[data-bk-focus='listening'] { z-index: 1; opacity: var(--bk-rest-opacity); }
+#bk-root .bk-stage-actors[data-bk-duo='true'] .bk-actor-primary:not([data-bk-fit]) { inset-inline-start: 2%; width: 46%; }
+#bk-root .bk-stage-actors[data-bk-duo='true'] .bk-actor-secondary:not([data-bk-fit]) { inset-inline-end: 2%; width: 46%; height: calc(88% * var(--bk-actor-scale, 1)); }
+#bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='casebook-column'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='nvl-overlay'], [data-bk-layout='tactical-minimal']) .bk-actor-slot[data-bk-solo='drop'] { display: none; }
+#bk-root { --bk-rest-filter: grayscale(0.75) brightness(0.74) contrast(0.94); --bk-speak-scale: 1.03; --bk-focus-ms: 240ms; --bk-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+#bk-root .bk-stage-actors .bk-actor-slot[data-bk-focus='listening'] { z-index: 1; }
 #bk-root .bk-stage-actors .bk-actor-slot[data-bk-focus='listening'] .bk-actor-sprite { filter: var(--bk-rest-filter); }
-#bk-root .bk-stage-actors .bk-actor-slot[data-bk-focus='speaking'] { z-index: 3; opacity: 1; scale: var(--bk-speak-scale); }
-#bk-root .bk-stage-actors .bk-actor-slot[data-bk-focus='speaking'] .bk-actor-sprite { filter: drop-shadow(0 10px 18px color-mix(in oklch, var(--bk-dark) 55%, transparent)); }
+#bk-root .bk-stage-actors .bk-actor-slot[data-bk-focus='speaking'] { z-index: 3; }
+#bk-root .bk-stage-actors .bk-actor-slot[data-bk-focus='speaking'] .bk-actor-sprite { scale: var(--bk-speak-scale); filter: drop-shadow(0 10px 18px color-mix(in oklch, var(--bk-dark) 55%, transparent)); }
 
 @media not all and (max-width: 768px) {
-    #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque']) .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: 0; --bk-d1-y: 0; --bk-d1-w: 48%; --bk-d1-h: 86%; --bk-d2-e: 4%; --bk-d2-y: 0; --bk-d2-w: 44%; --bk-d2-h: 86%; }
-    #bk-root[data-bk-layout='nvl-overlay'] .bk-stage-actors[data-bk-duo='true'] { --bk-d1-y: 8%; --bk-d1-h: 84%; --bk-d2-y: 8%; --bk-d2-h: 80%; }
-    #bk-root:is([data-bk-layout='cinema-dock'], [data-bk-layout='storybook-folio']) .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: 6%; --bk-d1-y: 0; --bk-d1-w: 42%; --bk-d1-h: 90%; --bk-d2-e: 6%; --bk-d2-y: 0; --bk-d2-w: 40%; --bk-d2-h: 86%; }
-    #bk-root[data-bk-layout='casebook-column'] .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: 0; --bk-d1-y: 10%; --bk-d1-w: 52%; --bk-d1-h: 74%; --bk-d2-e: 0; --bk-d2-y: 10%; --bk-d2-w: 50%; --bk-d2-h: 70%; }
     #bk-root[data-bk-layout='tactical-minimal'] .bk-stage[data-bk-has-secondary-actor='true'] .bk-plate { min-height: 7.5rem; }
-    #bk-root[data-bk-layout='tactical-minimal'] .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: auto; --bk-d1-e: 12.25rem; --bk-d1-y: 0; --bk-d1-w: 6.5rem; --bk-d1-h: 94%; --bk-d2-e: 4.5rem; --bk-d2-y: 0; --bk-d2-w: 6.5rem; --bk-d2-h: 90%; }
 }
 
-
 @media (max-width: 768px) {
-    #bk-root .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: -1%; --bk-d1-e: auto; --bk-d1-y: var(--bk-dock-h, 22dvh); --bk-d1-w: 56%; --bk-d1-h: 64dvh; --bk-d2-s: auto; --bk-d2-e: -1%; --bk-d2-y: var(--bk-dock-h, 22dvh); --bk-d2-w: 54%; --bk-d2-h: 62dvh; }
-    #bk-root[data-bk-layout='nvl-overlay'] .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: -2%; --bk-d1-y: var(--bk-dock-h, 14dvh); --bk-d1-w: 56%; --bk-d1-h: 64dvh; --bk-d2-e: -2%; --bk-d2-y: var(--bk-dock-h, 14dvh); --bk-d2-w: 54%; --bk-d2-h: 61dvh; }
-    #bk-root:is([data-bk-layout='cinema-dock'], [data-bk-layout='storybook-folio'], [data-bk-layout='casebook-column']) .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: 4%; --bk-d1-y: 0; --bk-d1-w: 46%; --bk-d1-h: 88%; --bk-d2-e: 4%; --bk-d2-y: 0; --bk-d2-w: 44%; --bk-d2-h: 84%; }
-    #bk-root[data-bk-layout='tactical-minimal'] .bk-stage-actors[data-bk-duo='true'] { --bk-d1-s: auto; --bk-d1-e: 30%; --bk-d1-y: 0; --bk-d1-w: 28%; --bk-d1-h: 92%; --bk-d2-e: 2%; --bk-d2-y: 0; --bk-d2-w: 28%; --bk-d2-h: 88%; }
-    #bk-root .bk-actor-slot[data-bk-persona-actor='true'][data-bk-kind='portrait'] .bk-actor-sprite { width: 96px; height: 120px; max-height: 120px; max-width: 96px; }
+    #bk-root[data-bk-layout='classic-adv'] .bk-actor-slot[data-bk-solo='drop'] { display: none; }
 }
 
 /* Wave 4: Safe HTML & CSS Stage Objects */

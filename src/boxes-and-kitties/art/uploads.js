@@ -36,9 +36,13 @@ function normaliseFocalInput(focal, focalX, focalY) {
     const rawY = focal && typeof focal === 'object' ? focal.y : focalY;
     // Whole percentages, the format every Workshop route sends: 1 means 1%.
     const scale = (value, fallback) => (value === undefined || value === null || value === '' ? fallback : clampFocal(Number(value), fallback));
+    // The optional face box ('Frame the face') is a top edge and height, also in whole percentages.
+    const box = focal && typeof focal === 'object' ? focal : {};
     return {
         x: scale(rawX, 50),
         y: scale(rawY, 50),
+        headTop: scale(box.headTop, null),
+        headH: scale(box.headH, null),
     };
 }
 
@@ -265,6 +269,8 @@ export function assignCampaignSlot(root, campaignId, {
         assetId,
         focalX: point.x,
         focalY: point.y,
+        headTop: point.headTop,
+        headH: point.headH,
     });
 }
 

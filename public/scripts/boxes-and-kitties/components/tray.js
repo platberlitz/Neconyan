@@ -10,7 +10,7 @@ export function stamp(outcome) {
     return h('span', { class: 'bk-stamp', dataset: { bkOutcome: outcomeKey(outcome) }, text: word });
 }
 
-export function tray(turn, names = {}) {
+export function tray(turn, names = {}, { open = false } = {}) {
     if (!turn || (!Number.isInteger(turn.roll) && !turn.callout)) return null;
     const lines = effectLines(turn.effects || [], names);
     const hasRoll = Number.isInteger(turn.roll);
@@ -21,8 +21,14 @@ export function tray(turn, names = {}) {
         dataset.bkCallout = 'true';
         dataset.bkCalloutLevel = String(Math.max(1, Math.min(3, Number(turn.callout.level) || 1)));
     }
-    return h('section', { class: 'bk-tray bk-ruling', dataset, 'aria-label': 'Ruling' }, [
-        hasRoll ? h('div', { class: 'bk-die', 'aria-hidden': 'true' }, [h('span', { text: String(turn.roll).padStart(2, '0') })]) : null,
+    const strip = h('details', { class: 'bk-roll-strip' }, [
+        h('summary', { class: 'bk-roll-sum' }, [
+            hasRoll ? h('span', { class: 'bk-die', 'aria-hidden': 'true' }, [h('span', { text: String(turn.roll).padStart(2, '0') })]) : null,
+            hasRoll && skill ? h('span', { class: 'bk-roll-skill', text: skill }) : null,
+            hasRoll ? h('span', { class: 'bk-roll-target', text: String(turn.target ?? '') }) : null,
+            stamp(turn.outcome),
+            lines.length ? h('span', { class: 'bk-roll-fx' }, lines.map(line => h('span', { text: line }))) : null,
+        ].filter(Boolean)),
         h('div', { class: 'bk-die-line' }, [
             freeText ? h('div', { class: 'bk-ruling-free-action' }, [
                 h('span', { class: 'bk-free-action-badge', text: 'Your own move' }),
@@ -34,7 +40,10 @@ export function tray(turn, names = {}) {
             lines.length ? h('ul', { class: 'bk-effects' }, lines.map(line => h('li', { text: line }))) : null,
             h('span', { class: 'bk-final', text: 'This result is final.' }),
         ].filter(Boolean)),
-        stamp(turn.outcome),
+    ]);
+    if (open) strip.open = true;
+    return h('section', { class: 'bk-tray bk-ruling', dataset, 'aria-label': 'Ruling' }, [
+        strip,
         turn.callout ? calloutPlaque(turn.callout) : null,
     ].filter(Boolean));
 }

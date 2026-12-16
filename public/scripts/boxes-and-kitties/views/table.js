@@ -907,54 +907,42 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function applyActorSlot(slot, img, actor, focus = 'rest') {
-        slot.dataset.bkFocus = actor?.portraitUrl ? focus : 'rest';
-        if (!actor?.portraitUrl) {
+        const d = slot.dataset, url = actor?.portraitUrl;
+        d.bkFocus = url ? focus : 'rest';
+        d.bkDimmed = String(actor?.state === 'dimmed');
+        delete d.bkPersonaActor;
+        if (url && img.dataset.bkErr === url && Number(img.dataset.bkTry || 0) < 2) {
+            img.dataset.bkTry = Number(img.dataset.bkTry || 0) + 1;
+            delete img.dataset.bkErr;
+            img.removeAttribute('src');
+        }
+        if (!url || img.dataset.bkErr === url) {
             slot.hidden = true;
-            slot.dataset.bkActorState = 'empty';
-            slot.dataset.bkDimmed = 'false';
-            delete slot.dataset.bkRole;
-            delete slot.dataset.bkKind;
-            delete slot.dataset.bkSpeaker;
-            delete slot.dataset.bkPersonaActor;
+            d.bkActorState = 'empty';
+            for (const key of ['bkRole', 'bkKind', 'bkSpeaker']) delete d[key];
             return;
         }
-        setImageSource(img, actor.portraitUrl);
+        setImageSource(img, url);
         slot.hidden = false;
-        slot.dataset.bkActorState = actor.state || 'active';
-        slot.dataset.bkDimmed = actor.state === 'dimmed' ? 'true' : 'false';
-        slot.dataset.bkRole = actor.role || 'gm';
-        slot.dataset.bkKind = (actor.isCatArt || actor.isSpriteArt) ? 'sprite' : 'portrait';
-        slot.dataset.bkSpeaker = actor.id || actor.role || 'gm';
-        if (actor.role === 'player') slot.dataset.bkPersonaActor = 'true';
-        else delete slot.dataset.bkPersonaActor;
+        Object.assign(d, {
+            bkActorState: actor.state || 'active',
+            bkRole: actor.role || 'gm',
+            bkKind: actor.isCatArt || actor.isSpriteArt ? 'sprite' : 'portrait',
+            bkSpeaker: actor.id || actor.role || 'gm',
+        });
+        if (actor.role === 'player') d.bkPersonaActor = 'true';
     }
 
     function renderStageActors(gmUrl, expression) {
         const personaMode = bkRoot?.dataset.bkPersona || 'auto';
         const pictureless = bkRoot?.dataset.bkPictureless === 'true';
-        const layout = element.dataset.bkLayout || bkRoot?.dataset.bkLayout || '';
         const pcExpr = activeBeat?.role === 'player' ? (activeBeat.expression || 'neutral') : 'neutral';
         const pcSprite = personaSpriteArtOf(view, pcExpr);
         const pcUrl = pcSprite || personaPortraitOf(view);
         const resolved = stageActorsForBeat(activeBeat, {
-            gm: {
-                name: gmName(gm),
-                portraitUrl: gmUrl || '',
-                isCatArt: gm.frame !== 'portrait',
-                expression,
-            },
-            persona: pcUrl ? {
-                name: personaNameOf(view),
-                portraitUrl: pcUrl,
-                isSpriteArt: Boolean(pcSprite),
-                expression: pcExpr,
-            } : null,
-            previousOther: previousOtherActor,
-            pageKind: activePageKind,
-            kittyless,
-            personaMode,
-            pictureless,
-            layout,
+            gm: { name: gmName(gm), portraitUrl: gmUrl || '', isCatArt: gm.frame !== 'portrait', expression },
+            persona: pcUrl ? { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr } : null,
+            previousOther: previousOtherActor, pageKind: activePageKind, kittyless, personaMode, pictureless,
         });
         previousOtherActor = resolved.nextOther;
         let a = resolved.primary || null, b = resolved.secondary || null;
@@ -964,6 +952,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         lastResolvedActors = { primary: a, secondary: b };
         applyActorSlot(primaryActorSlot, primaryActorImg, a, focus[0]);
         applyActorSlot(secondaryActorSlot, secondaryActorImg, b, focus[1]);
+        const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(activePageKind === 'choices' && b.role === 'player'))));
+        primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
+        secondaryActorSlot.dataset.bkSolo = keepB ? 'keep' : 'drop';
         stage.dataset.bkHasPrimaryActor = a ? 'true' : 'false';
         stage.dataset.bkHasSecondaryActor = b ? 'true' : 'false';
         stageActors.dataset.bkDuo = (a && b) ? 'true' : 'false';

@@ -72,7 +72,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
     const cls = ending.class || 'defeat';
     const turns = Array.isArray(chronicle.turns) ? chronicle.turns : [];
     const lastTurn = turns[turns.length - 1];
-    const lastTray = lastTurn ? tray(lastTurn, namesFor(chronicle)) : null;
+    const lastTray = lastTurn ? tray(lastTurn, namesFor(chronicle), { open: true }) : null;
     const epilogue = paragraphs(chronicle.epilogue?.text);
     const epitaph = chronicle.epitaph || chronicle.epilogue?.epitaph || '';
 

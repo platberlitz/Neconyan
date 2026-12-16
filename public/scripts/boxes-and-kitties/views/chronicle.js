@@ -107,7 +107,7 @@ function entry(turn, names, viewShape, kittyless, actHeading = null) {
         ].filter(Boolean)),
         choice ? h('p', { class: 'bk-entry-choice', text: [choice.text, said].filter(Boolean).join(' ') }) : null,
         callout?.reason ? h('p', { class: 'bk-entry-callout-summary', 'data-i18n-ignore': 'true', text: callout.reason }) : null,
-        tray(turn, names),
+        tray(turn, names, { open: true }),
         renderLinesOrProse(turn.lines, turn.narration, viewShape, kittyless),
         chroniclePropSlot(turn.prop),
     ].filter(Boolean));

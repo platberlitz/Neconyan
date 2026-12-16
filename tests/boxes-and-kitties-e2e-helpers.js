@@ -337,6 +337,8 @@ export function contrastProblems(page) {
         const visible = node => {
             const pageEl = node.closest('.bk-page');
             if (pageEl && pageEl.dataset.bkActive !== 'true') return false;
+            // A closed roll strip keeps its breakdown in the DOM but never paints it.
+            if (node.closest('details:not([open]) > :not(summary)')) return false;
             const rect = node.getBoundingClientRect();
             const style = getComputedStyle(node);
             return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && Number(style.opacity) > 0.5;

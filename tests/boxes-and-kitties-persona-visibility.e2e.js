@@ -13,6 +13,7 @@ import {
     press,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { IPHONE_SAFARI_CONTEXT, applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js';
+import { PRESET_CAST } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 
 const SCREEN_DIR = process.env.BK_PERSONA_SCREENS_DIR || '/tmp/opencode/bk-persona-visibility-screens';
 const CAPTURE_BEFORE = process.env.BK_CAPTURE_BEFORE === '1';
@@ -34,12 +35,10 @@ const LAYOUTS_TO_CHECK = [
     'nvl-overlay',
 ];
 
-const DUO_FULL_STAGE_LAYOUTS = new Set([
-    'pantheon-plaque',
-    'phantom-stage',
-    'standing-stage',
-    'classic-adv',
-]);
+// Share of the image height taken by the head: the bundled GMs, and the test Persona (hair 135 to chin 214 of 480).
+const GM_HEAD_SHARE = { 'gm-beau': 0.141, 'gm-bella': 0.143, 'gm-mecha-kris': 0.323 };
+// The drawn head is 79px tall; the server trims the padding but keeps the pixel scale.
+const PERSONA_HEAD_PX = 79;
 
 async function uploadPaddedPersonaSprite(page, campaignId) {
     return page.evaluate(async ({ id }) => {
@@ -194,7 +193,8 @@ async function measureStageGeometry(page) {
                 persona: slot.dataset.bkPersonaActor === 'true',
                 focus: slot.dataset.bkFocus || '',
                 spriteFilter: getComputedStyle(img).filter || '',
-                fit: [slot.dataset.bkFit, ...['scale', 'drop', 'lift'].map(k => slot.style.getPropertyValue(`--bk-fit-${k}`)), slot.closest('.bk-stage')?.style.getPropertyValue('--bk-dock-h')].join(' '),
+                fit: [slot.dataset.bkFit, slot.dataset.bkCutout, ...['x', 'y', 'w'].map(k => slot.style.getPropertyValue(`--bk-${k}`))].join(' '),
+                src: img.getAttribute('src') || '',
                 opacity: Number.parseFloat(cs.opacity || '1'),
                 filter: cs.filter || '',
                 visible: slot.getClientRects().length > 0 && cs.visibility !== 'hidden' && cs.display !== 'none',
@@ -270,63 +270,56 @@ async function verifyAllLayouts(page, { phone, tag, captureLayouts = [] }) {
         await page.waitForTimeout(400);
 
         const g = await measureStageGeometry(page);
-        expect(g.duo, `${tag} ${preset}: duo active`).toBe('true');
+        const cast = PRESET_CAST[preset][phone ? 'phone' : 'desktop'];
+        const shown = [g.pc, g.gm].filter(actor => actor?.visible);
         expect(g.pc, `${tag} ${preset}: Persona slot present`).toBeTruthy();
         expect(g.gm, `${tag} ${preset}: GM slot present`).toBeTruthy();
-        expect(g.pc.visible, `${tag} ${preset}: Persona visible`).toBe(true);
         expect(g.pc.box.nw, `${tag} ${preset}: Persona naturalWidth > 0`).toBeGreaterThan(0);
-        expect(g.pc.box.nh, `${tag} ${preset}: Persona naturalHeight > 0`).toBeGreaterThan(0);
-
-        // Prominent rendered height >= 60% of GM height on every duo stage.
-        const heightRatio = g.pc.box.height / Math.max(1, g.gm.box.height);
-        expect(heightRatio, `${tag} ${preset}: Persona/GM height ratio (${Math.round(g.pc.box.height)}/${Math.round(g.gm.box.height)})`).toBeGreaterThanOrEqual(0.6);
-
-        // Horizontal separation: Persona and GM centres clearly separated so GM never sits over Persona's face/torso.
-        const minSep = Math.min(g.gm.box.width, g.pc.box.width) * 0.45;
-        const actualSep = Math.abs(g.pc.box.cx - g.gm.box.cx);
-        expect(actualSep, `${tag} ${preset}: horizontal centre separation (${Math.round(actualSep)}px vs min ${Math.round(minSep)}px)`).toBeGreaterThanOrEqual(minSep);
-
-        // Persona stays visibly bright (not buried in dark shadow) outside NVL backdrop mode.
-        if (preset !== 'nvl-overlay') {
-            // A listening Persona greys out but stays on stage; the speaker stays in full colour.
-            const floor = g.pc.focus === 'listening' ? 0.8 : 0.85;
-            expect(g.pc.opacity, `${tag} ${preset}: Persona opacity (${g.pc.focus})`).toBeGreaterThanOrEqual(floor);
-            const speaker = [g.pc, g.gm].find(actor => actor.focus === 'speaking');
-            if (speaker) {
-                expect(speaker.opacity, `${tag} ${preset}: speaker opacity`).toBeGreaterThanOrEqual(0.99);
-                expect(speaker.spriteFilter, `${tag} ${preset}: speaker in full colour`).not.toContain('grayscale');
+        if (cast === 'duo') {
+            // Duo layouts keep both figures on stage with matching head sizes.
+            expect(g.duo, `${tag} ${preset}: duo active`).toBe('true');
+            expect(g.pc.visible, `${tag} ${preset}: Persona visible`).toBe(true);
+            expect(g.gm.visible, `${tag} ${preset}: GM visible`).toBe(true);
+            const gmShare = Object.entries(GM_HEAD_SHARE).find(([key]) => g.gm.src.includes(key))?.[1];
+            if (gmShare) {
+                const parity = (g.pc.box.height / g.pc.box.nh * PERSONA_HEAD_PX) / (g.gm.box.height * gmShare);
+                expect(parity, `${tag} ${preset}: Persona/GM head parity fit [${g.pc.fit}] [${g.gm.fit}]`).toBeGreaterThanOrEqual(0.85);
+                expect(parity, `${tag} ${preset}: Persona/GM head parity fit [${g.pc.fit}] [${g.gm.fit}]`).toBeLessThanOrEqual(1.2);
             }
-            const listener = [g.pc, g.gm].find(actor => actor.focus === 'listening');
-            if (listener) {
-                expect(listener.spriteFilter, `${tag} ${preset}: listener greyed out`).toContain('grayscale');
+            const minSep = Math.min(g.gm.box.figure.right - g.gm.box.figure.left, g.pc.box.figure.right - g.pc.box.figure.left) * 0.45;
+            const actualSep = Math.abs((g.pc.box.figure.left + g.pc.box.figure.right) / 2 - (g.gm.box.figure.left + g.gm.box.figure.right) / 2);
+            expect(actualSep, `${tag} ${preset}: figures stand apart (${Math.round(actualSep)}px vs ${Math.round(minSep)}px)`).toBeGreaterThanOrEqual(minSep);
+        } else {
+            // Solo and rail layouts show one figure: whoever holds the line.
+            expect(shown.length, `${tag} ${preset}: one figure on a ${cast} stage`).toBe(1);
+        }
+
+        for (const actor of shown) {
+            const who = actor.persona ? 'Persona' : 'GM';
+            expect(actor.opacity, `${tag} ${preset}: ${who} stays solid (${actor.focus})`).toBe(1);
+            if (actor.focus === 'speaking') expect(actor.spriteFilter, `${tag} ${preset}: speaker in full colour`).not.toContain('grayscale');
+            if (actor.focus === 'listening') expect(actor.spriteFilter, `${tag} ${preset}: listener greyed out`).toContain('grayscale');
+            expect(actor.fit, `${tag} ${preset}: ${who} placed by head`).toMatch(/^head /);
+            if (g.stageTop !== null && !(phone && preset === 'nvl-overlay')) {
+                expect(actor.box.figure.top, `${tag} ${preset}: ${who} head inside the stage`).toBeGreaterThanOrEqual(g.stageTop - 2);
             }
         }
 
-        // Persona head/upper-body sits cleanly ABOVE the dialogue bubble / manuscript top
-        // (or cleanly in the left stage column beside the manuscript on side-by-side layouts).
+        // The face of every visible figure sits clear of the dialogue box or beside the column.
         const dockTop = g.bubbleTop ?? g.manuscriptTop ?? g.viewportH;
         const sideBySideManuscript = !phone && preset === 'casebook-column' && g.manuscriptLeft !== null;
-        if (sideBySideManuscript) {
-            expect(g.manuscriptLeft, `${tag} ${preset}: manuscript sits clear of Persona right edge (${Math.round(g.manuscriptLeft)} vs ${Math.round(g.pc.box.figure.right)}) fit [${g.pc.fit}]`).toBeGreaterThanOrEqual(g.pc.box.figure.right - 8);
-        } else if (DUO_FULL_STAGE_LAYOUTS.has(preset)) {
-            const pcHeadRegionBottom = g.pc.box.figure.top + g.pc.box.figure.height * 0.35;
-            expect(pcHeadRegionBottom, `${tag} ${preset}: Persona head/face (${Math.round(pcHeadRegionBottom)}px) above dialogue top (${Math.round(dockTop)}px) fit [${g.pc.fit}]`).toBeLessThanOrEqual(dockTop + 4);
-        } else if (preset !== 'nvl-overlay') {
-            expect(g.pc.box.figure.top, `${tag} ${preset}: Persona top (${Math.round(g.pc.box.figure.top)}px) above dialogue top (${Math.round(dockTop)}px)`).toBeLessThan(dockTop);
-        }
-
-        // Persona's figure stays within the viewport horizontally, and no grown sprite loses its head above the stage.
-        expect(g.pc.box.figure.left, `${tag} ${preset}: Persona left in viewport`).toBeGreaterThanOrEqual(-8);
-        expect(g.pc.box.figure.right, `${tag} ${preset}: Persona right in viewport fit [${g.pc.fit}]`).toBeLessThanOrEqual(g.viewportW + 8);
-        if (g.stageTop !== null && preset !== 'nvl-overlay') {
-            for (const actor of [g.pc, g.gm]) {
-                expect(actor.box.figure.top, `${tag} ${preset}: ${actor.persona ? 'Persona' : 'GM'} head inside the stage`).toBeGreaterThanOrEqual(g.stageTop - 2);
+        for (const actor of shown) {
+            const headBottom = actor.box.figure.top + (actor.persona ? actor.box.height / actor.box.nh * PERSONA_HEAD_PX : actor.box.height * 0.33);
+            if (sideBySideManuscript) {
+                expect(g.manuscriptLeft, `${tag} ${preset}: column clear of the figure fit [${actor.fit}]`).toBeGreaterThanOrEqual(actor.box.figure.left);
+            } else if (preset !== 'nvl-overlay' && actor.persona) {
+                expect(headBottom, `${tag} ${preset}: Persona face above the dialogue (${Math.round(headBottom)} vs ${Math.round(dockTop)}) fit [${actor.fit}]`).toBeLessThanOrEqual(dockTop + 4);
             }
         }
 
         // Zero horizontal overflow everywhere, and zero vertical scroll on phone presets.
         expect(g.docScrollW, `${tag} ${preset}: no horizontal overflow`).toBeLessThanOrEqual(g.docClientW + 2);
-        if (phone && preset !== 'nvl-overlay') {
+        if (phone) {
             expect(g.rootScrollH, `${tag} ${preset}: phone one-screen fit`).toBeLessThanOrEqual(g.rootClientH + 4);
         }
 

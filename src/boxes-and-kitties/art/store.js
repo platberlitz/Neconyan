@@ -448,7 +448,7 @@ export function assignCampaignAssetSlots(root, id, items) {
     const manifest = readAssetManifest(dir);
     let manifestChanged = false;
 
-    const rows = items.map(({ assetId = null, focalX, focalY }, index) => {
+    const rows = items.map(({ assetId = null, focalX, focalY, headTop, headH }, index) => {
         const parsed = parsedSlots[index];
         if (assetId === null || assetId === '') return { slot: parsed.slot, asset: null };
         assertAssetId(assetId);
@@ -462,8 +462,11 @@ export function assignCampaignAssetSlots(root, id, items) {
         }
         const fx = clampFocal(focalX, entry.focalX ?? 50);
         const fy = clampFocal(focalY, entry.focalY ?? 50);
-        if (fx !== entry.focalX || fy !== entry.focalY) {
-            manifest.items[assetId] = { ...entry, focalX: fx, focalY: fy };
+        // A saved face box ('Frame the face') stays until a new one replaces it.
+        const hh = clampFocal(headH, entry.headH ?? null);
+        const head = hh ? { headTop: clampFocal(headTop, entry.headTop ?? 0), headH: hh } : {};
+        if (fx !== entry.focalX || fy !== entry.focalY || head.headH !== entry.headH || head.headTop !== entry.headTop) {
+            manifest.items[assetId] = { ...entry, focalX: fx, focalY: fy, ...head };
             manifestChanged = true;
         }
         return {
@@ -475,6 +478,7 @@ export function assignCampaignAssetSlots(root, id, items) {
                 source: assetSource(entry.source),
                 focalX: fx,
                 focalY: fy,
+                ...head,
                 cutout: Boolean(entry.cutout),
                 label: entry.label || '',
                 model: entry.model || null,
@@ -563,6 +567,7 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
         x: clampFocal(ref?.focalX ?? ref?.focal?.x, 50),
         y: clampFocal(ref?.focalY ?? ref?.focal?.y, 20),
         framing: 'custom',
+        ...(ref?.headH > 0 ? { headTop: clampFocal(ref.headTop, 0), headH: clampFocal(ref.headH, 20) } : {}),
     });
 
     const pcSprites = nextArt.actorSprites.pc && typeof nextArt.actorSprites.pc === 'object'

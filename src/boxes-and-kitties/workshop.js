@@ -141,7 +141,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             const faces = {};
             for (const face of WORKSHOP_FACES) {
                 const ref = assets[faceSlot(base, face)];
-                if (ref?.assetId) faces[face] = { url: campaignAssetUrl(campaignId, ref.assetId), source: ref.source || 'qig', assetId: ref.assetId, x: ref.focalX ?? 50, y: ref.focalY ?? 20 };
+                if (ref?.assetId) faces[face] = { url: campaignAssetUrl(campaignId, ref.assetId), source: ref.source || 'qig', assetId: ref.assetId, x: ref.focalX ?? 50, y: ref.focalY ?? 20, headTop: ref.headTop, headH: ref.headH };
             }
             const lib = extra.lib ?? null;
             const set = lib ? library[libraryKey(lib.kind, lib.owner)] : null;

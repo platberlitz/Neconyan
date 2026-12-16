@@ -410,7 +410,7 @@ export function createTableSide({
         }
         stageFitLoading ??= import('../components/stage-fit.js').then(({ createStageFit }) => {
             if (isDestroyed()) return;
-            stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean) });
+            stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean), getArt: () => getView()?.art });
             stageFit.refit();
         }).catch(() => { stageFitLoading = null; });
     }
