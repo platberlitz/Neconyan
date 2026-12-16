@@ -952,3 +952,178 @@ describe('Home template parsing and the moving cat', () => {
         expect(home.errors).toEqual([]);
     });
 });
+
+describe('Home mode picker', () => {
+    const source = read('scripts/welcome-screen.js');
+    const extract = name => source.match(new RegExp('^(?:async )?function ' + name + '\\([\\s\\S]*?^}', 'm'))[0];
+    const constant = name => source.match(new RegExp('^const ' + name + ' = [^\\n]*(?:\\n(?!const |let |function )[^\\n]*)*', 'm'))[0];
+
+    class FakeElement {
+        constructor(tagName = 'div', className = '') {
+            this.tagName = tagName.toUpperCase();
+            this.classes = new Set(className.split(/\s+/).filter(Boolean));
+            this.classList = {
+                contains: name => this.classes.has(name),
+                toggle: (name, force) => (force ? this.classes.add(name) : this.classes.delete(name), Boolean(force)),
+            };
+            this.attributes = {};
+            this.dataset = {};
+            this.children = [];
+            this.parent = null;
+            this.textContent = '';
+        }
+        get className() { return [...this.classes].join(' '); }
+        set className(value) { this.classes = new Set(String(value).split(/\s+/).filter(Boolean)); }
+        setAttribute(name, value) { this.attributes[name] = String(value); }
+        getAttribute(name) { return this.attributes[name] ?? null; }
+        set innerHTML(html) {
+            this.children = [];
+            for (const [, tagName, className, rest] of html.matchAll(/<(i|span) class="([^"]+)"([^>]*)>/g)) {
+                const child = new FakeElement(tagName, className);
+                if (/aria-hidden="true"/.test(rest)) child.setAttribute('aria-hidden', 'true');
+                this.appendChild(child);
+            }
+        }
+        appendChild(child) {
+            child.parent?.children.splice(child.parent.children.indexOf(child), 1);
+            child.parent = this;
+            this.children.push(child);
+            return child;
+        }
+        append(...children) { children.forEach(child => this.appendChild(child)); }
+        after(node) {
+            node.parent?.children.splice(node.parent.children.indexOf(node), 1);
+            node.parent = this.parent;
+            this.parent.children.splice(this.parent.children.indexOf(this) + 1, 0, node);
+        }
+        get lastElementChild() { return this.children.at(-1) ?? null; }
+        get nextElementSibling() { return this.parent?.children[this.parent.children.indexOf(this) + 1] ?? null; }
+        descendants() { return this.children.flatMap(child => [child, ...child.descendants()]); }
+        querySelector(selector) {
+            const scoped = selector.replace(':scope > ', '');
+            const pool = selector.startsWith(':scope > ') ? this.children : this.descendants();
+            return pool.find(node => scoped.split('.').filter(Boolean).every(name => node.classes.has(name))) ?? null;
+        }
+    }
+
+    function createPickerContext(activeMode, newMode = null) {
+        const context = vm.createContext({
+            document: { createElement: tag => new FakeElement(tag), body: { dataset: { neconyanChatMode: 'conversation' } } },
+            NeconyanShell: { getActiveMode: () => activeMode },
+            t: strings => strings[0],
+            translate: text => text,
+        });
+        vm.runInContext([
+            constant('WELCOME_PANEL_MODES'), constant('NECONYAN_WORKSPACE_MODES'),
+            newMode === null ? constant('NECONYAN_HOME_NEW_MODE') : `const NECONYAN_HOME_NEW_MODE = ${JSON.stringify(newMode)};`,
+            'let neconyanHomeModesCount = 0;',
+            extract('getNeconyanHomeActiveMode'), extract('createNeconyanHomeModes'), extract('placeNeconyanHomeModes'),
+        ].join('\n'), context);
+        return context;
+    }
+
+    function createHome() {
+        const actions = new FakeElement('div', 'neconyan-home-actions');
+        const primary = actions.appendChild(new FakeElement('button', 'menu_button welcomeActionButton neconyan-home-primary'));
+        const find = actions.appendChild(new FakeElement('button', 'menu_button welcomeActionButton'));
+        const root = {
+            querySelector: selector => selector === '.neconyan-home-intro > .neconyan-home-actions'
+                ? actions
+                : actions.querySelector(selector),
+        };
+        return { root, actions, primary, find };
+    }
+
+    test('renders five labelled mode buttons in rail order, marks the current one and highlights only Boxes & Kitties', () => {
+        const context = createPickerContext('story');
+        const group = context.createNeconyanHomeModes();
+        expect(group.classes.has('neconyan-home-modes')).toBe(true);
+        expect(group.classes.has('sb-advanced-only')).toBe(true);
+        expect(group.getAttribute('role')).toBe('group');
+        const [title, grid] = group.children;
+        expect(title.tagName).toBe('H2');
+        expect(title.textContent).toBe('Modes');
+        expect(group.getAttribute('aria-labelledby')).toBe(title.id);
+        const buttons = grid.children;
+        expect(buttons.map(button => button.dataset.neconyanChatMode)).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']);
+        expect(buttons.map(button => button.querySelector('.neconyan-home-mode-label').textContent)).toEqual(['Roleplay', 'Conversation', 'Meower', 'Story Mode', 'Boxes & Kitties']);
+        for (const button of buttons) {
+            expect(button.type).toBe('button');
+            expect(button.dataset.action).toBe('open-home-mode');
+            expect(button.classes.has('welcomeActionButton')).toBe(true);
+            expect(button.classes.has('neconyan-mode-button')).toBe(true);
+            expect(button.classes.has('neconyan-home-primary')).toBe(false);
+            expect(button.classes.has('menu_button')).toBe(false);
+            expect(button.getAttribute('aria-labelledby')).toBe(button.querySelector('.neconyan-home-mode-label').id);
+            expect(button.children.filter(child => child.tagName === 'I').every(icon => icon.getAttribute('aria-hidden') === 'true')).toBe(true);
+        }
+        expect(buttons.map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'true', 'false']);
+        expect(buttons[3].classes.has('is-active')).toBe(true);
+        const highlighted = buttons.filter(button => button.classes.has('neconyan-home-mode-new'));
+        expect(highlighted.map(button => button.dataset.neconyanChatMode)).toEqual(['boxes-and-kitties']);
+        const badge = highlighted[0].querySelector('.neconyan-home-mode-badge');
+        expect(badge.textContent).toBe('New');
+        expect(highlighted[0].getAttribute('aria-describedby')).toBe(badge.id);
+        expect(buttons.filter(button => button.querySelector('.neconyan-home-mode-badge'))).toHaveLength(1);
+
+        const second = context.createNeconyanHomeModes();
+        expect(second.getAttribute('aria-labelledby')).not.toBe(group.getAttribute('aria-labelledby'));
+    });
+
+    test('falls back to the body mode, then Roleplay, and retires the highlight through one constant', () => {
+        const fromBody = createPickerContext('').createNeconyanHomeModes();
+        expect(fromBody.children[1].children.find(button => button.getAttribute('aria-pressed') === 'true').dataset.neconyanChatMode).toBe('conversation');
+        const unknown = createPickerContext('advanced');
+        unknown.document.body.dataset.neconyanChatMode = 'advanced';
+        expect(unknown.getNeconyanHomeActiveMode()).toBe('roleplay');
+        const retired = createPickerContext('roleplay', '').createNeconyanHomeModes().children[1].children;
+        expect(retired).toHaveLength(5);
+        expect(retired.some(button => button.classes.has('neconyan-home-mode-new') || button.querySelector('.neconyan-home-mode-badge'))).toBe(false);
+        expect(retired.some(button => button.getAttribute('aria-describedby'))).toBe(false);
+    });
+
+    test('sits right after the primary button on full Home, last on Compact Home, and is reused', () => {
+        const context = createPickerContext('roleplay');
+        const { root, actions, primary, find } = createHome();
+        context.placeNeconyanHomeModes(root, 'full');
+        const group = actions.children[1];
+        expect(actions.children).toEqual([primary, group, find]);
+        expect(group.classes.has('neconyan-home-modes')).toBe(true);
+        context.placeNeconyanHomeModes(root, 'compact');
+        expect(actions.children).toEqual([primary, find, group]);
+        context.placeNeconyanHomeModes(root, 'list');
+        expect(actions.children).toEqual([primary, group, find]);
+        expect(actions.descendants().filter(node => node.classes.has('neconyan-home-modes'))).toHaveLength(1);
+
+        const missing = { querySelector: () => null };
+        expect(() => context.placeNeconyanHomeModes(missing, 'full')).not.toThrow();
+        expect(source).toContain('placeNeconyanHomeModes(root, safeMode);');
+        expect(extract('setWelcomePanelMode')).toContain('placeNeconyanHomeModes(root, safeMode);');
+    });
+
+    test('mode buttons use the shared shell mode route and ignore unknown modes', async () => {
+        const calls = [];
+        const context = vm.createContext({ activateNeconyanModeFromWelcome: async mode => calls.push(mode) });
+        vm.runInContext(constant('NECONYAN_WORKSPACE_MODES') + '\n' + extract('handleWelcomeAction'), context);
+        for (const mode of ['boxes-and-kitties', 'conversation', 'roleplay', 'advanced']) {
+            await context.handleWelcomeAction({ dataset: { action: 'open-home-mode', neconyanChatMode: mode } });
+        }
+        expect(calls).toEqual(['boxes-and-kitties', 'conversation', 'roleplay']);
+    });
+
+    test('styles live in the deferred menus sheet with accent tokens and no blocking cost', () => {
+        const menus = read('css/neconyan-menus.css');
+        const block = menus.slice(menus.indexOf('.neconyan-home-modes'));
+        expect(block.length).toBeGreaterThan(0);
+        expect(block).toContain('container-type: inline-size');
+        expect(block).toContain('var(--neco-ginger)');
+        expect(block).toContain('var(--neco-on-accent)');
+        expect(block).toContain('min-height: 46px');
+        expect(block).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+        expect(block).not.toContain('!important');
+        expect(block).not.toMatch(/backdrop-filter|transition|animation/);
+        for (const sheet of ['neconyan.css', 'neconyan-home.css', 'neconyan-calico.css', 'neconyan-home-compact.css']) {
+            expect(read(`css/${sheet}`)).not.toContain('neconyan-home-mode');
+        }
+    });
+});

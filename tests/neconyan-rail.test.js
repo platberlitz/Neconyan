@@ -462,6 +462,21 @@ describe('Neconyan workspace rail behavior', () => {
         expect(tabsSource).not.toContain('\'data-neconyan-mode\': definition.id');
     });
 
+    test('Home, the sidebar and the shell share one ordered list of modes', () => {
+        const welcomeModesSource = welcomeSource.match(/^const NECONYAN_WORKSPACE_MODES = [\s\S]*?^\]\);/m)?.[0] ?? '';
+        const tabsModesSource = tabsSource.match(/^const NECONYAN_MODE_DEFINITIONS = [\s\S]*?^\]\);/m)?.[0] ?? '';
+        expect(welcomeModesSource).not.toBe('');
+        expect(tabsModesSource).not.toBe('');
+        const context = vm.createContext({});
+        vm.runInContext(`${welcomeModesSource}\n${tabsModesSource}\nthis.home = NECONYAN_WORKSPACE_MODES; this.shell = NECONYAN_MODE_DEFINITIONS;`, context);
+        const pick = list => list.map(({ id, label, icon }) => ({ id, label, icon }));
+        expect(pick(context.home)).toEqual(pick(context.shell));
+        expect(context.home.map(mode => mode.id)).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']);
+        expect(getWelcomeFunctionSource('createNeconyanRailModeButton')).toContain('NECONYAN_WORKSPACE_MODES');
+        expect(welcomeSource).toContain('for (const { id } of NECONYAN_WORKSPACE_MODES)');
+        expect(welcomeSource).toMatch(/^const NECONYAN_HOME_NEW_MODE = 'boxes-and-kitties';$/m);
+    });
+
     test('tutorial keeps its step on failed save, rejects duplicate clicks and allows retry', async () => {
         class Element {
             dataset = { tutorialExpanded: 'true', tutorialIndex: '3' };

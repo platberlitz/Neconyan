@@ -720,3 +720,31 @@ body.neconyan .sb-chat-picker .sb-select-picker-clear { flex-shrink: 0; padding:
 .sb-chat-picker-row.is-current .sb-select-picker-check { color: var(--neco-ink); }
 .sb-select-picker .sb-chat-picker-row-meta { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow-wrap: anywhere; }
 
+
+body.neconyan .neconyan-home-modes { display: grid; grid-column: 1 / -1; gap: 8px; min-width: 0; container-type: inline-size; }
+body.neconyan .neconyan-home .neconyan-home-modes-title { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--neco-ink); font-size: 15px; font-weight: 650; line-height: 20px; }
+body.neconyan .neconyan-home-modes-title::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--neco-ink) 22%, transparent), transparent); }
+body.neconyan .neconyan-home-modes-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode { --neconyan-home-mode-edge: color-mix(in srgb, var(--neco-ink) 67%, var(--neco-ginger)); position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 46px; margin: 0; padding: 6px 8px; border: 2px solid transparent; background: var(--neco-surface); color: var(--neco-ink); font-size: 13px; font-weight: 650; line-height: 1.3; text-align: center; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode::before { content: ''; position: absolute; inset: -2px; border: 1px solid color-mix(in srgb, var(--neco-border) 78%, var(--neco-ginger)); border-radius: inherit; pointer-events: none; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode:last-child:nth-child(odd) { grid-column: 1 / -1; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode > i:first-child { flex: none; font-size: 17px; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode:not([aria-pressed='true']) > i:first-child { color: var(--neconyan-home-mode-edge); }
+body.neconyan .neconyan-home-modes .neconyan-home-mode-tick { display: none; position: absolute; top: -6px; right: -2px; width: 15px; height: 15px; border: 1px solid var(--neconyan-home-mode-edge); border-radius: 50%; background: var(--neco-surface); color: var(--neconyan-home-mode-edge); font-size: 8px; place-items: center; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode:hover, body.neconyan .neconyan-home-modes .neconyan-home-mode:focus-visible { border-color: color-mix(in srgb, var(--neco-ink) 75%, var(--neco-ginger-hover)); outline: none; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode:hover::before, body.neconyan .neconyan-home-modes .neconyan-home-mode:focus-visible::before, body.neconyan .neconyan-home-modes .neconyan-home-mode[aria-pressed='true']::before { display: none; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode.neconyan-mode-button[aria-pressed='true'] { border-color: var(--neconyan-home-mode-edge); background: color-mix(in srgb, var(--neco-ginger) 7%, var(--neco-surface)); color: var(--neco-ink); }
+body.neconyan .neconyan-home-modes .neconyan-home-mode[aria-pressed='true'] .neconyan-home-mode-tick { display: grid; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode-new { background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface)); }
+body.neconyan .neconyan-home-modes .neconyan-home-mode-new::before { border-color: var(--neconyan-home-mode-edge); }
+body.neconyan .neconyan-home-modes .neconyan-home-mode-new > i:first-child { font-size: 21px; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode.neconyan-home-mode-new[aria-pressed='true'] { background: color-mix(in srgb, var(--neco-ginger) 18%, var(--neco-surface)); }
+body.neconyan .neconyan-home-modes .neconyan-home-mode-badge { flex: none; padding: 2px 8px; border-radius: 12px; background: var(--neco-ginger); color: var(--neco-on-accent); font-size: 12px; font-weight: 700; line-height: 16px; }
+@container (min-width: 48em) {
+    body.neconyan .neconyan-home-modes-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.55fr); }
+    body.neconyan .neconyan-home-modes .neconyan-home-mode:last-child:nth-child(odd) { grid-column: auto; }
+}
+@container (max-width: 18em) {
+    body.neconyan .neconyan-home-modes-grid { grid-template-columns: minmax(0, 1fr); }
+}

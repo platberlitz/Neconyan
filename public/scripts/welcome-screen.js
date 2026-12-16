@@ -53,7 +53,7 @@ const AGENT_PROMPT_TRANSFORM_HISTORY_KEY = 'inChatAgentTransformHistory';
 const WELCOME_TUTORIAL_STEPS = Object.freeze([
     { speaker: 'Miso', image: 'img/neconyan/tour/tour-01-miso-connect.webp?v=20260916-assistants', title: 'First paws: connect a model', body: 'Meowlcome~! Before anything else, you need something, that LLM thing, to connect to Neconyan before you can get to talk. This still feels like magic to me, I get so excited every single time!\nCheck **Connections** to select a provider and paste your key in after deciding on the backend.', hint: 'Take your time finding the key! I once waited forty minutes waiting for the train at the other side, so… hehe. Tell me if it connects, I wanna cheer!', actions: [{ label: 'Open connections', type: 'open-tab', value: 'left:api' }] },
     { speaker: 'Miso', image: 'img/neconyan/tour/tour-02-miso-characters.webp?v=20260916-assistants', title: 'Meet your chat pal', body: 'Now, who are we meeting? This is my favourite part, honestly! Create a character or import one, then choose Open chat, and if a line on the card reads wrong later, Edit card is where you change what is written on it.', hint: 'Taro, Nori and I can draft a card or suggest an edit when your model supports tools, but we ask first and you approve every change; nothing is saved until you say so. I will still be excited about it, but I will wait until you say the magic word yes!', actions: [{ label: 'Open characters', type: 'open-characters-menu' }, { label: 'Try a temporary chat', type: 'open-temporary-chat' }] },
-    { speaker: 'Taro', image: 'img/neconyan/tour/tour-03-taro-modes.webp?v=20260916-assistants', title: 'Four ways to chat', body: 'Four workspaces, each with one job: Roleplay is the usual chat, Conversation is reminiscent of Signal and Telegram, Meower is a social media, and Story Mode gives you a co-writing interface.', hint: 'Switch whenever you like, because your draft survives the move; I expected it to, and then I checked, which is the order I prefer, and the order matters purr me. … Tell me that was funny.', actions: [{ label: 'Use Roleplay', type: 'open-roleplay' }, { label: 'Open Conversation', type: 'open-conversation' }, { label: 'Open Meower', type: 'open-meower' }, { label: 'Open Story Mode', type: 'open-story' }] },
+    { speaker: 'Taro', image: 'img/neconyan/tour/tour-03-taro-modes.webp?v=20260916-assistants', title: 'Modes', body: 'Use Home to switch between Roleplay, Conversation, Meower, Story Mode and Boxes & Kitties.', hint: 'Switch whenever you like, because your draft survives the move; I expected it to, and then I checked, which is the order I prefer, and the order matters purr me. … Tell me that was funny.', actions: [{ label: 'Use Roleplay', type: 'open-roleplay' }, { label: 'Open Conversation', type: 'open-conversation' }, { label: 'Open Meower', type: 'open-meower' }, { label: 'Open Story Mode', type: 'open-story' }] },
     { speaker: 'Nori', image: 'img/neconyan/tour/tour-04-nori-lorebooks.webp?v=20260916-assistants', title: 'A purrfect place for every detail', body: 'That side character with the terrible secret deserves an address, so make a lorebook, then add entries with the keywords that should pull them into a scene; folders are how you find them again once the pile grows.', hint: 'Back to library keeps your draft, and deleting a folder drops its books into Unfiled rather than the bin, so the character is out of my paper pile but still in the story. I would claim I invented libraries, but I am lying; the pile was here first.', actions: [{ label: 'Open lorebooks', type: 'open-tab', value: 'characters:world-info' }] },
     { speaker: 'Taro', image: 'img/neconyan/tour/tour-05-taro-agents.webp?v=20260916-assistants', title: 'Give Agents a paw', body: 'Each agent has a job you specify, or pick a built-in one created by our maker. I’m paw-sitive this will improve your roleplaying and writing experience. Check for any agents you might like, transfer the trackers to Companion if you so wish… just make sure to leave me some fish.', hint: '… Okay, I can explain better. They can change your reply or run alongside the generation as extra context. Happy, hmm?', actions: [{ label: 'Open agents', type: 'open-tab', value: 'left:agents' }, { label: 'Model presets', type: 'open-tab', value: 'left:presets' }] },
     { speaker: 'Nori', image: 'img/neconyan/tour/tour-06-nori-extensions.webp?v=20260916-assistants', title: 'Find your extra tools', body: 'Neconyan has its own included tools and extensions. You can see ‘em in the sidebar, no problem. The third-party extensions you install are in Extensions. Wow, who’da thunk?', hint: 'Make sure to check first if any of the bundled tools fit your purpose before scouring around for others. I’m territorial, you know… hehe, kidding!', actions: [{ label: 'Open extensions', type: 'open-tab', value: 'right:extensions' }] },
@@ -99,6 +99,16 @@ const WELCOME_PANEL_MODES = Object.freeze({
     compact: 'compact',
     list: 'list',
 });
+const NECONYAN_WORKSPACE_MODES = Object.freeze([
+    Object.freeze({ id: 'roleplay', label: 'Roleplay', icon: 'fa-masks-theater' }),
+    Object.freeze({ id: 'conversation', label: 'Conversation', icon: 'fa-comments' }),
+    Object.freeze({ id: 'meower', label: 'Meower', icon: 'fa-paw' }),
+    Object.freeze({ id: 'story', label: 'Story Mode', icon: 'fa-feather-pointed' }),
+    Object.freeze({ id: 'boxes-and-kitties', label: 'Boxes & Kitties', icon: 'fa-dice-d20' }),
+]);
+/* The Home mode picker marks this mode 'New'; set it to '' once the launch highlight retires. */
+const NECONYAN_HOME_NEW_MODE = 'boxes-and-kitties';
+let neconyanHomeModesCount = 0;
 const recentChatsSettingsKey = 'recentChatsSettings';
 
 const DEFAULT_MAX_DISPLAYED = 15;
@@ -742,6 +752,8 @@ function setWelcomePanelMode(root, mode, { persist = true } = {}) {
         root.closest('#neconyan-home-host')?.scrollTo({ top: 0 });
     }
 
+    placeNeconyanHomeModes(root, safeMode);
+
     root.querySelectorAll('[data-welcome-panel-mode-target]').forEach((button) => {
         const isActive = button.getAttribute('data-welcome-panel-mode-target') === safeMode;
         button.classList.toggle('is-active', isActive);
@@ -753,6 +765,69 @@ function setWelcomePanelMode(root, mode, { persist = true } = {}) {
 
     if (persist) {
         setWelcomeUiPreference(welcomePanelModeKey, safeMode);
+    }
+}
+
+function getNeconyanHomeActiveMode() {
+    const mode = globalThis.NeconyanShell?.getActiveMode?.() || document.body?.dataset.neconyanChatMode;
+    return NECONYAN_WORKSPACE_MODES.some(entry => entry.id === mode) ? mode : 'roleplay';
+}
+
+function createNeconyanHomeModes() {
+    const idBase = `neconyan-home-modes-${++neconyanHomeModesCount}`;
+    const activeMode = getNeconyanHomeActiveMode();
+    const group = document.createElement('div');
+    group.className = 'neconyan-home-modes sb-advanced-only';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-labelledby', `${idBase}-title`);
+    const title = document.createElement('h2');
+    title.id = `${idBase}-title`;
+    title.className = 'neconyan-home-modes-title';
+    title.textContent = t`Modes`;
+    const grid = document.createElement('div');
+    grid.className = 'neconyan-home-modes-grid';
+
+    for (const mode of NECONYAN_WORKSPACE_MODES) {
+        const isNew = mode.id === NECONYAN_HOME_NEW_MODE;
+        const isActive = mode.id === activeMode;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'welcomeActionButton neconyan-mode-button neconyan-home-mode';
+        button.classList.toggle('neconyan-home-mode-new', isNew);
+        button.classList.toggle('is-active', isActive);
+        button.dataset.action = 'open-home-mode';
+        button.dataset.neconyanChatMode = mode.id;
+        button.setAttribute('aria-pressed', String(isActive));
+        button.setAttribute('aria-labelledby', `${idBase}-${mode.id}`);
+        button.innerHTML = `<i class="fa-solid ${mode.icon}" aria-hidden="true"></i><span class="neconyan-home-mode-label"></span>${isNew ? '<span class="neconyan-home-mode-badge"></span>' : ''}<i class="fa-solid fa-check neconyan-home-mode-tick" aria-hidden="true"></i>`;
+        const label = button.querySelector('.neconyan-home-mode-label');
+        label.id = `${idBase}-${mode.id}`;
+        label.textContent = translate(mode.label);
+        const badge = button.querySelector('.neconyan-home-mode-badge');
+        if (badge) {
+            badge.id = `${idBase}-new`;
+            badge.textContent = t`New`;
+            button.setAttribute('aria-describedby', badge.id);
+        }
+        grid.appendChild(button);
+    }
+
+    group.append(title, grid);
+    return group;
+}
+
+function placeNeconyanHomeModes(root, mode) {
+    const actions = root.querySelector('.neconyan-home-intro > .neconyan-home-actions');
+    if (!actions) {
+        return;
+    }
+
+    const group = root.querySelector('.neconyan-home-modes') || createNeconyanHomeModes();
+    const primary = mode === WELCOME_PANEL_MODES.compact ? null : actions.querySelector(':scope > .neconyan-home-primary');
+    if (primary) {
+        if (primary.nextElementSibling !== group) primary.after(group);
+    } else if (actions.lastElementChild !== group) {
+        actions.appendChild(group);
     }
 }
 
@@ -1252,6 +1327,13 @@ async function handleWelcomeAction(button) {
         case 'open-meower':
         case 'open-story': {
             await activateNeconyanModeFromWelcome(action === 'open-meower' ? 'meower' : 'story');
+            break;
+        }
+        case 'open-home-mode': {
+            const mode = button.dataset.neconyanChatMode;
+            if (NECONYAN_WORKSPACE_MODES.some(entry => entry.id === mode)) {
+                await activateNeconyanModeFromWelcome(mode);
+            }
             break;
         }
         case 'open-characters-menu':
@@ -2676,8 +2758,9 @@ function watchNeconyanRailSimpleLabels() {
 }
 
 function createNeconyanRailModeButton(mode) {
-    const label = { story: 'Story Mode', 'boxes-and-kitties': 'Boxes & Kitties' }[mode] || mode[0].toUpperCase() + mode.slice(1);
-    const icon = { roleplay: 'fa-masks-theater', conversation: 'fa-comments', meower: 'fa-paw', story: 'fa-feather-pointed', 'boxes-and-kitties': 'fa-dice-d20' }[mode] || 'fa-circle';
+    const definition = NECONYAN_WORKSPACE_MODES.find(entry => entry.id === mode);
+    const label = definition?.label || mode[0].toUpperCase() + mode.slice(1);
+    const icon = definition?.icon || 'fa-circle';
     const button = createNeconyanRailButton({ label, icon, onClick: () => {
         const activation = globalThis.NeconyanShell?.activateMode?.(mode);
         if (activation === undefined) {
@@ -3046,8 +3129,8 @@ function ensureNeconyanRail() {
 
     const modeNav = rail.querySelector('[data-neconyan-mode-nav]');
     if (modeNav instanceof HTMLElement) {
-        for (const mode of ['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']) {
-            modeNav.appendChild(createNeconyanRailModeButton(mode));
+        for (const { id } of NECONYAN_WORKSPACE_MODES) {
+            modeNav.appendChild(createNeconyanRailModeButton(id));
         }
     }
 
