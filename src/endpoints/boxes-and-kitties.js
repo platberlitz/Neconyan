@@ -1097,21 +1097,12 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
         for (const frame of replay.frames) {
             if (frame.event === 'state') continue;
             send(frame.event || frame.data?.type || 'message', frame.data, frame.id);
-            if (isTerminal(frame)) {
-                close();
-                return;
-            }
         }
         if (snapshot.cursor > lastSentCursor) lastSentCursor = snapshot.cursor;
     } else {
         send('state', { type: 'state', view }, snapshot.cursor > 0 ? snapshot.cursor : null);
         if (snapshot.liveStory) {
             send('story-snapshot', { type: 'story-snapshot', ...snapshot.liveStory }, null);
-        }
-        const terminal = replay?.frames.find(isTerminal);
-        if (terminal) {
-            deliverFrame(terminal);
-            return;
         }
     }
 
