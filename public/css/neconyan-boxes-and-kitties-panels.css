@@ -264,6 +264,7 @@
 }
 
 #bk-root .bk-vm-card[data-bk-place='current'] {
+    grid-column: 1 / -1;
     border-color: var(--neco-ginger);
     background: color-mix(in oklab, var(--neco-ginger) 14%, var(--neco-surface));
     box-shadow: 0 0 0 2px color-mix(in oklab, var(--neco-ginger) 18%, transparent);
@@ -673,6 +674,8 @@
 
 #bk-root .bk-jr-journal .bk-journal-list li {
     position: relative;
+    padding-inline-start: 0.25rem;
+    border-inline-start: 0;
     line-height: 1.48;
     font-size: 0.9rem;
 }
@@ -680,8 +683,9 @@
 #bk-root .bk-jr-journal .bk-journal-list li::before {
     content: '';
     position: absolute;
-    left: -1.16rem;
+    left: calc(-0.85rem - 1px);
     top: 0.45rem;
+    translate: -50% 0;
     width: 8px;
     height: 8px;
     border-radius: 50%;

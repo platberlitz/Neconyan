@@ -91,19 +91,22 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
     const spineOf = item => spine(item, { kittyless, onOpen: actions.openChronicle, onLoadSave: actions.loadSave, onRemove: actions.removeCampaign });
     const rail = h('div', { class: 'bk-rail', role: 'group', 'aria-label': 'Hall of Records' }, items.map(spineOf));
     let cursor = archive?.cursor;
+    const failed = h('p', { class: 'bk-quiet', role: 'status', text: 'Could not load older games. Try again.' });
     const more = cursor && actions.moreArchive ? button('Load older', {
         iconName: 'fa-clock-rotate-left',
         className: 'bk-hall-more',
         onclick: async () => {
             more.disabled = true;
             const page = await actions.moreArchive(cursor).catch(() => null);
+            failed.remove();
             if (page) {
                 const added = (page.items || []).filter(item => !rail.querySelector(`[data-chronicle-id="${item.id}"]`)).map(spineOf);
                 rail.append(...added);
                 cursor = page.cursor;
                 more.hidden = !cursor;
-                if (!cursor) (added[0]?.querySelector('.bk-spine') || added[0])?.focus({ preventScroll: true });
-            }
+                const next = added[0] || rail.lastElementChild;
+                if (!cursor) (next?.querySelector('.bk-spine') || next)?.focus({ preventScroll: true });
+            } else more.after(failed);
             more.disabled = false;
         },
     }) : null;
