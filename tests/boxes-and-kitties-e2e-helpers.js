@@ -1,5 +1,6 @@
 /* global document, getComputedStyle, innerWidth, matchMedia, window */
-import { expect } from '@playwright/test';
+import { expect, webkit } from '@playwright/test';
+import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 
 // Shared steps for the Boxes & Kitties browser suites. Every suite runs on the owned, disposable
 // server from neconyan-conversation-durable-fixture.js, so campaigns never touch a shared account.
@@ -25,6 +26,46 @@ export async function openAccount(app, { phone = false, activeConnection = false
     const page = await account.open({ workspace: false, timeout: 30000 });
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
     return { account, page };
+}
+
+// Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
+// backdrop filters at a few frames per second, so they are dropped for frame sampling. Results are
+// inferred for iOS, not measured on an iPhone. The caller closes the returned browser.
+export async function openWebKitAccount(app, { phone = false } = {}) {
+    await app.account({
+        phone,
+        seedConversation: false,
+        activeConnection: false,
+        configureSettings: saved => {
+            saved.oai_settings = { ...(saved.oai_settings || {}), custom_url: '', custom_model: '' };
+        },
+    });
+    const browser = await webkit.launch({ headless: true });
+    const context = await browser.newContext({
+        ...(phone ? IPHONE_SAFARI_CONTEXT : {}),
+        baseURL: app.url,
+        viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 },
+        serviceWorkers: 'block',
+    });
+    const csrf = await (await context.request.get('/csrf-token', { headers: { Connection: 'close' } })).json();
+    await context.request.post('/api/users/login', {
+        headers: { 'X-CSRF-Token': csrf.token, Connection: 'close' },
+        data: { handle: 'default-user', password: '' },
+    });
+    if (phone) await installIPhoneSafari(context, { standalone: false });
+    const page = await context.newPage();
+    await page.route('**/api/server-admin/status', route => route.fulfill({ json: { repository: { isRepo: false } } }));
+    await page.addInitScript(() => window.addEventListener('neconyan:ready', () => { window.durableFixtureAppReady = true; }, { once: true }));
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'), undefined, { timeout: 60000 });
+    await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 60000 });
+    const skip = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
+    if (await skip.isVisible().catch(() => false)) await skip.click();
+    await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; } * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' });
+    if (phone) await applyIOSOnlyCss(page);
+    await openMode(page);
+    if (phone) await applyIOSOnlyCss(page);
+    return { browser, context, page };
 }
 
 export async function openMode(page) {
