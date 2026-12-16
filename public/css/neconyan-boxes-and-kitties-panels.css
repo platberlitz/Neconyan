@@ -301,11 +301,6 @@
     min-width: 0;
 }
 
-#bk-root .bk-vt-tier {
-    font-size: 0.76rem;
-    letter-spacing: 0.02em;
-}
-
 #bk-root .bk-vt-bars {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -336,21 +331,6 @@
     margin-bottom: 0.3rem;
 }
 
-#bk-root .bk-vt-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.32rem;
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: color-mix(in oklab, var(--neco-ink) 78%, var(--neco-muted));
-}
-
-#bk-root .bk-vt-num {
-    font-variant-numeric: tabular-nums;
-    font-size: 0.84rem;
-    white-space: nowrap;
-}
-
 #bk-root .bk-vt-track {
     height: 8px;
     border-radius: 999px;
@@ -377,23 +357,6 @@
 
 :root[data-sb-theme='windows-98'] #bk-root :is(.bk-sheet, .bk-cast, .bk-map, .bk-notes) .bk-quiet {
     color: var(--neco-ink);
-}
-
-#bk-root .bk-vt-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem;
-}
-
-#bk-root .bk-vt-pill {
-    margin: 0;
-    padding: 0.35rem 0.6rem;
-    border-radius: 999px;
-    border: 1px solid var(--neco-border);
-    background: var(--neco-surface);
-    font-size: 0.82rem;
-    font-weight: 600;
 }
 
 #bk-root .bk-vt-section {
@@ -490,6 +453,7 @@
 
 #bk-root .bk-vt-tier {
     font-size: 0.78rem;
+    letter-spacing: 0.02em;
 }
 
 #bk-root .bk-vt-card {
@@ -509,11 +473,15 @@
     display: inline-flex;
     align-items: center;
     gap: 0.36rem;
+    font-size: 0.78rem;
     font-weight: 600;
+    color: color-mix(in oklab, var(--neco-ink) 78%, var(--neco-muted));
 }
 
 #bk-root .bk-vt-num {
     font-variant-numeric: tabular-nums;
+    font-size: 0.84rem;
+    white-space: nowrap;
 }
 
 #bk-root .bk-vt-track > span {
