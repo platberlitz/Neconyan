@@ -400,9 +400,16 @@ for (const change of ['same-name profile', 'new destination', 'edited preset']) 
             let failure;
             let stage = 'waiting for the Story swipe submission';
             await page.route('**/api/roleplay/workflow/submit', async route => {
+                let resume;
                 try {
                     submitted = route.request().postDataJSON();
                     stage = 'changing the saved settings';
+                    // Retry has already built its request. Finish pending page saves
+                    // and keep autosave out of the external edit until admission.
+                    resume = await page.evaluateHandle(async () => {
+                        const { pauseSettingsForAccountImport } = await import('/script.js');
+                        return pauseSettingsForAccountImport({ flush: false });
+                    });
                     const settings = JSON.parse((await fixture.envelope()).settings);
                     const profile = settings.extension_settings.connectionManager.profiles.find(p => p.id === 'studio-bound');
                     if (change === 'same-name profile') Object.assign(profile, { id: 'another-id', name: 'studio-bound', model: active.model, 'api-url': active.url });
@@ -418,6 +425,9 @@ for (const change of ['same-name profile', 'new destination', 'edited preset']) 
                 } catch (error) {
                     failure = new Error(`${change} failed while ${stage}`, { cause: error });
                     await route.fulfill({ status: 400, json: { error: 'Fixture could not exercise admission.' } }).catch(() => {});
+                } finally {
+                    await resume?.evaluate(release => release());
+                    await resume?.dispose();
                 }
             }, { times: 1 });
             await page.evaluate(() => {
