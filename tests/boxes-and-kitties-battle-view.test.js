@@ -100,7 +100,7 @@ describe('Boxes & Kitties battle view', () => {
         const { battle, draw } = mountBattle();
         draw(battleView());
         const speaking = () => battle.stage.querySelectorAll('.bk-order-pip[data-bk-speaking="true"]').map(pip => pip.dataset.actorId);
-        expect(battle.stage.querySelectorAll('.bk-order-pip').map(pip => pip.textContent)).toEqual(['Alex', 'Alex', 'Brute']);
+        expect(battle.stage.querySelectorAll('.bk-order-pip').map(pip => pip.textContent)).toEqual(['Alex Reed', 'Alex Thorn', 'Brute']);
         battle.setSpeaker({ actorId: 'foe-a', text: 'Hold still.' });
         expect(speaking()).toEqual(['foe-a']);
         battle.setSpeaker({ actorId: 'pc', text: 'Never.' });

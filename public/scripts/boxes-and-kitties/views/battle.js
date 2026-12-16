@@ -15,7 +15,6 @@ import { resolveActorArt } from '../shared/actor-art.js';
 
 export const DECK_PHONE_CARDS = 6;
 const PHONE_FOES = 3;
-const ORDER_LIMIT = 5;
 
 const namesOf = b => Object.fromEntries((b?.actors || []).map(a => [a.id, a.name]));
 const intentsOf = b => Object.fromEntries((b?.intents || []).map(i => [i.enemyId, i]));
@@ -142,14 +141,15 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         const order = Array.isArray(b.likelyOrder) ? b.likelyOrder : [];
         if (!order.length) return null;
         const byId = Object.fromEntries((b.actors || []).map(a => [a.id, a]));
-        const items = order.slice(0, ORDER_LIMIT).map(id => byId[id]).filter(Boolean);
+        const items = order.map(id => byId[id]).filter(Boolean);
+        const first = a => a.name.trim().split(/\s+/)[0];
         if (!items.length) return null;
         return h('div', { class: 'bk-order-strip bk-rail', role: 'group', 'aria-label': 'Likely order' }, [
             h('span', { class: 'bk-order-label', text: 'Likely order' }),
             ...items.map((a, i) => h('span', {
                 class: 'bk-order-pip', 'data-i18n-ignore': 'true',
                 dataset: { actorId: a.id, bkSide: a.side === 'party' ? 'party' : 'foe', bkFirst: String(i === 0), bkSpeaking: String(liveSpeaker?.actorId === a.id) },
-                text: a.name.split(/\s+/)[0],
+                text: items.filter(o => first(o) === first(a)).length > 1 ? a.name : first(a),
             })),
         ]);
     }
