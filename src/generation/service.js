@@ -14,7 +14,7 @@ import { handleChatCompletionsBias, handleChatCompletionsStatus } from '../endpo
 import { fail, hash } from '../mewmory/core.js';
 import { readJsonShared } from '../mewmory/store.js';
 import { isDefiniteProviderRefusal, providerRefused, providerStep, providerNotDispatched, readArtifact, writeArtifact } from '../jobs/artifacts.js';
-import { buildChatProfileRequest, resolveGenerationProfile } from './profiles.js';
+import { activeSamplerSnapshot, buildChatProfileRequest, resolveGenerationProfile } from './profiles.js';
 import { buildTextProfileRequest } from './text-request.js';
 import { prepareActiveRegex, applyActiveRegex } from './active-regex.js';
 import { cleanGeneratedText, cleanScopedTextResponse, createRawPrompt, extractMessageFromData, extractJsonFromData, normalizeContentText, removePartialStops } from '../../public/scripts/generation-format.js';
@@ -170,7 +170,7 @@ export async function fetchChatProfileModels({ context, material, signal, fetch:
 }
 
 /** Execute a bound Chat Completion profile without browser globals or credential persistence. */
-export async function runChatProfile({ context, binding, messages, maxTokens, macroEnvironment,
+export async function runChatProfile({ context, binding, messages, maxTokens, macroEnvironment, samplerMetadata,
     ephemeralStops = [], userName = 'User', characterName = 'Character', groupNames = [], fetchReasoningModels,
     signal, fetch: fetchImpl, jobContext, modelOverride = '', overridePayload = {}, rawOptions = {}, beforeDispatch, validatePrompt, stream = false, preparedText, cfgValues, preparedMessages = false, onProviderStep, onStream, functionTools = [], generationType = 'quiet', lastAssistant = null, stepNamespace = '', captureMacroState = false, parseInlineReasoning = false, onPromptReady,
 } = {}) {
@@ -204,7 +204,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         fail('Structured request controls require a Chat Completion connection.', 409);
     }
     if (binding?.backend === 'text' || raw) {
-        const options = { context, binding, macroEnvironment, ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, maxTokens, preparedText, cfgValues, functionTools, generationType, lastAssistant };
+        const options = { context, binding, samplerMetadata, macroEnvironment, ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, maxTokens, preparedText, cfgValues, functionTools, generationType, lastAssistant };
         const key = hash({ binding, messages, maxTokens, ephemeralStops, userName, characterName, groupNames, modelOverride, overridePayload, ...(generationType !== 'quiet' ? { generationType } : {}),
             ...(stream ? { stream: true } : {}), ...(raw || Object.keys(rawOptions).length ? { rawOptions } : {}), ...(preparedText !== undefined ? { preparedText } : {}), ...(cfgValues ? { cfgValues } : {}),
             ...(preparedMessages ? { preparedMessages: true } : {}), ...(functionTools.length ? { functionTools } : {}), ...(lastAssistant !== null ? { lastAssistant } : {}), ...(stepNamespace ? { stepNamespace } : {}) });
@@ -354,7 +354,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     return jobContext ? providerStep(jobContext, key, call) : call();
 }
 
-async function prepareChatRequest({ context, binding, messages, maxTokens, macroEnvironment, ephemeralStops,
+async function prepareChatRequest({ context, binding, samplerMetadata, messages, maxTokens, macroEnvironment, ephemeralStops,
     userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions = {}, functionTools = [], generationType = 'quiet', lastAssistant = null, captureCleanupStops }, material) {
     const saved = readJsonShared(path.join(context.directories.root, 'settings.json'), {});
     const power = { ...saved.power_user, ...material?.power };
@@ -422,12 +422,35 @@ async function prepareChatRequest({ context, binding, messages, maxTokens, macro
         if (!getNanoGptServiceTiers(record, settings).includes(tier)) fail('The selected model does not support this service tier.', 409);
         return tier;
     };
+    // An accepted active declaration controls sampling only. Tier and reasoning
+    // checks still use their own evidence, including after a provider restart.
+    const nanoMetadata = (model, supplied, record, { quietBypass = false } = {}) => {
+        const matching = supplied?.source === 'nanogpt' && supplied.model === model ? supplied : undefined;
+        const catalogue = record ? buildChatCompletionSamplerMetadata('nanogpt', model, record) : undefined;
+        const accepted = samplerMetadata && model === material.profile.model
+            ? activeSamplerSnapshot(material, samplerMetadata) : null;
+        const hasSamplers = matching && ['supported_parameters', 'sampling_parameters', 'open_weights'].some(key => Object.hasOwn(matching, key));
+        const samplers = accepted ?? (hasSamplers ? matching : catalogue ?? matching);
+        if (!samplers) return undefined;
+        // Quiet profiles without a preset previously consulted tier data for
+        // reasoning only through the optional discovery path below.
+        const reasoning = matching ?? (quietBypass ? undefined : catalogue);
+        const metadata = { ...samplers };
+        if (reasoning && Object.hasOwn(reasoning, 'reasoning_efforts')) metadata.reasoning_efforts = reasoning.reasoning_efforts;
+        else delete metadata.reasoning_efforts;
+        return metadata;
+    };
+    const getTierMetadata = async payload => {
+        const catalog = await getCatalog('nanogpt');
+        return nanoMetadata(payload.model, payload.model_sampler_metadata, catalog.find(item => item.id === payload.model), { quietBypass: true });
+    };
     const generate = async (settings, model, _type, input) => {
         const source = settings.chat_completion_source;
         const needsCatalog = source === 'electronhub' || (source === 'nanogpt' && ['flex', 'priority'].includes(settings.nanogpt_service_tier));
         let catalog = needsCatalog ? await getCatalog(source) : undefined;
         const record = catalog?.find(item => item.id === model);
-        let metadata = settings.model_sampler_metadata || (record ? buildChatCompletionSamplerMetadata(source, model, record) : undefined);
+        let metadata = source === 'nanogpt' ? nanoMetadata(model, settings.model_sampler_metadata, record)
+            : settings.model_sampler_metadata || (record ? buildChatCompletionSamplerMetadata(source, model, record) : undefined);
         if (needsReasoningEvidence(source)) {
             // A late tier override needs a strict lookup too. Reuse it for reasoning without changing sampler selection.
             if (source === 'nanogpt' && ['flex', 'priority'].includes(overridePayload.service_tier)) await getCatalog(source);
@@ -463,7 +486,7 @@ async function prepareChatRequest({ context, binding, messages, maxTokens, macro
             getSamplerMetadata: () => metadata,
         }, { jsonSchema: rawOptions.jsonSchema, cacheScope: rawOptions.cacheScope });
     };
-    const payload = await buildChatProfileRequest(context.directories, binding, structuredClone(messages), maxTokens, generate, { modelOverride, overridePayload, rawOptions, generationType });
+    const payload = await buildChatProfileRequest(context.directories, binding, structuredClone(messages), maxTokens, generate, { modelOverride, overridePayload, rawOptions, generationType, getTierMetadata });
     if (captureCleanupStops) captureCleanupStops(getStoppingStrings());
     // Quiet requests on profiles without a preset skip the request builder that registers tools.
     if (functionTools.length && !payload.tools) Object.assign(payload, { tools: structuredClone(functionTools), tool_choice: 'auto' });

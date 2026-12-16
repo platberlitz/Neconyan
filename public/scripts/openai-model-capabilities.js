@@ -98,6 +98,81 @@ function uniqueKnownKeys(keys) {
     return [...new Set(keys)].filter(key => SAMPLER_KEY_SET.has(key));
 }
 
+/** Explicit lists replace the legacy header even if both lists are empty. */
+export function getNanoGptSamplerRoute(route = {}) {
+    const { nanogpt_allowed_providers: allowed = [], nanogpt_ignored_providers: ignored = [], nanogpt_provider: legacy = '' } = route;
+    if (route.nanogpt_allowed_providers === undefined && route.nanogpt_ignored_providers === undefined) {
+        if (typeof legacy !== 'string') return null;
+        return { allowed: legacy.trim() ? [legacy] : [], ignored: [] };
+    }
+    for (const list of [allowed, ignored]) {
+        if (!Array.isArray(list) || list.some(id => typeof id !== 'string' || !id.trim())) return null;
+    }
+    return { allowed: [...new Set(allowed)], ignored: [...new Set(ignored)] };
+}
+
+function samplerNames(value) {
+    return Array.isArray(value) && value.every(name => typeof name === 'string') ? uniqueKnownKeys(value) : null;
+}
+
+// Keep invalid declarations and bounds explicitly invalid through JSON and a second pass.
+function nanoDeclaration(raw) {
+    const status = ['declared', 'partial', 'unknown'].includes(raw?.status) ? raw.status : null;
+    const row = { status };
+    if (status === 'declared' || Object.hasOwn(raw ?? {}, 'supported_parameters')) {
+        row.supported_parameters = samplerNames(raw.supported_parameters);
+    }
+    const conditions = raw?.conditional_parameters;
+    const conditional = uniqueKnownKeys(Array.isArray(conditions) ? conditions : Object.keys(conditions ?? {}));
+    if (conditional.length) row.conditional_parameters = conditional;
+    for (const key of CHAT_COMPLETION_SAMPLER_KEYS) {
+        if (!Object.hasOwn(raw?.constraints ?? {}, key)) continue;
+        const constraint = raw.constraints[key];
+        if (!constraint || typeof constraint !== 'object' || Array.isArray(constraint)) {
+            (row.constraints ??= {})[key] = null;
+            continue;
+        }
+        const bounds = {};
+        for (const end of ['minimum', 'maximum']) {
+            if (Object.hasOwn(constraint, end)) bounds[end] = Number.isFinite(constraint[end]) ? constraint[end] : null;
+        }
+        if (Object.keys(bounds).length) (row.constraints ??= {})[key] = bounds;
+    }
+    return row;
+}
+
+function nanoSamplerFields(record, selected) {
+    const result = {};
+    if (Object.hasOwn(record, 'supported_parameters')) result.supported_parameters = samplerNames(record.supported_parameters);
+    if (Object.hasOwn(record, 'open_weights')) result.open_weights = typeof record.open_weights === 'boolean' ? record.open_weights : null;
+    if (!Object.hasOwn(record, 'sampling_parameters')) return result;
+
+    const raw = record.sampling_parameters;
+    const auto = nanoDeclaration(raw);
+    if (raw?.scope !== 'automatic_routes') auto.status = null;
+    auto.scope = 'automatic_routes';
+    const providers = new Map();
+    for (const row of Array.isArray(raw?.providers) ? raw.providers : []) {
+        const id = row?.provider;
+        if (typeof id !== 'string' || !id.trim() || (selected && !selected.has(id))) continue;
+        // Two rows for the same public ID are ambiguous, even if one is valid.
+        providers.set(id, { provider: id, ...(providers.has(id) ? { status: null } : nanoDeclaration(row)) });
+    }
+    if (providers.size) auto.providers = [...providers.values()];
+    result.sampling_parameters = auto;
+    return result;
+}
+
+/** Keep only sampler evidence for this exact active request. Never carry account or reasoning state into a job. */
+export function getNanoGptSamplerSnapshot(model, metadata, route = {}) {
+    if (!model || metadata?.source !== 'nanogpt' || metadata.model !== model) return null;
+    const selection = getNanoGptSamplerRoute(route);
+    if (!selection) return null;
+    const selected = new Set(selection.allowed);
+    for (const id of selection.ignored) selected.delete(id);
+    return { source: 'nanogpt', model, ...nanoSamplerFields(metadata, selected) };
+}
+
 /**
  * Return a conservative representation of a model catalogue record.
  * The fingerprint is source/model-bound so a response from a previous
@@ -109,6 +184,15 @@ export function buildChatCompletionSamplerMetadata(source, model, record = {}) {
         model: String(model ?? ''),
     };
 
+    if (source === 'nanogpt') {
+        Object.assign(metadata, nanoSamplerFields(record ?? {}));
+        if (Object.hasOwn(record ?? {}, 'reasoning_efforts')) {
+            metadata.reasoning_efforts = Array.isArray(record.reasoning_efforts)
+                ? [...record.reasoning_efforts] : record.reasoning_efforts;
+        }
+        return metadata;
+    }
+
     if (Object.hasOwn(record ?? {}, 'supported_parameters')) {
         metadata.supported_parameters = Array.isArray(record.supported_parameters)
             ? [...record.supported_parameters] : record.supported_parameters;
@@ -116,11 +200,6 @@ export function buildChatCompletionSamplerMetadata(source, model, record = {}) {
 
     if (Object.hasOwn(record ?? {}, 'open_weights')) {
         metadata.open_weights = record.open_weights;
-    }
-
-    if (source === 'nanogpt' && Object.hasOwn(record ?? {}, 'reasoning_efforts')) {
-        metadata.reasoning_efforts = Array.isArray(record.reasoning_efforts)
-            ? [...record.reasoning_efforts] : record.reasoning_efforts;
     }
 
     if (source === 'openrouter' && Object.hasOwn(record ?? {}, 'reasoning')) {
@@ -138,7 +217,7 @@ export function buildChatCompletionSamplerMetadata(source, model, record = {}) {
     return metadata;
 }
 
-function readMatchingMetadata(source, model, metadata) {
+function readMatchingMetadata(source, model, metadata, route) {
     if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
         return { state: 'missing' };
     }
@@ -147,6 +226,11 @@ function readMatchingMetadata(source, model, metadata) {
     // guessing that a provider-normalized model id is the same model.
     if (metadata.source !== source || metadata.model !== model) {
         return { state: 'stale' };
+    }
+
+    if (source === 'nanogpt' && Object.hasOwn(metadata, 'sampling_parameters')) {
+        const snapshot = getNanoGptSamplerSnapshot(model, metadata, route);
+        return snapshot ? { state: 'valid', snapshot } : { state: 'malformed' };
     }
 
     const hasSupportedParameters = Object.hasOwn(metadata, 'supported_parameters');
@@ -244,16 +328,97 @@ function linkApiDefaults(model) {
     }
 }
 
+const SAMPLER_OFF = Object.freeze({ seed: -1, top_k: 0 });
+
+// Use the local step grid without losing a whole step to e.g. 0.29 * 100.
+function inwardBound(value, scale, round) {
+    const nearest = Math.round(value * scale) / scale;
+    return nearest === value ? nearest : round(value * scale) / scale;
+}
+
+function nanoSamplerRange(key, declarations) {
+    const base = BASE_RANGES[key];
+    const off = SAMPLER_OFF[key];
+    let min = off === undefined ? base.min : off + base.step;
+    let max = base.max;
+    for (const row of declarations) {
+        const bounds = row?.constraints?.[key];
+        if (bounds === undefined) continue;
+        if (bounds === null || bounds.minimum === null || bounds.maximum === null) return null;
+        min = Math.max(min, bounds.minimum ?? min);
+        max = Math.min(max, bounds.maximum ?? max);
+    }
+    const scale = 1 / base.step;
+    min = inwardBound(min, scale, Math.ceil);
+    max = inwardBound(max, scale, Math.floor);
+    if (min > max) return null;
+    const range = { min: off ?? min, max, step: base.step };
+    if (off !== undefined && min > off + base.step) range.activeMin = min;
+    return range;
+}
+
+/** Resolve each selected route separately. Missing rows remain candidates. */
+function nanoSamplerDecision(snapshot, route) {
+    const auto = snapshot.sampling_parameters;
+    const { allowed, ignored } = getNanoGptSamplerRoute(route);
+    const automatic = !allowed.length && !ignored.length;
+    const byId = new Map(auto.providers?.map(row => [row.provider, row]));
+    const rows = automatic ? [auto] : allowed.length
+        ? allowed.filter(id => !ignored.includes(id)).map(id => byId.get(id))
+        : [undefined]; // An ignore list alone never identifies the host.
+    const ranges = {};
+    const conditional = [];
+    const malformed = rows.some(row => row && (row.status === null || (row.status === 'declared' && !row.supported_parameters)));
+    const uncertain = rows.some(row => row?.status !== 'declared');
+    if (!rows.length || malformed) return { ranges, conditional, uncertain, malformed };
+
+    for (const key of CHAT_COMPLETION_SAMPLER_KEYS) {
+        const applicable = [...rows];
+        const eligible = rows.every(row => {
+            if (row?.supported_parameters?.includes(key)) return true;
+            if (row?.status === 'declared') return false;
+            if (automatic && snapshot.supported_parameters?.includes(key)) return true;
+            if (!SOURCE_DEFAULTS.nanogpt.includes(key)) return false;
+            if (!automatic && auto.status === 'declared') {
+                // A positive on the selected row supersedes Auto. Only fallback
+                // keys inherit a complete Auto declaration and its limits.
+                if (!auto.supported_parameters?.includes(key)) return false;
+                applicable.push(auto);
+            }
+            return true;
+        });
+        if (!eligible) continue;
+        const range = nanoSamplerRange(key, applicable);
+        if (!range) continue;
+        ranges[key] = range;
+        if (applicable.some(row => row?.conditional_parameters?.includes(key))) conditional.push(key);
+    }
+    return { ranges, conditional, uncertain, malformed };
+}
+
+/** Project a NanoGPT setting onto the displayed grid. Off stays selectable. */
+export function projectChatCompletionSamplerValue(key, rawValue, range) {
+    if (!range || (typeof rawValue !== 'number' && !(typeof rawValue === 'string' && rawValue.trim()))) return undefined;
+    const value = Number(rawValue);
+    if (!Number.isFinite(value)) return undefined;
+    const off = SAMPLER_OFF[key];
+    if (off !== undefined && value <= off) return off;
+    const scale = 1 / range.step;
+    const rounded = Math.round(value * scale) / scale;
+    return Math.min(range.max, Math.max(range.activeMin ?? range.min, rounded));
+}
+
 /**
  * Resolve one capability result for both the UI and request filtering.
- * @param {{source?: string, model?: string, metadata?: object}} options
+ * @param {{source?: string, model?: string, metadata?: object, route?: object}} options
  */
-export function getChatCompletionSamplerCapabilities({ source = '', model = '', metadata = null } = {}) {
+export function getChatCompletionSamplerCapabilities({ source = '', model = '', metadata = null, route = {} } = {}) {
     const sourceId = normalizedSource(source);
     const modelId = normalizedModel(model);
     const format = sourceId === 'linkapi' ? getLinkApiRequestFormat(modelId) : null;
     let supported = sourceId === 'linkapi' ? linkApiDefaults(modelId) : (SOURCE_DEFAULTS[sourceId] ?? ['temperature', 'top_p']);
-    const matchingMetadata = readMatchingMetadata(source, model, metadata);
+    const matchingMetadata = readMatchingMetadata(source, model, metadata, route);
+    const decision = matchingMetadata.snapshot ? nanoSamplerDecision(matchingMetadata.snapshot, route) : null;
     const nanoFamily = sourceId === 'nanogpt' ? nanoGptFamilySamplers(modelId) : null;
     if (sourceId === 'nanogpt') {
         supported = nanoFamily ?? (isCanonicalNanoOpenWeightModel(modelId)
@@ -261,7 +426,9 @@ export function getChatCompletionSamplerCapabilities({ source = '', model = '', 
             ? NANO_OPEN_WEIGHT_KEYS : SOURCE_DEFAULTS.nanogpt);
     }
 
-    if (matchingMetadata.state === 'valid') {
+    if (decision) {
+        supported = Object.keys(decision.ranges);
+    } else if (matchingMetadata.state === 'valid') {
         if (matchingMetadata.hasSupportedParameters) {
             const reported = new Set(matchingMetadata.supportedParameters);
             const widenable = sourceId === 'linkapi' && format !== 'openai'
@@ -287,7 +454,7 @@ export function getChatCompletionSamplerCapabilities({ source = '', model = '', 
     const restricted = modelRestrictedKeys(sourceId, modelId, format);
     supported = uniqueKnownKeys(supported).filter(key => !restricted.has(key));
 
-    const ranges = Object.fromEntries(supported.map(key => [key, { ...BASE_RANGES[key] }]));
+    const ranges = Object.fromEntries(supported.map(key => [key, decision?.ranges[key] ?? { ...BASE_RANGES[key] }]));
     if (sourceId === 'cohere') {
         if (ranges.top_p) ranges.top_p = { min: 0.01, max: 0.99, step: 0.01 };
         for (const key of ['frequency_penalty', 'presence_penalty']) {
@@ -319,13 +486,15 @@ export function getChatCompletionSamplerCapabilities({ source = '', model = '', 
         supported: Object.freeze(supported),
         supportedParameters: Object.freeze(new Set(supported)),
         ranges: Object.freeze(ranges),
-        metadataState: matchingMetadata.state,
-        metadata: matchingMetadata.state === 'valid' ? {
+        uncertain: decision?.uncertain ?? false,
+        conditional: Object.freeze(supported.filter(key => decision?.conditional.includes(key))),
+        metadataState: decision?.malformed ? 'malformed' : matchingMetadata.state,
+        metadata: matchingMetadata.snapshot ?? (matchingMetadata.state === 'valid' ? {
             source: metadata.source,
             model: metadata.model,
             ...(matchingMetadata.hasSupportedParameters ? { supported_parameters: [...matchingMetadata.supportedParameters] } : {}),
             ...(matchingMetadata.openWeights !== undefined ? { open_weights: matchingMetadata.openWeights } : {}),
-        } : null,
+        } : null),
     };
 }
 
@@ -340,7 +509,7 @@ export function filterChatCompletionSamplingParameters(requestBody, { source, mo
 
     const sourceId = source ?? requestBody.chat_completion_source;
     const modelId = model ?? requestBody.model;
-    const capabilities = getChatCompletionSamplerCapabilities({ source: sourceId, model: modelId, metadata });
+    const capabilities = getChatCompletionSamplerCapabilities({ source: sourceId, model: modelId, metadata, route: requestBody });
 
     for (const key of CHAT_COMPLETION_SAMPLER_KEYS) {
         if (!capabilities.supportedParameters.has(key)) {
@@ -349,6 +518,15 @@ export function filterChatCompletionSamplingParameters(requestBody, { source, mo
         }
 
         const rawValue = requestBody[key];
+        if (capabilities.source === 'nanogpt') {
+            const projected = projectChatCompletionSamplerValue(key, rawValue, capabilities.ranges[key]);
+            if (!Object.hasOwn(requestBody, key) || projected === undefined || projected === SAMPLER_OFF[key]) {
+                delete requestBody[key];
+            } else {
+                requestBody[key] = projected;
+            }
+            continue;
+        }
         const value = Number(rawValue);
         if (!Object.hasOwn(requestBody, key) || rawValue === null || rawValue === '' || typeof rawValue === 'boolean' || !Number.isFinite(value)) {
             delete requestBody[key];
@@ -364,6 +542,14 @@ export function filterChatCompletionSamplingParameters(requestBody, { source, mo
     // Never let internal catalogue state reach an upstream provider.
     if (stripMetadata) {
         delete requestBody.model_sampler_metadata;
+    } else if (sourceId === 'nanogpt') {
+        const snapshot = capabilities.metadata ?? getNanoGptSamplerSnapshot(modelId, metadata, requestBody);
+        if (snapshot) {
+            if (Object.hasOwn(metadata, 'reasoning_efforts')) snapshot.reasoning_efforts = structuredClone(metadata.reasoning_efforts);
+            requestBody.model_sampler_metadata = snapshot;
+        } else {
+            delete requestBody.model_sampler_metadata;
+        }
     }
     return requestBody;
 }

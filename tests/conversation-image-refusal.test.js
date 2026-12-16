@@ -36,6 +36,7 @@ await jest.unstable_mockModule('../src/generation/conversation-selfie.js', () =>
 await jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => 'alice' }));
 await jest.unstable_mockModule('../public/scripts/prompt-media-client.js', () => ({ promptAttachmentHash: value => `hash:${JSON.stringify(value)}` }));
 await jest.unstable_mockModule('../public/lib.js', () => ({ sha256: value => `hash:${value}` }));
+await jest.unstable_mockModule('../public/scripts/openai.js', () => ({ getActiveNanoGptSamplerEvidence: () => null }));
 await jest.unstable_mockModule('../public/script.js', () => ({
     characters: [{ avatar: 'char.png', name: 'Aster' }], generateRaw: jest.fn(), getMaxPromptTokens: () => 8192,
     getRequestHeaders: () => ({}), getActiveGenerationAcknowledgement: () => null, saveSettings: jest.fn(async () => true), is_send_press: false,

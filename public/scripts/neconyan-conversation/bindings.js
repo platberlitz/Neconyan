@@ -1,4 +1,5 @@
 import { getRequestHeaders, getActiveGenerationAcknowledgement, saveSettings } from '../../script.js';
+import { getActiveNanoGptSamplerEvidence } from '../openai.js';
 import { getCurrentUserHandle } from '../user.js';
 import { assertConversationAccount, flushConversationStore } from './store-sync.js';
 
@@ -25,7 +26,8 @@ export async function preflightConversationBinding(scope, account = getCurrentUs
         assertConversationAccount(account);
         if (!await saveSettings(0, { returnResult: true })) throw new Error('The active connection settings could not be saved. Your draft has been kept.');
         assertConversationAccount(account);
-        const acknowledgement = getActiveGenerationAcknowledgement();
+        const samplerEvidence = scope.mode === 'reply' || Array.isArray(scope.messages) ? getActiveNanoGptSamplerEvidence() : null;
+        const acknowledgement = { ...getActiveGenerationAcknowledgement(), ...(samplerEvidence ? { samplerEvidence } : {}) };
         return requestConversationBinding('binding/preflight', { ...scope, acknowledgement }, account);
     }
 }

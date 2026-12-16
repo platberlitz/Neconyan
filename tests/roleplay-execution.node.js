@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { fixture } from './roleplay-transactions-fixture.js';
+import { nanoTransport, samplerEvidence, saveActiveNano } from './fixtures/nanogpt-sampler.js';
 
 const { captureRoleplaySource, readRoleplayChat } = await import('../src/generation/roleplay-source.js');
 const { admitRoleplayJob, applyRoleplayJobEffect } = await import('../src/roleplay-jobs.js');
@@ -146,6 +147,44 @@ test('bound provider metadata keeps an encrypted reasoning signature on the reco
     const extra = readRoleplayChat(f.scope, f.locator).records.at(-1).extra;
     assert.equal(extra.reasoning, 'Explanation');
     assert.equal(extra.reasoning_signature, 'saved signature');
+});
+
+for (const [pinned, group] of [[true, false], [false, false], [true, true]]) test(`Roleplay ${group ? 'group' : 'single'} keeps the accepted NanoGPT ${pinned ? 'pin' : 'Auto exclusion'} across replay`, async t => {
+    const { acceptRoleplayGroupTurn, acceptRoleplayNamedWorkflow } = await import('../src/generation/roleplay-acceptance.js');
+    const { runRoleplayWorkflowJob } = await import('../src/generation/roleplay-workflow.js');
+    const { getRoleplaySourceMessageRevision } = await import('../public/scripts/neconyan-conversation/roleplay-source.js');
+    const { setJobState } = await import('../src/jobs/store.js');
+    const f = fixture(t, group);
+    const { directories, owner, accountId, dataEpoch } = f.scope;
+    f.records[1].extra = {};
+    fs.writeFileSync(f.filename, f.records.map(row => JSON.stringify(row)).join('\n'));
+    saveActiveNano(directories, pinned);
+    const name = 'roleplay.reply';
+    const evidence = samplerEvidence(pinned);
+    const request = { user: { profile: { handle: owner }, directories } };
+    const submission = { key: 'samplers', account: { accountId, dataEpoch },
+        acknowledgement: { account: owner, settingsRevision: 7, samplerEvidence: evidence } };
+    const accepted = group
+        ? await acceptRoleplayGroupTurn(request, { ...submission, source: { locator: { ...f.locator, groupId: 'group' } },
+            messageCount: f.records.length - 1, forcedAvatars: ['Nova.png'], generationId: 1 })
+        : await acceptRoleplayNamedWorkflow(request, { ...submission, name, intent: {}, source: { locator: f.locator },
+            anchor: { messageIndex: 1, chosen: false }, messageRevision: getRoleplaySourceMessageRevision(f.records.at(-1), name) });
+    const context = id => ({ job: getJob(directories, id), directories, owner, signal: new AbortController().signal });
+    const binding = context(accepted.jobId).job.intent.request.binding;
+    assert.deepEqual(binding.samplerMetadata, evidence.metadata);
+    assert.doesNotMatch(JSON.stringify(binding), /nano-fixture-key/);
+    evidence.metadata = samplerEvidence(!pinned).metadata;
+    setJobState(directories, accepted.jobId, 'running');
+    const { childJobId: child } = await runRoleplayWorkflowJob(context(accepted.jobId));
+    setJobState(directories, child, 'running');
+    const wire = nanoTransport();
+    const deps = { modelCatalogue: () => assert.fail('Unexpected lookup'), generate: options => runChatProfile({ ...options, fetch: wire.fetch }) };
+    await runRoleplayReplyJob(context(child), deps);
+    await runRoleplayReplyJob(context(child), deps);
+    assert.equal(wire.bodies.length, 1);
+    assert.equal(wire.bodies[0].top_k, pinned ? 17 : undefined);
+    assert.equal(wire.bodies[0].temperature, undefined);
+    assert.equal(wire.bodies[0].model_sampler_metadata, undefined);
 });
 
 test('a saved active Custom request runs through the real provider transport and stores only the reply', async t => {

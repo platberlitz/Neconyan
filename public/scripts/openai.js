@@ -125,7 +125,10 @@ import {
     normalizeReverseProxyPreset,
     shouldIncludeSamplingFieldsInPreset,
 } from './openai-preset-utils.js';
-import { isKimiK3Model, buildChatCompletionSamplerMetadata, getChatCompletionSamplerCapabilities } from './openai-model-capabilities.js';
+import {
+    isKimiK3Model, buildChatCompletionSamplerMetadata, getChatCompletionSamplerCapabilities,
+    getNanoGptSamplerRoute, getNanoGptSamplerSnapshot, projectChatCompletionSamplerValue,
+} from './openai-model-capabilities.js';
 import { TOOL_CALL_RECURSE_LIMIT_DEFAULT, normalizeToolCallRecurseLimit } from './tool-call-recurse-limit.js';
 import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
 import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, RUNTIME_AGENTS_IDENTIFIER, collectInChatAgentInspectionRecords, getInChatAgentContributionKind, isInChatAgentPromptIdentifier, trimOldestRetainedContribution } from './in-chat-agent-inspection.js';
@@ -253,7 +256,9 @@ const textCompletionModels = [
 let biasCache = undefined;
 export let model_list = [];
 let nanoGptModelList = [];
+let nanoGptTierGeneration = null;
 const modelSamplerMetadataBySource = new Map();
+let nanoGptSamplerOwner = { id: null, generation: 0 };
 const modelReasoningRouteBySource = new Map();
 let makerReasoningRouteEpoch = 0;
 
@@ -2102,8 +2107,25 @@ export function getChatCompletionModel(settings = null) {
     }
 }
 
+// Rotation and deletion start a reconnect before their events fire. A repeated
+// observation of the same owner must leave that reconnect valid.
+function syncNanoGptSamplerOwner() {
+    const keys = secret_state[SECRET_KEYS.NANOGPT];
+    const activeId = Array.isArray(keys) ? keys.find(key => key?.active)?.id : null;
+    const id = typeof activeId === 'string' && activeId ? activeId : null;
+    if (id !== nanoGptSamplerOwner.id) {
+        nanoGptSamplerOwner = { id, generation: nanoGptSamplerOwner.generation + 1 };
+        modelSamplerMetadataBySource.delete(chat_completion_sources.NANOGPT);
+        if (oai_settings.chat_completion_source === chat_completion_sources.NANOGPT) {
+            queueMicrotask(updateChatCompletionSamplerControlVisibility);
+        }
+    }
+    return nanoGptSamplerOwner;
+}
+
 export function getChatCompletionSamplerMetadata(settings, model) {
     const source = String(settings?.chat_completion_source ?? '');
+    const owner = source === chat_completion_sources.NANOGPT ? syncNanoGptSamplerOwner() : null;
     const explicitMetadata = settings?.model_sampler_metadata;
 
     // A profile/auxiliary request may carry its own fingerprint. Keep a stale
@@ -2113,14 +2135,32 @@ export function getChatCompletionSamplerMetadata(settings, model) {
         return explicitMetadata;
     }
 
-    const sourceModels = source === chat_completion_sources.NANOGPT
-        ? nanoGptModelList
-        : modelSamplerMetadataBySource.get(source);
-    const record = Array.isArray(sourceModels)
-        ? sourceModels.find(item => item?.id === model)
-        : sourceModels?.get(model);
+    if (owner && (!owner.id || (settings.secret_id && settings.secret_id !== owner.id))) return null;
+    const record = modelSamplerMetadataBySource.get(source)?.get(model);
+    if (record) return buildChatCompletionSamplerMetadata(source, model, record);
 
-    return record ? buildChatCompletionSamplerMetadata(source, model, record) : null;
+    // A cold tier lookup can inform later reasoning choices for this key,
+    // but only a connection check may establish sampler support.
+    if (owner && owner.generation === nanoGptTierGeneration) {
+        const tierModel = nanoGptModelList.find(item => item?.id === model);
+        if (Object.hasOwn(tierModel ?? {}, 'reasoning_efforts')) {
+            return buildChatCompletionSamplerMetadata(source, model, { reasoning_efforts: tierModel.reasoning_efforts });
+        }
+    }
+    return null;
+}
+
+// Only accepted catalogue data for this active connection may travel with a job.
+export function getActiveNanoGptSamplerEvidence() {
+    const source = oai_settings.chat_completion_source;
+    if (main_api !== 'openai' || source !== chat_completion_sources.NANOGPT) return null;
+    const model = getChatCompletionModel(oai_settings);
+    const owner = syncNanoGptSamplerOwner();
+    const route = getNanoGptSamplerRoute(oai_settings);
+    if (!owner.id || !model || !route || !modelSamplerMetadataBySource.get(source)?.has(model)) return null;
+    const accepted = getChatCompletionSamplerMetadata({ chat_completion_source: source }, model);
+    const metadata = getNanoGptSamplerSnapshot(model, accepted, oai_settings);
+    return metadata ? { source, model, secret_id: owner.id, ...route, metadata } : null;
 }
 
 function getChatReasoningRoute(settings) {
@@ -2133,6 +2173,7 @@ export function getChatCompletionSamplerCapabilitiesForSettings(settings, model 
         source: settings?.chat_completion_source,
         model,
         metadata: getChatCompletionSamplerMetadata(settings, model),
+        route: settings,
     });
 }
 
@@ -3917,6 +3958,7 @@ function updateChatCompletionSamplerControlVisibility() {
     updateChatCompletionReasoningAvailability();
     const capabilities = getChatCompletionSamplerCapabilitiesForSettings(oai_settings);
     const supported = capabilities.supportedParameters;
+    const nanoGpt = oai_settings.chat_completion_source === chat_completion_sources.NANOGPT;
 
     for (const [key, control] of Object.entries(CHAT_COMPLETION_SAMPLER_CONTROLS)) {
         const input = document.querySelector(control.selector);
@@ -3950,10 +3992,10 @@ function updateChatCompletionSamplerControlVisibility() {
             element.max = String(range.max);
             element.step = String(range.step);
             if (visible) {
-                const current = Number(oai_settings[control.setting]);
-                if (Number.isFinite(current)) {
-                    element.value = String(Math.min(range.max, Math.max(range.min, current)));
-                }
+                const current = oai_settings[control.setting];
+                const projected = nanoGpt ? projectChatCompletionSamplerValue(key, current, range)
+                    : Math.min(range.max, Math.max(range.min, Number(current)));
+                if (Number.isFinite(projected)) element.value = String(projected);
             }
         }
     }
@@ -3963,9 +4005,9 @@ function updateChatCompletionSamplerControlVisibility() {
         ['#claude_disable_top_p', 'top_p'],
     ]) {
         const input = document.querySelector(selector);
-        const block = input?.closest('.range-block');
-        if (block instanceof HTMLElement) {
-            const visible = supported.has(key);
+        for (const block of [input?.closest('.range-block'), input?.closest('[data-sb-sampling-control]')]) {
+            if (!(block instanceof HTMLElement)) continue;
+            const visible = !nanoGpt && supported.has(key);
             block.hidden = !visible;
             block.style.display = visible ? '' : 'none';
         }
@@ -3974,14 +4016,23 @@ function updateChatCompletionSamplerControlVisibility() {
     const drawer = document.querySelector('#sb-sampling-openai')
         ?? document.querySelector('#sb-openai-sampling .inline-drawer-content');
     if (drawer instanceof HTMLElement) {
-        let hint = drawer.querySelector('.sb-chat-sampling-empty');
+        let hint = drawer.querySelector('.sb-chat-sampling-empty')
+            ?? document.querySelector('#sb-openai-sampling .sb-chat-sampling-empty');
+        const messages = [];
         if (!supported.size) {
+            messages.push(nanoGpt ? t`No sampling controls are available for this selection.`
+                : t`This model uses fixed sampling. The provider will choose its decoding settings.`);
+        } else if (nanoGpt) {
+            if (capabilities.uncertain) messages.push(t`NanoGPT may adjust or skip these settings depending on the provider.`);
+            if (capabilities.conditional.length) messages.push(t`Some settings depend on reasoning mode or other choices.`);
+        }
+        if (messages.length) {
             if (!(hint instanceof HTMLElement)) {
                 hint = document.createElement('p');
                 hint.className = 'sb-chat-sampling-empty toggle-description justifyLeft';
-                drawer.appendChild(hint);
             }
-            hint.textContent = 'This model uses fixed sampling. The provider will choose its decoding settings.';
+            if (hint.parentElement !== drawer) drawer.appendChild(hint);
+            hint.textContent = messages.join(' ');
         } else {
             hint?.remove();
         }
@@ -4748,14 +4799,21 @@ function calculateChutesCost() {
     $('#chutes_max_prompt_cost').text(cost);
 }
 
-function saveModelList(data, source = oai_settings.chat_completion_source) {
-    const sourceId = String(source ?? '');
-    const rawModels = data.map((model) => ({ ...model }));
-    modelSamplerMetadataBySource.set(sourceId, new Map(
+function saveSamplerRecords(rawModels, source, owner) {
+    if (source === chat_completion_sources.NANOGPT) {
+        const current = syncNanoGptSamplerOwner();
+        if (!owner?.id || owner.id !== current.id || owner.generation !== current.generation) return;
+    }
+    modelSamplerMetadataBySource.set(source, new Map(
         rawModels
             .filter(model => typeof model?.id === 'string' && model.id.length > 0)
             .map(model => [model.id, model]),
     ));
+}
+
+function saveModelList(data, source = oai_settings.chat_completion_source, samplerOwner) {
+    const rawModels = data.map((model) => ({ ...model }));
+    saveSamplerRecords(rawModels, source, samplerOwner);
     model_list = rawModels;
     model_list.sort((a, b) => a?.id && b?.id && a.id.localeCompare(b.id));
 
@@ -4872,6 +4930,7 @@ function saveModelList(data, source = oai_settings.chat_completion_source) {
     if (oai_settings.chat_completion_source == chat_completion_sources.NANOGPT) {
         $('#model_nanogpt_select').empty();
         nanoGptModelList = rawModels;
+        nanoGptTierGeneration = null;
         model_list.forEach((model) => {
             $('#model_nanogpt_select').append(
                 $('<option>', {
@@ -6943,6 +7002,7 @@ export async function getNanoGptServiceTier(settings, modelId) {
     let model = nanoGptModelList.find(model => model.id === modelId);
     if (!model) {
         // Background profile requests may run before NanoGPT has ever been connected in the UI.
+        const { generation } = syncNanoGptSamplerOwner();
         const response = await fetch('/api/backends/chat-completions/status', {
             method: 'POST',
             headers: getRequestHeaders(),
@@ -6952,6 +7012,7 @@ export async function getNanoGptServiceTier(settings, modelId) {
         const data = response.ok ? await response.json() : null;
         if (!Array.isArray(data?.data)) throw new Error('service_tier');
         nanoGptModelList = data.data;
+        nanoGptTierGeneration = generation;
         model = nanoGptModelList.find(model => model.id === modelId);
     }
     if (!model) throw new Error('service_tier');
@@ -7276,6 +7337,7 @@ export function maybeApplyModelSamplingProfile() {
         return;
     }
     applySamplingSettings(profileMatch.profile);
+    updateChatCompletionSamplerControlVisibility();
     if (profileMatch.profileKey !== profileMatch.canonicalKey) {
         oai_settings.model_sampling_profiles[profileMatch.canonicalKey] = structuredClone(profileMatch.profile);
         saveSettingsDebounced();
@@ -7363,6 +7425,7 @@ async function getStatusOpen() {
     startStatusLoading();
     const { signal } = abortStatusCheck;
     const requestedSource = oai_settings.chat_completion_source;
+    const samplerOwner = requestedSource === chat_completion_sources.NANOGPT ? syncNanoGptSamplerOwner() : null;
     const requestedModel = getChatCompletionModel(oai_settings);
     const requestedProxy = oai_settings.reverse_proxy;
     if (requestedSource === 'makersuite') {
@@ -7489,7 +7552,7 @@ async function getStatusOpen() {
                 && typeof responseData.reasoning_context.apiVersion === 'string') {
                 modelReasoningRouteBySource.set('makersuite', { apiVersion: responseData.reasoning_context.apiVersion });
             }
-            saveModelList(responseData.data, requestedSource);
+            saveModelList(responseData.data, requestedSource, samplerOwner);
         }
         if (!('error' in responseData)) {
             setOnlineStatus(t`Valid`);
@@ -8112,6 +8175,7 @@ function onSettingsPresetChange() {
 
             // Re-assert the per-model sampling profile after preset values, as before.
             maybeApplyModelSamplingProfile();
+            updateChatCompletionSamplerControlVisibility();
 
             await saveSettings();
         } finally {
@@ -10636,6 +10700,14 @@ export function initOpenAI() {
         saveSettingsDebounced();
     });
 
+    // Seed and Top K keep an off position below the provider's active range.
+    // Project only the display, so a later provider can use the original value.
+    $('#top_k_openai, #seed_openai').on('input change', function (event, data) {
+        if ((event.type === 'change' || data?.forced) && oai_settings.chat_completion_source === chat_completion_sources.NANOGPT) {
+            updateChatCompletionSamplerControlVisibility();
+        }
+    });
+
     $('#top_a_openai').on('input', function () {
         oai_settings.top_a_openai = Number($(this).val());
         $('#top_a_counter_openai').val(Number($(this).val()));
@@ -11221,6 +11293,7 @@ export function initOpenAI() {
         oai_settings[this.id] = Array.from(this.selectedOptions, option => option.value);
         migrateNanoGptProviderSettings(oai_settings);
         updateNanoGptProviderControls();
+        updateChatCompletionSamplerControlVisibility();
         saveSettingsDebounced();
     });
 
@@ -11390,6 +11463,11 @@ export function initOpenAI() {
             $(this).trigger('click');
         }
     });
+    for (const event of [event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED]) {
+        eventSource.on(event, key => {
+            if (key === SECRET_KEYS.NANOGPT) syncNanoGptSamplerOwner();
+        });
+    }
     // Neconyan: keep profile bindings honest when keys are deleted or rotated in the key manager.
     eventSource.on(event_types.SECRET_DELETED, (key) => {
         if (key === SECRET_KEYS.CUSTOM) {

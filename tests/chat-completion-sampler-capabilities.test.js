@@ -195,3 +195,125 @@ describe('Chat Completion sampler capabilities', () => {
         expect(request).not.toHaveProperty('model_sampler_metadata');
     });
 });
+
+describe('NanoGPT detailed sampling declarations', () => {
+    const source = 'nanogpt';
+    const model = 'deepseek/deepseek-v4-flash';
+    const basics = ['temperature', 'top_p'];
+    const auto = { scope: 'automatic_routes', status: 'declared', supported_parameters: ['temperature'] };
+    const declared = (provider, keys, constraints) => ({ provider, status: 'declared', supported_parameters: keys, constraints });
+    const providers = [
+        declared('a', ['top_k', 'temperature', 'top_a']),
+        declared('b', ['top_k', 'top_p']),
+        declared('empty', []),
+        { provider: 'partial', status: 'partial', supported_parameters: ['top_p', 'top_k'] },
+        { provider: 'unknown', status: 'unknown' },
+    ];
+    const pin = (...allowed) => ({ nanogpt_allowed_providers: allowed });
+    function resolve(sampling, route = {}, extra = {}, id = model) {
+        const record = { open_weights: true, supported_parameters: ['stop'], ...extra, sampling_parameters: sampling };
+        const metadata = JSON.parse(JSON.stringify(buildChatCompletionSamplerMetadata(source, id, record)));
+        return getChatCompletionSamplerCapabilities({ source, model: id, metadata, route });
+    }
+
+    test.each([
+        ['partial', [], ['stop'], basics],
+        ['unknown', undefined, [], basics],
+        ['partial', ['top_a', 'max_tokens'], ['seed'], [...basics, 'top_a', 'seed']],
+        ['unknown', ['top_k'], [null, 'top_a'], [...basics, 'top_k']],
+    ])('%s Auto uses only model positives and basics (%j)', (status, keys, flat, expected) => {
+        for (const rows of [undefined, providers]) {
+            const result = resolve({ ...auto, status, supported_parameters: keys, providers: rows }, {}, { supported_parameters: flat });
+            expect(result.supported).toEqual(expected);
+            expect(result.uncertain).toBe(true);
+        }
+    });
+
+    test.each([
+        [{}, ['temperature'], false],
+        [{ nanogpt_provider: 'a' }, ['temperature', 'top_k', 'top_a'], false],
+        [{ nanogpt_provider: 'a', nanogpt_allowed_providers: undefined }, ['temperature', 'top_k', 'top_a'], false],
+        [{ nanogpt_provider: 'a', nanogpt_ignored_providers: [] }, ['temperature'], false],
+        [{ nanogpt_provider: 'a', ...pin() }, ['temperature'], false],
+        [{ nanogpt_provider: 'a', ...pin('b') }, ['top_p', 'top_k'], false],
+        [pin('a', 'b', 'a'), ['top_k'], false],
+        [{ ...pin('a', 'b'), nanogpt_ignored_providers: ['b'] }, ['temperature', 'top_k', 'top_a'], false],
+        [{ ...pin('a'), nanogpt_ignored_providers: ['a'] }, [], false],
+        [pin('empty'), [], false],
+        [pin('a', 'empty'), [], false],
+        [pin('unknown'), ['temperature'], true],
+        [pin('partial'), [...basics, 'top_k'], true],
+        [pin('partial', 'a'), ['temperature', 'top_k'], true],
+        [pin('a', 'missing'), ['temperature'], true],
+        [pin('A'), ['temperature'], true],
+        [{ nanogpt_ignored_providers: ['a', 'empty'] }, ['temperature'], true],
+        [{ nanogpt_payg_override: true, service_tier: 'priority', provider: { order: ['a'] } }, ['temperature'], false],
+    ])('matches exact restrictions %j', (route, expected, uncertain) => {
+        const before = structuredClone(route);
+        const result = resolve({ ...auto, providers }, route, { supported_parameters: ['top_k'] });
+        expect(result.supported).toEqual(expected);
+        expect(result.uncertain).toBe(uncertain);
+        expect(route).toEqual(before);
+    });
+
+    test('complete exclusions, invalid scopes and ambiguous pins survive JSON transport', () => {
+        for (const sampling of [null, {}, { ...auto, scope: 'wrong' }, { ...auto, status: 'bad' },
+            ...[undefined, null, [null], 'temperature', [], ['stop']].map(supported_parameters => ({ ...auto, supported_parameters }))]) {
+            expect(resolve(sampling, {}, { supported_parameters: ['top_k'] }).supported).toEqual([]);
+        }
+        const sampling = { ...auto, providers: [...providers, providers[0], declared('broken', [1])] };
+        expect(resolve(sampling).supported).toEqual(['temperature']);
+        for (const id of ['a', 'broken']) expect(resolve(sampling, pin(id)).supported).toEqual([]);
+        expect(resolve({ ...sampling, scope: 'wrong' }, pin('b')).supported).toEqual(['top_p', 'top_k']);
+        expect(resolve({ ...auto, status: 'partial' }, pin('missing')).supported).toEqual(basics);
+        for (const key of ['source', 'model']) {
+            const metadata = { source, model, sampling_parameters: sampling, [key]: 'stale' };
+            expect(getChatCompletionSamplerCapabilities({ source, model, metadata, route: pin('b') }).supported).toEqual(basics);
+        }
+    });
+
+    test.each([
+        ['openai/gpt-oss-120b', basics], ['other/vendor', basics], ['openai/gpt-4.1', basics],
+    ])('incomplete %s cannot inherit open-weight or family extras', id => {
+        expect(resolve({ scope: auto.scope, status: 'unknown' }, {}, {}, id).supported).toEqual(basics);
+    });
+
+    test.each([
+        ['z-ai/glm-5.3', [...basics, 'seed']], ['moonshot/kimi-k3', ['seed']], ['anthropic/claude-opus-5', []],
+        ['x-ai/grok-4', [...basics, 'seed']], ['openai/gpt-5', ['seed']],
+    ])('applies %s restrictions after provider selection', (id, expected) => {
+        const sampling = { ...auto, supported_parameters: ['stop', 'max_tokens', 'seed'], providers: [declared('all', Object.keys(allSamplers))] };
+        expect(resolve(sampling, pin('all'), {}, id).supported).toEqual(expected);
+    });
+
+    test('keeps only Seed on Kimi K3 Auto even when a provider offers all samplers', () => {
+        const sampling = { ...auto, supported_parameters: ['stop', 'max_tokens', 'seed'], providers: [declared('all', Object.keys(allSamplers))] };
+        expect(resolve(sampling, {}, {}, 'moonshot/kimi-k3').supported).toEqual(['seed']);
+    });
+
+    test('intersects bounds, rounds inward and marks only eligible conditional controls', () => {
+        const keys = Object.keys(allSamplers);
+        const a = declared('a', keys, {
+            temperature: { minimum: 0.211, maximum: 1.99 }, top_p: { minimum: 0.9 }, top_k: { minimum: 9.2 },
+            min_p: { maximum: 0.0009 }, seed: { minimum: 5 }, top_a: { minimum: 0.8, maximum: 0.4 },
+            presence_penalty: { maximum: '1' }, typical_p: { minimum: Infinity }, repetition_penalty: { max_items: 2 },
+        });
+        const b = declared('b', keys, { temperature: { maximum: 1.157 }, top_p: { maximum: 0.8 }, top_k: { maximum: 31.9 } });
+        const result = resolve({ ...auto, providers: [{ ...a, conditional_parameters: ['top_k', 'top_p', 'stop'] }, b] }, pin('a', 'b'));
+        expect(result.supported).toEqual(['temperature', 'frequency_penalty', 'top_k', 'min_p', 'repetition_penalty', 'seed']);
+        expect(result.conditional).toEqual(['top_k']);
+        expect(result.ranges.temperature).toEqual({ min: 0.22, max: 1.15, step: 0.01 });
+        expect(result.ranges.top_k).toEqual({ min: 0, activeMin: 10, max: 31, step: 1 });
+        expect(result.ranges.seed).toMatchObject({ min: -1, activeMin: 5 });
+        expect(result.ranges.min_p.max).toBe(0);
+        expect(resolve({ ...auto, conditional_parameters: ['top_k'] }).supported).toEqual(['temperature']);
+    });
+
+    test('only unconfirmed provider keys inherit complete Auto bounds', () => {
+        const sampling = { ...auto, supported_parameters: basics, constraints: { temperature: { maximum: 0.29 }, top_p: { minimum: 0.9 } }, providers };
+        expect(resolve(sampling, pin('missing')).ranges.temperature.max).toBe(0.29);
+        expect(resolve(sampling, pin('a')).ranges.temperature.max).toBe(2);
+        expect(resolve(sampling, pin('partial')).ranges.top_p.min).toBe(0);
+        expect(resolve(sampling, pin('partial')).ranges.temperature.max).toBe(0.29);
+    });
+});

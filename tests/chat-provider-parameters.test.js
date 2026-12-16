@@ -532,3 +532,62 @@ describe('native xAI reasoning effort filtering', () => {
         expect(data).not.toHaveProperty('stop');
     });
 });
+
+describe('NanoGPT catalogue snapshots', () => {
+    const model = 'deepseek/deepseek-v4-flash';
+    const settings = { ...baseSettings, chat_completion_source: 'nanogpt', top_k_openai: 30, seed: 0 };
+    const metadata = { source: 'nanogpt', model, supported_parameters: ['stop'],
+        sampling_parameters: { scope: 'automatic_routes', status: 'partial', supported_parameters: [] } };
+
+    test.each([
+        [-0.25, 0, 0],
+        [-0.25, 5, 5],
+        [-1, 5, undefined],
+        [0, 0, 0],
+    ])('projects Seed %p with active minimum %p before serialising', async (seed, minimum, expected) => {
+        const declaration = { ...metadata, sampling_parameters: { scope: 'automatic_routes', status: 'declared',
+            supported_parameters: ['seed'], constraints: { seed: { minimum } } } };
+        const { generate_data: data } = await createChatGenerationParameters({ ...settings, seed }, model, 'normal', [], {
+            ...context, getSamplerMetadata: () => declaration,
+        });
+        expect(JSON.parse(JSON.stringify(data)).seed).toBe(expected);
+    });
+
+    test('keeps saved defaults on partial Flash without inventing restrictions', async () => {
+        const { generate_data: data } = await createChatGenerationParameters(settings, model, 'normal', [], { ...context, getSamplerMetadata: () => metadata });
+        expect(data).toMatchObject({ temperature: 1, top_p: 1 });
+        for (const key of ['top_k', 'seed', 'nanogpt_allowed_providers', 'nanogpt_ignored_providers']) expect(data).not.toHaveProperty(key);
+    });
+
+    test('pins both the declaration and provider before awaiting the tier', async () => {
+        const live = { ...settings, nanogpt_allowed_providers: ['a'], nanogpt_provider: 'b' };
+        const row = { provider: 'a', status: 'declared', supported_parameters: ['top_k'], constraints: { top_k: { maximum: 19 } } };
+        const record = { ...metadata, reasoning_efforts: ['high'], secret_id: 'discard',
+            sampling_parameters: { ...metadata.sampling_parameters, providers: [row, { provider: 'b', status: 'unknown' }] } };
+        const getServiceTier = jest.fn(async () => {
+            live.nanogpt_allowed_providers[0] = 'b';
+            row.constraints.top_k.maximum = 8;
+            return 'priority';
+        });
+        const { generate_data: data } = await createChatGenerationParameters(live, model, 'normal', [], {
+            ...context, getServiceTier, getSamplerMetadata: () => record,
+        });
+        expect(getServiceTier).toHaveBeenCalledTimes(1);
+        expect(data).toMatchObject({ top_k: 19, nanogpt_allowed_providers: ['a'], nanogpt_provider: 'b', service_tier: 'priority' });
+        expect(data).not.toHaveProperty('temperature');
+        expect(data.model_sampler_metadata.reasoning_efforts).toEqual(['high']);
+        expect(data.model_sampler_metadata).not.toHaveProperty('secret_id');
+        expect(data.model_sampler_metadata.sampling_parameters.providers.map(row => row.provider)).toEqual(['a']);
+        expect(live.top_k_openai).toBe(30);
+    });
+
+    test('leaves malformed settings absent and keeps the legacy header selection', async () => {
+        const invalid = { ...settings, nanogpt_provider: 'pin', temp_openai: null, top_p_openai: false, top_k_openai: true, min_p_openai: [], typical_p_openai: ' ' };
+        const declaration = { ...metadata, sampling_parameters: { ...metadata.sampling_parameters, providers: [
+            { provider: 'pin', status: 'declared', supported_parameters: ['temperature', 'top_p', 'top_k', 'min_p', 'typical_p', 'seed'] },
+        ] } };
+        const { generate_data: data } = await createChatGenerationParameters(invalid, model, 'normal', [], { ...context, getSamplerMetadata: () => declaration });
+        expect(data).toMatchObject({ nanogpt_provider: 'pin', seed: 0 });
+        for (const key of ['temperature', 'top_p', 'top_k', 'min_p', 'typical_p', 'nanogpt_allowed_providers']) expect(data).not.toHaveProperty(key);
+    });
+});

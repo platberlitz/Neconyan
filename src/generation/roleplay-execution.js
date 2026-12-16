@@ -1388,6 +1388,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     const { count: countPreview } = await getCounter(request.worldInfo?.tokenizer);
     const preview = createRoleplayStreamPreview(context, countPreview);
     const result = await Promise.resolve().then(() => generate({ context: base, jobContext: context, binding: request.binding, messages, parseInlineReasoning: true,
+        samplerMetadata: request.binding.samplerMetadata,
         onStream: preview.publish,
         onPromptReady: lastPromptRecorder(directories, roleplayPromptKeys(source), { mode: 'roleplay',
             speaker: request.characterName, generationType: request.serverPrompt ? request.worldInfo?.global?.trigger : '' }),
