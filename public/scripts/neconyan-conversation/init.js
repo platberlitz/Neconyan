@@ -135,12 +135,17 @@ export function init() {
             void submitConversationAsideEvent('mention', messageId);
         }
     });
-    eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (messageId) => {
+    eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (messageId, type, context) => {
         if (!hasConversationRuntimeUsage()) {
             return;
         }
 
         scheduleInterfaceRefreshIfOpen();
+        // Reopening a saved greeting also renders it. Submitting it as a new
+        // reply would save the chat just to ask for a private reaction.
+        if (type === 'first_message' && context?.freshChat === false) {
+            return;
+        }
         // Occasional private asides keep Conversation Mode feeling connected
         // without forcing a public group-chat reply. The sampling, the recipient
         // and the reason are the server's decision, not this page's.

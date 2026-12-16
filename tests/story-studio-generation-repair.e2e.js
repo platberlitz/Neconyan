@@ -226,6 +226,15 @@ test('a bound native passage survives refused Retry and Story prompts stay out o
         expect(original.at(-1).mes).toContain('The bell rang at the pier.');
         expect(original.at(-1).extra.story_mode.cuts).toHaveLength(1);
         const untouched = (await fixture.read(fixture.cards[1])).at(-1);
+        const greetingRequests = [];
+        page.on('request', request => {
+            if (request.url().endsWith('/api/chats/save') && request.postDataJSON().avatar_url === fixture.cards[1]) {
+                greetingRequests.push('save');
+            }
+            if (request.url().endsWith('/api/neconyan-conversation/aside/event') && request.postDataJSON().source.locator.avatar === fixture.cards[1]) {
+                greetingRequests.push('reaction');
+            }
+        });
         await openSavedStudioChat(page, fixture.cards[1], fixture.filename);
         expect(await page.evaluate(() => window.studioFixture.api.retry())).toBe(false);
         await openSavedStudioChat(page, fixture.cards[0], fixture.filename);
@@ -234,6 +243,7 @@ test('a bound native passage survives refused Retry and Story prompts stay out o
             api.ctx().extensionSettings.connectionManager.profiles = [];
             return api.retry();
         })).toBe(false);
+        expect(greetingRequests).toEqual([]);
         expect((await fixture.read(fixture.cards[0])).at(-1)).toEqual(original.at(-1));
         expect((await fixture.read(fixture.cards[1])).at(-1)).toEqual(untouched);
         expect(bound.calls).toHaveLength(1);
