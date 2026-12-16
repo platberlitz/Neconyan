@@ -386,7 +386,7 @@ export function stageActorsForBeat(beat, {
         if (beatUrl && !(kittyless && beat.isCatArt)) {
             const active = {
                 id: beat.speakerId || role,
-                name: clean(beat.speakerName) || (role === 'party' ? 'Ally' : 'Cast'),
+                name: clean(beat.speakerName) || (role === 'party' ? 'Ally' : 'Stranger'),
                 role,
                 portraitUrl: beatUrl,
                 isCatArt: Boolean(beat.isCatArt),

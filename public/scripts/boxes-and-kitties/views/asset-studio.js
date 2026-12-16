@@ -1,8 +1,8 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, clear, h, heading, icon, sectionTitle } from '../ui.js';
 
-const GROUPS = { party: 'Party', cast: 'Cast', foes: 'Foes', personas: 'My Personas', gms: 'Game Masters', characters: 'Characters', 'saved-foes': 'Saved foes' };
-const TAGS = { persona: 'Persona', gm: 'Game Master', 'gm-party': 'Game Master, Party', party: 'Party', cast: 'Cast', foe: 'Foe', character: 'Character' };
+const GROUPS = { party: 'Party', cast: 'Supporting cast', foes: 'Foes', personas: 'My Personas', gms: 'Game Masters', characters: 'Characters', 'saved-foes': 'Saved foes' };
+const TAGS = { persona: 'Persona', gm: 'Game Master', 'gm-party': 'Game Master, Party', party: 'Party', cast: 'Supporting cast', foe: 'Foe', character: 'Character' };
 const UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 export const errText = (error, fallback) => String(error?.message || '').trim() || fallback;

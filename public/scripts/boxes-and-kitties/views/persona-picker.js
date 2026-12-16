@@ -259,7 +259,8 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 try {
                     const result = await api.suggestCharacter({ personaId: chosen.id, noteIds: [...noteIds] });
                     onSuggest?.(result.archetype);
-                    suggestion.textContent = `Suggested: ${result.label || result.archetype}${result.reason ? `. House pick, because ${reasonClause(result.reason, result.detail)}.` : ''}`;
+                    const pick = result.label || result.archetype;
+                    suggestion.textContent = result.reason ? `Suggested: ${pick}. House pick, because ${reasonClause(result.reason, result.detail)}.` : `Suggested: ${pick}`;
                     reasons.replaceChildren(...(result.reasons || []).map(text => h('li', { 'data-i18n-ignore': 'true', text })));
                     reasons.hidden = !reasons.childNodes.length;
                 } catch (failure) {

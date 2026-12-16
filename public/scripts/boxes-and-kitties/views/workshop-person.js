@@ -208,7 +208,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             type: 'button', class: 'bk-ws-scope-btn', dataset: { bkScope: id }, 'aria-pressed': String(scope === id), onclick: () => { scope = id; draw(); },
         }, [label])));
         const faceRow = canEdit ? h('div', { class: 'bk-as-actions bk-ws-face-actions' }, [
-            button(`Generate ${faceLabel(face)}`, { iconName: 'fa-wand-magic-sparkles', className: 'bk-ws-face-gen', disabled: busy || !qigOk || live.some(job => job.expression === face), onclick: () => generate([face]) }),
+            button(`Generate ${faceLabel(face)} face`, { iconName: 'fa-wand-magic-sparkles', className: 'bk-ws-face-gen', disabled: busy || !qigOk || live.some(job => job.expression === face), onclick: () => generate([face]) }),
             button('Upload', { iconName: 'fa-upload', className: 'bk-ws-face-upload', disabled: busy, onclick: pick }),
             has ? button('Clear', { iconName: 'fa-eraser', className: 'bk-ws-face-clear', disabled: busy, onclick: () => run('Clearing...', () => api.workshopDo('clear', body({ expression: face })), `Cleared ${faceLabel(face)}.`) }) : null,
         ]) : null;
