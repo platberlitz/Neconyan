@@ -1067,7 +1067,7 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
   #bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']) .bk-table-view .bk-manuscript:has(> .bk-table-notice:not(:empty)) { overflow: visible; }
   #bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']) .bk-table-view .bk-manuscript > .bk-table-notice { position: absolute; inset-inline: 0.5rem; inset-block-end: 100%; z-index: 6; margin: 0 0 0.5rem; }
   #bk-root .bk-table-view .bk-storyteller-notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.375rem 0.5rem; padding: 0.5rem 0.625rem; box-shadow: 0 6px 18px color-mix(in oklch, var(--bk-dark) 30%, transparent); }
-  #bk-root .bk-table-view .bk-storyteller-notice-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 0.8125rem; line-height: 1.35; }
+  #bk-root .bk-table-view .bk-storyteller-notice-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 0.8125rem; line-height: 1.35; }
   #bk-root .bk-table-view .bk-storyteller-notice-actions { grid-column: 1 / -1; flex-wrap: nowrap; }
   #bk-root .bk-table-view .bk-storyteller-notice-actions > :first-child { flex: 1 1 auto; }
   #bk-root .bk-table-view .bk-storyteller-notice-actions > :not(:first-child) { flex: none; min-width: 44px; padding-inline: 0.625rem; }
