@@ -81,6 +81,7 @@ function makeGlobals() {
 
 async function loadAttachments() {
     await jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => account }));
+    await jest.unstable_mockModule('../public/scripts/openai.js', () => ({ getActiveNanoGptSamplerEvidence: () => null }));
     await jest.unstable_mockModule('../public/scripts/prompt-media-client.js', () => ({
         promptAttachmentHash: value => createHash('sha256').update(canonicalPromptMedia(value)).digest('hex'),
         browserPromptMediaContext: (metadata = {}) => createPromptMediaContext({}, metadata),

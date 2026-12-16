@@ -122,6 +122,7 @@ jest.unstable_mockModule('../public/scripts/roleplay-save-chain.js', () => ({
     },
 }));
 jest.unstable_mockModule('../public/scripts/neconyan-conversation/context.js', () => ({ getCurrentCharAvatar: () => currentAvatar }));
+jest.unstable_mockModule('../public/scripts/openai.js', () => ({ getActiveNanoGptSamplerEvidence: () => null }));
 jest.unstable_mockModule('../public/script.js', () => ({
     chat,
     chat_metadata: chatMetadata,

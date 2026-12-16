@@ -8,6 +8,7 @@ import { fail, hash } from '../mewmory/core.js';
 import { readJson, readJsonShared } from '../mewmory/store.js';
 import { buildChatPresetPayload, createChatRequestData } from '../../public/scripts/chat-preset-request.js';
 import { resolveProfileProxy, resolveProfileRequestOverrides, resolveProfileServiceTier } from '../../public/scripts/connection-profile-request.js';
+import { filterChatCompletionSamplingParameters, getNanoGptSamplerRoute, getNanoGptSamplerSnapshot } from '../../public/scripts/openai-model-capabilities.js';
 import { getChatReasoningCapabilities } from '../../public/scripts/chat-reasoning-capabilities.js';
 import { textgen_types } from '../../public/scripts/text-provider-parameters.js';
 import { mergeTextPresetSettings, TEXT_PROVIDER_URLS } from '../../public/scripts/text-preset-request.js';
@@ -255,6 +256,23 @@ function readActiveConnection(directories) {
         settingsRevision: getSettingsRevision(settings) };
 }
 
+/** The connection fingerprint already binds the model, key and routing controls. */
+export function activeSamplerSnapshot(material, metadata) {
+    if (material.kind !== 'active' || material.backend || material.source !== 'nanogpt') return null;
+    const snapshot = getNanoGptSamplerSnapshot(material.profile.model, metadata, material.active);
+    // Leave unrecognised fields behind and bound the copy carried by each participant.
+    return snapshot && Buffer.byteLength(JSON.stringify(snapshot)) <= 64 * 1024 ? snapshot : null;
+}
+
+function captureActiveSamplers(material, evidence) {
+    if (!evidence || evidence.source !== 'nanogpt' || evidence.model !== material.profile?.model
+        || !evidence.secret_id || evidence.secret_id !== material.profile?.['secret-id']) return null;
+    const route = getNanoGptSamplerRoute(material.active);
+    if (!route || !Array.isArray(evidence.allowed) || !Array.isArray(evidence.ignored)
+        || hash(route) !== hash({ allowed: evidence.allowed, ignored: evidence.ignored })) return null;
+    return activeSamplerSnapshot(material, evidence.metadata);
+}
+
 /** Capture a deliberate saved selection; an empty profile is never a fallback. */
 export function captureGenerationBinding(directories, selection, acknowledgement) {
     if (selection?.kind === 'profile') return { kind: 'profile', ...captureChatProfile(directories, selection.profileId) };
@@ -263,7 +281,9 @@ export function captureGenerationBinding(directories, selection, acknowledgement
     if (!Number.isSafeInteger(acknowledgement?.settingsRevision) || acknowledgement.settingsRevision !== material.settingsRevision) {
         throw Object.assign(new Error('The active connection settings are not acknowledged. Save them before generating a reply.'), { status: 409, code: 'active_settings_ack_required' });
     }
-    return { kind: 'active', backend: material.backend || 'chat', fingerprint: material.fingerprint };
+    const samplerMetadata = captureActiveSamplers(material, acknowledgement.samplerEvidence);
+    return { kind: 'active', backend: material.backend || 'chat', fingerprint: material.fingerprint,
+        ...(samplerMetadata ? { samplerMetadata } : {}) };
 }
 
 /** Persist only this binding. Changed saved controls require an explicit new acceptance. */
@@ -364,8 +384,15 @@ export function getChatProfileContextLimit(directories, binding) {
     return null;
 }
 
+function filterNanoGptProfile(payload, metadata) {
+    if (payload.chat_completion_source === 'nanogpt') {
+        filterChatCompletionSamplingParameters(payload, { metadata, stripMetadata: false });
+    }
+    return payload;
+}
+
 /** Resolve controls through the same preset/profile builders used by the browser. */
-export async function buildChatProfileRequest(directories, binding, messages, maxTokens, generate, { modelOverride = '', overridePayload = {}, rawOptions = {}, generationType = 'quiet' } = {}) {
+export async function buildChatProfileRequest(directories, binding, messages, maxTokens, generate, { modelOverride = '', overridePayload = {}, rawOptions = {}, generationType = 'quiet', getTierMetadata } = {}) {
     const material = resolveGenerationProfile(directories, binding);
     if (material.backend === 'text') fail('Use the text request builder for this profile.', 400);
     if (!Array.isArray(messages) || !Number.isSafeInteger(maxTokens) || maxTokens < 1) fail('The generation input is invalid.', 400);
@@ -373,11 +400,19 @@ export async function buildChatProfileRequest(directories, binding, messages, ma
     if (material.kind === 'active') {
         const model = modelOverride.trim() || profile.model;
         const settings = { ...active, openai_max_tokens: rawOptions.preserveReasoningBudget ? active.openai_max_tokens : maxTokens };
+        if (source === 'nanogpt') {
+            // Use exactly the fields the final merge will send before the formatter can drop a value.
+            for (const key of ['nanogpt_provider', 'nanogpt_allowed_providers', 'nanogpt_ignored_providers', 'model_sampler_metadata']) {
+                if (Object.hasOwn(overridePayload, key)) settings[key] = overridePayload[key];
+            }
+        }
         if (Number.isFinite(rawOptions.temperature)) settings.temp_openai = rawOptions.temperature;
         if (typeof rawOptions.reasoningEffort === 'string') settings.reasoning_effort = rawOptions.reasoningEffort;
         const { generate_data: generated } = await generate(settings, model, 'quiet', messages);
         const payload = createChatRequestData({ ...generated, ...overridePayload,
             stream: false, messages, model, chat_completion_source: source, secret_id: profile['secret-id'], active_connection: true, ...proxy });
+        // The formatter may have combined a reasoning override with the required tier catalogue.
+        filterNanoGptProfile(payload, generated.model_sampler_metadata);
         const secretType = source === 'openai_responses' ? SECRET_KEYS.OPENAI
             : source === 'vertexai' && payload.vertexai_auth_mode === 'full' ? SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT : SECRET_KEYS[source.toUpperCase()];
         const hasKey = payload.secret_id && (source === 'custom'
@@ -400,7 +435,8 @@ export async function buildChatProfileRequest(directories, binding, messages, ma
     };
     const urlField = { custom: 'custom_url', vertexai: 'vertexai_region', zai: 'zai_endpoint', siliconflow: 'siliconflow_endpoint', minimax: 'minimax_endpoint' }[source];
     if (urlField) payload[urlField] = profile['api-url'];
-    const result = createChatRequestData((preset && rawOptions.includePreset !== false) || generationType !== 'quiet' ? await buildChatPresetPayload(active, preset ?? {}, undefined, payload, generate) : payload);
+    const useFormatter = (preset && rawOptions.includePreset !== false) || generationType !== 'quiet';
+    const result = createChatRequestData(useFormatter ? await buildChatPresetPayload(active, preset ?? {}, undefined, payload, generate) : payload);
     if (profileFieldNames.includes('reasoning_effort') && getChatReasoningCapabilities({
         source: result.chat_completion_source, model: result.model, metadata: result.model_sampler_metadata,
     }).state === 'no-selector') delete result.reasoning_effort;
@@ -413,5 +449,10 @@ export async function buildChatProfileRequest(directories, binding, messages, ma
     if (!result.reverse_proxy && (result.secret_id || source !== 'custom') && (!result.secret_id || !readSecret(directories, secretType, result.secret_id))) {
         fail('Select a saved API key in this connection profile.', 409);
     }
-    return result;
+    if (!useFormatter && result.chat_completion_source === 'nanogpt' && ['flex', 'priority'].includes(result.service_tier) && getTierMetadata) {
+        // Quiet requests bypass the formatter. Use the required catalogue before their first filter too.
+        const metadata = await getTierMetadata(result);
+        if (metadata) result.model_sampler_metadata = metadata;
+    }
+    return filterNanoGptProfile(result);
 }

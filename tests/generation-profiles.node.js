@@ -8,6 +8,7 @@ import { setConfigFilePath } from '../src/util.js';
 import { createChatGenerationParameters } from '../public/scripts/chat-provider-parameters.js';
 import { resolveChatReasoningEffort } from '../public/scripts/chat-request-controls.js';
 import { buildChatCompletionSamplerMetadata } from '../public/scripts/openai-model-capabilities.js';
+import { detailedModel, model as samplerModel, nanoControls, samplerEvidence } from './fixtures/nanogpt-sampler.js';
 import { textgen_types } from '../public/scripts/text-provider-parameters.js';
 import { providerSettings, instructSettings, promptMessages, expectedPrompts } from './fixtures/text-generation-baseline.js';
 
@@ -611,6 +612,87 @@ test('metadata-free default-tier quiet NanoGPT profiles retain legacy Low withou
     assert.equal(result.text, 'Legacy reply.');
     assert.equal(calls, 1);
     assert.equal(fs.readFileSync(path.join(fixture.root, 'settings.json'), 'utf8'), before);
+});
+
+for (const route of ['active', 'preset', 'quiet', 'late tier', 'preset tier']) test(`NanoGPT ${route} sampling uses the final pin before filtering and on recovery`, async t => {
+    const preset = route.includes('preset');
+    const tier = route.includes('tier');
+    const fixture = catalogueReasoningFixture(t, { model: samplerModel, preset, tier: route === 'preset tier' ? 'flex' : 'default' });
+    Object.assign(fixture.settings.oai_settings, nanoControls(false));
+    fixture.save();
+    const binding = route === 'active'
+        ? captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 7 })
+        : captureChatProfile(fixture.directories, 'nano');
+    const before = fs.readFileSync(path.join(fixture.root, 'settings.json'), 'utf8');
+    const wire = catalogueTransport(() => Response.json({ data: [{ ...detailedModel(), supported_service_tiers: ['flex'] }] }));
+    const job = acceptJob(fixture.directories, { owner: 'tester', type: 'test.profile', submissionKey: 'nano-samplers', intent: {} }).job;
+    const options = { ...fixture.options, binding: { ...binding, kind: binding.kind || 'profile', temperature: 1.2 },
+        jobContext: { directories: fixture.directories, job, signal: new AbortController().signal },
+        overridePayload: { nanogpt_allowed_providers: ['chutes'], reasoning_effort: 'high',
+            ...(tier ? { service_tier: 'flex' } : { model_sampler_metadata: samplerEvidence().metadata }),
+            ...(!preset && route !== 'active' ? { top_k: 40 } : {}) },
+        fetch: wire.fetch };
+    await assert.rejects(runChatProfile({ ...options, onProviderStep: () => { throw new Error('Paused before dispatch'); } }), /Paused before dispatch/);
+    assert.equal(wire.bodies.length, 0);
+    assert.equal(wire.lookups, Number(tier));
+    await runChatProfile(options);
+    assert.equal(wire.lookups, Number(tier));
+    assert.equal(wire.bodies.length, 1);
+    const [body] = wire.bodies;
+    assert.equal(body.top_k, 17);
+    assert.equal(body.temperature, undefined);
+    assert.equal(body.model_sampler_metadata, undefined);
+    assert.deepEqual(body.provider.only, ['chutes']);
+    assert.equal(fs.readFileSync(path.join(fixture.root, 'settings.json'), 'utf8'), before);
+});
+
+for (const preset of [false, true]) test(`NanoGPT ${preset ? 'preset' : 'active'} keeps tier samplers with a reasoning-only override`, async t => {
+    const fixture = catalogueReasoningFixture(t, { model: samplerModel, preset, tier: 'flex' });
+    Object.assign(fixture.settings.oai_settings, nanoControls(false), { nanogpt_service_tier: 'flex' });
+    fixture.save();
+    const binding = preset
+        ? { ...captureChatProfile(fixture.directories, 'nano'), kind: 'profile', temperature: 1.2 }
+        : captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 7 });
+    const wire = catalogueTransport(() => Response.json({ data: [{ ...detailedModel(), supported_service_tiers: ['flex'], reasoning_efforts: ['low'] }] }));
+    const metadata = { source: 'nanogpt', model: samplerModel, reasoning_efforts: ['high'] };
+    await runChatProfile({ ...fixture.options, binding, fetch: wire.fetch,
+        overridePayload: { nanogpt_allowed_providers: ['chutes'], reasoning_effort: 'high', model_sampler_metadata: metadata,
+            ...(!preset ? { temperature: 1.2 } : {}) } });
+    assert.equal(wire.lookups, 1);
+    assert.equal(wire.bodies.length, 1);
+    const [body] = wire.bodies;
+    assert.deepEqual({ top_k: body.top_k, temperature: body.temperature }, { top_k: 17, temperature: undefined });
+    assert.equal(body.reasoning.effort, 'high');
+    assert.equal(body.service_tier, 'flex');
+    assert.deepEqual(body.provider.only, ['chutes']);
+    assert.equal(body.model_sampler_metadata, undefined);
+    assert.deepEqual(metadata, { source: 'nanogpt', model: samplerModel, reasoning_efforts: ['high'] });
+});
+
+test('quiet NanoGPT tier sampling leaves the existing reasoning policy alone', async t => {
+    const fixture = catalogueReasoningFixture(t, { model: samplerModel, tier: 'flex' });
+    const binding = captureChatProfile(fixture.directories, 'nano');
+    const wire = catalogueTransport(() => Response.json({ data: [{ ...detailedModel(), supported_service_tiers: ['flex'] }] }));
+    await runChatProfile({ ...fixture.options, binding, overridePayload: { temperature: 1 }, fetch: wire.fetch });
+    assert.equal(wire.lookups, 1);
+    assert.equal(wire.bodies[0].temperature, undefined);
+    assert.equal(wire.bodies[0].reasoning.effort, 'low');
+});
+
+test('NanoGPT active capture checks key, route, exact model and source, without changing old or saved bindings', t => {
+    const fixture = catalogueReasoningFixture(t, { model: samplerModel });
+    Object.assign(fixture.settings.oai_settings, nanoControls());
+    fixture.save();
+    const capture = samplerEvidence => captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 7, samplerEvidence });
+    const old = capture();
+    const evidence = samplerEvidence();
+    for (const mismatch of [{ secret_id: 'stale' }, { model: 'unrelated' }, { source: 'other' }, { allowed: [] }, { ignored: ['other'] }]) {
+        assert.deepEqual(capture({ ...evidence, ...mismatch }), old);
+    }
+    assert.deepEqual(capture({ ...evidence, metadata: { ...evidence.metadata, secret_id: 'private', reasoning_efforts: ['low'], subscription: true } }),
+        { ...old, samplerMetadata: evidence.metadata });
+    const named = captureGenerationBinding(fixture.directories, { kind: 'profile', profileId: 'nano' }, { settingsRevision: 7, samplerEvidence: evidence });
+    assert.equal(named.samplerMetadata, undefined);
 });
 
 function nativeGroqFixture(t, { preset = false } = {}) {

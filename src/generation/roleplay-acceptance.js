@@ -211,7 +211,13 @@ export function normalizeRoleplayWorkflowSubmission(body = {}) {
         maxTokens, bundledMacros: bundledMacros(body.bundledMacros), browserMacros: browserMacros(body.browserMacros),
         ...(body.mewmoryCatchUpOverride ? { mewmoryCatchUpOverride: body.mewmoryCatchUpOverride } : {}),
         account: accountStamp(body.account),
-        acknowledgement: { account: identifier(body.acknowledgement?.account, 'account handle'), settingsRevision } };
+        acknowledgement: replyAcknowledgement(body.acknowledgement, settingsRevision) };
+}
+
+/** Sampler evidence is request-local. Only validated fields reach the accepted binding. */
+function replyAcknowledgement(acknowledgement, settingsRevision) {
+    return { account: identifier(acknowledgement?.account, 'account handle'), settingsRevision,
+        ...(acknowledgement?.samplerEvidence ? { samplerEvidence: acknowledgement.samplerEvidence } : {}) };
 }
 
 /** The reply length the acknowledged connection declares, and the label for where it was read. */
@@ -415,7 +421,7 @@ export function normalizeRoleplayGroupSubmission(body = {}) {
         forcedAvatars: [...forcedAvatars], generationId: body.generationId, maxTokens, bundledMacros: bundledMacros(body.bundledMacros),
         browserMacros: browserMacros(body.browserMacros), account: accountStamp(body.account),
         ...(body.mewmoryCatchUpOverride ? { mewmoryCatchUpOverride: body.mewmoryCatchUpOverride } : {}),
-        acknowledgement: { account: identifier(body.acknowledgement?.account, 'account handle'), settingsRevision } };
+        acknowledgement: replyAcknowledgement(body.acknowledgement, settingsRevision) };
 }
 
 /**

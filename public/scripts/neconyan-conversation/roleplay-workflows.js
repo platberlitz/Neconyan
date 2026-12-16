@@ -14,6 +14,7 @@ import { withReadOnlyVariables } from '../variable-read-only.js';
  * instead of paying twice, and a reopened page reattaches to the accepted job and
  * reads its permanent receipt back rather than submitting anything again.
  */
+import { getActiveNanoGptSamplerEvidence } from '../openai.js';
 import { activateSendButtons, addOneMessage, chat, chat_metadata, deactivateSendButtons, extension_prompts, getActiveGenerationAcknowledgement, getCurrentChatId, getRequestHeaders, getThumbnailUrl, isChatSaving, isGenerating, keepChatReadingPositionOnNextLoad, refreshCurrentChatFromSaved, refreshSwipeButtons, saveChatConditional, saveSettings, setRoleplayJobControls, substituteParams, syncMesToSwipe, updateMessageBlock, willRunNativeRoleplayWorkflow } from '../../script.js';
 import { event_types, eventSource } from '../events.js';
 import { activeGenerationInterceptors, extension_settings, extensionNames, findExtension, getExtensionManifest } from '../extensions.js';
@@ -1400,6 +1401,11 @@ function preloadRoleplayPreview() {
     void import('./roleplay-preview.js').catch(() => {});
 }
 
+function replyAcknowledgement(account, settingsRevision, connection = {}) {
+    const samplerEvidence = connection.connectionProfileId ? null : getActiveNanoGptSamplerEvidence();
+    return { account, settingsRevision, ...(samplerEvidence ? { samplerEvidence } : {}) };
+}
+
 async function submitRoleplayWorkflowRequest({ name, intent, locator, anchorIndex, chosen, maxTokens, account, mewmoryCatchUpOverride, connection = {}, validateStoryRoute = null }) {
     preloadRoleplayPreview();
     const stamp = roleplayAccountStamp().account;
@@ -1425,7 +1431,7 @@ async function submitRoleplayWorkflowRequest({ name, intent, locator, anchorInde
             key: createKey(name), name, intent, ...connection, bundledMacros: bundle.bundledMacros,
             ...(bundle.browserMacros.length ? { browserMacros: bundle.browserMacros } : {}),
             source: { locator }, anchor: { messageIndex: anchorIndex, chosen }, messageRevision: bundle.messageRevision,
-            account: stamp, acknowledgement: { account, settingsRevision },
+            account: stamp, acknowledgement: replyAcknowledgement(account, settingsRevision, connection),
             ...(mewmoryCatchUpOverride ? { mewmoryCatchUpOverride } : {}),
             ...(Number(maxTokens) > 0 ? { maxTokens: Number(maxTokens) } : {}),
         };
@@ -1445,7 +1451,7 @@ async function submitRoleplayWorkflowRequest({ name, intent, locator, anchorInde
         }
         if (error.body?.code === 'roleplay_settings_ack_required') {
             validateStoryRoute?.();
-            const retry = { ...payload, acknowledgement: { account, settingsRevision: await acknowledgedSettingsRevision({ force: true }) } };
+            const retry = { ...payload, acknowledgement: replyAcknowledgement(account, await acknowledgedSettingsRevision({ force: true }), connection) };
             validateStoryRoute?.();
             pending.set(account, { signature, payload: retry });
             accepted = await postSubmission(retry, account);
@@ -1604,7 +1610,7 @@ export async function submitRoleplayGroupTurn({ groupId, forcedAvatars, generati
     };
     await saveChatConditional({ throwOnError: true, account, skipUnchanged: true });
     // Chat-save listeners may change settings, so confirm them after that write.
-    payload.acknowledgement = { account, settingsRevision: await acknowledgedSettingsRevision() };
+    payload.acknowledgement = replyAcknowledgement(account, await acknowledgedSettingsRevision());
     let accepted;
     try {
         signal?.throwIfAborted();
@@ -1613,7 +1619,7 @@ export async function submitRoleplayGroupTurn({ groupId, forcedAvatars, generati
         // This refusal happens before admission. An uncertain outcome must not be repeated.
         if (error.status !== 409 || error.body?.code !== 'roleplay_settings_ack_required') throw error;
         signal?.throwIfAborted();
-        payload.acknowledgement = { account, settingsRevision: await acknowledgedSettingsRevision({ force: true }) };
+        payload.acknowledgement = replyAcknowledgement(account, await acknowledgedSettingsRevision({ force: true }));
         signal?.throwIfAborted();
         accepted = await postSubmission({ ...payload, name: 'group.reply' }, account, '/api/roleplay/group/submit');
     }

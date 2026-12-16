@@ -3568,7 +3568,8 @@ async function handleChatCompletionsGenerateOnce(request, response) {
                 ['nanogpt_allowed_providers', 'only'],
                 ['nanogpt_ignored_providers', 'ignore'],
             ]) {
-                if (!Object.hasOwn(request.body, field)) continue;
+                // Direct server callers may retain undefined fields that JSON would omit.
+                if (!Object.hasOwn(request.body, field) || request.body[field] === undefined) continue;
                 hasProviderLists = true;
                 const providers = request.body[field];
                 if (!Array.isArray(providers) || providers.some(provider => typeof provider !== 'string' || !provider.trim())) {
@@ -3579,7 +3580,7 @@ async function handleChatCompletionsGenerateOnce(request, response) {
                     bodyParams['provider'][key] = providers;
                 }
             }
-            if (!hasProviderLists && Object.hasOwn(request.body, 'nanogpt_provider')) {
+            if (!hasProviderLists && Object.hasOwn(request.body, 'nanogpt_provider') && request.body.nanogpt_provider !== undefined) {
                 const provider = request.body.nanogpt_provider;
                 if (typeof provider !== 'string') {
                     return response.status(400).send({ error: true });

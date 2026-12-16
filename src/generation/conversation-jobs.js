@@ -18,7 +18,7 @@ import { runChatProfile } from './service.js';
 import { conversationPromptKey, lastPromptRecorder } from '../scratchpad/last-prompts.js';
 import { generateConversationAssistantReply } from './conversation-assistant-tools.js';
 import { generateConversationImageToolReply } from './conversation-image-tool.js';
-import { getChatProfileContextLimit } from './profiles.js';
+import { activeSamplerSnapshot, getChatProfileContextLimit, resolveGenerationProfile } from './profiles.js';
 import { createConversationImageGenerator, conversationReplyWantsImage, lastUserMessageText } from './conversation-images.js';
 import { createConversationNarrator } from './conversation-narration.js';
 import { buildConversationParticipantPlan, buildConversationParticipantSnapshot, captureConversationParticipantBindings, buildAvailabilityAutoResponderText, buildDelayedReplyNoticeText, getConversationAvailabilityDecision, getInitialAvailabilityDelayMs, getReplyDelayMsForStatus, manualActivity, resolveParticipantActivity, resolveConversationPartners } from './conversation-participants.js';
@@ -101,7 +101,7 @@ function findAnchoredMessage(branch, messageId) {
     return (branch.messages || []).find(message => String(message?.id || '') === String(messageId));
 }
 
-export function normalizeBindingRequest(raw) {
+export function normalizeBindingRequest(raw, { includeSamplers = false } = {}) {
     if (raw === undefined) return undefined;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !raw.participants || typeof raw.participants !== 'object' || Array.isArray(raw.participants)) fail('The captured connections are invalid.', 400);
     const entries = Object.entries(raw.participants);
@@ -111,7 +111,11 @@ export function normalizeBindingRequest(raw) {
         if (binding.kind === 'active') {
             if (!['chat', 'text'].includes(binding.backend)) fail('The captured active connection is invalid.', 400);
             if (!/^[a-f0-9]{64}$/.test(binding.characterRegexHash)) fail('The captured character transformations are invalid.', 400);
-            return [avatar, { kind: 'active', backend: binding.backend, fingerprint: binding.fingerprint, characterRegexHash: binding.characterRegexHash }];
+            const identity = { kind: 'active', backend: binding.backend, fingerprint: binding.fingerprint, characterRegexHash: binding.characterRegexHash };
+            if (includeSamplers && binding.backend === 'chat' && binding.samplerMetadata) {
+                identity.samplerMetadata = binding.samplerMetadata;
+            }
+            return [avatar, identity];
         }
         if (typeof binding.profileId !== 'string' || !binding.profileId || binding.profileId.length > 256 || (binding.backend !== undefined && binding.backend !== 'text')) fail('The captured profile is invalid.', 400);
         return [avatar, { profileId: binding.profileId, fingerprint: binding.fingerprint, ...(binding.backend ? { backend: binding.backend } : {}) }];
@@ -140,7 +144,8 @@ export async function preflightConversationBindings(request, body = {}) {
     const participants = await captureConversationParticipantBindings(request, current, target, { explicitSpeaker, acknowledgement: body.acknowledgement,
         includeChimes: Array.isArray(body.messages),
         proposedMessages, directive: getDefaultDirective(body), manualOptions, bindingOnly: body.bindingOnly === true && Boolean(body.speakerAvatar) && !manualOptions });
-    const captured = normalizeBindingRequest({ participants, acknowledgement: body.acknowledgement });
+    const captured = normalizeBindingRequest({ participants, acknowledgement: body.acknowledgement },
+        { includeSamplers: body.mode === 'reply' || Array.isArray(body.messages) });
     return { ...captured, contextLimits: Object.fromEntries(Object.entries(participants).map(([avatar, binding]) => [avatar, getChatProfileContextLimit(request.user.directories, binding)])) };
 }
 
@@ -502,7 +507,16 @@ export async function acceptConversationSubmission(request, body = {}) {
         ...(mode === 'send' ? { inputHash: hash(messages) } : {}),
     };
     const existing = findSubmission(directories, owner, body.submissionKey);
-    if (bindingRequest) intent.bindingRequest = bindingRequest;
+    // Keep replay identity separate from connection checks. Never persist raw browser evidence.
+    const samplerRequests = new Map();
+    if (bindingRequest) {
+        intent.bindingRequest = bindingRequest;
+        const submitted = normalizeBindingRequest(body.bindingRequest, { includeSamplers: true });
+        for (const [avatar, binding] of Object.entries(submitted.participants)) {
+            if (binding.samplerMetadata) samplerRequests.set(avatar, binding.samplerMetadata);
+        }
+        if (samplerRequests.size) intent.samplerHash = hash([...samplerRequests]);
+    }
     const intentFingerprint = fingerprintSubmission(owner, body.submissionKey, { ...intent, inputHash: undefined, messages });
     if (existing) {
         const member = existing.member;
@@ -542,6 +556,13 @@ export async function acceptConversationSubmission(request, body = {}) {
         includeChimes: mode === 'send',
         proposedMessages: messages, directive: intent.directive });
     if (bindingRequest && hash(normalizeBindingRequest({ participants: bindings, acknowledgement: bindingRequest.acknowledgement })) !== hash(bindingRequest)) fail('The saved participant connections changed. Check the connection and try again.', 409);
+    // The independently recaptured fingerprint pins the key, model and routing controls.
+    // Project the supplied record against those controls again before coalescing.
+    for (const [avatar, metadata] of samplerRequests) {
+        const binding = bindings[avatar];
+        const snapshot = activeSamplerSnapshot(resolveGenerationProfile(directories, binding), metadata);
+        if (snapshot) binding.samplerMetadata = snapshot;
+    }
     if (mode === 'send') {
         const leader = findCoalesceLeader(directories, owner, target, bindings, Date.now(), intent);
         if (leader) return joinCoalesceLeader(request, leader, { messages, submissionKey: body.submissionKey, anchors, intentFingerprint });
@@ -923,6 +944,7 @@ async function runConversationParticipantJob(context, deps) {
             counter = await createMessageTokenCounter(value => publishConversationPreview(context, snapshot, value), { signal: context.signal });
             const separateSystem = binding.kind === 'active' && snapshot.messages[0]?.role === 'system';
             const options = { context, jobContext: context, binding, messages: separateSystem ? snapshot.messages.slice(1) : snapshot.messages,
+                samplerMetadata: binding.samplerMetadata,
                 maxTokens: settings.reply_max_tokens, userName, characterName: speaker.name,
                 groupNames: snapshot.groupNames || [], rawOptions: separateSystem ? { systemPrompt: snapshot.messages[0].content } : {},
                 macroEnvironment: createMacroEnvironment(snapshot.macros), stream: snapshot.streamPreview === true,

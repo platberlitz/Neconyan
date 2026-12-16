@@ -1520,14 +1520,14 @@ describe('Story submission routing across delayed host work', () => {
         let current = true;
         const settle = point => { if (stage === point) current = false; };
         const runtime = vm.createContext({
-            preloadRoleplayPreview() {}, roleplayAccountStamp: () => ({ account: {} }),
+            preloadRoleplayPreview() {}, roleplayAccountStamp: () => ({ account: {} }), getActiveNanoGptSamplerEvidence: () => null,
             pending: new Map(), captureBrowserMacros: () => [], captureBundledMacros: async () => { settle('macros'); return []; },
             acknowledgedSettingsRevision: async options => { settle(options?.force ? 'acknowledgement retry' : 'acknowledgement'); return 1; },
             createKey: () => 'unique', messageRevisionAt: () => 'rev',
             awaitFinished: () => Promise.resolve(), saveChatConditional: jest.fn(async () => { settle('save'); }),
             postSubmission: jest.fn(async () => { throw Object.assign(new Error(), { status: 409, body: { code: 'roleplay_settings_ack_required' } }); }),
         });
-        load(runtime, 'scripts/neconyan-conversation/roleplay-workflows.js', ['submitRoleplayWorkflowRequest']);
+        load(runtime, 'scripts/neconyan-conversation/roleplay-workflows.js', ['replyAcknowledgement', 'submitRoleplayWorkflowRequest']);
         await expect(runtime.submitRoleplayWorkflowRequest({
             name: 'story.passage', intent: { prompt: 'private passage' }, locator: {}, anchorIndex: 0, account: 'test',
             validateStoryRoute() { if (!current) throw new Error('Route changed'); },

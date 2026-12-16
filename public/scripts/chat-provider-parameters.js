@@ -51,10 +51,12 @@ export async function createChatGenerationParameters(liveSettings, model, type, 
     if (Array.isArray(biasEntries) && biasEntries.length && ['openai', 'azure_openai', 'openrouter', 'electronhub', 'chutes', 'custom'].includes(source)) {
         bias = await context.getLogitBias(biasEntries, settings, model);
     }
+    // Keep malformed NanoGPT inputs distinguishable from genuine zeroes until projection.
+    const sampler = source === 'nanogpt' ? value => value : Number;
     const data = {
         type, messages, model, log_prompts: Boolean(context.logPrompts),
-        temperature: Number(settings.temp_openai), frequency_penalty: Number(settings.freq_pen_openai),
-        presence_penalty: Number(settings.pres_pen_openai), top_p: Number(settings.top_p_openai), typical_p: Number(settings.typical_p_openai),
+        temperature: sampler(settings.temp_openai), frequency_penalty: sampler(settings.freq_pen_openai),
+        presence_penalty: sampler(settings.pres_pen_openai), top_p: sampler(settings.top_p_openai), typical_p: sampler(settings.typical_p_openai),
         max_tokens: settings.openai_max_tokens, stream, logit_bias: Object.keys(bias).length ? bias : undefined,
         stop: getStoppingStrings(4), chat_completion_source: source, n: canMultiSwipe ? settings.n : undefined,
         user_name: context.userName, char_name: context.characterName, group_names: groupNames,
@@ -194,12 +196,15 @@ export function applyChatProviderParameters(data, settings, {
         delete data.logit_bias;
     }
     if (source === 'nanogpt') {
-        for (const key of ['nanogpt_provider', 'nanogpt_allowed_providers', 'nanogpt_ignored_providers', 'nanogpt_payg_override']) data[key] = settings[key];
+        for (const key of ['nanogpt_provider', 'nanogpt_allowed_providers', 'nanogpt_ignored_providers', 'nanogpt_payg_override']) {
+            if (settings[key] !== undefined) data[key] = settings[key];
+        }
         data.service_tier = serviceTier;
-        data.top_k = topK;
-        data.min_p = Number(settings.min_p_openai);
-        data.repetition_penalty = Number(settings.repetition_penalty_openai);
-        data.top_a = Number(settings.top_a_openai);
+        data.top_k = settings.top_k_openai;
+        data.seed = settings.seed;
+        data.min_p = settings.min_p_openai;
+        data.repetition_penalty = settings.repetition_penalty_openai;
+        data.top_a = settings.top_a_openai;
     }
     if (source === 'moonshot' && /kimi-k2.5/.test(model)) {
         delete data.temperature;
@@ -209,7 +214,7 @@ export function applyChatProviderParameters(data, settings, {
     }
     if (source === 'linkapi') data.linkapi_endpoint = settings.linkapi_endpoint || LINKAPI_ENDPOINT.GLOBAL;
     if (['openai', 'openai_responses', 'azure_openai', 'openrouter', 'mistralai', 'custom', 'cohere', 'groq',
-        'electronhub', 'nanogpt', 'xai', 'pollinations', 'aimlapi', 'vertexai', 'makersuite', 'chutes', 'linkapi'].includes(source) && settings.seed >= 0) data.seed = settings.seed;
+        'electronhub', 'xai', 'pollinations', 'aimlapi', 'vertexai', 'makersuite', 'chutes', 'linkapi'].includes(source) && settings.seed >= 0) data.seed = settings.seed;
 
     if ((['openai', 'openai_responses', 'azure_openai'].includes(source) && /^(o1|o3|o4)/.test(model))
         || (source === 'openrouter' && /^openai\/(o1|o3|o4)/.test(model))) {
@@ -240,7 +245,7 @@ export function applyChatProviderParameters(data, settings, {
     }
     applyClaudeModelParameterConstraints(data, { preserveReasoning: preserveClaudeReasoning(source, data.model, samplerMetadata, reasoningRoute) });
     if (['custom', 'moonshot', 'nanogpt', 'openrouter'].includes(source) && isKimiK3Model(model)) applyKimiK3ModelParameterConstraints(data);
-    if (samplerMetadata) data.model_sampler_metadata = structuredClone(samplerMetadata);
+    if (samplerMetadata && source !== 'nanogpt') data.model_sampler_metadata = structuredClone(samplerMetadata);
     filterChatCompletionSamplingParameters(data, { source, model, metadata: samplerMetadata, stripMetadata: false });
     return data;
 }

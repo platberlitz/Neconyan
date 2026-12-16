@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { nanoTransport, samplerEvidence, saveActiveNano } from './fixtures/nanogpt-sampler.js';
 import { fixture, png } from './roleplay-transactions-fixture.js';
 
 const { readConversationTarget, prepareConversationTarget } = await import('../src/generation/conversation-effects.js');
-const { acceptConversationSubmission } = await import('../src/generation/conversation-jobs.js');
+const { acceptConversationSubmission, preflightConversationBindings, registerConversationReplyJob } = await import('../src/generation/conversation-jobs.js');
 const { readConversationStoreForWrite, saveConversationStore, readUserSettingsWithStatus } = await import('../src/endpoints/conversation-store.js');
 const { normalizeConversationGroupRecord } = await import('../src/endpoints/conversation-groups.js');
 const { normalizeConversationSettings } = await import('../src/endpoints/conversation-generation.js');
@@ -83,6 +84,51 @@ for (const [label, drop] of [
         assert.ok(saved.characters[KEY].branches.main.messages.some(message => message.role === 'user' && message.mes === 'Still there?'), 'the user message is saved');
     });
 }
+
+for (const pinned of [true, false]) test(`Conversation retains the accepted NanoGPT ${pinned ? 'pin' : 'Auto exclusion'} in the participant job`, async t => {
+    const { runChatProfile } = await import('../src/generation/service.js');
+    const { setDirectoriesResolver, testExports: { runJob } } = await import('../src/jobs/runner.js');
+    const { directories, request, owner } = seed(t);
+    const settings = JSON.parse(fs.readFileSync(path.join(directories.root, 'settings.json'), 'utf8'));
+    settings.extension_settings.neconyan_conversation.settings.connection_profile = '';
+    saveActiveNano(directories, pinned, settings);
+    const scope = { mode: 'reply', force: true, target: { ...target, groupId: '' } };
+    await prepareConversationTarget(request, scope.target);
+    const evidence = samplerEvidence(pinned);
+    const acknowledgement = { account: owner, settingsRevision: 7, samplerEvidence: evidence };
+    const bindingRequest = await preflightConversationBindings(request, { ...scope, acknowledgement });
+    assert.deepEqual(bindingRequest.participants[A].samplerMetadata, evidence.metadata);
+    assert.doesNotMatch(JSON.stringify(bindingRequest), /nano-fixture-key/);
+    const body = { ...scope, submissionKey: 'samplers', bindingRequest };
+    const stale = structuredClone(body);
+    stale.bindingRequest.participants[A].fingerprint = '0'.repeat(64);
+    await assert.rejects(acceptConversationSubmission(request, stale), /participant connections changed/);
+    const { job } = await acceptConversationSubmission(request, body);
+    assert.deepEqual(job.config.participantBindings[A].samplerMetadata, evidence.metadata);
+    evidence.metadata = samplerEvidence(!pinned).metadata;
+    assert.equal((await acceptConversationSubmission(request, body)).job.id, job.id);
+    const wire = nanoTransport();
+    registerConversationReplyJob({ generate: options => runChatProfile({ ...options, fetch: wire.fetch }), sleep: async () => {} });
+    setDirectoriesResolver(() => directories);
+    await runJob(getJob(directories, job.id));
+    const [child] = getJob(directories, job.id).children;
+    assert.ok(child, JSON.stringify(getJob(directories, job.id).error));
+    await runJob(getJob(directories, child));
+    assert.equal(wire.bodies.length, 1, JSON.stringify(getJob(directories, child).error));
+    assert.equal(wire.bodies[0].top_k, pinned ? 17 : undefined);
+    assert.equal(wire.bodies[0].temperature, undefined);
+    assert.equal(wire.bodies[0].model_sampler_metadata, undefined);
+});
+
+test('a named Conversation connection does not adopt active sampler metadata', async t => {
+    const { request, owner } = seed(t);
+    const scope = { mode: 'reply', target: { ...target, groupId: '' } };
+    await prepareConversationTarget(request, scope.target);
+    const result = await preflightConversationBindings(request, { ...scope,
+        acknowledgement: { account: owner, settingsRevision: 7, samplerEvidence: samplerEvidence() } });
+    assert.equal(result.participants[A].profileId, 'saved');
+    assert.equal(result.participants[A].samplerMetadata, undefined);
+});
 
 test('controls: a changed reply target and a reply to a user message are still refused', async t => {
     const seeded = seed(t);

@@ -13421,7 +13421,10 @@ function updateSamplingCardVisibility(section) {
             return;
         }
 
-        const hasVisibleContent = Array.from(card.children).some(child => child instanceof HTMLElement && getComputedStyle(child).display !== 'none');
+        // The Seed card also contains a neutralise button. It cannot keep the
+        // card alive when its sampler was hidden before the move to this tab.
+        const hasVisibleContent = Array.from(card.children).some(child => child instanceof HTMLElement
+            && !child.classList.contains('sb-chat-neutralize-row') && getComputedStyle(child).display !== 'none');
         card.hidden = !hasVisibleContent;
     });
 
@@ -13461,6 +13464,10 @@ function syncSamplingPanelControls(root) {
         }
 
         section.querySelector('.sb-sampling-note')?.remove();
+        if (backend.id === 'openai') {
+            const hint = document.querySelector('#sb-openai-sampling .sb-chat-sampling-empty');
+            if (hint && !section.querySelector('.sb-chat-sampling-empty')) section.appendChild(hint);
+        }
 
         for (const selector of backend.controls) {
             const tier = getSamplingPriorityTier(selector);
