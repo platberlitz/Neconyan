@@ -83,9 +83,9 @@ export function manualHeadBox(focus) {
 
 const FULL = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
 
-/** The one guarded fit (G1-G7); opaque art or no head box gives a standee card. */
-export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false }) {
-    const maxW = phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
+/** The one guarded fit (G1-G7); opaque art or no head box gives a standee card. `own`: the stage is its own column, so G1 and G7 hold the shoulders. */
+export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false }) {
+    const maxW = own ? (duo ? 0.52 : 0.96) : phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
     const room = Math.max(1, (Number.isFinite(dockRef) ? dockRef : stageH) - anchorTop);
     const [lo, hi] = duo ? (side ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
     const place = (left, from, to) => {
@@ -99,11 +99,12 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
     const figH = Math.max(0.05, b.maxY - b.minY) * nh;
     const fine = ok && bounds !== null && head && [head.top, head.h, head.cx].every(Number.isFinite) && head.h > 0;
     const headPx = fine ? clamp(head.h * nh, figH / 8.5, figH * 0.7) : 0;
+    const span = own ? Math.min(figW, 2.8 * headPx) : figW;
     const res = Math.max(phone ? 1 : 1.5, 0.3 * stageH / figH);
-    const scale = !fine ? 0 : crop ? Math.min(target / headPx, res) : Math.min(target / headPx, maxW * stageW / figW, res, (room - 12) / headPx, room / (0.3 * figH));
+    const scale = !fine ? 0 : crop ? Math.min(target / headPx, res) : Math.min(target / headPx, maxW * stageW / span, res, (room - 12) / headPx, room / (0.3 * figH));
     if (scale > 0 && Number.isFinite(scale)) {
         const left = anchorX - head.cx * nw * scale;
-        return { cutout: true, scale: Math.round(scale * 1000) / 1000, width: round(nw * scale), height: round(nh * scale), left: round(crop ? left : place(left, b.minX * nw * scale, b.maxX * nw * scale)), top: round(anchorTop - head.top * nh * scale) };
+        return { cutout: true, scale: Math.round(scale * 1000) / 1000, width: round(nw * scale), height: round(nh * scale), left: round(crop ? left : own ? place(left, (head.cx * nw - span / 2) * scale, (head.cx * nw + span / 2) * scale) : place(left, b.minX * nw * scale, b.maxX * nw * scale)), top: round(anchorTop - head.top * nh * scale) };
     }
     const w = ok ? Math.max(1, Math.min(target * 1.5, maxW * stageW, (room - 12) / 0.44)) : 0;
     return w ? { cutout: false, scale: 0, width: round(w), height: round(w * 1.1), left: round(place(anchorX - w / 2, 0, w)), top: round(anchorTop - w * 0.11) } : null;
@@ -112,5 +113,5 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
 export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size = 1, stageW, stageH, ...art }) {
     const two = Boolean(duo) && spotsOf(layout, phone).length > 2;
     const spot = stageSpot(layout, phone, two, index, bias);
-    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay' });
+    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay', own: !phone && (layout === 'casebook-column' || layout === 'tactical-minimal') });
 }

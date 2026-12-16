@@ -58,7 +58,7 @@ function cases() {
 }
 
 // Lists every broken guard so one unconditional expect covers cards, crops and cutouts.
-function guardFailures({ fit, art, head, phone, crop, stageW, stageH, maxW, lo, hi, room, dock, anchorTop }) {
+function guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop }) {
     const failures = [];
     const check = (ok, label) => { if (!ok) failures.push(label); };
     if (!fit.cutout) {
@@ -73,20 +73,23 @@ function guardFailures({ fit, art, head, phone, crop, stageW, stageH, maxW, lo, 
     const figH = (b.maxY - b.minY) * art.nh;
     const s = fit.scale;
     check(s > 0, 'positive scale');
+    const headPx = Math.min(Math.max(head.h * art.nh, figH / 8.5), 0.7 * figH);
+    // A stage in its own column holds the shoulders, not an outstretched hand.
+    const span = own ? Math.min(figW, 2.8 * headPx) : figW;
+    const from = own ? head.cx * art.nw - span / 2 : b.minX * art.nw;
     // G3: sharpness cap, raised only for tiny art.
     check(s <= Math.max(phone ? 1 : 1.5, 0.3 * stageH / figH) + 0.001, 'G3 sharpness');
     if (crop) return failures;
     // G1: opaque width share.
-    check(figW * s <= maxW + 0.5, 'G1 width share');
+    check(span * s <= maxW + 0.5, 'G1 width share');
     // G2: at least 30% of the figure above the dialogue box reference.
     check(0.3 * figH * s <= room + 0.5, 'G2 visible body');
     // G4: the head bottom clears the dialogue box by 12 px.
-    const headPx = Math.min(Math.max(head.h * art.nh, figH / 8.5), 0.7 * figH);
     check(anchorTop + headPx * s <= dock - 12 + 0.5, 'G4 head above dock');
     // G7: the opaque figure stays inside 2% to 98% of the stage (its own side for a duo).
-    if (figW * s <= (hi - lo) * stageW) {
-        check(fit.left + b.minX * art.nw * s >= lo * stageW - 0.5, 'G7 left');
-        check(fit.left + b.maxX * art.nw * s <= hi * stageW + 0.5, 'G7 right');
+    if (span * s <= (hi - lo) * stageW) {
+        check(fit.left + from * s >= lo * stageW - 0.5, 'G7 left');
+        check(fit.left + (from + span) * s <= hi * stageW + 0.5, 'G7 right');
     }
     return failures;
 }
@@ -99,10 +102,11 @@ describe('Boxes & Kitties guarded stage fit', () => {
         const two = duo && STAGE_SPOTS[layout][phone ? 1 : 0].length > 2;
         const spot = stageSpot(layout, phone, two, index);
         const crop = phone && layout === 'nvl-overlay';
+        const own = !phone && (layout === 'casebook-column' || layout === 'tactical-minimal');
         const dock = dockReference(layout, phone, stageH);
         const anchorTop = spot.ay * stageH;
         const room = dock - anchorTop;
-        const maxW = (phone ? (two ? 0.52 : 0.86) : (two ? 0.4 : 0.5)) * stageW;
+        const maxW = (own ? (two ? 0.52 : 0.96) : phone ? (two ? 0.52 : 0.86) : (two ? 0.4 : 0.5)) * stageW;
         const [lo, hi] = two ? (spot.ax > 0.5 ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
 
         // G6: finite, positive numbers.
@@ -111,7 +115,7 @@ describe('Boxes & Kitties guarded stage fit', () => {
         expect(fit.width).toBeGreaterThan(0);
         expect(fit.height).toBeGreaterThan(0);
 
-        expect(guardFailures({ fit, art, head, phone, crop, stageW, stageH, maxW, lo, hi, room, dock, anchorTop })).toEqual([]);
+        expect(guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop })).toEqual([]);
     });
 
     test('a bust with no neck gets a head of 30% to 70% of the figure, never a giant forehead', () => {
@@ -144,6 +148,13 @@ describe('Boxes & Kitties guarded stage fit', () => {
             const phone = fitFigure({ layout: 'classic-adv', phone: true, stageW: 393, stageH: 700, nw: 512, nh: 768, head: core, bounds: core.bounds });
             expect(phone.scale).toBeLessThanOrEqual(1);
         }
+    });
+
+    test('a narrow desktop Casebook column keeps Beau at bust scale, not a tiny full figure', () => {
+        const core = CORE_HEADS.beau;
+        const fit = fitFigure({ layout: 'casebook-column', phone: false, stageW: 273, stageH: 660, nw: 512, nh: 768, head: core, bounds: core.bounds });
+        expect(core.h * 768 * fit.scale).toBeGreaterThanOrEqual(90);
+        expect(fit.left + (core.cx * 512 - 1.4 * core.h * 768) * fit.scale).toBeGreaterThanOrEqual(0.02 * 273 - 0.5);
     });
 
     test('the same inputs give the same fit on 100 calls while the page text changes', () => {
