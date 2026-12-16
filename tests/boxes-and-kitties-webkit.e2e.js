@@ -160,6 +160,34 @@ async function runWebKitWalkthrough(app, { phone }) {
         await goToChoicesPage(page, phone);
         await expect(page.locator(`${ROOT} .bk-page[data-bk-page-kind='choices']`)).toHaveAttribute('data-bk-active', 'true');
 
+        // Wave 2 motion: fresh choices rise in Balanced and Rich, while Lite and Reduce Motion zero every animation.
+        const readMotion = () => page.evaluate(() => {
+            const root = document.querySelector('#bk-root');
+            const choices = root?.querySelector('.bk-choices');
+            const plaque = choices?.querySelector('.bk-plaque');
+            if (!plaque) return null;
+            const before = { perf: root.dataset.bkPerf, motion: root.dataset.bkMotion, reduced: document.body.classList.contains('reduced-motion') };
+            const read = (perf, reduced) => {
+                root.dataset.bkPerf = perf;
+                root.dataset.bkMotion = 'follow';
+                document.body.classList.toggle('reduced-motion', reduced);
+                delete choices.dataset.bkFresh;
+                plaque.getAnimations();
+                choices.dataset.bkFresh = 'true';
+                return plaque.getAnimations().filter(animation => animation.animationName === 'bk-plaque-in').length;
+            };
+            const result = { balanced: read('balanced', false), rich: read('rich', false), lite: read('lite', false), reduced: read('balanced', true) };
+            root.dataset.bkPerf = before.perf;
+            root.dataset.bkMotion = before.motion;
+            document.body.classList.toggle('reduced-motion', before.reduced);
+            delete choices.dataset.bkFresh;
+            return result;
+        });
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        expect(await readMotion()).toEqual({ balanced: 1, rich: 1, lite: 0, reduced: 0 });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        expect(await readMotion(), 'the system Reduce Motion setting zeroes the rise too').toEqual({ balanced: 0, rich: 0, lite: 0, reduced: 0 });
+
         // 4. Spoken Dialogue (phone unified 'Act or speak' modal <dialog> / desktop inline bar)
         await press(page, page.locator(`${ROOT} .bk-say-pill`), phone);
         if (phone) {

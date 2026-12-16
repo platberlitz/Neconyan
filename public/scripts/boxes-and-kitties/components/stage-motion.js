@@ -6,14 +6,14 @@
  */
 import { finishUiMotion, prefersReducedUiMotion, revealUi, setUiVisibility } from '../../ui-motion.js';
 
-const TIMING = Object.freeze({
-    speakerEnterMs: 180,
-    expressionFadeMs: 150,
-    backdropCrossfadeMs: 200,
-    cueNudgeMs: 150,
-    battleRecoilMs: 160,
-    battleGuardMs: 140,
-    battleStatusMs: 180,
+export const TIMING = Object.freeze({
+    speakerEnterMs: 380,
+    speakerFocusMs: 260,
+    expressionFadeMs: 180,
+    backdropCrossfadeMs: 320,
+    lineRiseMs: 260,
+    choicesFreshMs: 520,
+    battleCueMs: 720,
 });
 
 function resolveRoot(root) {
@@ -50,11 +50,6 @@ function findInnerFigure(slot) {
     return slot.querySelector('.bk-actor-sprite, .bk-actor-portrait') || slot.firstElementChild || null;
 }
 
-function clearCueState(node) {
-    if (!node?.dataset) return;
-    delete node.dataset.bkMotionCue;
-}
-
 export function createTableStageMotion(root) {
     let initialized = false;
     let lastCampaignId = '';
@@ -62,6 +57,9 @@ export function createTableStageMotion(root) {
     let lastPrimary = null;
     let lastSecondary = null;
     let lastCueKey = '';
+    let lastChoicesKey = '';
+    let lastFocus = { primary: '', secondary: '' };
+    let freshTimer = null;
     let backdropToken = 0;
     let prevBackdropEl = null;
     const trackedNodes = new Set();
@@ -83,21 +81,40 @@ export function createTableStageMotion(root) {
         removePrevBackdrop();
         for (const node of trackedNodes) {
             finishUiMotion(node);
-            clearCueState(node);
         }
     }
 
-    function syncSlot(slot, prevFp, nextFp, animate, prevStagedIds) {
+    function syncSlot(slot, prevFp, nextFp, animate, prevStagedIds, gainedFocus) {
         const inner = track(findInnerFigure(slot));
         if (!inner) return;
-        if (!nextFp || !animate || prevStagedIds?.has(nextFp.id)) {
+        if (!nextFp || !animate) {
             finishUiMotion(inner);
             return;
         }
         if (!prevFp || prevFp.id !== nextFp.id) {
             finishUiMotion(inner);
-            revealUi(inner, { distance: 6, duration: TIMING.speakerEnterMs });
+            const moved = prevStagedIds?.has(nextFp.id);
+            revealUi(inner, moved
+                ? { distance: 10, duration: TIMING.speakerFocusMs }
+                : { distance: 24, duration: TIMING.speakerEnterMs });
+        } else if (prevFp.expression !== nextFp.expression || prevFp.url !== nextFp.url) {
+            finishUiMotion(inner);
+            revealUi(inner, { distance: 0, duration: TIMING.expressionFadeMs });
+        } else if (gainedFocus) {
+            finishUiMotion(inner);
+            revealUi(inner, { distance: 10, duration: TIMING.speakerFocusMs });
         }
+    }
+
+    function syncChoices(choicesEl, choicesKey, animate) {
+        const key = String(choicesKey || '');
+        if (!choicesEl?.dataset || !key || key === lastChoicesKey) return;
+        lastChoicesKey = key;
+        if (freshTimer) clearTimeout(freshTimer);
+        freshTimer = null;
+        if (!animate) { delete choicesEl.dataset.bkFresh; return; }
+        choicesEl.dataset.bkFresh = 'true';
+        freshTimer = setTimeout(() => { freshTimer = null; delete choicesEl.dataset.bkFresh; }, TIMING.choicesFreshMs);
     }
 
     function syncBackdrop(plateEl, bgEl, nextUrl, animate) {
@@ -157,7 +174,7 @@ export function createTableStageMotion(root) {
             return;
         }
         finishUiMotion(cueEl);
-        revealUi(cueEl, { distance: 4, duration: TIMING.cueNudgeMs });
+        revealUi(cueEl, { distance: 12, duration: TIMING.lineRiseMs });
     }
 
     function update(snapshot = {}) {
@@ -177,9 +194,12 @@ export function createTableStageMotion(root) {
         const nextPrimary = actorFingerprint(snapshot.primaryActor);
         const nextSecondary = actorFingerprint(snapshot.secondaryActor);
         syncBackdrop(snapshot.stagePlate, snapshot.stageBg, snapshot.backdropUrl, animate);
-        syncSlot(snapshot.primarySlot, lastPrimary, nextPrimary, animate, prevStagedIds);
-        syncSlot(snapshot.secondarySlot, lastSecondary, nextSecondary, animate, prevStagedIds);
+        const focusOf = slot => slot?.dataset?.bkFocus || '';
+        syncSlot(snapshot.primarySlot, lastPrimary, nextPrimary, animate, prevStagedIds, focusOf(snapshot.primarySlot) === 'speaking' && lastFocus.primary !== 'speaking');
+        syncSlot(snapshot.secondarySlot, lastSecondary, nextSecondary, animate, prevStagedIds, focusOf(snapshot.secondarySlot) === 'speaking' && lastFocus.secondary !== 'speaking');
+        lastFocus = { primary: focusOf(snapshot.primarySlot), secondary: focusOf(snapshot.secondarySlot) };
         syncCue(snapshot.cueEl, snapshot.cueKey, animate);
+        syncChoices(snapshot.choicesEl, snapshot.choicesKey, animate);
 
         initialized = true;
         lastCampaignId = campaignId || lastCampaignId;
@@ -199,6 +219,10 @@ export function createTableStageMotion(root) {
             lastPrimary = null;
             lastSecondary = null;
             lastCueKey = '';
+            lastChoicesKey = '';
+            lastFocus = { primary: '', secondary: '' };
+            if (freshTimer) clearTimeout(freshTimer);
+            freshTimer = null;
         },
     });
 }
@@ -220,28 +244,52 @@ function hasNewStatus(prevStatuses, nextStatuses) {
     return nextStatuses.some(item => !seen.has(item));
 }
 
-function findActorMedallion(stageEl, actorId) {
+function findActorNode(stageEl, actorId) {
     if (!stageEl || typeof stageEl.querySelectorAll !== 'function') return null;
     for (const node of stageEl.querySelectorAll('.bk-actor')) {
-        if (node.dataset?.actorId === actorId) {
-            return node.querySelector('.bk-medallion') || null;
-        }
+        if (node.dataset?.actorId === actorId) return node;
     }
     return null;
+}
+
+function cueFor(prevSnap, nextSnap, serverCue) {
+    if (serverCue === 'hit' || serverCue === 'guard' || serverCue === 'heal') return serverCue;
+    if (nextSnap.hp < prevSnap.hp) return 'hit';
+    if (nextSnap.hp > prevSnap.hp) return 'heal';
+    if (nextSnap.guard > prevSnap.guard) return 'guard';
+    if (hasNewStatus(prevSnap.statuses, nextSnap.statuses)) return 'status';
+    return '';
+}
+
+function addHitNumber(node, cue, amount) {
+    if (!(amount > 0) || (cue !== 'hit' && cue !== 'heal')) return;
+    const medallion = node.querySelector?.('.bk-medallion');
+    if (!medallion || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+    const num = document.createElement('span');
+    num.className = 'bk-hit-num';
+    num.setAttribute?.('aria-hidden', 'true');
+    num.dataset.bkCue = cue;
+    num.textContent = `${cue === 'hit' ? '-' : '+'}${amount}`;
+    medallion.appendChild(num);
 }
 
 export function createBattleMotion(root) {
     let initialized = false;
     let lastBattleId = '';
     let lastRound = -1;
+    let lastCueKey = '';
+    let cueTimer = null;
     const snapshots = new Map();
-    const trackedNodes = new Set();
+    const cuedNodes = new Set();
 
     function stopAll() {
-        for (const node of trackedNodes) {
-            finishUiMotion(node);
-            clearCueState(node);
+        if (cueTimer) clearTimeout(cueTimer);
+        cueTimer = null;
+        for (const node of cuedNodes) {
+            if (node?.dataset) delete node.dataset.bkCue;
+            for (const num of node?.querySelectorAll?.('.bk-hit-num') || []) num.remove?.();
         }
+        cuedNodes.clear();
     }
 
     function update({ stage, battle, isInitial = false } = {}) {
@@ -250,20 +298,25 @@ export function createBattleMotion(root) {
             initialized = false;
             lastBattleId = '';
             lastRound = -1;
+            lastCueKey = '';
             snapshots.clear();
             return;
         }
         const battleId = String(battle.encounterId || battle.name || 'battle');
         const round = Number(battle.round) || 0;
         const baselineOnly = !initialized || isInitial || battleId !== lastBattleId || round < lastRound;
-        const animate = !baselineOnly && isStageMotionEnabled(root);
+        const cueKey = `${battleId}:${round}:${battle.result || ''}`;
+        const freshRound = cueKey !== lastCueKey;
+        const animate = !baselineOnly && freshRound && isStageMotionEnabled(root);
 
         if (baselineOnly) {
             stopAll();
             snapshots.clear();
         }
 
+        const serverCues = battle.cues && typeof battle.cues === 'object' ? battle.cues : {};
         const nextSnapshots = new Map();
+        const cues = [];
         for (const actor of battle.actors) {
             const id = String(actor?.id || '');
             if (!id) continue;
@@ -271,31 +324,29 @@ export function createBattleMotion(root) {
             nextSnapshots.set(id, nextSnap);
             const prevSnap = snapshots.get(id);
             if (!animate || !prevSnap) continue;
-            const medallion = findActorMedallion(stage, id);
-            if (!medallion) continue;
-            trackedNodes.add(medallion);
-            if (nextSnap.hp < prevSnap.hp) {
-                medallion.dataset.bkMotionCue = 'hit';
-                finishUiMotion(medallion);
-                revealUi(medallion, { distance: 6, duration: TIMING.battleRecoilMs });
-            } else if (nextSnap.guard > prevSnap.guard) {
-                medallion.dataset.bkMotionCue = 'guard';
-                finishUiMotion(medallion);
-                revealUi(medallion, { distance: 0, duration: TIMING.battleGuardMs });
-            } else if (hasNewStatus(prevSnap.statuses, nextSnap.statuses)) {
-                medallion.dataset.bkMotionCue = 'status';
-                finishUiMotion(medallion);
-                revealUi(medallion, { distance: 4, duration: TIMING.battleStatusMs });
-            } else {
-                clearCueState(medallion);
+            const cue = cueFor(prevSnap, nextSnap, serverCues[id]);
+            if (cue) cues.push({ id, cue, amount: Math.abs(nextSnap.hp - prevSnap.hp) });
+        }
+        if (animate && cues.length) {
+            stopAll();
+            for (const { id, cue, amount } of cues) {
+                const node = findActorNode(stage, id);
+                if (!node?.dataset) continue;
+                node.dataset.bkCue = cue;
+                addHitNumber(node, cue, amount);
+                cuedNodes.add(node);
             }
+            if (cuedNodes.size) cueTimer = setTimeout(stopAll, TIMING.battleCueMs);
         }
 
-        snapshots.clear();
-        for (const [id, snap] of nextSnapshots) snapshots.set(id, snap);
+        if (freshRound || baselineOnly) {
+            snapshots.clear();
+            for (const [id, snap] of nextSnapshots) snapshots.set(id, snap);
+        }
         initialized = true;
         lastBattleId = battleId;
         lastRound = round;
+        lastCueKey = cueKey;
     }
 
     return Object.freeze({
@@ -303,11 +354,11 @@ export function createBattleMotion(root) {
         stop: stopAll,
         destroy() {
             stopAll();
-            trackedNodes.clear();
             snapshots.clear();
             initialized = false;
             lastBattleId = '';
             lastRound = -1;
+            lastCueKey = '';
         },
     });
 }

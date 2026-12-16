@@ -180,7 +180,7 @@ export function perfSummaryText(state) {
     const label = PERF_LABELS[state.resolved] || 'Balanced';
     if (state.choice === 'auto') {
         if (state.lowMemory) return `Auto (currently ${label}: low-memory mode is active).`;
-        if (state.reducedMotion) return `Auto (currently ${label}: reduced motion is active).`;
+        if (state.reducedMotion) return state.resolved === 'lite' ? 'Lite is on because Reduce Motion is switched on for this device.' : `Auto (currently ${label}: Reduce Motion is switched on).`;
         return `Auto (currently ${label} for this device).`;
     }
     if (state.resolved === 'lite') return 'Lite: trims ambient effects and off-screen art to save memory.';

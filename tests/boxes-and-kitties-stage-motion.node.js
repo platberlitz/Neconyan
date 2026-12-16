@@ -176,7 +176,52 @@ test('stage & battle motion guards honour off, lite, hidden document, reduced-mo
             battle: { encounterId: 'enc-1', round: 2, actors: [{ id: 'pc', hp: 6, guard: 0, statuses: [] }] },
         });
         assert.equal(medallion.dataset.bkMotionCue, undefined);
+        assert.equal(actorLi.dataset.bkCue, undefined);
+        assert.equal(medallion.children.length, 0);
         battleMotion.destroy();
+    } finally {
+        global.document = prevDocument;
+        global.window = prevWindow;
+    }
+});
+
+test('battle motion marks the hit actor row and floats a hit number in Balanced mode', () => {
+    const prevDocument = global.document;
+    const prevWindow = global.window;
+    try {
+        const root = makeFakeElement('div', { dataset: { bkMotion: 'follow', bkPerf: 'balanced' } });
+        global.document = {
+            hidden: false,
+            visibilityState: 'visible',
+            body: { classList: { contains: () => false } },
+            getElementById: id => (id === 'bk-root' ? root : null),
+            createElement: tag => makeFakeElement(tag),
+        };
+        global.window = { matchMedia: () => ({ matches: false }) };
+
+        const stage = makeFakeElement('div');
+        const actorLi = makeFakeElement('li', { className: 'bk-actor', dataset: { actorId: 'foe-1' } });
+        const medallion = makeFakeElement('span', { className: 'bk-medallion' });
+        actorLi.appendChild(medallion);
+        stage.appendChild(actorLi);
+
+        const battleMotion = createBattleMotion(root);
+        battleMotion.update({ stage, battle: { encounterId: 'enc-2', round: 1, actors: [{ id: 'foe-1', hp: 12, guard: 0, statuses: [] }] }, isInitial: true });
+        assert.equal(actorLi.dataset.bkCue, undefined);
+
+        battleMotion.update({ stage, battle: { encounterId: 'enc-2', round: 2, actors: [{ id: 'foe-1', hp: 8, guard: 0, statuses: [] }] } });
+        assert.equal(actorLi.dataset.bkCue, 'hit');
+        assert.equal(medallion.children.length, 1);
+        assert.equal(medallion.children[0].className, 'bk-hit-num');
+        assert.equal(medallion.children[0].textContent, '-4');
+
+        // The same round redrawn (a speaker change, a reflow) never replays the cue.
+        delete actorLi.dataset.bkCue;
+        battleMotion.update({ stage, battle: { encounterId: 'enc-2', round: 2, actors: [{ id: 'foe-1', hp: 8, guard: 0, statuses: [] }] } });
+        assert.equal(actorLi.dataset.bkCue, undefined);
+
+        battleMotion.destroy();
+        assert.equal(actorLi.dataset.bkCue, undefined);
     } finally {
         global.document = prevDocument;
         global.window = prevWindow;

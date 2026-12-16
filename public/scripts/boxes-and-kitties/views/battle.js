@@ -1,19 +1,17 @@
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, h, icon, sectionTitle } from '../ui.js';
-import { actorToken } from '../components/actor.js';
+import { actorToken, fitBust } from '../components/actor.js';
 import { stancePicker, vitalBar } from '../components/battle.js';
 import { battleReport, reportBeats as buildReportBeats } from '../components/battle-report.js';
-import { intentBadge } from '../components/intent.js';
 import { partyStrip } from '../components/party-strip.js';
 import { cooldownList, decorateCard, inertPower } from '../components/power-card.js';
 import { roundDial } from '../components/round-dial.js';
 import {
     DECK_FILTERS, actorStateOf, actorStateWord, cardGroup, cardGroupsFor,
-    chaseLeadText, exitLine, frameCopy, harmRangeText, intentSentence, isExitCard,
+    chaseLeadText, exitLine, frameCopy, harmRangeText, isExitCard,
 } from '../shared/battle-labels.js';
 import { bandLabel, roleLabel, stanceLabel } from '../shared/core-labels.js';
 import { resolveActorArt } from '../shared/actor-art.js';
-import { fitBattleBust } from '../components/bust-fit.js';
 
 export const DECK_PHONE_CARDS = 6;
 const PHONE_FOES = 3;
@@ -42,15 +40,12 @@ const RESULT_WORDS = Object.freeze({
     surrendered: 'Surrendered', broken: 'Broken', defeat: 'Defeat', settled: 'Settled',
 });
 const battleOf = v => v?.state?.battle || (v?.state?.phase === 'narrating' && v.state.battleClose) || null;
-const motionReduced = () => Boolean(
-    (typeof document !== 'undefined' && document.body?.classList?.contains('reduced-motion'))
-    || (typeof globalThis !== 'undefined' && globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches),
-);
 
 export function createBattleView({ kittyless = false, onStance = null, onSheet = null, onChoose = null } = {}) {
     let view = null;
     let options = { stances: {}, choosing: false };
     let inspectId = null;
+    let inspectMod = null;
     let filter = 'all';
     let foesOpen = false;
     let expandedKey = '';
@@ -61,8 +56,6 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
     let previewSlot = null;
     let deckEl = null;
     let liveSpeaker = null;
-    let lastCueKey = '';
-    let cueTimer = null;
     let battleMotion = null;
     let battleMotionLoading = null;
 
@@ -83,9 +76,18 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
 
     function inspect(id) {
         inspectId = inspectId === id ? null : id;
+        const focusAfter = () => stage.querySelector(inspectId ? '.bk-inspect-close' : `.bk-actor[data-actor-id='${id}'] .bk-actor-token`)?.focus?.();
+        if (inspectId && !inspectMod) {
+            import('./battle-inspect.js').then(m => { inspectMod = m; drawStage(); focusAfter(); }).catch(() => { inspectId = null; });
+            return;
+        }
         drawStage();
-        stage.querySelector(inspectId ? '.bk-inspect-close' : `.bk-actor[data-actor-id='${id}'] .bk-actor-token`)?.focus?.();
+        focusAfter();
     }
+
+    const inspectPanel = b => (inspectId && inspectMod ? inspectMod.inspectSheet(b, {
+        actorId: inspectId, artForActor, canPickStance, stances: options.stances || {}, onStance, onClose: closeInspect,
+    }) : null);
 
     function closeInspect() {
         const id = inspectId;
@@ -120,49 +122,6 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         drawStage();
         drawPreview();
         if (focusPlaque && prev && deckEl) deckEl.querySelector(`.bk-plaque[data-choice-id="${CSS.escape(prev)}"]`)?.focus?.({ preventScroll: true });
-    }
-
-    function inspectSheet(battle) {
-        const actor = (battle.actors || []).find(a => a.id === inspectId);
-        if (!actor) return null;
-        const frame = battle.frame || 'fight';
-        const copy = frameCopy(frame);
-        const names = namesOf(battle);
-        const intent = intentsOf(battle)[actor.id];
-        const word = actorStateWord(actor);
-        const statuses = statusWords(actor);
-        const art = artForActor(actor);
-        let thumb = null;
-        if (art.url) {
-            const img = h('img', { class: 'bk-inspect-portrait', alt: '', decoding: 'async', draggable: 'false' });
-            setImageSource(img, art.url);
-            thumb = h('span', { class: 'bk-inspect-thumb', style: `--bk-focal-x: ${Number(art.focal?.x ?? 50)}%; --bk-focal-y: ${Number(art.focal?.y ?? 20)}%` }, [img]);
-        }
-        const role = actor.kind === 'pc' ? 'You' : actor.kind === 'member' ? roleLabel(actor.role) : '';
-        return h('div', {
-            class: 'bk-inspect', role: 'dialog', 'aria-label': `${actor.name}: details`,
-            dataset: { bkSide: actor.side === 'party' ? 'party' : 'foe' },
-            onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); closeInspect(); } },
-        }, [
-            h('div', { class: 'bk-inspect-head' }, [
-                thumb,
-                h('div', { class: 'bk-inspect-title' }, [
-                    h('strong', { class: 'bk-inspect-name', 'data-i18n-ignore': 'true', text: actor.name }),
-                    role ? h('span', { class: 'bk-quiet', text: role }) : null,
-                ]),
-                button('Close', { iconName: 'fa-xmark', className: 'bk-inspect-close', onclick: closeInspect }),
-            ]),
-            vitalBar(copy.pool, actor.hp, actor.hpMax, 'health'),
-            Number(actor.guardMax) > 0 ? vitalBar(battle.guardLabel || copy.guard, actor.guard, actor.guardMax, 'guard') : null,
-            actor.resource ? vitalBar(actor.resource.label, actor.resource.cur, actor.resource.max, 'resource') : null,
-            word ? h('p', { class: 'bk-inspect-state', text: word }) : null,
-            statuses.length ? h('p', { text: `Conditions: ${statuses.join(', ')}.` }) : h('p', { class: 'bk-quiet', text: 'No conditions.' }),
-            actor.weak?.length ? h('p', { text: `Weak to ${actor.weak.join(', ')}.` }) : null,
-            actor.resist?.length ? h('p', { text: `Resists ${actor.resist.join(', ')}.` }) : null,
-            intent ? h('p', { class: 'bk-inspect-intent' }, [intentBadge(intent, names, { frame }), h('span', { text: intentSentence(intent, names) })]) : null,
-            canPickStance(actor) ? stancePicker(actor, options.stances?.[actor.id], onStance) : null,
-            actor.kind === 'member' && !canPickStance(actor) && actor.stance ? h('p', { class: 'bk-quiet', text: `${stanceLabel(actor.stance)} stance.` }) : null,
-        ]);
     }
 
     function chaseTrack(b) {
@@ -204,7 +163,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
             const img = h('img', { class: 'bk-speaker-img', alt: '', decoding: 'async', draggable: 'false' });
             setImageSource(img, art.url);
             portrait = h('span', { class: 'bk-speaker-frame', style: `--bk-focal-x: ${Number(art.focal?.x ?? 50)}%; --bk-focal-y: ${Number(art.focal?.y ?? 20)}%` }, [img]);
-            fitBattleBust(img, portrait, art.url, art.focal);
+            fitBust(img, portrait, art.url, art.focal);
         }
         return h('div', { class: 'bk-battle-speaker', dataset: { bkSide: actor?.side === 'party' ? 'party' : 'foe' }, 'aria-live': 'polite' }, [
             portrait,
@@ -249,21 +208,28 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         }).catch(() => { battleMotionLoading = null; });
     }
 
-    function applyCues(b) {
-        const key = `${b.encounterId || ''}:${b.round ?? ''}:${b.result || ''}`;
-        if (key === lastCueKey) return;
-        lastCueKey = key;
-        if (cueTimer) { clearTimeout(cueTimer); cueTimer = null; }
-        const cues = b.cues && typeof b.cues === 'object' ? Object.entries(b.cues) : [];
-        if (!cues.length || motionReduced()) return;
-        for (const [id, cue] of cues) {
-            const node = stage.querySelector(`.bk-actor[data-actor-id='${id}']`);
-            if (node) node.dataset.bkCue = cue;
+    function patchSpeaker(redrawCutout) {
+        const id = liveSpeaker?.actorId || '';
+        stage.dataset.bkTalk = String(Boolean(liveSpeaker?.name));
+        for (const node of stage.querySelectorAll('li.bk-actor[data-actor-id]')) {
+            const on = Boolean(id) && node.dataset.actorId === id;
+            node.dataset.bkSpeaking = String(on);
+            node.dataset.bkFocus = !liveSpeaker?.name ? 'rest' : on ? 'speaking' : 'listening';
         }
-        cueTimer = setTimeout(() => {
-            cueTimer = null;
-            for (const n of stage.querySelectorAll('.bk-actor[data-bk-cue]')) delete n.dataset.bkCue;
-        }, 420);
+        const names = Object.fromEntries((battleOf(view)?.actors || []).map(a => [a.name.split(/\s+/)[0], a.id]));
+        for (const pip of stage.querySelectorAll('.bk-order-pip')) pip.dataset.bkSpeaking = String(Boolean(id) && names[pip.textContent] === id);
+        const ground = stage.querySelector('.bk-ground');
+        if (!ground) return;
+        const old = ground.querySelector('.bk-battle-speaker');
+        if (!redrawCutout && old) {
+            const line = old.querySelector('.bk-speaker-line');
+            if (line) line.textContent = liveSpeaker?.line || '';
+            return;
+        }
+        const next = speakerCutout(battleOf(view));
+        if (old && next) old.replaceWith(next);
+        else if (old) old.remove();
+        else if (next) ground.append(next);
     }
 
     function outcomeBanner(b) {
@@ -315,7 +281,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
                 names, kittyless, onInspect: inspect, onTarget: selectTarget, artForActor,
                 targetableIds: targetState.ids, targetedId: targetState.current, speakingId: liveSpeaker?.actorId || '',
             }),
-            inspectSheet(b),
+            inspectPanel(b),
         ]);
         const nextNodes = [
             plate,
@@ -327,8 +293,8 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         ].filter(Boolean);
         keepLoadedImages(prev, nextNodes);
         stage.replaceChildren(...nextNodes);
+        patchSpeaker(false);
         syncBattleMotion(b);
-        applyCues(b);
     }
 
     function drawSide() {
@@ -500,12 +466,13 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
             const next = resolveSpeaker(sp);
             const same = next?.actorId === liveSpeaker?.actorId && next?.name === liveSpeaker?.name && next?.line === liveSpeaker?.line;
             if (same) return;
+            const redraw = Boolean(next?.name) !== Boolean(liveSpeaker?.name) || next?.actorId !== liveSpeaker?.actorId || next?.portraitUrl !== liveSpeaker?.portraitUrl;
             liveSpeaker = next;
-            if (battleOf(view)) drawStage();
+            if (battleOf(view)) patchSpeaker(redraw);
         },
         report: (next, { short = false } = {}) => battleReport(battleOf(next)?.report, { short, callout: battleOf(next)?.report?.callout || null }),
         reportBeats: (next, ro = {}) => buildReportBeats(battleOf(next)?.report, { ...ro, callout: battleOf(next)?.report?.callout || null }),
-        close() { previewGroupKey = ''; previewChoiceId = ''; liveSpeaker = null; lastCueKey = ''; if (cueTimer) { clearTimeout(cueTimer); cueTimer = null; } closeInspect(); battleMotion?.stop(); },
-        destroy() { previewGroupKey = ''; previewChoiceId = ''; liveSpeaker = null; lastCueKey = ''; if (cueTimer) { clearTimeout(cueTimer); cueTimer = null; } closeInspect(); battleMotion?.destroy(); battleMotion = null; },
+        close() { previewGroupKey = ''; previewChoiceId = ''; liveSpeaker = null; closeInspect(); battleMotion?.stop(); },
+        destroy() { previewGroupKey = ''; previewChoiceId = ''; liveSpeaker = null; closeInspect(); battleMotion?.destroy(); battleMotion = null; },
     };
 }

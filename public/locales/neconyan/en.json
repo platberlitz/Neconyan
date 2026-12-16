@@ -28917,6 +28917,8 @@
   "Vertical framing percentage": "Vertical framing percentage",
   "Performance": "Performance",
   "Device performance": "Device performance",
+  "Lite is on because Reduce Motion is switched on for this device.": "Lite is on because Reduce Motion is switched on for this device.",
+  "Auto (currently ${0}: Reduce Motion is switched on).": "Auto (currently ${0}: Reduce Motion is switched on).",
   "Lite": "Lite",
   "Rich": "Rich",
   "Auto: following low-memory mode (Lite).": "Auto: following low-memory mode (Lite).",
