@@ -463,8 +463,10 @@ export function assignCampaignAssetSlots(root, id, items) {
         const fx = clampFocal(focalX, entry.focalX ?? 50);
         const fy = clampFocal(focalY, entry.focalY ?? 50);
         // A saved face box ('Frame the face') stays until a new one replaces it.
-        const hh = clampFocal(headH, entry.headH ?? null);
-        const head = hh ? { headTop: clampFocal(headTop, entry.headTop ?? 0), headH: hh } : {};
+        // A face height of 0 is no new box, so the slot and the asset keep the saved one.
+        const fresh = clampFocal(headH, null);
+        const hh = fresh || entry.headH || null;
+        const head = hh ? { headTop: fresh ? clampFocal(headTop, entry.headTop ?? 0) : (entry.headTop ?? 0), headH: hh } : {};
         if (fx !== entry.focalX || fy !== entry.focalY || head.headH !== entry.headH || head.headTop !== entry.headTop) {
             manifest.items[assetId] = { ...entry, focalX: fx, focalY: fy, ...head };
             manifestChanged = true;
@@ -617,6 +619,9 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
         const aliased = aliasName ? slots[`gm:${aliasName}`] : null;
         if (specific?.url) {
             nextSprites[expr] = specific.url;
+            // The stage reads a saved face box ('Frame the face') through these keys.
+            nextArt.actorSprites[`gm:${expr}`] = specific.url;
+            nextArt.actorFocus[`gm:${expr}`] = focusFromSlot(specific);
         } else if (aliased?.url) {
             nextSprites[expr] = aliased.url;
         } else if (defaultGm?.url) {

@@ -64,3 +64,27 @@ test('framing without a face box leaves the stage to estimate the face', async t
     const { art } = applyCampaignAssetOverrides({ state, art: {}, gmSprites: {} });
     assert.deepEqual(art.actorFocus['pc:neutral'], { x: 50, y: 25, framing: 'custom' });
 });
+
+test('Frame the face for the Game Master reaches the stage focus', async t => {
+    const { bkRoot, id, asset } = await campaign(t);
+    assignCampaignSlot(bkRoot, id, {
+        slot: 'gm:neutral',
+        assetId: asset.id,
+        focal: { x: 45, y: 20, headTop: 8, headH: 18 },
+    });
+    const state = loadCampaign(bkRoot, id).state;
+    const ref = state.assets['gm:neutral'];
+    const { art, gmSprites } = applyCampaignAssetOverrides({ state, art: {}, gmSprites: {} });
+    assert.equal(gmSprites.neutral, ref.url);
+    assert.equal(art.actorSprites['gm:neutral'], ref.url);
+    assert.deepEqual(art.actorFocus['gm:neutral'], { x: 45, y: 20, framing: 'custom', headTop: 8, headH: 18 });
+});
+
+test('a face height of 0 keeps the saved face box on the slot and the asset', async t => {
+    const { bkRoot, id, asset } = await campaign(t);
+    assignCampaignSlot(bkRoot, id, { slot: 'pc:neutral', assetId: asset.id, focal: { x: 40, y: 30, headTop: 12, headH: 22 } });
+    assignCampaignSlot(bkRoot, id, { slot: 'pc:neutral', assetId: asset.id, focal: { x: 40, y: 30, headTop: 5, headH: 0 } });
+    const ref = loadCampaign(bkRoot, id).state.assets['pc:neutral'];
+    assert.equal(ref.headH, 22);
+    assert.equal(ref.headTop, 12);
+});
