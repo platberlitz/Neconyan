@@ -1,21 +1,20 @@
 /* global window */
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { test as disposableTest, waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
 import { withStoryProviders } from './story-studio-providers.js';
 
-test.use({ serviceWorkers: 'block' });
-test.setTimeout(120000);
-
-let cleanupAccount;
-test.afterEach(async ({ page }) => {
-    if (cleanupAccount) {
-        const cleanup = cleanupAccount;
-        cleanupAccount = null;
-        await page.close();
-        await cleanup();
-    }
+// A shared account can send background Conversation summaries to the active
+// provider. Keep one short Conversation here so opening a saved greeting still
+// exercises the same path, without inheriting other tests' messages.
+const test = disposableTest.extend({
+    page: async ({ app }, use) => {
+        const account = await app.account();
+        await use(await account.context.newPage());
+    },
 });
+test.setTimeout(120000);
 
 async function openStudio(page, providers, { native = false, wholePassage = false } = {}) {
     const { active, bound } = providers;
@@ -29,23 +28,13 @@ async function openStudio(page, providers, { native = false, wholePassage = fals
     };
     const envelope = async () => (await post('/api/settings/get', {})).json();
     const initial = await envelope();
-    const original = JSON.parse(initial.settings);
-    const settings = structuredClone(original);
-    const created = [];
+    const settings = JSON.parse(initial.settings);
     const cards = [];
-    cleanupAccount = async () => {
-        const latest = JSON.parse((await envelope()).settings);
-        await post('/api/settings/save', { ...original, _version: latest._version, _settingsRevision: latest._settingsRevision, _conversationOmitted: true });
-        for (const name of created) await post('/api/presets/delete', { apiId: 'openai', name });
-        // Only cards allocated by this test may be removed.
-        for (const avatar of cards) await post('/api/characters/delete', { avatar_url: avatar, delete_chats: true });
-    };
     // The native active generator requires the server's settings acknowledgement.
     for (const provider of [active, bound]) {
         expect(initial.openai_setting_names ?? []).not.toContain(provider.preset);
         await post('/api/presets/save', { apiId: 'openai', name: provider.preset,
             preset: { temp_openai: provider === bound ? 0.38 : 0.61 } });
-        created.push(provider.preset);
     }
     settings.main_api = 'openai';
     settings.oai_settings = { ...settings.oai_settings, chat_completion_source: 'custom', stream_openai: false, temp_openai: 0.61,
@@ -89,7 +78,8 @@ async function openStudio(page, providers, { native = false, wholePassage = fals
         if (native && cards.includes(body.source?.locator?.avatar)) return route.continue();
         return route.fulfill({ status: 400, json: { error: 'Synthetic refusal' } });
     });
-    await openQuietChatForSmoke(page, { selectCharacter: !native });
+    await openQuietChatForSmoke(page, { url: '/', selectCharacter: !native });
+    await waitForAgentsFirstStart(page);
     if (native) {
         await page.unroute('**/api/chats/save');
         await openSavedStudioChat(page, cards[0], filename);
