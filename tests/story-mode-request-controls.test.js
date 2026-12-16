@@ -1515,7 +1515,7 @@ describe('stopping strings and the assistant prefill while a proxy confirmation 
 
 describe('Story submission routing across delayed host work', () => {
     test.each([
-        ['macros', 0, 0], ['acknowledgement', 0, 0], ['save', 1, 0], ['acknowledgement retry', 1, 1],
+        ['macros', 0, 0], ['save', 1, 0], ['acknowledgement', 1, 0], ['acknowledgement retry', 1, 1],
     ])('losing the route at %s stops before another save or POST', async (stage, saves, posts) => {
         let current = true;
         const settle = point => { if (stage === point) current = false; };

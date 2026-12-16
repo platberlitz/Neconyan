@@ -1294,6 +1294,25 @@ test('a group turn saves its settings proof after chat-save listeners finish', a
     expect(await pending).toMatchObject({ accepted: true, state: 'closed' });
 });
 
+test('a named workflow saves its settings proof after chat-save listeners finish', async () => {
+    let settingsSavesBeforeChatSave = -1;
+    chatSaveHandler = async () => {
+        settingsSavesBeforeChatSave = saveSettings.mock.calls.length;
+        settingsRevision += 1;
+    };
+    submitHandler = async body => body.acknowledgement.settingsRevision === settingsRevision
+        ? response(202, { key: body.key, jobId: 'story-after-save', created: true })
+        : response(409, { code: 'roleplay_settings_ack_required', error: 'Save first.' });
+    const pending = workflows.submitRoleplayWorkflow({ name: 'story.passage' });
+    await settle();
+    expect(settingsSavesBeforeChatSave).toBe(0);
+    expect(submits()).toHaveLength(1);
+    expect(submits()[0].body.acknowledgement.settingsRevision).toBe(settingsRevision);
+    const accepted = await pending;
+    await observers.get('story-after-save').onStop('done');
+    expect(await accepted.finished).toMatchObject({ accepted: true, state: 'closed' });
+});
+
 test('a group turn refreshes a definitively refused proof using the same turn key', async () => {
     let attempts = 0;
     submitHandler = async body => ++attempts === 1
