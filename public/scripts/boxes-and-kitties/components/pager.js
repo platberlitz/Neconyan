@@ -36,7 +36,7 @@ export function createPager({
     let settleTimer = null;
     let touched = -1e9;
     const touch = e => { if (e.type !== 'keydown' || e.target === track) touched = Date.now(); };
-    const inputs = ['touchmove', 'wheel', 'keydown'];
+    const inputs = ['touchmove', 'touchend', 'wheel', 'keydown'];
 
     const track = h('div', {
         class: 'bk-pages',

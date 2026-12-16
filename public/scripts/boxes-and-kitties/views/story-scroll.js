@@ -124,7 +124,7 @@ export function renderScrollStory({
     const isActiveWrite = state.phase === 'narrating' || state.status === 'ending' || state.phase === 'ending';
     if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
         const ruling = tray(pendingRuling, names);
-        if (rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
+        if (ruling && rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
         setRolledShown(pendingRuling.n);
         story.append(h('article', { class: 'bk-entry is-pending', ...IGNORE }, [ruling, spokenLine(speaker, pendingRuling.spoken), liveBlock()].filter(Boolean)));
     } else {

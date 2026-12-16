@@ -618,7 +618,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                         getView: () => view,
                         kittyless,
                         onChange: ({ structural }) => {
-                            if (!destroyed && structural && isStoryWaiting()) renderStory();
+                            if (destroyed || !isStoryWaiting()) return;
+                            if (structural) renderStory();
+                            else if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
                         },
                         onProp: nextProp => { if (!destroyed) { liveProp = nextProp || null; renderStageProp(); } },
                     });

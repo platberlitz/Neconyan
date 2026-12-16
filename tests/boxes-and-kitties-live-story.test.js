@@ -595,3 +595,32 @@ describe('P1-28 and P1-29 tone instruction saves', () => {
         expect(ui0.select.disabled).toBe(false);
     });
 });
+
+describe('P1-19, P1-21 and P2-23 the pending ruling and the roll strip', () => {
+    test('a safe free action with no roll and no call-out draws Scroll without a ruling', () => {
+        const view = makeView({ phase: 'narrating', turns: [turnOf(1)] });
+        const pendingRuling = { n: 2, freeAction: { text: 'I wait by the door.' }, outcome: null };
+        const story = ui.h('section');
+        expect(() => scroll.renderScrollStory({
+            story, scroller: ui.h('div'), view, names: {}, speaker: null, battleView: null, pendingRuling,
+            rolledShown: 0, setRolledShown() {}, clearPending() {}, isOpeningWaiting: false,
+        })).not.toThrow();
+        expect(story.querySelector('.bk-entry.is-pending')).not.toBeNull();
+        expect(story.querySelector('.bk-ruling')).toBeNull();
+    });
+
+    test('the roll strip keeps its open state across redraws and a call-out alone opens under Ruling', async () => {
+        const { tray } = await import('../public/scripts/boxes-and-kitties/components/tray.js');
+        const rolled = { n: 7, roll: 12, target: 10, skill: 'wits', outcome: 'success' };
+        const first = tray(rolled).querySelector('details');
+        expect(first.hasAttribute('open')).toBe(false);
+        first.setAttribute('open', '');
+        first.dispatch('toggle');
+        expect(tray(rolled).querySelector('details').hasAttribute('open')).toBe(true);
+        expect(tray({ ...rolled, n: 8 }).querySelector('details').hasAttribute('open')).toBe(false);
+
+        const called = tray({ n: 9, callout: { level: 1, text: 'Not on my table.' } });
+        expect(called.querySelector('details').hasAttribute('open')).toBe(true);
+        expect(called.querySelector('summary').textContent).toBe('Ruling');
+    });
+});
