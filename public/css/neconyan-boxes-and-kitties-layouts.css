@@ -304,6 +304,6 @@
 #bk-root[data-bk-perf='lite'] .bk-actor-slot:not([data-bk-focus='listening']) .bk-actor-sprite { filter: none; }
 
 @media (prefers-reduced-motion: reduce) {
- #bk-root .bk-stage-actors, #bk-root .bk-actor-slot, #bk-root .bk-actor-slot .bk-actor-sprite, #bk-root .bk-drawer-sheet { transition: none; animation: none; }
+ #bk-root .bk-stage-actors, #bk-root .bk-actor-slot, #bk-root .bk-actor-slot .bk-actor-sprite, #bk-root [data-bk-fit-glide] > .bk-actor-sprite, #bk-root .bk-drawer-sheet { transition: none; animation: none; }
 }
 body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-actor-slot, body.reduced-motion #bk-root .bk-actor-slot .bk-actor-sprite, body.reduced-motion #bk-root .bk-drawer-sheet { transition: none; animation: none; }
