@@ -336,6 +336,8 @@ body.neconyan .popup .swipe_picker_hint {
 @media (hover: hover) {
     body.neconyan #sb-bottom-chat-picker-button:hover,
     body.neconyan .sb-select-picker-button:hover:not(:disabled) { border-color: var(--neco-ginger); }
+    body.neconyan .neconyan-home-modes .neconyan-home-mode:hover { border-color: color-mix(in srgb, var(--neco-ink) 75%, var(--neco-ginger-hover)); outline: none; }
+    body.neconyan .neconyan-home-modes .neconyan-home-mode:hover::before { display: none; }
     .swipe_picker_block:not([highlight]):hover {
         background: var(--neco-raised, var(--white30a));
     }
@@ -731,9 +733,8 @@ body.neconyan .neconyan-home-modes .neconyan-home-mode:last-child:nth-child(odd)
 body.neconyan .neconyan-home-modes .neconyan-home-mode > i:first-child { flex: none; font-size: 17px; }
 body.neconyan .neconyan-home-modes .neconyan-home-mode:not([aria-pressed='true']) > i:first-child { color: var(--neconyan-home-mode-edge); }
 body.neconyan .neconyan-home-modes .neconyan-home-mode-tick { display: none; position: absolute; top: -6px; right: -2px; width: 15px; height: 15px; border: 1px solid var(--neconyan-home-mode-edge); border-radius: 50%; background: var(--neco-surface); color: var(--neconyan-home-mode-edge); font-size: 8px; place-items: center; }
-body.neconyan .neconyan-home-modes .neconyan-home-mode:hover, body.neconyan .neconyan-home-modes .neconyan-home-mode:focus-visible { border-color: color-mix(in srgb, var(--neco-ink) 75%, var(--neco-ginger-hover)); outline: none; }
-body.neconyan .neconyan-home-modes .neconyan-home-mode:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
-body.neconyan .neconyan-home-modes .neconyan-home-mode:hover::before, body.neconyan .neconyan-home-modes .neconyan-home-mode:focus-visible::before, body.neconyan .neconyan-home-modes .neconyan-home-mode[aria-pressed='true']::before { display: none; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode:focus-visible { border-color: color-mix(in srgb, var(--neco-ink) 75%, var(--neco-ginger-hover)); outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
+body.neconyan .neconyan-home-modes .neconyan-home-mode:focus-visible::before, body.neconyan .neconyan-home-modes .neconyan-home-mode[aria-pressed='true']::before { display: none; }
 body.neconyan .neconyan-home-modes .neconyan-home-mode.neconyan-mode-button[aria-pressed='true'] { border-color: var(--neconyan-home-mode-edge); background: color-mix(in srgb, var(--neco-ginger) 7%, var(--neco-surface)); color: var(--neco-ink); }
 body.neconyan .neconyan-home-modes .neconyan-home-mode[aria-pressed='true'] .neconyan-home-mode-tick { display: grid; }
 body.neconyan .neconyan-home-modes .neconyan-home-mode-new { background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface)); }

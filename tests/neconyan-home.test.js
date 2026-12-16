@@ -1113,8 +1113,12 @@ describe('Home mode picker', () => {
 
     test('styles live in the deferred menus sheet with accent tokens and no blocking cost', () => {
         const menus = read('css/neconyan-menus.css');
-        const block = menus.slice(menus.indexOf('.neconyan-home-modes'));
-        expect(block.length).toBeGreaterThan(0);
+        const sectionStart = menus.indexOf('body.neconyan .neconyan-home-modes {');
+        expect(sectionStart).toBeGreaterThan(-1);
+        const block = menus.slice(sectionStart);
+        const hoverStart = menus.indexOf('@media (hover: hover)', menus.indexOf('/* Swipe picker'));
+        expect(menus.slice(hoverStart, menus.indexOf('\n}\n', hoverStart))).toContain('.neconyan-home-mode:hover');
+        expect(block).not.toContain(':hover');
         expect(block).toContain('container-type: inline-size');
         expect(block).toContain('var(--neco-ginger)');
         expect(block).toContain('var(--neco-on-accent)');
