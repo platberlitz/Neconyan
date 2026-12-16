@@ -1,4 +1,5 @@
 import { settingsToUpdate } from './chat-preset-mapping.js';
+import { filterChatCompletionSamplingParameters } from './openai-model-capabilities.js';
 import { migrateNanoGptProviderSettings } from './openai-preset-utils.js';
 
 export function coerceRequestBoolean(value) {
@@ -67,6 +68,11 @@ export async function buildChatPresetPayload(activeSettings, preset, overridePre
     }
     if (overridePayload.chat_completion_source) settings.chat_completion_source = overridePayload.chat_completion_source;
     if (overridePayload.model) settings.openai_model = overridePayload.model;
+    if (settings.chat_completion_source === 'nanogpt') {
+        settings.secret_id = overridePayload.secret_id;
+        // A profile with a different key cannot borrow active-catalogue evidence.
+        if (settings.secret_id && settings.secret_id !== activeSettings?.secret_id) delete settings.model_sampler_metadata;
+    }
     if (Object.hasOwn(overridePayload, 'model_sampler_metadata')) settings.model_sampler_metadata = overridePayload.model_sampler_metadata;
     const outputLimit = overridePayload.max_completion_tokens ?? overridePayload.max_tokens;
     if (outputLimit !== undefined) settings.openai_max_tokens = outputLimit;
@@ -105,5 +111,10 @@ export async function buildChatPresetPayload(activeSettings, preset, overridePre
         delete overridePayload.max_completion_tokens;
     }
     if (Number.isFinite(overridePayload.temperature)) delete overridePayload.temperature;
-    return { ...payload, ...overridePayload };
+    const result = { ...payload, ...overridePayload };
+    if (settings.chat_completion_source === 'nanogpt') {
+        // Keep the formatter's combined sampler and reasoning evidence when checking late values.
+        filterChatCompletionSamplingParameters(result, { source: 'nanogpt', model: result.model, metadata: payload.model_sampler_metadata, stripMetadata: false });
+    }
+    return result;
 }

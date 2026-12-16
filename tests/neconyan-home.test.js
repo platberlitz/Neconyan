@@ -613,7 +613,7 @@ describe('assistant shortcuts without shipped characters', () => {
         });
     }
 
-    test('initWelcomeScreen only conceals Home when Conversation opens and ignores same-chat refreshes', async () => {
+    test('initWelcomeScreen only conceals Home when Conversation, Meower or Story Mode opens and ignores closes and same-chat refreshes', async () => {
         const eventHandlers = new Map();
         const windowListeners = new Map();
         const calls = [];
@@ -645,11 +645,64 @@ describe('assistant shortcuts without shipped characters', () => {
         expect(calls).toEqual(['conceal']);
 
         calls.length = 0;
+        const onHopperState = windowListeners.get('neconyan:hopper-state-changed');
+        onHopperState({ detail: { open: false } });
+        onHopperState({});
+        expect(calls).toEqual([]);
+        onHopperState({ detail: { open: true } });
+        expect(calls).toEqual(['conceal']);
+
+        calls.length = 0;
+        const onOpenStory = windowListeners.get('neconyan:open-story');
+        onOpenStory();
+        expect(calls).toEqual(['conceal']);
+
+        calls.length = 0;
         const onChatChanged = eventHandlers.get('chat_changed');
         await onChatChanged('existing', { sameChat: true });
         expect(calls).toEqual(['invalidate']);
         await onChatChanged('existing');
         expect(calls).toEqual(['invalidate', 'invalidate', ['open', 0]]);
+    });
+
+    test('re-opening an already-mounted Meower workspace reveals Meower and conceals Home', async () => {
+        const uiSource = read('scripts/extensions/third-party/Neconyan-Hopper/src/ui.js');
+        const openFeedNowSource = uiSource.match(/^async function openFeedNow\([\s\S]*?^}/m)[0];
+        const calls = [];
+        const host = { dataset: {} };
+        const body = { isConnected: true, focus: options => calls.push(['focus', options]) };
+        const byId = {
+            sheld: host,
+            sb_character_shell_close: { click: () => calls.push(['closeCharacterShell']) },
+        };
+        const context = vm.createContext({
+            openTask: null,
+            state: { body },
+            startFeed: async () => false,
+            syncLaunchState: open => calls.push(['syncLaunchState', open]),
+            CustomEvent: class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+            window: { dispatchEvent: event => calls.push(['dispatch', event.type]) },
+            document: {
+                getElementById: id => byId[id] ?? null,
+                querySelector: selector => selector === '#ica--tracker-panel [data-action="panel-close"]'
+                    ? { click: () => calls.push(['closeTracker']) }
+                    : null,
+            },
+            globalThis: null,
+        });
+        context.globalThis = { NeconyanWelcome: { concealHome: () => calls.push(['concealHome']) } };
+        vm.runInContext(openFeedNowSource, context);
+
+        await expect(context.openFeedNow()).resolves.toBe(true);
+        expect(host.dataset.sbtwMode).toBe('on');
+        expect(calls).toEqual([
+            ['dispatch', 'sb:close-conversation-workspace'],
+            ['closeTracker'],
+            ['syncLaunchState', true],
+            ['concealHome'],
+            ['closeCharacterShell'],
+            ['focus', { preventScroll: true }],
+        ]);
     });
 
     test('tour destinations use the existing actions without depending on Home elements', async () => {

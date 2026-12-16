@@ -52,6 +52,10 @@ export function buildChatCompletionPreset(settings, settingsMap, { includeConnec
  * @param {boolean} [options.partial=false] Preserve omitted lists in request overrides
  */
 export function migrateNanoGptProviderSettings(settings, { partial = false } = {}) {
+    // Match what JSON sends. A missing override must not clear a saved route.
+    for (const field of ['nanogpt_provider', 'nanogpt_allowed_providers', 'nanogpt_ignored_providers']) {
+        if (settings[field] === undefined) delete settings[field];
+    }
     const hasAllowed = Object.hasOwn(settings, 'nanogpt_allowed_providers');
     const hasIgnored = Object.hasOwn(settings, 'nanogpt_ignored_providers');
 

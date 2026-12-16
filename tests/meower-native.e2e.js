@@ -408,6 +408,40 @@ for (const phone of [false, true]) {
         expect((await readStore(account)).feeds.one.posts).toHaveLength(0);
         expect(app.provider.calls).toHaveLength(1);
     });
+
+    test(`${viewport} opening Meower from Home conceals Home and re-opening recovers a mounted shell`, async ({ app }) => {
+        const account = await app.account({ phone });
+        await seed(account);
+        await account.context.addInitScript(() => {
+            window.addEventListener('neconyan:ready', () => { window.meowerFixtureReady = true; }, { once: true });
+        });
+        const page = await account.open({ workspace: false });
+        await page.waitForFunction(() => window.meowerFixtureReady === true);
+        await expect.poll(() => page.evaluate(() => document.body.classList.contains('neconyan-home-visible'))).toBe(true);
+        if (phone) await page.locator('#sb-hamburger').click();
+        await page.locator('#neconyan-workspace-rail [data-neconyan-route="extensions"]').click();
+        await page.locator('[data-extensions-scope="built-in"]').click();
+        await page.locator('.sb-extensions-tools-list .sb-extensions-tool', { hasText: 'Meower' }).click();
+        const drawer = page.locator('#sbtw-drawer');
+        await expect(drawer.getByRole('button', { name: 'Open Meower', exact: true })).toBeVisible();
+        await drawer.getByRole('button', { name: 'Open Meower', exact: true }).click();
+        await expect.poll(() => page.evaluate(() => document.body.classList.contains('neconyan-home-visible'))).toBe(false);
+        await expect(page.locator('#user-settings-block')).not.toHaveClass(/openDrawer/);
+        await expect(page.locator('.sbtw-shell')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Refresh timeline', exact: true })).toBeEnabled();
+        await page.evaluate(() => window.NeconyanShell?.showHome?.());
+        await expect.poll(() => page.evaluate(() => document.body.classList.contains('neconyan-home-visible'))).toBe(true);
+        await page.evaluate(async () => (await import('/scripts/extensions/third-party/Neconyan-Hopper/src/ui.js')).openFeed());
+        await expect.poll(() => page.evaluate(() => document.body.classList.contains('neconyan-home-visible'))).toBe(false);
+        await expect(page.locator('.sbtw-shell')).toBeVisible();
+        const geometry = await page.locator('.sbtw-shell').evaluate(element => {
+            const rect = element.getBoundingClientRect();
+            return { width: rect.width, height: rect.height, display: getComputedStyle(element).display };
+        });
+        expect(geometry.width).toBeGreaterThan(250);
+        expect(geometry.height).toBeGreaterThan(200);
+        expect(geometry.display).not.toBe('none');
+    });
 }
 
 test('Meower restart preserves an unknown paid outcome without submitting again', async ({ app, browser }) => {

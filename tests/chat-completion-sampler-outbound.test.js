@@ -708,6 +708,81 @@ describe('Chat Completion sampler wire filtering', () => {
         }
     });
 
+    describe('NanoGPT sampling on the final request', () => {
+        const model = 'deepseek/deepseek-v4-flash';
+        const all = { temperature: 1.4, top_p: 0.8, frequency_penalty: 0.4, presence_penalty: 0.3, top_k: 40,
+            min_p: 0.2, top_a: 0.1, typical_p: 0.6, repetition_penalty: 1.4, seed: 9 };
+        const partial = { scope: 'automatic_routes', status: 'partial', supported_parameters: [] };
+        const row = { provider: 'pin', status: 'declared', supported_parameters: Object.keys(all) };
+        const complete = { ...partial, status: 'declared', providers: [row] };
+
+        async function send(sampling_parameters, fields, expected) {
+            const metadata = { source: 'nanogpt', model, supported_parameters: ['stop'], sampling_parameters, reasoning_efforts: ['high'] };
+            expect((await request('nanogpt', { model, model_sampler_metadata: metadata, ...fields })).status).toBe(200);
+            expect(nodeFetchMock).toHaveBeenCalledTimes(1);
+            expect(Object.fromEntries(Object.entries(capturedBody).filter(([key]) => Object.hasOwn(all, key)))).toEqual(expected);
+            for (const key of ['model_sampler_metadata', 'sampling_parameters', 'nanogpt_provider', 'nanogpt_allowed_providers']) {
+                expect(capturedBody).not.toHaveProperty(key);
+            }
+            return new Headers(nodeFetchMock.mock.calls[0][1].headers);
+        }
+
+        test('keeps partial Flash basics through the mocked upstream request', async () => {
+            const headers = await send(partial, {}, { temperature: 1.4, top_p: 0.8 });
+            expect(headers.has('X-Provider')).toBe(false);
+            expect(capturedBody).not.toHaveProperty('provider');
+        });
+
+        test('accepts all ten on a legacy pin before adding the web-search suffix', async () => {
+            const headers = await send(complete, { nanogpt_provider: 'pin', enable_web_search: true, nanogpt_payg_override: true,
+                reasoning_effort: 'high', service_tier: 'priority' }, all);
+            expect(headers.get('X-Provider')).toBe('pin');
+            expect(headers.get('X-Billing-Mode')).toBe('paygo');
+            expect(capturedBody).toMatchObject({ model: model + ':online', billing_mode: 'paygo', reasoning: { effort: 'high' }, service_tier: 'priority' });
+            expect(capturedBody).not.toHaveProperty('provider');
+        });
+
+        test.each([
+            [{ nanogpt_allowed_providers: [] }, undefined, {}],
+            [{ nanogpt_ignored_providers: ['other'] }, { ignore: ['other'] }, {}],
+            [{ nanogpt_allowed_providers: ['missing'] }, { only: ['missing'] }, {}],
+            [{ nanogpt_allowed_providers: ['pin', 'other'], nanogpt_ignored_providers: ['other'] }, { only: ['pin', 'other'], ignore: ['other'] }, all],
+            [{ nanogpt_allowed_providers: ['pin'], nanogpt_ignored_providers: ['pin'] }, { only: ['pin'], ignore: ['pin'] }, {}],
+        ])('applies the final explicit restrictions %j without rewriting them', async (route, provider, expected) => {
+            const headers = await send(complete, { nanogpt_provider: 'pin', ...route }, expected);
+            expect(headers.has('X-Provider')).toBe(false);
+            expect(capturedBody.provider).toEqual(provider);
+        });
+
+        test.each([
+            [{ temperature: 0, top_k: 0, seed: -1 }, { temperature: 0 }],
+            [{ temperature: 1.9, top_k: 1, seed: 0 }, { temperature: 0.73, top_k: 12, seed: 0 }],
+            [{ temperature: [], top_k: ' ', seed: false }, {}],
+        ])('preserves off and zero values and clamps late overrides %j', async (fields, expected) => {
+            await send({ ...complete, supported_parameters: ['temperature', 'top_k', 'seed'],
+                constraints: { temperature: { maximum: 0.736 }, top_k: { minimum: 12 } } }, fields, expected);
+            expect(capturedBody.model).toBe(model);
+        });
+
+        test.each(['pin', undefined])('treats undefined list fields like JSON in direct calls with legacy %p', async legacy => {
+            const req = Object.assign(new EventEmitter(), { user: { directories: { root: userRoot, backups: userRoot } },
+                body: { chat_completion_source: 'nanogpt', model, messages: [{ role: 'user', content: 'Hello' }], stream: false,
+                    max_tokens: 32, temperature: 0.7, nanogpt_provider: legacy, nanogpt_allowed_providers: undefined, nanogpt_ignored_providers: undefined,
+                    model_sampler_metadata: { source: 'nanogpt', model, sampling_parameters: complete } } });
+            const res = Object.assign(new EventEmitter(), { status() { return this; }, send: jest.fn(), json: jest.fn() });
+            await handleChatCompletionsGenerate(req, res);
+            expect(nodeFetchMock).toHaveBeenCalledTimes(1);
+            expect(new Headers(nodeFetchMock.mock.calls[0][1].headers).get('X-Provider')).toBe(legacy ?? null);
+            expect(capturedBody.temperature).toBe(legacy ? 0.7 : undefined);
+            expect(capturedBody).not.toHaveProperty('top_k');
+        });
+
+        test('retains the server refusal for malformed provider lists', async () => {
+            expect((await request('nanogpt', { nanogpt_allowed_providers: [''], nanogpt_provider: 'pin' })).status).toBe(400);
+            expect(nodeFetchMock).not.toHaveBeenCalled();
+        });
+    });
+
     test('NanoGPT honors a matching GPT OSS fingerprint while keeping seed explicit', async () => {
         expect((await request(CHAT_COMPLETION_SOURCES.NANOGPT, {
             model: 'openai/gpt-oss-20b',

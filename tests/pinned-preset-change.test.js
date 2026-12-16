@@ -10,7 +10,7 @@ async function fixture() {
     const end = source.indexOf('\nfunction getMaxContextOpenAI(', start);
     const functions = ['migrateChatCompletionSettings', 'maybeShowPresetConnectionBindingReminder', 'syncMaxContextUnlockedControl',
         'setOpenRouterProviders', 'updateNanoGptProviderControls', 'rebuildOpenAIModelSelect', 'updateOpenAIModelFavoriteButton',
-        'updateAdvancedFormattingVisibility', 'updateOpenAISettingsGroupVisibility', 'scheduleOpenAIUiRefresh', 'maybeApplyModelSamplingProfile', 'applyLogitBiasPresetSettings'];
+        'updateAdvancedFormattingVisibility', 'updateOpenAISettingsGroupVisibility', 'scheduleOpenAIUiRefresh', 'maybeApplyModelSamplingProfile', 'updateChatCompletionSamplerControlVisibility', 'applyLogitBiasPresetSettings'];
     const dependencies = Object.fromEntries(functions.map(name => [name, jest.fn()]));
     const selection = { val: () => selection, prop: () => selection, trigger: () => selection, find: () => ({ text: () => 'B' }), empty() {} };
     const events = [];

@@ -4004,6 +4004,14 @@ export function initWelcomeScreen() {
             concealWelcomeHome();
         }
     });
+    window.addEventListener('neconyan:hopper-state-changed', event => {
+        if (event?.detail?.open === true) {
+            concealWelcomeHome();
+        }
+    });
+    window.addEventListener('neconyan:open-story', () => {
+        concealWelcomeHome();
+    });
     window.addEventListener('sb:panel-look-notice', () => renderPanelLookNotice());
     // One resume can fire focus, visibilitychange and pageshow together. Refresh
     // the recent list once per burst so another device or a server job is seen
