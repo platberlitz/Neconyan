@@ -3881,7 +3881,16 @@ async function openFeedNow() {
         return openTask;
     }
     if (state.body?.isConnected) {
+        const host = document.getElementById('sheld');
+        window.dispatchEvent(new CustomEvent('sb:close-conversation-workspace'));
+        document.querySelector('#ica--tracker-panel [data-action="panel-close"]')?.click();
+        if (host) {
+            host.dataset.sbtwMode = 'on';
+        }
+        syncLaunchState(true);
+        globalThis.NeconyanWelcome?.concealHome?.();
         document.getElementById('sb_character_shell_close')?.click();
+        state.body.focus({ preventScroll: true });
         return true;
     }
     const task = startFeed();
@@ -3933,6 +3942,7 @@ async function startFeed() {
     host.dataset.sbtwMode = 'on';
     host.append(body);
     syncLaunchState(true);
+    globalThis.NeconyanWelcome?.concealHome?.();
     document.getElementById('sb_character_shell_close')?.click();
     let session = null;
     let feed = null;
