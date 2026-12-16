@@ -1720,7 +1720,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         });
     }
     if (perf === 'lite' && ui.preset === 'storybook-folio' && !isCustomised(ui)) {
-        say(`This device runs Boxes & Kitties in Lite. ${PRESET_LABELS['tactical-minimal']} is the lightest look.`);
+        targetBar.before(h('p', { class: 'bk-quiet bk-studio-note', text: `This device runs Boxes & Kitties in Lite. ${PRESET_LABELS['tactical-minimal']} is the lightest look.` }));
     }
     element.dataset.bkKittyless = kittyless ? 'true' : 'false';
     return element;
