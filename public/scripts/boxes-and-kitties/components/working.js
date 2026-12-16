@@ -39,13 +39,25 @@ export function createWorkingCard({
     let active = true, busyAction = false, startedAt = Date.now(), timer = 0;
     let currentLabel = String(label || 'Working...'), currentDetail = String(detail || ''), currentPhase = 'calling';
 
-    const faceUrl = gm ? spriteFor(gm.sprites, 'thinking') : '';
-    const face = (faceUrl && !(kittyless && isCatArtUrl(faceUrl))) ? h('img', { class: 'bk-working-face', alt: '', decoding: 'async' }) : null;
-    if (face) setImageSource(face, faceUrl);
+    const faceFor = who => {
+        const url = who ? spriteFor(who.sprites, 'thinking') : '';
+        return url && !(kittyless && isCatArtUrl(url)) ? url : '';
+    };
+    let faceUrl = faceFor(gm);
+    // The head fills 70% of the square.
+    const frame = () => Promise.all([import('./bust-fit.js'), import('../shared/stage-fit.js')]).then(([b, f]) => {
+        const i = b.readImageBounds(img, faceUrl), m = f.coreHeadFor(faceUrl) || (i.bounds && f.estimateHeadBox(i.rows, i.nw, i.nh));
+        const w = m?.h && 70 * i.nw / (m.h * i.nh);
+        if (w) img.style.cssText = `position:absolute;max-width:none;height:auto;width:${w}%;left:${50 - m.cx * w}%;top:${15 - 70 * m.top / m.h}%`;
+    }).catch(() => {});
+    const img = h('img', { alt: '', decoding: 'async', onload: frame });
+    const face = h('span', { class: 'bk-working-face', 'aria-hidden': 'true' }, [img]);
+    if (faceUrl) setImageSource(img, faceUrl);
 
     const dots = h('span', { class: 'bk-working-dots', 'aria-hidden': 'true' }, [
         h('span', { class: 'bk-working-dot' }), h('span', { class: 'bk-working-dot' }), h('span', { class: 'bk-working-dot' }),
     ]);
+    const row = h('div', { class: 'bk-working-row' }, [faceUrl ? face : null, dots].filter(Boolean));
     const labelEl = h('strong', { class: 'bk-working-label', text: currentLabel });
     const detailEl = h('span', { class: 'bk-quiet bk-working-detail', text: currentDetail, hidden: !currentDetail });
     const timerEl = h('span', { class: 'bk-quiet bk-working-timer', text: '0s', 'aria-hidden': 'true' });
@@ -61,9 +73,19 @@ export function createWorkingCard({
         role: 'status', 'aria-live': 'polite',
         dataset: { bkWorking: 'active', ...(compact ? { bkCompact: 'true' } : {}) },
     }, [
-        h('div', { class: 'bk-working-row' }, [face, dots, h('div', { class: 'bk-working-copy' }, [labelEl, detailEl]), timerEl].filter(Boolean)),
-        cueEl, actionsRow,
+        row, cueEl, actionsRow,
     ]);
+    row.append(h('div', { class: 'bk-working-copy' }, [labelEl, detailEl]), timerEl);
+
+    function setFace(who) {
+        const next = faceFor(who);
+        if (next === faceUrl) return;
+        faceUrl = next;
+        img.removeAttribute('style');
+        if (!next) return void face.remove();
+        if (!face.parentNode) row.prepend(face);
+        setImageSource(img, next);
+    }
 
     async function runAction(fn) {
         if (busyAction || !fn) return;
@@ -137,5 +159,5 @@ export function createWorkingCard({
 
     const noop = () => {};
     startTimer();
-    return { element, setProgress, setLabel, setActive, setCompact, setStream: noop, clearStream: noop, destroy: () => { active = false; stopTimer(); } };
+    return { element, setProgress, setLabel, setActive, setCompact, setFace, setStream: noop, clearStream: noop, destroy: () => { active = false; stopTimer(); } };
 }

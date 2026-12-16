@@ -573,14 +573,15 @@ export function createTableSide({
             if (openingPending) fallback.dataset.bkOpeningPending = 'true';
             return fallback;
         }
+        const faceGm = view.frozen?.gm || gm;
         if (!workingCard) {
             workingCard = workingModule.createWorkingCard({
                 label: workingLabelFor(state, openingPending),
-                gm,
+                gm: faceGm,
                 kittyless,
                 onTemplate: () => onUseHouseTemplate?.(),
             });
-        }
+        } else workingCard.setFace(faceGm);
         if (openingPending) workingCard.element.dataset.bkOpeningPending = 'true';
         else delete workingCard.element.dataset.bkOpeningPending;
         if (liveProgress) workingCard.setProgress(liveProgress);

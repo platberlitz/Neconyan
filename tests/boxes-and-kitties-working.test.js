@@ -68,6 +68,17 @@ function installFakeDom() {
             }
         }
 
+        prepend(node) {
+            node.parentNode = this;
+            this.children.unshift(node);
+        }
+
+        remove() {
+            if (!this.parentNode) return;
+            this.parentNode.children = this.parentNode.children.filter(child => child !== this);
+            this.parentNode = null;
+        }
+
         replaceChildren(...nodes) {
             this.children = [];
             this._text = '';
@@ -178,6 +189,24 @@ describe('Boxes & Kitties live working status card', () => {
             kittyless: true,
         });
         expect(card.element.querySelector('.bk-working-face')).toBeNull();
+        card.destroy();
+    });
+
+    test('P0-8 the face follows the outfit the story froze', async () => {
+        const { createWorkingCard } = await import('../public/scripts/boxes-and-kitties/components/working.js');
+        const base = { sprites: { thinking: 'img/boxes-and-kitties/core/gm-beau-neutral.webp' } };
+        const outfit = { sprites: { thinking: 'api/boxes-and-kitties/art/asset/gm-beau-cyberpunk-thinking' } };
+        const card = createWorkingCard({ label: 'Writing...', gm: base });
+        const row = card.element.querySelector('.bk-working-row');
+        const face = () => row.querySelector('.bk-working-face');
+        expect(face().querySelector('img').getAttribute('src')).toContain('gm-beau-neutral');
+        card.setFace(outfit);
+        expect(face().querySelector('img').getAttribute('src')).toContain('gm-beau-cyberpunk-thinking');
+        expect(row.children[0]).toBe(face());
+        card.setFace(null);
+        expect(face()).toBeNull();
+        card.setFace(outfit);
+        expect(row.children[0]).toBe(face());
         card.destroy();
     });
 
