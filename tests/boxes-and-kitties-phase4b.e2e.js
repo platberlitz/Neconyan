@@ -258,7 +258,7 @@ for (const device of ['phone', 'desktop']) {
         const consoleErrors = [];
         page.on('pageerror', err => pageErrors.push(String(err)));
         page.on('console', msg => {
-            if (msg.type() === 'error') consoleErrors.push(msg.text());
+            if (msg.type() === 'error') consoleErrors.push(`${msg.text()} ${msg.location()?.url || ''}`.trim());
         });
 
         await openMode(page);

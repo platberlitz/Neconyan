@@ -517,7 +517,7 @@ function openCampaign(state, id) {
             const [view, campLook, campColours] = await Promise.all([
                 state.api.campaign(id),
                 state.api.campaignLook(id).catch(() => null),
-                state.api.campaignColours(id, { limit: 200 }).catch(() => null),
+                state.api.campaignColours(id, { limit: 128 }).catch(() => null),
             ]);
             if (!isCurrent()) return;
             state.look.campaignId = id;
@@ -558,7 +558,7 @@ function openChronicle(state, id, known = null) {
             import('./views/chronicle.js'),
             known ? Promise.resolve(known) : state.api.chronicle(id),
             state.api.campaignLook(id).catch(() => null),
-            state.api.campaignColours(id, { limit: 200 }).catch(() => null),
+            state.api.campaignColours(id, { limit: 128 }).catch(() => null),
         ]);
         if (!isCurrent()) return;
         state.look.campaignId = id;

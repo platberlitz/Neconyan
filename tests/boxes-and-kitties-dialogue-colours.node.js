@@ -216,4 +216,15 @@ describe('Boxes & Kitties campaign dialogue colours API and account isolation', 
         const bobCross = await call(running.url, 'GET', `/campaigns/${aliceCampaign}/colours`, undefined, 'bob');
         assert.equal(bobCross.status, 404);
     });
+
+    it('accepts the page size the table asks for when a campaign opens', async () => {
+        const source = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/index.js', import.meta.url), 'utf8');
+        const limits = [...source.matchAll(/campaignColours\([^)]*limit:\s*(\d+)/g)].map(match => Number(match[1]));
+        assert.ok(limits.length >= 1, 'the table loads saved colours with an explicit limit');
+        const campaignId = await createCampaign(running.url, 'alice');
+        for (const limit of new Set(limits)) {
+            const reply = await call(running.url, 'GET', `/campaigns/${campaignId}/colours?limit=${limit}`, undefined, 'alice');
+            assert.equal(reply.status, 200, `limit=${limit}: ${JSON.stringify(reply.data)}`);
+        }
+    });
 });

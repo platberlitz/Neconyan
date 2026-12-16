@@ -407,6 +407,7 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
             imgH: Math.round(r.height),
             objectFit: cs.objectFit,
             objectPosition: cs.objectPosition,
+            fitted: `${token.querySelector('.bk-medallion').style.getPropertyValue('--bk-focal-x')} ${token.querySelector('.bk-medallion').style.getPropertyValue('--bk-focal-y')}`,
             natW: img.naturalWidth,
             natH: img.naturalHeight,
         };
@@ -418,7 +419,12 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
     expect(medallionCheck.imgW).toBeGreaterThanOrEqual(medallionCheck.medW);
     expect(medallionCheck.imgH).toBeGreaterThanOrEqual(medallionCheck.medH);
     expect(medallionCheck.objectFit).toBe('cover');
-    expect(medallionCheck.objectPosition).toBe('50% 20%');
+    // The bust fitter frames the head from the sprite's own pixels, so the crop follows its measured focal point.
+    expect(medallionCheck.objectPosition).toBe(medallionCheck.fitted);
+    const [fitX, fitY] = medallionCheck.objectPosition.split(' ').map(parseFloat);
+    expect(fitX).toBeGreaterThanOrEqual(30);
+    expect(fitX).toBeLessThanOrEqual(70);
+    expect(fitY).toBeLessThanOrEqual(30);
     expect(medallionCheck.natW).toBe(512);
     expect(medallionCheck.natH).toBe(768);
 
@@ -509,6 +515,7 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
                 imgH: Math.round(ir.height),
                 objectFit: cs.objectFit,
                 objectPosition: cs.objectPosition,
+                fitted: `${med.style.getPropertyValue('--bk-focal-x')} ${med.style.getPropertyValue('--bk-focal-y')}`,
             };
         });
         host.remove();
@@ -520,7 +527,11 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
         expect(m.imgW).toBeGreaterThanOrEqual(m.medW);
         expect(m.imgH).toBeGreaterThanOrEqual(m.medH);
         expect(m.objectFit).toBe('cover');
-        expect(m.objectPosition).toBe('50% 20%');
+        expect(m.objectPosition).toBe(m.fitted);
+        const [x, y] = m.objectPosition.split(' ').map(parseFloat);
+        expect(x).toBeGreaterThanOrEqual(30);
+        expect(x).toBeLessThanOrEqual(70);
+        expect(y).toBeLessThanOrEqual(30);
     }
     expect(failedImgResponses).toEqual([]);
 });

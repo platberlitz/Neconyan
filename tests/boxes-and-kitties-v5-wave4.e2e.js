@@ -142,6 +142,25 @@ async function runWave4Flow(page, { phone, tag, isWebKit = false }) {
         }
         await route.fulfill({ response, json });
     });
+    // Live 'state' frames (for example after a Table Studio save) replace the fetched view,
+    // so the same prop goes into those frames too.
+    await page.evaluate((prop) => {
+        const add = window.EventSource.prototype.addEventListener;
+        window.EventSource.prototype.addEventListener = function (name, fn, opts) {
+            if (name !== 'state' || typeof fn !== 'function') return add.call(this, name, fn, opts);
+            return add.call(this, name, (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    const state = data?.view?.state;
+                    if (state?.opening) state.opening.prop = prop;
+                    if (Array.isArray(state?.turns) && state.turns.length) state.turns[state.turns.length - 1].prop = prop;
+                    return fn(new window.MessageEvent('state', { data: JSON.stringify(data), lastEventId: event.lastEventId }));
+                } catch {
+                    return fn(event);
+                }
+            }, opts);
+        };
+    }, injectedProp);
 
     // 1. Start a fresh campaign cleanly.
     await beginCampaign(page, { phone, name: 'Rowan Bell', length: 'short' });
