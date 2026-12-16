@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, chooseBest, layoutProblems, openAccount, openMode, press, screenshot, tableState } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, chooseBest, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, tableState } from './boxes-and-kitties-e2e-helpers.js';
 
 // The house Game Masters: pick Beau or Bella in Setup, then see the chosen GM's name and
 // face at the table. The face follows the ruling without the portrait flickering.
@@ -37,6 +37,7 @@ for (const device of ['phone', 'desktop']) {
             tier: 'housecat',
             length: 'short',
             beforeBegin: async () => {
+                await goToSetupStep(page, 'gm', phone);
                 const picker = page.locator(`${ROOT} .bk-gm-picker`);
                 await expect(picker.locator('.bk-gm-tab[aria-selected=\'true\']')).toHaveText('House GMs');
                 await expect(picker.locator('.bk-gm-card')).toHaveCount(3);
@@ -111,6 +112,7 @@ for (const device of ['phone', 'desktop']) {
             tier: 'housecat',
             length: 'short',
             beforeBegin: async () => {
+                await goToSetupStep(page, 'gm', phone);
                 const picker = page.locator(`${ROOT} .bk-gm-picker`);
                 await press(page, picker.locator('.bk-gm-tab[data-bk-gm-tab=\'characters\']'), phone);
                 const choice = picker.locator(`.bk-gm-character[data-bk-avatar='${avatar}']`);

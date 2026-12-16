@@ -253,7 +253,15 @@ for (const device of ['phone', 'desktop']) {
         const phone = device === 'phone';
         mockImageServer.requests.length = 0;
 
-        const { page } = await openAccount(app, { phone, activeConnection: false });
+        // Fresh profiles save Quick Image Gen with its keyless default provider, which is ready to use,
+        // so turn it off to check the honest 'not available' note.
+        const { page } = await openAccount(app, {
+            phone,
+            activeConnection: false,
+            configureSettings: saved => {
+                saved.extension_settings = { ...(saved.extension_settings || {}), 'quick-image-gen': { enabled: false } };
+            },
+        });
         const pageErrors = [];
         const consoleErrors = [];
         page.on('pageerror', err => pageErrors.push(String(err)));

@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, chooseBest, findEncounter, goToSetupStep, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, chooseBest, findEncounter, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // Party members in battle (section 14.11): Bella fights beside you, takes a
 // stance between rounds, can follow up with a combo, and whoever falls stays
@@ -112,6 +112,8 @@ for (const device of ['desktop', 'phone']) {
                     if (phone) await closeInspect(page, phone);
                 }
             }
+            // Inactive story pages are inert, so turn to the moves first.
+            await goToChoicesPage(page, phone);
             const more = page.locator(`${ROOT} .bk-battle-more`);
             if (await more.isVisible()) await press(page, more, phone);
             const combo = page.locator(`${ROOT} .bk-plaques .bk-plaque[data-bk-card='combo']:not([disabled])`);
@@ -147,6 +149,7 @@ test('the camp keeps Bella back and the Chronicle remembers the party', async ({
         length: 'short',
         gm: 'bella',
         beforeBegin: async () => {
+            await goToSetupStep(page, 'gm', false);
             await press(page, page.locator(`${ROOT} .bk-gm-story label`), false);
             await expect(page.locator('#bk-setup-gm-story')).toBeChecked();
         },

@@ -158,7 +158,7 @@ export function createApi({ signal } = {}) {
         putPowers: (id, body) => request('PUT', draftPath(id, '/powers'), body),
         campaign: id => request('GET', campaignPath(id)),
         putTable: (id, body) => request('PUT', campaignPath(id, '/table'), body),
-        turns: (id, limit = 20) => request('GET', campaignPath(id, `/turns?limit=${Number(limit) || 20}`)),
+        turns: (id, limit = 20, before = 0) => request('GET', campaignPath(id, `/turns?limit=${Number(limit) || 20}${before ? `&before=${before}` : ''}`)),
         choose: (id, body) => request('POST', campaignPath(id, '/choose'), body),
         sayCheck: (id, body) => request('POST', campaignPath(id, '/say-check'), body),
         reroll: (id, body) => request('POST', campaignPath(id, '/reroll'), body),
@@ -201,7 +201,7 @@ export function createApi({ signal } = {}) {
                 .map(card => ({ avatar: card.avatar, name: String(card.name || card.data?.name || card.avatar) }))
                 .sort((a, b) => a.name.localeCompare(b.name));
         },
-        archive: () => request('GET', '/archive?limit=50'),
+        archive: (cursor = 0) => request('GET', `/archive?limit=50&cursor=${cursor}`),
         chronicle: id => request('GET', archivePath(id)),
         artPacks: () => request('GET', '/art/packs'),
         downloadArtPack: chapter => request('POST', `/art/packs/${encodeURIComponent(String(chapter))}/download`, {}),

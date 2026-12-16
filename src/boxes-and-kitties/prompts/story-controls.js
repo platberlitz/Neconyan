@@ -267,6 +267,18 @@ export function normaliseStorySettings(input, base = STORY_DEFAULTS) {
     };
 }
 
+/**
+ * A normalised story with every tone lacking a custom instruction written as
+ * null, so normaliseStorySettings(patch, prior) replaces the prior map instead
+ * of merging into it. Older partial patches still merge as before.
+ */
+export function storyReplacementPatch(story) {
+    const custom = isPlainObject(story?.toneInstructions) ? story.toneInstructions : {};
+    const toneInstructions = {};
+    for (const id of TONE_IDS) toneInstructions[id] = typeof custom[id] === 'string' && custom[id] ? custom[id] : null;
+    return { ...story, toneInstructions };
+}
+
 export function cloneStorySettings(story) {
     return normaliseStorySettings(story, STORY_DEFAULTS);
 }

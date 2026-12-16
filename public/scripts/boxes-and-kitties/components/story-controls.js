@@ -44,6 +44,8 @@ function cloneStory(v) {
     return { ...v, switches: { ...v.switches }, tones: [...v.tones], toneInstructions: { ...v.toneInstructions } };
 }
 
+const wireStory = v => ({ ...cloneStory(v), toneInstructions: Object.fromEntries(TONE_IDS.map(id => [id, v.toneInstructions[id] || null])) });
+
 export function createStoryControls({
     catalog = null,
     initial = null,
@@ -91,19 +93,29 @@ export function createStoryControls({
         syncUi();
         onChange?.(cloneStory(value));
         if (!isCampaign || typeof onSaveCampaign !== 'function') return;
-        busy = true;
+        lock(true);
         status.textContent = 'Saving...';
         try {
-            const msg = await onSaveCampaign(cloneStory(value));
+            const msg = await onSaveCampaign(wireStory(value));
             status.textContent = msg || notice;
         } catch (error) {
-            value = prev;
-            syncUi();
-            onChange?.(cloneStory(value));
+            restore(prev);
             status.textContent = error?.message || 'Story settings could not be saved.';
         } finally {
-            busy = false;
+            lock(false);
         }
+    }
+
+    function restore(prev) {
+        value = prev;
+        syncUi();
+        onChange?.(cloneStory(value));
+    }
+
+    function lock(on) {
+        busy = on;
+        editToneSelect.disabled = on;
+        toneTextarea.disabled = on || (readOnly && !isDefaultsOnly);
     }
 
     function makeSwitch(key, label, noteText) {
@@ -260,28 +272,36 @@ export function createStoryControls({
 
     async function saveToneAsDefault() {
         if (busy || typeof onSaveToneDefault !== 'function') return;
+        const id = selectedTone;
+        const label = toneById[id]?.label || 'Tone';
         const text = clean(toneTextarea.value, maxTone);
-        const isBuiltIn = !text || text === builtIn(selectedTone);
-        busy = true;
+        const isBuiltIn = !text || text === builtIn(id);
+        const prev = cloneStory(value);
+        let defaultSaved = false;
+        lock(true);
         status.textContent = 'Saving default...';
         try {
-            const nextDefaults = await onSaveToneDefault(selectedTone, isBuiltIn ? null : text);
+            const nextDefaults = await onSaveToneDefault(id, isBuiltIn ? null : text);
+            defaultSaved = true;
             if (nextDefaults && typeof nextDefaults === 'object') savedDefaults = { ...nextDefaults };
-            else if (isBuiltIn) delete savedDefaults[selectedTone];
-            else savedDefaults[selectedTone] = text;
+            else if (isBuiltIn) delete savedDefaults[id];
+            else savedDefaults[id] = text;
             if (!isDefaultsOnly && !readOnly) {
-                value = normaliseStoryUi(withToneText(selectedTone, isBuiltIn ? '' : text));
-                if (isCampaign && typeof onSaveCampaign === 'function') await onSaveCampaign(cloneStory(value));
+                value = normaliseStoryUi(withToneText(id, isBuiltIn ? '' : text));
+                if (isCampaign && typeof onSaveCampaign === 'function') await onSaveCampaign(wireStory(value));
                 onChange?.(cloneStory(value));
             }
             status.textContent = isBuiltIn
-                ? `${toneById[selectedTone]?.label || 'Tone'} default reset to built-in for future campaigns.`
-                : `${toneById[selectedTone]?.label || 'Tone'} saved as your default for future campaigns.`;
+                ? `${label} default reset to built-in for future campaigns.`
+                : `${label} saved as your default for future campaigns.`;
             syncEditor(true);
         } catch (error) {
-            status.textContent = error?.message || 'Tone default could not be saved.';
+            if (defaultSaved) restore(prev);
+            status.textContent = defaultSaved
+                ? `${label} saved as your default, but this campaign could not be updated.`
+                : error?.message || 'Tone default could not be saved.';
         } finally {
-            busy = false;
+            lock(false);
         }
     }
 

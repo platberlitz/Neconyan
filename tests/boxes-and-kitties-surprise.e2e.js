@@ -17,7 +17,8 @@ function collectDraftAnswers(page) {
     const answers = [];
     page.on('response', async response => {
         if (!/\/api\/boxes-and-kitties\/drafts(\/|$)/.test(new URL(response.url()).pathname)) return;
-        if (/\/begin$/.test(new URL(response.url()).pathname)) return;
+        // Begin and the power sheet (with its own clamp notes) answer on this route but carry no draft.
+        if (/\/(begin|powers(\/compile)?)$/.test(new URL(response.url()).pathname)) return;
         try {
             answers.push(await response.json());
         } catch {
@@ -67,7 +68,9 @@ for (const device of ['phone', 'desktop']) {
         const sealed = page.locator(`${PANEL} .bk-srp-card`);
         await expect(sealed).toBeVisible({ timeout: 30000 });
         await expect(sealed.locator('.bk-scn-meta')).toContainText('Wuxia');
-        await expect(sealed.locator('.bk-scn-note')).toHaveText('The rest stays sealed until you begin.');
+        await expect(sealed.locator('.bk-scn-note').first()).toHaveText('The rest stays sealed until you begin.');
+        // No model is connected in tests, so the card also says the house template named it.
+        await expect(sealed.locator('.bk-scn-note').nth(1)).toHaveText(/^Named by the house template: no model is connected/);
         await expect(page.locator(`${PANEL} .bk-srp-draw`)).toContainText('Surprise me again');
         const firstTitle = (await sealed.locator('.bk-scn-title').textContent()).trim();
         expect(firstTitle.length).toBeGreaterThan(3);
@@ -79,9 +82,12 @@ for (const device of ['phone', 'desktop']) {
         await screenshot(page, info, `${device}-surprise-drawn`);
 
         // Drawing again replaces the card with a new sealed scenario from the next roll.
-        const rollBefore = answers.at(-1)?.draft?.surprise?.roll;
+        // Read the newest draft answer that carries the surprise.
+        const lastSurprise = () => answers.findLast(answer => answer?.draft?.surprise)?.draft.surprise;
+        const rollBefore = lastSurprise()?.roll;
+        expect(rollBefore).toEqual(expect.any(Number));
         await press(page, page.locator(`${PANEL} .bk-srp-draw`), phone);
-        await expect.poll(() => answers.at(-1)?.draft?.surprise?.ready && answers.at(-1)?.draft?.surprise?.roll, { timeout: 30000 })
+        await expect.poll(() => lastSurprise()?.ready && lastSurprise()?.roll, { timeout: 30000 })
             .toBe(rollBefore + 1);
         await expect(sealed).toBeVisible();
         await expect(sealed.locator('.bk-scn-meta')).toContainText('Wuxia');

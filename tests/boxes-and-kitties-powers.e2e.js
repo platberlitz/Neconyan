@@ -138,6 +138,8 @@ test.describe('Boxes & Kitties powers at setup', () => {
         const { page } = await openAccount(app, { phone });
         await openMode(page);
         await openSetup(page, phone);
+        // Inactive setup pages are inert, so open Story to pick the scenario.
+        await goToSetupStep(page, 'story', phone);
         const cottage = page.locator(`${ROOT} .bk-scn-card[data-scenario-id='murder-at-wren-cottage'] .bk-scn-pick`);
         await press(page, cottage, phone);
         await expect(cottage).toHaveAttribute('aria-checked', 'true');

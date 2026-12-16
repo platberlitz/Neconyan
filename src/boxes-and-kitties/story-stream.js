@@ -926,6 +926,9 @@ export function createCampaignStreamHub({ maxReplay = MAX_REPLAY_EVENTS } = {}) 
             ok: true,
             missed: false,
             truncated: false,
+            // A state frame supersedes the story frames before it: the caller
+            // sends the current state and live snapshot instead of replaying.
+            boundary: frames.some(frame => frame.event === 'state'),
             cursor: channel.cursor,
             frames,
             events: frames,

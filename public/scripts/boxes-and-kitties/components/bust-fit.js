@@ -68,30 +68,36 @@ function applyFit(el) {
     return true;
 }
 
+const WATCHED = new Set();
+
 function watch(el) {
     if (typeof ResizeObserver !== 'function') return;
     observer ||= new ResizeObserver((entries) => {
-        for (const entry of entries) {
-            if (!entry.target.isConnected) observer.unobserve(entry.target);
-            else applyFit(entry.target);
-        }
+        for (const entry of entries) if (entry.target.isConnected) applyFit(entry.target);
     });
-    observer.observe(el);
+    for (const t of WATCHED) {
+        if (t.isConnected) continue;
+        observer.unobserve(t);
+        WATCHED.delete(t);
+    }
+    if (el?.isConnected) {
+        WATCHED.add(el);
+        observer.observe(el);
+    }
 }
 
 export function fitBattleBust(img, el, url, baseFocal) {
-    if (!img || !el || !url) return;
-    FITS.set(el, { img, url, baseFocal });
-    const start = () => {
-        if (FITS.get(el)?.img !== img) return;
-        let tries = 0;
-        const attempt = () => {
-            if (applyFit(el) || tries++ > 30) return;
-            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(attempt);
-        };
-        attempt();
-        watch(el);
+    if (!img || !el || !url) return watch();
+    FITS.get(el)?.stop();
+    const ac = new AbortController();
+    const job = { img, url, baseFocal, frame: 0, stop: () => { globalThis.cancelAnimationFrame?.(job.frame); ac.abort(); } };
+    FITS.set(el, job);
+    let tries = 0;
+    const attempt = () => {
+        if (tries && !el.isConnected) return;
+        if (!applyFit(el) && tries++ < 31 && typeof requestAnimationFrame === 'function') job.frame = requestAnimationFrame(attempt);
+        else watch(el);
     };
-    if (img.complete && img.naturalWidth > 0) start();
-    else img.addEventListener('load', start, { once: true });
+    if (img.complete && img.naturalWidth > 0) attempt();
+    else img.addEventListener('load', () => { tries ||= 1; attempt(); }, { once: true, signal: ac.signal });
 }

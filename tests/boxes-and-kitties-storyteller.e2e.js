@@ -222,7 +222,6 @@ test('opening pending state, failure notice and one-tap retry recover into live 
     const seenRequests = [];
     const originalReply = app.provider.mode.reply;
     app.provider.mode.reply = createReasoningMockReply(seenRequests);
-    app.provider.mode.hold = ['mewmory-writer', MODEL];
     app.provider.mode.httpError = { status: 503, body: { error: { message: 'Temporary outage' } } };
 
     try {
@@ -252,6 +251,9 @@ test('opening pending state, failure notice and one-tap retry recover into live 
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), false);
         await goToSetupStep(page, 'terms', false);
         await press(page, page.locator('#bk-setup-accept'), false);
+        // Begin waits for the drafted power sheet, so hold only the opening call once that sheet has settled.
+        await expect(page.locator(`${ROOT} .bk-powers .bk-working`)).toHaveAttribute('data-bk-working', 'idle', { timeout: 30000 });
+        app.provider.mode.hold = ['mewmory-writer', MODEL];
         await press(page, page.locator(`${ROOT} .bk-begin`), false);
 
         // While the opening model call is in flight, the table shows the live working card rather than template text.

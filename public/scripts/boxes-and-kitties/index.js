@@ -51,37 +51,23 @@ function placeBeforeCustomStyle(node) {
     }
 }
 
+const loadSheet = (href, id) => loadStylesheetAsync(href, { id, priority: 'high' }).catch((error) => {
+    document.getElementById(id)?.remove();
+    throw error;
+});
+
 function ensureStyles() {
-    const loads = BASE_STYLESHEETS.map(([id, href]) => loadStylesheetAsync(href, { id, priority: 'high' }));
-    for (const [id] of BASE_STYLESHEETS) {
+    const loads = BASE_STYLESHEETS.map(([id, href]) => loadSheet(href, id));
+    for (const [id] of [...BASE_STYLESHEETS, ['bk-studio-stylesheet']]) {
         const link = document.getElementById(id);
         if (link) placeBeforeCustomStyle(link);
     }
-    const studioLink = document.getElementById('bk-studio-stylesheet');
-    if (studioLink) placeBeforeCustomStyle(studioLink);
-    let vars = document.getElementById('bk-ui-vars');
-    if (!vars) {
-        vars = document.createElement('style');
-        vars.id = 'bk-ui-vars';
-    }
-    placeBeforeCustomStyle(vars);
-    let customCss = document.getElementById('bk-look-custom');
-    if (!customCss) {
-        customCss = document.createElement('style');
-        customCss.id = 'bk-look-custom';
-    }
-    placeBeforeCustomStyle(customCss);
-    let dialogueCss = document.getElementById('bk-dialogue-colours');
-    if (!dialogueCss) {
-        dialogueCss = document.createElement('style');
-        dialogueCss.id = 'bk-dialogue-colours';
-    }
-    placeBeforeCustomStyle(dialogueCss);
+    for (const id of ['bk-ui-vars', 'bk-look-custom', 'bk-dialogue-colours']) placeBeforeCustomStyle(document.getElementById(id) || h('style', { id }));
     return Promise.all(loads);
 }
 
 function ensureLazyStyles(href, id) {
-    const loading = loadStylesheetAsync(href, { id, priority: 'high' });
+    const loading = loadSheet(href, id);
     const link = document.getElementById(id);
     const vars = document.getElementById('bk-ui-vars');
     if (link) {
@@ -350,7 +336,7 @@ function setBusy(state, value) {
 
 function show(state, name, element, current = {}) {
     if (session !== state) return;
-    if (state.table && name !== 'table') {
+    if (state.table) {
         state.table.destroy();
         state.table = null;
     }
@@ -466,6 +452,7 @@ function showHall(state) {
                 close: () => leaveMode(),
                 openCampaign: id => void openCampaign(state, id),
                 openChronicle: id => void openChronicle(state, id),
+                moreArchive: cursor => state.api.archive(cursor).then(page => (isCurrent() ? page : null)),
                 loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
                 activateCampaign: (campaign, trigger) => void activateCampaignAction(state, campaign, trigger),
                 removeCampaign: (campaign, trigger) => void removeCampaignAction(state, campaign, trigger),
@@ -480,9 +467,27 @@ function showSetup(state, overview) {
     return import('./index-routes.js').then(mod => mod.renderSetupRoute(routeCtx(), state, overview));
 }
 
-async function showTable(state, view) {
+async function showTable(state, view, gen = state.generation) {
+    const live = () => session === state && gen === state.generation;
     const { createTable } = await import('./views/table.js');
-    if (session !== state) return;
+    if (!live()) return;
+    const actions = {
+        back: () => void showHall(state),
+        sealed: id => void showEnding(state, id),
+        confirm: confirmDialog,
+        saveCampaign: (currentView, trigger) => saveCampaignAction(state, currentView, trigger),
+        loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
+        activateCampaign: (campaign, trigger) => void activateCampaignAction(state, campaign, trigger),
+        studio: focus => void showStudio(state, { campaignId: view.id, focus: typeof focus === 'string' ? focus : '' }),
+        safeLook: () => void lookControls(state).resetCustomCss(view.id),
+        artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
+        assetStudio: slot => void showAssetStudio(state, { campaignId: view.id, slot: typeof slot === 'string' ? slot : '' }),
+        ensureBattleStyles,
+    };
+    for (const key in actions) {
+        const run = actions[key];
+        actions[key] = (...args) => live() && run(...args);
+    }
     const table = createTable({
         api: state.api,
         view,
@@ -490,19 +495,7 @@ async function showTable(state, view) {
         perf: state.root.dataset.bkPerf,
         flow: state.look?.drawn?.values?.type?.flow || state.root.dataset.bkFlow || 'pages',
         setBusy: value => setBusy(state, value),
-        actions: {
-            back: () => void showHall(state),
-            sealed: id => void showEnding(state, id),
-            confirm: confirmDialog,
-            saveCampaign: (currentView, trigger) => saveCampaignAction(state, currentView, trigger),
-            loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
-            activateCampaign: (campaign, trigger) => void activateCampaignAction(state, campaign, trigger),
-            studio: focus => void showStudio(state, { campaignId: view.id, focus: typeof focus === 'string' ? focus : '' }),
-            safeLook: () => void lookControls(state).resetCustomCss(view.id),
-            artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
-            assetStudio: slot => void showAssetStudio(state, { campaignId: view.id, slot: typeof slot === 'string' ? slot : '' }),
-            ensureBattleStyles,
-        },
+        actions,
     });
     show(state, 'table', table.element, { campaignId: view.id });
     state.table = table;
@@ -615,15 +608,12 @@ export async function open(options = {}) {
     if (state.sheld) state.sheld.inert = true;
 
     const look = loadLook(state);
-    try {
-        await ensureStyles();
-    } catch (error) {
-        console.warn('Boxes & Kitties styles did not load.', error);
-    }
-    await look;
-    if (session !== state) return false;
-    void route(state, options.route);
-    return true;
+    const start = () => ensureStyles().then(async () => {
+        await look;
+        if (session === state) void route(state, options.route);
+    }, () => show(state, 'hall', errorPanel(messageFor(), { retry: start, close: () => leaveMode() })));
+    await start();
+    return session === state;
 }
 
 export async function close() {

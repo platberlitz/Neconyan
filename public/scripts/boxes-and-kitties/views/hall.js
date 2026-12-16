@@ -2,7 +2,41 @@ import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel } from '../shared/hall-labels.js';
 
-function campaignCard(row, { kittyless, parked = false, onOpen, onLoadSave, onActivate, onRemove }) {
+const IGNORE = { 'data-i18n-ignore': 'true' };
+
+function rowControls(card, row, kind, ended, { onLoadSave, onRemove }, extra = []) {
+    const controls = [card, ...extra];
+    if (row.save?.canLoad && onLoadSave) {
+        controls.push(h('button', {
+            type: 'button',
+            class: `menu_button bk-icon-btn bk-${kind}-load-save`,
+            dataset: { loadSaveCampaignId: row.id },
+            'aria-label': `Load save for ${row.title}`,
+            title: `Load save (Turn ${row.save.turn ?? 0})`,
+            onclick: event => onLoadSave({ id: row.id, title: row.title, tier: row.tier, save: row.save, isEnded: ended }, event.currentTarget),
+        }, [icon('fa-rotate-left')]));
+    }
+    if (onRemove) {
+        controls.push(h('button', {
+            type: 'button',
+            class: `menu_button bk-icon-btn bk-${kind}-delete`,
+            dataset: { deleteCampaignId: row.id },
+            'aria-label': `Delete ${row.title}`,
+            title: `Delete ${row.title}`,
+            onclick: event => onRemove({
+                id: row.id,
+                title: row.title,
+                status: ended ? 'archived' : row.status || 'active',
+                seq: row.seq,
+                save: row.save,
+                continuedFromSave: row.continuedFromSave,
+            }, event.currentTarget),
+        }, [icon('fa-trash-can')]));
+    }
+    return controls.length === 1 ? card : h('div', { class: ended ? 'bk-spine-wrap' : 'bk-card-row' }, controls);
+}
+
+function campaignCard(row, { kittyless, parked = false, onOpen, onActivate, ...actions }) {
     const turn = Number.isInteger(row.turn) ? `Turn ${row.turn}` : '';
     const tierText = tierDisplayLabel(row.tier, { kittyless, continuedFromSave: Boolean(row.continuedFromSave) });
     const meta = [tierText, lengthLabel(row.length), turn, parked ? 'Waiting' : ''].filter(Boolean).join(' · ');
@@ -15,59 +49,21 @@ function campaignCard(row, { kittyless, parked = false, onOpen, onLoadSave, onAc
     }, [
         h('span', { class: 'bk-card-icon' }, [icon(parked ? 'fa-hourglass-half' : 'fa-box-open')]),
         h('span', { class: 'bk-card-body' }, [
-            h('strong', { class: 'bk-card-title', text: row.title }),
+            h('strong', { class: 'bk-card-title', text: row.title, ...IGNORE }),
             h('span', { class: 'bk-card-meta', text: meta }),
         ]),
         h('span', { class: 'bk-card-go' }, [icon('fa-chevron-right')]),
     ]);
-    const controls = [card];
-    if (parked && onActivate) {
-        controls.push(h('button', {
-            type: 'button',
-            class: 'menu_button bk-button bk-card-resume',
-            dataset: { activateCampaignId: row.id },
-            'aria-label': `Resume ${row.title}`,
-            onclick: event => onActivate(row, event.currentTarget),
-        }, [icon('fa-play'), h('span', { text: 'Resume' })]));
-    }
-    if (row.save?.canLoad && onLoadSave) {
-        controls.push(h('button', {
-            type: 'button',
-            class: 'menu_button bk-icon-btn bk-card-load-save',
-            dataset: { loadSaveCampaignId: row.id },
-            'aria-label': `Load save for ${row.title}`,
-            title: `Load save (Turn ${row.save.turn ?? 0})`,
-            onclick: event => onLoadSave({
-                id: row.id,
-                title: row.title,
-                tier: row.tier,
-                save: row.save,
-                isEnded: false,
-            }, event.currentTarget),
-        }, [icon('fa-rotate-left')]));
-    }
-    if (onRemove) {
-        controls.push(h('button', {
-            type: 'button',
-            class: 'menu_button bk-icon-btn bk-card-delete',
-            dataset: { deleteCampaignId: row.id },
-            'aria-label': `Delete ${row.title}`,
-            title: `Delete ${row.title}`,
-            onclick: event => onRemove({
-                id: row.id,
-                title: row.title,
-                status: row.status || 'active',
-                seq: row.seq,
-                save: row.save,
-                continuedFromSave: row.continuedFromSave,
-            }, event.currentTarget),
-        }, [icon('fa-trash-can')]));
-    }
-    if (controls.length === 1) return card;
-    return h('div', { class: 'bk-card-row' }, controls);
+    return rowControls(card, row, 'card', false, actions, parked && onActivate ? [h('button', {
+        type: 'button',
+        class: 'menu_button bk-button bk-card-resume',
+        dataset: { activateCampaignId: row.id },
+        'aria-label': `Resume ${row.title}`,
+        onclick: event => onActivate(row, event.currentTarget),
+    }, [icon('fa-play'), h('span', { text: 'Resume' })])] : []);
 }
 
-function spine(item, { kittyless, onOpen, onLoadSave, onRemove }) {
+function spine(item, { kittyless, onOpen, ...actions }) {
     const ending = item.ending?.class ? endingClassLabel(item.ending.class) : '';
     const tierNote = (item.tier === 'ironcat' && item.continuedFromSave)
         ? tierDisplayLabel(item.tier, { kittyless, continuedFromSave: true })
@@ -80,44 +76,10 @@ function spine(item, { kittyless, onOpen, onLoadSave, onRemove }) {
         'aria-label': `Read the Chronicle of ${item.title}`,
         onclick: () => onOpen(item.id),
     }, [
-        h('span', { class: 'bk-spine-title', text: item.title }),
+        h('span', { class: 'bk-spine-title', text: item.title, ...IGNORE }),
         h('span', { class: 'bk-spine-meta', text: [ending, tierNote, date].filter(Boolean).join(' · ') }),
     ]);
-    const controls = [card];
-    if (item.save?.canLoad && onLoadSave) {
-        controls.push(h('button', {
-            type: 'button',
-            class: 'menu_button bk-icon-btn bk-spine-load-save',
-            dataset: { loadSaveCampaignId: item.id },
-            'aria-label': `Load save for ${item.title}`,
-            title: `Load save (Turn ${item.save.turn ?? 0})`,
-            onclick: event => onLoadSave({
-                id: item.id,
-                title: item.title,
-                tier: item.tier,
-                save: item.save,
-                isEnded: true,
-            }, event.currentTarget),
-        }, [icon('fa-rotate-left')]));
-    }
-    if (onRemove) {
-        controls.push(h('button', {
-            type: 'button',
-            class: 'menu_button bk-icon-btn bk-spine-delete',
-            dataset: { deleteCampaignId: item.id },
-            'aria-label': `Delete ${item.title}`,
-            title: `Delete ${item.title}`,
-            onclick: event => onRemove({
-                id: item.id,
-                title: item.title,
-                status: 'archived',
-                save: item.save,
-                continuedFromSave: item.continuedFromSave,
-            }, event.currentTarget),
-        }, [icon('fa-trash-can')]));
-    }
-    if (controls.length === 1) return card;
-    return h('div', { class: 'bk-spine-wrap' }, controls);
+    return rowControls(card, item, 'spine', true, actions);
 }
 
 export function renderHall({ overview, archive, kittyless = false, actions }) {
@@ -126,6 +88,25 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
     const items = Array.isArray(archive?.items) ? archive.items : [];
     const limit = overview?.limits?.maxActiveCampaigns ?? 3;
     const full = active.length >= limit;
+    const spineOf = item => spine(item, { kittyless, onOpen: actions.openChronicle, onLoadSave: actions.loadSave, onRemove: actions.removeCampaign });
+    const rail = h('div', { class: 'bk-rail', role: 'group', 'aria-label': 'Hall of Records' }, items.map(spineOf));
+    let cursor = archive?.cursor;
+    const more = cursor && actions.moreArchive ? button('Load older', {
+        iconName: 'fa-clock-rotate-left',
+        className: 'bk-hall-more',
+        onclick: async () => {
+            more.disabled = true;
+            const page = await actions.moreArchive(cursor).catch(() => null);
+            if (page) {
+                const added = (page.items || []).filter(item => !rail.querySelector(`[data-chronicle-id="${item.id}"]`)).map(spineOf);
+                rail.append(...added);
+                cursor = page.cursor;
+                more.hidden = !cursor;
+                if (!cursor) (added[0]?.querySelector('.bk-spine') || added[0])?.focus({ preventScroll: true });
+            }
+            more.disabled = false;
+        },
+    }) : null;
 
     const newGame = button('New game', {
         variant: 'primary',
@@ -181,13 +162,7 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
             })))
             : null,
         sectionTitle('Hall of Records'),
-        items.length
-            ? h('div', { class: 'bk-rail', role: 'group', 'aria-label': 'Hall of Records' }, items.map(item => spine(item, {
-                kittyless,
-                onOpen: actions.openChronicle,
-                onLoadSave: actions.loadSave,
-                onRemove: actions.removeCampaign,
-            })))
-            : h('p', { class: 'bk-quiet bk-empty', text: 'Finished stories will rest here.' }),
+        items.length ? rail : h('p', { class: 'bk-quiet bk-empty', text: 'Finished stories will rest here.' }),
+        more,
     ]);
 }

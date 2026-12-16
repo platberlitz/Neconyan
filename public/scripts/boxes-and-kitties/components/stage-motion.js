@@ -1,9 +1,3 @@
-/**
- * Boxes & Kitties V5 stage and battle animations.
- * Driven strictly by public/scripts/ui-motion.js (never raw element.animate).
- * Coalesces rapid updates, deduplicates cues, establishes baseline on initial/history/save paint,
- * and honours surface.motion='off', Lite performance, hidden document, and reduced motion.
- */
 import { finishUiMotion, prefersReducedUiMotion, revealUi, setUiVisibility } from '../../ui-motion.js';
 
 export const TIMING = Object.freeze({
@@ -45,6 +39,8 @@ function actorFingerprint(actor) {
     };
 }
 
+export const choicesKeyOf = (id, s) => (s?.phase === 'awaiting-choice' && Number.isFinite(s.choices?.set) ? [id, s.turn, s.battle?.round, s.choices.set].join(':') : '');
+
 function findInnerFigure(slot) {
     if (!slot || typeof slot.querySelector !== 'function') return null;
     return slot.querySelector('.bk-actor-sprite, .bk-actor-portrait') || slot.firstElementChild || null;
@@ -62,6 +58,7 @@ export function createTableStageMotion(root) {
     let freshTimer = null;
     let backdropToken = 0;
     let prevBackdropEl = null;
+    let cueNode = null;
     const trackedNodes = new Set();
 
     function track(node) {
@@ -79,8 +76,8 @@ export function createTableStageMotion(root) {
     function stopAll() {
         backdropToken += 1;
         removePrevBackdrop();
-        for (const node of trackedNodes) {
-            finishUiMotion(node);
+        for (const node of [...trackedNodes, cueNode]) {
+            if (node) finishUiMotion(node);
         }
     }
 
@@ -168,13 +165,10 @@ export function createTableStageMotion(root) {
         if (!cueEl || !key) return;
         if (key === lastCueKey) return;
         lastCueKey = key;
-        track(cueEl);
-        if (!animate) {
-            finishUiMotion(cueEl);
-            return;
-        }
+        if (cueNode) finishUiMotion(cueNode);
+        cueNode = cueEl;
         finishUiMotion(cueEl);
-        revealUi(cueEl, { distance: 12, duration: TIMING.lineRiseMs });
+        if (animate) revealUi(cueEl, { distance: 12, duration: TIMING.lineRiseMs });
     }
 
     function update(snapshot = {}) {
@@ -199,7 +193,7 @@ export function createTableStageMotion(root) {
         syncSlot(snapshot.secondarySlot, lastSecondary, nextSecondary, animate, prevStagedIds, focusOf(snapshot.secondarySlot) === 'speaking' && lastFocus.secondary !== 'speaking');
         lastFocus = { primary: focusOf(snapshot.primarySlot), secondary: focusOf(snapshot.secondarySlot) };
         syncCue(snapshot.cueEl, snapshot.cueKey, animate);
-        syncChoices(snapshot.choicesEl, snapshot.choicesKey, animate);
+        syncChoices(snapshot.choicesEl, choicesKeyOf(campaignId, snapshot.choicesState), animate);
 
         initialized = true;
         lastCampaignId = campaignId || lastCampaignId;
@@ -213,6 +207,7 @@ export function createTableStageMotion(root) {
         destroy() {
             stopAll();
             trackedNodes.clear();
+            cueNode = null;
             initialized = false;
             lastCampaignId = '';
             lastBackdropUrl = '';

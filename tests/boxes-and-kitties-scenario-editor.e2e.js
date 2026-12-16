@@ -53,8 +53,11 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-option[data-bk-group='intensity']`)).toHaveCount(1);
         await press(page, card(page, 'the-ninth-bell').locator('.bk-scn-pick'), phone);
         await expect(page.locator(`${ROOT} .bk-option[data-bk-group='intensity']`)).toHaveCount(3);
+        // Inactive setup pages are inert, so open Rules to pick the level, then come back.
+        await goToSetupStep(page, 'rules', phone);
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='intensity'][data-bk-option='mild']`), phone);
         await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('Content level: Mild');
+        await goToSetupStep(page, 'story', phone);
 
         // Customise copies Crown of Thistles into Mine and opens the editor on the copy.
         await press(page, card(page, 'crown-of-thistles').locator('[data-bk-scn-copy]'), phone);

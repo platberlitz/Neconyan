@@ -90,7 +90,7 @@ function expressionLabel(expr) {
     return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
-function quoteSpeech(text) {
+export function quoteSpeech(text) {
     let clean = String(text ?? '').trim();
     if (clean.length >= 2) {
         const first = clean[0];
@@ -112,10 +112,7 @@ function fallbackSpeakerKey(beat, role, speakerId) {
     return `npc:${speakerId || 'npc'}`;
 }
 
-/**
- * Renders one Visual Novel dialogue or narration bubble with speaker nameplate,
- * role/expression metadata, optional persona provenance badge, comic cue and portrait.
- */
+/** One dialogue or narration bubble with nameplate, cue and portrait. */
 export function renderBubble(beat, options = {}) {
     const { kittyless = false, compact = false } = options;
     const tag = beat?.tag || 'narrate';

@@ -168,33 +168,36 @@ export function renderSetupRoute(ctx, state, overview) {
                 assetStudio: () => void ctx.showAssetStudio(state, { setup: true }),
                 begin: async body => {
                     ctx.setBusy(state, true);
+                    const gen = state.generation;
                     try {
                         const result = await state.api.begin(body);
                         state.setupUseArtPacks = null;
                         state.setupMatchGmOutfit = null;
-                        await ctx.showTable(state, result.campaign);
+                        await ctx.showTable(state, result.campaign, gen);
                     } finally {
                         ctx.setBusy(state, false);
                     }
                 },
                 beginDraft: async (scenarioId, body, onProgress) => {
                     ctx.setBusy(state, true);
+                    const gen = state.generation;
                     try {
                         const result = await waitAndBegin(state, await state.api.createDraft({ scenarioId }), body, onProgress);
                         state.setupUseArtPacks = null;
                         state.setupMatchGmOutfit = null;
-                        if (ctx.isCurrentSession(state)) await ctx.showTable(state, result.campaign);
+                        if (ctx.isCurrentSession(state)) await ctx.showTable(state, result.campaign, gen);
                     } finally {
                         ctx.setBusy(state, false);
                     }
                 },
                 beginSurprise: async (draftId, body, onProgress) => {
                     ctx.setBusy(state, true);
+                    const gen = state.generation;
                     try {
                         const result = await waitAndBegin(state, await state.api.draft(draftId), body, onProgress);
                         state.setupUseArtPacks = null;
                         state.setupMatchGmOutfit = null;
-                        if (ctx.isCurrentSession(state)) await ctx.showTable(state, result.campaign);
+                        if (ctx.isCurrentSession(state)) await ctx.showTable(state, result.campaign, gen);
                     } finally {
                         ctx.setBusy(state, false);
                     }

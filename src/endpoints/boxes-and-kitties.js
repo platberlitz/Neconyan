@@ -1090,7 +1090,7 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
     response.setHeader('X-Accel-Buffering', 'no');
     response.flushHeaders?.();
 
-    if (replay && !replay.truncated && replay.frames.length > 0) {
+    if (replay && !replay.truncated && !replay.boundary && replay.frames.length > 0) {
         send('state', { type: 'state', view }, null);
         for (const frame of replay.frames) {
             if (frame.event === 'state') continue;
@@ -1105,6 +1105,11 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
         send('state', { type: 'state', view }, snapshot.cursor > 0 ? snapshot.cursor : null);
         if (snapshot.liveStory) {
             send('story-snapshot', { type: 'story-snapshot', ...snapshot.liveStory }, null);
+        }
+        const terminal = replay?.frames.find(isTerminal);
+        if (terminal) {
+            deliverFrame(terminal);
+            return;
         }
     }
 

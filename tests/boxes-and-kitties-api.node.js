@@ -551,6 +551,83 @@ test('the stream sends the saved state first and the narrated turn after a choic
     controller.abort();
 });
 
+test('reconnecting after a scene finished sends the current state, not the finished scene\'s beats and prop', async t => {
+    const server = await startServer(t);
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'stream-mock', fingerprint: 'fp-reconnect' },
+        orchestration: 'off',
+        streamStory: true,
+        storyCalls: 'single',
+        generate: async request => {
+            if (String(request.stepNamespace || '').endsWith(':scene-plan')) return { text: '- Lantern swings.\n- Cellar opens.', model: 'mock' };
+            const full = 'The brass lantern dips as the cellar trapdoor lifts.\nCold stone smells of rain and old cedar while the shadows settle around your paws.';
+            if (request.stream && typeof request.onStream === 'function') {
+                request.onStream({ text: 'The brass lantern dips' });
+                request.onStream({ text: full });
+            }
+            return { text: full, model: 'mock' };
+        },
+    });
+    t.after(() => testing.setNarrator(null));
+    const created = await begin(server);
+    const id = created.campaignId;
+    await testing.idle();
+
+    function open(query = '') {
+        const controller = new AbortController();
+        t.after(() => controller.abort());
+        const ready = fetch(`${server.url}/campaigns/${id}/stream${query}`, { signal: controller.signal }).then(response => response.body.getReader());
+        const decoder = new TextDecoder();
+        let buffer = '';
+        async function next(waitMs = 5000) {
+            const reader = await ready;
+            while (!buffer.includes('\n\n')) {
+                const timer = new Promise(resolve => setTimeout(() => resolve({ timeout: true }), waitMs));
+                const chunk = await Promise.race([reader.read(), timer]);
+                if (chunk.timeout) return null;
+                if (chunk.done) throw new Error('stream ended');
+                buffer += decoder.decode(chunk.value, { stream: true });
+            }
+            const index = buffer.indexOf('\n\n');
+            const block = buffer.slice(0, index);
+            buffer = buffer.slice(index + 2);
+            if (block.startsWith(':')) return next(waitMs);
+            return {
+                id: Number(/^id: (\d+)$/m.exec(block)?.[1] ?? 0),
+                event: /^event: (.+)$/m.exec(block)?.[1],
+                data: JSON.parse(/^data: (.+)$/m.exec(block)?.[1] ?? 'null'),
+            };
+        }
+        return { next, close: () => controller.abort() };
+    }
+
+    const first = open();
+    const hello = await first.next();
+    assert.equal(hello.event, 'state');
+    const chosen = await call(server.url, 'POST', `/campaigns/${id}/choose`, { seq: hello.data.view.state.seq, choiceId: hello.data.view.state.choices.offered[0].id });
+    assert.equal(chosen.status, 202);
+    let cursor = 0;
+    let event = await first.next();
+    while (event && !(event.event === 'state' && event.data.view.state.phase === 'awaiting-choice')) {
+        if (!cursor && event.event === 'beat-start') cursor = event.id;
+        event = await first.next();
+    }
+    first.close();
+    assert.ok(cursor > 0, 'the turn streamed live beats');
+    await testing.idle();
+
+    // The client missed everything after the first beat, including the final state.
+    const again = open(`?after=${cursor}`);
+    const resumed = await again.next();
+    assert.equal(resumed.event, 'state');
+    assert.equal(resumed.data.view.state.phase, 'awaiting-choice');
+    assert.equal(resumed.data.view.state.turn, event.data.view.state.turn);
+    const stale = [];
+    for (let frame = await again.next(400); frame; frame = await again.next(400)) stale.push(frame.event);
+    assert.deepEqual(stale.filter(name => /^(story|beat)-|^progress$/.test(name)), []);
+    again.close();
+});
+
 test('a battle plays through the routes with a companion, a powers draft and party guards', async t => {
     const server = await startServer(t);
     const base = {

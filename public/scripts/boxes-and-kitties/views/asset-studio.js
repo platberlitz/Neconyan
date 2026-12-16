@@ -137,7 +137,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
         return h('li', {}, [h('button', { type: 'button', class: 'bk-ws-row', dataset: { bkKey: p.key }, onclick: () => { clearTimeout(searchTimer); openKey = p.key; void draw(); } }, [
             avatar(p, 'bk-ws-thumb'),
             h('span', { class: 'bk-ws-row-copy' }, [
-                h('strong', { text: p.name }),
+                h('strong', { text: p.name, 'data-i18n-ignore': 'true' }),
                 h('span', { class: 'bk-ws-quiet', text: [TAGS[p.tag], p.role].filter(Boolean).join(' · ') }),
             ]),
             h('span', { class: 'bk-ws-row-meta' }, [

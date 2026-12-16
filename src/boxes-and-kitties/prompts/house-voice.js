@@ -185,6 +185,17 @@ export function beauKaomojiFor({ outcome = '', endingClass = '', death = false, 
     return list[pickIndex(seed, list.length)];
 }
 
+// The ruling fields of a narration context, under the names beauKaomojiFor reads.
+export function houseVoiceMood(ctx = {}) {
+    return {
+        outcome: ctx.outcome ?? ctx.ruling?.outcome ?? '',
+        endingClass: ctx.endingClass ?? '',
+        death: Boolean(ctx.death || ctx.dead || ctx.ruling?.dead),
+        bad: Boolean(ctx.bad),
+        critical: Boolean(ctx.critical),
+    };
+}
+
 /**
  * Applies the active House GM's kaomoji guarantee to parsed or fallback lines.
  * - Bella / Mecha-Kris: guarantees zero kaomojis or pictorial faces anywhere.

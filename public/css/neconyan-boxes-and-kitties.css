@@ -1033,8 +1033,8 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root .bk-battle .bk-medallion { transition: filter var(--bk-focus-ms) var(--bk-ease); }
 #bk-root .bk-battle[data-bk-talk='true'] .bk-actor:not([data-bk-speaking='true'], [data-bk-targetable='true'], [data-bk-targeted='true']) .bk-medallion { filter: grayscale(0.85) brightness(0.7); }
 #bk-root .bk-battle[data-bk-talk='true'] .bk-actor[data-bk-speaking='true'] .bk-actor-token { translate: 0 -3px; }
-#bk-root .bk-medallion .bk-actor-sprite { transform-origin: var(--bk-focal-x, 50%) var(--bk-focal-y, 6%); scale: var(--bk-focal-zoom, 1); }
-#bk-root .bk-medallion[data-bk-framing='whole'] .bk-actor-sprite { box-sizing: border-box; padding: 4px; object-fit: contain; object-position: 50% 100%; }
+#bk-root :is(.bk-medallion, .bk-speaker-frame, .bk-inspect-thumb) img { transform-origin: var(--bk-focal-x, 50%) var(--bk-focal-y, 6%); scale: var(--bk-focal-zoom, 1); }
+#bk-root :is(.bk-medallion, .bk-speaker-frame, .bk-inspect-thumb)[data-bk-framing='whole'] img { box-sizing: border-box; padding: 4px; object-fit: contain; object-position: 50% 100%; }
 #bk-root .bk-actor[data-bk-cue='hit'] { --bk-cue: bk-bust-hit 320ms; --bk-flash: bk-bust-flash 260ms; }
 #bk-root .bk-actor[data-bk-cue='heal'] { --bk-cue: bk-bust-heal 380ms; }
 #bk-root .bk-actor[data-bk-cue='guard'] { --bk-flash: bk-bust-guard 320ms; --bk-ring: inset 0 0 0 3px var(--neco-ginger); }

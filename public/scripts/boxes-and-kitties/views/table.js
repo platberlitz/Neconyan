@@ -242,7 +242,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             h('span', { text: 'Game Master' }),
         ]),
     ]);
-    const story = h('section', { class: 'bk-story', 'aria-label': 'Story', 'aria-live': 'polite', 'data-i18n-ignore': 'true' });
+    const story = h('section', { class: 'bk-story', 'aria-label': 'Story', 'aria-live': 'polite' });
     const choicesBox = h('section', { class: 'bk-choices', id: 'bk-choices', 'aria-label': 'Choices' });
     const noticeHost = h('div', { class: 'bk-table-notice' });
     const parkedBanner = h('div', { class: 'bk-parked-banner', role: 'status', hidden: true });
@@ -281,17 +281,18 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         })
         : null;
     choicesWatch?.observe(choicesBox);
+    function showBeat(beat, kind) {
+        activeBeat = beat || null;
+        activePageKind = kind || 'beat';
+        activeBeatExpression = beat?.role === 'gm' && beat.expression ? beat.expression : '';
+        element.dataset.bkPageKind = activePageKind;
+        renderGm();
+        if (inBattle(view.state)) battleView?.setSpeaker(beat);
+    }
     const storyPages = createStoryPages({
         choicesBox,
         kittyless,
-        onBeatChange: (beat, kind) => {
-            activeBeat = beat || null;
-            activePageKind = kind || 'beat';
-            activeBeatExpression = beat?.role === 'gm' && beat.expression ? beat.expression : '';
-            element.dataset.bkPageKind = activePageKind;
-            renderGm();
-            if (inBattle(view.state)) battleView?.setSpeaker(beat);
-        },
+        onBeatChange: showBeat,
         onOpenLog: trigger => openStoryLog(trigger),
     });
     const battleHolder = h('div', { class: 'bk-battle-holder' });
@@ -391,7 +392,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     async function choose(choice, { confirmed = false } = {}) {
-        if (view.state.phase !== 'awaiting-choice') return;
+        if (view.state.phase !== 'awaiting-choice' || (inBattle(view.state) && !confirmed)) return;
         if (choice.risk === 'deadly' && !confirmed && confirmId !== choice.id) {
             confirmId = choice.id;
             renderChoices();
@@ -586,7 +587,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function openStoryLog(trigger) {
         import('./relog.js').then(({ openRelog }) => {
-            if (!destroyed) openRelog({ view, names: namesFor(view), kittyless, trigger, root: document.getElementById('bk-root') });
+            if (!destroyed) openRelog({ view, names: namesFor(view), kittyless, trigger, root: document.getElementById('bk-root'), older: n => api.turns(view.id, 30, n) });
         }).catch(() => {});
     }
 
@@ -626,16 +627,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                         getView: () => view,
                         kittyless,
                         onChange: ({ structural }) => {
-                            if (destroyed || !isStoryWaiting()) return;
-                            if (structural) renderStory();
-                            const nextBeat = liveStory.stageBeat(currentFlow, activeBeat, activePageKind);
-                            if (nextBeat) {
-                                activeBeat = nextBeat;
-                                activePageKind = 'beat';
-                                activeBeatExpression = nextBeat.role === 'gm' && nextBeat.expression ? nextBeat.expression : '';
-                                renderGm();
-                                if (inBattle(view.state)) battleView?.setSpeaker(nextBeat);
-                            }
+                            if (!destroyed && structural && isStoryWaiting()) renderStory();
                         },
                         onProp: nextProp => { if (!destroyed) { liveProp = nextProp || null; renderStageProp(); } },
                     });
@@ -686,7 +678,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (currentFlow === 'scroll') {
             if (choicesBox.parentNode !== manuscript) manuscript.append(choicesBox);
             if (!scrollModule) { loadScrollModule(); return; }
-            scrollModule.renderScrollStory({ ...shared, story, speaker: speakerFor(view), scroller, kittyless });
+            showBeat(scrollModule.renderScrollStory({ ...shared, story, speaker: speakerFor(view), scroller, kittyless }));
             return;
         }
         if (storyPages.element.parentNode !== story) {
@@ -724,7 +716,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const primary = battle && battleView ? offered.filter(choice => choice.card?.default !== false) : offered;
         const plaques = primary.map((choice, index) => {
             const node = plaque(choice, {
-                state: submittingFreeAction ? 'locked' : 'rest',
+                state: submittingFreeAction || (battle && !battleView) ? 'locked' : 'rest',
                 onChoose: () => (battle && battleView ? battleView.preview(choice) : choose(choice)),
             });
             node.dataset.bkChoiceIndex = String(index + 1);
@@ -748,7 +740,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const speechChip = composer?.speechChip() || null;
         const liveStatus = submittingFreeAction
             ? h('p', { class: 'bk-free-action-status', role: 'status', 'aria-live': 'polite', text: liveProgress?.label || 'Weighing your move...' })
-            : null;
+            : battle && !battleView ? h('p', { class: 'bk-quiet', role: 'status' }, battleLoading ? 'Setting up the battle...' : ['The battle did not load. ', button('Try again', { onclick: () => { loadBattleView(); renderChoices(); } })]) : null;
         choicesBox.append(...(battle
             ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
             : [sectionTitle('What do you do?'), rerollControl(freeBar), speechChip, liveStatus, ...deck, encounter]
@@ -876,6 +868,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             }
         }).catch(() => {
             battleLoading = null;
+            if (!destroyed) renderChoices();
         });
         return battleLoading;
     }

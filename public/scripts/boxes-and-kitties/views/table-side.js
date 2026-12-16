@@ -423,7 +423,6 @@ export function createTableSide({
         const activePage = meta.story?.querySelector('.bk-page[data-bk-active="true"]') || null;
         const activeCueEl = activePage?.querySelector('.bk-aside-box, .bk-bubble:not(.bk-bubble--context)') || null;
         const pageIndex = activePage?.dataset?.bkPageIndex || '';
-        const choiceSet = view.state?.phase === 'awaiting-choice' ? view.state?.choices?.set : '';
         const snap = {
             campaignId: view.id,
             stagePlate,
@@ -436,7 +435,7 @@ export function createTableSide({
             cueEl: activeCueEl,
             cueKey: activeCueEl ? `${view.id}:${view.state?.seq || 0}:${pageIndex}` : '',
             choicesEl: choicesBox || null,
-            choicesKey: choiceSet ? `${view.id}:${view.state?.seq || 0}:${choiceSet}` : '',
+            choicesState: view.state,
             isInitial: tableMotionBaseline,
             isHistory: Boolean(isHistory || meta.activePageKind === 'history' || view.state?.status === 'archived'),
             isReplay: Boolean(view.frozen?.origin?.continuedFromSave && tableMotionBaseline),

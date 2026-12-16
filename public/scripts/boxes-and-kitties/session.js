@@ -12,13 +12,16 @@ export function followCampaign(api, id, handlers = {}) {
     let reconnectTimer = 0;
     let attempt = 0;
     let lastCursor = 0;
+    let lastSeq = -1;
+    let gen = 0;
 
     const noteCursor = e => {
         const n = Number(e?.lastEventId);
         if (Number.isInteger(n) && n > lastCursor) lastCursor = n;
     };
-    const deliver = view => {
-        if (closed || !view?.state) return;
+    const deliver = (view, g = gen) => {
+        if (closed || g !== gen || !view?.state || view.state.seq < lastSeq) return;
+        lastSeq = view.state.seq;
         onProgress?.(view.storyteller?.progress || null);
         onView?.(view);
         if (view.state.status === 'archived') onSealed?.(view);
@@ -36,9 +39,10 @@ export function followCampaign(api, id, handlers = {}) {
         timer = 0;
         if (closed) return;
         let view = null;
+        const g = ++gen;
         try {
             view = await api.campaign(id);
-            deliver(view);
+            deliver(view, g);
         } catch (err) {
             if (err?.code === 'campaign_sealed') { onSealed?.(null); return; }
             if (err?.code === 'campaign_removed' || err?.status === 410) { onRemoved?.(id); return; }
@@ -55,7 +59,7 @@ export function followCampaign(api, id, handlers = {}) {
             try { fn(JSON.parse(e.data)); } catch { /* ignore broken frame */ }
         });
         source.addEventListener('open', () => { attempt = 0; });
-        onJson('state', d => { attempt = 0; deliver(d?.view); });
+        onJson('state', d => { attempt = 0; deliver(d?.view, ++gen); });
         onJson('progress', d => onProgress?.(d?.progress || null));
         onJson('route-notice', d => onRouteNotice?.(d?.notice || null));
         onJson('art-progress', d => onArtProgress?.(d));

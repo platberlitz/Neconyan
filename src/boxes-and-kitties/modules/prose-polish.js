@@ -10,7 +10,7 @@
 
 import { normaliseProseSettings, PROSE_DEFAULTS } from '../prompts/banned-names.js';
 import { storyEditorBlock } from '../prompts/story-controls.js';
-import { enforceHouseVoiceOnLines, gmAppearanceDirective, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
+import { enforceHouseVoiceOnLines, gmAppearanceDirective, houseVoiceMood, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration, renderLines } from '../prompts/narration-format.js';
 import { runBkModelStep } from '../run-step.js';
 import { verifyNarration } from '../narration-verify.js';
@@ -286,9 +286,8 @@ function parsePolished(rawText, ctx, epilogue) {
     }
     if (parsed.ok) {
         const lines = enforceHouseVoiceOnLines(parsed.lines, ctx.gm, {
-            mood: ctx.ruling?.outcome ?? (ctx.dead ? 'death' : 'neutral'),
+            ...houseVoiceMood(ctx),
             epilogue,
-            dead: Boolean(ctx.dead || ctx.ruling?.dead),
             seed: raw.slice(0, 64),
         });
         parsed = { ...parsed, lines };

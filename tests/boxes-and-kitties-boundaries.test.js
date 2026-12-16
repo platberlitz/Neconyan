@@ -184,24 +184,36 @@ describe('Boxes & Kitties boundaries', () => {
         expect(problems).toEqual([]);
     });
 
-    test('never uses the banned record word', () => {
+    test('never uses the banned record word or an em dash', () => {
         const banned = new RegExp(['led', 'ger'].join(''), 'i');
+        const dash = String.fromCharCode(0x2014);
+        const cssRoot = path.join(repoRoot, 'public', 'css');
+        const sheets = fs.readdirSync(cssRoot)
+            .filter(name => /^neconyan-boxes-and-kitties(?:-[a-z]+)?\.css$/.test(name))
+            .map(name => path.join(cssRoot, name));
+        const content = walk(path.join(repoRoot, 'default', 'content', 'boxes-and-kitties')).filter(file => file.endsWith('.json'));
         const files = [
             ...browserFiles,
             ...walk(path.join(repoRoot, 'src', 'boxes-and-kitties')),
             path.join(repoRoot, 'src', 'endpoints', 'boxes-and-kitties.js'),
-            path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties.css'),
-            path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-panels.css'),
-            path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-layouts.css'),
-            path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css'),
-            path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-effects.css'),
+            ...sheets,
+            ...content,
             ...fs.readdirSync(path.join(repoRoot, 'tests'))
                 .filter(name => name.includes('boxes-and-kitties'))
                 .map(name => path.join(repoRoot, 'tests', name))
                 .filter(file => fs.statSync(file).isFile()),
         ].filter(file => fs.existsSync(file));
+        expect(sheets.map(file => path.basename(file))).toContain('neconyan-boxes-and-kitties-battle.css');
+        expect(sheets).toHaveLength(6);
+        expect(content.some(file => file.includes(`${path.sep}scenarios${path.sep}`))).toBe(true);
+        expect(content.some(file => file.includes(`${path.sep}genres${path.sep}`))).toBe(true);
         const hits = files.filter(file => banned.test(fs.readFileSync(file, 'utf8')) || banned.test(path.basename(file)));
         expect(hits.map(relative)).toEqual([]);
+        const dashes = files.filter((file) => {
+            const text = fs.readFileSync(file, 'utf8');
+            return text.includes(dash) || (file.endsWith('.json') && /\\u2014/i.test(text));
+        });
+        expect(dashes.map(relative)).toEqual([]);
 
         // The host catalogue already names the job and token records; only this mode's strings are checked.
         const catalogue = fs.readFileSync(path.join(repoRoot, 'public', 'locales', 'neconyan', 'en.json'), 'utf8');

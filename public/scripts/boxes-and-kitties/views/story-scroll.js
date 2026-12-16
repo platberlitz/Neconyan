@@ -21,7 +21,6 @@ export function webCitations(sources) {
         .map(source => ({
             title: String(source?.title || '').trim(),
             url: safeWebUrl(source?.url),
-            query: String(source?.query || '').trim(),
         }))
         .filter(source => source.title && source.url);
     if (!items.length) return null;
@@ -39,9 +38,14 @@ export function webCitations(sources) {
     ]);
 }
 
+export const compactBeat = kittyless => beat => (beat.tag === 'aside' ? renderAside(beat, null, { kittyless, compact: true })[1] : renderBubble(beat, { kittyless, compact: true }));
+const IGNORE = { 'data-i18n-ignore': 'true' };
+let lastBeat = null;
+
 function scrollBeats(beats, { kittyless = false, className = 'bk-scroll-beats' } = {}) {
     if (!beats.length) return null;
-    return h('div', { class: className }, beats.map(beat => (beat.tag === 'aside' ? renderAside(beat, null, { kittyless, compact: true })[1] : renderBubble(beat, { kittyless, compact: true }))));
+    lastBeat = beats[beats.length - 1];
+    return h('div', { class: className, ...IGNORE }, beats.map(compactBeat(kittyless)));
 }
 
 function turnEntry(turn, view, names, speaker, kittyless) {
@@ -49,7 +53,7 @@ function turnEntry(turn, view, names, speaker, kittyless) {
     const body = beats.length
         ? scrollBeats(beats, { kittyless })
         : narrationBlock(turn?.narration);
-    return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) } }, [
+    return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) }, ...IGNORE }, [
         tray(turn, names),
         !beats.some(beat => beat.kind === 'spoken' || beat.tag === 'spoken') ? spokenLine(speaker, turn.spoken) : null,
         body,
@@ -73,10 +77,15 @@ export function renderScrollStory({
     const turns = Array.isArray(state.turns) ? state.turns : [];
     const liveBlock = cls => liveStory?.scrollNodes?.(cls) || null;
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+    const shown = () => liveStory?.latestBeat?.() || lastBeat;
+    lastBeat = null;
     clear(story);
     if (state?.mode === 'battle' && state.battle) {
         const report = battleView?.report(view);
-        if (report) story.append(report);
+        if (report) {
+            report.dataset.i18nIgnore = 'true';
+            story.append(report);
+        }
         const live = state.phase === 'narrating' ? liveBlock() : null;
         if (live) {
             story.append(h('article', { class: 'bk-entry is-battle is-live' }, [live]));
@@ -90,7 +99,7 @@ export function renderScrollStory({
             story.append(workingNode);
         }
         if (atBottom && story.childElementCount > 0) scroller.scrollTop = scroller.scrollHeight;
-        return;
+        return shown();
     }
     if (isOpeningWaiting) {
         const live = liveBlock('bk-scroll-beats bk-opening is-live');
@@ -100,7 +109,7 @@ export function renderScrollStory({
             story.append(workingNode);
         }
         if (atBottom && story.childElementCount > 0) scroller.scrollTop = scroller.scrollHeight;
-        return;
+        return shown();
     }
     if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
         const openingBeats = beatsForOpening(view);
@@ -117,7 +126,7 @@ export function renderScrollStory({
         const ruling = tray(pendingRuling, names);
         if (rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
         setRolledShown(pendingRuling.n);
-        story.append(h('article', { class: 'bk-entry is-pending' }, [ruling, spokenLine(speaker, pendingRuling.spoken), liveBlock()].filter(Boolean)));
+        story.append(h('article', { class: 'bk-entry is-pending', ...IGNORE }, [ruling, spokenLine(speaker, pendingRuling.spoken), liveBlock()].filter(Boolean)));
     } else {
         clearPending();
         const live = isActiveWrite ? liveBlock() : null;
@@ -128,4 +137,5 @@ export function renderScrollStory({
         story.append(workingNode);
     }
     if (atBottom && story.childElementCount > 1) scroller.scrollTop = scroller.scrollHeight;
+    return shown();
 }

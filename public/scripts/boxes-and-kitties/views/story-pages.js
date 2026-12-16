@@ -30,16 +30,28 @@ import {
     phoneCharLimitForPreset,
 } from '../shared/beats.js';
 
+export function pendingPage(view, pending, ruling, kittyless, allBeats) {
+    const beat = pending.spoken ? {
+        kind: 'spoken', tag: 'player', role: 'player', speakerId: 'pc',
+        speakerName: personaNameOf(view), roleLabel: 'Your character', expression: 'neutral',
+        portraitUrl: personaSpriteOf(view, 'neutral'), isSpriteArt: hasPersonaSpriteArt(view),
+        isCatArt: false, text: pending.spoken, badge: 'You said', badgeTone: 'player',
+    } : undefined;
+    if (beat) allBeats.push(beat);
+    return {
+        kind: 'beat',
+        label: beat ? beat.speakerName : 'Resolving turn',
+        beat,
+        node: h('div', { class: 'bk-page-inner bk-entry is-pending', dataset: { turn: String(pending.n) }, 'data-i18n-ignore': 'true' }, [ruling, beat && renderBubble(beat, { kittyless })].filter(Boolean)),
+    };
+}
+
 function latestTurn(view) {
     const turns = Array.isArray(view?.state?.turns) ? view.state.turns : [];
     return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
 }
 
-/**
- * Default Visual Novel page-turn flow for the Table view.
- * Shows only the active turn (or opening / battle round) one speaker beat per page,
- * followed by a dedicated Choices page, with a lazy Log button for re-reading past turns.
- */
+/** Table page-turn flow: one speaker beat per page, then the Choices page. */
 export function createStoryPages({
     choicesBox,
     kittyless = false,
@@ -212,19 +224,7 @@ export function createStoryPages({
             const ruling = tray(pendingRuling, names);
             if (ruling && rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
             setRolledShown(pendingRuling.n);
-            const spokenBeat = pendingRuling.spoken ? {
-                kind: 'spoken', tag: 'player', role: 'player', speakerId: 'pc',
-                speakerName: personaNameOf(view), roleLabel: 'Your character', expression: 'neutral',
-                portraitUrl: personaSpriteOf(view, 'neutral'), isSpriteArt: hasPersonaSpriteArt(view),
-                isCatArt: false, text: pendingRuling.spoken, badge: 'You said', badgeTone: 'player',
-            } : null;
-            if (spokenBeat) allBeats.push(spokenBeat);
-            pages.push({
-                kind: 'beat',
-                label: spokenBeat ? spokenBeat.speakerName : 'Resolving turn',
-                beat: spokenBeat || undefined,
-                node: h('div', { class: 'bk-page-inner bk-entry is-pending', dataset: { turn: String(pendingRuling.n) }, 'data-i18n-ignore': 'true' }, [ruling, spokenBeat ? renderBubble(spokenBeat, { kittyless }) : null].filter(Boolean)),
-            });
+            pages.push(pendingPage(view, pendingRuling, ruling, kittyless, allBeats));
             if (state.phase === 'narrating') addWorking('Writing');
             baseKey = `turn:${pendingRuling.n}:${pageLimit}`;
             contentKey = `${baseKey}:${state.phase}:pending`;

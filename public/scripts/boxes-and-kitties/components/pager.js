@@ -13,11 +13,7 @@ function isEditableTarget(target) {
     return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
 }
 
-/**
- * Shared horizontal scroll-snap pager used by the Table, Battle, Setup wizard,
- * and Chronicle book. Works with swipe gestures on phones, Previous/Next buttons,
- * optional dots or jump controls, and lazy neighbour hydration for long books.
- */
+/** Shared scroll-snap pager for the Table, Battle, Setup and Chronicle. */
 export function createPager({
     label = 'Pages',
     items = [],
@@ -38,6 +34,9 @@ export function createPager({
     let rafId = 0;
     let programmatic = false;
     let settleTimer = null;
+    let touched = -1e9;
+    const touch = e => { if (e.type !== 'keydown' || e.target === track) touched = Date.now(); };
+    const inputs = ['touchmove', 'wheel', 'keydown'];
 
     const track = h('div', {
         class: 'bk-pages',
@@ -94,12 +93,15 @@ export function createPager({
         const total = slides.length;
         const safe = total ? Math.max(0, Math.min(active, total - 1)) : 0;
         active = safe;
+        const lost = slides.some((slide, i) => i !== active && slide.contains?.(document.activeElement));
 
         for (let i = 0; i < slides.length; i += 1) {
             const isCurrent = i === active;
             slides[i].dataset.bkActive = isCurrent ? 'true' : 'false';
             slides[i].setAttribute('aria-hidden', isCurrent ? 'false' : 'true');
+            slides[i].inert = !isCurrent;
         }
+        if (lost) track.focus({ preventScroll: true });
         hydrateWindow(active);
 
         counter.textContent = total ? `${active + 1} / ${total}` : '0 / 0';
@@ -157,11 +159,12 @@ export function createPager({
         const width = track.clientWidth;
         if (!width) return;
         const nextIndex = Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / width)));
-        if (nextIndex !== active) {
-            active = nextIndex;
-            syncUi(true);
-            onChange?.(active, entries[active] ?? null);
-        }
+        if (nextIndex === active) return;
+        // Only a swipe (not a tap) turns the page: WebKit re-snaps the track after layout changes.
+        if (Date.now() - touched > 1500) return void go(active, { instant: true, silent: true });
+        active = nextIndex;
+        syncUi(true);
+        onChange?.(active, entries[active] ?? null);
     }
 
     function onScroll() {
@@ -253,6 +256,7 @@ export function createPager({
 
     track.addEventListener('scroll', onScroll, { passive: true });
     track.addEventListener('scrollend', onScrollEnd, { passive: true });
+    for (const type of inputs) track.addEventListener(type, touch, { passive: true });
     if (bindKeys) track.addEventListener('keydown', onKeyDown);
 
     setPages(entries, { jumpTo: startIndex, instant: true, silent: true });
@@ -260,6 +264,7 @@ export function createPager({
     function destroy() {
         track.removeEventListener('scroll', onScroll);
         track.removeEventListener('scrollend', onScrollEnd);
+        for (const type of inputs) track.removeEventListener(type, touch);
         if (bindKeys) track.removeEventListener('keydown', onKeyDown);
         if (settleTimer) clearTimeout(settleTimer);
         if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);

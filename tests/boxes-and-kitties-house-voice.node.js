@@ -151,6 +151,36 @@ describe('Boxes & Kitties Wave 1A: Beau kaomojis, Bella zero-kaomoji, and Mecha-
         assert.equal(lines[0].text, 'Plain narration.');
     });
 
+    it('picks Beau\'s guaranteed face from the ruling and ending, through the parser, the fallback and polish', () => {
+        const beau = housePackFor('beau');
+        const DEATH = ['(っ˘̩╭╮˘̩)っ', '( ; ω ; )'];
+        const FAIL = ['(；・∀・)', '(・_・;)', '( ; ･`д･´)'];
+        const SUCCESS = ['(๑•̀ㅂ•́)و✧', '(´• ω •`)ゞ', '(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧'];
+        const faceOf = lines => lines.map(line => line.text).join(' ');
+        const turn = narrativeModule({ id: 'narration' });
+        const epilogue = narrativeModule({ id: 'epilogue', epilogue: true });
+        const bare = '@narrate: The lantern gutters out over the cold stones.';
+        const cases = [
+            [turn, { outcome: 'SUCCESS', bad: false, ruling: { outcome: 'SUCCESS' } }, SUCCESS],
+            [turn, { outcome: 'FAILURE', bad: true, ruling: { outcome: 'FAILURE' } }, FAIL],
+            [turn, { outcome: 'FAILURE', bad: true, death: true, ruling: { outcome: 'FAILURE' } }, DEATH],
+            [epilogue, { endingClass: 'death', death: true, bad: true, ruling: { outcome: 'ENDING: DEATH' } }, DEATH],
+            [epilogue, { endingClass: 'triumph', ruling: { outcome: 'ENDING: TRIUMPH' } }, SUCCESS],
+        ];
+        for (const [mod, ctx, bank] of cases) {
+            const parsed = faceOf(mod.parse(bare, { gm: beau, ...ctx }).lines);
+            const fallback = faceOf(mod.fallback({ gm: beau, template: { text: 'The lantern gutters out.' }, ...ctx }).lines);
+            const polished = faceOf(proofreaderModule.parse(bare, { gm: beau, ...ctx }).lines);
+            for (const text of [parsed, fallback, polished]) {
+                assert.ok(bank.some(face => text.includes(face)), `${JSON.stringify(ctx)} gave ${text}`);
+            }
+        }
+        const supplied = turn.parse('@narrate: The lid drops.\n@aside: Oh dear (・_・;)', { gm: beau, death: true });
+        assert.equal(faceOf(supplied.lines).includes(DEATH[0]) || faceOf(supplied.lines).includes(DEATH[1]), false, 'an existing face is kept');
+        const bella = turn.parse(bare, { gm: housePackFor('bella'), death: true });
+        assert.equal(hasAnyFaceGlyph(faceOf(bella.lines)), false);
+    });
+
     it('narrows Beau kaomoji insertion to GM-only asides and never injects into NPC asides', () => {
         const beau = housePackFor('beau');
         const bella = housePackFor('bella');

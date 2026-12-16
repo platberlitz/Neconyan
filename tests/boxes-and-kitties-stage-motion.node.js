@@ -1,10 +1,13 @@
+/* global WeakRef */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 
 import { checkUi, resolveUi, applyPerfCaps } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
-import { createTableStageMotion, createBattleMotion, isStageMotionEnabled } from '../public/scripts/boxes-and-kitties/components/stage-motion.js';
+import { choicesKeyOf, createTableStageMotion, createBattleMotion, isStageMotionEnabled } from '../public/scripts/boxes-and-kitties/components/stage-motion.js';
 
 const ROOT_DIR = process.cwd();
 
@@ -227,3 +230,91 @@ test('battle motion marks the hit actor row and floats a hit number in Balanced 
         global.window = prevWindow;
     }
 });
+
+function withMotionPage(run) {
+    const prevDocument = global.document;
+    const prevWindow = global.window;
+    const root = makeFakeElement('div', { dataset: { bkMotion: 'follow', bkPerf: 'balanced' } });
+    const bodyClasses = new Set();
+    global.document = {
+        hidden: false,
+        visibilityState: 'visible',
+        body: { classList: { contains: name => bodyClasses.has(name) } },
+        getElementById: id => (id === 'bk-root' ? root : null),
+        createElement: tag => makeFakeElement(tag),
+    };
+    global.window = { matchMedia: () => ({ matches: false }) };
+    return Promise.resolve(run({ root, bodyClasses })).finally(() => {
+        global.document = prevDocument;
+        global.window = prevWindow;
+    });
+}
+
+test('the fresh-choice key treats set zero as present and ignores sequence-only changes', () => {
+    const state = (extra = {}) => ({ phase: 'awaiting-choice', seq: 7, turn: 2, choices: { set: 0 }, ...extra });
+    assert.equal(choicesKeyOf('cmp-1', state()), 'cmp-1:2::0');
+    assert.equal(choicesKeyOf('cmp-1', state({ seq: 9 })), choicesKeyOf('cmp-1', state()));
+    assert.equal(choicesKeyOf('cmp-1', state({ battle: { round: 3 } })), 'cmp-1:2:3:0');
+    assert.notEqual(choicesKeyOf('cmp-1', state({ choices: { set: 1 } })), choicesKeyOf('cmp-1', state()));
+    assert.equal(choicesKeyOf('cmp-1', state({ choices: {} })), '');
+    assert.equal(choicesKeyOf('cmp-1', state({ phase: 'narrating' })), '');
+    assert.equal(choicesKeyOf('cmp-1', null), '');
+});
+
+test('the first ordinary choice set gets one fresh cue, never on hydration, history, repeats or reduced motion', () => withMotionPage(({ bodyClasses }) => {
+    const choicesEl = makeFakeElement('section');
+    const motion = createTableStageMotion();
+    const deliver = (state, extra = {}) => motion.update({ campaignId: 'cmp-1', choicesEl, choicesState: state, ...extra });
+    const offer = (turn, extra = {}) => ({ phase: 'awaiting-choice', seq: turn * 10, turn, choices: { set: 0 }, ...extra });
+
+    deliver(offer(1), { isInitial: true });
+    assert.equal(choicesEl.dataset.bkFresh, undefined, 'hydration paints without a cue');
+
+    deliver({ phase: 'narrating', turn: 1, seq: 11, choices: { set: 0 } });
+    deliver(offer(2));
+    assert.equal(choicesEl.dataset.bkFresh, 'true', 'set zero on a new turn is cued');
+
+    delete choicesEl.dataset.bkFresh;
+    deliver(offer(2));
+    deliver(offer(2, { seq: 25 }));
+    assert.equal(choicesEl.dataset.bkFresh, undefined, 'a repeat or a table save does not cue again');
+
+    deliver(offer(3), { isHistory: true });
+    assert.equal(choicesEl.dataset.bkFresh, undefined, 'reading history does not cue');
+
+    bodyClasses.add('reduced-motion');
+    deliver(offer(4));
+    assert.equal(choicesEl.dataset.bkFresh, undefined, 'reduced motion does not cue');
+    bodyClasses.delete('reduced-motion');
+
+    deliver(offer(4, { choices: { set: 1 } }));
+    assert.equal(choicesEl.dataset.bkFresh, 'true', 'a reroll is cued');
+    motion.destroy();
+    assert.equal(choicesEl.dataset.bkFresh, 'true', 'destroy leaves the element to its owner');
+}));
+
+test('stage motion keeps only the current dialogue cue, not every replaced page', () => withMotionPage(async () => {
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc');
+    const motion = createTableStageMotion();
+    const refs = [];
+    const plate = makeFakeElement('div');
+    const bg = makeFakeElement('img', { className: 'bk-stage-bg' });
+    plate.appendChild(bg);
+    const step = (n) => {
+        const cue = makeFakeElement('div', { className: 'bk-bubble' });
+        cue.payload = new Array(2000).fill(n);
+        refs.push(new WeakRef(cue));
+        motion.update({ campaignId: 'cmp-1', stagePlate: plate, stageBg: bg, cueEl: cue, cueKey: `cmp-1:${n}:0` });
+    };
+    for (let n = 0; n < 40; n += 1) step(n);
+    await new Promise(resolve => setImmediate(resolve));
+    gc();
+    const alive = refs.filter(ref => ref.deref()).length;
+    assert.ok(alive <= 1, `expected at most the current cue to stay reachable, found ${alive}`);
+
+    motion.destroy();
+    await new Promise(resolve => setImmediate(resolve));
+    gc();
+    assert.equal(refs.filter(ref => ref.deref()).length, 0);
+}));

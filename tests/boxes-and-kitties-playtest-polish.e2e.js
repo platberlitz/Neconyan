@@ -186,6 +186,8 @@ async function runSwipeVisibilityCheck(app, info, { phone, tag }) {
                 const pages = [...document.querySelectorAll('#bk-root .bk-manuscript .bk-page')];
                 const el = pages[targetIndex];
                 if (track && el) {
+                    // Only a swipe turns a page, so the scripted scroll moves a finger first.
+                    track.dispatchEvent(new Event('touchmove'));
                     track.scrollLeft = el.offsetLeft;
                     track.dispatchEvent(new Event('scroll'));
                 }
@@ -202,6 +204,8 @@ async function runSwipeVisibilityCheck(app, info, { phone, tag }) {
                 const pages = [...document.querySelectorAll('#bk-root .bk-manuscript .bk-page')];
                 const el = pages[targetIndex];
                 if (track && el) {
+                    // Only a swipe turns a page, so the scripted scroll moves a finger first.
+                    track.dispatchEvent(new Event('touchmove'));
                     track.scrollLeft = el.offsetLeft;
                     track.dispatchEvent(new Event('scroll'));
                 }

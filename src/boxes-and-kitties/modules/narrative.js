@@ -4,7 +4,7 @@
 // ruling, and fall back to the deterministic template when the model fails.
 
 import { compilePrompt } from '../prompts/compiler.js';
-import { enforceHouseVoiceOnLines, narrationOptionsForGm } from '../prompts/house-voice.js';
+import { enforceHouseVoiceOnLines, houseVoiceMood, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration } from '../prompts/narration-format.js';
 import { findPersonaOverreachLines } from '../narration-verify.js';
 import { extractStagePropFromNarration } from '../stage-prop-html.js';
@@ -112,9 +112,8 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
             });
             if (!parsed.ok) throw new StepParseError(['no-narrate']);
             const lines = enforceHouseVoiceOnLines(parsed.lines, ctx.gm, {
-                mood: ctx.ruling?.outcome ?? (ctx.dead ? 'death' : 'neutral'),
+                ...houseVoiceMood(ctx),
                 epilogue,
-                dead: Boolean(ctx.dead || ctx.ruling?.dead),
                 seed: proseRaw.slice(0, 64),
             });
             return {
@@ -148,9 +147,8 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
         fallback(ctx) {
             const template = ctx.template ?? {};
             const lines = enforceHouseVoiceOnLines(templateLines(template.text), ctx.gm, {
-                mood: ctx.ruling?.outcome ?? (ctx.dead ? 'death' : 'neutral'),
+                ...houseVoiceMood(ctx),
                 epilogue,
-                dead: Boolean(ctx.dead || ctx.ruling?.dead),
                 seed: String(template.text ?? ''),
             });
             return { lines, epitaph: template.epitaph ?? null, flags: [] };

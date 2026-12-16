@@ -1,5 +1,5 @@
 import { setImageSource } from '../../loaded-images.js';
-import { button, clear, h, heading, sectionTitle } from '../ui.js';
+import { button, clear, h, sectionTitle } from '../ui.js';
 import { avatar, errText, fileInput, keepFocus, patchTable, readImage, readiness, sourceOf } from './asset-studio.js';
 
 const ACTIVE = new Set(['queued', 'running', 'saving']);
@@ -216,7 +216,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             h('div', { class: 'bk-ws-person-head' }, [
                 button('All people', { iconName: 'fa-arrow-left', className: 'bk-ws-back', onclick: () => { clearTimeout(timer); back(); } }),
                 avatar(p, 'bk-ws-thumb'),
-                h('div', { class: 'bk-ws-row-copy' }, [heading(p.name, 2), h('span', { class: 'bk-ws-quiet', text: [sourceOf(p), readiness(p)].filter(Boolean).join(' · ') })]),
+                h('div', { class: 'bk-ws-row-copy' }, [h('h2', { class: 'bk-heading', text: p.name, 'data-i18n-ignore': 'true' }), h('span', { class: 'bk-ws-quiet', text: [sourceOf(p), readiness(p)].filter(Boolean).join(' · ') })]),
             ]),
             h('div', { class: 'bk-ws-person-grid' }, [
                 standPanel(),

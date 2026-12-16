@@ -110,9 +110,34 @@ test('createCampaignStreamHub assigns monotonic cursors, replays missed frames, 
     assert.equal(replay.missed, false);
     assert.deepEqual(replay.frames.map(f => f.id), [2, 3]);
 
+    assert.equal(replay.boundary, false, 'beats of the story in progress replay as they are');
+
     // Clearing via state clears liveStory.
     hub.publish('/tmp/a', 'c1', { type: 'state', view: { ok: true } });
     assert.equal(hub.getSnapshot('/tmp/a', 'c1').liveStory, null);
+});
+
+test('a replay that crosses a state frame is flagged so the stream sends the current snapshot instead', () => {
+    const hub = createCampaignStreamHub({ maxReplay: 32 });
+    const publish = payload => hub.publish('/tmp/b', 'c2', payload).id;
+    publish({ type: 'story-start', jobId: 'j1' });
+    const afterFirstBeat = publish({ type: 'beat-start', jobId: 'j1', beatIndex: 0, tag: 'narrate' });
+    publish({ type: 'story-chunk', jobId: 'j1', beatIndex: 0, delta: 'Old scene.' });
+    publish({ type: 'story-prop', jobId: 'j1', prop: { id: 'old-lamp' } });
+    // Mid-story frames alone still replay.
+    assert.equal(hub.replaySince('/tmp/b', 'c2', afterFirstBeat).boundary, false);
+    publish({ type: 'state', view: { state: { seq: 9, phase: 'awaiting-choice', status: 'active' } } });
+    // Across completion.
+    assert.equal(hub.replaySince('/tmp/b', 'c2', afterFirstBeat).boundary, true);
+    publish({ type: 'state', view: { state: { seq: 10, phase: 'narrating', status: 'active' } } });
+    publish({ type: 'story-start', jobId: 'j2' });
+    publish({ type: 'beat-start', jobId: 'j2', beatIndex: 0, tag: 'narrate' });
+    // Across two jobs: the live snapshot holds only the second job.
+    assert.equal(hub.replaySince('/tmp/b', 'c2', afterFirstBeat).boundary, true);
+    assert.equal(hub.getSnapshot('/tmp/b', 'c2').liveStory.jobId, 'j2');
+    assert.equal(hub.getSnapshot('/tmp/b', 'c2').liveStory.prop, null);
+    // A cursor from before a server restart is missed, not replayed.
+    assert.equal(hub.replaySince('/tmp/b', 'c2', 999).truncated, true);
 });
 
 test('combinePieceLines merges two pieces and drops duplicated opening lines', () => {

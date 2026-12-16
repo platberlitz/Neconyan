@@ -26,7 +26,11 @@ import {
     publicStoryCatalog,
     storyDirectionsBlock,
     storyEditorBlock,
+    storyReplacementPatch,
 } from '../src/boxes-and-kitties/prompts/story-controls.js';
+import { reduce } from '../src/boxes-and-kitties/store/reducer.js';
+import { loadState, statePath } from '../src/boxes-and-kitties/store/state.js';
+import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { compilePrompt } from '../src/boxes-and-kitties/prompts/compiler.js';
 import { buildPolishUserMessage } from '../src/boxes-and-kitties/modules/prose-polish.js';
 import { tropeRewriteModule } from '../src/boxes-and-kitties/modules/trope-guard.js';
@@ -203,6 +207,20 @@ describe('Story settings normalisation, validation, and tone cap rules', () => {
         // Resetting a tone instruction via null clears the override cleanly.
         const step3 = normaliseStorySettings({ toneInstructions: { comedy: null } }, step2);
         assert.equal(step3.toneInstructions.comedy, undefined);
+    });
+
+    it('logs a complete story as a replacement so a removed tone survives the merge, while old partial patches still merge', () => {
+        const prior = normaliseStorySettings({ toneInstructions: { comedy: 'Old comedy.', angst: 'Keep angst.' } });
+        const next = normaliseStorySettings({ toneInstructions: { angst: 'Keep angst.' } });
+        // A bare normalised map merges, so the old instruction comes back.
+        assert.equal(normaliseStorySettings(next, prior).toneInstructions.comedy, 'Old comedy.');
+        const patch = storyReplacementPatch(next);
+        assert.equal(patch.toneInstructions.comedy, null);
+        assert.equal(patch.toneInstructions.angst, 'Keep angst.');
+        assert.deepEqual(Object.keys(patch.toneInstructions).sort(), TONES.map(t => t.id).sort());
+        assert.deepEqual(normaliseStorySettings(patch, prior).toneInstructions, { angst: 'Keep angst.' });
+        assert.equal(isStoryPatchValid(patch), true);
+        assert.deepEqual(normaliseStorySettings({ tones: ['angst'] }, prior).toneInstructions, prior.toneInstructions);
     });
 
     it('validates closed story patches and closed tone default patches', () => {
@@ -536,5 +554,66 @@ describe('Mid-turn table.changed concurrency safety & per-tone default persisten
         assert.ok(narrSys.includes('NSFW Mode (combined with Gooner Mode):'));
         assert.ok(narrSys.includes('Gooner Mode (immediate genre shift):'));
         assert.ok(narrSys.includes('Scene focus (Straight-faced farce):'));
+    });
+
+    it('resets one edited tone through the service and log replay while a second custom tone survives', async t => {
+        const accountRoot = makeTempAccount(t);
+        testing.setNarrator({
+            binding: { kind: 'profile', profileId: 'mock', fingerprint: 'story-reset' },
+            orchestration: 'auto',
+            async generate(request) {
+                if (String(request.stepNamespace || '').endsWith(':choices')) {
+                    return { text: JSON.stringify([
+                        { label: 'Press forward', intent: 'Push into the damp corridor.', stat: 'wits', risk: 'steady' },
+                        { label: 'Listen closely', intent: 'Pause at the iron grate.', stat: 'grace', risk: 'safe' },
+                        { label: 'Force the latch', intent: 'Pry the rusted bolt open.', stat: 'grit', risk: 'bold' },
+                    ]), model: 'mock' };
+                }
+                return { text: 'The lantern flickers over the wet harbour stones as the moment settles cleanly.', model: 'mock' };
+            },
+        });
+        const created = await beginCampaign(accountRoot, {
+            scenarioId: 'the-lantern-below',
+            tier: 'alley-cat',
+            length: 'short',
+            character: { name: 'Avery', archetype: 'scout' },
+            accept: true,
+        });
+        assert.equal(created.status, 201);
+        const id = created.body.campaignId;
+        await testing.idle();
+        const start = await getCampaign(accountRoot, id);
+        const edited = await setTable(accountRoot, id, {
+            seq: start.state.seq,
+            story: { tones: ['comedy', 'angst'], toneInstructions: { comedy: 'Custom comedy.', angst: 'Custom angst.' } },
+        });
+        assert.equal(edited.status, 200);
+
+        // The browser sends the whole map, with null for each built-in tone.
+        const wire = Object.fromEntries(TONES.map(tone => [tone.id, null]));
+        const reset = await setTable(accountRoot, id, {
+            seq: edited.body.state.seq,
+            story: { ...edited.body.state.table.story, toneInstructions: { ...wire, angst: 'Custom angst.' } },
+        });
+        assert.equal(reset.status, 200);
+        assert.deepEqual(reset.body.state.table.story.toneInstructions, { angst: 'Custom angst.' });
+        assert.deepEqual((await getCampaign(accountRoot, id)).state.table.story.toneInstructions, { angst: 'Custom angst.' });
+
+        // Rebuilt from the event log alone, as after a restart with no state cache.
+        const dir = campaignDir(featureRoot(accountRoot), id);
+        fs.rmSync(statePath(dir), { force: true });
+        const replayed = loadState(dir, id, { repair: false });
+        assert.equal(replayed.rebuilt, true);
+        assert.deepEqual(replayed.state.table.story.toneInstructions, { angst: 'Custom angst.' });
+        assert.equal(effectiveToneInstruction(replayed.state.table.story, 'comedy'), defaultToneInstruction('comedy'));
+
+        // An older partial event (no tone map) still merges and keeps the custom tone.
+        const older = reduce(replayed.state, {
+            type: 'table.changed',
+            seq: replayed.state.seq + 1,
+            hash: 'older-event',
+            data: { table: { story: { tones: ['angst'] } } },
+        });
+        assert.deepEqual(older.table.story.toneInstructions, { angst: 'Custom angst.' });
     });
 });

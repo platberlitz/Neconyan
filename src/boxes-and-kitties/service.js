@@ -194,6 +194,7 @@ import {
     normaliseToneInstructionDefaults,
     publicStoryCatalog,
     STORY_DEFAULTS,
+    storyReplacementPatch,
 } from './prompts/story-controls.js';
 import { normaliseTropeGuardSettings, TROPE_GUARD_DEFAULTS } from './prompts/trope-guard.js';
 import {
@@ -2619,6 +2620,9 @@ function tableCommand(state, game, body, loaded = null) {
         table.autoArt = normaliseAutoArtSettings(body.autoArt, table.autoArt);
     }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
+    // The reducer merges a story patch into the old one, so a tone reset is
+    // logged as an explicit null for it to survive replay.
+    if (changed && body.story !== undefined) table.story = storyReplacementPatch(table.story);
     return { events: changed ? [{ type: 'table.changed', turn: state.turn, data: { table } }] : [] };
 }
 

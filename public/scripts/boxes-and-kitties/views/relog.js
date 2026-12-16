@@ -1,54 +1,49 @@
 import { button, h, icon, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
-import { renderBubble } from '../components/bubble.js';
 import { beatsForOpening, beatsForTurn } from '../shared/beats.js';
-
-function safeWebUrl(url) {
-    const text = String(url || '').trim();
-    return /^https?:\/\/\S+$/i.test(text) ? text : '';
-}
-
-function relogCitations(sources) {
-    const items = (Array.isArray(sources) ? sources : [])
-        .map(source => ({ title: String(source?.title || '').trim(), url: safeWebUrl(source?.url) }))
-        .filter(source => source.title && source.url);
-    if (!items.length) return null;
-    return h('details', { class: 'bk-web-citations', dataset: { bkWebCitations: 'true' } }, [
-        h('summary', { class: 'bk-web-citations-summary', text: items.length === 1 ? '1 web source' : `${items.length} web sources` }),
-        h('ul', { class: 'bk-web-citations-list', 'data-i18n-ignore': 'true' }, items.map(item => h('li', { class: 'bk-web-citation-item' }, [
-            h('a', { class: 'bk-web-citation-link', href: item.url, target: '_blank', rel: 'noopener noreferrer', text: item.title }),
-        ]))),
-    ]);
-}
+import { compactBeat, webCitations } from './story-scroll.js';
 
 /**
  * Lazy-loaded Story Log / Re-read sheet. Opens a modal dialog over the table
  * so players in Book pages mode can re-read the opening and earlier turns at any time.
  */
-export function openRelog({ view, names, kittyless = false, trigger = null, root = null } = {}) {
+export function openRelog({ view, names, kittyless = false, trigger = null, root = null, older = null } = {}) {
     const host = root || document.getElementById('bk-root') || document.body;
     const existing = host.querySelector('dialog.bk-relog');
     if (existing) existing.remove();
 
-    const body = h('div', { class: 'bk-relog-body', 'data-i18n-ignore': 'true' });
+    const beat = compactBeat(kittyless);
+    const section = (cls, dataset, children) => h(cls === 'bk-opening' ? 'section' : 'article', { class: `bk-relog-section ${cls}`, dataset, 'data-i18n-ignore': 'true' }, children.filter(Boolean));
+    const turnSection = turn => section('bk-entry', { turn: String(turn.n) }, [tray(turn, names, { open: true }), ...beatsForTurn(turn, view).map(beat), webCitations(turn.webSources)]);
+
+    const body = h('div', { class: 'bk-relog-body' });
     const openingBeats = beatsForOpening(view);
     if (openingBeats.length) {
-        body.append(h('section', { class: 'bk-relog-section bk-opening' }, [
-            sectionTitle('Opening'),
-            ...openingBeats.map(beat => renderBubble(beat, { kittyless, compact: true })),
-            relogCitations(view?.state?.opening?.webSources),
-        ].filter(Boolean)));
+        body.append(section('bk-opening', null, [sectionTitle('Opening'), ...openingBeats.map(beat), webCitations(view?.state?.opening?.webSources)]));
     }
 
     const turns = Array.isArray(view?.state?.turns) ? view.state.turns : [];
-    for (const turn of turns) {
-        const turnBeats = beatsForTurn(turn, view);
-        body.append(h('article', { class: 'bk-relog-section bk-entry', dataset: { turn: String(turn.n) } }, [
-            tray(turn, names),
-            ...turnBeats.map(beat => renderBubble(beat, { kittyless, compact: true })),
-            relogCitations(turn.webSources),
-        ].filter(Boolean)));
-    }
+    let first = Number(turns[0]?.n) || 0;
+    const earlier = first > 1 && older ? button('Earlier turns', {
+        variant: 'menu',
+        iconName: 'fa-angles-up',
+        className: 'bk-relog-older',
+        onclick: async () => {
+            earlier.disabled = true;
+            const page = await older(first).catch(() => null);
+            earlier.disabled = false;
+            if (!page) return;
+            const fresh = (page.turns || []).filter(turn => turn.n < first);
+            earlier.parentNode.after(...fresh.map(turnSection));
+            first = Number(fresh[0]?.n) || first;
+            if (!page.more || !fresh.length || first <= 1) {
+                earlier.parentNode.remove();
+                closeBtn.focus({ preventScroll: true });
+            }
+        },
+    }) : null;
+    if (earlier) body.append(h('div', { class: 'bk-relog-section' }, [earlier]));
+    body.append(...turns.map(turnSection));
 
     if (!body.childElementCount) {
         body.append(h('p', { class: 'bk-quiet', text: 'Nothing written yet.' }));

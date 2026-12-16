@@ -1,5 +1,6 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, h } from '../ui.js';
+import { fitBust } from '../components/actor.js';
 import { stancePicker, vitalBar } from '../components/battle.js';
 import { intentBadge } from '../components/intent.js';
 import { actorStateWord, frameCopy, intentSentence } from '../shared/battle-labels.js';
@@ -22,6 +23,7 @@ export function inspectSheet(battle, { actorId, artForActor, canPickStance, stan
         const img = h('img', { class: 'bk-inspect-portrait', alt: '', decoding: 'async', draggable: 'false' });
         setImageSource(img, art.url);
         thumb = h('span', { class: 'bk-inspect-thumb', style: `--bk-focal-x: ${Number(art.focal?.x ?? 50)}%; --bk-focal-y: ${Number(art.focal?.y ?? 20)}%` }, [img]);
+        fitBust(img, thumb, art.url, art.focal);
     }
     const role = actor.kind === 'pc' ? 'You' : actor.kind === 'member' ? roleLabel(actor.role) : '';
     const pickable = canPickStance(actor);

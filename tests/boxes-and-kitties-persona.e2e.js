@@ -152,7 +152,8 @@ for (const device of ['phone', 'desktop']) {
         await press(page, detail.locator('.bk-suggest-go'), phone);
         const result = detail.locator('.bk-suggest-result');
         await expect(result).toHaveText(/^Suggested: \S/);
-        const suggested = (await result.textContent()).replace('Suggested: ', '');
+        // With no model connected the house pick also gives its reason after the label.
+        const suggested = (await result.textContent()).replace('Suggested: ', '').split('. House pick, because ')[0];
         await expect(page.locator(`${ROOT} .bk-option[data-bk-group='archetype'][aria-checked='true'] .bk-option-label`)).toHaveText(suggested);
 
         expect(await layoutProblems(page)).toEqual([]);

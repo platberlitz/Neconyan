@@ -136,7 +136,11 @@ export async function beginCampaign(page, { phone = false, name = 'Wren Ashdown'
     await expect(begin).toBeDisabled();
     await press(page, page.locator('#bk-setup-accept'), phone);
     await expect(begin).toBeEnabled();
-    if (beforeBegin) await beforeBegin();
+    if (beforeBegin) {
+        await beforeBegin();
+        // Inactive setup pages are inert, so come back to the step that holds Begin.
+        await goToSetupStep(page, 'terms', phone);
+    }
     await press(page, begin, phone);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await waitForChoices(page);
