@@ -276,6 +276,67 @@ for (const device of ['phone', 'desktop']) {
         expect(asideGeometry.overlap).toBe(0);
         expect(asideGeometry.inside).toBe(true);
         expect(asideGeometry.width).toBeGreaterThan(160);
+        // Sprites get priority over the location title card: wherever a staged sprite overlaps the card, the sprite paints on top.
+        const titleLayering = await page.evaluate((root) => {
+            const stage = document.querySelector(`${root} .bk-stage`);
+            const plate = stage?.querySelector('.bk-stage-plate');
+            const sprites = [...(stage?.querySelectorAll('.bk-actor-slot:not([hidden]) .bk-actor-sprite') || [])].filter(img => img.getClientRects().length);
+            if (!stage || !plate || !sprites.length) return { checked: 0, covered: [], headroom: [] };
+            const touched = [stage.querySelector('.bk-stage-actors'), ...sprites.map(img => img.closest('.bk-actor-slot')), ...sprites];
+            const saved = touched.map(el => el.style.pointerEvents);
+            touched.forEach(el => { el.style.pointerEvents = 'auto'; });
+            const p = plate.getBoundingClientRect();
+            const stageTop = stage.getBoundingClientRect().top;
+            const covered = [];
+            const headroom = [];
+            let checked = 0;
+            try {
+                for (const img of sprites) {
+                    const r = img.getBoundingClientRect();
+                    const nw = img.naturalWidth || 1;
+                    const nh = img.naturalHeight || 1;
+                    const paintH = Math.min(r.height, (r.width * nh) / nw);
+                    let firstRow = 0;
+                    try {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = 96;
+                        canvas.height = Math.max(1, Math.round((96 * nh) / nw));
+                        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                        firstRow = canvas.height;
+                        for (let i = 3; i < data.length; i += 4) {
+                            if (data[i] > 20) { firstRow = Math.floor((i - 3) / 4 / canvas.width); break; }
+                        }
+                        firstRow /= canvas.height;
+                    } catch { firstRow = 0; }
+                    headroom.push(Math.round(r.bottom - paintH + firstRow * paintH - stageTop));
+                    const left = Math.max(p.left, r.left) + 2;
+                    const right = Math.min(p.right, r.right) - 2;
+                    const top = Math.max(p.top, r.top) + 2;
+                    const bottom = Math.min(p.bottom, r.bottom) - 2;
+                    if (right <= left || bottom <= top) continue;
+                    for (let i = 0; i < 5; i += 1) {
+                        for (let j = 0; j < 3; j += 1) {
+                            const x = left + ((right - left) * i) / 4;
+                            const y = top + ((bottom - top) * j) / 2;
+                            const stack = document.elementsFromPoint(x, y);
+                            const plateAt = stack.findIndex(el => plate.contains(el));
+                            const spriteAt = stack.indexOf(img);
+                            if (plateAt < 0 || spriteAt < 0) continue;
+                            checked += 1;
+                            if (plateAt < spriteAt) covered.push(`${Math.round(x)},${Math.round(y)}`);
+                        }
+                    }
+                }
+            } finally {
+                touched.forEach((el, index) => { el.style.pointerEvents = saved[index]; });
+            }
+            return { checked, covered, headroom };
+        }, ROOT);
+        expect(titleLayering.checked, 'a sprite overlaps the title card in this scene').toBeGreaterThan(0);
+        expect(titleLayering.covered, 'title card painted over a sprite').toEqual([]);
+        for (const gap of titleLayering.headroom) expect(gap, 'sprite head keeps a clear gap under the stage top').toBeGreaterThanOrEqual(6);
         await screenshot(page, info, `npc-aside-table-${device}`);
 
         // Verify Beau's own GM aside still renders separately under Beau without an Aside character badge.
