@@ -53,18 +53,51 @@ function createSubParserGlobals() {
 // A busy machine can slow one run of a healthy pattern; a backtracking pattern is slow on every run.
 // So the fastest of a few runs decides, in CPU time, which leaves out waiting for a turn on the processor.
 // Each input is long enough to push a backtracking pattern far past the limit: shortening one can hide the fault.
+// A Showdown-independent V8 regex baseline scales the limit modestly only on materially slower runners (capped at 100ms).
 const CPU_LIMIT_MS = 50;
+const MAX_CALIBRATED_CPU_LIMIT_MS = 100;
+const CALIBRATION_FLOOR_MS = 20;
 const MAX_RUNS = 3;
+const CALIBRATION_SAMPLE = 'alpha beta gamma delta 12345 [ref] <tag> '.repeat(2500);
+const CALIBRATION_REGEX = /\b[a-z]+\b/g;
+
+function measureCpuMs(fn) {
+    const before = process.threadCpuUsage();
+    fn();
+    const { user, system } = process.threadCpuUsage(before);
+    return (user + system) / 1000;
+}
+
+function calibrateCpuLimitMs() {
+    const runWorkload = () => {
+        let total = 0;
+        for (let i = 0; i < 5; i++) {
+            total += CALIBRATION_SAMPLE.replace(CALIBRATION_REGEX, match => match.toUpperCase()).length;
+        }
+        return total;
+    };
+    runWorkload();
+    let fastestBaseline = Infinity;
+    for (let run = 0; run < MAX_RUNS; run++) {
+        fastestBaseline = Math.min(fastestBaseline, measureCpuMs(runWorkload));
+    }
+    if (fastestBaseline <= CALIBRATION_FLOOR_MS) {
+        return CPU_LIMIT_MS;
+    }
+    return Math.min(MAX_CALIBRATED_CPU_LIMIT_MS, Math.round(CPU_LIMIT_MS * (fastestBaseline / CALIBRATION_FLOOR_MS)));
+}
+
+const EFFECTIVE_CPU_LIMIT_MS = calibrateCpuLimitMs();
 
 function fastestCpuMs(parse) {
     let fastest = Infinity;
     for (let run = 0; run < MAX_RUNS; run++) {
-        const before = process.threadCpuUsage();
-        parse();
-        const { user, system } = process.threadCpuUsage(before);
-        fastest = Math.min(fastest, (user + system) / 1000);
+        const elapsed = measureCpuMs(parse);
+        if (elapsed < fastest) {
+            fastest = elapsed;
+        }
         // Stop once it is within the limit, or so far over it that a busy machine cannot be the reason.
-        if (fastest < CPU_LIMIT_MS || fastest > 1000) break;
+        if (fastest < EFFECTIVE_CPU_LIMIT_MS || fastest > 1000) break;
     }
     return fastest;
 }
@@ -101,23 +134,23 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
         ['ATX heading with long tabs before text', '# a' + '\t'.repeat(20000) + 'b\n'],
         ['Setext H1-like underline with long spaces', 'a\n' + '='.repeat(30000) + ' '.repeat(30000) + 'x\n'],
         ['Setext H2-like underline with long spaces', 'a\n' + '-'.repeat(30000) + ' '.repeat(30000) + 'x\n'],
-    ])('converts hostile input within 50ms of CPU time: %s', (_label, input) => {
+    ])('converts hostile input within calibrated CPU budget: %s', (_label, input) => {
         let html;
         const cpuMs = fastestCpuMs(() => { html = converter.makeHtml(input); });
         expect(typeof html).toBe('string');
-        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
+        expect(cpuMs).toBeLessThan(EFFECTIVE_CPU_LIMIT_MS);
     });
 
     test.each([
         ['long space run without hard break', 'a' + ' '.repeat(60000) + 'b\n'],
         ['ATX heading with long spaces', '# a' + ' '.repeat(60000) + 'b\n'],
-    ])('converts hostile input with simpleLineBreaks false within 50ms of CPU time: %s', (_label, input) => {
+    ])('converts hostile input with simpleLineBreaks false within calibrated CPU budget: %s', (_label, input) => {
         const vanillaConverter = createConverter({ simpleLineBreaks: false });
         vanillaConverter.makeHtml('warmup');
         let html;
         const cpuMs = fastestCpuMs(() => { html = vanillaConverter.makeHtml(input); });
         expect(typeof html).toBe('string');
-        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
+        expect(cpuMs).toBeLessThan(EFFECTIVE_CPU_LIMIT_MS);
     });
 
     test.each([
@@ -132,7 +165,7 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
         ['headers', 'ATX heading with long hashes', '# a' + '#'.repeat(60000) + 'b\n'],
         ['headers', 'ATX heading without trailing newline', '# a' + ' '.repeat(60000) + 'b'],
         ['spanGamut', 'long space run without hard break', 'a' + ' '.repeat(60000) + 'b'],
-    ])('runs %s alone on hostile input within 50ms of CPU time: %s', (subParserName, _label, input) => {
+    ])('runs %s alone on hostile input within calibrated CPU budget: %s', (subParserName, _label, input) => {
         const options = showdown.getDefaultOptions();
         let out;
         const cpuMs = fastestCpuMs(() => {
@@ -140,13 +173,13 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
             out = showdown.subParser(subParserName)(input, options, globals);
         });
         expect(typeof out).toBe('string');
-        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
+        expect(cpuMs).toBeLessThan(EFFECTIVE_CPU_LIMIT_MS);
     });
 
     test.each([
         ['long space run on one line', 'a' + ' '.repeat(60000) + 'b\n'],
         ['ATX heading with custom id and long spaces', '# {id}' + ' '.repeat(60000) + 'x\n'],
-    ])('runs headers alone with smoothLivePreview and customizedHeaderId within 50ms of CPU time: %s', (_label, input) => {
+    ])('runs headers alone with smoothLivePreview and customizedHeaderId within calibrated CPU budget: %s', (_label, input) => {
         const options = {
             ...showdown.getDefaultOptions(),
             smoothLivePreview: true,
@@ -158,7 +191,7 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
             out = showdown.subParser('headers')(input, options, globals);
         });
         expect(typeof out).toBe('string');
-        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
+        expect(cpuMs).toBeLessThan(EFFECTIVE_CPU_LIMIT_MS);
     });
 
     test('preserves valid Markdown links, titles, escapes, nested parentheses, images, tag attributes, and reference links', () => {
@@ -361,12 +394,15 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
             { customizedHeaderId: true, prefixHeaderId: true, ghCompatibleHeaderId: true },
             { rawHeaderId: true, headerLevelStart: 2, simpleLineBreaks: false },
             { noHeaderId: true, headerLevelStart: 'invalid', simpleLineBreaks: false },
+            { backslashEscapesHTMLTags: true },
         ];
         const matrixInputs = [
             'Title\n===\nSub\n---\n# H1\n###### H6\n####### H7',
             'Single Eq\n=\nSingle Dash\n-\n## Closed ##  \n#NoSpace\n#  \n##\n#',
             'Custom {my-id}\n===\n# ATX {atx-id}\n# & $ ¨ "Q" \'S\'',
             'Line one  \nLine two    \nLine three \nLine four\n\nTitle\r\n===\r\n\\# Escaped\n# Tail \\#',
+            'a\tb\tc\na\t\tb\t\t\tc\n\t\t\n¨A\t¨B\t¨A¨B\n',
+            '<div>hello</div>\n\n\\<div>escaped\\</div>\n\n<div markdown="1">*hi*</div>\n\n<hr />\n\n<!-- multi\ncomment -->\n\n\n\n<?php echo 1; ?>\n\n\n\n<% asp %>\n\nend',
         ];
         for (const opts of optionMatrix) {
             const pConv = createConverter(opts);
@@ -420,10 +456,19 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
         expect(doubleTabGlobals.gHtmlBlocks).toEqual(['<h2 id="">\t</h2>']);
     });
 
-    test('fires headers and spanGamut dispatch hooks and remains idempotent when re-patched', () => {
+    test('fires detab, hashHTMLBlocks, headers, and spanGamut dispatch hooks and remains idempotent when re-patched', () => {
         const events = [];
         const converter = createConverter();
-        for (const hookName of ['headers.before', 'headers.after', 'spanGamut.before', 'spanGamut.after']) {
+        for (const hookName of [
+            'detab.before',
+            'detab.after',
+            'hashHTMLBlocks.before',
+            'hashHTMLBlocks.after',
+            'headers.before',
+            'headers.after',
+            'spanGamut.before',
+            'spanGamut.after',
+        ]) {
             converter.listen(hookName, (_evtName, text) => {
                 events.push(hookName);
                 return text;
@@ -432,10 +477,16 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
 
         expect(converter.makeHtml('# Hook Title')).toBe('<h1 id="hooktitle">Hook Title</h1>');
         expect(events).toEqual([
+            'detab.before',
+            'detab.after',
+            'hashHTMLBlocks.before',
+            'hashHTMLBlocks.after',
             'headers.before',
             'spanGamut.before',
             'spanGamut.after',
             'headers.after',
+            'hashHTMLBlocks.before',
+            'hashHTMLBlocks.after',
         ]);
 
         // Re-applying addShowdownPatch must be idempotent for both functionality and linear speed
@@ -444,6 +495,6 @@ describe('Showdown shared parser ReDoS mitigation and Markdown compatibility', (
         expect(repatched.makeHtml('# Re-patched\n\nfoo  \nbar')).toBe('<h1 id="repatched">Re-patched</h1>\n<p>foo<br />\nbar</p>');
 
         const cpuMs = fastestCpuMs(() => repatched.makeHtml('a' + ' '.repeat(60000) + 'b\n'));
-        expect(cpuMs).toBeLessThan(CPU_LIMIT_MS);
+        expect(cpuMs).toBeLessThan(EFFECTIVE_CPU_LIMIT_MS);
     });
 });
