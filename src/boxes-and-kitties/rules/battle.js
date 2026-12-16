@@ -3,11 +3,13 @@ import { canonicalJson, clone, sha256Hex } from './canonical.js';
 import { pickIndex } from './dice.js';
 import { frameFor, playerPool, resourceFor } from './frames.js';
 import { buildBattleCalloutPlan } from './free-action-callout.js';
+import { battleItemFits } from './free-action-adjudicator.js';
 import { battleStats, desertsAfterBreak, injuryFor, leftBehindDies, memberAtZero, standingMembers, startMorale } from './party.js';
 import { inRange, pickMove, positionModifier, powerUsable } from './battle-ai.js';
 import {
     FRAME_SKILLS,
     addBattleStatus,
+    areaTargets,
     battleRoll,
     byId,
     clamp,
@@ -53,6 +55,8 @@ import {
     THREAT_BUDGET,
 } from './tables/battle-v1.js';
 import { CONSUMABLES } from './tables/v1.js';
+import { isSignatureImplemented, signatureFor } from './signature.js';
+import { SCAR_MAX_HEALTH_COST } from './constants.js';
 
 // The battle resolver (spec 14.2 to 14.8). A battle is a plain object on
 // the campaign state. resolveRound takes the sealed card the player chose
@@ -441,13 +445,19 @@ function moraleShift(battle, side, delta, except = null) {
     }
 }
 
+/** Max Health one Second Wind scar costs under the campaign's signature rule. */
+export function scarCost(signatureId) {
+    return isSignatureImplemented(signatureId) ? signatureFor(signatureId).scarMaxHealthCost : SCAR_MAX_HEALTH_COST;
+}
+
 /** An actor reached 0: Second Wind, downing, death or rout. */
-function zeroed(battle, actor, log, { by = null, band = 'solid', critical = false, area = false, tierId }) {
+function zeroed(battle, actor, log, { by = null, band = 'solid', critical = false, area = false, ctx }) {
+    const tierId = ctx.tierId;
     if (actor.kind === 'pc') {
         if (actor.secondWinds > 0) {
             actor.secondWinds -= 1;
             actor.secondWindsSpent += 1;
-            if (battle.frame === 'fight') actor.hpMax = Math.max(1, actor.hpMax - 4);
+            if (battle.frame === 'fight') actor.hpMax = Math.max(1, actor.hpMax - scarCost(ctx.signatureId));
             actor.hp = 1;
             log.mustShow.push(`${actor.name} spends a Second Wind and stays up.`);
             return;
@@ -490,7 +500,7 @@ function zeroed(battle, actor, log, { by = null, band = 'solid', critical = fals
 
 function landPartyHarm(battle, by, target, amount, log, { tierId, ignoreGuard = false, band, critical = false }) {
     const result = applyHarm(target, amount, { ignoreGuard });
-    if (result.zeroed) zeroed(battle, target, log, { by: by.id, band, critical, tierId });
+    if (result.zeroed) zeroed(battle, target, log, { by: by.id, band, critical, ctx: { tierId } });
     return result;
 }
 
@@ -513,7 +523,7 @@ function fumble(battle, actor, log, ctx, { style = null } = {}) {
     switch (kind) {
         case 'recoil': {
             const result = applyHarm(actor, PARTY_HARM.light, { pastGuard: true });
-            if (result.zeroed) zeroed(battle, actor, log, { by: actor.id, band: 'light', tierId: ctx.tierId });
+            if (result.zeroed) zeroed(battle, actor, log, { by: actor.id, band: 'light', ctx });
             return `Fumble: recoil, ${result.taken} harm to ${actor.name}.`;
         }
         case 'exposed-guard':
@@ -530,7 +540,7 @@ function fumble(battle, actor, log, ctx, { style = null } = {}) {
             const near = standingSide(battle, 'party').find(other => other.id !== actor.id && other.kind === 'member');
             if (near) {
                 const result = applyHarm(near, PARTY_HARM.light, { pastGuard: true });
-                if (result.zeroed) zeroed(battle, near, log, { by: actor.id, band: 'light', tierId: ctx.tierId });
+                if (result.zeroed) zeroed(battle, near, log, { by: actor.id, band: 'light', ctx });
                 return `Fumble: collateral, ${result.taken} harm to ${near.name}.`;
             }
             log.doom += 1;
@@ -556,7 +566,7 @@ function drawback(battle, actor, power, log, ctx) {
         case 'backlash': {
             const result = applyHarm(actor, PARTY_HARM.light, { pastGuard: true });
             addBattleStatus(actor, 'staggered', battle.round);
-            if (result.zeroed) zeroed(battle, actor, log, { by: actor.id, band: 'light', tierId: ctx.tierId });
+            if (result.zeroed) zeroed(battle, actor, log, { by: actor.id, band: 'light', ctx });
             return `Drawback: backlash, ${result.taken} harm and Staggered.`;
         }
         case 'attention':
@@ -567,7 +577,7 @@ function drawback(battle, actor, power, log, ctx) {
             return `Drawback: ${power.name} misfires and ${actor.name} is Weakened.`;
         default: {
             const result = applyHarm(actor, PARTY_HARM.light, { pastGuard: true });
-            if (result.zeroed) zeroed(battle, actor, log, { by: actor.id, band: 'light', tierId: ctx.tierId });
+            if (result.zeroed) zeroed(battle, actor, log, { by: actor.id, band: 'light', ctx });
             return `Drawback: recoil, ${result.taken} harm to ${actor.name}.`;
         }
     }
@@ -638,7 +648,25 @@ function strike(battle, actor, { targetId, style, harmBand = 'solid', extra = []
     return entry;
 }
 
-function usePower(battle, actor, power, targetId, log, input) {
+function foePowerEffect(battle, actor, target, power, key, rider, log, input) {
+    if (power.kind === 'attack') {
+        removeBattleStatus(actor, 'hidden');
+        const weakness = weaknessFactor(target, [power.tags?.domain, power.kind]);
+        const amount = Math.ceil(partyHarm(power.band, key) * weakness.factor);
+        const result = landPartyHarm(battle, actor, target, amount, log, { tierId: input.ctx.tierId, band: power.band, critical: key === 'criticalSuccess' });
+        const status = applyRider(battle, actor, target, rider, { critical: key === 'criticalSuccess' });
+        return { harm: result.taken, detail: `${harmText(result, target)}${status ? `. ${target.name} is ${BATTLE_STATUSES[status].label}` : ''}` };
+    }
+    const status = applyRider(battle, actor, target, rider, { critical: key === 'criticalSuccess' });
+    let detail = status ? `${target.name} is ${BATTLE_STATUSES[status].label}` : 'no effect';
+    if (power.kind === 'utility' && success(key) && target.weak?.length) {
+        battle.revealed[target.id] = [...new Set([...(battle.revealed[target.id] || []), ...target.weak])];
+        detail += `; weak to ${target.weak.join(', ')}`;
+    }
+    return { detail };
+}
+
+function usePower(battle, actor, power, targetId, log, input, extra = []) {
     actor.resource.cur = Math.max(0, actor.resource.cur - power.cost);
     actor.cooldowns[power.id] = (power.cooldown ?? 0) + 1;
     let target = battle.actors[targetId];
@@ -646,7 +674,7 @@ function usePower(battle, actor, power, targetId, log, input) {
     if (foeKind && !standing(target)) target = standingSide(battle, 'foe').find(entry => !hasBattleStatus(entry, 'hidden')) || null;
     if (!foeKind && !standing(target)) target = actor;
     if (!target) return null;
-    const mods = [];
+    const mods = [...(extra || [])];
     if (foeKind && power.kind === 'attack' && power.range === 'close') {
         const position = positionModifier(actor, 'melee', battle.frame);
         if (position) mods.push(position);
@@ -667,28 +695,15 @@ function usePower(battle, actor, power, targetId, log, input) {
     }
     if (!landed(check.key)) return entry;
     const rider = check.key === 'partial' ? null : power.rider;
+    if (foeKind) {
+        // An area power lands one check on every foe it can reach, the chosen one first.
+        const hit = power.target === 'area' ? areaTargets(battle, target) : [target];
+        const results = hit.map(foe => foePowerEffect(battle, actor, foe, power, check.key, rider, log, input));
+        entry.detail = results.map((result, index) => (hit.length > 1 ? `${hit[index].name}: ${result.detail}` : result.detail)).join('; ');
+        if (power.kind === 'attack') entry.harm = results.reduce((sum, result) => sum + result.harm, 0);
+        return entry;
+    }
     switch (power.kind) {
-        case 'attack': {
-            removeBattleStatus(actor, 'hidden');
-            const weakness = weaknessFactor(target, [power.tags?.domain, power.kind]);
-            const amount = Math.ceil(partyHarm(power.band, check.key) * weakness.factor);
-            const result = landPartyHarm(battle, actor, target, amount, log, { tierId: input.ctx.tierId, band: power.band, critical });
-            entry.harm = result.taken;
-            entry.detail = harmText(result, target);
-            const status = applyRider(battle, actor, target, rider, { critical });
-            if (status) entry.detail += `. ${target.name} is ${BATTLE_STATUSES[status].label}`;
-            break;
-        }
-        case 'control':
-        case 'utility': {
-            const status = applyRider(battle, actor, target, rider ?? (check.key === 'partial' ? null : power.rider), { critical });
-            entry.detail = status ? `${target.name} is ${BATTLE_STATUSES[status].label}` : 'no effect';
-            if (power.kind === 'utility' && success(check.key) && target.weak?.length) {
-                battle.revealed[target.id] = [...new Set([...(battle.revealed[target.id] || []), ...target.weak])];
-                entry.detail += `; weak to ${target.weak.join(', ')}`;
-            }
-            break;
-        }
         case 'guard': {
             const amount = Math.ceil(PARTY_HARM[power.band] * (critical ? 1.5 : check.key === 'partial' ? 0.5 : 1));
             target.guard += amount;
@@ -762,7 +777,7 @@ function memberMove(battle, actor, move, log, input) {
 function guardPhase(battle, plans, card, log, input) {
     const pc = battle.actors[PC_ID];
     if (card.type === 'defend' && standing(pc)) {
-        const check = partyCheck(battle, pc, { skill: card.skill, band: 'standard', sheet: input.sheet, ctx: input.ctx });
+        const check = partyCheck(battle, pc, { skill: card.skill, band: 'standard', extra: card.extra || [], sheet: input.sheet, ctx: input.ctx });
         const gain = check.key === 'criticalSuccess' ? DEFEND_GUARD_CRIT : check.key === 'success' ? DEFEND_GUARD : check.key === 'partial' ? Math.ceil(DEFEND_GUARD / 2) : 0;
         pc.guard += gain;
         addBattleStatus(pc, 'braced', battle.round);
@@ -771,7 +786,7 @@ function guardPhase(battle, plans, card, log, input) {
     }
     if (card.type === 'coordinate' && standing(pc)) {
         const member = battle.actors[card.memberId];
-        const check = partyCheck(battle, pc, { skill: card.skill, band: 'standard', sheet: input.sheet, ctx: input.ctx });
+        const check = partyCheck(battle, pc, { skill: card.skill, band: 'standard', extra: card.extra || [], sheet: input.sheet, ctx: input.ctx });
         const entry = action(log, pc, 'Coordinate', { targetId: card.memberId, targetName: member?.name, roll: check.roll, target: check.target, outcome: check.outcome });
         if (member && standing(member) && landed(check.key)) {
             const bonus = (member.loyalty ?? 0) >= 8 ? COORDINATE_LOYAL_BONUS : COORDINATE_BONUS;
@@ -847,7 +862,7 @@ function enemyAttack(battle, enemy, defender, intent, log, input, { area = false
         addBattleStatus(defender, intent.status, battle.round);
         entry.detail += `. ${defender.name} is ${BATTLE_STATUSES[intent.status].label}`;
     }
-    if (result.zeroed) zeroed(battle, defender, log, { by: enemy.id, band: intent.band, critical: key === 'criticalSuccess', area, tierId: input.ctx.tierId });
+    if (result.zeroed) zeroed(battle, defender, log, { by: enemy.id, band: intent.band, critical: key === 'criticalSuccess', area, ctx: input.ctx });
     return entry;
 }
 
@@ -908,6 +923,7 @@ function enemyMove(battle, enemy, log, input) {
 function pcItem(battle, pc, card, log, input) {
     const item = (input.sheet.inventory || []).find(entry => entry.key === card.itemKey);
     if (!item) return action(log, pc, 'Use item', { detail: 'nothing to use' });
+    if (!battleItemFits(item.consumable, battle.frame)) return action(log, pc, 'Use item', { detail: `${item.name} is no use here` });
     const consumable = CONSUMABLES[item.consumable];
     log.sheetEffects.push({ type: 'item.use', key: item.key, source: 'battle' });
     let detail = `uses ${item.name}`;
@@ -1052,7 +1068,7 @@ function pcCallout(battle, pc, card, log, input) {
             }
             details.push(`${leader.name} punishes the opening for ${result.taken} ${FRAMES[battle.frame].pool}`);
             if (result.zeroed && plan.lethalAllowed) {
-                zeroed(battle, pc, log, { by: leader.id, band: plan.counterBand, tierId: input.ctx.tierId });
+                zeroed(battle, pc, log, { by: leader.id, band: plan.counterBand, ctx: input.ctx });
             }
         }
     }
@@ -1083,7 +1099,7 @@ function pcCard(battle, pc, card, log, input) {
             return pcImprovise(battle, pc, card, log, input);
         case 'strike':
             if (card.style && pc.locked[`strike:${card.style}`]) return action(log, pc, 'Strike', { detail: 'jammed' });
-            return strike(battle, pc, { targetId: card.targetId, style: card.style, harmBand: card.harmBand, verb: FRAMES[battle.frame].verbs.strike }, log, { ...input, skill: card.skill });
+            return strike(battle, pc, { targetId: card.targetId, style: card.style, harmBand: card.harmBand, extra: card.extra || [], verb: FRAMES[battle.frame].verbs.strike }, log, { ...input, skill: card.skill });
         case 'combo': {
             const rule = SETUPS[card.setup] || {};
             const foe = battle.actors[card.targetId];
@@ -1101,17 +1117,18 @@ function pcCard(battle, pc, card, log, input) {
         case 'power': {
             const power = pc.powers.find(entry => entry.id === card.powerId);
             if (!power || !powerUsable(pc, power, battle.frame)) return action(log, pc, power?.name || 'Power', { detail: 'not ready' });
-            return usePower(battle, pc, power, card.targetId, log, input);
+            return usePower(battle, pc, power, card.targetId, log, input, card.extra);
         }
         case 'item':
             return pcItem(battle, pc, card, log, input);
         case 'reposition': {
-            const check = partyCheck(battle, pc, { skill: card.skill, band: 'standard', sheet: input.sheet, ctx: input.ctx });
+            const check = partyCheck(battle, pc, { skill: card.skill, band: 'standard', extra: card.extra || [], sheet: input.sheet, ctx: input.ctx });
             const entry = action(log, pc, FRAMES[battle.frame].verbs.reposition, { roll: check.roll, target: check.target, outcome: check.outcome });
             if (landed(check.key) && !hasBattleStatus(pc, 'pinned')) {
                 if (battle.frame === 'fight') pc.position = card.to;
                 if (success(check.key)) addBattleStatus(pc, 'advantage', battle.round);
-                entry.detail = battle.frame === 'fight' ? `now at ${pc.position}${success(check.key) ? ', Advantage' : ''}` : 'Advantage';
+                const edge = hasBattleStatus(pc, 'advantage') ? 'Advantage' : '';
+                entry.detail = [battle.frame === 'fight' ? `now at ${pc.position}` : '', edge].filter(Boolean).join(', ') || 'no edge gained';
             } else if (check.key === 'criticalFailure') {
                 entry.detail = fumble(battle, pc, log, input.ctx);
             }
@@ -1123,7 +1140,7 @@ function pcCard(battle, pc, card, log, input) {
             return pcSituational(battle, pc, card, log, input);
         case 'objective': {
             const objective = battle.objective;
-            const check = partyCheck(battle, pc, { skill: card.skill, band: card.band ?? 'standard', sheet: input.sheet, ctx: input.ctx });
+            const check = partyCheck(battle, pc, { skill: card.skill, band: card.band ?? 'standard', extra: card.extra || [], sheet: input.sheet, ctx: input.ctx });
             const entry = action(log, pc, objective?.label || 'Objective', { roll: check.roll, target: check.target, outcome: check.outcome });
             if (objective && landed(check.key)) {
                 objective.progress += check.key === 'criticalSuccess' ? 2 : 1;
@@ -1167,7 +1184,7 @@ function openingCard(battle, pc, card, log, input) {
             battle.leftBehind = downed.map(actor => actor.id);
             for (const actor of standingSide(battle, 'party')) {
                 const result = applyHarm(actor, enemyHarm('light', 'success', input.ctx.tierId), { pastGuard: true });
-                if (result.zeroed) zeroed(battle, actor, log, { by: null, band: 'light', tierId: input.ctx.tierId });
+                if (result.zeroed) zeroed(battle, actor, log, { by: null, band: 'light', ctx: input.ctx });
             }
             entry.detail = 'away, everyone takes a parting hit';
             if (!standing(pc)) return null;
@@ -1196,7 +1213,7 @@ function endOfRound(battle, log, input) {
             const result = applyHarm(actor, tick, { pastGuard: true });
             if (result.taken) action(log, actor, BATTLE_STATUSES[status.id].label, { detail: `${result.taken} harm` });
             if (result.zeroed) {
-                zeroed(battle, actor, log, { by: null, band: 'light', tierId: input.ctx.tierId });
+                zeroed(battle, actor, log, { by: null, band: 'light', ctx: input.ctx });
                 break;
             }
         }

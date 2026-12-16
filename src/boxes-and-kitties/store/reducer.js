@@ -522,7 +522,7 @@ const HANDLERS = {
                 encounterId: summary.encounterId,
                 name: summary.name,
                 frame: summary.frame,
-                round: state.battle?.round ?? summary.rounds ?? 1,
+                round: Number.isInteger(summary.rounds) && summary.rounds > 0 ? summary.rounds : state.battle?.round ?? 1,
                 maxRounds: state.battle?.maxRounds ?? 6,
                 escalationFrom: state.battle?.escalationFrom ?? 5,
                 tierId: state.battle?.tierId ?? 'standard',

@@ -23,10 +23,13 @@ import { commitEvents, createCampaign, loadCampaign } from '../src/boxes-and-kit
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
-import { readArchive, sealCampaign, verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
+import { buildChronicle, readArchive, sealCampaign, verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
+import { beginEvents, startEncounter } from '../src/boxes-and-kitties/rules/battle-flow.js';
+import { buildBatch, genesisHash } from '../src/boxes-and-kitties/store/events.js';
+import { reduceAll } from '../src/boxes-and-kitties/store/reducer.js';
 import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
 import { rulesTerms } from '../src/boxes-and-kitties/rules/version.js';
-import { newGame, run } from './boxes-and-kitties-play-harness.js';
+import { battlePick, newGame, run, seedFrom } from './boxes-and-kitties-play-harness.js';
 
 const temporary = [];
 afterAll(() => {
@@ -363,5 +366,61 @@ describe('sealed archive', () => {
         expect(chronicle.summary.turns).toBe(2);
         expect(readRegister(root).campaigns[created.id]).toMatchObject({ status: 'archived', ending: { class: 'death' } });
         expect(() => loadCampaign(root, created.id)).toThrow(expect.objectContaining({ status: 404 }));
+    });
+});
+
+describe('chronicle turn count', () => {
+    function recordedGame() {
+        const records = [];
+        const game = {
+            campaignId: 'abcdefghijklmnopqrst', seed: seedFrom('turn-count'), tierId: 'alley-cat', lengthId: 'standard',
+            signatureId: 'none', genreId: 'cosmic-horror', world: LANTERN_BELOW_WORLD, at: '2026-12-09T10:00:00.000Z',
+        };
+        const commit = (state, events) => {
+            const batch = buildBatch({ head: { seq: state?.seq ?? 0, hash: state?.headHash ?? genesisHash(game.campaignId) }, events, at: game.at });
+            records.push(...batch.records);
+            return reduceAll(batch.records, state);
+        };
+        const sheet = buildCharacter({ name: 'Pip', archetype: 'scout' }, game.tierId);
+        const initial = createInitialState({ sheet, world: LANTERN_BELOW_WORLD, tierId: game.tierId, lengthId: game.lengthId });
+        let state = commit(null, [{ type: 'campaign.begun', turn: 0, data: { campaignId: game.campaignId, state: initial } }]);
+        state = commit(state, beginEvents(state, game, { companion: 'beau' }));
+        state = commit(state, tm.openingEvents(state, game));
+        return { game, records, commit, state };
+    }
+
+    const chronicleOf = (game, records) => buildChronicle({
+        campaign: { id: game.campaignId, title: 'Turn count', frozen: {} },
+        world: LANTERN_BELOW_WORLD,
+        records,
+        seedReveal: 'reveal',
+    });
+
+    it('counts every completed turn once, a whole battle as one turn and an inherited prefix once', () => {
+        const { game, records, commit, state: opened } = recordedGame();
+        let state = commit(opened, tm.choose(opened, game, { seq: opened.seq, choiceId: opened.choices.offered[0].id }).events);
+        state = commit(state, tm.turnJob(state, game).events);
+        state = commit(state, startEncounter(state, game, { id: 'x', kind: 'encounter', encounterId: 'quay-wreckers' }, { spoken: null, speechGuard: null }).events);
+        let rounds = 0;
+        while (state.mode === 'battle' && state.status === 'active') {
+            expect(rounds++).toBeLessThan(30);
+            state = commit(state, tm.choose(state, game, { seq: state.seq, ...battlePick(state) }).events);
+            if (state.phase === 'narrating' && state.status === 'active') state = commit(state, tm.turnJob(state, game).events);
+        }
+        expect(rounds).toBeGreaterThan(1);
+        expect(state.battles.at(-1).rounds).toBe(rounds);
+
+        const chronicle = chronicleOf(game, records);
+        const rolls = records.filter(record => record.type === 'roll.resolved').length;
+        expect(chronicle.turns).toHaveLength(2);
+        expect(rolls).toBeLessThan(chronicle.turns.length);
+        expect(chronicle.summary.turns).toBe(chronicle.turns.length);
+
+        const continued = clone(records);
+        continued[0].data.prefixTurns = clone(chronicle.turns);
+        continued[0].data.prefixResolvedTurns = 0;
+        const next = chronicleOf(game, continued);
+        expect(next.turns).toHaveLength(4);
+        expect(next.summary.turns).toBe(4);
     });
 });

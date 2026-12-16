@@ -46,7 +46,8 @@ export function powerUsable(actor, power, frame) {
     if (actor.locked?.[power.id]) return false;
     if ((actor.resource?.cur ?? 0) < power.cost) return false;
     if (Array.isArray(power.frames) && power.frames.length && !power.frames.includes(frame)) return false;
-    return inRange(actor, power.range);
+    // Position only moves in a fight, and a self power has no distance to close.
+    return frame !== 'fight' || power.target === 'self' || inRange(actor, power.range);
 }
 
 /** -15 for a melee move from beyond close or a ranged one from close (fights only). */

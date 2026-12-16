@@ -7,6 +7,7 @@ import { buildBatch, genesisHash } from '../src/boxes-and-kitties/store/events.j
 import { HANDLED_EVENT_TYPES, STATE_SCHEMA, reduce, reduceAll } from '../src/boxes-and-kitties/store/reducer.js';
 import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
 import { CAMPAIGN_ID, makeWorld } from './boxes-and-kitties-fixtures.js';
+import { newGame, startBattle } from './boxes-and-kitties-play-harness.js';
 
 const AT = '2026-12-09T10:00:00.000Z';
 
@@ -308,5 +309,29 @@ describe('Boxes & Kitties reducer', () => {
             [['effects.applied', { stage: 'outcome', effects: [{ type: 'revive' }] }]],
         ]);
         expect(() => reduceAll(records)).toThrow(expect.objectContaining({ code: 'bad_effect' }));
+    });
+});
+
+describe('Boxes & Kitties battle close snapshot', () => {
+    it('shows the round the battle ended on, even when the battle had already moved on', () => {
+        const { game, state } = newGame({ seedText: 'close-round', party: { companion: 'beau' } });
+        const started = startBattle({ game, state }, 'quay-wreckers');
+        const running = { ...started, battle: { ...started.battle, round: 5, lastReport: 'round 4 report' }, current: {} };
+        const ended = reduce(running, {
+            seq: running.seq + 1,
+            type: 'battle.ended',
+            turn: running.turn,
+            data: { encounterId: 'quay-wreckers', name: 'The Wreckers', frame: 'fight', result: 'defeat', rounds: 4, turns: 2, loyalty: {}, downs: {}, holds: null, noCost: false },
+        });
+        expect(ended.battles.at(-1).rounds).toBe(4);
+        expect(ended.current.battleClose.snapshot.round).toBe(4);
+
+        const settled = reduce({ ...started, battle: { ...started.battle, round: 3, lastReport: 'round 3 report' }, current: {} }, {
+            seq: started.seq + 1,
+            type: 'battle.ended',
+            turn: started.turn,
+            data: { encounterId: 'quay-wreckers', name: 'The Wreckers', frame: 'fight', result: 'victory', rounds: 3, turns: 1, loyalty: {}, downs: {}, holds: null, noCost: false },
+        });
+        expect(settled.current.battleClose.snapshot.round).toBe(3);
     });
 });

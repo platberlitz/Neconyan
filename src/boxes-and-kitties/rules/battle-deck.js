@@ -3,6 +3,7 @@ import { pickIndex } from './dice.js';
 import { powerUsable, positionModifier } from './battle-ai.js';
 import {
     FRAME_SKILLS,
+    areaTargets,
     bandUp,
     battleRoll,
     defenceBand,
@@ -27,7 +28,7 @@ import {
     SETUPS,
 } from './tables/battle-v1.js';
 import { FREE_ACTION_MAX_CHARS } from './constants.js';
-import { IMPROVISE_STATUSES } from './free-action-adjudicator.js';
+import { battleItemFits, IMPROVISE_STATUSES } from './free-action-adjudicator.js';
 
 // The battle deck (spec 14.4): every card is built by code from the
 // player's sheet, powers, pack, party and the arena. Nothing here is
@@ -115,12 +116,24 @@ function situationalCards(battle, ctx) {
     return picked;
 }
 
+/** An area power card names every foe it will reach, the chosen one first. */
+function withArea(battle, power, foe, card) {
+    if (power.target !== 'area') return card;
+    const hit = areaTargets(battle, foe);
+    return { ...card, areaIds: hit.map(entry => entry.id), ...(card.text ? { text: `${power.name} on ${hit.map(entry => entry.name).join(', ')}` } : {}) };
+}
+
+/** The retreat modifiers every route shares: the tier's escape adjustment and anyone left behind. */
+function retreatExtra(battle, tierId) {
+    const mod = BATTLE_TIERS[tierId]?.retreatMod;
+    const extra = mod ? [{ source: 'tier:retreat', value: mod }] : [];
+    if (battle.leftBehind?.length) extra.push({ source: 'left-behind', value: -10 });
+    return extra;
+}
+
 function usableItem(sheet, frame) {
     for (const item of sheet.inventory || []) {
-        if (!BATTLE_ITEMS.has(item.consumable) || !(item.uses > 0)) continue;
-        if (item.consumable === 'heal-8' && frame === 'showdown') continue;
-        if (item.consumable === 'steady-3' && frame !== 'showdown') continue;
-        return item;
+        if (battleItemFits(item.consumable, frame) && item.uses > 0) return item;
     }
     return null;
 }
@@ -174,7 +187,7 @@ export function deckCards(battle, { sheet, tierId, ctx }) {
         if (FOE_KINDS.has(power.kind)) {
             const target = autoFoe(battle);
             if (!target) continue;
-            cards.push({ type: 'power', powerId: power.id, skill: power.skill, targetId: target.id, harmBand: power.band, text: `${power.name} on ${target.name}` });
+            cards.push(withArea(battle, power, target, { type: 'power', powerId: power.id, skill: power.skill, targetId: target.id, harmBand: power.band, text: `${power.name} on ${target.name}` }));
         } else if (ALLY_KINDS.has(power.kind) && power.target !== 'self') {
             const ally = weakestAlly(battle);
             if (!ally) continue;
@@ -226,8 +239,7 @@ export function deckCards(battle, { sheet, tierId, ctx }) {
     }
     if (battle.escape && !hasBattleStatus(pc, 'cornered') && !hasBattleStatus(pc, 'pinned')) {
         const skill = bestSkill(sheet, skills.retreat);
-        const mod = BATTLE_TIERS[tierId].retreatMod;
-        cards.push({ type: 'retreat', skill, band: battle.escape, extra: mod ? [{ source: 'tier:retreat', value: mod }] : [], text: verbs.retreat });
+        cards.push({ type: 'retreat', skill, band: battle.escape, extra: retreatExtra(battle, tierId), text: verbs.retreat });
     }
     if (battle.yieldOffered) cards.push({ type: 'surrender', noCheck: true, text: 'Accept their surrender' });
     if (battle.captureBranch && BATTLE_TIERS[tierId].captureOffered && pc.hp <= Math.floor(pc.hpMax / 4)) {
@@ -414,7 +426,7 @@ export function buildFreeBattleChoice({ battle, sheet, tierId, draft, rawText, c
         if (power && powerUsable(pc, power, frame)) {
             if (FOE_KINDS.has(power.kind)) {
                 const foe = (targetActor?.side === 'foe' && standing(targetActor)) ? targetActor : autoFoe(battle);
-                if (foe) card = { type: 'power', powerId: power.id, skill: power.skill, targetId: foe.id, harmBand: power.band };
+                if (foe) card = withArea(battle, power, foe, { type: 'power', powerId: power.id, skill: power.skill, targetId: foe.id, harmBand: power.band });
             } else if (ALLY_KINDS.has(power.kind)) {
                 const ally = power.target === 'self'
                     ? pc
@@ -436,10 +448,7 @@ export function buildFreeBattleChoice({ battle, sheet, tierId, draft, rawText, c
         if (member) card = { type: 'coordinate', skill: FRAME_SKILLS[frame].coordinate, memberId: member.id };
     } else if (archetype === 'item') {
         const item = (sheet?.inventory || []).find(entry => entry.key === draft?.itemKey && entry.uses > 0 && BATTLE_ITEMS.has(entry.consumable));
-        const compatible = item
-            && !(item.consumable === 'heal-8' && frame === 'showdown')
-            && !(item.consumable === 'steady-3' && frame !== 'showdown');
-        if (compatible) card = { type: 'item', itemKey: item.key, noCheck: true };
+        if (item && battleItemFits(item.consumable, frame)) card = { type: 'item', itemKey: item.key, noCheck: true };
     } else if (archetype === 'stabilise') {
         const downed = (targetActor?.kind === 'member' && targetActor.downed?.dying > 0 && !targetActor.out)
             ? targetActor
@@ -451,7 +460,7 @@ export function buildFreeBattleChoice({ battle, sheet, tierId, draft, rawText, c
         }
     } else if (archetype === 'retreat') {
         if (battle.escape && !hasBattleStatus(pc, 'cornered') && !hasBattleStatus(pc, 'pinned')) {
-            const extra = battle.leftBehind?.length ? [{ source: 'left-behind', value: -10 }] : [];
+            const extra = retreatExtra(battle, tierId);
             const retreatSkill = FRAME_SKILLS[frame].retreat.includes(draft?.skill)
                 ? draft.skill
                 : bestSkill(sheet, FRAME_SKILLS[frame].retreat);

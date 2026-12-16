@@ -31,6 +31,13 @@ export const IMPROVISE_STATUSES = Object.freeze([
 
 const BATTLE_ITEM_CONSUMABLES = new Set(['heal-8', 'steady-3', 'cure:bleeding', 'cure:poisoned', 'cure:frightened']);
 
+/** Whether a battle item can do anything in this frame: Health counts only in a fight, Resolve only in a Showdown. */
+export function battleItemFits(consumable, frame) {
+    if (!BATTLE_ITEM_CONSUMABLES.has(consumable)) return false;
+    if (consumable === 'heal-8') return frame === 'fight';
+    return consumable !== 'steady-3' || frame === 'showdown';
+}
+
 const SKILL_IDS = new Set([...Object.keys(SKILLS), 'fate']);
 const BAND_SET = new Set(Object.keys(BANDS));
 const RISK_SET = new Set(RISKS);
@@ -72,9 +79,7 @@ function findOwnedItem(text, sheet, { battleOnly = false, frame = 'fight' } = {}
     for (const item of sheet?.inventory || []) {
         if ((item?.uses ?? 1) <= 0) continue;
         if (battleOnly) {
-            if (!BATTLE_ITEM_CONSUMABLES.has(item.consumable)) continue;
-            if (item.consumable === 'heal-8' && frame === 'showdown') continue;
-            if (item.consumable === 'steady-3' && frame !== 'showdown') continue;
+            if (!battleItemFits(item.consumable, frame)) continue;
         }
         const name = String(item.name || '').toLowerCase();
         const key = String(item.key || '').toLowerCase();
@@ -484,7 +489,7 @@ function normalizeBattleAdjudication(raw, fallbackText, { battle, sheet }) {
 
     if (archetype === 'item') {
         const owned = (sheet?.inventory || []).find(entry => entry.key === raw.itemKey && (entry.uses ?? 1) > 0 && BATTLE_ITEM_CONSUMABLES.has(entry.consumable));
-        const validFrame = owned && !(owned.consumable === 'heal-8' && frame === 'showdown') && !(owned.consumable === 'steady-3' && frame !== 'showdown');
+        const validFrame = owned && battleItemFits(owned.consumable, frame);
         if (validFrame) {
             return {
                 classification: 'battle',

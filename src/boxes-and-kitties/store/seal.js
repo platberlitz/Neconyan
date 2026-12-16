@@ -43,10 +43,10 @@ export function defaultEpilogue(state) {
     };
 }
 
-function summaryFor(state, resolvedTurns) {
+function summaryFor(state, turns) {
     const counters = state.counters ?? {};
     return {
-        turns: resolvedTurns,
+        turns,
         criticalFailures: counters.criticalFailures ?? 0,
         criticalSuccesses: counters.criticalSuccesses ?? 0,
         rerollsUsed: counters.rerollsUsed ?? 0,
@@ -103,7 +103,6 @@ function freezeChronicleAssets(assets) {
 export function buildChronicle({ campaign, world, records, seedReveal, persona = null }) {
     let state = null;
     const turns = [];
-    let resolvedTurns = 0;
     let sawPersonaVoiceOn = false;
     let sawPersonaVoiceOff = false;
     for (const record of records) {
@@ -116,14 +115,8 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
                     else sawPersonaVoiceOff = true;
                 }
             }
-            if (Number.isInteger(record.data?.prefixResolvedTurns)) {
-                resolvedTurns = record.data.prefixResolvedTurns;
-            }
         }
         state = reduce(state, record);
-        if (record.type === 'roll.resolved') {
-            resolvedTurns += 1;
-        }
         if (record.type === 'turn.narrated' && state.turns?.length) {
             const narratedTurn = publicTurn(state.turns[state.turns.length - 1]);
             turns.push(narratedTurn);
@@ -169,7 +162,8 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
             cause: ending.cause ?? '',
             turn: ending.turn ?? null,
         },
-        summary: summaryFor(state, resolvedTurns),
+        // Every completed turn counts once, rolled or not, inherited prefix included.
+        summary: summaryFor(state, turns.length),
         opening: state.opening ? {
             text: state.opening.text,
             source: state.opening.source,

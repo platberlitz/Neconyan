@@ -70,6 +70,11 @@ export function standingFoes(battle) {
     return foeActors(battle).filter(standing).sort(byId);
 }
 
+/** The foes an area power reaches: the chosen one, then every other visible foe still up. */
+export function areaTargets(battle, first) {
+    return [first, ...standingFoes(battle).filter(foe => foe.id !== first.id && !hasBattleStatus(foe, 'hidden'))];
+}
+
 export function byId(a, b) {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }

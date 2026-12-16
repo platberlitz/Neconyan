@@ -302,7 +302,7 @@ export function publicBattleSummary(entry) {
     };
 }
 
-const CARD_FIELDS = ['type', 'style', 'powerId', 'itemKey', 'memberId', 'setup', 'situationalId', 'targetId', 'harmBand', 'status', 'to', 'noCheck', 'groupId', 'default'];
+const CARD_FIELDS = ['type', 'style', 'powerId', 'itemKey', 'memberId', 'setup', 'situationalId', 'targetId', 'areaIds', 'harmBand', 'status', 'to', 'noCheck', 'groupId', 'default'];
 
 export function publicCard(card) {
     const view = {};

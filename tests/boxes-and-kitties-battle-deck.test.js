@@ -1,10 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { powerUsable } from '../src/boxes-and-kitties/rules/battle-ai.js';
-import { buildDeck, deckChoiceId, situationalIds } from '../src/boxes-and-kitties/rules/battle-deck.js';
+import { buildDeck, buildFreeBattleChoice, deckChoiceId, situationalIds } from '../src/boxes-and-kitties/rules/battle-deck.js';
 import { standingFoes } from '../src/boxes-and-kitties/rules/battle-math.js';
 import { clone } from '../src/boxes-and-kitties/rules/canonical.js';
-import { MAX_SITUATIONAL_CARDS } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
+import { stockPowers } from '../src/boxes-and-kitties/rules/powers.js';
+import { BATTLE_TIERS, MAX_SITUATIONAL_CARDS } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { newGame, run, startBattle } from './boxes-and-kitties-play-harness.js';
 
@@ -179,5 +180,59 @@ describe('Boxes & Kitties battle deck', () => {
     it('allows no rerolls in an Ironcat battle', () => {
         const { game, state } = battleGame({ tierId: 'ironcat' });
         expect(() => tm.reroll(state, game, { seq: state.seq })).toThrow(expect.objectContaining({ code: 'reroll_unavailable' }));
+    });
+
+    it('shows an area power reaching every visible foe, on the plaque and when typed', () => {
+        const { game, state } = battleGame({ tierId: 'feral' });
+        const battle = clone(state.battle);
+        const volley = { ...clone(stockPowers('high-fantasy').find(card => card.name === 'Dragonfire Volley')), id: 'volley' };
+        battle.actors.pc.powers = [volley];
+        battle.actors.pc.resource.cur = battle.actors.pc.resource.max;
+        const foes = standingFoes(battle);
+        foes[2].statuses.push({ id: 'hidden', rounds: 2, since: 1 });
+        const card = deckFor(state, game, battle).find(choice => choice.card.powerId === 'volley');
+        expect(card.card.areaIds).toEqual([foes[0].id, foes[1].id]);
+        expect(card.text).toBe(`Dragonfire Volley on ${foes[0].name}, ${foes[1].name}`);
+        expect(deckFor(state, game, battle).filter(choice => choice.card.powerId === 'volley')).toHaveLength(1);
+
+        const typed = buildFreeBattleChoice({ battle, sheet: state.sheet, tierId: game.tierId, draft: { archetype: 'power', powerId: 'volley', targetId: foes[1].id } });
+        expect(typed.card.areaIds).toEqual([foes[1].id, foes[0].id]);
+
+        const single = clone(battle);
+        single.actors.pc.powers = [{ ...volley, target: 'single' }];
+        const plain = deckFor(state, game, single).find(choice => choice.card.powerId === 'volley');
+        expect(plain.card.areaIds).toBeUndefined();
+    });
+
+    it('offers and takes a Health-only item only in a fight', () => {
+        const { game, state } = battleGame();
+        const sheet = clone(state.sheet);
+        sheet.inventory = [{ key: 'dressing', name: 'Field dressing', consumable: 'heal-8', uses: 1, tags: ['consumable'] }];
+        for (const frame of ['fight', 'chase', 'showdown']) {
+            const battle = clone(state.battle);
+            battle.frame = frame;
+            const offered = types(deckFor(state, game, battle, sheet)).includes('item');
+            const typed = buildFreeBattleChoice({ battle, sheet, tierId: game.tierId, draft: { archetype: 'item', itemKey: 'dressing' } });
+            expect([frame, offered, typed.card.type === 'item']).toEqual([frame, frame === 'fight', frame === 'fight']);
+        }
+    });
+
+    it('builds the same retreat target for the plaque and a typed retreat on every tier', () => {
+        for (const tierId of ['housecat', 'alley-cat', 'feral', 'ironcat']) {
+            const { game, state } = battleGame({ tierId });
+            for (const leftBehind of [[], ['tam']]) {
+                const battle = clone(state.battle);
+                battle.leftBehind = leftBehind;
+                const plaque = deckFor(state, game, battle).find(choice => choice.card.type === 'retreat');
+                const typed = buildFreeBattleChoice({ battle, sheet: state.sheet, tierId, draft: { archetype: 'retreat', skill: plaque.card.skill } });
+                const mod = BATTLE_TIERS[tierId].retreatMod;
+                const expected = [...(mod ? [{ source: 'tier:retreat', value: mod }] : []), ...(leftBehind.length ? [{ source: 'left-behind', value: -10 }] : [])];
+                expect([tierId, leftBehind.length, plaque.card.extra]).toEqual([tierId, leftBehind.length, expected]);
+                expect([tierId, leftBehind.length, typed.card.extra ?? []]).toEqual([tierId, leftBehind.length, expected]);
+                expect([tierId, leftBehind.length, typed.target]).toEqual([tierId, leftBehind.length, plaque.target]);
+                const penalised = buildFreeBattleChoice({ battle, sheet: state.sheet, tierId, draft: { archetype: 'retreat', skill: plaque.card.skill }, calloutPenalty: -5 });
+                expect(penalised.card.extra.filter(entry => entry.source === 'callout-penalty')).toHaveLength(1);
+            }
+        }
     });
 });

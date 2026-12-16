@@ -1,6 +1,7 @@
 import { actCompletes, advanceOffers } from './arc.js';
 import { buildDeck } from './battle-deck.js';
-import { battleTurns, createBattle, encounterById, encounterFor, PC_ID, resolveRound } from './battle.js';
+import { SCAR_MAX_HEALTH_COST } from './constants.js';
+import { battleTurns, createBattle, encounterById, encounterFor, PC_ID, resolveRound, scarCost } from './battle.js';
 import { evaluateEnding } from './endings.js';
 import { frameFor } from './frames.js';
 import { gmMember, GM_MEMBER_IDS } from './party.js';
@@ -154,7 +155,7 @@ export function startEncounter(state, game, choice, say) {
  * Turns the player's pool after a round into sheet effects. Each Second Wind
  * spent in the round takes the pool to 0, spends the wind and leaves a scar.
  */
-function poolEffects(state, pc) {
+function poolEffects(state, pc, maxHealthCost) {
     const pool = pc.pool;
     if (pool !== 'health' && pool !== 'resolve') return { effects: [], winds: [] };
     const effects = [];
@@ -164,7 +165,7 @@ function poolEffects(state, pc) {
     for (let spend = 0; spend < pc.secondWindsSpent; spend += 1) {
         if (current > 0) effects.push({ type: pool, value: -current, source: 'battle' });
         effects.push({ type: 'secondWind.spend', pool, source: 'battle' });
-        effects.push({ type: 'scar.add', group: SCAR_GROUPS[pool], source: 'battle' });
+        effects.push({ type: 'scar.add', group: SCAR_GROUPS[pool], source: 'battle', ...(maxHealthCost !== SCAR_MAX_HEALTH_COST ? { maxHealthCost } : {}) });
         left -= 1;
         current = 1;
         winds.push({ source: 'battle', group: SCAR_GROUPS[pool], left });
@@ -210,7 +211,7 @@ export function battleRound(state, game, choice, say, stances, { callout = null,
         ctx,
         tactics: tacticsFor(battle, game.tactics),
     });
-    const pool = poolEffects(state, res.pc);
+    const pool = poolEffects(state, res.pc, scarCost(game.signatureId ?? 'none'));
     const effects = [...pool.effects];
     if (res.log.escalation > 0) effects.push({ type: 'doom', value: res.log.escalation, source: 'escalation' });
     if (res.log.doom > 0) effects.push({ type: 'doom', value: res.log.doom, source: 'fumble' });
@@ -286,10 +287,12 @@ export function battleRound(state, game, choice, say, stances, { callout = null,
         check: null,
     });
     const tail = [];
+    let result = res.end?.result ?? null;
     if (ending) {
         // The campaign can end while the battle still runs (Doom fills, say):
         // close the battle first so the record never holds an open fight.
         if (!res.end) {
+            result = 'defeat';
             tail.push(event('battle.ended', state.turn, {
                 encounterId: battle.encounterId,
                 name: battle.name,
@@ -315,7 +318,7 @@ export function battleRound(state, game, choice, say, stances, { callout = null,
         duplicate: false,
         events,
         ruling: pcRuling(state, choice, res, effects),
-        battle: { round: res.round, result: res.end?.result ?? null, report: res.report },
+        battle: { round: res.round, result, report: res.report },
         after,
     };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { BUNDLED_GENRE_IDS } from '../src/boxes-and-kitties/genres.js';
+import { powerUsable } from '../src/boxes-and-kitties/rules/battle-ai.js';
 import { framesFor } from '../src/boxes-and-kitties/rules/frames.js';
 import {
     budgetFor,
@@ -67,6 +68,34 @@ describe('powers: every bundled genre has its own stock powers', () => {
                 expect(result.cards.length).toBe(Math.min(budget.count, 5));
                 expect(sheetFits(result.cards, budget)).toBe(true);
                 expect(result.cards.every((card) => names.has(card.name))).toBe(true);
+            }
+        }
+    });
+});
+
+describe('powers: stock powers can be used where their genre battles', () => {
+    const ready = () => ({ position: 'mid', cooldowns: {}, locked: {}, resource: { cur: 9, max: 9 } });
+
+    it('lets the Cosy Mystery self heal work in a Showdown and a Chase from the start position', () => {
+        const cup = { ...stockPowers('cosy-mystery').find((card) => card.name === 'A Calming Cup'), id: 'cup' };
+        expect(cup).toMatchObject({ target: 'self', range: 'close' });
+        for (const frame of framesFor('cosy-mystery')) {
+            expect(powerUsable(ready(), cup, frame)).toBe(true);
+            expect(powerUsable({ ...ready(), cooldowns: { cup: 1 } }, cup, frame)).toBe(false);
+            expect(powerUsable({ ...ready(), resource: { cur: cup.cost - 1, max: 9 } }, cup, frame)).toBe(false);
+            expect(powerUsable({ ...ready(), locked: { cup: 1 } }, cup, frame)).toBe(false);
+        }
+    });
+
+    it('applies range only in a fight, never to a self power', () => {
+        for (const genreId of BUNDLED_GENRE_IDS) {
+            for (const [index, card] of stockPowers(genreId).entries()) {
+                const power = { ...card, id: `p${index}` };
+                for (const frame of framesFor(genreId)) {
+                    if (Array.isArray(power.frames) && power.frames.length && !power.frames.includes(frame)) continue;
+                    if (frame === 'fight' && power.target !== 'self') continue;
+                    expect([genreId, card.name, frame, powerUsable(ready(), power, frame)]).toEqual([genreId, card.name, frame, true]);
+                }
             }
         }
     });

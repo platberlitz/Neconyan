@@ -9,7 +9,7 @@ import { armCrash, disarmCrashes, SimulatedCrash } from '../src/boxes-and-kittie
 import { eventHash } from '../src/boxes-and-kitties/store/events.js';
 import { archiveDir, campaignDir } from '../src/boxes-and-kitties/store/paths.js';
 import { readRegister, reconcileRegister } from '../src/boxes-and-kitties/store/register.js';
-import { readArchive, sealCampaign, verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
+import { buildChronicle, readArchive, sealCampaign, verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
 import { AT, makeAccount, newCampaign, playTurn, readLines } from './boxes-and-kitties-store-fixture.js';
 
 test.afterEach(() => disarmCrashes());
@@ -83,6 +83,30 @@ test('sealing moves the campaign into the archive with a verified chronicle', (t
     assert.equal(row.endedAt, AT);
     assert.deepEqual(row.ending, { class: 'forfeit', id: 'forfeit' });
     assert.equal(reconcileRegister(root, { shadowDir }).actions.length, 0);
+});
+
+test('the turn total counts every Chronicle entry, rolled or not, with an inherited prefix once', (t) => {
+    const { root, id, sealed } = sealedCampaign(t, 4);
+    const archived = archiveDir(root, id);
+    const records = readLines(path.join(archived, 'events.jsonl'));
+    const campaign = JSON.parse(fs.readFileSync(path.join(archived, 'campaign.json'), 'utf8'));
+    const world = JSON.parse(fs.readFileSync(path.join(archived, 'world.json'), 'utf8'));
+    const build = list => buildChronicle({ campaign, world, records: list, seedReveal: 'reveal' });
+    const { chronicle } = readArchive(root, id);
+    assert.equal(sealed.state.status, 'archived');
+    assert.equal(chronicle.summary.turns, 4);
+
+    const unrolled = build(records.filter(record => record.type !== 'roll.resolved'));
+    assert.equal(unrolled.turns.length, 4);
+    assert.equal(unrolled.summary.turns, 4);
+
+    const continued = structuredClone(records);
+    const begun = continued.find(record => record.type === 'campaign.begun');
+    begun.data.prefixTurns = structuredClone(chronicle.turns.slice(0, 2));
+    begun.data.prefixResolvedTurns = 7;
+    const next = build(continued);
+    assert.equal(next.turns.length, 6);
+    assert.equal(next.summary.turns, 6);
 });
 
 test('the revealed seed reproduces every roll and matches the commitment made at the start', (t) => {

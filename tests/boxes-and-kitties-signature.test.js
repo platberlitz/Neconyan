@@ -14,7 +14,10 @@ import { boundaryEffects } from '../src/boxes-and-kitties/rules/arc.js';
 import { drawLoot, sealChoice, validateChoiceSet } from '../src/boxes-and-kitties/rules/stakes.js';
 import { statusModifiers } from '../src/boxes-and-kitties/rules/character.js';
 import { GENRES } from '../src/boxes-and-kitties/genres.js';
+import { clone } from '../src/boxes-and-kitties/rules/canonical.js';
+import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { CAMPAIGN_ID, SEED, makeCtx, makeState, makeWorld } from './boxes-and-kitties-fixtures.js';
+import { commit, newGame, startBattle } from './boxes-and-kitties-play-harness.js';
 
 function proposal(overrides = {}) {
     return {
@@ -252,5 +255,91 @@ describe('signature rules', () => {
         expect(hit(gentle)).toBeLessThan(hit(plain));
         expect(gentle.some(effect => effect.source === 'gentle-stakes' && effect.type === 'resolve')).toBe(true);
         expect(rule.terms).toBe('This story cannot kill you. It can still end for good.');
+    });
+});
+
+function windRound(signatureId, { encounterId = 'quay-wreckers', lowMax = false } = {}) {
+    for (let i = 0; i < 60; i++) {
+        const { game, state } = newGame({ signatureId, seedText: `toll-${i}`, party: { companion: 'beau' } });
+        const rigged = clone(startBattle({ game, state }, encounterId));
+        const pc = rigged.battle.actors.pc;
+        if (lowMax) {
+            rigged.sheet.health.max = 5;
+            rigged.sheet.health.now = 5;
+            if (rigged.battle.frame === 'fight') pc.hpMax = 5;
+        }
+        pc.hp = 1;
+        pc.guard = 0;
+        for (const intent of Object.values(rigged.battle.intents)) intent.targetId = 'pc';
+        const choice = rigged.choices.offered.find(item => item.card.type === 'strike') ?? rigged.choices.offered[0];
+        const out = tm.choose(rigged, game, { seq: rigged.seq, choiceId: choice.id });
+        if (out.events.some(item => item.type === 'secondwind.spent')) return { game, rigged, out };
+    }
+    throw new Error('no Second Wind round found');
+}
+
+function zeroPc(state) {
+    const rigged = clone(state);
+    rigged.battle.actors.pc.hp = 1;
+    rigged.battle.actors.pc.guard = 0;
+    for (const intent of Object.values(rigged.battle.intents)) intent.targetId = 'pc';
+    return rigged;
+}
+
+function twoWinds(signatureId) {
+    for (let i = 0; i < 80; i++) {
+        const { game, state } = newGame({ signatureId, seedText: `winds-${i}`, party: { companion: 'beau' } });
+        const started = clone(startBattle({ game, state }, 'quay-wreckers'));
+        started.sheet.secondWinds = 2;
+        started.battle.actors.pc.secondWinds = 2;
+        const first = zeroPc(started);
+        const one = tm.choose(first, game, { seq: first.seq, choiceId: first.choices.offered[0].id });
+        if (!one.events.some(item => item.type === 'secondwind.spent')) continue;
+        let between = commit(first, one.events, game);
+        if (between.mode !== 'battle') continue;
+        if (between.phase === 'narrating') between = commit(between, tm.turnJob(between, game).events, game);
+        const second = zeroPc(between);
+        const two = tm.choose(second, game, { seq: second.seq, choiceId: second.choices.offered[0].id });
+        if (!two.events.some(item => item.type === 'secondwind.spent')) continue;
+        return started.sheet.health.max - commit(second, two.events, game).sheet.health.max;
+    }
+    throw new Error('no two-wind battle found');
+}
+
+const scarsOf = out => out.events.filter(item => item.type === 'effects.applied')
+    .flatMap(item => item.data.effects).filter(effect => effect.type === 'scar.add');
+const resolvedPc = out => out.events.find(item => item.type === 'battle.round-resolved').data.battle.actors.pc;
+
+describe('Second Winds spent in battle', () => {
+    it('charge the Grim Toll scar cost in the fight and on the sheet, before and after replay', () => {
+        for (const [signatureId, cost] of [['grim-toll', 6], ['forbidden-knowledge', 4]]) {
+            const { game, rigged, out } = windRound(signatureId);
+            expect(resolvedPc(out).hpMax).toBe(rigged.battle.actors.pc.hpMax - cost);
+            const scars = scarsOf(out);
+            expect(scars).toHaveLength(1);
+            expect(scars[0].maxHealthCost).toBe(cost === 4 ? undefined : cost);
+            expect(out.after.sheet.health.max).toBe(rigged.sheet.health.max - cost);
+            expect(commit(rigged, out.events, game).sheet.health.max).toBe(rigged.sheet.health.max - cost);
+            expect(out.after.sheet.resolve.max).toBe(rigged.sheet.resolve.max);
+        }
+    });
+
+    it('charge the Grim Toll scar when the wind restores Resolve, leaving the Resolve maximum alone', () => {
+        const { game, rigged, out } = windRound('grim-toll', { encounterId: 'stair-faithful' });
+        expect(rigged.battle.frame).toBe('showdown');
+        expect(resolvedPc(out).hpMax).toBe(rigged.battle.actors.pc.hpMax);
+        expect(scarsOf(out)[0]).toMatchObject({ group: 'social', maxHealthCost: 6 });
+        const replayed = commit(rigged, out.events, game);
+        expect(replayed.sheet.health.max).toBe(rigged.sheet.health.max - 6);
+        expect(replayed.sheet.resolve.max).toBe(rigged.sheet.resolve.max);
+    });
+
+    it('never takes maximum Health below 1, and charges each further wind again', () => {
+        const low = windRound('grim-toll', { lowMax: true });
+        expect(resolvedPc(low.out).hpMax).toBe(1);
+        expect(commit(low.rigged, low.out.events, low.game).sheet.health.max).toBe(1);
+
+        expect(twoWinds('grim-toll')).toBe(12);
+        expect(twoWinds('forbidden-knowledge')).toBe(8);
     });
 });

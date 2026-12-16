@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { legalMoves, pickMove, scoreMove } from '../src/boxes-and-kitties/rules/battle-ai.js';
+import { legalMoves, pickMove, powerUsable, scoreMove } from '../src/boxes-and-kitties/rules/battle-ai.js';
 import { clone } from '../src/boxes-and-kitties/rules/canonical.js';
 import { AI_WEIGHTS } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 import { newGame, startBattle } from './boxes-and-kitties-play-harness.js';
@@ -91,5 +91,26 @@ describe('Boxes & Kitties battle AI', () => {
         battle.actors.pc.out = 'defeated';
         battle.actors.tam.out = 'broke';
         expect(pickMove(battle, battle.actors.beau, ctx).move).toEqual({ type: 'guard', targetId: 'beau' });
+    });
+});
+
+describe('Boxes & Kitties power range', () => {
+    const at = position => ({ position, cooldowns: {}, locked: {}, resource: { cur: 9, max: 9 } });
+    const closeAttack = { id: 'cut', kind: 'attack', target: 'single', range: 'close', cost: 2 };
+    const selfHeal = { id: 'cup', kind: 'heal', target: 'self', range: 'close', cost: 2 };
+
+    it('needs close range for a close attack only in an actual fight', () => {
+        expect(powerUsable(at('mid'), closeAttack, 'fight')).toBe(false);
+        expect(powerUsable(at('close'), closeAttack, 'fight')).toBe(true);
+        expect(powerUsable(at('mid'), closeAttack, 'showdown')).toBe(true);
+        expect(powerUsable(at('mid'), closeAttack, 'chase')).toBe(true);
+    });
+
+    it('never asks a self power to close a distance', () => {
+        for (const frame of ['fight', 'showdown', 'chase']) {
+            expect(powerUsable(at('mid'), selfHeal, frame)).toBe(true);
+            expect(powerUsable(at('far'), selfHeal, frame)).toBe(true);
+        }
+        expect(powerUsable(at('mid'), { ...selfHeal, frames: ['fight'] }, 'showdown')).toBe(false);
     });
 });

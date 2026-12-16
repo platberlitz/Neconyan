@@ -121,12 +121,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "c16f3f7dd13f26c11e1179dc1fd4f5fbf08fd130813d8fbd58792776a89a580a"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "9afb1ccf6650717ce7da2b1a4134b70f61ffbeb00fa065b0953a41ecbc9dee19"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
@@ -135,12 +135,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c9",
-                    "reportHash": "5ba2edfe8b13775cdc4a0bb51f2e409d6612e866a09bf48bff62763ea7924f30"
+                    "choiceId": "t1r3s0c10",
+                    "reportHash": "edccbbeaadd7dc5e65c2cfd097bd90edecbd0b3eb77117369ade72b4b5e21e2c"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c10",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
@@ -159,12 +159,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "dccf3e3244ff67eed2d38a205281775d261fd02fe99a2f7c3970171f8bc90ef2"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "46c4ad1174d19582fb6ef7fdc5dbad5617f5dd2e09bbeb4f7626b6a89a461524"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
@@ -173,7 +173,7 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
+                    "choiceId": "t1r3s0c9",
                     "reportHash": "90b6c37371e3fac68d0f290383547b2d0cfbe8c99bd4686a52a72f86b858bee2"
                 }
             ],
@@ -188,12 +188,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
+                    "choiceId": "t1r1s0c9",
                     "reportHash": "4a730158997db3723237eaa9d407bf9c7b6d7fc3b87b537dc08fcf3e7117d27f"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -202,20 +202,20 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c9",
+                    "choiceId": "t1r3s0c10",
                     "reportHash": "ef0aaedd5a31501ef0df145cf2de03163bb1ac2601a2472d8633df650a2c68e3"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "af870b42ba9f9ca1090d30f18226dcf5a59488533c78cfc376aeb31fda664785"
+                    "reportHash": "5af2e102f13511193c38823f48d2935d80dd434e2578d68b32e047401c49ae1e"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Slip past. roll 25 vs 61, SUCCESS. Objective 2 of 3.\n2 Tam Wren: Press on Sister Agnes. roll 14 vs 78, SUCCESS. 2 harm.\nMUST SHOW: Sister Agnes is beaten.\nSTANDING: Pip 13 of 13. Bella 14 of 14. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes down.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Slip past. roll 25 vs 61, SUCCESS. Objective 2 of 3.\n2 Tam Wren: Harpoon Thrust on Sister Agnes. roll 14 vs 78, SUCCESS. 2 harm.\nMUST SHOW: Sister Agnes is beaten.\nSTANDING: Pip 13 of 13. Bella 14 of 14. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes down.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -226,12 +226,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
+                    "choiceId": "t1r1s0c9",
                     "reportHash": "713fd430c4f44745f5d0430a849fec54d432d2a9c9e0c9ac9ac716c5903e0cdf"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -240,12 +240,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c9",
-                    "reportHash": "9ce1f75fc4fb4e749a9dcb80302575142ca29a3dc03d10f1ce36ef3ca9633059"
+                    "choiceId": "t1r3s0c10",
+                    "reportHash": "029ed0cc68aca6d20dedd37756777c77103ee485a2a24937288ce7385a9f293d"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
@@ -264,34 +264,34 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "fe7310a2f35104ec9110e2d8d6636fae5cdc10cdfffd794a2f48759730120612"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "156fc680391d5d8a5e8eabe46647d7530b6b3744e83e4a00e8f6571609f09282"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c10",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
                     },
-                    "reportHash": "dcce7b2a037377ba55259efc51ede76af531c26640d18c24fa1316a5dc0dab90"
+                    "reportHash": "98ae44780fe962ffe213fb348eb9b74c1d5a2c2c89586f32872a7a24c7ae35f5"
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
-                    "reportHash": "4a5ed1db3a511359275d7a47eab55ef7eaa0ef54e53035857c11f35c1faf7fe5"
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "e543f0fbc536c372802bcbae8737f15e7d5e40d8d6861cc838358a84b10aa02a"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "09ec694d6d3c192f0e7f6ace5ee25452009a4575d7779ad710ef6621cbd58fd0"
+                    "reportHash": "2c05b21e651c203377d826dfad6c5cd7bcce4e02e4a8f61639e38f965c5eaaf8"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Cut them off. roll 74 vs 48, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 1. roll 67 vs 78, SUCCESS. 4 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Beau 22 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Cut them off. roll 74 vs 48, FAILURE.\n2 Tam Wren: Harpoon Thrust on Drowned Follower 1. roll 67 vs 78, SUCCESS. 4 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Beau 22 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -302,12 +302,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "0febe5dad75cddc84e9a0b6a224dbe6746dd566bebc1cc74bfb9c4ed6a83fdfe"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "458db1b24e3c610c575fb62734036787db80f347b9d9ad3bc35a8ed456da2714"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
@@ -326,12 +326,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "0686cf6067186b42b9a65be88230b44726ac131ef60a5993af2a08be522e33c2"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "7bf7e294adc4bd795550e4b773181b6da946b0e269fbaf644daa1848c947ab0f"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -340,12 +340,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
+                    "choiceId": "t1r3s0c9",
                     "reportHash": "8debdfc8475bd90794346db27745b45d77fe9f0d7cc31c4e25fcc4e5df9c5b31"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c9",
+                    "choiceId": "t1r4s0c10",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
@@ -364,12 +364,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
+                    "choiceId": "t1r1s0c9",
                     "reportHash": "a3e7b68e3af613fc517b57ae5c6fcbbb1dced148c23e5d18f4fa906fa79f402f"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -378,12 +378,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
+                    "choiceId": "t1r3s0c9",
                     "reportHash": "bdc9ad771e9ada9d5c143d46abac860f7637b6b111718ca45487d01dfbc042ae"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
@@ -587,12 +587,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "21ed0df970fe3cfadb5a0b67a706c1403b51939aed4b6b1bdb3afaf9e565de1e"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "70d4bb834817a988a6625a3eefd11730e146a70bdff458d2a0cdd440a0614084"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
@@ -601,7 +601,7 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c9",
+                    "choiceId": "t1r3s0c10",
                     "reportHash": "64932add8ccfa8345bc6a96cd4db301aa2ed3d376a37c9a707212fd834b026f7"
                 }
             ],
@@ -616,12 +616,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "68749121c1e2e958583d76dbd7e273e2f2876e62189e66f887b7b3506ece88a6"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "25f3ab0997c60cd2413686b3dd52bcf19da67dd1cad9e1912427fe1cd220304b"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
@@ -630,12 +630,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c9",
-                    "reportHash": "2547b1967e1a86471513bd0bfa7cb9c57fa1efd0b96e83091cc8cbdca475f090"
+                    "choiceId": "t1r3s0c10",
+                    "reportHash": "2af4f831ecc308cf5438e14e91bea9f5ce6a7904df3f2dcdf83965259356ba38"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
@@ -644,12 +644,12 @@
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
-                    "reportHash": "f6affbfd9ad99951b66852eacd673179ae30e121dd1bd2c443bcb0e25b34b704"
+                    "choiceId": "t1r5s0c9",
+                    "reportHash": "e4379c9ba1f3f0d5a0ca3c0ee1e0438e184c62b50ac6c1456f88f98f6f01c218"
                 },
                 {
                     "round": 6,
-                    "choiceId": "t1r6s0c8",
+                    "choiceId": "t1r6s0c9",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
@@ -658,20 +658,11 @@
                 },
                 {
                     "round": 7,
-                    "choiceId": "t1r7s0c8",
-                    "reportHash": "f1834beffc7702653ba4aefad6b476320f6d459c2aa7ca3c5bd53f2d94bbf3a4"
-                },
-                {
-                    "round": 8,
-                    "choiceId": "t1r8s0c8",
-                    "stances": {
-                        "beau": "balanced",
-                        "tam": "aggressive"
-                    },
-                    "reportHash": "0149b7177129160ca920ae964f6d5d7e0a16f1239e2d38d26c4d838b87d90cbc"
+                    "choiceId": "t1r7s0c9",
+                    "reportHash": "5dd2e40c97da9536030b1977d1fc38c3547a4ff74fd74f196770516fd1d0e326"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"8\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Slip past. roll 60 vs 45, FAILURE.\n2 Tam Wren: Press on Sister Agnes. roll 47 vs 62, SUCCESS. 4 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +10 to hit. Sister Agnes is beaten.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes down.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"7\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Beau\n1 Pip: Slip past. roll 9 vs 45, SUCCESS. Objective 2 of 3.\n2 Tam Wren: Harpoon Thrust on Sister Agnes. roll 52 vs 62, SUCCESS. 7 harm.\n3 Beau: Impeccable Timing on Sister Agnes. roll 9 vs 52, SUCCESS. 4 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +5 to hit. Sister Agnes is beaten.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes down.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -682,12 +673,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "ed11fff49dbbed84906ed42d75277599ad9761d8d3daf65efe6b46e9f8a81295"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "251f77c36a130642f681f09297e58791282b10e6f92c67049a712b74425217ba"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -696,26 +687,26 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
+                    "choiceId": "t1r3s0c9",
                     "reportHash": "e3c301b0f9b6d5a0ae088ef0ec828a2c3497981a83ad79c2debfb06d5b6ad34f"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c9",
+                    "choiceId": "t1r4s0c10",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "0c84d9af3c7eef7e76c10333369ee96308dcdf5c38e9d893489d9f251e150413"
+                    "reportHash": "a4257f2c4eb04c4946b8701c7c5f1b9c70dd244e1bfa9717c187eaba81bcc958"
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
+                    "choiceId": "t1r5s0c9",
                     "reportHash": "8c4eb5823a87eb40e0fc8e465a89ec8106d4d95e85c6c27f559f8e141b8bc305"
                 },
                 {
                     "round": 6,
-                    "choiceId": "t1r6s0c8",
+                    "choiceId": "t1r6s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -734,35 +725,35 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
+                    "choiceId": "t1r1s0c9",
                     "reportHash": "c4bee34d9503085f4ec1fc8996c6a15364c321f23c21e24805420e5b4b2c7745"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
                     },
-                    "reportHash": "e9878f9ef770c3858441e8335edc6f6a57ff12928553671e224ae9cf3e5b6bb4"
+                    "reportHash": "1390cfc329be01d02f46cbcdf1ba0eeb07e6e1871398b5e775cdd433aa70bc39"
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
+                    "choiceId": "t1r3s0c9",
                     "reportHash": "76f5a66258d03d2a634e58eb0e606b0ad3120ac953dd5285a163538abaf237fd"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "4256ccbf45b2e4376d46211a5437a5f8accef2b45054ef90b742ba18d9cd3b0b"
+                    "reportHash": "fbba0654d514dd6cc9a4f9f4f5e093faabc3de544877400b3e7c32ae7c589f22"
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
+                    "choiceId": "t1r5s0c9",
                     "reportHash": "e900c5999479d843afc9bf38707a3108a454a0ef347a8fe77a62462ebf05f089"
                 }
             ],
@@ -777,12 +768,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "84e96fa1e6ec80828170310dda052161b89e50c8ef148ef3fc388f4dd772026d"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "a7e4b3df92c058b588a746a7b039c4f052dfe26524e04d38e5fef47a95c56038"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
@@ -791,25 +782,25 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
-                    "reportHash": "e8c966cc51b5d446a331412a04a99f4e56df92697d376bea261c0147aac0e2da"
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "277fe4f84d59bc759401b044ec77d71b618e621b3ad990a0c0c7e9aeeaa2070b"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c6",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "31c99552050e5566ff8e9fe53ebc51af69e4c109f02d6d6bc01eced4bea80858"
+                    "reportHash": "e71cc0cda6bbae9643227b0965da39ff33f8e263f8c26cf6347a27fadd3665a6"
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
-                    "reportHash": "7a7771349b6d15ea1d5f6c504cd0b82072053725b8575c1466a92cb6f085e9e0"
+                    "choiceId": "t1r5s0c9",
+                    "reportHash": "3dc21130e394d43019cd8736cb825559d94958ca42f56604d3e9ba1d18125ad4"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Drowned Follower 2, Beau\n1 Pip: Cut them off. roll 64 vs 32, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 2. roll 57 vs 62, PARTIAL SUCCESS. 4 harm.\n3 Drowned Follower 2: Harry on Pip. roll 89 vs 55, FAILURE.\n4 Beau: Sprint on Drowned Follower 2. roll 22 vs 52, SUCCESS. 6 harm.\nMUST SHOW: Drowned Follower 2 is beaten.\nSTANDING: Pip 15 of 15. Beau 17 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Cut them off. roll 64 vs 32, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 2. roll 57 vs 62, PARTIAL SUCCESS. 2 harm.\nMUST SHOW: Drowned Follower 2 is beaten.\nSTANDING: Pip 15 of 15. Beau 17 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -820,34 +811,34 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "84f4c2b26b17955b05065e390bb78644c9d244b500c76c1990dfa7e2ae98ea9b"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "93823c8951c6da1113d3b57538c94909f0b0c5ecdf52eba1020430933d3b6a92"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c6",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
                     },
-                    "reportHash": "edc0c734c6474ba72fe7addbd99e755e3b8df876f451c896d20dfcf0a55682e3"
+                    "reportHash": "8778851ed322ddce990be7e6b5cc42e37c9c577ea53fbf1dcb91dc9a846ee512"
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
-                    "reportHash": "e76423df1cf8dbea85478a6c5eaeaf858ef24075fd24b7453594de97aa064da9"
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "7c019fceeebbc7010d58be7b454ace65be931f7b6bed8bc428a1520360ce6f4e"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "977bf3b6b368231057ae1c0b5334a2c0afd7762475683afece4ed1f8fe8062f4"
+                    "reportHash": "2b934b3c0cea5f1678b125537137238e0e3ab0b47df333a4b9b07a41a99d2bb8"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Drowned Follower 2, Beau\n1 Pip: Cut them off. roll 40 vs 32, PARTIAL SUCCESS. Objective 1 of 3.\n2 Tam Wren: Sprint on Drowned Follower 2. roll 51 vs 62, SUCCESS. 11 harm.\n3 Drowned Follower 2: Attack on Beau. roll 30 vs 55, SUCCESS. 5 harm.\n4 Beau: Sprint on Drowned Follower 2. roll 8 vs 52, SUCCESS. 3 harm.\nMUST SHOW: Drowned Follower 2 is beaten.\nSTANDING: Pip 15 of 15. Beau 12 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Drowned Follower 1, Beau\n1 Pip: Cut them off. roll 40 vs 32, PARTIAL SUCCESS. Objective 1 of 3.\n2 Tam Wren: Sprint on Drowned Follower 2. roll 51 vs 62, SUCCESS. 5 harm.\n3 Drowned Follower 1: Attack on Beau. roll 13 vs 55, SUCCESS. 5 harm.\n4 Beau: Sprint on Drowned Follower 1. roll 8 vs 52, SUCCESS. 2 harm.\nMUST SHOW: Drowned Follower 2 is beaten. Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Beau 7 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -858,12 +849,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
+                    "choiceId": "t1r1s0c9",
                     "reportHash": "c7c2cf31f78d2221be96e2776a588f3df42cf99b7b8b22837295a35b2e55f1f1"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -872,20 +863,20 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
-                    "reportHash": "2e62e64afbe1889984845119be9891c9e6c7842da7b26da4097ff2ba7a2ba3be"
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "6eed8638a68aa86cdad65791d6a91a8f483cbe9b9799f3dc53d79bd1104a9308"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "45e1b9004f58778e0fea25c8672cb7007b3a3e118375ae5d8adc313a42db4b0a"
+                    "reportHash": "b466d83ce94bbdcbb51ecac4edfc5db8665e68aaa5f02a2da2e5df65344a0ca6"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Cut them off. roll 30 vs 32, PARTIAL SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 15 of 15. Bella 9 of 14. Tam Wren 16 of 16. Drowned Follower 1 11 of 14. Drowned Follower 2 7 of 14.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Cut them off. roll 30 vs 32, PARTIAL SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 15 of 15. Bella 9 of 14. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 14 of 14.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -896,12 +887,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "647be5fb891ff73740f9e46096c126c22e1dda6bf1f9cc26b730938a06f809b5"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "a66ebe8a28d07afada8a1da78d669a4bb9f25338488331d3c8b362b1b2bb381e"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -910,12 +901,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c5",
-                    "reportHash": "c91f42174040bb941c3df8155c78f1f9aea9c78c9e78a44f391d3cd5923b4c00"
+                    "choiceId": "t1r3s0c6",
+                    "reportHash": "705edbfeb92df34aaaab85c9c5f1cee72389cdd505a6dc182452fdf04e34e23c"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
@@ -924,12 +915,12 @@
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
-                    "reportHash": "fa22c9124b3e5577f0987a6077f69cb81a9ad0b42b85be15a6ac91a8701a282d"
+                    "choiceId": "t1r5s0c9",
+                    "reportHash": "428e27a281e06e4ecc8fe905b6b08afef2681e9a1072092e3d4452c74d7b5d1a"
                 },
                 {
                     "round": 6,
-                    "choiceId": "t1r6s0c8",
+                    "choiceId": "t1r6s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -1133,12 +1124,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "8cfa38bfcdfd6396fd265298f02aa4a9f2a4b68f3d4149de56877d3b025d4012"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "d081a5e979610a752ba59c14df76c05f377963a4b06e4397905ee0bafbc63654"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
@@ -1147,12 +1138,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c9",
-                    "reportHash": "1c919e152d868d95061e430a98c63243e7eee654ad0295613468da15379ab148"
+                    "choiceId": "t1r3s0c10",
+                    "reportHash": "433d6722bbe2401e4963b40f035b6f3ad556447234340c7b8dc0cc8139cad8a9"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
@@ -1161,34 +1152,34 @@
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
-                    "reportHash": "526d4d1915842fb2090f5e26b08d2d1b93ed33bb3067dfcaf7f5ae63a1322fdc"
+                    "choiceId": "t1r5s0c9",
+                    "reportHash": "c6d5725930b1ef68852c55e278cd07aef466b71534d65548f727274e71b02477"
                 },
                 {
                     "round": 6,
-                    "choiceId": "t1r6s0c9",
+                    "choiceId": "t1r6s0c10",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
                     },
-                    "reportHash": "28cd5d57479930b19afc98aa021fffb02b9cebdb74e391da4fec33122eb26afb"
+                    "reportHash": "4c7b1433ebd3cd0f705e73498d4ddb4826b0f01caf4db9e1e2a1ef64760b6e48"
                 },
                 {
                     "round": 7,
-                    "choiceId": "t1r7s0c8",
-                    "reportHash": "9751a66fe1eae18151d0aadf787e56d9219a578feba3e1581fef77753c08aa79"
+                    "choiceId": "t1r7s0c9",
+                    "reportHash": "13a87247da95fdc66212144dd8472621be1775287dfb9e2dd449c3e5b2b5513d"
                 },
                 {
                     "round": 8,
-                    "choiceId": "t1r8s0c8",
+                    "choiceId": "t1r8s0c10",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "4860155cee023e4be9c8f31d1bcdcb5b4241fb2962aa49da817366c278bc9920"
+                    "reportHash": "0d500007e93a523aacade606068cd82587c5e2c72e1f1132126e8c2dab0dbfa3"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"8\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 22 vs 41, SUCCESS. Objective complete.\nMUST SHOW: The fight escalates: Doom +1, enemies +10 to hit. The objective is done.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 11 of 30.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"8\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 22 vs 41, SUCCESS. Objective complete.\nMUST SHOW: The fight escalates: Doom +1, enemies +10 to hit. The objective is done.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 4 of 30.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -1199,12 +1190,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "b9ae1c3a9cc6017b09db0b94527f71147b0689f180cfff9b8a67d33134dc5487"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "4353f3cf43f1b080a7cb47ce17c0482dddb2344a3cd5be7fdb3dc28da44aa5e8"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
@@ -1213,21 +1204,21 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
-                    "reportHash": "d9075023e60bd29bbae5e9295c587dcb17a28c027f80cf6575ad64ebb34eb2b1"
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "20e4b480ca70c61bf7f72545e30f3cb8db236720de30c6cc5e4833f6e9ac7434"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "31972071d9e3e48d98b3dd7fd62c28388c65b96278b246918e00eeb663167518"
+                    "reportHash": "87f985761b11100dfd327cf225ea36f8fa41fedaeef80c9788d93d8d77e05e7c"
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
+                    "choiceId": "t1r5s0c9",
                     "reportHash": "2cbbcfb4755976e61f373a6654a8270d590c66d58800c28ff69a27c014e5eb35"
                 }
             ],
@@ -1242,12 +1233,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
+                    "choiceId": "t1r1s0c9",
                     "reportHash": "653de887c0cf43a25e7326c75cf9bc596f2303b5b44651552c350d8e3a231d40"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -1256,12 +1247,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
-                    "reportHash": "1f71e8c3c383653ff4ca554ba73ada0fa6c1e6d64b150f538b06519dd1f51190"
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "a8400a8d13de8773bec4d179003590308136e2cf70334a87f1f8e4c07a93996f"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
@@ -1280,12 +1271,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "b4bf67562b4c018bb115303282131e3f102b3a75760e4de0b86ce8889f696681"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "fd793629d4bee2091df2aaf5f35bfab62ecb6ad366cf8b6631f2734497ab9a99"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -1294,26 +1285,26 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c9",
+                    "choiceId": "t1r3s0c10",
                     "reportHash": "c73008ec1ec25d1f3019e038bdcbf100909110c17e83f25e6fe69c244d72390c"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "9e61b7986a44ac0d98fe97666af8d1fd9bd15948e723b552dd063b68c5847a04"
+                    "reportHash": "7bf8b70c9426ef84fd0f6556db5a76718aa4ebab30a753af42299db3b5b7ad34"
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
+                    "choiceId": "t1r5s0c9",
                     "reportHash": "91a3382198c18bf07003701d7ac471a1126c614790c357d6b560050efac6f317"
                 },
                 {
                     "round": 6,
-                    "choiceId": "t1r6s0c8",
+                    "choiceId": "t1r6s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -1332,39 +1323,34 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "0fbb7f81b1caeba7d5b22e57f64b22a40aee81afb828f451c87b5bbadbb8d0d8"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "bc236d2aead7bba72d5518cc4084b0889395f785b675c7a0f0e59afa6ec1f139"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c6",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
                     },
-                    "reportHash": "4f9a6a88110ee12aa8de3f040db67d0113ae2a53188ffa9008b8915d8780e723"
+                    "reportHash": "55fdf5a2aeb6ead89b315bf2af2cc08a477c59b0ca1d141776bc5e1c5bb8661a"
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c5",
-                    "reportHash": "99fd0d0ac20aa26e139e8fe5e199f536ab21b491d86a0f18459ee4b57f72c182"
+                    "choiceId": "t1r3s0c6",
+                    "reportHash": "1667d6daca3351adb6b356306c1617d0be055fcd6ef92208c1a401ab133ca187"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "912513da10aa473204e3ba37515c0f278481104d25bc2973ca2b2f1948ed80b6"
-                },
-                {
-                    "round": 5,
-                    "choiceId": "t1r5s0c8",
-                    "reportHash": "7e9d80365235d57eedfe4567d2291406d0cf713880ca167bcaff94ab4f258fc8"
+                    "reportHash": "916f32946d7ae53c629e61c144f6aa94a1536b21d1dfb323d83372e1266d2b6c"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Drowned Follower 1, Beau\n1 Pip: Cut them off. roll 78 vs 28, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 1. roll 55 vs 58, PARTIAL SUCCESS. 4 harm.\n3 Drowned Follower 1: Attack on Beau. roll 79 vs 60, FAILURE. 0 harm.\n4 Beau: Sprint on Drowned Follower 1. roll 36 vs 48, SUCCESS. 5 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Beau 20 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Drowned Follower 1, Beau\n1 Pip: Cut them off. roll 97 vs 28, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 1. roll 15 vs 58, SUCCESS. 7 harm.\n3 Drowned Follower 1: Attack on Beau. roll 83 vs 60, FAILURE. 0 harm.\n4 Beau: Sprint on Drowned Follower 1. roll 27 vs 48, SUCCESS. 2 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Beau 22 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -1375,34 +1361,39 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "152e980ba7dacc62facb4a23c2a9dd9b5b9b2b9b560994195a3fd34022bd16bc"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "681c71e04461330bdbb7a9b0ebb79552d558ae570fb4d3d96dd35d3895d215f3"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c6",
                     "stances": {
                         "beau": "protective",
                         "tam": "supportive"
                     },
-                    "reportHash": "1ea529569aea576bbf024f539c0e81879026567b24600b3075806e1ba9918e11"
+                    "reportHash": "6adbe8847878f57a405a1ad4f98b7ad145d3428239e82079d2da2a35c984c575"
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
-                    "reportHash": "4ce43f738590ce1e1c1b0e30bab1f417cbcf3473dc4b19be7995fd0fee5e06d2"
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "fd28ba84716098ddcee3766053a492456f87adf9aa711afcb774c5f0d8861c0b"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c6",
                     "stances": {
                         "beau": "balanced",
                         "tam": "aggressive"
                     },
-                    "reportHash": "06d9fdab8f539c50f17c3eec05ac4bcaa0d0b4591cd21deb1f87b41290b8c162"
+                    "reportHash": "bb037741ff097db707ef76a39c10768e2bf7bfb4e4c07c89dfa4693ce27b57f9"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c9",
+                    "reportHash": "cbc651091fc3ca3374dc2a7cd3481eead398617c63755582946474843206954b"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Beau, Pip\n1 Beau: Silver Tray Parry on Beau. roll 40 vs 48, PARTIAL SUCCESS. Beau gains 2 Guard and is Braced.\n2 Pip: Cut them off. roll 4 vs 28, SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 15 of 15. Beau 2 of 22. Tam Wren 16 of 16. Drowned Follower 1 6 of 16. Drowned Follower 2 13 of 16.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Cut them off. roll 21 vs 28, PARTIAL SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 15 of 15. Beau 1 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 6 of 16.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -1413,12 +1404,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "54248b1c48f02fae35bccebff7b12a23e016b7e230854a15509a7edf59a0e0d0"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "e3cad43c9293971f28799473e735d63fbf1f760843e716d80050be456a376154"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -1427,12 +1418,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c8",
+                    "choiceId": "t1r3s0c9",
                     "reportHash": "ac56c1e9e5baf6bd3b7844a65492925a361447b795d7a0d001ce01cb5c32c974"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
@@ -1441,12 +1432,12 @@
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
-                    "reportHash": "6f735b42bf933c2fd71ddc77435a1ccda94973a2214359619ce573bb17ae98ac"
+                    "choiceId": "t1r5s0c9",
+                    "reportHash": "0c369266eee5b596eba25fd07da47782f53ab654478f70b71e8dcc04da2f5c81"
                 },
                 {
                     "round": 6,
-                    "choiceId": "t1r6s0c8",
+                    "choiceId": "t1r6s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -1455,7 +1446,7 @@
                 },
                 {
                     "round": 7,
-                    "choiceId": "t1r7s0c8",
+                    "choiceId": "t1r7s0c9",
                     "reportHash": "9a37173499f1261f2c31db0f0e43102395061142ddd8de4448b99f12885a5ff4"
                 }
             ],
@@ -1470,12 +1461,12 @@
             "rounds": [
                 {
                     "round": 1,
-                    "choiceId": "t1r1s0c8",
-                    "reportHash": "1e5fad8ff08195f82f5197506334c04e97b52bfd0d9c6cc6d43ee6507d3fe3a1"
+                    "choiceId": "t1r1s0c9",
+                    "reportHash": "5338d5e4df7b98cb2d3f7f856736f292c26206b9fe958b46464160fcafeb0b32"
                 },
                 {
                     "round": 2,
-                    "choiceId": "t1r2s0c8",
+                    "choiceId": "t1r2s0c9",
                     "stances": {
                         "bella": "protective",
                         "tam": "supportive"
@@ -1484,12 +1475,12 @@
                 },
                 {
                     "round": 3,
-                    "choiceId": "t1r3s0c5",
+                    "choiceId": "t1r3s0c6",
                     "reportHash": "154d5c759d095eabf35e5aadb2cea20c5c2968f8b01ac61ecb0ac41e78657011"
                 },
                 {
                     "round": 4,
-                    "choiceId": "t1r4s0c8",
+                    "choiceId": "t1r4s0c9",
                     "stances": {
                         "bella": "balanced",
                         "tam": "aggressive"
@@ -1498,11 +1489,11 @@
                 },
                 {
                     "round": 5,
-                    "choiceId": "t1r5s0c8",
-                    "reportHash": "61eda2292074b7f50abb10c916ae63cc17e37be459e05f8e67859b2c8ff178b6"
+                    "choiceId": "t1r5s0c9",
+                    "reportHash": "b5f347ff5077693bc942d8cfca104038a58424eaf6cd8ff3b66c3d8e582fc762"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Cut them off. roll 87 vs 28, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 1. roll 59 vs 58, PARTIAL SUCCESS. 2 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Bella 3 of 14. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Cut them off. roll 87 vs 28, FAILURE.\n2 Tam Wren: Harpoon Thrust on Drowned Follower 1. roll 59 vs 58, PARTIAL SUCCESS. 2 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Bella 3 of 14. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
             "result": "victory"
         },
         {
@@ -1767,10 +1758,18 @@
                     "round": 9,
                     "choiceId": "t1r9s0c2",
                     "reportHash": "f81b1df2ff8dfba113c16be6fb3d2d27eb08807ae04a8c6c0f6ed34f1736b45a"
+                },
+                {
+                    "round": 10,
+                    "choiceId": "t1r10s0c2",
+                    "stances": {
+                        "tam": "protective"
+                    },
+                    "reportHash": "bb3b288b2cac15cb80dcc530017e858f8f450fd439dbe4585327032ad45d9f52"
                 }
             ],
-            "lastReport": "<battle_round_outcome round=\"9\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Wrecker Captain\n1 Pip: Brace. roll 43 vs 14, FAILURE. +0 Guard, Braced.\n2 Wrecker Captain: Deadly blow on Pip. roll 58 vs 90, SUCCESS. 11 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +20 to hit.\nSTANDING: Pip 21 of 40. Bella dead. Tam Wren down. Wrecker 1 down. Wrecker 2 down. Wrecker Captain 21 of 34.\nNEXT: Wrecker Captain readies a deadly blow at you.\n</battle_round_outcome>",
-            "result": null
+            "lastReport": "<battle_round_outcome round=\"10\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Wrecker Captain\n1 Pip: Brace. roll 99 vs 14, CRITICAL FAILURE. +0 Guard, Braced. Fumble: Pip is left Exposed.\n2 Wrecker Captain: Deadly blow on Pip. roll 19 vs 95, SUCCESS. 17 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +25 to hit.\nSTANDING: Pip 4 of 40. Bella dead. Tam Wren down. Wrecker 1 down. Wrecker 2 down. Wrecker Captain 21 of 34.\n</battle_round_outcome>",
+            "result": "broken-off"
         }
     ]
 }

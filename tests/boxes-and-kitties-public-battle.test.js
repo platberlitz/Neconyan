@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { publicBattle, publicParty, publicPowers } from '../src/boxes-and-kitties/store/public-battle.js';
+import { publicBattle, publicCard, publicParty, publicPowers } from '../src/boxes-and-kitties/store/public-battle.js';
 import { newGame, playBattle, startBattle } from './boxes-and-kitties-play-harness.js';
 
 function battleFor(tierId) {
@@ -82,5 +82,15 @@ describe('the public battle projection', () => {
         expect(powers.hash).toMatch(/^[0-9a-f]{64}$/);
         expect(powers.cards.length).toBeGreaterThan(0);
         expect(publicBattle(null)).toBeNull();
+    });
+});
+
+describe('Boxes & Kitties public battle cards', () => {
+    it('passes the foes an area power reaches to the preview, and nothing else extra', () => {
+        const card = { type: 'power', powerId: 'volley', targetId: 'e1', areaIds: ['e1', 'e2'], harmBand: 'heavy', extra: [{ source: 'tier', value: 5 }], skill: 'ranged' };
+        const view = publicCard(card);
+        expect(view.areaIds).toEqual(['e1', 'e2']);
+        expect(view.extra).toBeUndefined();
+        expect(publicCard({ type: 'power', powerId: 'cut', targetId: 'e1' }).areaIds).toBeUndefined();
     });
 });

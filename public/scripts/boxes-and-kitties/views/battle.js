@@ -71,7 +71,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         const active = activePreview();
         if (!active) return { ids: null, current: '' };
         const ids = new Set(variantsFor(previewGroupKey).map(targetIdOf).filter(Boolean));
-        return { ids: ids.size ? ids : null, current: targetIdOf(active) };
+        return { ids: ids.size ? ids : null, current: targetIdOf(active), area: active.card?.areaIds };
     }
 
     function inspect(id) {
@@ -181,7 +181,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
                 battle: b, intent: intents[a.id] ?? null, names, kittyless,
                 onInspect: inspect, onTarget: selectTarget, art: artForActor(a),
                 targetable: Boolean(targetState.ids?.has(a.id)),
-                targeted: Boolean(targetState.current && targetState.current === a.id),
+                targeted: Boolean(targetState.current && targetState.current === a.id) || !!targetState.area?.includes(a.id),
                 speaking: Boolean(liveSpeaker?.actorId && liveSpeaker.actorId === a.id),
             });
             if (i >= PHONE_FOES && foes.length > PHONE_FOES) tok.dataset.bkFold = 'true';
@@ -349,7 +349,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         const names = namesOf(b);
         const variants = variantsFor(previewGroupKey);
         const tid = targetIdOf(active);
-        const targetName = tid ? (names[tid] || '') : '';
+        const targetName = (active.card?.areaIds || [tid]).map(id => names[id]).filter(Boolean).join(', ');
         const meta = [Number.isFinite(active.chance) ? `${active.chance}%` : '', active.band ? bandLabel(active.band) : '', harmRangeText(active.card?.harmRange, frame)].filter(Boolean);
         const exitNote = isExitCard(active.card) ? exitLine(active.card, frame) : '';
         const deadly = active.risk === 'deadly';
