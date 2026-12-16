@@ -163,8 +163,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const doSafeLook = () => { actions.safeLook(); syncSafeLookControl(); say('Switched to Safe look. Custom CSS is paused.'); };
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true }, [
         actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
-        actions.assetStudio ? mi('Sprite & Background Studio', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
-        actions.assetStudio && !sealed ? mi('Create Persona sprite', 'fa-user-pen', 'bk-menu-persona-sprite', () => actions.assetStudio('pc:neutral')) : null,
+        actions.assetStudio ? mi('Workshop', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
+        actions.assetStudio && !sealed ? mi('Persona sprite', 'fa-user-pen', 'bk-menu-persona-sprite', () => actions.assetStudio('pc:neutral')) : null,
         !sealed ? mi('Models & profiles', 'fa-sliders', 'bk-menu-models', () => mp(m => m.openModelsProfiles({ api, onSaved: () => { checksOn = null; }, say, returnFocus: menuButton }))) : null,
         !sealed ? mi('Create scene art', 'fa-image', '', () => mp(m => m.openSceneArtDialog({ api, campaignId: view.id, say, returnFocus: menuButton }))) : null,
         actions.artPacks ? mi('Art Packs', 'fa-images', 'bk-art-open', () => actions.artPacks(view.art?.sceneBgChapter || '')) : null,

@@ -120,7 +120,6 @@ export function lookCss(values, preset, genreHue = null) {
         ['--bk-tint-amount', tint ? `${surface.tintStrength}%` : null],
         ['--bk-grain', surface.grain ? 'repeating-radial-gradient(circle at 17% 32%, color-mix(in oklch, var(--bk-ink) 5%, transparent) 0 1px, transparent 1px 3px)' : null],
     ]);
-    // The stylesheet already holds the standard Folio heights, Compact Mode included.
     if (preset === 'storybook-folio' && stage.height === 'standard') return `#bk-root#bk-root { ${shared} }`;
     const desktop = `--bk-stage-height: ${stageHeight(preset, 'desktop', stage.height)};`;
     const phone = `--bk-stage-height: ${stageHeight(preset, 'phone', stage.height)};`;

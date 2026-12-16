@@ -5,13 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { loadCampaign, readCampaignAsset, readPersona, readWorld } from '../store/campaign-store.js';
+import { readCampaignCast } from '../store/cast.js';
 import { StoreError, newId } from '../store/paths.js';
 import { GENRES } from '../content/genres.js';
 import { isHouseGmIdentity, wardrobeEntryFor } from '../content/gm-wardrobe.js';
 import { gmFilePath } from '../gms.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
 import {
-    CANONICAL_PERSONA_EXPRESSIONS,
+    WORKSHOP_FACES,
     assertAssetId,
     assertWritableCampaign,
     assignCampaignAssetSlot,
@@ -21,7 +22,7 @@ import {
     validateSlot,
 } from './store.js';
 
-export const MAX_PERSONA_EXPRESSION_PACK = 4;
+export const MAX_PERSONA_EXPRESSION_PACK = 14;
 
 function detectImageMime(bytes) {
     if (!bytes || bytes.length < 12) return 'image/png';
@@ -33,20 +34,31 @@ function detectImageMime(bytes) {
     return 'image/png';
 }
 
+/**
+ * Base sprite slot an expression pack hangs from: `pc:neutral`, `gm:neutral`
+ * or a character base slot such as `cast:<id>`. Returns null otherwise.
+ */
+export function expressionPackBase(slot) {
+    if (slot === 'pc:neutral' || slot === 'gm:neutral') return slot.slice(0, 2);
+    const parts = typeof slot === 'string' ? slot.split(':') : [];
+    if (parts.length === 2 && ['party', 'cast', 'enemy'].includes(parts[0]) && /^[a-z0-9_-]{1,48}$/.test(parts[1])) return slot;
+    return null;
+}
+
 export function validatePersonaExpressionPack({ slot, kind, expressions } = {}) {
     if (expressions === undefined || expressions === null) return null;
     if (!Array.isArray(expressions) || expressions.length < 1 || expressions.length > MAX_PERSONA_EXPRESSION_PACK) {
-        throw new StoreError(400, 'invalid_expression_pack', `Choose between 1 and ${MAX_PERSONA_EXPRESSION_PACK} Persona expressions.`);
+        throw new StoreError(400, 'invalid_expression_pack', `Choose between 1 and ${MAX_PERSONA_EXPRESSION_PACK} expressions.`);
     }
-    if (kind !== 'sprite' || slot !== 'pc:neutral') {
-        throw new StoreError(400, 'invalid_expression_pack', 'Expression packs can only be created from the Persona neutral sprite slot.');
+    if (kind !== 'sprite' || !expressionPackBase(slot)) {
+        throw new StoreError(400, 'invalid_expression_pack', 'Expression packs can only be created from a neutral sprite slot.');
     }
     const seen = new Set();
     const out = [];
     for (const raw of expressions) {
         const expr = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-        if (!CANONICAL_PERSONA_EXPRESSIONS.includes(expr)) {
-            throw new StoreError(400, 'invalid_expression_pack', 'Every expression in a Persona pack must be a canonical expression.');
+        if (!WORKSHOP_FACES.includes(expr)) {
+            throw new StoreError(400, 'invalid_expression_pack', 'Every expression in a pack must be a canonical expression.');
         }
         if (seen.has(expr)) {
             throw new StoreError(400, 'invalid_expression_pack', 'Each expression in a Persona pack must be distinct.');
@@ -599,18 +611,23 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
                 const expr = slot.slice(3);
                 expression = expr === 'default' ? 'neutral' : expr;
             }
-        } else if (slot.startsWith('party:')) {
-            const id = slot.slice(6);
+        } else if (/^(party|cast|enemy):/.test(slot)) {
+            // Character slots carry an optional face: cast:<id>:<face>.
+            const [, , face] = slot.split(':');
+            if (!expression) expression = face || 'neutral';
+        }
+        if (slot.startsWith('party:')) {
+            const id = slot.split(':')[1];
             const member = state?.party?.members?.[id];
             if (!actorName) actorName = member?.name || id;
             if (!actorRole) actorRole = member?.role || 'party companion';
         } else if (slot.startsWith('cast:')) {
-            const id = slot.slice(5);
+            const id = slot.split(':')[1];
             const npc = (world?.sealed?.cast ?? []).find(entry => entry.id === id);
             if (!actorName) actorName = npc?.name || id;
             if (!actorRole) actorRole = npc?.role || 'story character';
         } else if (slot.startsWith('enemy:')) {
-            const id = slot.slice(6);
+            const id = slot.split(':')[1];
             const actors = state?.battle?.actors && typeof state.battle.actors === 'object'
                 ? Object.values(state.battle.actors)
                 : [];
@@ -729,8 +746,8 @@ export function prepareCampaignQigRequest({
 
     const wantsReference = Boolean(useEditMode || useReference || (isGmOutfit && referenceSource === 'gm'));
     if (referenceSource !== null && referenceSource !== undefined && referenceSource !== '') {
-        if (referenceSource !== 'persona' && referenceSource !== 'asset' && referenceSource !== 'gm') {
-            throw new StoreError(400, 'bad_reference', 'Reference source must be persona, asset, or gm.');
+        if (!['persona', 'asset', 'gm', 'cast'].includes(referenceSource)) {
+            throw new StoreError(400, 'bad_reference', 'Reference source must be persona, asset, cast, or gm.');
         }
         if (!wantsReference) {
             throw new StoreError(400, 'reference_not_enabled', 'Enable reference mode before choosing a reference source.');
@@ -773,6 +790,15 @@ export function prepareCampaignQigRequest({
                     source: 'gm',
                 };
                 resolvedRefSource = 'gm';
+            }
+        } else if (effectiveSource === 'cast') {
+            const actorId = String(targetSlot || '').split(':')[1] || '';
+            const castId = loaded.state?.party?.members?.[actorId]?.castId || actorId;
+            const member = readCampaignCast(loaded.dir)?.members?.find(entry => entry.id === castId);
+            const castBytes = member?.portraitFile ? readCampaignAsset(loaded.dir, member.portraitFile) : null;
+            if (castBytes?.length && status.supportsEditing) {
+                editReference = { base64: castBytes.toString('base64'), mimeType: detectImageMime(castBytes), source: 'cast' };
+                resolvedRefSource = 'cast';
             }
         } else if (effectiveSource === 'persona') {
             if (referenceAssetId) {
@@ -904,6 +930,58 @@ export function prepareCampaignQigRequest({
         label: cleanSnippet(label || (isGmOutfit ? fallbackLabel : (isPersonaSlot ? fallbackLabel : subject)) || fallbackLabel, 80) || fallbackLabel,
         expectedLocationId: slotContext.targetLocationId,
         sceneLocationAtStart: loaded.state?.scene?.location || null,
+    };
+}
+
+/**
+ * Prepares a Workshop sprite request that is not tied to a campaign, for the
+ * account Library (personas, Game Masters and characters before play).
+ */
+export function prepareLibraryQigRequest({
+    root = null,
+    directories = null,
+    name = '',
+    role = '',
+    subject = '',
+    face = 'neutral',
+    styleNote = '',
+    chromaKey = 'magenta',
+    referenceBytes = null,
+    gm = null,
+    cutout = true,
+    settingsOverride = null,
+} = {}) {
+    const status = getQigStatus({ directories, settingsOverride });
+    if (!status.available) {
+        const code = status.code === 'disabled' ? 'qig_disabled' : 'qig_not_configured';
+        throw new StoreError(409, code, status.guidance || DEFAULT_QIG_GUIDANCE);
+    }
+    const settings = applyAspectSettings(settingsOverride || readQigSettingsDirect(directories) || {}, 'sprite');
+    const refBytes = referenceBytes?.length ? referenceBytes : (gm ? readGmReferenceBytes(root, gm) : null);
+    const editReference = refBytes && status.supportsEditing
+        ? { base64: refBytes.toString('base64'), mimeType: detectImageMime(refBytes), source: 'library' }
+        : null;
+    const cleanName = cleanSnippet(name, 80) || 'Character';
+    const promptSpec = buildSpritePrompt({
+        subject: [cleanName, cleanSnippet(subject, 200)].filter(Boolean).join(', '),
+        actorName: cleanName,
+        actorRole: cleanSnippet(role, 60),
+        expression: face,
+        styleNote: cleanSnippet(styleNote, 240),
+        backdropColor: chromaKey === 'green' ? 'green' : 'magenta',
+        editMode: Boolean(editReference),
+    });
+    return {
+        campaignId: '',
+        purpose: 'slot',
+        kind: 'sprite',
+        slot: null,
+        status,
+        settings,
+        promptSpec,
+        editReference,
+        cutout: cutout !== false,
+        label: cleanSnippet(`${cleanName} (${face})`, 80),
     };
 }
 

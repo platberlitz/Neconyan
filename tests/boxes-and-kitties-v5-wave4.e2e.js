@@ -154,11 +154,11 @@ async function runWave4Flow(page, { phone, tag, isWebKit = false }) {
     await press(page, personaBtn, phone);
     await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 15000 });
 
-    // Confirm 'My Persona' slot & 12-face expression strip are rendered.
-    const personaSlot = page.locator(`${ROOT} .bk-as-persona-entry[data-bk-slot="pc:neutral"]`);
+    // Confirm the Workshop opens straight on the Persona with all 14 expression tiles and the batch control.
+    const personaSlot = page.locator(`${ROOT} .bk-ws-person[data-bk-key="pc"]`);
     await expect(personaSlot).toBeVisible({ timeout: 10000 });
-    await expect(page.locator(`${ROOT} .bk-as-expr-chip`)).toHaveCount(12);
-    await expect(page.locator(`${ROOT} .bk-as-pack-box`)).toBeVisible();
+    await expect(page.locator(`${ROOT} .bk-ws-face`)).toHaveCount(14);
+    await expect(page.locator(`${ROOT} .bk-ws-batch`)).toBeVisible();
 
     // Upload a real Persona neutral sprite through the live API and refresh Asset Studio.
     const uploadResult = await uploadPersonaSprite(page, activeCampaignId);

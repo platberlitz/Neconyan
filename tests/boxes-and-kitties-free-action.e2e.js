@@ -375,7 +375,7 @@ test('desktop Table Studio toggles pill and bar without hiding free actions, pas
         await settle(page);
     }
 
-    // Verify Sprite & Background Studio QIG 4-cap auto-art toggle and non-blocking queue UI.
+    // Verify the Workshop Backgrounds tab QIG 4-cap auto-art toggle and non-blocking queue UI.
     const assetRoute = '**/api/boxes-and-kitties/campaigns/*/assets';
     const artJobsRoute = '**/api/boxes-and-kitties/campaigns/*/assets/jobs';
     const mockArtJobs = {
@@ -399,6 +399,7 @@ test('desktop Table Studio toggles pill and bar without hiding free actions, pas
         await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
         await press(page, page.locator(`${ROOT} .bk-menu .bk-asset-studio-open`), phone);
         await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 30000 });
+        await press(page, page.locator(`${ROOT} .bk-ws-tabs [data-bk-tab='backgrounds']`), phone);
         await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-source='qig']`), phone);
         await expect(page.locator(`${ROOT} .bk-asset-studio`)).toContainText('Drawing 1 image in background');
         await expect(page.locator(`${ROOT} .bk-asset-studio`)).toContainText('1 / 4 used');

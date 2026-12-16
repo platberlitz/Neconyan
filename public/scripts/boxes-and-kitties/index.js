@@ -470,7 +470,7 @@ function showHall(state) {
                 activateCampaign: (campaign, trigger) => void activateCampaignAction(state, campaign, trigger),
                 removeCampaign: (campaign, trigger) => void removeCampaignAction(state, campaign, trigger),
                 studio: () => void showStudio(state, {}),
-                artPacks: () => void showArtPacks(state, {}),
+                workshop: () => void showAssetStudio(state, {}),
             },
         }));
     });
@@ -500,7 +500,7 @@ async function showTable(state, view) {
             studio: focus => void showStudio(state, { campaignId: view.id, focus: typeof focus === 'string' ? focus : '' }),
             safeLook: () => void lookControls(state).resetCustomCss(view.id),
             artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
-            assetStudio: (slot = '') => void showAssetStudio(state, { campaignId: view.id, slot }),
+            assetStudio: slot => void showAssetStudio(state, { campaignId: view.id, slot: typeof slot === 'string' ? slot : '' }),
             ensureBattleStyles,
         },
     });

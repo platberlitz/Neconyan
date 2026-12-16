@@ -476,12 +476,12 @@ export const SCHEMAS = Object.freeze({
         chromaKey: { check: value => value === 'magenta' || value === 'green', code: 'bad_chroma_key' },
         cutout: { check: isBoolean, code: 'bad_cutout' },
         useReference: { check: isBoolean, code: 'bad_request' },
-        referenceSource: { check: value => value === null || value === 'persona' || value === 'asset' || value === 'gm', code: 'bad_reference' },
+        referenceSource: { check: value => value === null || ['persona', 'asset', 'gm', 'cast'].includes(value), code: 'bad_reference' },
         referenceAssetId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,40}$/.test(value)), code: 'bad_asset_id' },
         expressions: {
             check: value => Array.isArray(value)
                 && value.length >= 1
-                && value.length <= 4
+                && value.length <= 14
                 && value.every(item => typeof item === 'string' && /^[a-z][a-z-]{0,23}$/.test(item)),
             code: 'invalid_expression_pack',
         },
@@ -510,6 +510,18 @@ export const SCHEMAS = Object.freeze({
         },
         focalX: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
         focalY: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
+    }),
+    workshop: closed({
+        campaignId: { check: value => value === null || (typeof value === 'string' && value.length <= 40), code: 'bad_campaign' },
+        target: { check: isPlainObject, code: 'bad_target' },
+        expressions: { check: value => Array.isArray(value) && value.length <= 14 && value.every(item => typeof item === 'string' && item.length <= 24), code: 'bad_faces' },
+        expression: { check: isString(24), code: 'bad_faces' },
+        details: { check: isString(400), code: 'bad_asset_subject' },
+        chromaKey: { check: value => value === 'magenta' || value === 'green', code: 'bad_chroma_key' },
+        cutout: { check: isBoolean, code: 'bad_cutout' },
+        data: { check: value => typeof value === 'string' && value.length > 0, code: 'missing_image' },
+        groupId: { check: isString(64), code: 'bad_request' },
+        action: { check: isString(16), code: 'bad_action' },
     }),
     artAssign: closed({
         slot: { required: true, check: value => typeof value === 'string' && value.length > 0 && value.length <= 64, code: 'bad_slot' },
@@ -593,6 +605,7 @@ const QUERIES = Object.freeze({
     artAsset: ['variant', 'v'],
     stream: ['after'],
     castLibrary: ['q', 'tag', 'cursor', 'limit'],
+    workshop: ['campaign', 'q'],
     castList: ['cursor', 'limit'],
 });
 
@@ -1170,6 +1183,40 @@ router.delete('/campaigns/:id/assets/:assetId', route(QUERIES.none, async (reque
     response.json(result);
 }));
 
+const workshopQuery = request => ({
+    campaignId: typeof request.query.campaign === 'string' ? request.query.campaign.slice(0, 40) : '',
+    q: typeof request.query.q === 'string' ? request.query.q.slice(0, 120) : '',
+});
+
+router.get('/workshop', route(QUERIES.workshop, async (request, response) => {
+    response.json(await bk.workshopRoster(accountRoot(request), workshopQuery(request)));
+}));
+
+router.get('/workshop/jobs', route(QUERIES.workshop, async (request, response) => {
+    response.json(await bk.workshopJobs(accountRoot(request), workshopQuery(request)));
+}));
+
+for (const [action, run, status] of [
+    ['generate', bk.workshopGenerate, 202],
+    ['upload', bk.workshopUpload, 201],
+    ['clear', bk.workshopClear, 200],
+    ['jobs/control', bk.workshopControl, 200],
+    ['library', bk.workshopLibrary, 200],
+]) {
+    router.post(`/workshop/${action}`, route(QUERIES.none, async (request, response) => {
+        const body = SCHEMAS.workshop(request.body ?? {});
+        response.status(status).json(await run(accountRoot(request), body));
+    }));
+}
+
+router.get('/library/assets/:assetId', route(QUERIES.portrait, async (request, response) => {
+    const picture = await bk.readLibraryAsset(accountRoot(request), request.params.assetId);
+    response.setHeader('Content-Type', picture.mime);
+    response.setHeader('Cache-Control', 'private, no-cache');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.status(200).send(picture.bytes);
+}));
+
 router.get('/archive', route(QUERIES.archive, async (request, response) => {
     const cursor = intQuery(request.query.cursor, { min: 0, max: 999_999, fallback: 0, code: 'bad_cursor' });
     const limit = intQuery(request.query.limit, { min: 1, max: 100, fallback: 20, code: 'bad_limit' });
@@ -1363,6 +1410,14 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/load',
     'POST /campaigns/:id/activate',
     'GET /cast-library',
+    'GET /workshop',
+    'GET /workshop/jobs',
+    'POST /workshop/generate',
+    'POST /workshop/upload',
+    'POST /workshop/clear',
+    'POST /workshop/jobs/control',
+    'POST /workshop/library',
+    'GET /library/assets/:assetId',
     'POST /cast-selections',
     'GET /cast-selections/:id',
     'PUT /cast-selections/:id',

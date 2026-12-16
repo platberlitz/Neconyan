@@ -306,12 +306,19 @@ test('accessibility, keyboard navigation, contrast, Windows 98 and Kittyless swe
     await useStyle(page, 'calico');
     await useTheme(page, 'Neconyan Calico');
 
-    // Sprite & Background Studio accessibility & layout
+    // Workshop accessibility & layout: people list, person workspace, Backgrounds tab
     await openMenuAction(page, '.bk-asset-studio-open', false);
-    await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 20000 });
+    await expect(page.locator(`${ROOT} .bk-workshop .bk-ws-row`).first()).toBeVisible({ timeout: 20000 });
     await settle(page);
     expect(await a11yAudit(page)).toEqual([]);
     expect(await layoutProblems(page, { phone: false })).toEqual([]);
+    await press(page, page.locator(`${ROOT} .bk-ws-row[data-bk-key='pc']`), false);
+    await expect(page.locator(`${ROOT} .bk-ws-face`)).toHaveCount(14, { timeout: 20000 });
+    await settle(page);
+    expect(await a11yAudit(page)).toEqual([]);
+    expect(await layoutProblems(page, { phone: false })).toEqual([]);
+    await press(page, page.locator(`${ROOT} .bk-ws-tabs [data-bk-tab='backgrounds']`), false);
+    await expect(page.locator(`${ROOT} .bk-as-source-tabs`)).toBeVisible({ timeout: 20000 });
     const firstSourceTab = page.locator(`${ROOT} .bk-as-source-tabs [role="tab"]`).first();
     await firstSourceTab.focus();
     await page.keyboard.press('ArrowRight');

@@ -1,4 +1,4 @@
-/* Single actor/speaker portrait resolver shared by battle, stage, party, trackers and beats. */
+/* Shared actor portrait resolver. */
 import { personaPortraitOf, personaSpriteArtOf, safePortraitUrl, spriteFor } from './gm-face.js';
 
 const CAT_RE = /(?:^|\/)(?:gm|ally|enemy|villain|cast|npcs?|pc|custom)-[a-z0-9-]+\.(?:png|webp|jpe?g)(?:$|[?#])/i;
@@ -19,7 +19,7 @@ export function monogramOf(name) {
 
 export function partyLookup(view, id) {
     if (!id) return null;
-    const m = Array.isArray(view?.state?.party) ? view.state.party : view?.state?.party?.members;
+    const p = view?.state?.party, m = Array.isArray(p) ? p : p?.members || [...(p?.active || []), ...(p?.reserve || [])];
     if (Array.isArray(m)) return m.find(e => e && (e.id === id || e.npcId === id)) || null;
     return m && typeof m === 'object' ? (m[id] || Object.values(m).find(e => e && (e.id === id || e.npcId === id)) || null) : null;
 }
@@ -106,9 +106,10 @@ export function resolveActorArt(view, actor, opts = {}) {
     const m = monogramOf(w.name || mem?.name || castLookup(view, cid)?.name || invitedOf(view, cid)?.name || id);
     const kind = inferKind(w, view);
     const expr = String(opts.expression || w.expression || '').trim();
-    const hpNow = Number(w.health?.now);
-    const hpMax = Number(w.health?.max);
-    const struck = Boolean(opts.struck || w.alive === false || (Number.isFinite(hpNow) && Number.isFinite(hpMax) && hpMax > 0 && hpNow <= hpMax * 0.4));
+    const hpNow = Number(w.health?.now ?? w.hp);
+    const hpMax = Number(w.health?.max ?? w.hpMax);
+    const ex = b => (expr && b ? `${b}:${expr}` : '');
+    const struck = Boolean(opts.struck || w.alive === false || w.downed || (Number.isFinite(hpNow) && Number.isFinite(hpMax) && hpMax > 0 && hpNow <= hpMax * 0.4));
 
     if (kind === 'pc') {
         if (opts.respectStagePersona && view?.stage?.persona === 'hide') return mono(m, 'hidden');
@@ -142,11 +143,11 @@ export function resolveActorArt(view, actor, opts = {}) {
     if (kind === 'foe') {
         const s = id ? `enemy:${id}` : '';
         const dir = w.portraitUrl || w.spriteUrl || w.portrait;
-        return assigned(view, [s], m) || (safePortraitUrl(dir) ? pack(dir, 'foe-direct', m, focusFor(view, s)) : null) || (s ? slotArt(view, s, m, 'foe-matched') : null) || mono(m);
+        return assigned(view, [ex(s), s], m) || (safePortraitUrl(dir) ? pack(dir, 'foe-direct', m, focusFor(view, s)) : null) || (s ? slotArt(view, s, m, 'foe-matched') : null) || mono(m);
     }
 
     const slots = [id ? `party:${id}` : '', id ? `cast:${id}` : '', cid && cid !== id ? `cast:${cid}` : ''];
-    const ov = assigned(view, slots, m);
+    const ov = assigned(view, [ex(id && `party:${id}`), ex(`cast:${cid}`), ...slots], m);
     if (ov) return ov;
 
     const inv = invitedOf(view, cid) || (id && id !== cid ? invitedOf(view, id) : null);

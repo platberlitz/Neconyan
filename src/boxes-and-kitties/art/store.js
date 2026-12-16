@@ -35,9 +35,18 @@ export const GM_EXPRESSIONS = Object.freeze([
     ...GM_COMBAT_SLOTS,
     ...Object.keys(GM_EXPRESSION_ALIASES),
 ]);
+// Workshop face order: Core 6 first, then the rest of the 14.
+export const WORKSHOP_FACES = Object.freeze([
+    'neutral', 'pleased', 'worried', 'grim', 'smug', 'shocked',
+    'flustered', 'wince', 'laughing', 'thinking', 'proud', 'mourning',
+    ...GM_COMBAT_SLOTS,
+]);
+export const CORE_FACES = Object.freeze(WORKSHOP_FACES.slice(0, 6));
 const GM_EXPRESSION_SET = new Set(GM_EXPRESSIONS);
-const PERSONA_EXPRESSION_SET = new Set(CANONICAL_PERSONA_EXPRESSIONS);
+const PERSONA_EXPRESSION_SET = new Set(WORKSHOP_FACES);
 const SLOT_KEY_PATTERN = /^[a-z0-9_-]{1,48}$/;
+const ASSET_SOURCES = new Set(['qig', 'upload', 'library']);
+const assetSource = value => (ASSET_SOURCES.has(value) ? value : 'upload');
 
 export function assertAssetId(assetId) {
     if (typeof assetId !== 'string' || !ASSET_ID_PATTERN.test(assetId)) {
@@ -77,8 +86,12 @@ export function validateSlot(slot) {
         return { slot, group, key, kind: 'sprite' };
     }
     if (group === 'party' || group === 'cast' || group === 'enemy') {
-        if (!SLOT_KEY_PATTERN.test(key)) throw new StoreError(400, 'bad_slot', 'That character slot is not valid.');
-        return { slot, group, key, kind: 'sprite' };
+        // `cast:<id>` is the base (neutral) sprite; `cast:<id>:<face>` holds one expression.
+        const [actorId, face, extra] = key.split(':');
+        if (extra !== undefined || !SLOT_KEY_PATTERN.test(actorId) || (face !== undefined && (face === 'neutral' || !PERSONA_EXPRESSION_SET.has(face)))) {
+            throw new StoreError(400, 'bad_slot', 'That character slot is not valid.');
+        }
+        return { slot, group, key, kind: 'sprite', actorId, face: face || 'neutral' };
     }
     throw new StoreError(400, 'bad_slot', 'That artwork slot is not valid.');
 }
@@ -168,7 +181,7 @@ export function publicAssetRecord(campaignId, item) {
         id: item.id,
         url: campaignAssetUrl(campaignId, item.id),
         kind: item.kind === 'sprite' ? 'sprite' : 'background',
-        source: item.source === 'qig' ? 'qig' : 'upload',
+        source: assetSource(item.source),
         label: String(item.label || '').slice(0, 120),
         prompt: item.prompt ? String(item.prompt).slice(0, 600) : null,
         model: item.model ? String(item.model).slice(0, 120) : null,
@@ -187,7 +200,7 @@ export function publicAssetRecord(campaignId, item) {
         sha256: String(item.sha256 || ''),
         createdAt: item.createdAt || null,
         provenance: {
-            source: item.source === 'qig' ? 'qig' : 'upload',
+            source: assetSource(item.source),
             kind: item.kind === 'sprite' ? 'sprite' : 'background',
             prompt: item.prompt ? String(item.prompt).slice(0, 600) : null,
             provider: item.provider ? String(item.provider).slice(0, 64) : null,
@@ -201,7 +214,7 @@ export function publicAssetRecord(campaignId, item) {
 }
 
 export function createAssetId(prefix = 'upl') {
-    const clean = prefix === 'qig' ? 'qig' : 'upl';
+    const clean = prefix === 'qig' || prefix === 'lib' ? prefix : 'upl';
     return `${clean}-${newId().slice(0, 12)}`;
 }
 
@@ -236,7 +249,7 @@ export function saveCampaignAsset(root, id, {
         id: assetId,
         file: fileName,
         kind: kind === 'sprite' ? 'sprite' : 'background',
-        source: source === 'qig' ? 'qig' : 'upload',
+        source: assetSource(source),
         label: String(label || (kind === 'sprite' ? 'Custom sprite' : 'Custom background')).trim().slice(0, 120),
         prompt: prompt ? String(prompt).slice(0, 600) : null,
         model: model ? String(model).slice(0, 120) : null,
@@ -426,7 +439,7 @@ export function assignCampaignAssetSlot(root, id, { slot, assetId = null, focalX
             assetId,
             url: campaignAssetUrl(id, assetId),
             kind: parsed.kind,
-            source: entry.source === 'qig' ? 'qig' : 'upload',
+            source: assetSource(entry.source),
             focalX: fx,
             focalY: fy,
             cutout: Boolean(entry.cutout),

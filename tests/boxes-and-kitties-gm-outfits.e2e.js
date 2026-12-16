@@ -250,10 +250,9 @@ for (const device of ['phone', 'desktop']) {
         await press(page, page.locator(`${ROOT} .bk-menu .bk-asset-studio-open`), phone);
         await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 30000 });
 
-        await press(page, page.locator(`${ROOT} .bk-asset-studio .bk-as-tab`, { hasText: 'Sprites' }), phone);
-        const gmNeutralSlot = page.locator(`${ROOT} .bk-asset-studio [data-bk-slot='gm:neutral']`);
-        await expect(gmNeutralSlot).toBeVisible();
-        await press(page, gmNeutralSlot, phone);
+        const gmRow = page.locator(`${ROOT} .bk-workshop .bk-ws-row[data-bk-key='gm']`);
+        await expect(gmRow).toBeVisible();
+        await press(page, gmRow, phone);
 
         const studioSwitch = page.locator('#bk-as-match-gm-outfit');
         await expect(studioSwitch).toBeVisible();

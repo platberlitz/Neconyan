@@ -8,7 +8,7 @@ import { Jimp } from '../src/jimp.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, layoutProblems, openAccount, openMode, press,
+    ROOT, beginCampaign, goToSetupStep, layoutProblems, openAccount, openMode, press,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 // Phase 4 Wave 4B browser coverage:
@@ -266,21 +266,24 @@ for (const device of ['phone', 'desktop']) {
         // 1. Entry point from Setup + honest unconfigured QIG status (never opens #qig-setup-wizard)
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
         await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+        await goToSetupStep(page, 'character', phone);
+        await page.locator('#bk-setup-name').fill('Draft Keeper');
         const setupStudioBtn = page.locator(`${ROOT} .bk-setup .bk-asset-studio-open`);
         await expect(setupStudioBtn).toBeVisible();
+        await expect(setupStudioBtn).toContainText('Prepare cast & sprites');
         await press(page, setupStudioBtn, phone);
-        await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 15000 });
-        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-source='qig']`), phone);
-        await expect(page.locator(`${ROOT} .bk-as-status-card`)).toHaveAttribute('data-bk-ready', 'false');
-        await expect(page.locator(`${ROOT} .bk-as-status-card`)).toContainText(/Not configured|unavailable/i);
+        await expect(page.locator(`${ROOT} .bk-workshop .bk-ws-row`).first()).toBeVisible({ timeout: 15000 });
+        await expect(page.locator(`${ROOT} .bk-workshop .bk-ws-note`).first()).toBeVisible();
+        await expect(page.locator(`${ROOT} .bk-ws-tabs [data-bk-tab='backgrounds']`)).toHaveCount(0);
         await expect(page.locator('#qig-setup-wizard')).toHaveCount(0);
         await settleCssTransitions(page);
         expect(await layoutProblems(page)).toEqual([]);
         expect(await assertCleanTapTargets(page, phone)).toEqual([]);
 
-        // Return to Setup -> Back to Hall -> start a fresh campaign
+        // Return to Setup with the draft intact -> Back to Hall -> start a fresh campaign
         await press(page, page.locator(`${ROOT} .bk-asset-studio .bk-back`), phone);
         await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+        await expect(page.locator('#bk-setup-name')).toHaveValue('Draft Keeper');
         await press(page, page.locator(`${ROOT} .bk-setup .bk-back`), phone);
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
 
@@ -293,6 +296,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 15000 });
 
         // Upload a custom scene background on the Backgrounds tab
+        await press(page, page.locator(`${ROOT} .bk-ws-tabs [data-bk-tab='backgrounds']`), phone);
         await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-source='upload']`), phone);
         await page.locator(`${ROOT} .bk-as-file-input`).setInputFiles({
             name: 'lantern-dusk.png',
@@ -308,9 +312,7 @@ for (const device of ['phone', 'desktop']) {
         await focalYSlider.fill('38');
         await focalYSlider.dispatchEvent('input');
         await press(page, page.locator(`${ROOT} .bk-as-upload-submit`), phone);
-        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='saved']`), phone);
         await expect(page.locator(`${ROOT} .bk-as-card[data-bk-assigned='true']`)).toBeVisible({ timeout: 20000 });
-        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='make']`), phone);
         await expect.poll(() => page.evaluate(() => {
             const imgs = [...document.querySelectorAll('#bk-root .bk-as-frame-bg')];
             return imgs.length === 2 && imgs.every(img => img.src.includes('/api/boxes-and-kitties/campaigns/') && img.complete && img.naturalWidth > 0);
@@ -320,22 +322,19 @@ for (const device of ['phone', 'desktop']) {
         expect(await assertCleanTapTargets(page, phone)).toEqual([]);
         await saveScreen(page, info, `m4b-studio-bg-${device}`);
 
-        // 3. Switch to Sprites tab and upload a chroma-key sprite with cut-out enabled
-        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-tab='sprite']`), phone);
-        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-source='upload']`), phone);
-        await expect(page.locator(`${ROOT} .bk-as-upload-cutout`)).toBeChecked();
-        await page.locator(`${ROOT} .bk-as-file-input`).setInputFiles({
+        // 3. Switch to Sprites, open the Game Master and upload a chroma-key sprite (cut out automatically)
+        await press(page, page.locator(`${ROOT} .bk-ws-tabs [data-bk-tab='sprites']`), phone);
+        await press(page, page.locator(`${ROOT} .bk-ws-row[data-bk-key='gm']`), phone);
+        await expect(page.locator(`${ROOT} .bk-ws-person[data-bk-key='gm']`)).toBeVisible({ timeout: 15000 });
+        await page.locator(`${ROOT} .bk-ws-person .bk-as-file-input`).setInputFiles({
             name: 'bramble-gm.png',
             mimeType: 'image/png',
             buffer: customSpritePng,
         });
-        await press(page, page.locator(`${ROOT} .bk-as-upload-submit`), phone);
-        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='saved']`), phone);
-        await expect(page.locator(`${ROOT} .bk-as-card[data-bk-assigned='true']`)).toBeVisible({ timeout: 20000 });
-        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='make']`), phone);
+        await expect(page.locator(`${ROOT} .bk-ws-face[data-bk-face='neutral']`)).toHaveAttribute('data-bk-state', 'custom', { timeout: 20000 });
         await expect.poll(() => page.evaluate(() => {
-            const imgs = [...document.querySelectorAll('#bk-root .bk-as-frame-sprite')];
-            return imgs.length === 2 && imgs.every(img => img.src.includes('/api/boxes-and-kitties/campaigns/') && img.complete && img.naturalWidth > 0);
+            const img = document.querySelector('#bk-root .bk-ws-stand-img');
+            return Boolean(img && img.src.includes('/api/boxes-and-kitties/campaigns/') && img.complete && img.naturalWidth > 0);
         })).toBe(true);
         await settleCssTransitions(page);
         expect(await layoutProblems(page)).toEqual([]);
@@ -373,10 +372,11 @@ for (const device of ['phone', 'desktop']) {
         await press(page, page.locator(`${ROOT} .bk-studio .bk-asset-studio-open`), phone);
         await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 15000 });
 
+        await press(page, page.locator(`${ROOT} .bk-ws-tabs [data-bk-tab='backgrounds']`), phone);
         await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-source='qig']`), phone);
         await expect(page.locator(`${ROOT} .bk-as-status-card`)).toHaveAttribute('data-bk-ready', 'true', { timeout: 15000 });
         await expect(page.locator(`${ROOT} .bk-as-qig-generate`)).toBeEnabled();
-        await page.locator(`${ROOT} .bk-as-textarea`).fill('Misty harbour lighthouse beam over dark teal waves');
+        await page.locator(`${ROOT} .bk-as-textarea:not(#bk-as-art-instructions)`).fill('Misty harbour lighthouse beam over dark teal waves');
         await settleCssTransitions(page);
         expect(await layoutProblems(page)).toEqual([]);
         await saveScreen(page, info, `m4b-studio-qig-${device}`);
@@ -386,9 +386,8 @@ for (const device of ['phone', 'desktop']) {
             press(page, page.locator(`${ROOT} .bk-as-qig-generate`), phone),
         ]);
         const genBody = await genRes.json().catch(() => ({}));
-        expect(genRes.status(), JSON.stringify(genBody)).toBe(201);
+        expect([201, 202], JSON.stringify(genBody)).toContain(genRes.status());
         await expect.poll(() => mockImageServer.requests.length, { timeout: 20000 }).toBeGreaterThan(0);
-        await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-view='saved']`), phone);
         await expect(page.locator(`${ROOT} .bk-as-card`)).toHaveCount(2, { timeout: 20000 });
         await expect(page.locator(`${ROOT} .bk-as-card[data-bk-assigned='true']`)).toContainText(/Quick Image Gen/i);
 

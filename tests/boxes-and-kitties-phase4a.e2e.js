@@ -285,8 +285,11 @@ for (const device of ['phone', 'desktop']) {
         await openMode(page);
 
         // 1. M4.1 - Art Packs Manager: open from Hall, download Cosy Mystery pack, verify status & layout
-        const artBtn = page.locator(`${ROOT} .bk-art-open`);
-        await expect(artBtn).toBeVisible();
+        const workshopBtn = page.locator(`${ROOT} .bk-workshop-open`);
+        await expect(workshopBtn).toBeVisible();
+        await press(page, workshopBtn, phone);
+        const artBtn = page.locator(`${ROOT} .bk-workshop .bk-art-open`);
+        await expect(artBtn).toBeVisible({ timeout: 15000 });
         await press(page, artBtn, phone);
         await expect(page.locator(`${ROOT} .bk-art-packs`)).toBeVisible({ timeout: 15000 });
         await settleCssTransitions(page);
@@ -304,7 +307,7 @@ for (const device of ['phone', 'desktop']) {
         await saveScreen(page, info, `m4a-art-packs-${device}`);
 
         // Navigate back to Hall -> New game (Setup)
-        await press(page, page.locator(`${ROOT} .bk-art-packs .bk-back`), phone);
+        await press(page, page.locator(`${ROOT} .bk-ws-head .bk-back`), phone);
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
         await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();

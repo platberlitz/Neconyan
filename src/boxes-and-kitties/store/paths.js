@@ -87,6 +87,11 @@ export function settingsPath(root) {
     return inside(root, 'settings.json');
 }
 
+// Account-level sprite Library shared by every campaign (Workshop).
+export function libraryDir(root) {
+    return inside(root, 'library');
+}
+
 export function campaignsDir(root) {
     return inside(root, 'campaigns');
 }

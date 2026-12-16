@@ -149,6 +149,11 @@ function readSource(directories, lease, id) {
     return { id, name, file, descriptor: descriptorFor(settings, id) };
 }
 
+/** Avatar bytes of one persona, used as the Workshop sprite reference. */
+export function personaAvatarBytes(directories, id) {
+    return readAccount(directories, lease => readSource(directories, lease, id).file.bytes);
+}
+
 function hasAvatarFile(directories, id) {
     try {
         return Boolean(directories?.avatars) && fs.statSync(path.join(directories.avatars, id)).isFile();

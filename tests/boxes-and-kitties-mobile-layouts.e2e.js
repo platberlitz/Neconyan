@@ -431,39 +431,35 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
     });
     expect(studioSpriteLoaded).toBe(true);
 
-    // 6. Asset Studio (upload a real portrait sprite and verify thumbnail fits inside its 16/10 box!)
+    // 6. Workshop (upload a real portrait sprite as the Persona base and verify it fits its standing frame!)
     await press(page, page.locator(`${ROOT} .bk-studio-back`), true);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await press(page, page.locator(`${ROOT} .bk-menu-button`), true);
     await press(page, page.locator(`${ROOT} .bk-menu .bk-asset-studio-open`), true);
     await expect(page.locator(`${ROOT} .bk-asset-studio`)).toBeVisible({ timeout: 30000 });
-    await press(page, page.locator(`${ROOT} .bk-asset-studio .bk-as-tab`, { hasText: 'Sprites' }), true);
-    await press(page, page.locator(`${ROOT} .bk-asset-studio .bk-as-tab`, { hasText: 'Upload' }), true);
+    await press(page, page.locator(`${ROOT} .bk-ws-row[data-bk-key='pc']`), true);
     const spriteFile = new URL('../public/img/boxes-and-kitties/core/gm-beau-neutral.webp', import.meta.url).pathname;
-    await page.locator(`${ROOT} .bk-as-file-input`).setInputFiles(spriteFile);
-    await expect(page.locator(`${ROOT} .bk-as-upload-submit`)).toBeEnabled({ timeout: 15000 });
-    await press(page, page.locator(`${ROOT} .bk-as-upload-submit`), true);
-    const savedTab = page.locator(`${ROOT} .bk-as-tab[data-bk-view="saved"]`);
-    await expect(savedTab).toContainText('1', { timeout: 20000 });
-    await press(page, savedTab, true);
-    await expect(page.locator(`${ROOT} .bk-as-thumb-wrap[data-bk-kind="sprite"] .bk-as-thumb`).first()).toBeVisible({ timeout: 15000 });
-    await assertAllVisibleImagesHealthy('Asset Studio');
+    await page.locator(`${ROOT} .bk-ws-person .bk-as-file-input`).setInputFiles(spriteFile);
+    await expect(page.locator(`${ROOT} .bk-ws-face[data-bk-face='neutral']`)).toHaveAttribute('data-bk-state', 'custom', { timeout: 20000 });
+    await expect(page.locator(`${ROOT} .bk-ws-stand-img`)).toBeVisible({ timeout: 15000 });
+    await assertAllVisibleImagesHealthy('Workshop');
     const thumbFit = await page.evaluate(() => {
-        const wrap = document.querySelector('#bk-root .bk-as-thumb-wrap[data-bk-kind="sprite"]');
-        const img = wrap?.querySelector('.bk-as-thumb');
+        const wrap = document.querySelector('#bk-root .bk-ws-stand');
+        const img = wrap?.querySelector('.bk-ws-stand-img');
         const wr = wrap.getBoundingClientRect();
         const ir = img.getBoundingClientRect();
         return {
             wrapW: Math.round(wr.width),
-            wrapH: Math.round(wr.height),
             imgW: Math.round(ir.width),
             imgH: Math.round(ir.height),
             objectFit: getComputedStyle(img).objectFit,
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
         };
     });
-    expect(thumbFit.imgH).toBeLessThanOrEqual(thumbFit.wrapH + 2);
     expect(thumbFit.imgW).toBeLessThanOrEqual(thumbFit.wrapW + 2);
+    expect(thumbFit.imgH).toBeGreaterThan(100);
     expect(thumbFit.objectFit).toBe('contain');
+    expect(thumbFit.overflow).toBeLessThanOrEqual(0);
 
     // 7. Battle stage image health & medallion check via real createBattleView()
     const battleAudit = await page.evaluate(async () => {

@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import {
     CANONICAL_PERSONA_EXPRESSIONS,
+    WORKSHOP_FACES,
     listCampaignAssets,
     validateSlot,
 } from '../src/boxes-and-kitties/art/store.js';
@@ -133,18 +134,24 @@ test('validateSlot accepts all 12 canonical pc:<expression> slots and rejects in
     }
 });
 
-test('validatePersonaExpressionPack enforces up to 4 distinct canonical expressions on pc:neutral only', () => {
-    assert.equal(MAX_PERSONA_EXPRESSION_PACK, 4);
+test('validatePersonaExpressionPack allows all 14 distinct Workshop faces on a neutral sprite base only', () => {
+    assert.equal(MAX_PERSONA_EXPRESSION_PACK, 14);
     assert.deepEqual(
         validatePersonaExpressionPack({ slot: 'pc:neutral', kind: 'sprite', expressions: ['pleased', 'worried', 'shocked', 'smug'] }),
         ['pleased', 'worried', 'shocked', 'smug'],
     );
+    assert.equal(validatePersonaExpressionPack({ slot: 'gm:neutral', kind: 'sprite', expressions: [...WORKSHOP_FACES] }).length, 14);
+    assert.deepEqual(validatePersonaExpressionPack({ slot: 'cast:c-1', kind: 'sprite', expressions: ['neutral', 'combat-ready'] }), ['neutral', 'combat-ready']);
     assert.throws(
         () => validatePersonaExpressionPack({ slot: 'pc:pleased', kind: 'sprite', expressions: ['worried'] }),
         { code: 'invalid_expression_pack' },
     );
     assert.throws(
-        () => validatePersonaExpressionPack({ slot: 'pc:neutral', kind: 'sprite', expressions: ['neutral', 'pleased', 'worried', 'grim', 'smug'] }),
+        () => validatePersonaExpressionPack({ slot: 'cast:c-1:pleased', kind: 'sprite', expressions: ['worried'] }),
+        { code: 'invalid_expression_pack' },
+    );
+    assert.throws(
+        () => validatePersonaExpressionPack({ slot: 'pc:neutral', kind: 'sprite', expressions: [...WORKSHOP_FACES, 'neutral'] }),
         { code: 'invalid_expression_pack' },
     );
     assert.throws(

@@ -43,6 +43,7 @@ import {
     runCampaignQigProvider,
 } from './art/qig.js';
 import { createCampaignArtQueue } from './art/queue.js';
+import { createWorkshop } from './workshop.js';
 import { formatStagePropText } from './stage-prop-html.js';
 import {
     assignCampaignSlot,
@@ -293,9 +294,31 @@ const artQueue = createCampaignArtQueue({
     onStateChanged: (root, id) => {
         publishFresh(root, id);
     },
+    onCommitted: async (root, id, { committed, applyOutfit, library, expression, encoded }) => {
+        await workshop.autoSave(root, { library, expression, encoded }).catch(error => console.warn('[boxes-and-kitties] Library auto-save failed:', error?.message));
+        const groupId = committed?.asset?.outfitGroup?.groupId;
+        if (!applyOutfit || !groupId) return;
+        await withLock(campaignLockKey(root, id), () => {
+            if (isCampaignFenced(root, id)) return;
+            applyGeneratedOutfit(root, id, loadCampaign(root, id), groupId);
+        });
+        publishFresh(root, id);
+    },
     getQigRunner: () => qigOverride?.runner ?? null,
     getQigSettingsOverride: () => qigOverride?.settings ?? null,
     getArtInstructions: root => readSettings(root).values?.artInstructions ?? '',
+});
+
+const workshop = createWorkshop({
+    ready: accountRoot => ready(accountRoot),
+    listGms: accountRoot => listGms(accountRoot),
+    artQueue,
+    generateCampaignArtAsset: (...args) => generateCampaignArtAsset(...args),
+    publishFresh: (root, id) => publishFresh(root, id),
+    isFenced: (root, id) => isCampaignFenced(root, id),
+    withCampaignLock: (root, id, fn) => withLock(campaignLockKey(root, id), fn),
+    directoriesOf: root => accountDirectories.get(root) ?? null,
+    qigOverride: () => qigOverride,
 });
 
 function scheduleAutoArtCheck(root, id) {
@@ -2372,6 +2395,32 @@ export async function skipNarration(accountRoot, id) {
     });
 }
 
+// Wears a freshly generated GM genre outfit at the table. Callers hold the
+// campaign lock; both the direct and the queued generation paths use it.
+function applyGeneratedOutfit(root, id, fresh, groupId) {
+    if (!groupId || fresh.state?.status !== 'active') return fresh;
+    const nextTable = {
+        ...(fresh.state.table ?? {}),
+        matchGmOutfitToGenre: true,
+        gmOutfitChoice: { source: 'saved', groupId },
+    };
+    const nextState = commitEvents(root, id, fresh.state, [{
+        type: 'table.changed',
+        turn: fresh.state.turn,
+        data: { table: nextTable },
+    }], { at: now(), campaign: fresh.campaign });
+    return { ...fresh, state: nextState };
+}
+
+function savedGmOutfitsFor(manifest, campaign) {
+    return listSavedGmOutfits({
+        assetsManifest: manifest,
+        gmIdentity: campaign?.frozen?.gm?.id ?? null,
+        genreKey: campaign?.frozen?.wardrobeGenre ?? campaign?.frozen?.genre ?? null,
+        campaignId: campaign?.id ?? null,
+    });
+}
+
 function normaliseGmOutfitChoice(raw, loaded) {
     if (raw === null) return null;
     if (!raw || typeof raw !== 'object') return null;
@@ -2385,10 +2434,7 @@ function normaliseGmOutfitChoice(raw, loaded) {
             throw new PlayError(400, 'unknown_gm_outfit', 'Choose a saved GM outfit to apply.');
         }
         if (loaded?.dir) {
-            const manifest = readAssetManifest(loaded.dir);
-            const gmId = loaded.campaign?.frozen?.gm?.id ?? null;
-            const genreKey = loaded.campaign?.frozen?.wardrobeGenre ?? loaded.campaign?.frozen?.genre ?? null;
-            const saved = listSavedGmOutfits(manifest, { campaignId: loaded.campaign?.id, gmId, genreKey });
+            const saved = savedGmOutfitsFor(readAssetManifest(loaded.dir), loaded.campaign);
             if (!saved.some(entry => entry.groupId === groupId)) {
                 throw new PlayError(400, 'unknown_gm_outfit', 'That saved GM outfit is no longer available for this Game Master and genre.');
             }
@@ -2940,7 +2986,8 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             const joined = beginEvents(created.state, game, { frozenPowers: powers, companion });
             if (inStory) joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(frozen.gm, { tierId, genreId: genre.id }) } });
             const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);
-            const state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
+            let state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
+            if (workshop.copyOnBegin(root, created.id) > 0) state = loadCampaign(root, created.id).state;
             ensureOpeningJob(root, created.id);
             scheduleOpeningArt(root, created.id, body.openingArt, autoArt);
             const view = viewOf(root, created.id, { ...loaded, state }, world);
@@ -4549,7 +4596,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
             sceneBgInstalled: Boolean(baseArt?.sceneBgInstalled),
             gmSprites: baseGmSprites,
             gmAppearance,
-            savedGmOutfits: listSavedGmOutfits(assetsManifest, { campaignId: id, gmId: gm?.id, genreKey }),
+            savedGmOutfits: savedGmOutfitsFor(assetsManifest, loaded.campaign),
             matchGmOutfitToGenre: loaded.state?.table?.matchGmOutfitToGenre !== false,
             gmOutfitChoice: loaded.state?.table?.gmOutfitChoice ? clone(loaded.state.table.gmOutfitChoice) : null,
             wardrobeGenre: genreKey,
@@ -4667,6 +4714,16 @@ export async function readCampaignArtAsset(accountRoot, id, assetId) {
     return readCampaignAssetById(root, id, assetId);
 }
 
+/** Workshop: people roster, sprite sets and the account Library. */
+export const workshopRoster = (accountRoot, query) => workshop.roster(accountRoot, query);
+export const workshopGenerate = (accountRoot, body) => workshop.generate(accountRoot, body);
+export const workshopJobs = (accountRoot, query) => workshop.jobs(accountRoot, query);
+export const workshopControl = (accountRoot, body) => workshop.control(accountRoot, body);
+export const workshopUpload = (accountRoot, body) => workshop.upload(accountRoot, body);
+export const workshopClear = (accountRoot, body) => workshop.clear(accountRoot, body);
+export const workshopLibrary = (accountRoot, body) => workshop.library(accountRoot, body);
+export const readLibraryAsset = (accountRoot, assetId) => workshop.libraryAsset(accountRoot, assetId);
+
 export async function listCampaignArtJobs(accountRoot, id) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
@@ -4720,6 +4777,8 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         referenceAssetId: body?.referenceAssetId ?? null,
         focal: body?.focal,
         autoAssign: body?.autoAssign !== undefined ? Boolean(body.autoAssign) : (purpose !== 'gm-outfit'),
+        chainReference: Boolean(options.chainReference),
+        library: options.library ?? null,
     };
 
     if (body?.expressions !== undefined) {
@@ -4756,6 +4815,7 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
             autoLimit,
             qigRunner: options.qigRunner ?? qigOverride?.runner ?? null,
             settingsOverride: options.settingsOverride ?? qigOverride?.settings ?? null,
+            applyOutfit: purpose === 'gm-outfit' && body?.applyOutfit !== false,
         });
         return { background: true, ...queued };
     }
@@ -4796,18 +4856,8 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
             encoded,
         });
         let fresh = loadCampaign(root, id);
-        if (purpose === 'gm-outfit' && body?.applyOutfit !== false && generated.asset?.outfitGroup?.groupId && fresh.state?.status === 'active') {
-            const nextTable = {
-                ...(fresh.state.table ?? {}),
-                matchGmOutfitToGenre: true,
-                gmOutfitChoice: { source: 'saved', groupId: generated.asset.outfitGroup.groupId },
-            };
-            const nextState = commitEvents(root, id, fresh.state, [{
-                type: 'table.changed',
-                turn: fresh.state.turn,
-                data: { table: nextTable },
-            }], { at: now(), campaign: fresh.campaign });
-            fresh = { ...fresh, state: nextState };
+        if (purpose === 'gm-outfit' && body?.applyOutfit !== false) {
+            fresh = applyGeneratedOutfit(root, id, fresh, generated.asset?.outfitGroup?.groupId);
         }
         const world = readWorld(fresh.dir);
         const view = viewOf(root, id, fresh, world);

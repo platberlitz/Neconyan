@@ -3,6 +3,7 @@ import { campaignArt } from './packs.js';
 import {
     BK_AUTO_ART_MAX,
     commitCampaignQigAsset,
+    expressionPackBase,
     getQigStatus,
     normaliseAutoArtSettings,
     prepareCampaignQigRequest,
@@ -15,8 +16,15 @@ import {
 } from './store.js';
 import { loadCampaign, readPersona, readWorld } from '../store/campaign-store.js';
 import { StoreError } from '../store/paths.js';
+import { failureDetail } from '../llm-dispatch.js';
 
-const MAX_RECENT_JOBS = 12;
+const MAX_RECENT_JOBS = 32;
+
+/** Slot a face lands in: `pc:<face>`, `gm:<face>`, or `<base>` / `<base>:<face>` for characters. */
+export function packFaceSlot(base, face) {
+    if (base === 'pc' || base === 'gm') return `${base}:${face}`;
+    return face === 'neutral' ? base : `${base}:${face}`;
+}
 
 function campaignKey(root, campaignId) {
     return `${root}::${campaignId}`;
@@ -33,6 +41,7 @@ function safePublicJob(entry) {
         label: entry.label,
         auto: Boolean(entry.auto),
         status: entry.status,
+        paused: Boolean(entry.paused),
         assetId: entry.assetId ?? null,
         assigned: Boolean(entry.assigned),
         deferred: Boolean(entry.deferred),
@@ -182,6 +191,7 @@ export function createCampaignArtQueue({
     isFenced,
     onProgress,
     onStateChanged,
+    onCommitted,
     getQigRunner,
     getQigSettingsOverride,
     getArtInstructions,
@@ -190,6 +200,8 @@ export function createCampaignArtQueue({
     const recent = new Map();
     const draining = new Map();
     const deferred = new Map();
+    const groups = new Map();
+    const paused = new Set();
 
     function getQueue(key) {
         let list = queues.get(key);
@@ -264,6 +276,7 @@ export function createCampaignArtQueue({
         autoLimit = BK_AUTO_ART_MAX,
         qigRunner = null,
         settingsOverride = null,
+        applyOutfit = false,
     } = {}) {
         const key = campaignKey(root, campaignId);
         if (isFenced?.(root, campaignId)) {
@@ -317,6 +330,7 @@ export function createCampaignArtQueue({
                 autoLimit: cap,
                 status: 'queued',
                 prepared,
+                applyOutfit: Boolean(applyOutfit) && prepared.purpose === 'gm-outfit',
                 qigRunner: qigRunner ?? getQigRunner?.() ?? null,
                 controller: new AbortController(),
                 assetId: null,
@@ -366,6 +380,7 @@ export function createCampaignArtQueue({
         autoLimit = BK_AUTO_ART_MAX,
         qigRunner = null,
         settingsOverride = null,
+        groupId: reuseGroupId = null,
     } = {}) {
         const key = campaignKey(root, campaignId);
         if (isFenced?.(root, campaignId)) {
@@ -377,28 +392,31 @@ export function createCampaignArtQueue({
             kind: payload.kind,
             expressions,
         });
+        faces.sort((a, b) => Number(b === 'neutral') - Number(a === 'neutral'));
+        const base = expressionPackBase(payload.slot);
         const cap = Math.max(1, Math.min(BK_AUTO_ART_MAX, Number.isInteger(autoLimit) ? autoLimit : BK_AUTO_ART_MAX));
-        const groupId = `bkgrp_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+        const groupId = typeof reuseGroupId === 'string' && /^bkgrp_[a-f0-9]{12}$/.test(reuseGroupId)
+            ? reuseGroupId
+            : `bkgrp_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+        const prepareFace = (expr, extra = {}) => prepareCampaignQigRequest({
+            root,
+            directories,
+            campaignId,
+            ...payload,
+            ...extra,
+            slot: packFaceSlot(base, expr),
+            expression: expr,
+            auto: false,
+            settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
+            getArtInstructions: () => getArtInstructions?.(root) ?? '',
+        });
+        groups.set(groupId, { root, directories, campaignId, payload, qigRunner, settingsOverride, autoLimit });
 
         const planned = await withCampaignLock(root, campaignId, () => {
             if (isFenced?.(root, campaignId)) {
                 throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
             }
-            const preparedList = faces.map(expr => {
-                const faceSlot = `pc:${expr}`;
-                const prepared = prepareCampaignQigRequest({
-                    root,
-                    directories,
-                    campaignId,
-                    ...payload,
-                    slot: faceSlot,
-                    expression: expr,
-                    auto: false,
-                    settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
-                    getArtInstructions: () => getArtInstructions?.(root) ?? '',
-                });
-                return { expr, prepared };
-            });
+            const preparedList = faces.map(expr => ({ expr, prepared: prepareFace(expr) }));
 
             const list = getQueue(key);
             const created = [];
@@ -426,7 +444,17 @@ export function createCampaignArtQueue({
                     auto: false,
                     autoLimit: cap,
                     status: 'queued',
+                    paused: paused.has(groupId),
                     prepared,
+                    // Faces after the base are re-prepared at run time so they can use the fresh base as reference.
+                    reprepare: expr !== 'neutral' && payload.chainReference
+                        ? () => {
+                            const baseSlot = packFaceSlot(base, 'neutral');
+                            const assetId = groups.get(groupId)?.baseAssetId
+                                || loadCampaign(root, campaignId).state?.assets?.[baseSlot]?.assetId;
+                            return assetId ? prepareFace(expr, { useReference: true, referenceSource: 'asset', referenceAssetId: assetId }) : null;
+                        }
+                        : null,
                     qigRunner: qigRunner ?? getQigRunner?.() ?? null,
                     controller: new AbortController(),
                     assetId: null,
@@ -470,7 +498,7 @@ export function createCampaignArtQueue({
             try {
                 while (true) {
                     const list = getQueue(key);
-                    const next = list.find(item => item.status === 'queued');
+                    const next = list.find(item => item.status === 'queued' && !paused.has(item.groupId));
                     if (!next) break;
                     await runSingleJob(key, next);
                     const idx = list.indexOf(next);
@@ -487,7 +515,7 @@ export function createCampaignArtQueue({
     }
 
     async function runSingleJob(key, entry) {
-        const { root, campaignId, directories, prepared, controller } = entry;
+        const { root, campaignId, directories, controller } = entry;
         if (controller.signal.aborted || isFenced?.(root, campaignId)) {
             entry.status = 'cancelled';
             entry.finishedAt = new Date().toISOString();
@@ -502,7 +530,12 @@ export function createCampaignArtQueue({
         emitProgress(root, campaignId, entry, entry.autoLimit);
 
         let encoded;
+        let prepared = entry.prepared;
         try {
+            if (entry.reprepare) {
+                prepared = await withCampaignLock(root, campaignId, () => entry.reprepare()) || prepared;
+                entry.prepared = prepared;
+            }
             encoded = await runCampaignQigProvider({
                 prepared,
                 directories,
@@ -515,7 +548,7 @@ export function createCampaignArtQueue({
                 || err?.name === 'AbortError'
                 || isFenced?.(root, campaignId);
             entry.status = cancelled ? 'cancelled' : 'failed';
-            entry.error = cancelled ? null : String(err?.message || 'Quick Image Gen could not create that picture.');
+            entry.error = cancelled ? null : (failureDetail(err) || 'Quick Image Gen could not create that picture.');
             entry.finishedAt = new Date().toISOString();
             recordRecent(key, entry);
             emitProgress(root, campaignId, entry, entry.autoLimit);
@@ -567,10 +600,23 @@ export function createCampaignArtQueue({
             entry.slot = committed.slot ?? entry.slot;
             entry.assigned = Boolean(committed.assigned);
             entry.finishedAt = new Date().toISOString();
+            if (entry.expression === 'neutral' && groups.has(entry.groupId)) groups.get(entry.groupId).baseAssetId = entry.assetId;
             recordRecent(key, entry);
             emitProgress(root, campaignId, entry, entry.autoLimit);
             if (committed.assigned) {
                 await onStateChanged?.(root, campaignId);
+            }
+            try {
+                await onCommitted?.(root, campaignId, {
+                    prepared,
+                    committed,
+                    encoded,
+                    applyOutfit: entry.applyOutfit,
+                    expression: entry.expression,
+                    library: groups.get(entry.groupId)?.payload?.library ?? null,
+                });
+            } catch (hookErr) {
+                console.warn('[boxes-and-kitties] art commit follow-up failed:', hookErr?.message || hookErr);
             }
         } catch (err) {
             const closedCampaign = err?.code === 'campaign_sealed'
@@ -778,6 +824,36 @@ export function createCampaignArtQueue({
         return results;
     }
 
+    /** Pause, resume, cancel or retry the failed faces of one expression pack. */
+    async function controlGroup(root, campaignId, groupId, action) {
+        const key = campaignKey(root, campaignId);
+        const members = getQueue(key).filter(item => item.groupId === groupId);
+        if (action === 'cancel') {
+            paused.delete(groupId);
+            return cancelJob(root, campaignId, groupId);
+        }
+        if (action === 'pause' || action === 'resume') {
+            if (action === 'pause') paused.add(groupId);
+            else paused.delete(groupId);
+            for (const entry of members) {
+                entry.paused = action === 'pause' && entry.status === 'queued';
+                recordRecent(key, entry);
+                emitProgress(root, campaignId, entry, entry.autoLimit);
+            }
+            if (action === 'resume') ensureDraining(key);
+            return { groupId, paused: action === 'pause' };
+        }
+        if (action === 'retry') {
+            const group = groups.get(groupId);
+            const failed = (recent.get(key) || []).filter(item => item.groupId === groupId && item.status === 'failed');
+            const faces = [...new Set(failed.map(item => item.expression).filter(Boolean))];
+            if (!group || !faces.length) return { groupId, queued: false, total: 0, jobs: [] };
+            recent.set(key, (recent.get(key) || []).filter(item => !(item.groupId === groupId && item.status === 'failed')));
+            return enqueueExpressionPack({ ...group, expressions: faces, groupId });
+        }
+        throw new StoreError(400, 'bad_action', 'Choose pause, resume, cancel or retry.');
+    }
+
     async function idle() {
         while (draining.size > 0) {
             await Promise.allSettled([...draining.values()]);
@@ -787,6 +863,7 @@ export function createCampaignArtQueue({
     return Object.freeze({
         enqueue,
         enqueueExpressionPack,
+        controlGroup,
         listJobs,
         cancelJob,
         cancelCampaignJobs,

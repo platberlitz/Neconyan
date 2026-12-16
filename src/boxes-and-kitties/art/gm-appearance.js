@@ -85,6 +85,10 @@ function buildFamilySlots(rawUrls, { rawAssetIds = null, rawFocus = null, artVer
 function manifestEntries(assetsManifest) {
     if (Array.isArray(assetsManifest)) return assetsManifest;
     if (assetsManifest && Array.isArray(assetsManifest.assets)) return assetsManifest.assets;
+    // Campaign manifests (bk-assets/1) store entries in an `items` map keyed by id.
+    if (assetsManifest?.items && typeof assetsManifest.items === 'object') {
+        return Object.entries(assetsManifest.items).map(([id, entry]) => ({ id, ...entry }));
+    }
     return [];
 }
 

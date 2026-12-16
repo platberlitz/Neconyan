@@ -233,7 +233,30 @@ export function renderStudioRoute(ctx, state, from) {
     });
 }
 
+function keepSetup(state, from) {
+    return from.setup && state.current?.view === 'setup' ? state.root.firstElementChild : from.setupEl || null;
+}
+
+function backTo(ctx, state, from) {
+    if (from.studio) return void ctx.showStudio(state, { campaignId: from.campaignId || '' });
+    if (from.setup) {
+        if (from.setupEl) {
+            ctx.show(state, 'setup', from.setupEl);
+            // A detached scroller forgets its offset, so put each pager back on its current page.
+            for (const track of from.setupEl.querySelectorAll('.bk-pages')) {
+                const page = Number(track.querySelector(':scope > [data-bk-active="true"]')?.dataset.bkPageIndex) || 0;
+                track.scrollLeft = page * track.clientWidth;
+            }
+            return;
+        }
+        return void state.api.overview().then(overview => ctx.showSetup(state, overview));
+    }
+    if (from.campaignId) return void ctx.openCampaign(state, from.campaignId);
+    return void ctx.showHall(state);
+}
+
 export function renderArtPacksRoute(ctx, state, from = {}) {
+    from = { ...from, setupEl: keepSetup(state, from) };
     return ctx.load(state, async isCurrent => {
         const [{ renderArtPacks }, initial] = await Promise.all([
             import('./views/art-packs.js'),
@@ -244,49 +267,27 @@ export function renderArtPacksRoute(ctx, state, from = {}) {
             initial,
             api: state.api,
             highlightChapter: from.highlightChapter || '',
-            actions: {
-                back: () => {
-                    if (from.assetStudio) return void ctx.showAssetStudio(state, { campaignId: from.campaignId || '', studio: from.studio, setup: from.setup });
-                    if (from.studio) return void ctx.showStudio(state, { campaignId: from.campaignId || '' });
-                    if (from.setup) return void state.api.overview().then(overview => ctx.showSetup(state, overview));
-                    if (from.campaignId) return void ctx.openCampaign(state, from.campaignId);
-                    return void ctx.showHall(state);
-                },
-            },
+            actions: { back: () => backTo(ctx, state, from) },
         }));
     });
 }
 
 export function renderAssetStudioRoute(ctx, state, from = {}) {
+    from = { ...from, setupEl: keepSetup(state, from) };
     return ctx.load(state, async isCurrent => {
-        const [{ renderAssetStudio }, initial, qigStatus] = await Promise.all([
+        const [{ renderAssetStudio }, initial] = await Promise.all([
             import('./views/asset-studio.js'),
-            from.campaignId ? state.api.campaignAssets(from.campaignId) : Promise.resolve(null),
-            from.campaignId ? Promise.resolve(null) : state.api.qigStatus().catch(() => null),
+            state.api.workshop(from.campaignId || ''),
             ctx.ensureStudioStyles(),
         ]);
         if (!isCurrent()) return;
         ctx.show(state, 'asset-studio', renderAssetStudio({
             campaignId: from.campaignId || '',
             initialSlot: from.slot || '',
+            initialTab: from.tab || '',
             initial,
-            qigStatus,
             api: state.api,
-            actions: {
-                back: () => {
-                    if (from.studio) return void ctx.showStudio(state, { campaignId: from.campaignId || '' });
-                    if (from.setup) return void state.api.overview().then(overview => ctx.showSetup(state, overview));
-                    if (from.campaignId) return void ctx.openCampaign(state, from.campaignId);
-                    return void ctx.showHall(state);
-                },
-                artPacks: chapter => void ctx.showArtPacks(state, {
-                    assetStudio: true,
-                    campaignId: from.campaignId || '',
-                    studio: Boolean(from.studio),
-                    setup: Boolean(from.setup),
-                    highlightChapter: chapter || '',
-                }),
-            },
+            actions: { back: () => backTo(ctx, state, from) },
         }), { campaignId: from.campaignId || '' });
     });
 }

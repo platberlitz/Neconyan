@@ -154,7 +154,7 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
             ]),
             h('div', { class: 'bk-hall-actions' }, [
                 newGame,
-                actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks() }) : null,
+                actions.workshop ? button('Workshop', { iconName: 'fa-wand-magic-sparkles', className: 'bk-workshop-open', onclick: () => actions.workshop() }) : null,
                 actions.studio ? button('Table Studio', { iconName: 'fa-palette', className: 'bk-studio-open', onclick: () => actions.studio() }) : null,
                 button('Close', { iconName: 'fa-xmark', className: 'bk-close', onclick: () => actions.close() }),
             ]),
