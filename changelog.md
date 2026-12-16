@@ -258,6 +258,7 @@
 - PR #1256 (2026-12-15) `fix(theme): keep inline links and code readable with extreme accents`
 - PR #1257 (2026-12-16) `fix(roleplay): confirm settings proof after saving chat`
 - PR #1258 (2026-12-16) `fix(nanogpt): match sampling controls to the selected providers`
+- PR #1259 (2026-12-16) `fix(home): conceal Home when Meower or Story Mode opens`
 - PR #1260 (2026-12-16) `fix(markdown): skip unused showdown scans and calibrate redos guard`
 
 ### Local Commits
