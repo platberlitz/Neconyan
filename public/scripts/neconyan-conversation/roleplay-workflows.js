@@ -1406,25 +1406,30 @@ async function submitRoleplayWorkflowRequest({ name, intent, locator, anchorInde
     const signature = JSON.stringify([account, name, intent, anchorIndex, chosen, maxTokens, locator, stamp, mewmoryCatchUpOverride, connection]);
     const known = pending.get(account);
     let payload = known?.signature === signature ? known.payload : null;
+    let bundle;
     if (!payload) {
         const browserMacros = captureBrowserMacros();
         const bundledMacros = await captureBundledMacros();
         validateStoryRoute?.();
-        const messageRevision = messageRevisionAt(anchorIndex, name);
+        bundle = { browserMacros, bundledMacros, messageRevision: messageRevisionAt(anchorIndex, name) };
+    }
+    validateStoryRoute?.();
+    await saveChatConditional({ throwOnError: true, account, skipUnchanged: true });
+    validateStoryRoute?.();
+    if (!payload) {
+        // Chat-save listeners or concurrent settings saves may land during the chat write,
+        // so confirm the settings proof afterwards immediately before dispatching.
         const settingsRevision = await acknowledgedSettingsRevision();
         validateStoryRoute?.();
         payload = {
-            key: createKey(name), name, intent, ...connection, bundledMacros,
-            ...(browserMacros.length ? { browserMacros } : {}),
-            source: { locator }, anchor: { messageIndex: anchorIndex, chosen }, messageRevision,
+            key: createKey(name), name, intent, ...connection, bundledMacros: bundle.bundledMacros,
+            ...(bundle.browserMacros.length ? { browserMacros: bundle.browserMacros } : {}),
+            source: { locator }, anchor: { messageIndex: anchorIndex, chosen }, messageRevision: bundle.messageRevision,
             account: stamp, acknowledgement: { account, settingsRevision },
             ...(mewmoryCatchUpOverride ? { mewmoryCatchUpOverride } : {}),
             ...(Number(maxTokens) > 0 ? { maxTokens: Number(maxTokens) } : {}),
         };
     }
-    validateStoryRoute?.();
-    await saveChatConditional({ throwOnError: true, account, skipUnchanged: true });
-    validateStoryRoute?.();
     // Register before dispatch so an immediate receipt is observed. Keep the captured
     // key and payload from the first dispatched request if its acknowledgement is lost.
     const finished = awaitFinished(payload.key);
