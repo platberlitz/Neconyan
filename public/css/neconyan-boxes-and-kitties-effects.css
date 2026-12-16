@@ -438,3 +438,12 @@ body.bk-open #bk-models-popup .bk-mp-actions { display: flex; justify-content: f
   #bk-root .bk-aside-box .bk-bubble-head { flex-wrap: nowrap; }
   #bk-root .bk-aside-box .bk-bubble-role { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+#bk-root .bk-storyteller > .bk-setup-extra { margin-block-start: 0.5rem; }
+#bk-root .bk-decision-status[data-bk-decision-status='off'] { display: none; }
+@media (max-width: 768px) {
+  #bk-root .bk-wizard-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  #bk-root .bk-wizard-step { flex-direction: column; justify-content: center; gap: 0.125rem; padding: 0.25rem; border-radius: 12px; font-size: 0.6875rem; line-height: 1.15; text-align: center; }
+  #bk-root .bk-wizard-step .bk-wizard-label { white-space: normal; }
+  #bk-root .bk-scn-toolbar > * { white-space: nowrap; padding-inline: 0.5rem; }
+  #bk-root .bk-options[data-bk-group='intensity'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

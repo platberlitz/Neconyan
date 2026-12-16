@@ -2,7 +2,7 @@
 // Surfaces all 37 curated Decision presets grouped by provider, one-tap quick
 // picks with live connection readiness, and optional threshold + backups.
 
-import { h } from '../ui.js';
+import { h, icon } from '../ui.js';
 
 const QUICK_PICKS = Object.freeze([
     { value: 'off', label: 'Off', hint: 'Code checks only' },
@@ -188,7 +188,7 @@ export function decisionPickerField({
     ]);
 
     const advanced = h('details', { class: 'bk-setup-extra', dataset: { bkDecisionAdvanced: 'true' } }, [
-        h('summary', { class: 'bk-setup-extra-summary', text: 'Threshold & backups' }),
+        h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: 'Threshold & backups' }), icon('fa-chevron-down')]),
         h('div', { class: 'bk-setup-extra-body' }, [
             fieldRow('Confidence threshold', thresholdInput),
             fieldRow('Saved connection profile (optional)', profileSelect),

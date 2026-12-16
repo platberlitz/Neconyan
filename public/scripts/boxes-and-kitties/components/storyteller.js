@@ -232,7 +232,7 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     ]);
 
     const rolesDetails = h('details', { class: 'bk-setup-extra', dataset: { bkStoryteller: 'roles' } }, [
-        h('summary', { class: 'bk-setup-extra-summary', text: 'Model roles and fallbacks' }),
+        h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: 'Model roles and fallbacks' }), icon('fa-chevron-down')]),
         h('div', { class: 'bk-setup-extra-body' }, [
             h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, and Trope Guard, or set up to two backup connections per role.' }),
             fieldRow('Storyteller fallback profile', storyFb1),
