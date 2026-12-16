@@ -9,7 +9,14 @@ import express from 'express';
 import { router } from '../src/endpoints/boxes-and-kitties.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
-import { archiveDir, familySlotManifestPath } from '../src/boxes-and-kitties/store/paths.js';
+import { archiveDir, campaignDir, campaignsDir, familyDrawsPath, familySlotManifestPath, loadIntentPath } from '../src/boxes-and-kitties/store/paths.js';
+import { armCrash, disarmCrashes } from '../src/boxes-and-kitties/store/crash-points.js';
+import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { readFamily, withFamilyLock } from '../src/boxes-and-kitties/store/saves.js';
+import { campaignLockKey, isLocked } from '../src/boxes-and-kitties/store/lock.js';
+import { campaignAssetUrl } from '../src/boxes-and-kitties/art/store.js';
+import { battleRoll } from '../src/boxes-and-kitties/rules/battle-math.js';
+import { rollFor } from '../src/boxes-and-kitties/rules/dice.js';
 
 async function startServer(t) {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-save-'));
@@ -404,4 +411,201 @@ test('tampered save stays permanently spent, and typed-title deletion removes th
     });
     assert.equal(removed.status, 200, JSON.stringify(removed.data));
     assert.equal(fs.existsSync(manifestPath), false);
+});
+
+function liveIds(srv) {
+    const dir = campaignsDir(path.join(srv.accountRoot, 'boxes-and-kitties'));
+    return fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => /^[a-z2-7]{20}$/.test(name)) : [];
+}
+
+async function saveNow(srv, id, requestId = 'save-1') {
+    const view = await getView(srv, id);
+    const saved = await call(srv.url, 'POST', `/campaigns/${id}/save`, { seq: view.state.seq, revision: view.save.revision, requestId, confirm: true });
+    assert.equal(saved.status, 201, JSON.stringify(saved.data));
+    return getView(srv, id);
+}
+
+for (const point of ['load:after-rename', 'load:after-close', 'load:after-seal', 'load:after-family']) {
+    test(`a load cut at ${point} finishes on restart with one live run, one load and the same id on retry`, async t => {
+        t.after(() => disarmCrashes());
+        const srv = await startServer(t);
+        const begun = await begin(srv);
+        const view = await saveNow(srv, begun.id);
+        const body = { revision: view.save.revision, currentId: view.save.currentId, currentSeq: view.save.currentSeq, requestId: 'load-cut', confirm: true };
+
+        armCrash(point);
+        const cut = await call(srv.url, 'POST', `/campaigns/${begun.id}/load`, body);
+        assert.equal(cut.status, 500, JSON.stringify(cut.data));
+        disarmCrashes();
+        testing.restart();
+
+        const overview = await call(srv.url, 'GET', '/overview');
+        assert.equal(overview.status, 200, JSON.stringify(overview.data));
+        const bkRoot = path.join(srv.accountRoot, 'boxes-and-kitties');
+        const live = liveIds(srv);
+        assert.equal(live.length, 1, `one playable run, got ${live.join(', ')}`);
+        assert.notEqual(live[0], begun.id);
+        assert.ok(fs.existsSync(archiveDir(bkRoot, begun.id)), 'the predecessor is sealed');
+        assert.equal(fs.existsSync(loadIntentPath(bkRoot, begun.id)), false);
+        const family = readFamily(bkRoot, begun.id);
+        assert.equal(family.loadCount, 1);
+        assert.equal(family.currentId, live[0]);
+        assert.equal(family.revision, view.save.revision + 1);
+
+        const retry = await call(srv.url, 'POST', `/campaigns/${begun.id}/load`, body);
+        assert.equal(retry.status, 200, JSON.stringify(retry.data));
+        assert.equal(retry.data.id, live[0]);
+        assert.equal(retry.data.idempotent, true);
+        assert.equal(readFamily(bkRoot, begun.id).loadCount, 1);
+        assert.deepEqual(liveIds(srv), live);
+    });
+}
+
+test('loading through an archived record checks the live continuation it will close', async t => {
+    const srv = await startServer(t);
+    const a = await begin(srv);
+    const afterSave = await saveNow(srv, a.id);
+    const first = await call(srv.url, 'POST', `/campaigns/${a.id}/load`, {
+        revision: afterSave.save.revision, currentId: afterSave.save.currentId, currentSeq: afterSave.save.currentSeq, requestId: 'load-b', confirm: true,
+    });
+    assert.equal(first.status, 201, JSON.stringify(first.data));
+    const b = first.data.id;
+
+    // The archived row and its save summary name the live continuation.
+    const fromArchive = await call(srv.url, 'GET', `/campaigns/${a.id}/save`);
+    assert.equal(fromArchive.status, 200);
+    assert.equal(fromArchive.data.liveId, b);
+    assert.equal(fromArchive.data.currentId, b);
+    const bView = await getView(srv, b);
+    assert.equal(fromArchive.data.currentSeq, bView.state.seq);
+    const archived = await call(srv.url, 'GET', '/archive');
+    assert.equal(archived.data.items.find(item => item.id === a.id).save.liveSeq, bView.state.seq);
+
+    // B moves on while the prompt is open: the old confirmation is refused.
+    const played = await call(srv.url, 'POST', `/campaigns/${b}/choose`, { seq: bView.state.seq, choiceId: bView.state.choices.offered[0].id });
+    assert.equal(played.status, 202, JSON.stringify(played.data));
+    const stale = await call(srv.url, 'POST', `/campaigns/${a.id}/load`, {
+        revision: fromArchive.data.revision, currentId: b, currentSeq: fromArchive.data.currentSeq, requestId: 'load-stale', confirm: true,
+    });
+    assert.equal(stale.status, 409, JSON.stringify(stale.data));
+    assert.equal(stale.data.error, 'stale_state');
+    const noSeq = await call(srv.url, 'POST', `/campaigns/${a.id}/load`, {
+        revision: fromArchive.data.revision, currentId: b, currentSeq: null, requestId: 'load-no-seq', confirm: true,
+    });
+    assert.equal(noSeq.status, 409, JSON.stringify(noSeq.data));
+    assert.deepEqual(liveIds(srv), [b], 'B is still the playable run');
+    assert.equal((await getView(srv, b)).state.status, 'active');
+
+    const fresh = await call(srv.url, 'GET', `/campaigns/${a.id}/save`);
+    const loaded = await call(srv.url, 'POST', `/campaigns/${a.id}/load`, {
+        revision: fresh.data.revision, currentId: fresh.data.currentId, currentSeq: fresh.data.currentSeq, requestId: 'load-c', confirm: true,
+    });
+    assert.equal(loaded.status, 201, JSON.stringify(loaded.data));
+    assert.deepEqual(liveIds(srv), [loaded.data.id]);
+    assert.ok(fs.existsSync(archiveDir(path.join(srv.accountRoot, 'boxes-and-kitties'), b)));
+});
+
+test('a roll committed just before its family draw was recorded still binds the next continuation', async t => {
+    const srv = await startServer(t);
+    const a = await begin(srv);
+    const view = await saveNow(srv, a.id);
+    const choiceId = view.state.choices.offered.find(choice => Number.isInteger(choice.target))?.id ?? view.state.choices.offered[0].id;
+    const played = await call(srv.url, 'POST', `/campaigns/${a.id}/choose`, { seq: view.state.seq, choiceId });
+    assert.equal(played.status, 202, JSON.stringify(played.data));
+    const afterTurn = await getView(srv, a.id);
+    const roll = afterTurn.state.turns.at(-1)?.roll;
+    assert.ok(Number.isInteger(roll), 'the turn rolled');
+
+    // As if the process stopped between commitEvents and recordFamilyDraws.
+    const bkRoot = path.join(srv.accountRoot, 'boxes-and-kitties');
+    fs.rmSync(familyDrawsPath(bkRoot, a.id), { force: true });
+
+    const loaded = await call(srv.url, 'POST', `/campaigns/${a.id}/load`, {
+        revision: afterTurn.save.revision, currentId: afterTurn.save.currentId, currentSeq: afterTurn.save.currentSeq, requestId: 'load-after-cut', confirm: true,
+    });
+    assert.equal(loaded.status, 201, JSON.stringify(loaded.data));
+    const draws = JSON.parse(fs.readFileSync(familyDrawsPath(bkRoot, a.id), 'utf8')).draws;
+    assert.ok(Object.values(draws).some(entry => entry.roll === roll && entry.sourceRunId === a.id), 'the draw was rebuilt from the log');
+    const cont = await getView(srv, loaded.data.id);
+    const replayed = await call(srv.url, 'POST', `/campaigns/${loaded.data.id}/choose`, { seq: cont.state.seq, choiceId });
+    assert.equal(replayed.status, 202, JSON.stringify(replayed.data));
+    assert.equal((await getView(srv, loaded.data.id)).state.turns.at(-1)?.roll, roll);
+});
+
+test('battle draws reuse the family draw for the same turn and slot and record every new one', () => {
+    const committed = { '4:battle:2:check:pc': { roll: 17, sourceRunId: 'aaaaaaaaaaaaaaaaaaaa' } };
+    const ctxA = { seed: 'a'.repeat(64), campaignId: 'bbbbbbbbbbbbbbbbbbbb', turn: 4, committedDraws: committed, draws: {} };
+    const ctxB = { seed: 'c'.repeat(64), campaignId: 'dddddddddddddddddddd', turn: 4, committedDraws: committed, draws: {} };
+    assert.equal(battleRoll(ctxA, 2, 'check', 'pc'), 17);
+    assert.equal(battleRoll(ctxB, 2, 'check', 'pc'), 17, 'a different seed and run still get the committed draw');
+    assert.deepEqual(ctxA.draws, {}, 'a reused draw is not recorded again');
+    const fresh = battleRoll(ctxA, 3, 'enemy', 'foe-1');
+    assert.equal(fresh, rollFor(ctxA.seed, ctxA.campaignId, 4, 'battle:3:enemy:foe-1'));
+    assert.deepEqual(ctxA.draws, { '4:battle:3:enemy:foe-1': fresh });
+    assert.equal(battleRoll({ seed: ctxA.seed, campaignId: ctxA.campaignId, turn: 4 }, 3, 'enemy', 'foe-1'), fresh, 'plain rolls are unchanged');
+});
+
+test('a continuation points every campaign artwork slot at its own copy', async t => {
+    const srv = await startServer(t);
+    const a = await begin(srv);
+    const bkRoot = path.join(srv.accountRoot, 'boxes-and-kitties');
+    const assetId = 'portrait-01';
+    const assetFile = path.join(campaignDir(bkRoot, a.id), 'assets', `${assetId}.png`);
+    fs.mkdirSync(path.dirname(assetFile), { recursive: true });
+    fs.writeFileSync(assetFile, Buffer.from('png-bytes'));
+    const loadedA = loadCampaign(bkRoot, a.id);
+    commitEvents(bkRoot, a.id, loadedA.state, [{
+        type: 'asset.assigned',
+        data: { slot: 'scene', asset: { assetId, url: campaignAssetUrl(a.id, assetId), kind: 'background', source: 'upload' } },
+    }], { campaign: loadedA.campaign });
+    const view = await saveNow(srv, a.id);
+    // The original is unassigned and removed from the live run after saving.
+    fs.rmSync(assetFile);
+
+    const loaded = await call(srv.url, 'POST', `/campaigns/${a.id}/load`, {
+        revision: view.save.revision, currentId: view.save.currentId, currentSeq: view.save.currentSeq, requestId: 'load-art', confirm: true,
+    });
+    assert.equal(loaded.status, 201, JSON.stringify(loaded.data));
+    const b = loaded.data.id;
+    const expected = campaignAssetUrl(b, assetId);
+    assert.equal(loadCampaign(bkRoot, b).state.assets.scene.url, expected, 'the first event records the new run');
+    assert.ok(fs.existsSync(path.join(campaignDir(bkRoot, b), 'assets', `${assetId}.png`)));
+    assert.equal((await getView(srv, b)).art.sceneBg, expected);
+
+    // An older continuation that still names the previous run is projected onto its own copy.
+    const loadedB = loadCampaign(bkRoot, b);
+    commitEvents(bkRoot, b, loadedB.state, [{
+        type: 'asset.assigned',
+        data: { slot: 'scene', asset: { assetId, url: campaignAssetUrl(a.id, assetId), kind: 'background', source: 'upload' } },
+    }], { campaign: loadedB.campaign });
+    testing.restart();
+    assert.equal((await getView(srv, b)).art.sceneBg, expected);
+});
+
+test('a save waiting for its family lock copies the state it checked, not one a turn moved past', async t => {
+    const srv = await startServer(t);
+    const a = await begin(srv);
+    const view = await getView(srv, a.id);
+    const bkRoot = path.join(srv.accountRoot, 'boxes-and-kitties');
+    let release;
+    const held = withFamilyLock(bkRoot, a.id, () => new Promise(resolve => { release = resolve; }));
+    const saving = call(srv.url, 'POST', `/campaigns/${a.id}/save`, { seq: view.state.seq, revision: view.save.revision, requestId: 'save-held', confirm: true });
+    for (let i = 0; i < 200 && !isLocked(campaignLockKey(bkRoot, a.id)); i++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.ok(isLocked(campaignLockKey(bkRoot, a.id)), 'the save holds the run while it waits');
+    const playing = call(srv.url, 'POST', `/campaigns/${a.id}/choose`, { seq: view.state.seq, choiceId: view.state.choices.offered[0].id });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    release();
+    await held;
+    const saved = await saving;
+    assert.equal(saved.status, 201, JSON.stringify(saved.data));
+    const played = await playing;
+    assert.equal(played.status, 202, JSON.stringify(played.data));
+
+    const slot = path.dirname(familySlotManifestPath(bkRoot, a.id));
+    const manifest = JSON.parse(fs.readFileSync(path.join(slot, 'manifest.json'), 'utf8'));
+    const slotState = JSON.parse(fs.readFileSync(path.join(slot, 'state.json'), 'utf8'));
+    const slotTurns = JSON.parse(fs.readFileSync(path.join(slot, 'turns.json'), 'utf8'));
+    assert.equal(manifest.seq, view.state.seq);
+    assert.equal(slotState.seq, view.state.seq);
+    assert.equal(slotTurns.resolvedTurns, 0, 'the turn committed after the save is not in its history');
 });

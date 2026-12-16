@@ -9,17 +9,19 @@ export async function confirmAndRemoveCampaign({ api, campaign, trigger = null }
     }
 
     const isArchived = campaign?.status === 'archived';
-    const hasFamilyHistory = Boolean(
-        campaign?.save?.used
-        || campaign?.saveUsed
-        || campaign?.continuedFromSave
-        || Number(campaign?.save?.loadCount) > 0,
-    );
+    const save = await api.campaignSave(id).catch(() => null) || campaign?.save || {};
     const baseCopy = isArchived
         ? 'This permanently removes the archived Chronicle and any artwork made just for this campaign. This cannot be undone.'
         : 'This stops any active job and permanently removes the campaign along with any artwork made just for it. This cannot be undone.';
-    const warningCopy = hasFamilyHistory
-        ? `${baseCopy} This also removes your only save and all previous runs.`
+    // The server sends the whole family this removes; name every part of it.
+    const others = Number(save.chronicles) - (isArchived ? 1 : 0);
+    const scope = [
+        save.liveId && save.liveId !== id && `the ${save.liveParked ? 'waiting' : 'current'} run at turn ${save.liveTurn ?? 0}`,
+        others > 0 && `${others} other Chronicle${others === 1 ? '' : 's'}`,
+        save.used && 'your only save',
+    ].filter(Boolean);
+    const warningCopy = scope.length
+        ? `${baseCopy} This also removes ${scope.join(', ')}.`
         : baseCopy;
 
     const body = h('div', {}, [
@@ -66,7 +68,7 @@ export async function confirmAndRemoveCampaign({ api, campaign, trigger = null }
         return { deleted: false, error: null };
     }
 
-    const payload = { confirm: value.trim() };
+    const payload = { confirm: value.trim(), revision: save.revision, liveId: save.liveId, liveSeq: save.liveSeq };
     if (campaign?.status) payload.status = campaign.status;
     if (Number.isInteger(campaign?.seq) && campaign.seq >= 0 && !isArchived) {
         payload.seq = campaign.seq;

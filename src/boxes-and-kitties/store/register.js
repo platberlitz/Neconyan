@@ -459,6 +459,7 @@ export function reconcileRegister(root, { shadowDir = defaultShadowDir() } = {})
             startedAt: disk.row.startedAt ?? current.startedAt,
             endedAt: disk.row.endedAt ?? (replaced ? null : current.endedAt ?? null),
             ending: disk.row.ending ?? (replaced ? null : current.ending ?? null),
+            parked: disk.row.parked === true,
             removedFromDevice: false,
         });
         if (replaced) {

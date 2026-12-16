@@ -100,6 +100,28 @@ export function campaignAssetUrl(campaignId, assetId) {
     return `api/boxes-and-kitties/campaigns/${assertCampaignId(campaignId)}/assets/${assertAssetId(assetId)}`;
 }
 
+/**
+ * Points every campaign-owned artwork slot at this run's own copy. A run that
+ * continues from a save carries the slots of the run it was saved from.
+ */
+export function rebaseAssetSlots(assets, campaignId) {
+    if (!assets || typeof assets !== 'object') return assets;
+    let out = null;
+    for (const [slot, asset] of Object.entries(assets)) {
+        if (!asset?.assetId || typeof asset.url !== 'string' || !asset.url.startsWith('api/boxes-and-kitties/campaigns/')) continue;
+        let url;
+        try {
+            url = campaignAssetUrl(campaignId, asset.assetId);
+        } catch {
+            continue;
+        }
+        if (url === asset.url) continue;
+        out ??= { ...assets };
+        out[slot] = { ...asset, url };
+    }
+    return out ?? assets;
+}
+
 function assertNotRemoved(root, id) {
     const row = readRegister(root)?.campaigns?.[id];
     if (row?.status === 'removed' || row?.removedFromDevice === true) {

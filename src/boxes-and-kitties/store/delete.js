@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { readJson, writeJsonAtomic } from './files.js';
+import { checkSchema, readJson, writeJsonAtomic } from './files.js';
 import { CREATING_PREFIX } from './campaign-store.js';
 import { clearCheckpoint } from './checkpoints.js';
 import {
     archiveDir,
+    appearanceDir,
     assertCampaignId,
     campaignDir,
     campaignFile,
@@ -22,7 +23,9 @@ import {
 import { emptyRegister, readFamilyReceipt, readRegister, syncFamilyReceipt, tombstone, writeRegister } from './register.js';
 import { CAMPAIGN_SCHEMA, FAMILY_SCHEMA } from './schemas.js';
 
-export const DELETE_INTENT_SCHEMA = 'bk.delete-intent.v1';
+export const DELETE_INTENT_SCHEMA = 'bk.delete-intent/2';
+// Written by earlier builds; still a valid intent to roll forward.
+const LEGACY_DELETE_INTENT_SCHEMA = 'bk.delete-intent.v1';
 
 function moveToQuarantine(src, quarantine) {
     if (!fs.existsSync(src)) return false;
@@ -61,7 +64,10 @@ export function writeDeleteIntent(root, id, { kind = 'live', title = '', request
 
 export function readDeleteIntent(root, id) {
     assertCampaignId(id);
-    return readJson(deletionIntentPath(root, id), DELETE_INTENT_SCHEMA, { optional: true });
+    const value = readJson(deletionIntentPath(root, id), null, { optional: true });
+    if (!value) return null;
+    if (value.schema === LEGACY_DELETE_INTENT_SCHEMA) return { ...value, schema: DELETE_INTENT_SCHEMA };
+    return checkSchema(value, DELETE_INTENT_SCHEMA, deletionIntentPath(root, id));
 }
 
 export function listDeleteIntents(root) {
@@ -79,7 +85,7 @@ export function listDeleteIntents(root) {
             if (!isCampaignId(id)) continue;
             let intent = null;
             try {
-                intent = readJson(deletionIntentPath(root, id), DELETE_INTENT_SCHEMA, { optional: true });
+                intent = readDeleteIntent(root, id);
             } catch {
                 // Corrupt intent file: still roll forward deletion by campaign id.
                 intent = { schema: DELETE_INTENT_SCHEMA, id, kind: 'live', requestedAt: new Date().toISOString() };
@@ -101,7 +107,8 @@ function resolveFamilyIdForDelete(root, id, intent, register) {
     for (const dir of [campaignDir(root, id), archiveDir(root, id)]) {
         try {
             const c = readJson(campaignFile(dir, 'campaign.json'), CAMPAIGN_SCHEMA, { optional: true });
-            if (isCampaignId(c?.origin?.familyId)) return c.origin.familyId;
+            const familyId = c?.frozen?.origin?.familyId ?? c?.origin?.familyId ?? c?.familyId;
+            if (isCampaignId(familyId)) return familyId;
         } catch {
             // Best-effort during deletion.
         }
@@ -119,37 +126,46 @@ function resolveFamilyIdForDelete(root, id, intent, register) {
  * 3. Purges quarantined files, staging folders, and pending checkpoints.
  * 4. Removes the delete intent file LAST.
  */
+function readFamilyRecordQuietly(root, familyId) {
+    try {
+        return readJson(familyRecordPath(root, familyId), FAMILY_SCHEMA, { optional: true });
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Every run a family delete touches: the target, the family root, the runs
+ * the family record and register receipts list, and every register row that
+ * names the family. Shared by the service (fencing, notices) and the store.
+ */
+export function collectFamilyRunIds(root, id, { familyId = null, intent = null, shadowDir } = {}) {
+    assertCampaignId(id);
+    const registerOpts = shadowDir !== undefined ? { shadowDir } : {};
+    const register = readRegister(root, registerOpts) ?? emptyRegister();
+    const resolved = isCampaignId(familyId) ? familyId : resolveFamilyIdForDelete(root, id, intent, register);
+    const familyRecord = readFamilyRecordQuietly(root, resolved);
+    const familyReceipt = readFamilyReceipt(root, resolved, registerOpts);
+    const runIds = new Set([id]);
+    if (isCampaignId(resolved) && (familyRecord || familyReceipt || register.campaigns[resolved] || resolved !== id)) {
+        runIds.add(resolved);
+    }
+    for (const runId of [...(familyRecord?.runIds ?? []), ...(familyReceipt?.runIds ?? [])]) {
+        if (isCampaignId(runId)) runIds.add(runId);
+    }
+    for (const [runId, row] of Object.entries(register.campaigns ?? {})) {
+        if (row?.familyId === resolved && isCampaignId(runId)) runIds.add(runId);
+    }
+    return { familyId: resolved, runIds: [...runIds].sort(), register, familyRecord, familyReceipt };
+}
+
 export function executeDeleteRollForward(root, id, { at, shadowDir, intent = null } = {}) {
     assertCampaignId(id);
     const when = at || intent?.requestedAt || new Date().toISOString();
     const registerOpts = shadowDir !== undefined ? { shadowDir } : {};
-    const register = readRegister(root, registerOpts) ?? emptyRegister();
-    const familyId = resolveFamilyIdForDelete(root, id, intent, register);
-
-    const familyRecord = (() => {
-        try {
-            return readJson(familyRecordPath(root, familyId), FAMILY_SCHEMA, { optional: true });
-        } catch {
-            return null;
-        }
-    })();
-    const familyReceipt = readFamilyReceipt(root, familyId, registerOpts);
-
-    const runIds = new Set([id]);
-    if (isCampaignId(familyId) && (familyRecord || familyReceipt || register.campaigns[familyId])) {
-        runIds.add(familyId);
-    }
-    for (const runId of familyRecord?.runIds ?? []) {
-        if (isCampaignId(runId)) runIds.add(runId);
-    }
-    for (const runId of familyReceipt?.runIds ?? []) {
-        if (isCampaignId(runId)) runIds.add(runId);
-    }
-    for (const row of Object.values(register.campaigns)) {
-        if (row?.familyId === familyId && isCampaignId(row.id)) {
-            runIds.add(row.id);
-        }
-    }
+    const collected = collectFamilyRunIds(root, id, { intent, shadowDir });
+    const { familyId, register, familyRecord, familyReceipt } = collected;
+    const runIds = new Set(collected.runIds);
 
     const quarantinedDirs = [];
     // 1. Move live/archived run trees and family save folder out of discoverable roots.
@@ -167,7 +183,7 @@ export function executeDeleteRollForward(root, id, { at, shadowDir, intent = nul
     const famFolder = familyDir(root, familyId);
     const famQuarantine = `${deletionQuarantineDir(root, familyId)}.family`;
     moveToQuarantine(famFolder, famQuarantine);
-    quarantinedDirs.push(famQuarantine, famFolder);
+    quarantinedDirs.push(famQuarantine, famFolder, appearanceDir(root, familyId));
 
     // 2. Durable tombstones and family removal in primary + shadow Campaign Register.
     let primaryRow = null;
@@ -207,7 +223,7 @@ export function executeDeleteRollForward(root, id, { at, shadowDir, intent = nul
     // 4. Clear intent LAST so any crash before this line replays cleanly.
     fs.rmSync(deletionIntentPath(root, id), { force: true });
 
-    return { id, familyId, removedRunIds: [...runIds], tombstone: primaryRow, purged: true };
+    return { id, familyId, removedIds: [...runIds], tombstone: primaryRow, purged: true };
 }
 
 /**

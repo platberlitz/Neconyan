@@ -309,3 +309,89 @@ test('the keyed lock runs work for one key in order and other keys freely', asyn
     }), /boom/);
     assert.equal(await withLock('bk:a:one', async () => 'still works'), 'still works');
 });
+
+test('appendBatch keeps writing after a short write, including in the middle of a multibyte character', (t) => {
+    const { root, shadowDir } = makeAccount(t);
+    const { id, dir, state } = newCampaign(root, { shadowDir });
+    const live = playTurn(root, id, state, { shadowDir });
+    const original = fs.writeSync;
+    const calls = [];
+    // Each call accepts at most 7 bytes, so the batch lands in many short writes
+    // and some of them end inside the UTF-8 bytes of 'é' and the cat emoji.
+    fs.writeSync = (fd, buffer, offset = 0, length = buffer.length - offset, ...rest) => {
+        const take = Math.min(7, length);
+        calls.push(take);
+        return original(fd, buffer, offset, take, ...rest);
+    };
+    let after;
+    try {
+        after = commitEvents(root, id, live, [{ type: 'summary.updated', turn: live.turn, data: { text: 'Café 🐈 so far', throughTurn: 1 } }], { at: AT, shadowDir });
+    } finally {
+        fs.writeSync = original;
+    }
+    assert.ok(calls.length > 10, 'the batch needed many short writes');
+    const log = readLog(eventsPath(dir), id);
+    assert.equal(log.tornBytes, 0);
+    assert.equal(log.head.seq, after.seq);
+    const reopened = loadCampaign(root, id);
+    assert.equal(reopened.rebuilt, false);
+    assert.equal(reopened.state.summary.text, 'Café 🐈 so far');
+});
+
+test('a short write followed by a failure publishes nothing and leaves the log as it was', (t) => {
+    const { root, shadowDir } = makeAccount(t);
+    const { id, dir, state } = newCampaign(root, { shadowDir });
+    const live = playTurn(root, id, state, { shadowDir });
+    const bytesBefore = fs.readFileSync(eventsPath(dir));
+    const stateBefore = fs.readFileSync(statePath(dir));
+    const rowBefore = readRegister(root).campaigns[id];
+    const original = fs.writeSync;
+    let call = 0;
+    fs.writeSync = (fd, buffer, offset = 0, length = buffer.length - offset, ...rest) => {
+        call += 1;
+        if (call === 1) return original(fd, buffer, offset, Math.min(5, length), ...rest);
+        throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    };
+    try {
+        assert.throws(
+            () => commitEvents(root, id, live, [{ type: 'summary.updated', turn: live.turn, data: { text: 'Lost', throughTurn: 1 } }], { at: AT, shadowDir }),
+            { code: 'ENOSPC' },
+        );
+    } finally {
+        fs.writeSync = original;
+    }
+    assert.deepEqual(fs.readFileSync(eventsPath(dir)), bytesBefore, 'the partial bytes were cut off again');
+    assert.deepEqual(fs.readFileSync(statePath(dir)), stateBefore, 'no state was published');
+    assert.deepEqual(readRegister(root).campaigns[id], rowBefore, 'no register row was published');
+    const zero = fs.writeSync;
+    fs.writeSync = () => 0;
+    try {
+        assert.throws(
+            () => commitEvents(root, id, live, [{ type: 'summary.updated', turn: live.turn, data: { text: 'Stuck', throughTurn: 1 } }], { at: AT, shadowDir }),
+            { code: 'short_write' },
+        );
+    } finally {
+        fs.writeSync = zero;
+    }
+    assert.deepEqual(fs.readFileSync(eventsPath(dir)), bytesBefore);
+    assert.equal(loadCampaign(root, id).state.seq, live.seq);
+});
+
+test('a damaged state.json is rebuilt from an intact log, but an unsupported one is still refused', (t) => {
+    const { root, shadowDir } = makeAccount(t);
+    const { id, dir, state } = newCampaign(root, { shadowDir });
+    const live = playTurn(root, id, playTurn(root, id, state, { shadowDir }), { shadowDir });
+    const text = fs.readFileSync(statePath(dir), 'utf8');
+    fs.writeFileSync(statePath(dir), text.slice(0, Math.floor(text.length / 2)));
+
+    const repaired = loadCampaign(root, id);
+    assert.equal(repaired.rebuilt, true);
+    assert.deepEqual(comparableState(repaired.state), comparableState(live));
+    assert.doesNotThrow(() => JSON.parse(fs.readFileSync(statePath(dir), 'utf8')), 'the cache was replaced');
+    assert.equal(loadCampaign(root, id).rebuilt, false);
+
+    const newer = JSON.parse(fs.readFileSync(statePath(dir), 'utf8'));
+    newer.schema = newer.schema.replace(/\/\d+$/, '/99');
+    fs.writeFileSync(statePath(dir), JSON.stringify(newer));
+    assert.throws(() => loadCampaign(root, id), { code: 'unsupported_schema' });
+});

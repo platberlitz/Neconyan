@@ -8,7 +8,12 @@ import express from 'express';
 
 import {
     beginCampaign,
+    choose,
     forfeit,
+    getCampaignSave,
+    loadCampaignFromSave,
+    saveCampaignOnce,
+    setTable,
     generateCampaignArtAsset,
     getArchive,
     getCampaign,
@@ -21,18 +26,20 @@ import {
 } from '../src/boxes-and-kitties/service.js';
 import { router } from '../src/endpoints/boxes-and-kitties.js';
 import {
+    appearanceDir,
     archiveDir,
     campaignDir,
+    familyRecordPath,
     checkpointPath,
     deletionIntentPath,
     deletionQuarantineDir,
     featureRoot,
 } from '../src/boxes-and-kitties/store/paths.js';
 import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
-import { readRegister } from '../src/boxes-and-kitties/store/register.js';
+import { readRegister, writeRegister } from '../src/boxes-and-kitties/store/register.js';
 import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 import { writeCheckpoint } from '../src/boxes-and-kitties/store/checkpoints.js';
-import { writeDeleteIntent } from '../src/boxes-and-kitties/store/delete.js';
+import { listDeleteIntents, readDeleteIntent, writeDeleteIntent } from '../src/boxes-and-kitties/store/delete.js';
 import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
 
 const TINY_PNG = Buffer.from(
@@ -301,4 +308,166 @@ test('HTTP DELETE /campaigns/:id and POST /campaigns/:id/remove enforce confirma
     });
     assert.equal(okPost.status, 200);
     assert.equal(okPost.data.removed, true);
+});
+
+async function saveAndLoad(root, id, requestId) {
+    const save = await getCampaignSave(root, id);
+    const loaded = await loadCampaignFromSave(root, id, {
+        confirm: true, revision: save.revision, currentId: save.currentId, currentSeq: save.currentSeq, requestId,
+    });
+    await testing.idle();
+    return loaded.body.id;
+}
+
+async function familyOfTwo(root, name) {
+    const a = await createLiveCampaign(root, name);
+    const state = loadCampaign(featureRoot(root), a.id).state;
+    await saveCampaignOnce(root, a.id, { confirm: true, seq: state.seq, requestId: `save-${name}` });
+    const b = await saveAndLoad(root, a.id, `load-${name}`);
+    return { a, b };
+}
+
+test('deleting an archived Chronicle names and checks the live continuation it also removes', async t => {
+    const root = makeAccount(t);
+    const bkRoot = featureRoot(root);
+    const { a, b } = await familyOfTwo(root, 'Juniper');
+    const scope = await getCampaignSave(root, a.id);
+    assert.equal(scope.liveId, b);
+    assert.equal(scope.chronicles, 1);
+    assert.equal(scope.used, true);
+
+    // A confirmation that does not name the live run is refused before anything is cancelled.
+    await assert.rejects(() => removeArchive(root, a.id, { confirm: a.title }), err => err.status === 409 && err.code === 'stale_family');
+    // B moves on while the prompt is open.
+    const bView = await getCampaign(root, b);
+    await setTable(root, b, { seq: bView.state.seq, writeForPlayer: true });
+    await assert.rejects(
+        () => removeArchive(root, a.id, { confirm: a.title, revision: scope.revision, liveId: scope.liveId, liveSeq: scope.liveSeq }),
+        err => err.code === 'stale_family',
+    );
+    assert.ok(fs.existsSync(archiveDir(bkRoot, a.id)), 'the Chronicle is still readable');
+    const bAfter = await getCampaign(root, b);
+    await choose(root, b, { seq: bAfter.state.seq, choiceId: bAfter.state.choices.offered[0].id });
+    await testing.idle();
+    assert.ok((await getCampaign(root, b)).state.seq > bAfter.state.seq, 'B is still playable');
+
+    // A third run loaded in another tab changes the family revision and live run.
+    const before = await getCampaignSave(root, a.id);
+    const c = await saveAndLoad(root, a.id, 'load-c');
+    await assert.rejects(
+        () => removeArchive(root, a.id, { confirm: a.title, revision: before.revision, liveId: before.liveId, liveSeq: before.liveSeq }),
+        err => err.code === 'stale_family',
+    );
+    assert.ok(fs.existsSync(campaignDir(bkRoot, c)));
+
+    const fresh = await getCampaignSave(root, a.id);
+    assert.equal(fresh.liveId, c);
+    assert.equal(fresh.chronicles, 2);
+    const removed = await removeArchive(root, a.id, { confirm: a.title, revision: fresh.revision, liveId: fresh.liveId, liveSeq: fresh.liveSeq });
+    assert.deepEqual(removed.removedIds, [a.id, b, c].sort());
+    for (const id of [a.id, b, c]) {
+        assert.equal(fs.existsSync(campaignDir(bkRoot, id)), false);
+        assert.equal(fs.existsSync(archiveDir(bkRoot, id)), false);
+    }
+});
+
+test('delete recovery reads earlier intents and finds family runs listed only in the register', async t => {
+    const root = makeAccount(t);
+    const bkRoot = featureRoot(root);
+    const { a, b } = await familyOfTwo(root, 'Hazel');
+    // Only the register rows still link B to the family.
+    fs.rmSync(familyRecordPath(bkRoot, a.id));
+    const register = readRegister(bkRoot);
+    delete register.families;
+    delete register.campaigns[b].continuedFromSave;
+    delete register.campaigns[b].saveUsed;
+    writeRegister(bkRoot, register);
+    assert.equal(register.campaigns[b].familyId, a.id);
+
+    fs.mkdirSync(path.dirname(deletionIntentPath(bkRoot, a.id)), { recursive: true });
+    fs.writeFileSync(deletionIntentPath(bkRoot, a.id), JSON.stringify({
+        schema: 'bk.delete-intent.v1', id: a.id, familyId: a.id, kind: 'archived', title: a.title, requestedAt: '2026-12-01T10:00:00.000Z', seq: null, status: 'archived',
+    }));
+    const intent = readDeleteIntent(bkRoot, a.id);
+    assert.equal(intent.familyId, a.id);
+    assert.equal(intent.kind, 'archived');
+    assert.equal(intent.requestedAt, '2026-12-01T10:00:00.000Z');
+    assert.equal(listDeleteIntents(bkRoot)[0].kind, 'archived');
+
+    testing.restart();
+    const report = recoverAccount(bkRoot);
+    assert.ok(report.actions.some(action => action.id === a.id && action.action === 'completed-deletion'));
+    assert.equal(fs.existsSync(campaignDir(bkRoot, b)), false, 'the live continuation was found from its register row');
+    assert.equal(readRegister(bkRoot).campaigns[b].status, 'removed');
+    assert.equal(fs.existsSync(deletionIntentPath(bkRoot, a.id)), false);
+});
+
+test('deleting a family removes its saved look and colours but keeps another family\'s', async t => {
+    const root = makeAccount(t);
+    const bkRoot = featureRoot(root);
+    const { a } = await familyOfTwo(root, 'Fennel');
+    const other = await createLiveCampaign(root, 'Bryony');
+    for (const id of [a.id, other.id]) {
+        fs.mkdirSync(appearanceDir(bkRoot, id), { recursive: true });
+        fs.writeFileSync(path.join(appearanceDir(bkRoot, id), 'look.json'), '{}');
+        fs.writeFileSync(path.join(appearanceDir(bkRoot, id), 'colours.json'), '{}');
+    }
+    const scope = await getCampaignSave(root, a.id);
+    await removeArchive(root, a.id, { confirm: a.title, revision: scope.revision, liveId: scope.liveId, liveSeq: scope.liveSeq });
+    assert.equal(fs.existsSync(appearanceDir(bkRoot, a.id)), false);
+    assert.ok(fs.existsSync(path.join(appearanceDir(bkRoot, other.id), 'look.json')));
+    assert.ok(fs.existsSync(path.join(appearanceDir(bkRoot, other.id), 'colours.json')));
+});
+
+test('a campaign marked for removal refuses choices, table settings and saves until released', async t => {
+    const root = makeAccount(t);
+    const bkRoot = featureRoot(root);
+    const campaign = await createLiveCampaign(root, 'Wren');
+    const view = await getCampaign(root, campaign.id);
+    const seq = view.state.seq;
+    testing.fenceCampaignWork(root, campaign.id, 'campaign_removed');
+    try {
+        const fenced = err => err.status === 409 && err.code === 'campaign_fenced';
+        await assert.rejects(() => choose(root, campaign.id, { seq, choiceId: view.state.choices.offered[0].id }), fenced);
+        await assert.rejects(() => setTable(root, campaign.id, { seq, writeForPlayer: true }), fenced);
+        await assert.rejects(() => saveCampaignOnce(root, campaign.id, { confirm: true, seq, requestId: 'fenced-save' }), fenced);
+        const state = loadCampaign(bkRoot, campaign.id).state;
+        assert.equal(state.seq, seq);
+        assert.equal(state.pending, null);
+    } finally {
+        testing.unfenceCampaignWork(root, campaign.id);
+    }
+    await choose(root, campaign.id, { seq, choiceId: view.state.choices.offered[0].id });
+    await testing.idle();
+    assert.ok(loadCampaign(bkRoot, campaign.id).state.seq > seq);
+});
+
+test('an open stream receives removed after earlier frames and then closes', async t => {
+    const root = makeAccount(t);
+    const baseUrl = await startServer(t, root);
+    const campaign = await createLiveCampaign(root, 'Sage');
+    let text = '';
+    const ended = new Promise((resolve, reject) => {
+        const request = http.get(`${baseUrl}/campaigns/${campaign.id}/stream`, response => {
+            response.setEncoding('utf8');
+            response.on('data', chunk => { text += chunk; });
+            response.on('end', resolve);
+        });
+        request.on('error', reject);
+        t.after(() => request.destroy());
+    });
+    const waitFor = async needle => {
+        for (let i = 0; i < 200 && !text.includes(needle); i++) await new Promise(resolve => setTimeout(resolve, 10));
+        assert.ok(text.includes(needle), `stream saw ${needle}`);
+    };
+    await waitFor('event: state');
+    let seq = (await getCampaign(root, campaign.id)).state.seq;
+    for (let i = 0; i < 2; i++) {
+        await setTable(root, campaign.id, { seq, writeForPlayer: i === 0 });
+        seq += 1;
+    }
+    await waitFor('id: 2');
+    await removeCampaign(root, campaign.id, { confirm: campaign.title });
+    await Promise.race([ended, new Promise((_resolve, reject) => setTimeout(() => reject(new Error('the stream stayed open')), 5000).unref())]);
+    assert.match(text, /event: removed/);
 });

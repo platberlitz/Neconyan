@@ -936,5 +936,16 @@ export function createCampaignStreamHub({ maxReplay = MAX_REPLAY_EVENTS } = {}) 
         channels.delete(keyFor(accountRoot, id));
     }
 
-    return Object.freeze({ publish, subscribe, getSnapshot, replaySince, clearCampaign });
+    // Drops the live story but keeps the cursor and replay, so open streams
+    // still receive the frames that follow (a removal, or play resuming).
+    function clearStory(accountRoot, id) {
+        const channel = channels.get(keyFor(accountRoot, id));
+        if (channel) channel.story = null;
+    }
+
+    function size() {
+        return channels.size;
+    }
+
+    return Object.freeze({ publish, subscribe, getSnapshot, replaySince, clearCampaign, clearStory, size });
 }

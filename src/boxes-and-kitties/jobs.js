@@ -22,13 +22,22 @@ function makeFenceError(reason = 'fenced') {
     return err;
 }
 
+function campaignIdOf(meta) {
+    const id = meta?.campaignId ?? meta?.id;
+    return typeof id === 'string' && id ? id : null;
+}
+
 function deriveCampaignKey(meta) {
     if (typeof meta?.campaignKey === 'string' && meta.campaignKey) return meta.campaignKey;
-    if (typeof meta?.root === 'string' && meta.root && typeof meta?.id === 'string' && meta.id) {
-        return `${meta.root}:${meta.id}`;
+    const campaignId = campaignIdOf(meta);
+    if (typeof meta?.root === 'string' && meta.root && campaignId) {
+        return `${meta.root}:${campaignId}`;
     }
     return null;
 }
+
+// Finished jobs stay readable for status polling, but only the newest few.
+const MAX_SETTLED_JOBS = 200;
 
 export function createJobRunner({
     execute,
@@ -43,6 +52,7 @@ export function createJobRunner({
     const abortables = new Map(); // campaignKey -> Set<{ controller, promise }>
     const fenced = new Map(); // campaignKey -> string (reason)
     const running = new Set();
+    const settled = [];
     let activeStallTimeoutMs = Number.isFinite(stallTimeoutMs) && stallTimeoutMs > 0 ? stallTimeoutMs : DEFAULT_JOB_STALL_TIMEOUT_MS;
     let activeAttemptTimeoutMs = Number.isFinite(attemptTimeoutMs) && attemptTimeoutMs > 0 ? attemptTimeoutMs : DEFAULT_ATTEMPT_TIMEOUT_MS;
 
@@ -74,9 +84,20 @@ export function createJobRunner({
         }
         if (status !== 'queued' && status !== 'running') {
             detachCampaignIndex(job);
+            settled.push(job.id);
+            pruneSettled();
         }
         job._resolveSettled?.();
         job._resolveSettled = null;
+    }
+
+    function pruneSettled() {
+        while (settled.length > MAX_SETTLED_JOBS) {
+            const old = jobs.get(settled[0]);
+            if (old && (old.status === 'queued' || old.status === 'running' || old._task)) break;
+            settled.shift();
+            if (old) jobs.delete(old.id);
+        }
     }
 
     function triggerTimeout(job, reason = 'timeout') {
@@ -156,6 +177,7 @@ export function createJobRunner({
                 clearTimers(job);
                 running.delete(task);
                 job._task = null;
+                pruneSettled();
                 job._resolveSettled?.();
                 job._resolveSettled = null;
             });
@@ -172,7 +194,6 @@ export function createJobRunner({
         if (!job.controller.signal.aborted) {
             job.controller.abort(err);
         }
-        if (byKey.get(job.key) === job.id) byKey.delete(job.key);
         if (job.status === 'queued') {
             settle(job, 'aborted', err);
         }
@@ -192,11 +213,13 @@ export function createJobRunner({
                 resolveSettled = resolve;
             });
             const job = {
-                id: `bkjob_${crypto.randomBytes(8).toString('hex')}`,
                 key,
                 kind,
                 campaignKey,
                 ...meta,
+                // The runner owns the job id; a campaign id never stands in for it.
+                id: `bkjob_${crypto.randomBytes(8).toString('hex')}`,
+                campaignId: campaignIdOf(meta),
                 status: 'queued',
                 error: null,
                 abandoned: false,
@@ -262,6 +285,13 @@ export function createJobRunner({
             const job = id ? jobs.get(id) : null;
             if (!abortJobInstance(job, reason)) return null;
             return job;
+        },
+        abortRoot(root, reason = 'cancelled') {
+            let count = 0;
+            for (const job of jobs.values()) {
+                if (job.root === root && abortJobInstance(job, reason)) count += 1;
+            }
+            return count;
         },
         fenceCampaign(campaignKey, reason = 'fenced') {
             if (!campaignKey) return;
@@ -365,6 +395,9 @@ export function createJobRunner({
             const job = jobs.get(id);
             return Boolean(job && !job.abandoned && (job.status === 'queued' || job.status === 'running'));
         },
+        size() {
+            return jobs.size;
+        },
         liveFor(key) {
             const id = byKey.get(key);
             return id && this.isLive(id) ? jobs.get(id) : null;
@@ -398,6 +431,7 @@ export function createJobRunner({
                 }
             }
             jobs.clear();
+            settled.length = 0;
             byKey.clear();
             byCampaign.clear();
             abortables.clear();

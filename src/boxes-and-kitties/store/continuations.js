@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { rebaseAssetSlots } from '../art/store.js';
 import { clone } from '../rules/canonical.js';
 import { MAX_ACTIVE_CAMPAIGNS } from '../rules/constants.js';
 import { seedCommitFor } from '../rules/dice.js';
@@ -25,6 +26,7 @@ import {
     familyIdOf,
     inspectSaveSlot,
     readFamily,
+    reconcileFamilyDraws,
     withFamilyLock,
     writeFamily,
 } from './saves.js';
@@ -36,6 +38,7 @@ import {
     POWERS_SCHEMA,
     WORLD_SCHEMA,
 } from './schemas.js';
+import { crashPoint } from './crash-points.js';
 import { sealCampaign } from './seal.js';
 import { createSecret } from './secret.js';
 import { eventsPath, writeState } from './state.js';
@@ -152,6 +155,7 @@ export async function loadFromOneTimeSave(root, {
     expectedCurrentId = undefined,
     expectedCurrentSeq = undefined,
     parkId = null,
+    heldIds = null,
     isJobActive = null,
     at = new Date().toISOString(),
     shadowDir,
@@ -188,16 +192,20 @@ export async function loadFromOneTimeSave(root, {
         }
 
         const livePredecessor = findLiveFamilyRun(root, familyId);
+        if (livePredecessor && heldIds && !heldIds.has(livePredecessor.id)) {
+            throw new StoreError(409, 'stale_state', 'Another run is now active for this campaign. Refresh and try again.');
+        }
         if (expectedCurrentId !== undefined && expectedCurrentId !== null) {
             const actualCurrent = livePredecessor?.id ?? family.currentId ?? null;
             if (actualCurrent !== expectedCurrentId) {
                 throw new StoreError(409, 'stale_state', 'Another run is now active for this campaign. Refresh and try again.');
             }
         }
-        if (expectedCurrentSeq !== undefined && expectedCurrentSeq !== null && livePredecessor) {
-            if (livePredecessor.state.seq !== expectedCurrentSeq) {
-                throw new StoreError(409, 'stale_state', 'This adventure moved on before loading. Refresh and try again.');
-            }
+        // A confirmation that names the family's runs must name the live one exactly.
+        const confirmedLive = expectedCurrentId !== undefined || expectedCurrentSeq !== undefined;
+        if (livePredecessor && confirmedLive
+            && (expectedCurrentId !== livePredecessor.id || expectedCurrentSeq !== livePredecessor.state.seq)) {
+            throw new StoreError(409, 'stale_state', 'This adventure moved on before loading. Refresh and try again.');
         }
         if (livePredecessor && (livePredecessor.state.pending?.jobId || isJobActive?.(livePredecessor.id))) {
             throw new StoreError(409, 'campaign_busy', 'Wait for the current turn to finish before loading the save.');
@@ -293,6 +301,7 @@ export async function loadFromOneTimeSave(root, {
             initialState.sealedAt = null;
             initialState.closure = null;
             initialState.continuedTo = null;
+            initialState.assets = rebaseAssetSlots(initialState.assets, continuationId);
 
             const batch = buildBatch({
                 head: { seq: 0, hash: genesisHash(continuationId) },
@@ -317,15 +326,26 @@ export async function loadFromOneTimeSave(root, {
             appendBatch(eventsPath(staging), batch);
             writeState(staging, state);
 
-            // Durable load intent before mutating Hall / predecessor.
-            fs.mkdirSync(loadIntentsDir(root), { recursive: true });
-            writeJsonAtomic(loadIntentPath(root, familyId), {
+            // Every draw the family already committed binds the new run, even one
+            // whose family record write was cut short.
+            reconcileFamilyDraws(root, familyId, familyRunDirs(root, [...family.runIds, ...(livePredecessor ? [livePredecessor.id] : [])]), { at });
+
+            // Durable load intent before mutating Hall / predecessor. It carries
+            // everything finalisation publishes, so recovery finishes the same load.
+            const intent = {
                 familyId,
                 continuationId,
                 predecessorId: livePredecessor?.id ?? null,
                 parkId: needsHallSlot ? parkId : null,
+                requestId: requestId ?? null,
+                revision: family.revision + 1,
+                loadCount: nextLoadCount,
+                loadedTurn: manifest.turn,
+                loadedAct: manifest.act,
                 startedAt: at,
-            });
+            };
+            fs.mkdirSync(loadIntentsDir(root), { recursive: true });
+            writeJsonAtomic(loadIntentPath(root, familyId), intent);
 
             if (needsHallSlot && parkId) {
                 parkCampaignNow(root, parkId, { at, reason: 'full-hall-load', shadowDir, isJobActive });
@@ -334,47 +354,9 @@ export async function loadFromOneTimeSave(root, {
             fs.renameSync(staging, finalDir);
             fsyncDirectory(campaignsDir(root));
             syncRegisterRow(root, continuationId, state, nextCampaign, { shadowDir });
+            crashPoint('load:after-rename');
 
-            if (livePredecessor) {
-                const closedState = commitEvents(
-                    root,
-                    livePredecessor.id,
-                    livePredecessor.state,
-                    [{
-                        type: 'campaign.continued',
-                        turn: livePredecessor.state.turn,
-                        data: { toId: continuationId, at },
-                    }],
-                    { at, campaign: livePredecessor.campaign, shadowDir },
-                );
-                if (closedState.status !== 'archived') {
-                    sealCampaign(root, livePredecessor.id, { at, shadowDir });
-                }
-            }
-
-            const nextFamily = writeFamily(root, {
-                ...family,
-                revision: family.revision + 1,
-                currentId: continuationId,
-                loadCount: nextLoadCount,
-                runIds: [...family.runIds, continuationId, ...(livePredecessor ? [livePredecessor.id] : [])],
-                requestReceipts: {
-                    ...family.requestReceipts,
-                    ...(requestId ? {
-                        [`load:${requestId}`]: {
-                            id: continuationId,
-                            loadedTurn: manifest.turn,
-                            loadedAct: manifest.act,
-                            loadCount: nextLoadCount,
-                            parkedId: needsHallSlot ? parkId : null,
-                            predecessorId: livePredecessor?.id ?? null,
-                            at,
-                        },
-                    } : {}),
-                },
-            }, { shadowDir });
-
-            removePath(loadIntentPath(root, familyId));
+            const nextFamily = finaliseLoad(root, intent, { shadowDir });
 
             return {
                 idempotent: false,
@@ -464,10 +446,79 @@ export async function activateParkedCampaign(root, {
     });
 }
 
+function familyRunDirs(root, runIds) {
+    const out = [];
+    for (const id of new Set(runIds)) {
+        if (!isCampaignId(id)) continue;
+        const live = campaignDir(root, id);
+        const sealed = archiveDir(root, id);
+        if (exists(live)) out.push({ id, dir: live });
+        else if (exists(sealed)) out.push({ id, dir: sealed });
+    }
+    return out;
+}
+
+/**
+ * Finishes a load once its continuation folder is in place. Safe to repeat
+ * after a crash at any step: the predecessor is closed and sealed once, the
+ * family record and the request receipt are published once, and the intent
+ * is removed only after both.
+ */
+function finaliseLoad(root, intent, { shadowDir } = {}) {
+    const at = intent.startedAt ?? new Date().toISOString();
+    const predecessorId = isCampaignId(intent.predecessorId) ? intent.predecessorId : null;
+    if (predecessorId && exists(campaignDir(root, predecessorId))) {
+        const pred = loadCampaign(root, predecessorId);
+        if (pred.state.status !== 'archived' && pred.state.continuedTo !== intent.continuationId) {
+            commitEvents(
+                root,
+                predecessorId,
+                pred.state,
+                [{ type: 'campaign.continued', turn: pred.state.turn, data: { toId: intent.continuationId, at } }],
+                { at, campaign: pred.campaign, shadowDir },
+            );
+        }
+        crashPoint('load:after-close');
+        sealCampaign(root, predecessorId, { at, shadowDir });
+    }
+    crashPoint('load:after-seal');
+
+    const family = readFamily(root, intent.familyId, { shadowDir });
+    const receiptKey = intent.requestId ? `load:${intent.requestId}` : null;
+    const published = family.currentId === intent.continuationId
+        && family.runIds.includes(intent.continuationId)
+        && (!receiptKey || family.requestReceipts?.[receiptKey]?.id === intent.continuationId);
+    const next = published ? family : writeFamily(root, {
+        ...family,
+        revision: Math.max(family.revision + 1, Number.isInteger(intent.revision) ? intent.revision : 0),
+        currentId: intent.continuationId,
+        loadCount: Math.max(family.loadCount ?? 0, Number.isInteger(intent.loadCount) ? intent.loadCount : 0),
+        runIds: [...family.runIds, intent.continuationId, ...(predecessorId ? [predecessorId] : [])],
+        requestReceipts: {
+            ...family.requestReceipts,
+            ...(receiptKey ? {
+                [receiptKey]: {
+                    id: intent.continuationId,
+                    loadedTurn: intent.loadedTurn ?? null,
+                    loadedAct: intent.loadedAct ?? null,
+                    loadCount: intent.loadCount ?? family.loadCount,
+                    parkedId: intent.parkId ?? null,
+                    predecessorId,
+                    at,
+                },
+            } : {}),
+        },
+    }, { shadowDir });
+    crashPoint('load:after-family');
+    removePath(loadIntentPath(root, intent.familyId));
+    return next;
+}
+
 /**
  * Cleans up any interrupted load intent during account recovery. If the
- * continuation run already landed in campaigns/, ensures its predecessor is
- * sealed and family.json reflects the continuation.
+ * continuation run already landed in campaigns/, finishes the same load;
+ * otherwise drops the intent. An intent whose finalisation fails is kept for
+ * the next recovery.
  */
 export function reconcilePendingLoads(root, { shadowDir } = {}) {
     const dir = loadIntentsDir(root);
@@ -478,36 +529,23 @@ export function reconcilePendingLoads(root, { shadowDir } = {}) {
         const familyId = name.slice(0, -5);
         if (!isCampaignId(familyId)) continue;
         const intentPath = path.join(dir, name);
-        const intent = readJson(intentPath, null, { optional: true });
+        let intent = null;
+        try {
+            intent = readJson(intentPath, null, { optional: true });
+        } catch {
+            intent = null;
+        }
         if (intent?.continuationId && isCampaignId(intent.continuationId) && exists(campaignDir(root, intent.continuationId))) {
-            if (intent.predecessorId && isCampaignId(intent.predecessorId) && exists(campaignDir(root, intent.predecessorId))) {
-                try {
-                    const pred = loadCampaign(root, intent.predecessorId);
-                    if (pred.state.status === 'active') {
-                        commitEvents(
-                            root,
-                            pred.id,
-                            pred.state,
-                            [{ type: 'campaign.continued', turn: pred.state.turn, data: { toId: intent.continuationId, at: intent.startedAt ?? new Date().toISOString() } }],
-                            { at: intent.startedAt ?? new Date().toISOString(), campaign: pred.campaign, shadowDir },
-                        );
-                    }
-                    sealCampaign(root, pred.id, { at: intent.startedAt ?? new Date().toISOString(), shadowDir });
-                } catch {
-                    // Best effort; normal seal recovery will finish if needed.
-                }
+            try {
+                finaliseLoad(root, { ...intent, familyId }, { shadowDir });
+                actions.push({ familyId, action: 'load-intent-finalised' });
+            } catch (error) {
+                actions.push({ familyId, action: 'load-intent-deferred', code: error?.code ?? 'error' });
             }
-            const family = readFamily(root, familyId, { shadowDir });
-            writeFamily(root, {
-                ...family,
-                currentId: intent.continuationId,
-                runIds: [...family.runIds, intent.continuationId],
-            }, { shadowDir });
-            actions.push({ familyId, action: 'load-intent-finalised' });
-        } else {
-            actions.push({ familyId, action: 'load-intent-cleaned' });
+            continue;
         }
         removePath(intentPath);
+        actions.push({ familyId, action: 'load-intent-cleaned' });
     }
     return actions;
 }

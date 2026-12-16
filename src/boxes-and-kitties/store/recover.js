@@ -71,6 +71,10 @@ export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilo
             }
             continue;
         }
+        if (state.status === 'active' && state.seq === 1 && !state.opening && fs.existsSync(path.join(loaded.dir, 'powers.json'))) {
+            // Published by an older build before its party and opening were written.
+            needsJob.push({ id, kind: 'begin', phase: state.phase, seq: state.seq });
+        }
         const checkpointRec = reconcileCheckpoint(root, id, state);
         if (checkpointRec.action?.startsWith('discarded')) {
             actions.push({ id, action: 'discarded-checkpoint', reason: checkpointRec.action });
@@ -83,6 +87,10 @@ export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilo
                 seq: state.seq,
                 ...(checkpointRec.action === 'resumable' ? { checkpoint: checkpointRec.checkpoint } : {}),
             });
+        } else if (checkpointRec.action === 'resumable' && checkpointRec.checkpoint.operation === 'opening') {
+            // reconcileCheckpoint keeps an opening checkpoint only while the
+            // template opening is still the first thing on the table.
+            needsJob.push({ id, kind: 'opening', phase: state.phase, seq: state.seq, checkpoint: checkpointRec.checkpoint });
         }
     }
 

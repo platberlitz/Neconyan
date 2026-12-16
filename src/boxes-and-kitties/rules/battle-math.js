@@ -35,9 +35,19 @@ export function battleSlot(round, kind, id) {
     return `battle:${round}:${kind}:${id}`;
 }
 
-/** One seeded d100 for a battle slot. ctx carries seed, campaignId and turn. */
+/**
+ * One seeded d100 for a battle slot. ctx carries seed, campaignId and turn.
+ * A draw the campaign family already committed for this turn and slot is
+ * reused, so loading a save cannot redraw it; new draws are noted in ctx.draws.
+ */
 export function battleRoll(ctx, round, kind, id) {
-    return rollFor(ctx.seed, ctx.campaignId, ctx.turn, battleSlot(round, kind, id));
+    const slot = battleSlot(round, kind, id);
+    const key = `${ctx.turn}:${slot}`;
+    const kept = ctx.committedDraws?.[key]?.roll;
+    if (Number.isInteger(kept)) return kept;
+    const roll = rollFor(ctx.seed, ctx.campaignId, ctx.turn, slot);
+    if (ctx.draws) ctx.draws[key] = roll;
+    return roll;
 }
 
 export function standing(actor) {

@@ -97,12 +97,24 @@ export async function runAccountImport(context, plan, dependencies = {}) {
         // Older imports which have not begun publication can also use the bounded-memory path.
         // Keep their accepted plan untouched; the record remembers which publication format to resume.
         const batched = plan.pipeline === BATCHED_PIPELINE || withOperation(context, ({ value }) => value.importPipeline === BATCHED_PIPELINE || !value.importReady);
-        return batched ? await runBatchedImport(context, plan, dependencies) : await runCapturedImport(context, plan, dependencies);
+        const result = batched ? await runBatchedImport(context, plan, dependencies) : await runCapturedImport(context, plan, dependencies);
+        await refreshImportedFeatures(context, plan);
+        return result;
     } catch (error) {
         const pending = withOperation(context, ({ value }) => value.importReady);
         if (!pending && [400, 409].includes(error.status)) error.operationRefused = true;
         throw error;
     }
+}
+
+// Boxes & Kitties recovers each account once per process; replaced files
+// must be recovered again before they are served.
+async function refreshImportedFeatures(context, plan) {
+    const root = context.directories?.root;
+    const touched = [...(plan.files ?? []), ...(plan.removals ?? [])].some(file => String(file?.relative ?? '').startsWith('boxes-and-kitties/'));
+    if (!root || !touched) return;
+    const { afterAccountImport } = await import('../boxes-and-kitties/service.js');
+    afterAccountImport(root);
 }
 
 function progressReporter(context) {

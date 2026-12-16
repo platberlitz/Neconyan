@@ -11,6 +11,7 @@ import {
     beginCampaign,
     choose,
     getCampaign,
+    setTable,
     skipNarration,
     testing,
 } from '../src/boxes-and-kitties/service.js';
@@ -23,7 +24,7 @@ import {
     reconcileCheckpoint,
     writeCheckpoint,
 } from '../src/boxes-and-kitties/store/checkpoints.js';
-import { checkpointPath } from '../src/boxes-and-kitties/store/paths.js';
+import { checkpointPath, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 
 function tempRoot(prefix = 'bk-wave1c-') {
@@ -344,6 +345,117 @@ describe('Boxes & Kitties Wave 1C: cancellable campaign work & durable checkpoin
             const skippedSeq = skipped?.body?.state?.seq ?? skipped?.state?.seq ?? 0;
             assert.ok(skippedSeq >= viewBefore.state.seq);
             assert.equal(testing.readCheckpoint(tmp.dir, id), null);
+        } finally {
+            testing.setNarrator(null);
+            testing.restart();
+            tmp.cleanup();
+        }
+    });
+
+    it('a second restart after a table save keeps the accepted parts of the interrupted turn', async () => {
+        const tmp = tempRoot();
+        testing.restart();
+        try {
+            let entered = null;
+            let calls = 0;
+            testing.setNarrator({
+                binding: { kind: 'active', backend: 'chat' },
+                generate: ({ signal }) => new Promise((_resolve, reject) => {
+                    calls += 1;
+                    entered?.();
+                    signal.addEventListener('abort', () => {
+                        const err = new Error('cancelled');
+                        err.name = 'AbortError';
+                        reject(err);
+                    }, { once: true });
+                }),
+            });
+            const waitForCall = () => new Promise(resolve => { entered = resolve; });
+            const created = await beginCampaign(tmp.dir, {
+                scenarioId: 'crown-of-thistles', tier: 'housecat', length: 'short', character: { archetype: 'scout', name: 'Pip' }, useArtPacks: false,
+            });
+            const id = created.body.campaign.id;
+            await skipNarration(tmp.dir, id);
+            await testing.idle();
+            const view = await getCampaign(tmp.dir, id);
+
+            let called = waitForCall();
+            await choose(tmp.dir, id, { seq: view.state.seq, choiceId: view.state.choices.offered[0].id });
+            await called;
+            const bkRoot = featureRoot(tmp.dir);
+            const first = readCheckpoint(bkRoot, id);
+            assert.ok(first, 'the turn wrote its checkpoint');
+            const baseSeq = first.baseSeq;
+            patchCheckpoint(bkRoot, id, { acceptedParts: { paid: { value: { prose: 'Already paid for.' }, source: 'model' } } });
+            await setTable(tmp.dir, id, { seq: baseSeq, writeForPlayer: true });
+
+            for (let restart = 1; restart <= 2; restart += 1) {
+                testing.restart();
+                called = waitForCall();
+                await getCampaign(tmp.dir, id);
+                await called;
+                const checkpoint = readCheckpoint(bkRoot, id);
+                assert.equal(checkpoint.baseSeq, baseSeq, `restart ${restart} keeps the sequence its hash was made from`);
+                assert.deepEqual(checkpoint.acceptedParts.paid, { value: { prose: 'Already paid for.' }, source: 'model' }, `restart ${restart} keeps the accepted part`);
+            }
+            assert.ok(calls >= 3);
+        } finally {
+            testing.setNarrator(null);
+            testing.restart();
+            tmp.cleanup();
+        }
+    });
+
+    it('an interrupted opening resumes once after a restart, and a handled failure leaves no running checkpoint', async () => {
+        const tmp = tempRoot();
+        testing.restart();
+        try {
+            let entered = null;
+            let openingCalls = 0;
+            testing.setNarrator({
+                binding: { kind: 'active', backend: 'chat' },
+                generate: ({ signal }) => new Promise((_resolve, reject) => {
+                    openingCalls += 1;
+                    entered?.();
+                    signal.addEventListener('abort', () => {
+                        const err = new Error('cancelled');
+                        err.name = 'AbortError';
+                        reject(err);
+                    }, { once: true });
+                }),
+            });
+            let called = new Promise(resolve => { entered = resolve; });
+            const created = await beginCampaign(tmp.dir, {
+                scenarioId: 'crown-of-thistles', tier: 'housecat', length: 'short', character: { archetype: 'scout', name: 'Pip' }, useArtPacks: false,
+            });
+            const id = created.body.campaign.id;
+            await called;
+            const bkRoot = featureRoot(tmp.dir);
+            assert.equal(readCheckpoint(bkRoot, id)?.operation, 'opening');
+
+            testing.restart();
+            const before = openingCalls;
+            called = new Promise(resolve => { entered = resolve; });
+            const reopened = await getCampaign(tmp.dir, id);
+            await called;
+            assert.ok(openingCalls > before, 'the opening was asked for again');
+            assert.equal(reopened.storyteller.openingPending, true);
+
+            // A provider that fails is a handled failure: the template stays and the checkpoint goes.
+            testing.restart();
+            testing.setNarrator({
+                binding: { kind: 'active', backend: 'chat' },
+                generate: async () => {
+                    const err = new Error('provider down');
+                    err.status = 502;
+                    throw err;
+                },
+            });
+            await getCampaign(tmp.dir, id);
+            await testing.idle();
+            const settled = await getCampaign(tmp.dir, id);
+            assert.equal(settled.storyteller.openingPending, false);
+            assert.equal(readCheckpoint(bkRoot, id), null);
         } finally {
             testing.setNarrator(null);
             testing.restart();

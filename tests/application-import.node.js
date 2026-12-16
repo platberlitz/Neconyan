@@ -292,6 +292,92 @@ for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries Boxe
     for (const [relative, content] of entries.slice(1)) assert.equal(fs.readFileSync(path.join(p.base.directories.root, relative), 'utf8'), content, relative);
 });
 
+function filesUnder(root, dir) {
+    return fs.readdirSync(path.join(root, dir), { withFileTypes: true, recursive: true })
+        .filter(entry => entry.isFile())
+        .map(entry => path.relative(root, path.join(entry.parentPath ?? entry.path, entry.name)).split(path.sep).join('/'))
+        .sort();
+}
+
+for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries the Boxes & Kitties Library and campaigns never take it away`, async t => {
+    const bk = await import('../src/boxes-and-kitties/service.js');
+    const { putLibraryFace, readLibrary, readLibraryObject, findLibrarySet } = await import('../src/boxes-and-kitties/art/library.js');
+    const { featureRoot } = await import('../src/boxes-and-kitties/store/paths.js');
+    const p = setup(t, `bk-library-${mode}`);
+    t.after(() => bk.testing.restart());
+    const source = fs.mkdtempSync(path.join(path.dirname(p.sourceRoot), 'bk-library-source-'));
+    const bytes = Buffer.from('RIFF\x10\x00\x00\x00WEBPVP8 synthetic library object');
+    const put = await putLibraryFace(featureRoot(source), { kind: 'persona', owner: 'pip', outfit: 'winter coat', name: 'Pip', face: 'neutral', bytes, source: 'upload' });
+    sourceFile(p, 'settings.json', '{"name1":"Library"}');
+    const relatives = filesUnder(source, 'boxes-and-kitties');
+    assert.ok(relatives.includes('boxes-and-kitties/library/index.json'));
+    assert.ok(relatives.includes(`boxes-and-kitties/library/objects/${put.assetId}.webp`));
+    for (const relative of relatives) sourceFile(p, relative, fs.readFileSync(path.join(source, relative)));
+    let input = { mode: 'folder', path: p.sourceRoot };
+    if (mode === 'zip') {
+        const filename = path.join(p.sourceRoot, 'library.zip');
+        await zipFile(filename, [['settings.json', '{"name1":"Library"}'], ...relatives.map(relative => [relative, fs.readFileSync(path.join(source, relative))])]);
+        const retained = await retainUploadedArchive(p.base, p.f.scope, 'library-upload', filename);
+        input = { mode: 'zip', inputId: retained.id };
+    }
+    const accepted = await accept(p, 'library-import', input);
+    await runOperation(accepted.context);
+    assert.equal(readOperation(p.base, 'library-import').state, 'completed');
+    const account = p.base.directories.root;
+    for (const relative of relatives) assert.deepEqual(fs.readFileSync(path.join(account, relative)), fs.readFileSync(path.join(source, relative)), relative);
+
+    const root = featureRoot(account);
+    const { set } = findLibrarySet(root, 'persona', 'pip', 'winter coat');
+    assert.equal(set.outfit, 'winter coat');
+    assert.equal(set.faces.neutral.assetId, put.assetId);
+    assert.deepEqual(readLibraryObject(root, put.assetId).bytes, bytes);
+
+    // A campaign begun and deleted in the imported account leaves the Library alone.
+    const begun = await bk.beginCampaign(account, { scenarioId: 'crown-of-thistles', tier: 'alley-cat', length: 'short', character: { name: 'Pip', archetype: 'scout' }, accept: true });
+    await bk.testing.idle();
+    await bk.removeCampaign(account, begun.body.campaignId, { confirm: begun.body.campaign.title });
+    assert.deepEqual(Object.keys(readLibrary(root).sets), [put.key]);
+    assert.deepEqual(readLibraryObject(root, put.assetId).bytes, bytes);
+
+    if (mode === 'folder') {
+        const core = setup(t, 'bk-library-core');
+        for (const relative of relatives) sourceFile(core, relative, fs.readFileSync(path.join(source, relative)));
+        sourceFile(core, 'settings.json', '{"name1":"Core"}');
+        const coreImport = await accept(core, 'library-core', { mode: 'folder', path: core.sourceRoot, content: 'core', parts: ['chats'] });
+        await runOperation(coreImport.context);
+        assert.equal(fs.existsSync(path.join(core.base.directories.root, 'boxes-and-kitties')), false, 'a core import leaves the Library out');
+    }
+});
+
+test('a complete import recovers the replaced Boxes & Kitties files without a restart', async t => {
+    const bk = await import('../src/boxes-and-kitties/service.js');
+    const { featureRoot } = await import('../src/boxes-and-kitties/store/paths.js');
+    const { writeDeleteIntent } = await import('../src/boxes-and-kitties/store/delete.js');
+    const p = setup(t, 'bk-import-recovery');
+    t.after(() => bk.testing.restart());
+    const account = p.base.directories.root;
+    // The Hall was already open on this account, so its recovery is remembered.
+    assert.deepEqual((await bk.overview(account)).active, []);
+
+    const source = fs.mkdtempSync(path.join(path.dirname(p.sourceRoot), 'bk-recovery-source-'));
+    const begun = await bk.beginCampaign(source, { scenarioId: 'crown-of-thistles', tier: 'alley-cat', length: 'short', character: { name: 'Pip', archetype: 'scout' }, accept: true });
+    await bk.testing.idle();
+    const id = begun.body.campaignId;
+    writeDeleteIntent(featureRoot(source), id, { kind: 'live', title: begun.body.campaign.title, status: 'active' });
+    sourceFile(p, 'settings.json', '{"name1":"Recovery"}');
+    for (const relative of filesUnder(source, 'boxes-and-kitties')) sourceFile(p, relative, fs.readFileSync(path.join(source, relative)));
+
+    const accepted = await accept(p, 'bk-recovery-import', { mode: 'folder', path: p.sourceRoot });
+    await runOperation(accepted.context);
+    assert.equal(readOperation(p.base, 'bk-recovery-import').state, 'completed');
+
+    const reopened = await bk.overview(account);
+    assert.equal(reopened.active.some(row => row.id === id), false, 'the imported pending deletion finished');
+    assert.equal(fs.existsSync(path.join(featureRoot(account), 'campaigns', id)), false);
+    const again = await bk.overview(account);
+    assert.deepEqual(again.active, reopened.active);
+});
+
 test('extension sync retains manifest diagnostics and native-name shadowing with the accepted files', async t => {
     const p = setup(t);
     sourceFile(p, 'extensions/Good/manifest.json', JSON.stringify({ display_name: 'Good extension', version: '1.2', author: 'Owner', js: 'index.js' }));

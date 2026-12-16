@@ -13,6 +13,7 @@ import {
     withProviderScope,
 } from '../src/boxes-and-kitties/concurrency.js';
 import { createStepContext, runBkModelStep } from '../src/boxes-and-kitties/run-step.js';
+import { createJobRunner } from '../src/boxes-and-kitties/jobs.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { runWorldgen } from '../src/boxes-and-kitties/worldgen/run.js';
 import turnNarrationModule from '../src/boxes-and-kitties/modules/narration.js';
@@ -490,5 +491,55 @@ describe('Boxes & Kitties concurrency & providerScope (M3.5)', () => {
             () => putSettings(account.accountRoot, { revision: updated.revision, patch: { concurrency: 'turbo' } }),
             err => err?.code === 'bad_concurrency',
         );
+    });
+
+    it('gives every accepted job its own id, even for one campaign id in two account roots or a retried attempt', async () => {
+        const gates = new Map();
+        const runner = createJobRunner({
+            execute: job => new Promise((resolve, reject) => {
+                gates.set(job.id, resolve);
+                job.signal.addEventListener('abort', () => reject(job.signal.reason), { once: true });
+            }),
+        });
+        const campaignId = 'abcdefghijklmnopqrst';
+        const one = runner.accept({ key: `/one:${campaignId}`, kind: 'turn', root: '/one', id: campaignId });
+        const two = runner.accept({ key: `/two:${campaignId}`, kind: 'turn', root: '/two', id: campaignId });
+        assert.notEqual(one.id, two.id);
+        assert.match(one.id, /^bkjob_/);
+        assert.equal(one.campaignId, campaignId);
+        assert.equal(two.campaignId, campaignId);
+        assert.equal(runner.get(one.id), one);
+        assert.equal(runner.get(two.id), two);
+        await new Promise(resolve => setImmediate(resolve));
+
+        // Cancelling one root leaves the same campaign id in the other root running.
+        await runner.cancelCampaign(`/one:${campaignId}`, { reason: 'test', join: true });
+        assert.equal(runner.isLive(one.id), false);
+        assert.equal(runner.isLive(two.id), true);
+
+        // A retry while the first attempt is still settling gets its own job, and the old one never detaches it.
+        const key = `/two:${campaignId}:opening`;
+        const first = runner.accept({ key, kind: 'opening', root: '/two', id: campaignId });
+        await new Promise(resolve => setImmediate(resolve));
+        runner.abort(key, 'skipped');
+        const retry = runner.accept({ key, kind: 'opening', root: '/two', id: campaignId });
+        assert.notEqual(retry.id, first.id);
+        await new Promise(resolve => setImmediate(resolve));
+        await first._settled;
+        assert.equal(runner.liveFor(key)?.id, retry.id);
+        gates.get(retry.id)();
+        gates.get(two.id)();
+        await runner.idle();
+        assert.equal(runner.liveFor(key), null);
+    });
+
+    it('keeps only a bounded history of settled jobs', async () => {
+        const runner = createJobRunner({ execute: async () => {} });
+        for (let i = 0; i < 260; i += 1) {
+            runner.accept({ key: `k${i}`, kind: 'worldgen', root: '/r', draftId: `d${i}` });
+            if (i % 20 === 19) await runner.idle();
+        }
+        await runner.idle();
+        assert.ok(runner.size() <= 200, `kept ${runner.size()} settled jobs`);
     });
 });

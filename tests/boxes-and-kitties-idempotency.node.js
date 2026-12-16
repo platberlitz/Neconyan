@@ -6,7 +6,7 @@ import path from 'node:path';
 import express from 'express';
 
 import { router } from '../src/endpoints/boxes-and-kitties.js';
-import { testing } from '../src/boxes-and-kitties/service.js';
+import { beginDraft, createDraft, testing } from '../src/boxes-and-kitties/service.js';
 import { rollFor } from '../src/boxes-and-kitties/rules/dice.js';
 import { armCrash, crashPoint, disarmCrashes } from '../src/boxes-and-kitties/store/crash-points.js';
 import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
@@ -183,3 +183,20 @@ for (const point of CRASH_POINTS) {
         if (retry.status === 202) assert.equal(retry.data.ruling.roll, result.roll);
     });
 }
+
+test('two Begin requests for the same draft revision start one adventure and consume the draft once', async t => {
+    const server = await startServer(t);
+    const made = await createDraft(server.accountRoot, { scenarioId: 'the-lantern-below' });
+    const draft = made.body.draft;
+    const body = { tier: 'alley-cat', length: 'standard', character: { name: 'Pip', archetype: 'scout' }, accept: true, revision: draft.revision };
+    const results = await Promise.allSettled([1, 2].map(() => beginDraft(server.accountRoot, draft.id, body)));
+    const started = results.filter(result => result.status === 'fulfilled');
+    assert.equal(started.length, 1, JSON.stringify(results.map(result => result.reason?.code ?? result.value?.status)));
+    const refused = results.find(result => result.status === 'rejected').reason;
+    assert.ok(['begin_in_progress', 'unknown_draft'].includes(refused.code), refused.code);
+    await testing.idle();
+    const overview = await call(server.url, 'GET', '/overview');
+    assert.equal(overview.data.active.length, 1, 'one adventure started');
+    const gone = await call(server.url, 'GET', `/drafts/${draft.id}`);
+    assert.equal(gone.status, 404, 'the draft was consumed');
+});

@@ -307,12 +307,34 @@ export function canSaveState(state, { busy = false } = {}) {
 }
 
 /**
+ * The family's playable (active, ending or parked) run and its readable
+ * Chronicles, from the Campaign Register that every committed batch updates.
+ */
+export function familyScope(register, familyId) {
+    let live = null;
+    let chronicles = 0;
+    for (const [runId, row] of Object.entries(register?.campaigns ?? {})) {
+        if ((row?.familyId ?? runId) !== familyId || row.removedFromDevice || row.status === 'removed') continue;
+        if (row.status === 'archived') chronicles += 1;
+        else if (!live || row.seq > live.seq) live = { id: runId, seq: row.seq, turn: row.turn, parked: row.parked === true };
+    }
+    return {
+        liveId: live?.id ?? null,
+        liveSeq: live?.seq ?? null,
+        liveTurn: live?.turn ?? null,
+        liveParked: live?.parked ?? false,
+        chronicles,
+    };
+}
+
+/**
  * Summarises save availability for any run in a family (live, parked, ending,
  * or archived). Safe to expose to the browser outside the sealed Chronicle.
  */
 export function summarizeSave(root, { campaign = null, id = null, campaignId = null, registerRow = null, state = null, busy = false, shadowDir } = {}) {
     const resolvedId = id ?? campaignId ?? campaign?.id ?? null;
-    const regRow = registerRow ?? (resolvedId ? readRegister(root, shadowDir).campaigns?.[resolvedId] ?? null : null);
+    const register = readRegister(root, shadowDir);
+    const regRow = registerRow ?? (resolvedId ? register?.campaigns?.[resolvedId] ?? null : null);
     const familyId = familyIdOf(campaign) || regRow?.familyId || (isCampaignId(resolvedId) ? resolvedId : null);
     if (!familyId) {
         return {
@@ -355,8 +377,11 @@ export function summarizeSave(root, { campaign = null, id = null, campaignId = n
 
     const origin = campaign?.frozen?.origin ?? null;
     const tier = campaign?.frozen?.tier ?? state?.tierId ?? null;
+    const scope = familyScope(register, familyId);
+    if (state && resolvedId && scope.liveId === resolvedId) scope.liveSeq = state.seq;
 
     return {
+        ...scope,
         familyId,
         used,
         available,
@@ -369,8 +394,8 @@ export function summarizeSave(root, { campaign = null, id = null, campaignId = n
         savedAt: inspected.manifest?.savedAt ?? family.savedAt ?? null,
         revision: family.revision,
         sourceId: family.sourceId,
-        currentId: family.currentId,
-        currentSeq: state?.seq ?? null,
+        currentId: scope.liveId ?? family.currentId,
+        currentSeq: scope.liveSeq ?? state?.seq ?? null,
         loadCount: family.loadCount,
         continuedFromSave: origin?.continuedFromSave === true,
         tierDisplayLabel: tierDisplayLabelFor(tier, origin),
@@ -542,36 +567,70 @@ export function readFamilyDraws(root, familyId) {
     return record.draws;
 }
 
-export function recordFamilyDraws(root, familyId, runId, events = [], { at = new Date().toISOString() } = {}) {
-    if (!isCampaignId(familyId) || !isCampaignId(runId) || !Array.isArray(events) || !events.length) {
-        return;
-    }
-    const rollEvents = events.filter(entry => entry?.type === 'roll.resolved' && Number.isInteger(entry?.data?.roll));
-    if (!rollEvents.length) return;
-    const existing = readFamilyDraws(root, familyId);
-    let changed = false;
-    const draws = { ...existing };
-    for (const ev of rollEvents) {
-        const turn = ev.data?.turn ?? ev.turn;
-        const slot = ev.data?.slot ?? 'check';
-        if (!Number.isInteger(turn) || typeof slot !== 'string' || !slot) continue;
-        const key = `${turn}:${slot}`;
-        if (!draws[key]) {
-            draws[key] = {
-                roll: ev.data.roll,
-                sourceRunId: ev.data.sourceRunId || runId,
-                recordedAt: at,
-            };
-            changed = true;
+function drawEntriesOf(events, runId) {
+    const out = [];
+    for (const ev of events) {
+        if (ev?.type === 'roll.resolved' && Number.isInteger(ev?.data?.roll)) {
+            const turn = ev.data?.turn ?? ev.turn;
+            const slot = ev.data?.slot ?? 'check';
+            if (!Number.isInteger(turn) || typeof slot !== 'string' || !slot) continue;
+            out.push({ key: `${turn}:${slot}`, roll: ev.data.roll, sourceRunId: ev.data.sourceRunId || runId });
+        }
+        const draws = ev?.data?.draws;
+        if (draws && typeof draws === 'object' && !Array.isArray(draws)) {
+            for (const [key, roll] of Object.entries(draws)) {
+                if (Number.isInteger(roll) && /^\d+:./.test(key)) out.push({ key, roll, sourceRunId: runId });
+            }
         }
     }
-    if (!changed) return;
+    return out;
+}
+
+function mergeFamilyDraws(root, familyId, entries, at) {
+    if (!entries.length) return 0;
+    const draws = { ...readFamilyDraws(root, familyId) };
+    let added = 0;
+    for (const entry of entries) {
+        if (draws[entry.key]) continue;
+        draws[entry.key] = { roll: entry.roll, sourceRunId: entry.sourceRunId, recordedAt: at };
+        added += 1;
+    }
+    if (!added) return 0;
     fs.mkdirSync(familyDir(root, familyId), { recursive: true });
     writeJsonAtomic(familyDrawsPath(root, familyId), {
         schema: DRAWS_SCHEMA,
         familyId,
         draws,
     });
+    return added;
+}
+
+export function recordFamilyDraws(root, familyId, runId, events = [], { at = new Date().toISOString() } = {}) {
+    if (!isCampaignId(familyId) || !isCampaignId(runId) || !Array.isArray(events) || !events.length) {
+        return;
+    }
+    mergeFamilyDraws(root, familyId, drawEntriesOf(events, runId), at);
+}
+
+/**
+ * Rebuilds missing draw entries from every committed run of a family, oldest
+ * run first, so a draw committed just before a crash still binds the next
+ * continuation. Existing entries always win.
+ */
+export function reconcileFamilyDraws(root, familyId, runs, { at = new Date().toISOString() } = {}) {
+    if (!isCampaignId(familyId)) return 0;
+    const logs = [];
+    for (const { id, dir } of runs) {
+        if (!isCampaignId(id) || !dir || !exists(dir)) continue;
+        try {
+            const log = readLog(eventsPath(dir), id);
+            if (log.events.length) logs.push({ id, at: String(log.events[0].at ?? ''), events: log.events });
+        } catch {
+            // An unreadable run is reported by recovery; its draws cannot be trusted.
+        }
+    }
+    logs.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+    return mergeFamilyDraws(root, familyId, logs.flatMap(log => drawEntriesOf(log.events, log.id)), at);
 }
 
 export function lookupFamilyDraw(committedDraws, turn, slot) {

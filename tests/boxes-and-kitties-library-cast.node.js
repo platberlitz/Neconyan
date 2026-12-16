@@ -9,7 +9,7 @@ import express from 'express';
 import { router } from '../src/endpoints/boxes-and-kitties.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { readSafeCastCard } from '../src/boxes-and-kitties/cast-library.js';
-import { selectPromptGuests } from '../src/boxes-and-kitties/store/cast.js';
+import { createCastSelection, deleteCastSelection, getCastSelection, selectPromptGuests, updateCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { compilePrompt } from '../src/boxes-and-kitties/prompts/compiler.js';
 import { normaliseTagList, tagLabel } from '../public/scripts/boxes-and-kitties/components/cast-picker.js';
 
@@ -338,4 +338,36 @@ test('cast picker tag helpers and readSafeCastCard handle object tags, strings, 
     }));
     const safeCard = await readSafeCastCard({ root: base, characters: charactersDir }, avatar);
     assert.deepEqual(safeCard.tags, []);
+});
+
+test('a slow Add all never revives a deleted selection, drops a newer edit or lets Undo erase later edits', async t => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-cast-race-'));
+    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+    const root = path.join(base, 'bk');
+    const directories = { root: base, characters: path.join(base, 'characters') };
+    fs.mkdirSync(directories.characters, { recursive: true });
+
+    // Deleted while the catalogue look-up is still running.
+    const doomed = createCastSelection(root, { items: [{ avatar: 'a.png', name: 'A' }] });
+    const slowAll = updateCastSelection(root, doomed.id, { op: 'all' }, directories);
+    deleteCastSelection(root, doomed.id);
+    await assert.rejects(slowAll, { code: 'unknown_cast_selection' });
+    assert.throws(() => getCastSelection(root, doomed.id), { code: 'unknown_cast_selection' });
+
+    // Edited while the look-up is still running: the edit survives.
+    const kept = createCastSelection(root, { items: [{ avatar: 'a.png', name: 'A' }] });
+    const racing = updateCastSelection(root, kept.id, { op: 'all' }, directories);
+    const edited = await updateCastSelection(root, kept.id, { op: 'add', items: [{ avatar: 'outsider.png', name: 'Outsider' }] }, directories);
+    assert.equal(edited.count, 2);
+    const after = await racing;
+    assert.ok(after.items.some(item => item.avatar === 'outsider.png'), 'the newer edit is kept');
+    assert.ok(after.revision > edited.revision);
+
+    // Bulk edit, then a role edit: Undo no longer reverses past the role edit.
+    const bulk = await updateCastSelection(root, kept.id, { op: 'clear' }, directories);
+    assert.equal(bulk.canUndo, true);
+    const readded = await updateCastSelection(root, kept.id, { op: 'add', items: [{ avatar: 'b.png', name: 'B' }] }, directories);
+    assert.equal(readded.canUndo, false);
+    await assert.rejects(updateCastSelection(root, kept.id, { op: 'undo' }, directories), { code: 'nothing_to_undo' });
+    assert.deepEqual(getCastSelection(root, kept.id).items.map(item => item.avatar), ['b.png']);
 });

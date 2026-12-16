@@ -94,7 +94,7 @@ export function syncRegisterRow(root, id, state, campaign, { shadowDir } = {}) {
  * staging folder, then renamed into place in one step. A crash part-way
  * leaves only the staging folder, which recovery deletes.
  */
-export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, cast = null, assets = [], initialState, at = new Date().toISOString(), shadowDir } = {}) {
+export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, cast = null, assets = [], initialState, firstEvents = null, at = new Date().toISOString(), shadowDir } = {}) {
     assertCampaignId(id);
     if (!initialState || typeof initialState !== 'object') {
         throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
@@ -155,7 +155,13 @@ export function createCampaign(root, { id = newId(), title, frozen, world, perso
         }],
     });
     appendBatch(eventsPath(staging), batch);
-    const state = reduceAll(batch.records, null);
+    let state = reduceAll(batch.records, null);
+    const more = firstEvents ? firstEvents({ id, dir: staging, campaign, state }) : null;
+    if (more?.length) {
+        const next = buildBatch({ head: { seq: state.seq, hash: state.headHash ?? genesisHash(id) }, at, events: more });
+        appendBatch(eventsPath(staging), next);
+        state = reduceAll(next.records, state);
+    }
     writeState(staging, state);
     crashPoint('create:before-rename');
     fs.renameSync(staging, finalDir);

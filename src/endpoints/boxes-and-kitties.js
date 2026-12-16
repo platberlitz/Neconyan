@@ -3,6 +3,7 @@
 // a turn. The play service does the work; these handlers only check and reply.
 
 import express from 'express';
+import { observeResponseDisconnect } from '../resumable-generations.js';
 
 import * as bk from '../boxes-and-kitties/service.js';
 import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
@@ -442,6 +443,9 @@ export const SCHEMAS = Object.freeze({
         confirm: { required: true, check: isString(400), code: 'confirm_mismatch' },
         status: { check: value => value === 'active' || value === 'ending' || value === 'archived', code: 'bad_status' },
         seq: { check: value => Number.isInteger(value) && value >= 0, code: 'bad_seq' },
+        revision: { check: isSeq, code: 'bad_revision' },
+        liveId: { check: value => value === null || isString(40)(value), code: 'bad_id' },
+        liveSeq: { check: value => value === null || isSeq(value), code: 'bad_seq' },
     }),
     adaptGm: closed({
         avatar: { required: true, check: value => typeof value === 'string' && /^[^/\\]{1,200}\.png$/i.test(value) && !value.startsWith('.'), code: 'bad_avatar' },
@@ -1000,13 +1004,20 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
     let heartbeat = null;
     let unsubscribe = () => {};
 
-    const close = () => {
-        if (closedStream) return;
+    let stopObserving = () => {};
+    const detach = () => {
         closedStream = true;
         clearInterval(heartbeat);
         unsubscribe();
+        stopObserving();
+    };
+    const close = () => {
+        if (closedStream) return;
+        detach();
         if (!response.writableEnded) response.end();
     };
+    // Registered before the first await, so a disconnect during setup is seen.
+    stopObserving = observeResponseDisconnect(request, response, close);
     const LIVE_STORY_EVENTS = new Set([
         'story-start', 'beat-start', 'story-chunk', 'beat-delta',
         'beat-replace', 'beat-end', 'story-prop',
@@ -1025,11 +1036,13 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
         response.write(frame);
         response.flush?.();
     };
+    const isTerminal = frame => frame.event === 'sealed' || frame.event === 'removed';
     const deliverFrame = frame => {
         if (!frame || closedStream) return;
-        if (Number.isInteger(frame.id) && frame.id <= lastSentCursor) return;
-        send(frame.event || frame.data?.type || 'message', frame.data, frame.id);
-        if (frame.event === 'sealed' || frame.event === 'removed') close();
+        // A terminal frame always lands, even when its cursor restarted.
+        if (!isTerminal(frame) && Number.isInteger(frame.id) && frame.id <= lastSentCursor) return;
+        send(frame.event || frame.data?.type || 'message', frame.data, isTerminal(frame) && frame.id <= lastSentCursor ? null : frame.id);
+        if (isTerminal(frame)) close();
     };
 
     unsubscribe = bk.subscribeCampaignStream(root, id, frame => {
@@ -1044,9 +1057,12 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
     try {
         view = await bk.getCampaign(root, id);
     } catch (error) {
-        unsubscribe();
+        const gone = closedStream;
+        detach();
+        if (gone || response.writableEnded) return;
         throw error;
     }
+    if (closedStream) return;
 
     const snapshot = bk.getCampaignStreamSnapshot(root, id);
     const replay = afterCursor !== null ? bk.replayCampaignStream(root, id, afterCursor) : null;
@@ -1063,7 +1079,7 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
         for (const frame of replay.frames) {
             if (frame.event === 'state') continue;
             send(frame.event || frame.data?.type || 'message', frame.data, frame.id);
-            if (frame.event === 'sealed' || frame.event === 'removed') {
+            if (isTerminal(frame)) {
                 close();
                 return;
             }
@@ -1080,6 +1096,7 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
     for (const frame of pendingFrames.splice(0)) {
         deliverFrame(frame);
     }
+    if (closedStream) return;
 
     heartbeat = setInterval(() => {
         if (!closedStream && !response.writableEnded) {
@@ -1088,9 +1105,6 @@ router.get('/campaigns/:id/stream', route(QUERIES.stream, async (request, respon
         }
     }, HEARTBEAT_MS);
     heartbeat.unref?.();
-    request.on('close', close);
-    request.on('aborted', close);
-    response.on('close', close);
 }));
 
 router.delete('/campaigns/:id', route(QUERIES.none, async (request, response) => {

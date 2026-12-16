@@ -59,9 +59,10 @@ export async function runLoadSaveAction(ctx, state, info, trigger) {
     if (state.busy || !info?.id) return { loaded: false, error: null };
     ctx.setBusy(state, true);
     try {
-        const [{ confirmLoadSave }, overview] = await Promise.all([
+        const [{ confirmLoadSave }, overview, save] = await Promise.all([
             import('./components/save-load-dialog.js'),
             state.api.overview().catch(() => null),
+            state.api.campaignSave(info.id).catch(() => null),
         ]);
         if (!ctx.isCurrentSession(state)) return { loaded: false, error: null };
         const activeCampaigns = Array.isArray(overview?.active) ? overview.active : [];
@@ -70,7 +71,7 @@ export async function runLoadSaveAction(ctx, state, info, trigger) {
             api: state.api,
             campaignId: info.id,
             title: info.title || 'Untitled',
-            save: info.save || {},
+            save: save || info.save || {},
             isEnded: Boolean(info.isEnded),
             tier: info.tier || '',
             isIroncat: info.tier === 'ironcat',

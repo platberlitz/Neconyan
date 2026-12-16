@@ -114,10 +114,22 @@ export function deleteCastSelection(root, id) {
 
 export async function updateCastSelection(root, id, body, directories) {
     const file = castSelectionPath(root, id);
+    const op = body?.op;
+    if (!readJson(file, CAST_SELECTION_SCHEMA, { optional: true })) {
+        throw new StoreError(404, 'unknown_cast_selection', 'That cast selection was not found.');
+    }
+    // The slow catalogue look-up finishes before the document is read, so the
+    // read, change and write below never span an await and cannot undo or
+    // revive another view's edit or deletion.
+    const matching = op === 'all'
+        ? await listAllMatchingKeys(directories, {
+            q: typeof body?.q === 'string' ? body.q : '',
+            tag: typeof body?.tag === 'string' ? body.tag : '',
+        })
+        : null;
     const doc = readJson(file, CAST_SELECTION_SCHEMA, { optional: true });
     if (!doc) throw new StoreError(404, 'unknown_cast_selection', 'That cast selection was not found.');
 
-    const op = body?.op;
     const prevItems = Array.isArray(doc.items) ? doc.items : [];
     const map = new Map(prevItems.map(item => [item.key, { ...item }]));
     let saveUndo = false;
@@ -166,10 +178,6 @@ export async function updateCastSelection(root, id, body, directories) {
             item.role = role;
         }
     } else if (op === 'all') {
-        const matching = await listAllMatchingKeys(directories, {
-            q: typeof body?.q === 'string' ? body.q : '',
-            tag: typeof body?.tag === 'string' ? body.tag : '',
-        });
         saveUndo = true;
         for (const entry of matching.items) {
             if (!map.has(entry.key)) {
@@ -206,6 +214,9 @@ export async function updateCastSelection(root, id, body, directories) {
 
     if (saveUndo) {
         doc.undoSnapshot = prevItems;
+    } else if (op !== 'undo') {
+        // Undo only ever reverses the latest change, never edits made after it.
+        doc.undoSnapshot = null;
     }
     doc.items = nextItems;
     doc.revision = (doc.revision ?? 0) + 1;

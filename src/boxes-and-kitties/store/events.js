@@ -2,7 +2,7 @@ import fs from 'node:fs';
 
 import { CHAIN_DOMAIN } from '../rules/constants.js';
 import { canonicalJson, sha256Hex } from '../rules/canonical.js';
-import { crashPoint } from './crash-points.js';
+import { crashPoint, SimulatedCrash } from './crash-points.js';
 import { EVENT_SCHEMA, isEventType } from './event-types.js';
 import { StoreError } from './paths.js';
 
@@ -46,23 +46,46 @@ export function buildBatch({ head, events, at = new Date().toISOString() }) {
 }
 
 export function appendBatch(file, batch) {
-    const text = batch.records.map(record => JSON.stringify(record)).join('\n') + '\n';
+    const bytes = Buffer.from(batch.records.map(record => JSON.stringify(record)).join('\n') + '\n', 'utf8');
     crashPoint('append:before');
     const fd = fs.openSync(file, 'a', 0o644);
+    let start = null;
     try {
+        start = fs.fstatSync(fd).size;
         if (crashPoint.isArmed('append:torn')) {
-            const cut = Math.max(1, Math.floor(Buffer.byteLength(text) / 2));
-            fs.writeSync(fd, Buffer.from(text).subarray(0, cut));
+            const cut = Math.max(1, Math.floor(bytes.length / 2));
+            fs.writeSync(fd, bytes.subarray(0, cut));
             fs.fsyncSync(fd);
             crashPoint('append:torn');
         }
-        fs.writeSync(fd, text);
+        writeAll(fd, bytes);
         fs.fsyncSync(fd);
+    } catch (error) {
+        if (start !== null && !(error instanceof SimulatedCrash)) {
+            try {
+                fs.ftruncateSync(fd, start);
+                fs.fsyncSync(fd);
+            } catch {
+                // The torn tail stays behind the last batch.end and is dropped on the next read.
+            }
+        }
+        throw error;
     } finally {
         fs.closeSync(fd);
     }
     crashPoint('append:after');
     return batch;
+}
+
+function writeAll(fd, bytes) {
+    let offset = 0;
+    while (offset < bytes.length) {
+        const written = fs.writeSync(fd, bytes, offset, bytes.length - offset);
+        if (!Number.isInteger(written) || written <= 0) {
+            throw new StoreError(500, 'short_write', 'The campaign could not be saved completely.');
+        }
+        offset += written;
+    }
 }
 
 /**

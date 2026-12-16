@@ -11,6 +11,7 @@ import { readRegister } from '../src/boxes-and-kitties/store/register.js';
 import { sealCampaign, verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
 import { comparableState, eventsPath, statePath } from '../src/boxes-and-kitties/store/state.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
+import { readCheckpoint, writeCheckpoint } from '../src/boxes-and-kitties/store/checkpoints.js';
 import { makeWorld } from './boxes-and-kitties-fixtures.js';
 import { AT, makeAccount, newCampaign, offerFor, playTurn, readLines } from './boxes-and-kitties-store-fixture.js';
 
@@ -304,4 +305,48 @@ test('a failed recovery is not memoised', async t => {
     fs.rmSync(path.join(account.root, 'register.json'));
     const report = await ensureRecovered(account.root, { at: LATER, shadowDir: account.shadowDir });
     assert.deepEqual(report.actions, []);
+});
+
+test('a state file damaged to invalid JSON is rebuilt from an intact log instead of being skipped', t => {
+    const account = makeAccount(t, 'neconyan-bk-recover-');
+    const created = newCampaign(account.root, { shadowDir: account.shadowDir });
+    const live = playTurn(account.root, created.id, created.state, { shadowDir: account.shadowDir });
+    fs.writeFileSync(statePath(created.dir), '{"schema":"bk.state/1","seq":');
+
+    const report = recoverAccount(account.root, { at: LATER, shadowDir: account.shadowDir });
+    assert.deepEqual(report.actions, [{ id: created.id, action: 'rebuilt-state' }]);
+    assert.deepEqual(comparableState(loadCampaign(account.root, created.id).state), comparableState(live));
+    assert.deepEqual(recoverAccount(account.root, { at: LATER, shadowDir: account.shadowDir }).actions, []);
+});
+
+test('an interrupted opening with a valid checkpoint is reported for one fresh opening job', t => {
+    const account = makeAccount(t, 'neconyan-bk-recover-');
+    const created = newCampaign(account.root, { shadowDir: account.shadowDir });
+    const opened = commitEvents(account.root, created.id, created.state, [
+        { type: 'opening.narrated', turn: created.state.turn, data: { narration: 'The lamp gutters.', source: 'template' } },
+    ], { at: AT, shadowDir: account.shadowDir });
+    writeCheckpoint(account.root, created.id, { operation: 'opening', baseSeq: opened.seq, jobId: 'bkjob_gone', status: 'running', acceptedParts: {} });
+
+    const report = recoverAccount(account.root, { at: LATER, shadowDir: account.shadowDir });
+    assert.deepEqual(report.needsJob.map(need => [need.id, need.kind]), [[created.id, 'opening']]);
+    assert.equal(report.needsJob[0].checkpoint.operation, 'opening');
+
+    // Once play has moved past the template opening the checkpoint is stale and dropped.
+    const advanced = commitEvents(account.root, created.id, opened, [
+        { type: 'opening.narrated', turn: opened.turn, data: { narration: 'The GM opening.', source: 'model' } },
+    ], { at: AT, shadowDir: account.shadowDir });
+    assert.equal(advanced.opening.source, 'model');
+    const again = recoverAccount(account.root, { at: LATER, shadowDir: account.shadowDir });
+    assert.deepEqual(again.needsJob, []);
+    assert.equal(readCheckpoint(account.root, created.id), null);
+});
+
+test('a run published with only its first batch is reported so Begin can finish it', t => {
+    const account = makeAccount(t, 'neconyan-bk-recover-');
+    const created = newCampaign(account.root, { shadowDir: account.shadowDir });
+    let report = recoverAccount(account.root, { at: LATER, shadowDir: account.shadowDir });
+    assert.deepEqual(report.needsJob, [], 'a run without Begin powers is not a Begin');
+    fs.writeFileSync(path.join(created.dir, 'powers.json'), JSON.stringify({ schema: 'bk.powers/1', cards: [], hash: 'h', budget: 0 }));
+    report = recoverAccount(account.root, { at: LATER, shadowDir: account.shadowDir });
+    assert.deepEqual(report.needsJob.map(need => [need.id, need.kind]), [[created.id, 'begin']]);
 });

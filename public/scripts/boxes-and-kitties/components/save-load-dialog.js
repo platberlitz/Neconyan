@@ -153,8 +153,10 @@ export async function confirmLoadSave({
     maxActive = 3,
     trigger = null,
 }) {
-    let parkList = Array.isArray(activeCampaigns) ? activeCampaigns.filter(row => row?.id && row.id !== campaignId) : [];
-    let needsPark = Boolean(isEnded && parkList.length >= maxActive);
+    // The family's live run, not the row clicked, closes and frees its slot.
+    const liveId = save?.liveId;
+    let parkList = Array.isArray(activeCampaigns) ? activeCampaigns.filter(row => row?.id && row.id !== campaignId && row.id !== liveId) : [];
+    let needsPark = Boolean((!liveId || save.liveParked) && parkList.length >= maxActive);
     const isIroncat = isIroncatProp === true || tier === 'ironcat';
     const requestId = makeRequestId('load');
 
@@ -165,7 +167,7 @@ export async function confirmLoadSave({
 
         const savedTurn = Number.isInteger(save?.turn) ? save.turn : 0;
         const savedAct = Number.isInteger(save?.act) ? save.act : 1;
-        const leadText = isEnded
+        const leadText = isEnded && !liveId
             ? `Starts a new continuation from Act ${savedAct}, Turn ${savedTurn}. Your finished Chronicle stays untouched in the Hall of Records.`
             : `Starts a fresh continuation from Act ${savedAct}, Turn ${savedTurn}. Your current run closes as Continued from save. A roll already made stays the same.`;
         wrap.append(el('p', { className: 'bk-load-confirm-lead', text: leadText }));

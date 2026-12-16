@@ -13,8 +13,13 @@ import { MAX_ACTIVE_MEMBERS, STANCES } from './tables/battle-v1.js';
 
 const SCAR_GROUPS = Object.freeze({ health: 'combat', resolve: 'social' });
 
+// draws collects every newly made battle draw so the batch can carry it.
 function rollCtx(state, game) {
-    return { seed: game.seed, campaignId: game.campaignId, turn: state.turn };
+    return { seed: game.seed, campaignId: game.campaignId, turn: state.turn, committedDraws: game.committedDraws ?? null, draws: {} };
+}
+
+function withDraws(data, ctx) {
+    return Object.keys(ctx.draws).length ? { ...data, draws: ctx.draws } : data;
 }
 
 /**
@@ -72,15 +77,16 @@ export function encounterChoice(state, game, set) {
 /** The battle deck for the current round as a choices.offered event. */
 export function battleOffer(state, game, set = 0) {
     const battle = state.battle;
-    const choices = buildDeck(battle, { sheet: state.sheet, tierId: game.tierId, ctx: { ...rollCtx(state, game), set } });
-    return event('choices.offered', state.turn, {
+    const ctx = { ...rollCtx(state, game), set };
+    const choices = buildDeck(battle, { sheet: state.sheet, tierId: game.tierId, ctx });
+    return event('choices.offered', state.turn, withDraws({
         turn: state.turn,
         set,
         source: 'battle',
         finale: false,
         choices,
         battleDeck: { set, situationalBurned: [...(battle.deck?.situationalBurned ?? [])] },
-    });
+    }, ctx));
 }
 
 /**
@@ -124,14 +130,15 @@ function lockEvent(state, choice, say, extra = {}) {
 export function startEncounter(state, game, choice, say) {
     const encounter = encounterById(game.world, choice.encounterId);
     if (!encounter) throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
+    const ctx = rollCtx(state, game);
     const battle = createBattle({
         encounter,
         state,
         tierId: game.tierId,
         genreId: game.genreId ?? 'cosmic-horror',
-        ctx: rollCtx(state, game),
+        ctx,
     });
-    const events = [lockEvent(state, choice, say), event('battle.started', state.turn, { battle })];
+    const events = [lockEvent(state, choice, say), event('battle.started', state.turn, withDraws({ battle }, ctx))];
     const previewed = applyPreview(state, events, game.at);
     events.push(battleOffer(previewed, game, 0));
     return {
@@ -193,13 +200,14 @@ function tacticsFor(battle, tactics) {
  */
 export function battleRound(state, game, choice, say, stances, { callout = null, calloutHeatState = null } = {}) {
     const battle = state.battle;
+    const ctx = rollCtx(state, game);
     const res = resolveRound(battle, {
         card: choice.card,
         sheet: state.sheet,
         tierId: game.tierId,
         signatureId: game.signatureId ?? 'none',
         stances,
-        ctx: rollCtx(state, game),
+        ctx,
         tactics: tacticsFor(battle, game.tactics),
     });
     const pool = poolEffects(state, res.pc);
@@ -224,7 +232,7 @@ export function battleRound(state, game, choice, say, stances, { callout = null,
             cleanTurns: calloutHeatState?.cleanTurns ?? 0,
             penalty: calloutHeatState?.penalty ?? 0,
         })] : []),
-        event('battle.round-resolved', state.turn, {
+        event('battle.round-resolved', state.turn, withDraws({
             round: res.round,
             actions: res.log.actions,
             battle: res.battle,
@@ -232,7 +240,7 @@ export function battleRound(state, game, choice, say, stances, { callout = null,
             report: res.report,
             reportHash: res.reportHash,
             narration: battleTemplate(res.report, { pcName: state.sheet?.name, battleName: res.battle.name }).text || res.narration,
-        }),
+        }, ctx)),
         ...res.log.downed.map(entry => event('battle.actor-downed', state.turn, entry)),
         event('effects.applied', state.turn, { effects, stage: 'battle' }),
         ...pool.winds.map(entry => event('secondwind.spent', state.turn, entry)),

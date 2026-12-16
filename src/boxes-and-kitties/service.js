@@ -29,6 +29,7 @@ import {
     applyCampaignAssetOverrides,
     assertWritableCampaign,
     listCampaignAssets,
+    rebaseAssetSlots,
     readAssetManifest,
     readCampaignAssetById,
     resolveCampaignOrArchiveDir,
@@ -74,7 +75,7 @@ import {
     reconcileCheckpoint,
     writeCheckpoint,
 } from './store/checkpoints.js';
-import { executeDeleteRollForward, writeDeleteIntent } from './store/delete.js';
+import { collectFamilyRunIds, executeDeleteRollForward, writeDeleteIntent } from './store/delete.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { normaliseCustomPrompt, sanitiseText } from './prompts/sanitise.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
@@ -130,6 +131,8 @@ import {
     campaignAsset,
     campaignDir,
     featureRoot,
+    isCampaignId,
+    loadIntentPath,
     newId,
     settingsPath,
     uiProfilePath,
@@ -138,6 +141,7 @@ import {
 import {
     createOneTimeSave,
     familyIdFor,
+    familyScope,
     readFamily,
     readFamilyDraws,
     recordFamilyDraws,
@@ -146,6 +150,7 @@ import {
 import {
     activateParkedCampaign,
     loadFromOneTimeSave,
+    resolveFamilyId,
 } from './store/continuations.js';
 import {
     listCastLibrary,
@@ -428,7 +433,7 @@ export async function cancelCampaignWork(accountRoot, id, {
     const artResult = await artQueue.cancelCampaignJobs(root, id, { waitMs: Math.min(timeoutMs, 5000) });
     clearProgress(root, id);
     if (fence) {
-        streamHub.clearCampaign(root, id);
+        streamHub.clearStory(root, id);
     } else if (streamHub.getSnapshot(root, id).liveStory) {
         streamHub.publish(root, id, { type: 'story-reset', reason });
     }
@@ -454,6 +459,13 @@ function rootFor(accountRoot) {
 
 function publish(root, id, payload) {
     return streamHub.publish(root, id, payload);
+}
+
+// A sealed or removed run never streams again: deliver, then drop its replay.
+function publishTerminal(root, id, payload) {
+    const frame = streamHub.publish(root, id, payload);
+    streamHub.clearCampaign(root, id);
+    return frame;
 }
 
 export function subscribe(accountRoot, id, listener) {
@@ -524,7 +536,9 @@ function gmVoiceWithWardrobe(root, loaded) {
     return gmVoiceFor(loaded.campaign, null, { wardrobe: buildWardrobeSnapshot(appearance) });
 }
 
-function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
+function viewOf(root, id, stored, world = readWorld(stored.dir)) {
+    const assets = rebaseAssetSlots(stored.state?.assets, id);
+    const loaded = assets === stored.state?.assets ? stored : { ...stored, state: { ...stored.state, assets } };
     const dataRoot = resolveArtDataRoot(root);
     const useArtPacks = loaded.state?.table?.useArtPacks !== false;
     const cast = readCampaignCast(loaded.dir);
@@ -602,8 +616,10 @@ function registerRow(root, id) {
     return readRegister(root)?.campaigns?.[id] ?? null;
 }
 
-// Opens a live campaign or explains why it cannot be played.
-function openLive(root, id) {
+// Opens a live campaign or explains why it cannot be played. A write also
+// refuses a run that is being removed, under the caller's campaign lock.
+function openLive(root, id, { write = false } = {}) {
+    if (write) assertNotFenced(root, [id]);
     if (registerRow(root, id)?.status === 'removed') {
         throw new StoreError(410, 'campaign_removed', 'That campaign was removed from this device.');
     }
@@ -625,6 +641,14 @@ async function ready(accountRoot) {
             await withLock(campaignLockKey(root, need.id), () => {
                 try {
                     const loaded = loadCampaign(root, need.id);
+                    if (need.kind === 'begin') {
+                        if (completeBegunRun(root, need.id)) ensureOpeningJob(root, need.id);
+                        return;
+                    }
+                    if (need.kind === 'opening') {
+                        if (isInitialTemplateOpening(loaded.state)) ensureOpeningJob(root, need.id);
+                        return;
+                    }
                     ensureJob(root, need.id, loaded.state);
                 } catch {
                     // A campaign that cannot load is left for the register to report.
@@ -1088,7 +1112,7 @@ function finishJob(root, id, loaded, world, events, at) {
         void artQueue.cancelCampaignJobs(root, id, { waitMs: 500 });
         sealCampaign(root, id, { at });
         clearCheckpoint(root, id);
-        publish(root, id, { type: 'sealed', id });
+        publishTerminal(root, id, { type: 'sealed', id });
     }
 }
 
@@ -1181,6 +1205,26 @@ function canCommitAfterMidTurnTableChanges(loaded, fresh) {
     return hasOnlyTableChangesSince(eventsPath(fresh.dir), fresh.campaign.id, loaded.state.seq, fresh.state.seq);
 }
 
+// The checkpoint keeps the sequence its input hash was made from. A resumed
+// operation keeps both; anything else starts again from the current state.
+function checkpointBase(rec, operation, currentSeq, hashFor) {
+    const resumable = rec.action === 'resumable' && rec.checkpoint.operation === operation;
+    if (resumable) {
+        const inputHash = hashFor(rec.checkpoint.baseSeq);
+        if (rec.checkpoint.inputHash === inputHash) return { baseSeq: rec.checkpoint.baseSeq, inputHash, isResumable: true };
+    }
+    return { baseSeq: currentSeq, inputHash: hashFor(currentSeq), isResumable: false };
+}
+
+// Changes or removes a checkpoint only while this job still owns it.
+function clearOwnedCheckpoint(root, id, jobId) {
+    if (readCheckpoint(root, id)?.jobId === jobId) clearCheckpoint(root, id);
+}
+
+function patchOwnedCheckpoint(root, id, jobId, patch) {
+    if (readCheckpoint(root, id)?.jobId === jobId) patchCheckpoint(root, id, patch);
+}
+
 // Rulings are sealed under the lock; the model narrates outside it, and the
 // narrated events commit only when nothing moved the campaign meanwhile
 // (preference-only table.changed saves are preserved and never abort the job).
@@ -1190,7 +1234,7 @@ async function executeJob(job) {
     if (job.kind === 'worldgen') return executeWorldgen(job);
     if (job.kind === 'scenario-surprise') return executeSurprise(job);
     if (job.kind === 'power-compile') return executePowerCompile(job);
-    const { root, id } = job;
+    const { root, campaignId: id } = job;
     if (job.abandoned || isCampaignFenced(root, id)) return;
     const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root);
     if (job.abandoned || isCampaignFenced(root, id)) return;
@@ -1198,7 +1242,7 @@ async function executeJob(job) {
         if (job.abandoned || isCampaignFenced(root, id)) return;
         runner.touch(job.id);
         reportProgress(root, id, { ...patch, kind: job.kind, startedAt: job.startedAt });
-        patchCheckpoint(root, id, {
+        patchOwnedCheckpoint(root, id, job.id, {
             progress: {
                 step: patch?.step ?? job.kind,
                 phase: patch?.phase ?? 'calling',
@@ -1277,20 +1321,14 @@ async function executeJob(job) {
             if (!prepared) return;
             const { loaded, world, game } = prepared;
             const existingRec = reconcileCheckpoint(root, id, loaded.state);
-            const effectiveBaseSeq = (existingRec.action === 'resumable' && existingRec.checkpoint.operation === job.kind)
-                ? existingRec.checkpoint.baseSeq
-                : loaded.state.seq;
-            const inputHash = checkpointInputHash({
+            const { baseSeq: effectiveBaseSeq, inputHash, isResumable } = checkpointBase(existingRec, job.kind, loaded.state.seq, baseSeq => checkpointInputHash({
                 operation: job.kind,
-                baseSeq: effectiveBaseSeq,
+                baseSeq,
                 turn: loaded.state.turn,
                 phase: loaded.state.phase,
                 storyCalls: narrator.storyCalls ?? DEFAULT_STORY_CALLS,
                 eventTypes: prepared.events.map(event => event.type),
-            });
-            const isResumable = existingRec.action === 'resumable'
-                && existingRec.checkpoint.operation === job.kind
-                && existingRec.checkpoint.inputHash === inputHash;
+            }));
             const resumedParts = (isResumable
                 && existingRec.checkpoint.acceptedParts
                 && typeof existingRec.checkpoint.acceptedParts === 'object')
@@ -1304,7 +1342,7 @@ async function executeJob(job) {
             if (!job.abandoned && !isCampaignFenced(root, id)) {
                 writeCheckpoint(root, id, {
                     operation: job.kind,
-                    baseSeq: loaded.state.seq,
+                    baseSeq: effectiveBaseSeq,
                     inputHash,
                     jobId: job.id,
                     phase: loaded.state.phase,
@@ -1401,7 +1439,7 @@ function ensureOpeningJob(root, id) {
 
 // Swaps the template opening for the GM's, unless play has already moved on.
 async function executeOpening(job) {
-    const { root, id } = job;
+    const { root, campaignId: id } = job;
     if (job.abandoned || isCampaignFenced(root, id)) return;
     const fault = jobFaults.get('opening');
     if (fault && fault.remaining > 0) {
@@ -1436,7 +1474,7 @@ async function executeOpening(job) {
         if (job.abandoned || isCampaignFenced(root, id)) return;
         runner.touch(job.id);
         reportProgress(root, id, { ...patch, kind: 'opening', startedAt: job.startedAt });
-        patchCheckpoint(root, id, {
+        patchOwnedCheckpoint(root, id, job.id, {
             progress: {
                 step: patch?.step ?? 'opening',
                 phase: patch?.phase ?? 'calling',
@@ -1481,19 +1519,17 @@ async function executeOpening(job) {
         durableJob,
     });
     const openingRec = reconcileCheckpoint(root, id, loaded.state);
-    const openingBaseSeq = (openingRec.action === 'resumable' && openingRec.checkpoint.operation === 'opening')
-        ? openingRec.checkpoint.baseSeq
-        : loaded.state.seq;
-    const openingInputHash = checkpointInputHash({
-        operation: 'opening',
+    const {
         baseSeq: openingBaseSeq,
+        inputHash: openingInputHash,
+        isResumable: openingResumable,
+    } = checkpointBase(openingRec, 'opening', loaded.state.seq, baseSeq => checkpointInputHash({
+        operation: 'opening',
+        baseSeq,
         turn: loaded.state.turn,
         phase: loaded.state.phase,
         storyCalls: narrator.storyCalls ?? DEFAULT_STORY_CALLS,
-    });
-    const openingResumable = openingRec.action === 'resumable'
-        && openingRec.checkpoint.operation === 'opening'
-        && openingRec.checkpoint.inputHash === openingInputHash;
+    }));
     const openingParts = (openingResumable
         && openingRec.checkpoint.acceptedParts
         && typeof openingRec.checkpoint.acceptedParts === 'object')
@@ -1507,7 +1543,7 @@ async function executeOpening(job) {
     if (!job.abandoned && !isCampaignFenced(root, id)) {
         writeCheckpoint(root, id, {
             operation: 'opening',
-            baseSeq: loaded.state.seq,
+            baseSeq: openingBaseSeq,
             inputHash: openingInputHash,
             jobId: job.id,
             phase: loaded.state.phase,
@@ -1570,6 +1606,7 @@ async function executeOpening(job) {
         noteStoryteller(root, id, notice);
         if (notice) {
             clearProgress(root, id);
+            clearOwnedCheckpoint(root, id, job.id);
             job.openingDone = true;
             publishFresh(root, id);
             return;
@@ -1599,7 +1636,7 @@ async function executeOpening(job) {
 // The player card starts as a code-made summary at Begin; with a model, the
 // opening job distils a better one. Only the card changes after Begin (D-16).
 async function refinePlayerCard(job, narrator, jobContext) {
-    const { root, id } = job;
+    const { root, campaignId: id } = job;
     const persona = readPersona(campaignDir(root, id));
     if (!persona || persona.card?.madeBy !== 'code') return;
     const step = await runBkModelStep(jobContext, {
@@ -1924,8 +1961,9 @@ async function settlePowers(job, out) {
 async function handleJobFailure(job, error) {
     if (job.kind === 'opening') {
         job.openingDone = true;
-        noteStoryteller(job.root, job.id, openingFailureNotice(error));
-        publishFresh(job.root, job.id);
+        noteStoryteller(job.root, job.campaignId, openingFailureNotice(error));
+        clearOwnedCheckpoint(job.root, job.campaignId, job.id);
+        publishFresh(job.root, job.campaignId);
         return;
     }
     if (job.kind === 'gm-adapt') {
@@ -1959,7 +1997,7 @@ async function handleJobFailure(job, error) {
         await settlePowers(job, { ...out, source: 'code', reason: 'model_error', ...(detail ? { detail } : {}) });
         return;
     }
-    const { root, id } = job;
+    const { root, campaignId: id } = job;
     await withLock(campaignLockKey(root, id), () => {
         if (!fs.existsSync(campaignDir(root, id))) return;
         const loaded = loadCampaign(root, id);
@@ -1992,7 +2030,7 @@ async function play(accountRoot, id, command, body) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), () => {
-        const loaded = openLive(root, id);
+        const loaded = openLive(root, id, { write: true });
         if (loaded.state?.parked === true) {
             throw new StoreError(409, 'campaign_parked', 'That adventure is waiting in the Hall. Resume it before taking a turn.');
         }
@@ -2334,7 +2372,7 @@ export async function retryOpening(accountRoot, id) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), () => {
-        const loaded = openLive(root, id);
+        const loaded = openLive(root, id, { write: true });
         const { state } = loaded;
         if (state.status !== 'active') {
             throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
@@ -2358,7 +2396,7 @@ export async function skipNarration(accountRoot, id) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), () => {
-        const loaded = openLive(root, id);
+        const loaded = openLive(root, id, { write: true });
         const { state } = loaded;
         if (state.status !== 'active' && state.status !== 'ending') {
             throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
@@ -2808,19 +2846,94 @@ export async function campaignPortrait(accountRoot, id) {
     return { bytes, mime: extension === 'webp' ? 'image/webp' : extension === 'png' ? 'image/png' : 'image/jpeg' };
 }
 
+// The events that make a just-begun run playable: party, frozen powers, the
+// house GM in the story and the template opening.
+function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, at }) {
+    const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
+    const game = { ...gameFor(loaded, world, at), persona };
+    const joined = beginEvents(created.state, game, { frozenPowers, companion });
+    const gm = created.campaign.frozen?.gm;
+    if (gm?.asNpc) {
+        joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(gm, { tierId: game.tierId, genreId: genreFor(game.genreId).id }) } });
+    }
+    return [...joined, ...tm.openingEvents(tm.applyPreview(created.state, joined, at), game)];
+}
+
+// A run published by an older build with only its first batch gets the rest now.
+function completeBegunRun(root, id) {
+    const loaded = loadCampaign(root, id);
+    const { state, campaign, dir } = loaded;
+    if (state.seq !== 1 || state.status !== 'active' || state.opening) return false;
+    const saved = readJson(path.join(dir, 'powers.json'), null, { optional: true });
+    if (!Array.isArray(saved?.cards)) return false;
+    const frozenPowers = { cards: saved.cards, hash: saved.hash, budget: saved.budget, notes: saved.clampNotes ?? [] };
+    const at = now();
+    const events = firstPlayableEvents(loaded, readWorld(dir), { frozenPowers, companion: campaign.frozen?.gm?.companion ?? null, persona: readPersona(dir), at });
+    commitEvents(root, id, state, events, { at, campaign });
+    return true;
+}
+
 export async function beginCampaign(accountRoot, body) {
     const root = await ready(accountRoot);
     const entry = scenarioEntry(root, body.scenarioId);
     if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
     if (!entry.world) throw new StoreError(409, 'world_not_ready', 'This scenario needs its world built first.');
     const powersDraftId = body.powersDraftId ?? null;
-    if (powersDraftId) await withLock(draftLockKey(root), () => requireDraft(root, powersDraftId));
-    const result = await beginWith(root, body, withMemberPowers(root, powersDraftId, entry), { powersDraftId });
-    if (powersDraftId) await dropPowersDraft(root, powersDraftId);
-    return result;
+    const claim = powersDraftId
+        ? await withLock(draftLockKey(root), () => claimBeginDrafts(root, [requireDraft(root, powersDraftId)]))
+        : null;
+    try {
+        const result = await beginWith(root, body, withMemberPowers(root, powersDraftId, entry), {
+            powersDraftId,
+            assertSetup: claim ? () => assertBeginClaim(root, claim, powersDraftId) : null,
+        });
+        if (claim) await consumeBeginClaim(root, claim);
+        return result;
+    } finally {
+        releaseBeginClaim(claim);
+    }
 }
 
-async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
+// One Begin at a time owns a draft: a second Begin for the same draft is
+// refused, and the draft is consumed only at the revision Begin published.
+const beginClaims = new Set();
+
+function claimBeginDrafts(root, drafts) {
+    const keys = drafts.map(draft => `${root}:${draft.id}`);
+    if (keys.some(key => beginClaims.has(key))) {
+        throw new StoreError(409, 'begin_in_progress', 'This adventure is already starting.');
+    }
+    for (const key of keys) beginClaims.add(key);
+    return { keys, revisions: Object.fromEntries(drafts.map(draft => [draft.id, draft.revision])) };
+}
+
+function releaseBeginClaim(claim) {
+    for (const key of claim?.keys ?? []) beginClaims.delete(key);
+}
+
+// Runs inside the publication lock, just before the campaign is created.
+function assertBeginClaim(root, claim, powersDraftId) {
+    for (const [draftId, revision] of Object.entries(claim.revisions)) {
+        if (readDraft(root, draftId)?.revision !== revision) {
+            throw new StoreError(409, 'stale_revision', 'This setup changed while the adventure was starting. Review it and try again.');
+        }
+    }
+    if (powersDraftId && readDraftPowers(root, powersDraftId)?.status === 'compiling') {
+        throw new StoreError(409, 'powers_compiling', 'Your powers are still being written. Try again when they are ready.');
+    }
+}
+
+function consumeBeginClaim(root, claim) {
+    return withLock(draftLockKey(root), () => {
+        for (const [draftId, revision] of Object.entries(claim.revisions)) {
+            const job = runner.liveFor(powersJobKey(root, draftId));
+            if (job) job.abandoned = true;
+            if (readDraft(root, draftId)?.revision === revision) removeDraft(root, draftId);
+        }
+    });
+}
+
+async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null } = {}) {
     const tierId = body.tier ?? entry.scenario.recommendedTier;
     const lengthId = body.length ?? entry.scenario.length;
     const tier = TIERS[tierId];
@@ -2854,8 +2967,10 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
         ? body.castSelection
         : (typeof body.castSelectionId === 'string' && body.castSelectionId ? { id: body.castSelectionId } : null);
     let frozenCast = { manifest: null, assets: [] };
+    let castSelection = null;
     if (castSelectionRef?.id) {
         const selection = getCastSelection(root, castSelectionRef.id);
+        castSelection = selection;
         if (castSelectionRef.revision !== undefined && Number(castSelectionRef.revision) !== selection.revision) {
             throw new StoreError(409, 'stale_cast_selection', 'Your invited character selection changed. Review it and try again.');
         }
@@ -2876,6 +2991,19 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
         const register = readRegister(root) ?? emptyRegister();
         if (countActive(register) >= MAX_ACTIVE_CAMPAIGNS) {
             throw new StoreError(409, 'too_many_active', `Finish or forfeit a campaign first: ${MAX_ACTIVE_CAMPAIGNS} can be open at once.`);
+        }
+        assertSetup?.();
+        if (castSelection) {
+            // The invited cast was frozen before the awaits above; it must still be that selection.
+            let current = null;
+            try {
+                current = getCastSelection(root, castSelection.id);
+            } catch {
+                current = null;
+            }
+            if (current?.revision !== castSelection.revision || current?.manifestHash !== castSelection.manifestHash) {
+                throw new StoreError(409, 'stale_cast_selection', 'Your invited character selection changed. Review it and try again.');
+            }
         }
         const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
         const accountSettingsValues = readSettings(root).values ?? {};
@@ -2975,18 +3103,15 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
                 sources: savedPowers?.sources ?? null,
                 frozenAt: at,
             },
+            // The party, powers and opening land before the folder is published,
+            // so a new adventure is never visible without its first playable state.
+            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, at }),
         });
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
-        if (castSelectionRef?.id) {
-            try { deleteCastSelection(root, castSelectionRef.id); } catch { /* already cleared */ }
-        }
+        if (castSelection) deleteCastSelection(root, castSelection.id);
         return withLock(campaignLockKey(root, created.id), () => {
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
-            const game = { ...gameFor(loaded, world, at), persona: snapshot?.persona ?? null };
-            const joined = beginEvents(created.state, game, { frozenPowers: powers, companion });
-            if (inStory) joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(frozen.gm, { tierId, genreId: genre.id }) } });
-            const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);
-            let state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
+            let state = created.state;
             if (workshop.copyOnBegin(root, created.id) > 0) state = loadCampaign(root, created.id).state;
             ensureOpeningJob(root, created.id);
             scheduleOpeningArt(root, created.id, body.openingArt, autoArt);
@@ -3492,31 +3617,30 @@ function withMemberPowers(root, powersDraftId, entry) {
     return { ...entry, world };
 }
 
-function dropPowersDraft(root, draftId) {
-    return withLock(draftLockKey(root), () => {
-        const job = runner.liveFor(powersJobKey(root, draftId));
-        if (job) job.abandoned = true;
-        if (readDraft(root, draftId)) removeDraft(root, draftId);
-    });
-}
-
 export async function beginDraft(accountRoot, id, body) {
     const root = await ready(accountRoot);
-    const { draft, world } = await withLock(draftLockKey(root), () => {
+    const powersDraftId = body.powersDraftId ?? id;
+    const { draft, world, claim } = await withLock(draftLockKey(root), () => {
         const found = requireDraft(root, id);
         checkRevision(found, body.revision);
         const built = draftWorld(root, found);
         if (!built) throw new StoreError(409, 'world_not_ready', 'The world is still being built.');
-        return { draft: found, world: built };
+        const powersDraft = powersDraftId !== id ? readDraft(root, powersDraftId) : null;
+        return { draft: found, world: built, claim: claimBeginDrafts(root, [found, ...(powersDraft ? [powersDraft] : [])]) };
     });
-    // Picks the player handed to the surprise stand, whatever the form says.
-    const picks = draft.surprise?.draws ?? {};
-    const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
-    const powersDraftId = body.powersDraftId ?? id;
-    const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), { powersDraftId });
-    await dropPowersDraft(root, id);
-    if (powersDraftId !== id) await dropPowersDraft(root, powersDraftId);
-    return result;
+    try {
+        // Picks the player handed to the surprise stand, whatever the form says.
+        const picks = draft.surprise?.draws ?? {};
+        const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
+        const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), {
+            powersDraftId,
+            assertSetup: () => assertBeginClaim(root, claim, powersDraftId),
+        });
+        await consumeBeginClaim(root, claim);
+        return result;
+    } finally {
+        releaseBeginClaim(claim);
+    }
 }
 
 function scenariosLockKey(root) {
@@ -4233,6 +4357,7 @@ export async function getCampaignLook(accountRoot, id) {
 export async function putCampaignLook(accountRoot, id, body) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
+    assertNotFenced(root, [id]);
     const meta = inspectRemovableCampaign(root, id);
     const ui = body?.ui === null || body?.ui === undefined ? null : checkedUi(body.ui);
     const saved = await writeCampaignLook(root, meta.familyId, ui);
@@ -4265,6 +4390,7 @@ export async function getCampaignColours(accountRoot, id, { cursor = '', limit =
 export async function putCampaignColours(accountRoot, id, body) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
+    assertNotFenced(root, [id]);
     const meta = inspectRemovableCampaign(root, id);
     let changes = [];
     if (body?.changes !== undefined) {
@@ -4456,25 +4582,52 @@ function inspectRemovableCampaign(root, id, { requireArchived = false } = {}) {
     throw new StoreError(404, 'not_found', 'No campaign has that id.');
 }
 
-function familyRunIdsForDelete(root, id, familyId) {
-    const ids = new Set([id]);
-    if (familyId) ids.add(familyId);
-    const family = readFamily(root, familyId || id);
-    for (const runId of family.record?.runIds ?? []) ids.add(runId);
-    const register = readRegister(root) ?? emptyRegister();
-    for (const [runId, row] of Object.entries(register.campaigns ?? {})) {
-        if (row?.familyId === (familyId || id)) ids.add(runId);
+// The confirmation covers the whole family: its record revision and its one
+// playable run. Anything that changed since the prompt opened is refused.
+function checkRemovalConfirmation(root, id, target, body) {
+    if (body?.confirm !== target.title) {
+        const label = target.kind === 'archived' ? 'chronicle' : 'campaign';
+        throw new StoreError(400, 'confirm_mismatch', `Type the ${label} title exactly to remove it.`);
     }
-    return [...ids];
+    if (body?.status && body.status !== target.status) {
+        throw new StoreError(409, 'campaign_status_changed', 'That campaign changed state before it could be removed.');
+    }
+    if (target.kind === 'live' && body?.seq !== undefined && body.seq !== target.seq) {
+        throw new StoreError(409, 'stale_seq', 'That campaign advanced while you were confirming removal.');
+    }
+    const scope = familyScope(readRegister(root), target.familyId);
+    const family = readFamily(root, target.familyId);
+    const otherLive = scope.liveId && scope.liveId !== id;
+    const stale = (body?.revision !== undefined && body.revision !== family.revision)
+        || ((otherLive || body?.liveId !== undefined) && (body?.liveId ?? null) !== scope.liveId)
+        || ((otherLive || body?.liveSeq !== undefined) && (body?.liveSeq ?? null) !== scope.liveSeq);
+    if (stale) {
+        throw new StoreError(409, 'stale_family', 'This campaign changed while you were confirming. Check what will be removed and try again.');
+    }
+}
+
+// Puts back any job a run was waiting for when its removal did not happen.
+async function resumeAfterFailedRemoval(root, ids) {
+    for (const runId of ids) {
+        await withLock(campaignLockKey(root, runId), () => {
+            if (!fs.existsSync(campaignDir(root, runId))) return;
+            try {
+                ensureJob(root, runId, loadCampaign(root, runId).state);
+            } catch {
+                // An unreadable run is left for recovery to report.
+            }
+        });
+    }
 }
 
 /**
  * Durably deletes either a live (`active` / `ending`) or `archived` campaign
  * (and any sibling runs and one-time save belonging to its campaign family):
- * verifies exact title confirmation, fences & cancels all active narration and
- * QIG work, writes a durable delete intent under `runtime/deletions/`, moves
- * files out of discoverable roots, tombstones primary + shadow registers,
- * purges quarantined trees + assets + checkpoints, and broadcasts `removed`.
+ * verifies exact title confirmation and the confirmed family snapshot, fences
+ * & cancels all active narration and QIG work, writes a durable delete intent
+ * under `runtime/deletions/`, moves files out of discoverable roots,
+ * tombstones primary + shadow registers, purges quarantined trees + assets +
+ * checkpoints, and broadcasts `removed`.
  */
 export async function removeCampaign(accountRoot, id, body = {}, { requireArchived = false } = {}) {
     assertCampaignId(id);
@@ -4482,38 +4635,22 @@ export async function removeCampaign(accountRoot, id, body = {}, { requireArchiv
 
     const inspected = await withLock(campaignLockKey(root, id), () => {
         const target = inspectRemovableCampaign(root, id, { requireArchived });
-        if (body?.confirm !== target.title) {
-            const label = target.kind === 'archived' ? 'chronicle' : 'campaign';
-            throw new StoreError(400, 'confirm_mismatch', `Type the ${label} title exactly to remove it.`);
-        }
-        if (body?.status && body.status !== target.status) {
-            throw new StoreError(409, 'campaign_status_changed', 'That campaign changed state before it could be removed.');
-        }
-        if (target.kind === 'live' && body?.seq !== undefined && body.seq !== target.seq) {
-            throw new StoreError(409, 'stale_seq', 'That campaign advanced while you were confirming removal.');
-        }
+        checkRemovalConfirmation(root, id, target, body);
         return target;
     });
 
-    const relatedIds = familyRunIdsForDelete(root, id, inspected.familyId);
-    // Fence and stop all active narration & background QIG work across the family before touching disk.
-    for (const runId of relatedIds) {
-        await cancelCampaignWork(accountRoot, runId, { fence: true, reason: 'campaign_removed' });
-    }
+    const relatedIds = collectFamilyRunIds(root, id, { familyId: inspected.familyId }).runIds;
+    // Every run in the family is marked closing before any cancellation is awaited.
+    for (const runId of relatedIds) fenceCampaignWork(accountRoot, runId, 'campaign_removed');
 
-    let result;
+    let result = null;
     try {
+        for (const runId of relatedIds) {
+            await cancelCampaignWork(accountRoot, runId, { fence: true, reason: 'campaign_removed' });
+        }
         result = await withLock(campaignLockKey(root, id), () => withLock(accountLockKey(root), () => {
             const current = inspectRemovableCampaign(root, id, { requireArchived });
-            if (body?.confirm !== current.title) {
-                throw new StoreError(400, 'confirm_mismatch', 'Type the campaign title exactly to remove it.');
-            }
-            if (body?.status && body.status !== current.status) {
-                throw new StoreError(409, 'campaign_status_changed', 'That campaign changed state before it could be removed.');
-            }
-            if (current.kind === 'live' && body?.seq !== undefined && body.seq !== current.seq) {
-                throw new StoreError(409, 'stale_seq', 'That campaign advanced while you were confirming removal.');
-            }
+            checkRemovalConfirmation(root, id, current, body);
             const when = now();
             const intent = writeDeleteIntent(root, id, {
                 kind: current.kind,
@@ -4529,17 +4666,18 @@ export async function removeCampaign(accountRoot, id, body = {}, { requireArchiv
         for (const runId of relatedIds) {
             unfenceCampaignWork(accountRoot, runId);
         }
+        if (!result) await resumeAfterFailedRemoval(root, relatedIds);
     }
 
-    for (const runId of result.removedIds ?? relatedIds) {
-        publish(root, runId, { type: 'removed', id: runId });
-        streamHub.clearCampaign(root, runId);
+    const removedIds = [...new Set([...result.removedIds, ...relatedIds])].sort();
+    for (const runId of removedIds) {
+        publishTerminal(root, runId, { type: 'removed', id: runId });
     }
     return {
         removed: true,
         id,
-        familyId: inspected.familyId,
-        removedIds: result.removedIds ?? relatedIds,
+        familyId: result.familyId ?? inspected.familyId,
+        removedIds,
         kind: inspected.kind,
         status: inspected.status,
         tombstone: result.tombstone,
@@ -4638,6 +4776,7 @@ export async function uploadCampaignArtAsset(accountRoot, id, body) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), async () => {
+        assertNotFenced(root, [id]);
         const result = await uploadCampaignAsset(root, id, body);
         const fresh = loadCampaign(root, id);
         const world = readWorld(fresh.dir);
@@ -4657,6 +4796,7 @@ export async function cutoutCampaignArtAsset(accountRoot, id, assetId) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), async () => {
+        assertNotFenced(root, [id]);
         const result = await cutoutCampaignAsset(root, id, assetId);
         const fresh = loadCampaign(root, id);
         const world = readWorld(fresh.dir);
@@ -4676,6 +4816,7 @@ export async function assignCampaignArtSlot(accountRoot, id, body) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), async () => {
+        assertNotFenced(root, [id]);
         const result = assignCampaignSlot(root, id, body);
         const fresh = loadCampaign(root, id);
         const world = readWorld(fresh.dir);
@@ -4694,6 +4835,7 @@ export async function deleteCampaignArtAsset(accountRoot, id, assetId) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), async () => {
+        assertNotFenced(root, [id]);
         const result = removeCampaignAsset(root, id, assetId);
         const fresh = loadCampaign(root, id);
         const world = readWorld(fresh.dir);
@@ -5017,28 +5159,51 @@ export async function saveCampaignOnce(accountRoot, id, body = {}) {
     if (body?.confirm !== true) {
         throw new StoreError(400, 'confirm_required', 'Confirm before spending your one-time save.');
     }
-    const loaded = openLive(root, id);
-    const result = await createOneTimeSave(root, {
-        campaign: loaded.campaign,
-        world: loaded.world,
-        state: loaded.state,
-        campaignDir: loaded.dir,
-        expectedSeq: body.seq,
-        expectedRevision: body.revision ?? null,
-        requestId: body.requestId,
-        busy: isCampaignBusy(root, id),
-        at: now(),
+    // The run is read under its campaign lock, the lock every play command
+    // commits under, so the save checks the state it actually copies.
+    return withLock(campaignLockKey(root, id), async () => {
+        const loaded = openLive(root, id, { write: true });
+        const result = await createOneTimeSave(root, {
+            campaign: loaded.campaign,
+            world: loaded.world,
+            state: loaded.state,
+            campaignDir: loaded.dir,
+            expectedSeq: body.seq,
+            expectedRevision: body.revision ?? null,
+            requestId: body.requestId,
+            busy: isCampaignBusy(root, id),
+            at: now(),
+        });
+        const refreshed = openLive(root, id);
+        const view = viewOf(root, id, refreshed);
+        publish(root, id, { type: 'state', view });
+        return {
+            status: result.idempotent ? 200 : 201,
+            body: {
+                ...result,
+                campaign: view,
+            },
+        };
     });
-    const refreshed = openLive(root, id);
-    const view = viewOf(root, id, refreshed);
-    publish(root, id, { type: 'state', view });
-    return {
-        status: result.idempotent ? 200 : 201,
-        body: {
-            ...result,
-            campaign: view,
-        },
-    };
+}
+
+// Takes the campaign locks for several runs in one fixed order.
+function withCampaignLocks(root, ids, work) {
+    const sorted = [...new Set(ids.filter(isCampaignId))].sort();
+    const run = index => (index >= sorted.length ? work() : withLock(campaignLockKey(root, sorted[index]), () => run(index + 1)));
+    return run(0);
+}
+
+function assertNotFenced(root, ids) {
+    for (const runId of ids) {
+        if (isCampaignId(runId) && isCampaignFenced(root, runId)) {
+            throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
+        }
+    }
+}
+
+function confirmedField(body, name) {
+    return body && Object.prototype.hasOwnProperty.call(body, name) ? body[name] : undefined;
 }
 
 export async function loadCampaignFromSave(accountRoot, id, body = {}) {
@@ -5047,18 +5212,32 @@ export async function loadCampaignFromSave(accountRoot, id, body = {}) {
     if (body?.confirm !== true) {
         throw new StoreError(400, 'confirm_required', 'Confirm before loading from your one-time save.');
     }
-    const result = await loadFromOneTimeSave(root, {
-        campaignId: id,
-        expectedRevision: body.revision ?? null,
-        expectedCurrentId: body.currentId ?? undefined,
-        expectedCurrentSeq: body.currentSeq ?? undefined,
-        requestId: body.requestId ?? null,
-        parkId: body.park ?? body.parkId ?? null,
-        isJobActive: cid => isCampaignBusy(root, cid),
-        at: now(),
-    });
+    const parkId = body.park ?? body.parkId ?? null;
+    const liveId = familyScope(readRegister(root), resolveFamilyId(root, id)).liveId;
+    const held = [id, liveId, parkId].filter(isCampaignId);
+    let result;
+    try {
+        result = await withCampaignLocks(root, held, () => {
+            assertNotFenced(root, held);
+            return loadFromOneTimeSave(root, {
+                campaignId: id,
+                expectedRevision: body.revision ?? null,
+                expectedCurrentId: confirmedField(body, 'currentId'),
+                expectedCurrentSeq: confirmedField(body, 'currentSeq'),
+                requestId: body.requestId ?? null,
+                parkId,
+                heldIds: new Set(held),
+                isJobActive: cid => isCampaignBusy(root, cid),
+                at: now(),
+            });
+        });
+    } catch (error) {
+        // A load cut short after its folder moved finishes on the next recovery.
+        if (fs.existsSync(loadIntentPath(root, resolveFamilyId(root, id)))) resetRecoveryMemo(root);
+        throw error;
+    }
     if (result.predecessorId) {
-        publish(root, result.predecessorId, { type: 'sealed', id: result.predecessorId });
+        publishTerminal(root, result.predecessorId, { type: 'sealed', id: result.predecessorId });
     }
     const loaded = openLive(root, result.id);
     const view = viewOf(root, result.id, loaded);
@@ -5082,13 +5261,18 @@ export async function loadCampaignFromSave(accountRoot, id, body = {}) {
 export async function activateCampaign(accountRoot, id, body = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
-    const result = await activateParkedCampaign(root, {
-        campaignId: id,
-        expectedSeq: body?.seq ?? null,
-        requestId: body?.requestId ?? null,
-        parkId: body?.park ?? body?.parkId ?? null,
-        isJobActive: cid => isCampaignBusy(root, cid),
-        at: now(),
+    const parkId = body?.park ?? body?.parkId ?? null;
+    const held = [id, parkId].filter(isCampaignId);
+    const result = await withCampaignLocks(root, held, () => {
+        assertNotFenced(root, held);
+        return activateParkedCampaign(root, {
+            campaignId: id,
+            expectedSeq: body?.seq ?? null,
+            requestId: body?.requestId ?? null,
+            parkId,
+            isJobActive: cid => isCampaignBusy(root, cid),
+            at: now(),
+        });
     });
     const loaded = openLive(root, id);
     const view = viewOf(root, id, loaded);
@@ -5165,7 +5349,7 @@ export async function setCampaignCastPriority(accountRoot, id, body = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), () => {
-        const loaded = openLive(root, id);
+        const loaded = openLive(root, id, { write: true });
         if (loaded.state?.parked === true) {
             throw new StoreError(409, 'campaign_parked', 'Resume this adventure before updating guest priority.');
         }
@@ -5219,6 +5403,20 @@ export async function getCampaignCastPortrait(accountRoot, id, guestId) {
         bytes: fs.readFileSync(file),
         etag: `"${member.portraitHash || member.id}"`,
     };
+}
+
+/**
+ * A complete-account import replaced this account's Boxes & Kitties files:
+ * stops work started on the old files and forgets their recovery, so the next
+ * request recovers the imported ones once.
+ */
+export function afterAccountImport(accountRoot) {
+    const root = rootFor(accountRoot);
+    runner.abortRoot(root, 'account_import');
+    for (const key of [...tacticJobs.keys()]) {
+        if (key.startsWith(`${root}:`)) tacticJobs.delete(key);
+    }
+    resetRecoveryMemo(root);
 }
 
 // Test hooks: these never run in normal play.

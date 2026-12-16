@@ -312,3 +312,32 @@ test('an account reset starts a fresh register even when an old shadow exists', 
     assert.deepEqual(register.campaigns, {});
     assert.equal(actions.some(action => action.action === 'imported-register-merged'), false);
 });
+
+test('reconciling a stale row copies the parked flag from the log in both directions', t => {
+    const account = makeAccount(t, 'bk-register-parked-');
+    const opts = { shadowDir: account.shadowDir };
+    const a = newCampaign(account.root, { id: ID_A, ...opts });
+    newCampaign(account.root, { id: ID_B, ...opts });
+    newCampaign(account.root, { id: ID_C, ...opts });
+    // Park A in its log, then put back the row written before the park, as if
+    // the register write after the append had been cut short.
+    const staleA = readRegister(account.root).campaigns[ID_A];
+    const parked = commitEvents(account.root, ID_A, a.state, [{ type: 'campaign.parked', turn: a.state.turn, data: { at: AT, reason: 'full-hall-load' } }], { at: AT, ...opts });
+    assert.equal(parked.parked, true);
+    const register = readRegister(account.root);
+    register.campaigns[ID_A] = { ...staleA };
+    // B is active in its log but its row claims it is parked.
+    register.campaigns[ID_B] = { ...register.campaigns[ID_B], parked: true };
+    writeRegister(account.root, register, opts);
+    assert.equal(countActive(readRegister(account.root)), 2, 'the stale rows miscount the Hall');
+
+    const first = reconcileRegister(account.root, opts);
+    assert.equal(first.register.campaigns[ID_A].parked, true);
+    assert.equal(first.register.campaigns[ID_B].parked, undefined);
+    assert.equal(countActive(first.register), 2);
+    const counted = Object.entries(first.register.campaigns).filter(([, entry]) => entry.status === 'active' && entry.parked !== true).map(([id]) => id).sort();
+    assert.deepEqual(counted, [ID_B, ID_C].sort());
+
+    const second = reconcileRegister(account.root, opts);
+    assert.deepEqual(second.register.campaigns, first.register.campaigns, 'a second recovery changes nothing');
+});

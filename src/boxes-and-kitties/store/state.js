@@ -157,7 +157,13 @@ export function loadState(dir, campaignId, { repair = true } = {}) {
     if (log.eventCount === 0) {
         throw new StoreError(404, 'not_found', 'That campaign has no saved events.');
     }
-    const saved = readJson(statePath(dir), STATE_SCHEMA, { optional: true });
+    let saved = null;
+    try {
+        saved = readJson(statePath(dir), STATE_SCHEMA, { optional: true });
+    } catch (error) {
+        // state.json is only a cache of the verified log: a damaged copy is rebuilt.
+        if (error?.code !== 'bad_json') throw error;
+    }
     if (matchesLog(saved, log)) {
         return { state: saved, log, rebuilt: false, truncated };
     }
