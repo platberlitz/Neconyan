@@ -58,6 +58,15 @@ export function positionModifier(actor, style, frame) {
     return null;
 }
 
+/**
+ * The position modifier a power roll takes: a close-range attack power is a
+ * melee move. Card odds and the roll both read this, so they never disagree.
+ */
+export function powerPositionModifier(actor, power, frame) {
+    if (power?.kind !== 'attack' || power.range !== 'close') return null;
+    return positionModifier(actor, 'melee', frame);
+}
+
 function singleTargets(battle) {
     return standingFoes(battle).filter(foe => !hasBattleStatus(foe, 'hidden'));
 }
@@ -125,6 +134,9 @@ export function moveCheck(battle, actor, move, tierId) {
     const extra = [];
     if (move.type === 'strike') {
         const position = positionModifier(actor, move.style, battle.frame);
+        if (position) extra.push(position);
+    } else if (move.type === 'power') {
+        const position = powerPositionModifier(actor, (actor.powers || []).find(entry => entry.id === move.powerId), battle.frame);
         if (position) extra.push(position);
     }
     if (foe?.side === 'foe') {

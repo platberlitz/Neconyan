@@ -5,7 +5,7 @@ import { frameFor, playerPool, resourceFor } from './frames.js';
 import { buildBattleCalloutPlan } from './free-action-callout.js';
 import { battleItemFits } from './free-action-adjudicator.js';
 import { battleStats, desertsAfterBreak, injuryFor, leftBehindDies, memberAtZero, standingMembers, startMorale } from './party.js';
-import { inRange, pickMove, positionModifier, powerUsable } from './battle-ai.js';
+import { inRange, pickMove, positionModifier, powerPositionModifier, powerUsable } from './battle-ai.js';
 import {
     FRAME_SKILLS,
     addBattleStatus,
@@ -675,10 +675,8 @@ function usePower(battle, actor, power, targetId, log, input, extra = []) {
     if (!foeKind && !standing(target)) target = actor;
     if (!target) return null;
     const mods = [...(extra || [])];
-    if (foeKind && power.kind === 'attack' && power.range === 'close') {
-        const position = positionModifier(actor, 'melee', battle.frame);
-        if (position) mods.push(position);
-    }
+    const position = foeKind ? powerPositionModifier(actor, power, battle.frame) : null;
+    if (position) mods.push(position);
     const check = partyCheck(battle, actor, {
         skill: power.skill,
         band: foeKind ? undefined : 'standard',

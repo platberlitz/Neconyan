@@ -1,6 +1,6 @@
 import { skillRating } from './character.js';
 import { pickIndex } from './dice.js';
-import { powerUsable, positionModifier } from './battle-ai.js';
+import { powerPositionModifier, powerUsable, positionModifier } from './battle-ai.js';
 import {
     FRAME_SKILLS,
     areaTargets,
@@ -93,10 +93,10 @@ export function cardCheck({ battle, sheet, pc, tierId, card }) {
     const band = card.band ?? (foe?.side === 'foe' ? defenceBand(foe, frame) : 'standard');
     const extra = [...(card.extra || [])];
     if (foe?.side === 'foe') extra.push(...againstFoe(foe));
-    if (card.style) {
-        const position = positionModifier(pc, card.style, frame);
-        if (position) extra.push(position);
-    }
+    const position = card.style
+        ? positionModifier(pc, card.style, frame)
+        : (card.type === 'power' ? powerPositionModifier(pc, (pc.powers || []).find(entry => entry.id === card.powerId), frame) : null);
+    if (position) extra.push(position);
     const { target, modifiers } = pcTarget({ sheet, actor: pc, skill: card.skill, band, tierId, extra });
     return { target, chance: partyChance(target, tierId), modifiers, band };
 }
