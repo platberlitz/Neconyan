@@ -116,6 +116,7 @@
 - Fixed **Accent Profiles** losing their picked colours after a reload, and the **Home** Open button's label is now readable with dark accents on both Calico tones.
 - Inline links and inline code now stay readable when a very pale or dark **Accent Profile** is used on matching light or dark themes.
 - Reopening a one-message chat no longer recounts the greeting in **MacroEnhanced** (**This chat**'s character message counter and **{{charmsgcount}}**) or schedules an unnecessary chat save when switching chats.
+- **NanoGPT** now shows sampling controls for the selected model and provider. When the list is incomplete, you can still adjust **Temperature** and **Top P** where the model allows them, with a note that the provider may skip them.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -256,6 +257,7 @@
 - PR #1255 (2026-12-15) `fix(macros): keep MacroEnhanced from recounting reopened greetings`
 - PR #1256 (2026-12-15) `fix(theme): keep inline links and code readable with extreme accents`
 - PR #1257 (2026-12-16) `fix(roleplay): confirm settings proof after saving chat`
+- PR #1258 (2026-12-16) `fix(nanogpt): match sampling controls to the selected providers`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

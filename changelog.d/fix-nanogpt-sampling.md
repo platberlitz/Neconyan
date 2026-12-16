@@ -1,1 +1,0 @@
-- **NanoGPT** now shows sampling controls for the selected model and provider. When the list is incomplete, you can still adjust **Temperature** and **Top P** where the model allows them, with a note that the provider may skip them.
