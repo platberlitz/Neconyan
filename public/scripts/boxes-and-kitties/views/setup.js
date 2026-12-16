@@ -1,5 +1,5 @@
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
-import { lengthLabel, tierLabel, tierNote } from '../shared/labels.js';
+import { lengthLabel, ordered, tierLabel, tierNote } from '../shared/labels.js';
 import { createGmPicker } from './gm-picker.js';
 import { createPersonaPicker } from './persona-picker.js';
 import { createPowersPanel } from './powers-panel.js';
@@ -64,11 +64,6 @@ function choiceGroup(name, label, options, selected, onPick, control = null, not
         };
     }
     return h('div', { class: 'bk-field' }, [sectionTitle(label), noteNode, group]);
-}
-
-function ordered(table, order) {
-    const ids = Object.keys(table || {});
-    return [...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))];
 }
 
 function progressText(progress) {

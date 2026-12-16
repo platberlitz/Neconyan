@@ -8,7 +8,7 @@ import { cooldownList, decorateCard, inertPower } from '../components/power-card
 import { roundDial } from '../components/round-dial.js';
 import {
     DECK_FILTERS, actorStateOf, actorStateWord, cardGroup, cardGroupsFor,
-    chaseLeadText, exitLine, frameCopy, harmRangeText, isExitCard,
+    chaseLeadText, exitLine, frameCopy, harmRangeText, isExitCard, statusWords,
 } from '../shared/battle-labels.js';
 import { bandLabel, roleLabel, stanceLabel } from '../shared/core-labels.js';
 import { resolveActorArt } from '../shared/actor-art.js';
@@ -22,7 +22,6 @@ const intentsOf = b => Object.fromEntries((b?.intents || []).map(i => [i.enemyId
 const standing = a => actorStateOf(a) === 'up';
 const targetIdOf = c => c?.card?.targetId || c?.card?.memberId || '';
 const groupKeyOf = c => c?.card?.groupId || c?.id || '';
-const statusWords = a => (a.statuses || []).map(s => (Number(s.rounds) > 0 ? `${s.label} (${s.rounds} ${s.rounds === 1 ? 'round' : 'rounds'})` : s.label));
 
 function warningLine(b) {
     if (Number(b.escalation) > 0) {

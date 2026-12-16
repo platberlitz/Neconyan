@@ -3,10 +3,8 @@ import { button, h } from '../ui.js';
 import { fitBust } from '../components/actor.js';
 import { stancePicker, vitalBar } from '../components/battle.js';
 import { intentBadge } from '../components/intent.js';
-import { actorStateWord, frameCopy, intentSentence } from '../shared/battle-labels.js';
+import { actorStateWord, frameCopy, intentSentence, statusWords } from '../shared/battle-labels.js';
 import { roleLabel, stanceLabel } from '../shared/core-labels.js';
-
-const statusWords = a => (a.statuses || []).map(s => (Number(s.rounds) > 0 ? `${s.label} (${s.rounds} ${s.rounds === 1 ? 'round' : 'rounds'})` : s.label));
 
 export function inspectSheet(battle, { actorId, artForActor, canPickStance, stances = {}, onStance, onClose }) {
     const actor = (battle.actors || []).find(a => a.id === actorId);

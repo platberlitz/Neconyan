@@ -1,5 +1,5 @@
 import { button, h, heading, sectionTitle } from '../ui.js';
-import { lengthLabel, tierLabel } from '../shared/labels.js';
+import { lengthLabel, ordered, tierLabel } from '../shared/labels.js';
 import { createSetupAdvance } from '../components/setup-advance.js';
 
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
@@ -72,11 +72,6 @@ function selectField({ name, label, options, value, onchange, hint = '' }) {
             hint ? h('span', { class: 'bk-scn-field-foot' }, [h('span', { class: 'bk-quiet bk-scn-hint', text: hint })]) : null,
         ]),
     };
-}
-
-function ordered(table, order) {
-    const ids = Object.keys(table || {});
-    return [...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))];
 }
 
 function seedPeopleText(seeds) {

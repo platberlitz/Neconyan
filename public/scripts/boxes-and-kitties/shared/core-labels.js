@@ -21,4 +21,5 @@ export const statusLabel = s => STATUSES[s] ?? titleCase(s);
 export const roleLabel = r => ROLES[r] ?? 'Ally';
 export const stanceLabel = s => STANCE_CHOICES.find(e => e.id === s)?.label ?? 'Balanced';
 export const calloutLevelLabel = l => (l >= 3 ? 'Harsh reckoning' : l === 2 ? 'Firm check' : 'Gentle nudge');
+export const clockUrgent = clock => Number(clock?.max) > 0 && (Number(clock?.now) || 0) >= clock.max * 0.75;
 export const clockLine = (label, clock) => `${label} ${Number(clock?.now) || 0} of ${Number(clock?.max) || 0}`;

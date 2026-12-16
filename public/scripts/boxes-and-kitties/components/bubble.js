@@ -1,5 +1,6 @@
 import { setImageSource } from '../../loaded-images.js';
 import { h } from '../ui.js';
+import { monogramOf } from '../shared/actor-art.js';
 import {
     classifyBubbleToneDetail,
     isAutoComicEnabled,
@@ -74,14 +75,6 @@ function resolveBubbleRuntime(options = {}) {
                 ? true
                 : (root?.dataset?.bkComicCues === 'off' ? false : isAutoComicEnabled({ theme, autoComic: 'auto' }))));
     return { theme, autoComic };
-}
-
-function monogramOf(name) {
-    const clean = String(name ?? '').trim();
-    if (!clean) return '?';
-    const words = clean.split(/\s+/).filter(Boolean);
-    if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
-    return clean.slice(0, 2).toUpperCase();
 }
 
 function expressionLabel(expr) {

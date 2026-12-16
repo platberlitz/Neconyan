@@ -4,11 +4,12 @@ import { plaque } from '../components/plaque.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { personaNameOf, personaPortraitOf, personaSpriteArtOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
-import { createStoryPages } from './story-pages.js';
+import { createStoryPages, latestTurn } from './story-pages.js';
 import {
     choiceCountLabel,
     chosenChoice,
     clockLine,
+    clockUrgent,
     rerollLabel,
     rulingSummary,
     tierDisplayLabel,
@@ -31,20 +32,10 @@ function speakerFor(view) {
     return view.persona?.name || view.state?.sheet?.name || '';
 }
 
-function latestTurn(view) {
-    const turns = Array.isArray(view.state?.turns) ? view.state.turns : [];
-    return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
-}
-
 function inBattle(state) {
     if (state?.mode === 'battle' && state.battle) return state.battle;
     if (state?.phase === 'narrating' && state.battleClose) return state.battleClose;
     return null;
-}
-
-function clockUrgent(clock) {
-    const max = Number(clock?.max) || 0;
-    return max > 0 && (Number(clock?.now) || 0) >= max * 0.75;
 }
 
 export function createTable({ api, view: firstView, kittyless = false, perf = 'balanced', flow = 'pages', setBusy, actions }) {

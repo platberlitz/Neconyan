@@ -13,6 +13,7 @@ jest.unstable_mockModule(`${mode}views/story-pages.js`, () => ({
         element.append(choicesBox);
         return { element, render() {}, setLayout() {}, destroy() {}, next() {}, prev() {}, isOnChoicesPage: () => true };
     },
+    latestTurn: view => (view?.state?.turns || []).reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null),
 }));
 
 beforeAll(async () => {

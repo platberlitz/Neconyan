@@ -164,3 +164,5 @@ export function intentSentence(intent, names = {}) {
     if (intent.targetId && names[intent.targetId] && !String(intent.label).includes(names[intent.targetId])) p.push(`Aimed at ${names[intent.targetId]}.`);
     return p.filter(Boolean).join(' ');
 }
+
+export const statusWords = a => (a.statuses || []).map(s => (Number(s.rounds) > 0 ? `${s.label} (${s.rounds} ${s.rounds === 1 ? 'round' : 'rounds'})` : s.label));

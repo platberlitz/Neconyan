@@ -46,7 +46,7 @@ export function pendingPage(view, pending, ruling, kittyless, allBeats) {
     };
 }
 
-function latestTurn(view) {
+export function latestTurn(view) {
     const turns = Array.isArray(view?.state?.turns) ? view.state.turns : [];
     return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
 }

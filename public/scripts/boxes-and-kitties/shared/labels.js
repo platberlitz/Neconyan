@@ -1,7 +1,7 @@
 import { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel, tierLabel, titleCase } from './hall-labels.js';
-import { STANCE_CHOICES, bandLabel, calloutLevelLabel, clockLine, roleLabel, stanceLabel, statusLabel } from './core-labels.js';
+import { STANCE_CHOICES, bandLabel, calloutLevelLabel, clockLine, clockUrgent, roleLabel, stanceLabel, statusLabel } from './core-labels.js';
 
-export { STANCE_CHOICES, bandLabel, calloutLevelLabel, clockLine, endingClassLabel, formatDate, lengthLabel, roleLabel, stanceLabel, statusLabel, tierDisplayLabel, tierLabel };
+export { STANCE_CHOICES, bandLabel, calloutLevelLabel, clockLine, clockUrgent, endingClassLabel, formatDate, lengthLabel, roleLabel, stanceLabel, statusLabel, tierDisplayLabel, tierLabel };
 
 const TIER_NOTES = Object.freeze({
     housecat: 'Gentle odds, two Second Winds.',
@@ -84,6 +84,11 @@ const ADVANCE_LABELS = Object.freeze({
     'train-two': 'Learn something new',
     hardy: 'Grow tougher',
 });
+
+export function ordered(table, order) {
+    const ids = Object.keys(table || {});
+    return [...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))];
+}
 
 export function tierNote(tier) {
     return TIER_NOTES[tier] ?? '';

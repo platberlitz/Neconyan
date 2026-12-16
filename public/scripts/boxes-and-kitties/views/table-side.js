@@ -5,7 +5,7 @@ import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { gmName, personaSpriteOf } from '../shared/gm-face.js';
 import { personaNameOf } from '../shared/beats.js';
 import { resolveActorArt } from '../shared/actor-art.js';
-import { clockLine, rerollLabel, statusLabel } from '../shared/labels.js';
+import { clockLine, clockUrgent, rerollLabel, statusLabel } from '../shared/labels.js';
 
 function compactVitals(view) {
     const sheet = view.state.sheet;
@@ -16,11 +16,6 @@ function compactVitals(view) {
         text: `Health ${now} of ${max}`,
         dataset: { bkWidget: 'vitals', bkSurface: max > 0 && now <= max * 0.25 ? 'true' : 'false' },
     });
-}
-
-function clockUrgent(clock) {
-    const max = Number(clock?.max) || 0;
-    return max > 0 && (Number(clock?.now) || 0) >= max * 0.75;
 }
 
 function inBattle(state) {
