@@ -379,6 +379,7 @@ async function runBattlePortraitsAndChoicesCheck(app, info, { phone, tag }) {
                     h: Math.round(medBox?.height || 0),
                     natW: img?.naturalWidth || 0,
                     natH: img?.naturalHeight || 0,
+                    imgHeight: Math.round(img?.getBoundingClientRect().height || 0),
                 };
             });
 
@@ -413,11 +414,17 @@ async function runBattlePortraitsAndChoicesCheck(app, info, { phone, tag }) {
         expect(troll, `${tag}: Hill Troll medallion`).toBeTruthy();
         expect(troll.framing, `${tag}: Hill Troll framing`).toBe('creature');
         expect(troll.transform, `${tag}: Hill Troll no corner zoom`).toBe('none');
-        expect(troll.focalY, `${tag}: Hill Troll focalY calibrated`).toBeGreaterThanOrEqual(40);
+        // The crop window (object-fit: cover) starts just above the creature's head, which sits about 28-33% down the sprite.
+        const trollWinH = Math.min(troll.natH, troll.natW * (troll.h / Math.max(1, troll.w)));
+        const trollTop = ((troll.focalY / 100) * (troll.natH - trollWinH)) / troll.natH;
+        expect(trollTop, `${tag}: Hill Troll window skips the empty air`).toBeGreaterThanOrEqual(0.15);
+        expect(trollTop, `${tag}: Hill Troll window keeps the head`).toBeLessThanOrEqual(0.34);
+        expect(troll.imgHeight, `${tag}: Hill Troll sprite fills its medallion`).toBeLessThanOrEqual(troll.h + 1);
 
         expect(kris, `${tag}: Kris medallion`).toBeTruthy();
         expect(kris.framing, `${tag}: Kris portrait framing`).toBe('portrait');
         expect(kris.transform, `${tag}: Kris no forehead zoom`).toBe('none');
+        expect(kris.imgHeight, `${tag}: Kris portrait fills its medallion`).toBeLessThanOrEqual(kris.h + 1);
 
         expect(goblin?.natW, `${tag}: Goblin decoded`).toBeGreaterThan(0);
         expect(beau?.natW, `${tag}: Beau decoded`).toBeGreaterThan(0);

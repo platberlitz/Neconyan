@@ -2,11 +2,16 @@ import { setImageSource } from '../../loaded-images.js';
 import { h, icon } from '../ui.js';
 import { actorIcon, actorStateOf, actorStateWord, frameCopy, stanceWord } from '../shared/battle-labels.js';
 import { monogramOf } from '../shared/actor-art.js';
-import { fitBattleBust } from './bust-fit.js';
 import { intentBadge } from './intent.js';
 
 const pct = (n, m) => (Number(m) > 0 ? Math.max(0, Math.min(100, Math.round((Math.max(0, Number(n) || 0) / Number(m)) * 100))) : 0);
 const tf = v => (v ? 'true' : 'false');
+let fitMod = null;
+
+export function fitBust(...args) {
+    if (fitMod) return fitMod.fitBattleBust(...args);
+    import('./bust-fit.js').then((m) => { fitMod = m; m.fitBattleBust(...args); }).catch(() => {});
+}
 
 function guardPips(a, label) {
     const max = Number(a.guardMax) || 0;
@@ -46,7 +51,7 @@ export function actorToken(a, opts = {}) {
         word ? h('span', { class: 'bk-actor-word', text: word }) : null,
     ].filter(Boolean);
     med = h('span', { class: 'bk-medallion', dataset: { bkHasSprite: tf(url), bkFraming: url ? (focal.framing || 'standing') : 'monogram' }, style: `--bk-focal-x:${Number(focal.x ?? 50)}%;--bk-focal-y:${Number(focal.y ?? 20)}%` }, [portrait, state === 'dead' ? h('span', { class: 'bk-ribbon', text: 'Fallen' }) : null]);
-    if (img) fitBattleBust(img, med, url, focal);
+    if (img) fitBust(img, med, url, focal);
     const btn = h('button', { type: 'button', class: 'bk-actor-token', 'aria-label': actorLabel(a, battle, intent, names, copy, targeted), 'aria-pressed': targetable ? tf(targeted) : undefined, onclick: () => (targetable && onTarget ? onTarget(a.id) : onInspect?.(a.id)) }, [
         med,
         h('span', { class: 'bk-actor-text' }, [

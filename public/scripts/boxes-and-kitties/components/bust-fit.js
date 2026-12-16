@@ -1,16 +1,18 @@
 import { computeBustFraming } from '../shared/bust-fit.js';
 
 const CACHE = new Map();
+const FITS = new WeakMap();
+let observer = null;
 
 function scanBounds(img) {
-    if (typeof document === 'undefined' || !img?.naturalWidth || !img?.naturalHeight) return null;
+    if (typeof document === 'undefined' || !img?.naturalWidth || !img?.naturalHeight) return { bounds: null, failed: true };
     try {
         const w = Math.min(48, img.naturalWidth);
         const h = Math.min(72, Math.max(1, Math.round((w * img.naturalHeight) / img.naturalWidth)));
         const cv = document.createElement('canvas');
         cv.width = w; cv.height = h;
         const ctx = cv.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return null;
+        if (!ctx) return { bounds: null, failed: true };
         ctx.drawImage(img, 0, 0, w, h);
         const d = ctx.getImageData(0, 0, w, h).data;
         let x0 = w, y0 = h, x1 = -1, y1 = -1, tr = 0;
@@ -22,7 +24,7 @@ function scanBounds(img) {
             if (y < y0) y0 = y;
             if (y > y1) y1 = y;
         }
-        if (x1 < x0 || y1 < y0 || !tr) return null;
+        if (x1 < x0 || y1 < y0 || !tr) return { bounds: null, failed: false };
         const cap = Math.min(y1 + 1, Math.ceil(y0 + (y1 - y0 + 1) * 0.42));
         let sx = 0, sw = 0;
         for (let y = y0; y < cap; y += 1) {
@@ -31,26 +33,65 @@ function scanBounds(img) {
                 if (a > 20) { sx += x * a; sw += a; }
             }
         }
-        return { minX: x0 / w, minY: y0 / h, maxX: (x1 + 1) / w, maxY: (y1 + 1) / h, upperX: sw > 0 ? (sx / sw) / w : (x0 + x1 + 1) / (2 * w) };
-    } catch { return null; }
+        return { bounds: { minX: x0 / w, minY: y0 / h, maxX: (x1 + 1) / w, maxY: (y1 + 1) / h, upperX: sw > 0 ? (sx / sw) / w : (x0 + x1 + 1) / (2 * w) }, failed: false };
+    } catch {
+        return { bounds: null, failed: true };
+    }
+}
+
+export function readImageBounds(img, url) {
+    let info = url ? CACHE.get(url) : null;
+    if (info) return info;
+    const scan = scanBounds(img);
+    info = { nw: img.naturalWidth, nh: img.naturalHeight, bounds: scan.bounds, failed: scan.failed };
+    if (url && !scan.failed) {
+        if (CACHE.size >= 128) CACHE.delete(CACHE.keys().next().value);
+        CACHE.set(url, info);
+    }
+    return info;
+}
+
+function applyFit(el) {
+    const job = FITS.get(el);
+    if (!job || !el.isConnected) return false;
+    const { img, url, baseFocal } = job;
+    if (!img.naturalWidth || !img.naturalHeight) return false;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const info = readImageBounds(img, url);
+    const fit = computeBustFraming({ naturalWidth: info.nw, naturalHeight: info.nh, boxWidth: r.width, boxHeight: r.height, bounds: info.bounds, baseFocal, scanFailed: info.failed });
+    el.dataset.bkFraming = fit.framing;
+    el.style.setProperty('--bk-focal-x', `${fit.x}%`);
+    el.style.setProperty('--bk-focal-y', `${fit.y}%`);
+    if (fit.zoom > 1) el.style.setProperty('--bk-focal-zoom', String(fit.zoom));
+    else el.style.removeProperty('--bk-focal-zoom');
+    return true;
+}
+
+function watch(el) {
+    if (typeof ResizeObserver !== 'function') return;
+    observer ||= new ResizeObserver((entries) => {
+        for (const entry of entries) {
+            if (!entry.target.isConnected) observer.unobserve(entry.target);
+            else applyFit(entry.target);
+        }
+    });
+    observer.observe(el);
 }
 
 export function fitBattleBust(img, el, url, baseFocal) {
     if (!img || !el || !url) return;
-    const run = () => {
-        if (!img.naturalWidth || !img.naturalHeight) return;
-        let info = CACHE.get(url);
-        if (!info) {
-            info = { nw: img.naturalWidth, nh: img.naturalHeight, bounds: scanBounds(img) };
-            if (CACHE.size >= 128) CACHE.delete(CACHE.keys().next().value);
-            CACHE.set(url, info);
-        }
-        const r = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
-        const fit = computeBustFraming({ naturalWidth: info.nw, naturalHeight: info.nh, boxWidth: r?.width || 128, boxHeight: r?.height || 96, bounds: info.bounds, baseFocal });
-        el.dataset.bkFraming = fit.framing;
-        el.style.setProperty('--bk-focal-x', `${fit.x}%`);
-        el.style.setProperty('--bk-focal-y', `${fit.y}%`);
+    FITS.set(el, { img, url, baseFocal });
+    const start = () => {
+        if (FITS.get(el)?.img !== img) return;
+        let tries = 0;
+        const attempt = () => {
+            if (applyFit(el) || tries++ > 30) return;
+            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(attempt);
+        };
+        attempt();
+        watch(el);
     };
-    if (img.complete && img.naturalWidth > 0) run();
-    else img.addEventListener('load', run, { once: true });
+    if (img.complete && img.naturalWidth > 0) start();
+    else img.addEventListener('load', start, { once: true });
 }
