@@ -1070,6 +1070,11 @@ function bindNeconyanModeStateEvents() {
         const requestedMode = event instanceof CustomEvent ? event.detail?.mode : '';
         void activateNeconyanMode(requestedMode);
     });
+    window.addEventListener('neconyan:hopper-state-changed', event => {
+        if (event?.detail?.open === true && (isShellTabOpen('right', 'included-tool') || isShellTabOpen('right', 'extensions'))) {
+            closeShell('right');
+        }
+    });
     window.addEventListener('neconyan:home-hidden', queueReopenedChatBottomScroll);
 
     if (document.body instanceof HTMLElement && typeof MutationObserver !== 'undefined') {
