@@ -449,3 +449,10 @@ body.bk-open #bk-models-popup .bk-mp-actions { display: flex; justify-content: f
   #bk-root .bk-scn-toolbar > * { white-space: nowrap; padding-inline: 0.5rem; }
   #bk-root .bk-options[data-bk-group='intensity'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+/* Casebook Column: the active page fills the track down to the pager */
+#bk-root[data-bk-layout='casebook-column'][data-bk-flow='pages'] .bk-story-pager .bk-page[data-bk-active='true'] { align-self: stretch; min-height: 0; max-height: none; }
+@media not all and (max-width: 768px) {
+  #bk-root[data-bk-layout='casebook-column'][data-bk-flow='pages'] .bk-left { box-sizing: border-box; block-size: 100cqh; grid-template-rows: minmax(0, 1fr); }
+  #bk-root[data-bk-layout='casebook-column'][data-bk-flow='pages'] :is(.bk-story, .bk-story-pager, .bk-pages) { display: flex; flex: 1 1 0; min-height: 0; }
+  #bk-root[data-bk-layout='casebook-column'][data-bk-flow='pages'] :is(.bk-story, .bk-story-pager) { flex-direction: column; }
+}

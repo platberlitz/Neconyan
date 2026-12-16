@@ -348,6 +348,10 @@ test('real Linux WebKit phone rendering on Phantom Stage and Casebook Column', a
         expect(casebookGeo.scrollHeight).toBeLessThanOrEqual(casebookGeo.clientHeight + 2);
         expect(casebookGeo.docOverflowX).toBeLessThanOrEqual(1);
         expect(casebookGeo.pipsVisible).toBe(true);
+        await fillActivePage(page);
+        const casebookTrack = await measureCasebookTrack(page);
+        expect(casebookTrack.pageGap, JSON.stringify(casebookTrack)).toBeLessThanOrEqual(2);
+        expect(casebookTrack.scrollable).toBe(true);
         await saveScreen(page, info, 'webkit-phone-casebook-column');
 
         await context.close();
@@ -591,3 +595,54 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
     }
     expect(failedImgResponses).toEqual([]);
 });
+
+function measureCasebookTrack(page) {
+    return page.evaluate(() => {
+        const box = selector => document.querySelector(`#bk-root ${selector}`)?.getBoundingClientRect() || null;
+        const active = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
+        const pages = box('.bk-story-pager .bk-pages');
+        const page = active.getBoundingClientRect();
+        const bar = box('.bk-story-pager .bk-pager-bar') || box('.bk-pager-bar');
+        return {
+            pagesBottom: Math.round(pages.bottom),
+            pageTop: Math.round(page.top),
+            pageBottom: Math.round(page.bottom),
+            pageGap: Math.round(pages.bottom - page.bottom),
+            barGap: bar ? Math.round(bar.top - page.bottom) : 0,
+            scrollable: active.scrollHeight > active.clientHeight + 1,
+            overflowY: getComputedStyle(active).overflowY,
+        };
+    });
+}
+
+async function fillActivePage(page) {
+    await page.evaluate(() => {
+        const bubble = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"] .bk-bubble');
+        const extra = document.createElement('p');
+        extra.textContent = 'The lantern light pools on wet stone while the harbour bells count the hour. '.repeat(18);
+        bubble.append(extra);
+    });
+    await settleCssTransitions(page);
+}
+
+for (const phone of [true, false]) {
+    test(`${phone ? 'phone' : 'desktop'} Casebook Column active page fills the track down to the pager`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        const { page } = await openAccount(app, { phone });
+        await openMode(page);
+        await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
+        await pickPresetAndReturn(page, phone, 'casebook-column');
+        await goToFirstStoryPage(page, phone);
+        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'casebook-column');
+        await fillActivePage(page);
+        const track = await measureCasebookTrack(page);
+        await saveScreen(page, info, `${phone ? 'phone' : 'desktop'}-casebook-track`);
+        expect(track.pageGap, JSON.stringify(track)).toBeLessThanOrEqual(2);
+        expect(track.barGap, JSON.stringify(track)).toBeLessThanOrEqual(16);
+        expect(track.scrollable).toBe(true);
+        expect(track.overflowY).toBe('auto');
+        expect(await layoutProblems(page), 'casebook track problems').toEqual([]);
+        const geo = await measurePhoneGeometry(page);
+        expect(geo.scrollHeight).toBeLessThanOrEqual(geo.clientHeight + 2);
+    });
+}
