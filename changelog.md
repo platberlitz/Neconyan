@@ -255,6 +255,7 @@
 - PR #1254 (2026-12-15) `fix(theme): preserve picked accents and fix #782 browser checks`
 - PR #1255 (2026-12-15) `fix(macros): keep MacroEnhanced from recounting reopened greetings`
 - PR #1256 (2026-12-15) `fix(theme): keep inline links and code readable with extreme accents`
+- PR #1257 (2026-12-16) `fix(roleplay): confirm settings proof after saving chat`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
