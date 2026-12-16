@@ -592,52 +592,45 @@ test('Chromium 393x852 touch: first-swipe scrolling across every Boxes & Kitties
         });
         if (DIAG) console.log('[CHROMIUM] Battle rects:', JSON.stringify(battleRects));
         expect(battleRects.holderBottom, 'Battle holder must sit cleanly above manuscript with no overlap').toBeLessThanOrEqual(battleRects.manuscriptTop + 1);
+        // Wave 2: phone battle has one scroller, the table's left column, so the plate and deck scroll together.
+        const BATTLE_SCROLLER = '#bk-root .bk-table-view .bk-left';
+        const nestedScrollers = await page.evaluate(() => [...document.querySelectorAll('#bk-root .bk-table-view *')]
+            .filter(el => !el.closest('.bk-right') && el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+            .map(el => el.className));
+        expect(nestedScrollers.length, `Phone battle uses one vertical scroller (${nestedScrollers.join(' | ')})`).toBeLessThanOrEqual(1);
         await page.evaluate(() => {
-            const holder = document.querySelector('#bk-root .bk-battle-holder');
-            if (holder && holder.scrollHeight <= holder.clientHeight + 40) {
-                for (let i = 0; i < 10; i += 1) {
-                    const p = document.createElement('p');
-                    p.className = 'bk-scroll-test-filler';
-                    p.textContent = `Battle note ${i + 1}: Sparks fly off the brass gauntlet.`;
-                    holder.appendChild(p);
-                }
+            const m = document.querySelector('#bk-root .bk-manuscript');
+            for (let i = 0; i < 10; i += 1) {
+                const p = document.createElement('p');
+                p.className = 'bk-scroll-test-filler';
+                p.textContent = `Battle move note ${i + 1}: Extra tactical card space.`;
+                m?.appendChild(p);
             }
-            if (holder) holder.scrollTop = 0;
+            const left = document.querySelector('#bk-root .bk-table-view .bk-left');
+            if (left) left.scrollTop = 0;
         });
         const battleRes = await runCdpVerticalSwipe(page, cdp, {
-            scrollerSelector: '#bk-root .bk-battle-holder',
+            scrollerSelector: BATTLE_SCROLLER,
             touchSelector: '#bk-root .bk-battle',
             style: 'diagonal-start',
         });
-        assertScrolled('Battle .bk-battle-holder (diagonal-start)', battleRes);
+        assertScrolled('Battle plate inside .bk-left (diagonal-start)', battleRes);
         if (await page.locator(`${ROOT} .bk-party-strip`).isVisible().catch(() => false)) {
-            await page.evaluate(() => { document.querySelector('#bk-root .bk-battle-holder').scrollTop = 0; });
+            await page.evaluate(() => { document.querySelector('#bk-root .bk-table-view .bk-left').scrollTop = 0; });
             const stripRes = await runCdpVerticalSwipe(page, cdp, {
-                scrollerSelector: '#bk-root .bk-battle-holder',
+                scrollerSelector: BATTLE_SCROLLER,
                 touchSelector: '#bk-root .bk-party-strip',
                 style: 'clean',
             });
             assertScrolled('Battle starting on .bk-party-strip (clean)', stripRes);
         }
-        // Also test scrolling the battle action deck (.bk-manuscript)!
-        await page.evaluate(() => {
-            const m = document.querySelector('#bk-root .bk-manuscript');
-            if (m && m.scrollHeight <= m.clientHeight + 40) {
-                for (let i = 0; i < 10; i += 1) {
-                    const p = document.createElement('p');
-                    p.className = 'bk-scroll-test-filler';
-                    p.textContent = `Battle move note ${i + 1}: Extra tactical card space.`;
-                    m.appendChild(p);
-                }
-            }
-            if (m) m.scrollTop = 0;
-        });
+        await page.evaluate(() => { document.querySelector('#bk-root .bk-table-view .bk-left').scrollTop = 0; });
         const battleDeckRes = await runCdpVerticalSwipe(page, cdp, {
-            scrollerSelector: '#bk-root .bk-manuscript',
+            scrollerSelector: BATTLE_SCROLLER,
             touchSelector: '#bk-root .bk-manuscript',
             style: 'diagonal-start',
         });
-        assertScrolled('Battle action deck .bk-manuscript (diagonal-start)', battleDeckRes);
+        assertScrolled('Battle action deck inside .bk-left (diagonal-start)', battleDeckRes);
     }
 
     if (DIAG) {

@@ -472,8 +472,8 @@ export function storytellerNotice(notice, { onSettings, onRetry, label = '', tex
         ]),
         h('div', { class: 'bk-storyteller-notice-actions' }, [
             onRetry ? button('Retry opening', { iconName: 'fa-rotate-right', className: 'bk-storyteller-retry', onclick: () => onRetry() }) : null,
-            onSettings ? button('Storyteller model', { iconName: 'fa-sliders', className: 'bk-storyteller-settings', onclick: () => onSettings() }) : null,
-            button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connect', onclick: () => openConnections() }),
+            onSettings ? button('Storyteller model', { iconName: 'fa-sliders', className: 'bk-storyteller-settings', title: 'Storyteller model', onclick: () => onSettings() }) : null,
+            button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connect', title: 'Connections', onclick: () => openConnections() }),
         ].filter(Boolean)),
     ]);
 }

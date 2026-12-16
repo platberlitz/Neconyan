@@ -118,6 +118,27 @@ function measure(page, phone) {
 
         const deck = [...root.querySelectorAll('.bk-deck .bk-plaque')].filter(shown);
         const fold = deck.filter(plaque => rect(plaque).top >= window.innerHeight).length;
+        // Wave 2: one vertical scroll area on phones, and the first three moves show whole once scrolled to.
+        const view = root.querySelector('.bk-table-view');
+        const scrollers = [...view.querySelectorAll('*')].filter(element => {
+            const overflow = getComputedStyle(element).overflowY;
+            return ['auto', 'scroll'].includes(overflow) && element.scrollHeight > element.clientHeight + 1 && !element.closest('.bk-right');
+        });
+        if (isPhone && scrollers.length > 1) problems.push(`nested scroll areas: ${scrollers.map(name).join(' | ')}`);
+        if (isPhone && deck[2]) {
+            deck[2].scrollIntoView({ block: 'end' });
+            for (const plaque of deck.slice(0, 3)) {
+                const box = rect(plaque);
+                let clipped = box.top < -1 || box.bottom > window.innerHeight + 1;
+                for (let node = plaque.parentElement; node && node !== root && !clipped; node = node.parentElement) {
+                    if (getComputedStyle(node).overflowY === 'visible') continue;
+                    const clip = rect(node);
+                    clipped = box.top < clip.top - 1 || box.bottom > clip.bottom + 1;
+                }
+                if (clipped) problems.push(`move clipped: ${name(plaque)}`);
+            }
+            for (const element of scrollers) element.scrollTop = 0;
+        }
         const scroller = root.querySelector('.bk-scroll');
         return {
             problems,

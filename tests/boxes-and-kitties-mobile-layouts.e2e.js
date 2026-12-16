@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerHeight, innerWidth, window */
+/* global document, getComputedStyle, innerHeight, innerWidth, requestAnimationFrame, window */
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, webkit } from '@playwright/test';
@@ -397,6 +397,9 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
         document.querySelector('#bk-root').appendChild(host);
         const img = token.querySelector('.bk-actor-sprite');
         await new Promise(resolve => { if (img.complete) resolve(); else { img.onload = resolve; img.onerror = resolve; } });
+        for (let i = 0; i < 10; i += 1) {
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        }
         const med = token.querySelector('.bk-medallion').getBoundingClientRect();
         const r = img.getBoundingClientRect();
         const cs = getComputedStyle(img);
@@ -415,7 +418,8 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
         return result;
     });
     expect(medallionCheck.medW).toBeGreaterThanOrEqual(120);
-    expect(medallionCheck.medH).toBeGreaterThanOrEqual(92);
+    // Wave 2 keeps phone foe medallions compact (72px) so the battle plate leaves room for the move deck.
+    expect(medallionCheck.medH).toBeGreaterThanOrEqual(64);
     expect(medallionCheck.imgW).toBeGreaterThanOrEqual(medallionCheck.medW);
     expect(medallionCheck.imgH).toBeGreaterThanOrEqual(medallionCheck.medH);
     expect(medallionCheck.objectFit).toBe('cover');

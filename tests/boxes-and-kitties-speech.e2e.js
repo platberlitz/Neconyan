@@ -62,6 +62,8 @@ test('a phone player adds a spoken line from a sheet above the keyboard', async 
     const sheet = page.locator(`${ROOT} dialog.popup.bk-say-sheet`);
     await expect(sheet).toBeVisible();
     expect(await sheet.evaluate(node => node.open && node.matches(':modal'))).toBe(true);
+    // 'Act or speak' opens on its Write tab; the Say tab holds the spoken line.
+    await press(page, sheet.locator('#bk-action-tab-say'), phone);
     const input = sheet.locator('#bk-say-input');
     await expect(input).toBeFocused();
     expect(await page.locator(`${ROOT} input#bk-say-input`).count()).toBe(1);

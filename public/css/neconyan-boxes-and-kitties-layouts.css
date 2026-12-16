@@ -54,6 +54,7 @@
 #bk-root[data-bk-layout='phantom-stage'] .bk-bubble-text { color: var(--bk-stage-dark-ink); }
 #bk-root[data-bk-layout='phantom-stage'] .bk-bubble-part { background: color-mix(in oklch, var(--neco-on-accent) 20%, transparent); color: var(--neco-on-accent); }
 #bk-root[data-bk-layout='phantom-stage'] .bk-plaque { border: 2px solid var(--bk-stage-border); border-inline-start: 6px solid var(--neco-ginger); border-radius: 3px; background: var(--bk-stage-dark); color: var(--bk-stage-dark-ink); box-shadow: 3px 3px 0 color-mix(in oklch, var(--neco-ginger) 78%, var(--bk-stage-dark)); }
+#bk-root[data-bk-layout='phantom-stage'] .bk-plaque .bk-seal:not([data-bk-risk='deadly']) { border-color: color-mix(in oklch, var(--bk-stage-dark-ink) 45%, var(--neco-ginger)); }
 #bk-root[data-bk-layout='phantom-stage'] .bk-plaque .bk-odds, #bk-root[data-bk-layout='phantom-stage'] .bk-plaque .bk-stakes { color: color-mix(in oklch, var(--bk-stage-dark-ink) 80%, var(--neco-ginger)); }
 
 /* 2. Cinema Dock (Limbus Theater: widescreen letterbox + solid lower portrait dock) */
@@ -89,7 +90,7 @@
 #bk-root[data-bk-layout='casebook-column'] .bk-plaque:is(:hover, :focus-visible) { border-inline-start-color: var(--neco-ginger); background: color-mix(in oklch, var(--neco-ginger) 16%, var(--bk-stage-dark)); }
 #bk-root[data-bk-layout='casebook-column'] .bk-plaque .bk-seal { display: none; }
 #bk-root[data-bk-layout='casebook-column'] .bk-plaque[data-bk-choice-index]::before { content: attr(data-bk-choice-index) '.'; color: var(--neco-ginger); font-variant-numeric: tabular-nums; font-weight: 800; margin-inline-end: 0.5rem; align-self: start; }
-#bk-root[data-bk-layout='casebook-column'] .bk-plaque .bk-odds { color: color-mix(in oklch, var(--neco-ginger) 85%, var(--bk-stage-dark-ink)); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+#bk-root[data-bk-layout='casebook-column'] .bk-plaque .bk-odds { color: color-mix(in oklch, var(--bk-stage-dark-ink) 70%, var(--neco-ginger)); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
 
 /* Game/VN layouts: hide legacy caption pill, clamp single-column dialogue grids */
 #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='cinema-dock'], [data-bk-layout='standing-stage'], [data-bk-layout='casebook-column'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-caption { display: none; }
