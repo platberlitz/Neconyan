@@ -293,7 +293,8 @@ test('a provider error falls back with model_error and never shows the key', asy
     const opened = await getCampaign(accountRoot, id);
     assert.ok(calls.length >= 1);
     assert.equal(opened.state.opening.source, 'template');
-    assert.deepEqual(opened.storyteller.notice, { step: 'opening', reason: 'model_error' });
+    // The player sees the provider's own words, with the key redacted.
+    assert.deepEqual(opened.storyteller.notice, { step: 'opening', reason: 'model_error', detail: '401 Unauthorized for key [redacted]' });
     assert.doesNotMatch(JSON.stringify(opened), new RegExp(SECRET));
 });
 

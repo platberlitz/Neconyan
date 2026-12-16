@@ -61,7 +61,10 @@ export function allowedDomainsFor(scenario, genreId, loreDomains = []) {
 /**
  * Runs the compile pipeline once. With a Decision role, J14 checks the
  * clamped cards and `fits` lists the ids that earned 'Fits the setting'.
- * @returns {Promise<{result: {cards, notes, points, budget}, source: 'model'|'code'|'fit', sources: object, reason?: string, fits?: string[]}>}
+ * Whenever a model is connected it drafts the cards, including a 'fit the
+ * setting' sheet; only without one, or for a description that looks like
+ * instructions, do the keyword reader and the stock powers stand in.
+ * @returns {Promise<{result: {cards, notes, points, budget}, source: 'model'|'code'|'fit', sources: object, reason?: string, detail?: string, fits?: string[]}>}
  */
 export async function compilePowerSheet({
     typed = '',
@@ -70,35 +73,38 @@ export async function compilePowerSheet({
     scenario = null,
     genreId = 'cosmic-horror',
     tierId = 'alley-cat',
+    member = false,
     seed = '',
     loreEntries = [],
     narrator = null,
     narratorReason = null,
+    narratorDetail = null,
     namespace = 'bk-power-draft',
     countTokens = null,
     decision = null,
     prose = null,
+    stepContext = null,
 }) {
-    const budget = budgetFor(tierId);
+    const budget = budgetFor(tierId, { member });
     const text = fit ? '' : cleanTyped(typed).slice(0, POWER_TEXT_MAX);
     const personaWords = personaText(persona);
     const hints = [text, personaWords].filter(Boolean).join('\n');
     const sources = { typed: Boolean(text), persona: Boolean(persona), lore: [], scenario: genreId };
+    const canAsk = Boolean(narrator && typeof narrator.generate === 'function' && (narrator.binding || narrator.routes));
 
-    if (!text) {
+    if (!text && !canAsk) {
         const allowed = allowedDomainsFor(scenario, genreId);
         const result = clampPowerSheet({ mode: 'fit' }, budget, { genreId, allowedDomains: allowed, seed, hints });
         return { result, source: 'fit', sources };
     }
 
-    // Instructions hidden in the description never reach a model.
-    if (isPromptLike({ text })) {
+    // Instructions hidden in the description never reach a model, connected or not.
+    if (text && isPromptLike({ text })) {
         const allowed = allowedDomainsFor(scenario, genreId);
         const draft = readPowerText(text, { genreId, seed, hints });
         const result = clampPowerSheet(draft, budget, { genreId, allowedDomains: allowed, seed, hints });
         return { result, source: 'fit', sources };
     }
-
     const lore = loreEntries.length
         ? await powerDigest({
             entries: loreEntries,
@@ -112,6 +118,7 @@ export async function compilePowerSheet({
     const ctx = {
         typed: text,
         persona,
+        member,
         genreId,
         powerBudget: budget,
         allowedDomains: allowed,
@@ -123,7 +130,12 @@ export async function compilePowerSheet({
         allowNames: persona?.name ? [persona.name] : [],
         limits: narrator?.limits ?? null,
     };
-    const jobContext = createStepContext({ directories: narrator?.directories ?? null, limits: narrator?.limits ?? null });
+    const jobContext = stepContext ?? createStepContext({
+        directories: narrator?.directories ?? null,
+        limits: narrator?.limits ?? null,
+        routes: narrator?.routes ?? null,
+        concurrency: narrator?.concurrency,
+    });
     const step = await runBkModelStep(jobContext, {
         module: powerDraftModule,
         ctx,
@@ -134,8 +146,9 @@ export async function compilePowerSheet({
     const clampOptions = { genreId, allowedDomains: allowed, seed, hints };
     const result = clampPowerSheet(step.value, budget, clampOptions);
     const source = step.source === 'fallback' ? 'code' : 'model';
-    // Why the model's draft was not used, without any connection detail.
-    const reason = step.source === 'fallback' ? { reason: narratorReason || fallbackReason(step.errors) } : {};
+    // Why the model's draft was not used: a reason code and the provider's own sanitised words.
+    const detail = step.source === 'fallback' ? (narratorDetail || step.detail || '') : '';
+    const reason = step.source === 'fallback' ? { reason: narratorReason || fallbackReason(step.errors), ...(detail ? { detail } : {}) } : {};
     if (!decision) return { result, source, sources, ...reason };
     const grounded = await groundSheet({ decision, result, ctx, scenario, narrator, jobContext, namespace, budget, clampOptions, genreId });
     return { result: grounded.result, source, sources, ...reason, ...(grounded.fits ? { fits: grounded.fits } : {}) };

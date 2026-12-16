@@ -159,8 +159,11 @@ test('powers compile through the current Neconyan connection by default', async 
     const calls = activeGeneration(server.accountRoot, t);
     const id = await draftFor(server, 'the-lantern-below');
     const sheet = await compiled(server, id, { revision: 0, typed: 'A harpoon, a lantern and a steady hand with bandages', tier: 'alley-cat' });
-    assert.equal(calls.length, 1);
-    assert.ok(calls[0].maxTokens >= 16384);
+    // One draft for the player; the party members without powers of their own are drafted beside it.
+    const prompts = calls.map(call => call.messages.map(message => message.content).join('\n'));
+    assert.equal(prompts.filter(prompt => !/party member/.test(prompt)).length, 1);
+    assert.ok(prompts.some(prompt => /party member/.test(prompt)));
+    assert.ok(calls.every(call => call.maxTokens >= 16384 && call.messages.at(-1).role === 'user'));
     assert.equal(sheet.source, 'model', JSON.stringify(sheet));
     assert.equal(sheet.reason, null);
     assert.doesNotMatch(JSON.stringify(sheet), /Budget first/);

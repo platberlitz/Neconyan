@@ -1655,6 +1655,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         campaignId ? Promise.resolve(api.campaign?.(campaignId)).catch(() => null) : Promise.resolve(null),
         loadProfiles(),
     ]);
+    // Fresh settings: other screens save them too.
+    if (loadedSettings?.values) {
+        look.adopt(loadedSettings);
+        if (!campaignOwn && !deviceOwn) ui = safeUi(look.get().ui);
+    }
     rulesMeta = loadedRules;
     decisionRules = loadedRules?.decision ?? null;
     storyteller = loadedSettings?.storyteller ?? null;

@@ -27,6 +27,14 @@ const CLAUSES = Object.freeze({
     opening_fallback: 'the opening fell back to the house template',
 });
 
+const LEADS = Object.freeze({
+    no_connection: 'The saved connection could not be used',
+    model_error: 'The model returned an error',
+    empty_reply: 'The model sent back an empty reply',
+    timeout: 'The model took too long',
+    context_too_small: 'The model context window was too small',
+});
+
 const STEPS = Object.freeze({
     opening: 'The opening',
     turn: 'This turn',
@@ -106,13 +114,15 @@ export function openConnections() {
     return Boolean(toggle);
 }
 
-export function reasonText(reason) {
-    return REASONS[reason] || REASONS.model_error;
+export function reasonText(reason, detail = '') {
+    const why = String(detail || '').slice(0, 200);
+    return why ? `${LEADS[reason] || LEADS.model_error} (${why}), so the house template told this part.` : REASONS[reason] || REASONS.model_error;
 }
 
 // The reason as a clause, for notices that name their own subject.
-export function reasonClause(reason) {
-    return CLAUSES[reason] || CLAUSES.model_error;
+export function reasonClause(reason, detail = '') {
+    const clause = CLAUSES[reason] || CLAUSES.model_error;
+    return detail ? `${clause} (${String(detail).slice(0, 200)})` : clause;
 }
 
 export function routeNoticeText(notice) {
@@ -309,11 +319,17 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
         }
     }
 
-    async function savePatch(patch, message) {
+    // A conflict reapplies the choice on the latest copy.
+    async function savePatch(change, message) {
         saving = true;
         for (const ctl of allControls) ctl.disabled = true;
+        const send = () => api.putSettings(read()?.revision ?? 0, typeof change === 'function' ? change() : change);
         try {
-            const saved = await api.putSettings(read()?.revision ?? 0, patch);
+            const saved = await send().catch(error => {
+                if (error?.code !== 'settings_conflict' || !error.data?.settings) throw error;
+                adopt(error.data.settings);
+                return send();
+            });
             adopt(saved);
             say(message);
         } catch (error) {
@@ -332,11 +348,9 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
 
     select.addEventListener('change', () => {
         const narrator = choiceForValue(select.value) || { kind: 'active' };
-        const existingFbs = Array.isArray(read()?.values?.narratorFallbacks) ? read().values.narratorFallbacks : [];
         const exclude = narrator.kind === 'none' ? [] : [choiceValue(narrator)];
-        const narratorFallbacks = uniqueFallbacks(existingFbs, exclude);
         savePatch(
-            { narrator, narratorFallbacks },
+            () => ({ narrator, narratorFallbacks: uniqueFallbacks(read()?.values?.narratorFallbacks || [], exclude) }),
             narrator.kind === 'none' ? 'Offline preview is on.' : 'Storyteller model saved.',
         );
     });
@@ -449,7 +463,7 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 export function storytellerNotice(notice, { onSettings, onRetry, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
-    const text = wording || reasonText(notice.reason);
+    const text = wording || reasonText(notice.reason, notice.detail);
     return h('div', { class: 'bk-storyteller-notice', role: 'status', dataset: { bkNotice: notice.reason } }, [
         h('span', { class: 'bk-storyteller-notice-mark', 'aria-hidden': 'true' }, [icon('fa-feather')]),
         h('p', { class: 'bk-storyteller-notice-text' }, [

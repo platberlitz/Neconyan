@@ -223,6 +223,7 @@ import {
     runParallelSteps,
 } from './concurrency.js';
 import { createStepContext, fallbackReason, runBkModelStep } from './run-step.js';
+import { failureDetail } from './llm-dispatch.js';
 import {
     DECISION_DEFAULTS,
     DECISION_SOURCES,
@@ -238,6 +239,7 @@ import {
     DEFAULT_STORY_CALLS,
     SPECIALIST_ROLE_IDS,
     STORY_CALL_MODES,
+    dropPrimaryFallbacks,
     normaliseDecisionFallbacks,
     normaliseEditorRole,
     normaliseFallbackList,
@@ -896,7 +898,10 @@ async function resolveNarrator(root) {
             routes[role] = resolveRoleCandidates(role, routeOpts);
         }
         const firstReady = routes.story.candidates.find(candidate => Boolean(candidate.binding));
-        if (!firstReady) return { narrator: null, reason: 'no_connection' };
+        if (!firstReady) {
+            const detail = failureDetail(routes.story.candidates.find(candidate => candidate.unavailableDetail)?.unavailableDetail);
+            return { narrator: null, reason: 'no_connection', ...(detail ? { detail } : {}) };
+        }
         return {
             narrator: {
                 binding: firstReady.binding,
@@ -911,8 +916,9 @@ async function resolveNarrator(root) {
             },
             reason: null,
         };
-    } catch {
-        return { narrator: null, reason: 'no_connection' };
+    } catch (error) {
+        const detail = failureDetail(error);
+        return { narrator: null, reason: 'no_connection', ...(detail ? { detail } : {}) };
     }
 }
 
@@ -934,7 +940,8 @@ export function templateNotice(events) {
         const step = NOTICE_STEPS[event?.type];
         if (!step) continue;
         if (event.data?.source !== 'template') return null;
-        return { step, reason: fallbackReason(event.data?.verify?.errors) };
+        const detail = failureDetail(event.data?.verify?.detail);
+        return { step, reason: fallbackReason(event.data?.verify?.errors), ...(detail ? { detail } : {}) };
     }
     return null;
 }
@@ -970,23 +977,13 @@ const KNOWN_STORYTELLER_REASONS = new Set([
     'skipped',
 ]);
 
-function safeFailureDetail(error) {
-    const raw = String(error?.message ?? '').replace(/\s+/g, ' ').trim();
-    if (!raw) return '';
-    return raw
-        .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
-        .replace(/\bsk-[A-Za-z0-9_-]+/g, '[redacted]')
-        .replace(/\b(api[_-]?key|token|secret|password)\s*[:=]\s*\S+/gi, '$1=[redacted]')
-        .slice(0, 140);
-}
-
 function openingFailureNotice(error) {
     const hint = String(error?.reason || error?.code || '').trim();
     let reason = 'model_error';
     if (KNOWN_STORYTELLER_REASONS.has(hint)) reason = hint;
     else if (hint === 'no-model') reason = 'no_connection';
     else if (hint === 'provider') reason = 'provider_error';
-    const detail = safeFailureDetail(error);
+    const detail = failureDetail(error);
     return detail ? { step: 'opening', reason, detail } : { step: 'opening', reason };
 }
 
@@ -1172,7 +1169,7 @@ async function executeJob(job) {
     if (job.kind === 'power-compile') return executePowerCompile(job);
     const { root, id } = job;
     if (job.abandoned || isCampaignFenced(root, id)) return;
-    const { narrator, reason } = await resolveNarrator(root);
+    const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root);
     if (job.abandoned || isCampaignFenced(root, id)) return;
     const onStep = patch => {
         if (job.abandoned || isCampaignFenced(root, id)) return;
@@ -1248,7 +1245,7 @@ async function executeJob(job) {
                 if (!narrator || !events.length || pass === NARRATION_PASSES - 1) {
                     clearProgress(root, id);
                     const step = templateNotice(events);
-                    if (step) noteStoryteller(root, id, { step: step.step, reason: reason ?? 'model_error' });
+                    if (step) noteStoryteller(root, id, { step: step.step, reason: reason ?? 'model_error', ...(narratorDetail ? { detail: narratorDetail } : {}) });
                     finishJob(root, id, loaded, world, events, game.at);
                     return null;
                 }
@@ -1390,11 +1387,11 @@ async function executeOpening(job) {
         err.code = fault.code;
         throw err;
     }
-    const { narrator, reason } = await resolveNarrator(root);
+    const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root);
     if (job.abandoned || isCampaignFenced(root, id)) return;
     if (!narrator) {
         job.openingDone = true;
-        noteStoryteller(root, id, { step: 'opening', reason });
+        noteStoryteller(root, id, { step: 'opening', reason, ...(narratorDetail ? { detail: narratorDetail } : {}) });
         publishFresh(root, id);
         return;
     }
@@ -1827,13 +1824,30 @@ async function executePowerCompile(job) {
     }
     const draft = readDraft(job.root, job.draftId);
     if (!draft?.scenario) return;
-    const { narrator, reason } = await resolveNarrator(job.root);
+    const { narrator, reason, detail: narratorDetail } = await resolveNarrator(job.root);
     const attachedBooks = job.lore?.books ?? draft.lore?.books ?? [];
     const directories = accountDirectories.get(job.root) ?? null;
     const loadedLore = attachedBooks.length && directories
         ? loadLorebookEntries(directories, attachedBooks).entries
         : [];
     const loreEntries = [...(draft.lore?.entries ?? []), ...loadedLore];
+    const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
+    const jobContext = narrator ? await stepContext(job.root, narrator, {
+        signal: job.signal,
+        attemptTimeoutMs: job.attemptTimeoutMs,
+        deadlineAt: job.deadlineAt,
+    }) : null;
+    const drafted = readDraftPowers(job.root, job.draftId)?.members;
+    // The party members' powers are drafted once per setup, beside the player's sheet.
+    const members = drafted && typeof drafted === 'object' ? Promise.resolve(drafted) : draftMemberPowers({
+        world: draftWorld(job.root, draft),
+        scenario: draft.scenario,
+        tierId: job.tierId,
+        narrator,
+        stepContext: jobContext,
+        prose,
+        seed: `${draft.seed}:${job.compile}`,
+    });
     const out = await compilePowerSheet({
         typed: job.typed,
         fit: job.fit,
@@ -1845,11 +1859,13 @@ async function executePowerCompile(job) {
         loreEntries,
         narrator,
         narratorReason: reason,
+        narratorDetail,
         namespace: `bk-powers:${job.draftId}:${job.compile}`,
         decision: await decisionFor(job.root),
-        prose: normaliseProseSettings(readSettings(job.root).values?.prose),
+        prose,
+        stepContext: jobContext,
     });
-    await settlePowers(job, out);
+    await settlePowers(job, { ...out, members: await members.catch(() => ({})) });
 }
 
 async function settlePowers(job, out) {
@@ -1861,6 +1877,7 @@ async function settlePowers(job, out) {
         const kept = { ...powers };
         delete kept.fits;
         delete kept.reason;
+        delete kept.reasonDetail;
         writeDraftPowers(job.root, job.draftId, {
             ...kept,
             status: 'ready',
@@ -1874,6 +1891,8 @@ async function settlePowers(job, out) {
             // J14's 'Fits the setting' marks, only when the decision model answered.
             ...(out.fits ? { fits: [...out.fits] } : {}),
             ...(out.reason ? { reason: out.reason } : {}),
+            ...(out.reason && out.detail ? { reasonDetail: out.detail } : {}),
+            ...(out.members && Object.keys(out.members).length ? { members: out.members } : {}),
             updatedAt: now(),
         });
     });
@@ -1913,7 +1932,8 @@ async function handleJobFailure(job, error) {
             tierId: job.tierId,
             seed: `${draft.seed}:${job.compile}`,
         });
-        await settlePowers(job, out);
+        const detail = failureDetail(error);
+        await settlePowers(job, { ...out, source: 'code', reason: 'model_error', ...(detail ? { detail } : {}) });
         return;
     }
     const { root, id } = job;
@@ -2749,7 +2769,7 @@ export async function beginCampaign(accountRoot, body) {
     if (!entry.world) throw new StoreError(409, 'world_not_ready', 'This scenario needs its world built first.');
     const powersDraftId = body.powersDraftId ?? null;
     if (powersDraftId) await withLock(draftLockKey(root), () => requireDraft(root, powersDraftId));
-    const result = await beginWith(root, body, entry, { powersDraftId });
+    const result = await beginWith(root, body, withMemberPowers(root, powersDraftId, entry), { powersDraftId });
     if (powersDraftId) await dropPowersDraft(root, powersDraftId);
     return result;
 }
@@ -3227,6 +3247,7 @@ function powersView(draft, powers) {
         source: powers?.source ?? null,
         // Why the sheet came from code rather than the model (never a connection detail).
         reason: powers?.source === 'code' ? (powers.reason ?? null) : null,
+        reasonDetail: powers?.source === 'code' ? failureDetail(powers.reasonDetail) : '',
         genreId,
         stock: genreId ? stockOptions(genreId) : [],
         ...(Array.isArray(powers?.fits) ? { fits: powers.fits.filter(id => (powers.cards ?? []).some(card => card.id === id)) } : {}),
@@ -3294,6 +3315,7 @@ export async function compilePowers(accountRoot, id, body) {
             fit: body.fit === true || !typed,
             source: powers?.source ?? null,
             sources: powers?.sources ?? null,
+            ...(powers?.members ? { members: powers.members } : {}),
             frozenAt: null,
             createdAt: powers?.createdAt ?? at,
             updatedAt: at,
@@ -3372,6 +3394,57 @@ function powersForBegin(root, draftId, tierId, genreId, typedPowers) {
     return { frozen: freezePowers(clampPowerSheet(typedPowers ?? null, budget, { genreId })), saved: null };
 }
 
+const MEMBER_DRAFTS = 3;
+
+// Party members who fight from Begin or can be won over, still without powers of their own.
+function membersWithoutPowers(world) {
+    const sealed = world?.sealed ?? {};
+    return [
+        ...(sealed.cast ?? []).filter(entry => (entry.starter === true || entry.recruitable) && !entry.recruitable?.powers && !entry.powers),
+        ...(sealed.allies ?? []).filter(entry => !entry.powers),
+    ].slice(0, MEMBER_DRAFTS);
+}
+
+/**
+ * The model drafts powers for the party members the world left without any,
+ * beside the player's own sheet. Only drafts the model wrote are kept; the
+ * rest stay on the clamp's stock powers at Begin. Returns { [memberId]: cards }.
+ */
+async function draftMemberPowers({ world, scenario, tierId, narrator, stepContext: jobContext, prose, seed }) {
+    const members = membersWithoutPowers(world);
+    if (!members.length || !narrator) return {};
+    const drafted = await Promise.all(members.map(who => compilePowerSheet({
+        fit: true,
+        member: true,
+        persona: { name: who.name, title: who.role ?? '', description: typeof who.about === 'string' ? who.about : '' },
+        scenario,
+        genreId: scenario.genre,
+        tierId,
+        seed: `${seed}:${who.id}`,
+        narrator,
+        prose,
+        stepContext: jobContext,
+        namespace: `bk-member-powers:${seed}:${who.id}`,
+    }).catch(() => null)));
+    return Object.fromEntries(members
+        .map((who, index) => [who.id, drafted[index]])
+        .filter(([, out]) => out?.source === 'model')
+        .map(([id, out]) => [id, out.result.cards]));
+}
+
+// The world a campaign begins with: members the model drafted powers for carry them.
+function withMemberPowers(root, powersDraftId, entry) {
+    const members = powersDraftId ? readDraftPowers(root, powersDraftId)?.members : null;
+    if (!members || typeof members !== 'object' || !entry.world) return entry;
+    const world = clone(entry.world);
+    for (const list of [world.sealed?.cast ?? [], world.sealed?.allies ?? []]) {
+        for (const who of list) {
+            if (Array.isArray(members[who.id]) && !who.powers && !who.recruitable?.powers) who.powers = { mode: 'custom', cards: members[who.id] };
+        }
+    }
+    return { ...entry, world };
+}
+
 function dropPowersDraft(root, draftId) {
     return withLock(draftLockKey(root), () => {
         const job = runner.liveFor(powersJobKey(root, draftId));
@@ -3393,7 +3466,7 @@ export async function beginDraft(accountRoot, id, body) {
     const picks = draft.surprise?.draws ?? {};
     const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
     const powersDraftId = body.powersDraftId ?? id;
-    const result = await beginWith(root, settled, { scenario: draft.scenario, world }, { powersDraftId });
+    const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), { powersDraftId });
     await dropPowersDraft(root, id);
     if (powersDraftId !== id) await dropPowersDraft(root, powersDraftId);
     return result;
@@ -3881,6 +3954,9 @@ export async function putSettings(accountRoot, body) {
         }
         const directories = accountDirectories.get(root);
         const activeId = directories ? activeSelectedProfileId(accountSettings(directories)) : null;
+        if (patch.narrator !== undefined) {
+            nextValues.narratorFallbacks = dropPrimaryFallbacks(nextValues.narratorFallbacks, nextValues.narrator, activeId);
+        }
         if (patch.narrator !== undefined || patch.narratorFallbacks !== undefined) {
             const check = validateFallbackList(nextValues.narratorFallbacks, { primary: nextValues.narrator, activeSelectedProfileId: activeId });
             if (!check.ok) throw new StoreError(400, check.code, check.message);

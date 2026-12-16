@@ -38,10 +38,12 @@ const TASK_LINES = [
     'Use British spelling.',
 ];
 
+const MEMBER_TASK = 'Draft the starting powers of the party member in the character notes, a companion who fights beside the player, from the description inside <data kind="powers"> and the setting.';
+
 function taskFor(ctx) {
     const budget = ctx.powerBudget ?? {};
     const lines = [
-        ...TASK_LINES,
+        ...(ctx.member ? [MEMBER_TASK, ...TASK_LINES.slice(1)] : TASK_LINES),
         `Starting budget: ${budget.count ?? 3} powers, ${budget.points ?? 7} points, at most ${budget.heavyMax ?? 1} heavy.`,
         `Allowed domains: ${(ctx.allowedDomains ?? []).join(', ')}.`,
     ];

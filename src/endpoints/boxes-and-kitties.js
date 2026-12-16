@@ -9,6 +9,7 @@ import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
+import { failureDetail, redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
 import {
     DIRECTOR_STYLES,
     GROUNDED_MODES,
@@ -620,10 +621,12 @@ function sendError(response, error) {
     const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500;
     if (status >= 500) {
         console.error('[boxes-and-kitties]', error);
-        if (!response.headersSent) response.status(status).json({ error: error?.code ?? 'server_error', message: SERVER_FAULT });
+        // A model or image provider that failed upstream keeps its own words, sanitised.
+        const upstream = status >= 502 && status <= 504 && error?.name === 'StoreError' ? failureDetail(error.message) : '';
+        if (!response.headersSent) response.status(status).json({ error: error?.code ?? 'server_error', message: upstream ? `The provider returned an error: ${upstream}` : SERVER_FAULT });
         return;
     }
-    const body = { error: error.code ?? 'bad_request', message: error.message };
+    const body = { error: error.code ?? 'bad_request', message: redactSecrets(error.message) };
     if (error.state !== undefined) body.state = error.state;
     if (error.settings !== undefined) body.settings = error.settings;
     if (typeof error.reason === 'string') body.reason = error.reason;

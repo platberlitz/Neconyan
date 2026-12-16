@@ -75,6 +75,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
     let busy = false;
     let openSwap = '';
     let token = 0;
+    let autoKey = '';
 
     const budget = h('p', { class: 'bk-quiet bk-powers-budget' });
     const counter = h('span', { class: 'bk-quiet bk-powers-count', text: `${TEXT_MAX} left` });
@@ -119,7 +120,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         const reason = view?.status === 'ready' && view.source === 'code' ? view.reason : null;
         noticeHost.replaceChildren(...[reason ? storytellerNotice({ step: 'powers', reason }, {
             onSettings,
-            text: `The house rules read your powers, because ${reasonClause(reason)}.`,
+            text: `The house rules read your powers, because ${reasonClause(reason, view.reasonDetail)}.`,
         }) : null].filter(Boolean));
     }
 
@@ -250,6 +251,16 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         throw new Error('Your powers are taking a while. Try again in a moment.');
     }
 
+    // The first look drafts a sheet with a connected model.
+    async function autoDraft() {
+        const key = current().card?.id || '';
+        if (!key || key === autoKey || busy || view || textarea.value.trim()) return;
+        autoKey = key;
+        const s = await api.settings?.().catch(() => null);
+        const n = s?.values?.narrator;
+        if (key === current().card?.id && n && n.kind !== 'none' && (n.kind === 'profile' || s.storyteller?.active) && !busy && !view) await run(true);
+    }
+
     async function run(useFit) {
         const { tier, persona } = current();
         const typed = String(textarea.value ?? '').trim();
@@ -276,7 +287,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
             if (mine !== token) return;
             view = done;
             const notes = (done?.cards || []).reduce((total, card) => total + (card.clampNotes?.length || 0), 0);
-            status.textContent = [SOURCE_NOTES[done?.source], notes ? 'Notes under each card say what changed.' : ''].filter(Boolean).join(' ');
+            status.textContent = [SOURCE_NOTES[useFit ? 'fit' : done?.source], notes ? 'Notes under each card say what changed.' : ''].filter(Boolean).join(' ');
         } catch (failure) {
             if (mine !== token) return;
             if (failure?.code === 'unknown_draft' && current().card) drafts.delete(current().card.id);
@@ -327,10 +338,15 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
     }
 
     renderSheet();
+    globalThis.IntersectionObserver && new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) void autoDraft();
+    }).observe(element);
 
     return {
         element,
         reset,
+        // Begin waits up to 15 s.
+        settle: async () => { for (let i = 0; busy && i < 50; i += 1) await new Promise(done => setTimeout(done, 300)); },
         setTier: tier => void setTier(tier),
         // The draft that holds an accepted sheet, for Begin to freeze.
         draftId: () => (view?.status === 'ready' && (view.cards || []).length ? view.draftId : ''),

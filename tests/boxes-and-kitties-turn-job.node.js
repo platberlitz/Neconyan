@@ -451,7 +451,8 @@ test('Careful: the plan carries the scene report, then narration, then the cards
     const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, orchestration: 'careful', game, at: game.at });
     const id = game.campaignId;
     assert.deepEqual(model.calls.map(call => call.stepNamespace), [`bk:${id}:turn-1:scene-plan`, `bk:${id}:turn-1:narration`, `bk:${id}:offer-2-0:choices`, `bk:${id}:turn-1:proofread`]);
-    assert.match(model.calls[0].messages.at(-2).content, /Exits: harbour-office/);
+    assert.match(model.calls[0].messages.at(-1).content, /Exits: harbour-office/);
+    assert.equal(model.calls[0].messages.at(-1).role, 'user');
     assert.match(model.calls[1].messages[1].content, /The office door gives/);
     const [narrated, scene, offered] = out.events;
     assert.deepEqual(narrated.data.journal, ['Pip reached the harbour office.']);

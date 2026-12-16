@@ -36,6 +36,7 @@ import { battleTemplate } from './templates/battle-narration.js';
 import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
 import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
 import { createStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
+import { failureDetail } from './llm-dispatch.js';
 import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
 import { sealChoices } from './rules/fallback-choices.js';
 
@@ -86,7 +87,7 @@ function narratable(state, data) {
 }
 
 function report(artifact) {
-    return { errors: artifact.errors ?? [], advisories: artifact.advisories ?? [] };
+    return { errors: artifact.errors ?? [], advisories: artifact.advisories ?? [], ...(artifact.detail ? { detail: artifact.detail } : {}) };
 }
 
 /**
@@ -151,7 +152,7 @@ function taggedText(lines) {
 
 function templateArtifact(jobContext, module, ctx, errors) {
     jobContext.usage.fallbacks += 1;
-    return { value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [] };
+    return { value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [], detail: failureDetail({ kind: 'unreadable', errors }) };
 }
 
 /**

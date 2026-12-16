@@ -57,8 +57,10 @@ test('a clean reply is used as model narration', async () => {
     assert.deepEqual(calls[0].overridePayload, { reasoning_effort: 'none' });
     assert.equal(calls[0].maxTokens, BK_OUTPUT_FLOOR);
     assert.equal('jobContext' in calls[0], false);
-    assert.equal(calls[0].messages.at(-1).role, 'assistant');
-    assert.equal(calls[0].messages.at(-1).content, '@narrate:');
+    // The '@narrate:' prefill travels inside the final user message, never as an assistant turn.
+    assert.equal(calls[0].messages.at(-1).role, 'user');
+    assert.match(calls[0].messages.at(-1).content, /Start your reply with exactly this text, then continue it:\n@narrate:$/);
+    assert.ok(calls[0].messages.every(message => message.role !== 'model'));
     assert.equal(job.usage.requests, 1);
     assert.equal(job.usage.repairs, 0);
     assert.equal(job.usage.fallbacks, 0);
@@ -73,9 +75,10 @@ test('softened narration on a critical failure gets one repair, then the repaire
     assert.equal(calls.length, 2);
     assert.equal(calls[1].stepNamespace, 'bk:t:turn-2:narration:repair');
     const repair = calls[1].messages;
-    assert.equal(repair.at(-1).content, '@narrate:');
-    assert.equal(repair.at(-2).role, 'user');
-    assert.match(repair.at(-3).content, /luckily/);
+    assert.equal(repair.at(-1).role, 'user');
+    assert.match(repair.at(-1).content, /Fix these points[\s\S]*Start your reply with exactly this text, then continue it:\n@narrate:$/);
+    assert.equal(repair.at(-2).role, 'assistant');
+    assert.match(repair.at(-2).content, /luckily/);
     assert.equal(job.usage.repairs, 1);
 });
 

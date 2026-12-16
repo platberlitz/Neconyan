@@ -166,7 +166,7 @@ export function createTableSide({
         const view = getView();
         const notice = view.storyteller?.notice ?? null;
         const allowRetry = canRetryOpening();
-        const key = notice ? `${notice.step}:${notice.reason}:${allowRetry ? 'retry' : 'plain'}` : '';
+        const key = notice ? `${notice.step}:${notice.reason}:${notice.detail}:${allowRetry ? 'retry' : 'plain'}` : '';
         if (key === noticeKey) return;
         noticeKey = key;
         clear(noticeHost);

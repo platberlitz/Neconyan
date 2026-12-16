@@ -28,7 +28,7 @@ export function castMember(entry, { tierId, genreId } = {}) {
         npcId: entry.id,
         name: entry.name,
         role: roleOf(terms.role),
-        powers: terms.powers ?? null,
+        powers: terms.powers ?? entry.powers ?? null,
         loyalty: terms.loyalty ?? 5,
     }, { tierId, genreId });
 }

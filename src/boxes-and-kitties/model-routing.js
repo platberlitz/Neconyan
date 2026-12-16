@@ -112,6 +112,16 @@ function resolvedChoiceKey(choice, activeSelectedProfileId = null) {
 }
 
 /**
+ * The fallback list without entries that reach the same connection as a newly
+ * chosen primary, so picking a profile never fails on a backup it replaces.
+ */
+export function dropPrimaryFallbacks(list, primary, activeSelectedProfileId = null) {
+    if (!Array.isArray(list) || !primary) return list;
+    const key = resolvedChoiceKey(primary, activeSelectedProfileId);
+    return list.filter(entry => resolvedChoiceKey(entry, activeSelectedProfileId) !== key);
+}
+
+/**
  * Validates a fallback list (max 2, no 'none', no 'story', no duplicates, no match with primary).
  */
 export function validateFallbackList(value, { primary = null, activeSelectedProfileId = null, label = 'fallback list' } = {}) {
@@ -351,6 +361,7 @@ export function resolveRoleCandidates(role, {
                 limits: null,
                 isFallback,
                 unavailableReason: choice.kind === 'profile' ? 'profile_unavailable' : 'no_connection',
+                unavailableDetail: choice.kind === 'profile' ? `the saved connection ${choice.profileId} is not set up` : 'no current connection is set up',
             });
             continue;
         }
@@ -358,7 +369,7 @@ export function resolveRoleCandidates(role, {
         let binding = null;
         try {
             binding = capture(choice);
-        } catch {
+        } catch (error) {
             seenBindings.add(canonicalChoice);
             candidates.push({
                 role,
@@ -369,6 +380,7 @@ export function resolveRoleCandidates(role, {
                 limits: null,
                 isFallback,
                 unavailableReason: choice.kind === 'profile' ? 'profile_unavailable' : 'no_connection',
+                unavailableDetail: String(error?.message || ''),
             });
             continue;
         }

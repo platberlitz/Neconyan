@@ -10,6 +10,7 @@ import {
     normaliseConcurrency,
     withProviderScope,
 } from './concurrency.js';
+import { failureDetail, finalUserMessages } from './llm-dispatch.js';
 import { buildRouteNotice, roleForModuleId } from './model-routing.js';
 
 const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
@@ -154,11 +155,17 @@ function makeAbortError(reason = 'aborted') {
     return error;
 }
 
-function makeAttemptTimeoutError() {
+function makeAttemptTimeoutError(limitMs = null) {
     const error = new Error('Model attempt timed out.');
     error.name = 'BkAttemptTimeout';
     error.code = 'BK_ATTEMPT_TIMEOUT';
+    error.limitMs = limitMs;
     return error;
+}
+
+/** The readable reason an attempt threw, for the notice the player sees. */
+function thrownDetail(error) {
+    return failureDetail(isTimeoutError(error) ? { kind: 'timeout', limitMs: error?.limitMs } : error);
 }
 
 function messageTokens(messages) {
@@ -200,7 +207,7 @@ function withAttemptTimeout(limitMs, parentSignal, work) {
     let onParent = null;
     const stop = new Promise((_resolve, reject) => {
         timer = setTimeout(() => {
-            const timeoutErr = makeAttemptTimeoutError();
+            const timeoutErr = makeAttemptTimeoutError(limitMs);
             controller.abort(timeoutErr);
             reject(timeoutErr);
         }, limitMs);
@@ -221,17 +228,19 @@ function withAttemptTimeout(limitMs, parentSignal, work) {
     });
 }
 
-async function callModel(jobContext, { generate, binding, limits, messages, maxTokens, stepNamespace, stream = false, onStream = null }) {
+async function callModel(jobContext, { generate, binding, limits, messages: drafted, maxTokens, stepNamespace, stream = false, onStream = null }) {
     if (jobContext.signal?.aborted || jobContext.checkFence?.()) throw makeAbortError();
+    // Every request leaves here, and none ends on an assistant prefill.
+    const messages = finalUserMessages(drafted);
     const budget = outputBudget(limits ?? jobContext.limits, maxTokens);
     const fit = contextFitsBudget(limits ?? jobContext.limits, messages, budget);
     if (!fit.fits) {
-        return { text: '', failed: true, failureReason: 'context_too_small', model: null };
+        return { text: '', failed: true, failureReason: 'context_too_small', detail: failureDetail({ kind: 'context', ...fit }), model: null };
     }
 
     const limitMs = effectiveAttemptLimitMs(jobContext);
     if (limitMs === 0) {
-        return { text: '', failed: true, failureReason: 'deadline_expired', terminal: true, model: null };
+        return { text: '', failed: true, failureReason: 'deadline_expired', terminal: true, detail: failureDetail({ kind: 'timeout' }), model: null };
     }
 
     const usage = jobContext.usage;
@@ -290,7 +299,10 @@ async function callModel(jobContext, { generate, binding, limits, messages, maxT
     const text = visibleReply(typeof result?.text === 'string' ? result.text : '');
     usage.tokensOut += Math.ceil(text.length / 4);
     if (result?.outcome || !text.trim()) {
-        return { text: '', failed: true, failureReason: 'empty', model: result?.model ?? null };
+        const detail = failureDetail(result?.outcome
+            ? { kind: 'outcome', outcome: result.outcome }
+            : { kind: 'empty', reasoning: Boolean(result?.reasoning || result?.reasoning_content) });
+        return { text: '', failed: true, failureReason: 'empty', detail, model: result?.model ?? null };
     }
     return { text, failed: false, failureReason: null, model: result?.model ?? result?.response?.model ?? null };
 }
@@ -364,6 +376,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
         jobContext.artifacts?.set(key, artifact);
         return artifact;
     };
+    let lastDetail = '';
     const fallback = (errors, routeMeta = null) => {
         jobContext.usage.fallbacks += 1;
         return save({
@@ -372,6 +385,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
             model: null,
             errors,
             advisories: [],
+            ...(lastDetail ? { detail: lastDetail } : {}),
             ...(routeMeta ? { route: routeMeta } : {}),
         });
     };
@@ -412,6 +426,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
         const attemptNum = i + 1;
         if (!candidate.binding || candidate.unavailableReason) {
             const reason = candidate.unavailableReason || 'no_connection';
+            lastDetail = failureDetail(candidate.unavailableDetail ? { kind: 'unavailable', message: candidate.unavailableDetail } : '') || lastDetail;
             allErrors.push(reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
             lastSkipReason = reason;
@@ -436,12 +451,14 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
                 break;
             }
             const reason = isTimeoutError(error) ? 'timeout' : 'provider';
+            lastDetail = thrownDetail(error) || lastDetail;
             allErrors.push(reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
             lastSkipReason = reason;
             continue;
         }
         if (reply.terminal) {
+            lastDetail = reply.detail || lastDetail;
             const reason = reply.failureReason === 'deadline_expired' ? 'timeout' : reply.failureReason;
             allErrors.push(reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
@@ -449,6 +466,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
         }
         if (reply.failed) {
             const reason = reply.failureReason || 'empty';
+            lastDetail = reply.detail || lastDetail;
             allErrors.push(reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
             lastSkipReason = reason;
@@ -489,6 +507,7 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
             });
         }
         allErrors.push(...verdict.errors);
+        lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
         attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: verdict.errors[0] || 'invalid' });
         lastSkipReason = verdict.errors[0] || 'invalid';
     }
@@ -534,6 +553,7 @@ export async function runBkModelStep(jobContext, {
         }
         return artifact;
     };
+    let lastDetail = '';
     const fallback = (errors, routeMeta = null) => {
         if (countFallback) jobContext.usage.fallbacks += 1;
         return save({
@@ -542,6 +562,7 @@ export async function runBkModelStep(jobContext, {
             model: null,
             errors,
             advisories: [],
+            ...(lastDetail ? { detail: lastDetail } : {}),
             ...(routeMeta ? { route: routeMeta } : {}),
         });
     };
@@ -576,6 +597,7 @@ export async function runBkModelStep(jobContext, {
 
         if (!candidate.binding || candidate.unavailableReason) {
             const reason = candidate.unavailableReason || 'no_connection';
+            lastDetail = failureDetail(candidate.unavailableDetail ? { kind: 'unavailable', message: candidate.unavailableDetail } : '') || lastDetail;
             allErrors.push(reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
             lastSkipReason = reason;
@@ -605,6 +627,7 @@ export async function runBkModelStep(jobContext, {
                 break;
             }
             const reason = isTimeoutError(error) ? 'timeout' : 'provider';
+            lastDetail = thrownDetail(error) || lastDetail;
             allErrors.push(reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
             lastSkipReason = reason;
@@ -613,12 +636,14 @@ export async function runBkModelStep(jobContext, {
 
         if (first.terminal) {
             onStreamReset?.('terminal');
+            lastDetail = first.detail || lastDetail;
             const reason = first.failureReason === 'deadline_expired' ? 'timeout' : first.failureReason;
             allErrors.push(reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
             break;
         }
 
+        if (first.failed) lastDetail = first.detail || lastDetail;
         if (first.failed && first.failureReason === 'context_too_small') {
             onStreamReset?.('context_too_small');
             allErrors.push('context_too_small');
@@ -663,6 +688,7 @@ export async function runBkModelStep(jobContext, {
                 });
             }
             candidateErrors = verdict.errors;
+            lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
         }
 
         onStreamReset?.('retry');
@@ -708,6 +734,7 @@ export async function runBkModelStep(jobContext, {
                 break;
             }
             const reason = isTimeoutError(error) ? 'timeout' : 'provider';
+            lastDetail = thrownDetail(error) || lastDetail;
             allErrors.push(...candidateErrors, reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
             lastSkipReason = reason;
@@ -716,6 +743,7 @@ export async function runBkModelStep(jobContext, {
 
         if (second.terminal) {
             onStreamReset?.('terminal');
+            lastDetail = second.detail || lastDetail;
             const reason = second.failureReason === 'deadline_expired' ? 'timeout' : second.failureReason;
             allErrors.push(...candidateErrors, reason);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason });
@@ -757,8 +785,10 @@ export async function runBkModelStep(jobContext, {
                 });
             }
             candidateErrors = [...new Set([...candidateErrors, ...verdict.errors])];
-        } else if (second.failureReason === 'context_too_small') {
-            candidateErrors = [...new Set([...candidateErrors, 'context_too_small'])];
+            lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
+        } else {
+            lastDetail = second.detail || lastDetail;
+            if (second.failureReason === 'context_too_small') candidateErrors = [...new Set([...candidateErrors, 'context_too_small'])];
         }
 
         onStreamReset?.('retry');

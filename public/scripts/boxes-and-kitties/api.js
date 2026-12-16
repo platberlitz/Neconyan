@@ -9,6 +9,7 @@ export class BkRequestError extends Error {
         this.status = status;
         this.code = code || 'request_failed';
         this.body = body;
+        this.data = body;
     }
 }
 

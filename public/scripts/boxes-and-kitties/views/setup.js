@@ -587,6 +587,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         error.hidden = true;
         beginning = true;
         refreshBegin();
+        await powersPanel.settle();
         const chosen = personaPicker.current();
         const body = {
             tier: draft.tier,
