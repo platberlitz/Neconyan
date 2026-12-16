@@ -327,8 +327,18 @@ export function createActionComposer({ root, speech, onSubmit, onChange }) {
     };
 }
 
-export function createTableComposer({ root, checkSpeech, onSubmitFreeAction, onChange }) {
+export function createTableComposer({ root, api, getView, onSubmitFreeAction, onChange }) {
     let composer = null;
+    let checksOn = null;
+    // J13: with a Decision role, a drafted line gets a gentle nudge. It never stops the line.
+    async function checkSpeech(spoken) {
+        checksOn ??= Promise.resolve(api.settings?.())
+            .then(settings => (settings?.values?.decision?.source ?? 'off') !== 'off')
+            .catch(() => false);
+        const view = getView();
+        if (!(await checksOn) || view.state.phase !== 'awaiting-choice') return null;
+        return api.sayCheck(view.id, { seq: view.state.seq, say: spoken });
+    }
     const speech = createSpeech({
         root,
         onChange,
@@ -349,6 +359,7 @@ export function createTableComposer({ root, checkSpeech, onSubmitFreeAction, onC
         openAction: opts => composer.openAction(opts),
         openSpeech: opts => composer.openSpeech(opts),
         setBusy: flag => composer.setBusy(flag),
+        resetChecks() { checksOn = null; },
         sent() {
             speech.sent();
             composer.sent();

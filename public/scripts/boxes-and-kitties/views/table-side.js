@@ -107,6 +107,8 @@ export function createTableSide({
     let storytellerLoading = null;
     let stageMotion = null;
     let stageMotionLoading = null;
+    let stageFit = null;
+    let stageFitLoading = null;
     let stagePropMod = null;
     let stagePropLoading = null;
     const dismissedPropIds = new Set();
@@ -401,12 +403,27 @@ export function createTableSide({
         ].filter(Boolean));
     }
 
+    function syncStageFit() {
+        if (stageFit) {
+            stageFit.refit();
+            return;
+        }
+        stageFitLoading ??= import('../components/stage-fit.js').then(({ createStageFit }) => {
+            if (isDestroyed()) return;
+            stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean) });
+            stageFit.refit();
+        }).catch(() => { stageFitLoading = null; });
+    }
+
     function syncStageMotion(isHistory = false) {
         const meta = getStageMeta?.();
         if (!meta || !stage) return;
+        syncStageFit();
         const view = getView();
-        const activeCueEl = meta.story?.querySelector('.bk-bubble[data-bk-tone]:not([data-bk-tone="normal"])') || null;
-        const tone = activeCueEl?.dataset?.bkTone || '';
+        const activePage = meta.story?.querySelector('.bk-page[data-bk-active="true"]') || null;
+        const activeCueEl = activePage?.querySelector('.bk-aside-box, .bk-bubble:not(.bk-bubble--context)') || null;
+        const pageIndex = activePage?.dataset?.bkPageIndex || '';
+        const choiceSet = view.state?.phase === 'awaiting-choice' ? view.state?.choices?.set : '';
         const snap = {
             campaignId: view.id,
             stagePlate,
@@ -417,7 +434,9 @@ export function createTableSide({
             primaryActor: meta.lastResolvedActors?.primary || null,
             secondaryActor: meta.lastResolvedActors?.secondary || null,
             cueEl: activeCueEl,
-            cueKey: tone ? `${view.id}:${view.state?.seq || 0}:${meta.activeBeat?.text || ''}:${tone}` : '',
+            cueKey: activeCueEl ? `${view.id}:${view.state?.seq || 0}:${pageIndex}` : '',
+            choicesEl: choicesBox || null,
+            choicesKey: choiceSet ? `${view.id}:${view.state?.seq || 0}:${choiceSet}` : '',
             isInitial: tableMotionBaseline,
             isHistory: Boolean(isHistory || meta.activePageKind === 'history' || view.state?.status === 'archived'),
             isReplay: Boolean(view.frozen?.origin?.continuedFromSave && tableMotionBaseline),
@@ -588,6 +607,7 @@ export function createTableSide({
 
     function destroyStageMotion() {
         stageMotion?.destroy();
+        stageFit?.destroy();
         workingCard?.destroy();
         workingCard = null;
     }

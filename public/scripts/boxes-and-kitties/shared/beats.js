@@ -331,6 +331,16 @@ export function paginateBeats(beats, { maxChars = 0, maxLines = 4 } = {}) {
     return out;
 }
 
+export function stageFocusFor(beat, pageKind, actors = []) {
+    let speaker = -1;
+    if (pageKind === 'choices') speaker = actors.findIndex(a => a?.role === 'player');
+    else if (beat && pageKind !== 'empty') {
+        const role = beat.role || 'gm';
+        speaker = actors.findIndex(a => a && (role === 'gm' || role === 'player' ? a.role === role : a.role === role && a.state === 'active'));
+    }
+    return actors.map((a, i) => (!a || speaker < 0 ? 'rest' : i === speaker ? 'speaking' : 'listening'));
+}
+
 export function stageActorsForBeat(beat, {
     gm = null, persona = null, previousOther = null, pageKind = 'beat',
     kittyless = false, personaMode = 'auto', pictureless = false,

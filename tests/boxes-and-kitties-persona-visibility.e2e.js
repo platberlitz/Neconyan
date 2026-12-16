@@ -148,14 +148,40 @@ async function measureStageGeometry(page) {
             const nw = img.naturalWidth || 0;
             const nh = img.naturalHeight || 0;
             if (!nw || !nh || !r.width || !r.height) {
-                return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2, nw, nh };
+                return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2, nw, nh, figure: { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height } };
             }
             const scale = Math.min(r.width / nw, r.height / nh);
             const w = nw * scale;
             const h = nh * scale;
             const left = r.left + (r.width - w) / 2;
             const top = r.bottom - h;
-            return { left, top, right: left + w, bottom: r.bottom, width: w, height: h, cx: left + w / 2, cy: top + h / 2, nw, nh };
+            // The stage scales each sprite by its opaque figure, so measure the figure, not the transparent margin.
+            let o = { minX: 0, minY: 0, maxX: 1, maxY: 1 };
+            try {
+                const cw = 64;
+                const ch = 96;
+                const canvas = document.createElement('canvas');
+                canvas.width = cw;
+                canvas.height = ch;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(img, 0, 0, cw, ch);
+                const data = ctx.getImageData(0, 0, cw, ch).data;
+                let minX = cw; let minY = ch; let maxX = -1; let maxY = -1;
+                for (let y = 0; y < ch; y++) {
+                    for (let x = 0; x < cw; x++) {
+                        if (data[(y * cw + x) * 4 + 3] > 20) {
+                            minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                            minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                        }
+                    }
+                }
+                if (maxX >= 0) o = { minX: minX / cw, minY: minY / ch, maxX: (maxX + 1) / cw, maxY: (maxY + 1) / ch };
+            } catch {
+                /* cross-origin art keeps the whole box */
+            }
+            const figure = { left: left + o.minX * w, right: left + o.maxX * w, top: top + o.minY * h, bottom: top + o.maxY * h };
+            figure.height = figure.bottom - figure.top;
+            return { left, top, right: left + w, bottom: r.bottom, width: w, height: h, cx: left + w / 2, cy: top + h / 2, nw, nh, figure };
         };
 
         const slotInfo = (slot, img) => {
@@ -166,6 +192,9 @@ async function measureStageGeometry(page) {
                 role: slot.dataset.bkRole || '',
                 kind: slot.dataset.bkKind || '',
                 persona: slot.dataset.bkPersonaActor === 'true',
+                focus: slot.dataset.bkFocus || '',
+                spriteFilter: getComputedStyle(img).filter || '',
+                fit: [slot.dataset.bkFit, ...['scale', 'drop', 'lift'].map(k => slot.style.getPropertyValue(`--bk-fit-${k}`)), slot.closest('.bk-stage')?.style.getPropertyValue('--bk-dock-h')].join(' '),
                 opacity: Number.parseFloat(cs.opacity || '1'),
                 filter: cs.filter || '',
                 visible: slot.getClientRects().length > 0 && cs.visibility !== 'hidden' && cs.display !== 'none',
@@ -178,6 +207,7 @@ async function measureStageGeometry(page) {
         const pc = pInfo?.persona ? pInfo : (sInfo?.persona ? sInfo : null);
         const gm = pInfo && !pInfo.persona ? pInfo : (sInfo && !sInfo.persona ? sInfo : null);
         const mRect = manuscript?.getBoundingClientRect();
+        const stageRect = root?.querySelector('.bk-stage')?.getBoundingClientRect();
         const bRect = bubble?.getBoundingClientRect();
         return {
             layout: root?.dataset.bkLayout || '',
@@ -186,6 +216,7 @@ async function measureStageGeometry(page) {
             gm,
             pc,
             manuscriptTop: mRect?.top ?? null,
+            stageTop: stageRect?.top ?? null,
             manuscriptLeft: mRect?.left ?? null,
             bubbleTop: bRect?.top ?? null,
             rootScrollH: root?.scrollHeight || 0,
@@ -235,6 +266,8 @@ async function verifyAllLayouts(page, { phone, tag, captureLayouts = [] }) {
         await applyPresetViaApi(page, activeCampaignId, preset);
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset, { timeout: 5000 });
         await page.evaluate(() => document.fonts?.ready);
+        // Let the stage refit and the speaker focus transition settle before measuring.
+        await page.waitForTimeout(400);
 
         const g = await measureStageGeometry(page);
         expect(g.duo, `${tag} ${preset}: duo active`).toBe('true');
@@ -255,7 +288,18 @@ async function verifyAllLayouts(page, { phone, tag, captureLayouts = [] }) {
 
         // Persona stays visibly bright (not buried in dark shadow) outside NVL backdrop mode.
         if (preset !== 'nvl-overlay') {
-            expect(g.pc.opacity, `${tag} ${preset}: Persona opacity`).toBeGreaterThanOrEqual(0.85);
+            // A listening Persona greys out but stays on stage; the speaker stays in full colour.
+            const floor = g.pc.focus === 'listening' ? 0.8 : 0.85;
+            expect(g.pc.opacity, `${tag} ${preset}: Persona opacity (${g.pc.focus})`).toBeGreaterThanOrEqual(floor);
+            const speaker = [g.pc, g.gm].find(actor => actor.focus === 'speaking');
+            if (speaker) {
+                expect(speaker.opacity, `${tag} ${preset}: speaker opacity`).toBeGreaterThanOrEqual(0.99);
+                expect(speaker.spriteFilter, `${tag} ${preset}: speaker in full colour`).not.toContain('grayscale');
+            }
+            const listener = [g.pc, g.gm].find(actor => actor.focus === 'listening');
+            if (listener) {
+                expect(listener.spriteFilter, `${tag} ${preset}: listener greyed out`).toContain('grayscale');
+            }
         }
 
         // Persona head/upper-body sits cleanly ABOVE the dialogue bubble / manuscript top
@@ -263,17 +307,22 @@ async function verifyAllLayouts(page, { phone, tag, captureLayouts = [] }) {
         const dockTop = g.bubbleTop ?? g.manuscriptTop ?? g.viewportH;
         const sideBySideManuscript = !phone && preset === 'casebook-column' && g.manuscriptLeft !== null;
         if (sideBySideManuscript) {
-            expect(g.manuscriptLeft, `${tag} ${preset}: manuscript sits clear of Persona right edge (${Math.round(g.manuscriptLeft)} vs ${Math.round(g.pc.box.right)})`).toBeGreaterThanOrEqual(g.pc.box.right - 8);
+            expect(g.manuscriptLeft, `${tag} ${preset}: manuscript sits clear of Persona right edge (${Math.round(g.manuscriptLeft)} vs ${Math.round(g.pc.box.figure.right)}) fit [${g.pc.fit}]`).toBeGreaterThanOrEqual(g.pc.box.figure.right - 8);
         } else if (DUO_FULL_STAGE_LAYOUTS.has(preset)) {
-            const pcHeadRegionBottom = g.pc.box.top + g.pc.box.height * 0.35;
-            expect(pcHeadRegionBottom, `${tag} ${preset}: Persona head/face (${Math.round(pcHeadRegionBottom)}px) above dialogue top (${Math.round(dockTop)}px)`).toBeLessThanOrEqual(dockTop + 4);
+            const pcHeadRegionBottom = g.pc.box.figure.top + g.pc.box.figure.height * 0.35;
+            expect(pcHeadRegionBottom, `${tag} ${preset}: Persona head/face (${Math.round(pcHeadRegionBottom)}px) above dialogue top (${Math.round(dockTop)}px) fit [${g.pc.fit}]`).toBeLessThanOrEqual(dockTop + 4);
         } else if (preset !== 'nvl-overlay') {
-            expect(g.pc.box.top, `${tag} ${preset}: Persona top (${Math.round(g.pc.box.top)}px) above dialogue top (${Math.round(dockTop)}px)`).toBeLessThan(dockTop);
+            expect(g.pc.box.figure.top, `${tag} ${preset}: Persona top (${Math.round(g.pc.box.figure.top)}px) above dialogue top (${Math.round(dockTop)}px)`).toBeLessThan(dockTop);
         }
 
-        // Persona stays within viewport horizontally.
-        expect(g.pc.box.left, `${tag} ${preset}: Persona left in viewport`).toBeGreaterThanOrEqual(-8);
-        expect(g.pc.box.right, `${tag} ${preset}: Persona right in viewport`).toBeLessThanOrEqual(g.viewportW + 8);
+        // Persona's figure stays within the viewport horizontally, and no grown sprite loses its head above the stage.
+        expect(g.pc.box.figure.left, `${tag} ${preset}: Persona left in viewport`).toBeGreaterThanOrEqual(-8);
+        expect(g.pc.box.figure.right, `${tag} ${preset}: Persona right in viewport fit [${g.pc.fit}]`).toBeLessThanOrEqual(g.viewportW + 8);
+        if (g.stageTop !== null && preset !== 'nvl-overlay') {
+            for (const actor of [g.pc, g.gm]) {
+                expect(actor.box.figure.top, `${tag} ${preset}: ${actor.persona ? 'Persona' : 'GM'} head inside the stage`).toBeGreaterThanOrEqual(g.stageTop - 2);
+            }
+        }
 
         // Zero horizontal overflow everywhere, and zero vertical scroll on phone presets.
         expect(g.docScrollW, `${tag} ${preset}: no horizontal overflow`).toBeLessThanOrEqual(g.docClientW + 2);

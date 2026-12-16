@@ -2,7 +2,7 @@ import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
-import { personaNameOf, personaPortraitOf, personaSpriteArtOf, stageActorsForBeat } from '../shared/beats.js';
+import { personaNameOf, personaPortraitOf, personaSpriteArtOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
 import { createStoryPages } from './story-pages.js';
 import {
@@ -72,15 +72,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let liveProgress = firstView?.storyteller?.progress || null;
     let submittingFreeAction = false;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
-    let checksOn = null;
-    // J13: with a Decision role, a drafted line gets a gentle nudge. It never stops the line.
-    async function checkLine(spoken) {
-        checksOn ??= Promise.resolve(api.settings?.())
-            .then(settings => (settings?.values?.decision?.source ?? 'off') !== 'off')
-            .catch(() => false);
-        if (!(await checksOn) || view.state.phase !== 'awaiting-choice') return null;
-        return api.sayCheck(view.id, { seq: view.state.seq, say: spoken });
-    }
     const bkRoot = document.getElementById('bk-root');
     let composer = null;
     let composerLoading = null;
@@ -94,7 +85,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             if (destroyed) return null;
             composer = createTableComposer({
                 root: bkRoot,
-                checkSpeech: checkLine,
+                api,
+                getView: () => view,
                 onSubmitFreeAction: text => chooseFreeAction(text),
                 onChange: () => renderChoices(),
             });
@@ -115,25 +107,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function fallbackPillControls({ disabled = false } = {}) {
         const phone = bkRoot?.dataset.bkDevice === 'phone';
-        const hideSpeech = bkRoot?.dataset.bkSpeech === 'hidden';
-        const open = fn => () => ensureComposer(c => fn(c));
-        if (phone) {
-            return [button(hideSpeech ? 'Own action' : 'Act or speak', {
-                iconName: 'fa-feather-pointed',
-                className: hideSpeech ? 'bk-act-speak-pill' : 'bk-act-speak-pill bk-say-pill',
-                disabled,
-                onclick: open(c => c.openAction({ disabled })),
-            })];
-        }
-        if (bkRoot?.dataset.bkFreeAction === 'bar' || bkRoot?.dataset.bkSpeech === 'bar') ensureComposer();
-        return [
-            bkRoot?.dataset.bkFreeAction === 'bar'
-                ? h('div', { class: 'bk-free-action-bar', 'aria-busy': 'true' }, [h('span', { class: 'bk-free-action-input bk-quiet', text: 'Describe your own move...' })])
-                : button('Own action', { iconName: 'fa-feather-pointed', className: 'bk-free-action-pill', disabled, onclick: open(c => c.openAction({ disabled })) }),
-            !hideSpeech && bkRoot?.dataset.bkSpeech !== 'bar'
-                ? button('Add a spoken line', { iconName: 'fa-comment-dots', className: 'bk-say-pill', disabled, onclick: open(c => c.openSpeech({ disabled })) })
-                : null,
-        ].filter(Boolean);
+        if (!phone) ensureComposer();
+        const own = !phone || bkRoot?.dataset.bkSpeech === 'hidden';
+        return [button(own ? 'Own action' : 'Act or speak', {
+            iconName: 'fa-feather-pointed', className: own ? 'bk-act-speak-pill' : 'bk-act-speak-pill bk-say-pill', disabled,
+            onclick: () => ensureComposer(c => c.openAction({ disabled })),
+        })];
     }
 
     const announcer = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
@@ -165,7 +144,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
         actions.assetStudio ? mi('Workshop', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
         actions.assetStudio && !sealed ? mi('Persona sprite', 'fa-user-pen', 'bk-menu-persona-sprite', () => actions.assetStudio('pc:neutral')) : null,
-        !sealed ? mi('Models & profiles', 'fa-sliders', 'bk-menu-models', () => mp(m => m.openModelsProfiles({ api, onSaved: () => { checksOn = null; }, say, returnFocus: menuButton }))) : null,
+        !sealed ? mi('Models & profiles', 'fa-sliders', 'bk-menu-models', () => mp(m => m.openModelsProfiles({ api, onSaved: () => composer?.resetChecks(), say, returnFocus: menuButton }))) : null,
         !sealed ? mi('Create scene art', 'fa-image', '', () => mp(m => m.openSceneArtDialog({ api, campaignId: view.id, say, returnFocus: menuButton }))) : null,
         actions.artPacks ? mi('Art Packs', 'fa-images', 'bk-art-open', () => actions.artPacks(view.art?.sceneBgChapter || '')) : null,
         mi('Story log', 'fa-book', 'bk-relog-menu-open', () => openStoryLog(menuButton)),
@@ -598,7 +577,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return h('div', { class: 'bk-reroll-row' }, [
             freeBar,
             ...pills,
-            button(label, { iconName: spent ? 'fa-lock' : 'fa-rotate', className: 'bk-reroll', disabled: spent || disabled, onclick: reroll }),
+            button(label, { iconName: spent ? 'fa-lock' : 'fa-rotate', className: 'bk-reroll', title: label, disabled: spent || disabled, onclick: reroll }),
             spent && label === 'Reroll spent' ? h('p', { class: 'bk-quiet bk-reroll-note', text: 'Reroll spent. These are your choices this turn.' }) : null,
         ].filter(Boolean));
     }
@@ -934,7 +913,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         battleView.update(view, { stances, choosing: state.phase === 'awaiting-choice' });
     }
 
-    function applyActorSlot(slot, img, actor) {
+    function applyActorSlot(slot, img, actor, focus = 'rest') {
+        slot.dataset.bkFocus = actor?.portraitUrl ? focus : 'rest';
         if (!actor?.portraitUrl) {
             slot.hidden = true;
             slot.dataset.bkActorState = 'empty';
@@ -984,12 +964,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             layout,
         });
         previousOtherActor = resolved.nextOther;
-        lastResolvedActors = { primary: resolved.primary || null, secondary: resolved.secondary || null };
-        applyActorSlot(primaryActorSlot, primaryActorImg, resolved.primary);
-        applyActorSlot(secondaryActorSlot, secondaryActorImg, resolved.secondary);
-        stage.dataset.bkHasPrimaryActor = resolved.primary ? 'true' : 'false';
-        stage.dataset.bkHasSecondaryActor = resolved.secondary ? 'true' : 'false';
-        stageActors.dataset.bkDuo = (resolved.primary && resolved.secondary) ? 'true' : 'false';
+        let a = resolved.primary || null, b = resolved.secondary || null;
+        const was = primaryActorSlot.dataset.bkSpeaker;
+        if (a && b && (a.role === 'player' || (b.role !== 'player' && b.id === was && a.id !== was))) [a, b] = [b, a];
+        const focus = stageFocusFor(activeBeat, activePageKind, [a, b]);
+        lastResolvedActors = { primary: a, secondary: b };
+        applyActorSlot(primaryActorSlot, primaryActorImg, a, focus[0]);
+        applyActorSlot(secondaryActorSlot, secondaryActorImg, b, focus[1]);
+        stage.dataset.bkHasPrimaryActor = a ? 'true' : 'false';
+        stage.dataset.bkHasSecondaryActor = b ? 'true' : 'false';
+        stageActors.dataset.bkDuo = (a && b) ? 'true' : 'false';
+        stage.dataset.bkAside = activeBeat?.tag === 'aside' ? 'true' : 'false';
         stage.dataset.bkActorRole = resolved.primary?.role || '';
         stage.dataset.bkPersonaVisible = (resolved.primary?.role === 'player' || resolved.secondary?.role === 'player') ? 'true' : 'false';
         syncStageMotion();

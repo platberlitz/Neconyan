@@ -106,6 +106,7 @@ export function createPager({
         prevBtn.disabled = active <= 0;
         nextBtn.disabled = total <= 1 || active >= total - 1;
         nav.hidden = total <= 1 && !extrasBox.childElementCount;
+        if (element.dataset) element.dataset.bkPages = String(total);
 
         for (let i = 0; i < dots.length; i += 1) {
             dots[i].dataset.bkCurrent = i === active ? 'true' : 'false';
