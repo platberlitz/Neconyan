@@ -1,5 +1,4 @@
-// Pure DOM-free message bubble theme and automatic comic speech cue classifier.
-// Shared by browser views (Book pages, Classic scroll, Chronicle, Table Studio) and Node tests.
+// DOM-free bubble theme and comic speech cue classifier, shared by views and tests.
 
 export const BUBBLE_THEMES = Object.freeze([
     'storybook',

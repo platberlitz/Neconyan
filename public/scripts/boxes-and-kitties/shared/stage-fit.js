@@ -1,29 +1,22 @@
-/**
- * Head-fit placement for stage sprites, shared with Table Studio. Pure maths:
- * no DOM, so it is unit tested.
- */
+/** Head-fit placement for stage sprites and Table Studio: pure maths, no DOM. */
 
 const round = n => Math.round(n * 10) / 10;
 const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
 
-/** Head boxes and opaque bounds of the bundled Game Master art, as shares of the image. */
+/** Head boxes and opaque bounds of the bundled art, as shares of the image. */
 export const CORE_HEADS = Object.freeze({
     beau: { top: 0.021, h: 0.141, cx: 0.561, bounds: { minX: 0.184, maxX: 0.887, minY: 0.021, maxY: 1 } },
     bella: { top: 0.021, h: 0.143, cx: 0.467, bounds: { minX: 0.279, maxX: 0.719, minY: 0.021, maxY: 1 } },
     'mecha-kris': { top: 0.026, h: 0.323, cx: 0.49 },
 });
 
-/** Classic art only (core file or house `asset/gm-<id>-<expression>`); a genre outfit never borrows it. */
+/** Classic art only; a genre outfit never borrows it. */
 export function coreHeadFor(url) {
     const m = /(?:^|\/)(?:core|asset)\/gm-(beau|bella|mecha-kris)-[a-z]+(?:\.webp)?(?:$|[?#])/.exec(String(url || ''));
     return m ? CORE_HEADS[m[1]] : null;
 }
 
-/**
- * Head share of the stage height, then the head centre across and the head
- * top down, as shares of the stage box. Each layout lists the solo spot, then
- * the two duo spots. The first list is desktop, the second phone.
- */
+/** [head share, head centre x, head top y] of the stage: solo, then duo spots; desktop, then phone. */
 export const STAGE_SPOTS = Object.freeze({
     'phantom-stage': [[[0.36, 0.2, 0.2]], [[0.17, 0.38, 0.17]]],
     'cinema-dock': [[[0.38, 0.5, 0.1], [0.38, 0.3, 0.1], [0.38, 0.7, 0.11]], [[0.3, 0.5, 0.1], [0.3, 0.29, 0.1], [0.3, 0.73, 0.11]]],
@@ -38,7 +31,6 @@ export const STAGE_SPOTS = Object.freeze({
 
 const spotsOf = (layout, phone) => (STAGE_SPOTS[layout] || STAGE_SPOTS['classic-adv'])[phone ? 1 : 0];
 
-/** Where one figure stands: duo spots when two share the stage, else the solo spot. */
 export function stageSpot(layout, phone, duo, index = 0, bias = 'left') {
     const spots = spotsOf(layout, phone);
     const two = duo && spots.length > 2;
@@ -48,18 +40,14 @@ export function stageSpot(layout, phone, duo, index = 0, bias = 'left') {
     return { head, ax, ay };
 }
 
-/** Worst-case top of the dialogue box in the stage, never the live box, so text length cannot move a figure. */
+/** Worst-case dialogue box top, never the live box, so text cannot move a figure. */
 export function dockReference(layout, phone, stageH) {
     if (phone && ['phantom-stage', 'standing-stage', 'pantheon-plaque', 'classic-adv'].includes(layout)) return stageH - Math.min(0.48 * stageH, 384);
     if (!phone && ['standing-stage', 'classic-adv'].includes(layout)) return stageH - Math.min(0.4 * stageH, 300);
     return stageH;
 }
 
-/**
- * Guesses the head box of cut-out art from its rows (`[left, right]` shares
- * or null). The neck walk is trusted only near half the 75th percentile
- * upper-body width, so a bust with no neck never becomes a giant forehead.
- */
+/** Head box from opaque rows; the neck walk must agree with half the upper body width. */
 export function estimateHeadBox(rows, naturalWidth = 1, naturalHeight = 1) {
     const list = Array.isArray(rows) ? rows : [];
     const top = list.findIndex(Boolean);
@@ -85,7 +73,6 @@ export function estimateHeadBox(rows, naturalWidth = 1, naturalHeight = 1) {
     return { top: top / list.length, h: height / naturalHeight, cx: n ? sum / n : 0.5 };
 }
 
-/** A head box set with 'Frame the face': percentages of the image. */
 export function manualHeadBox(focus) {
     const t = Number(focus?.headTop);
     const h = Number(focus?.headH);
@@ -96,14 +83,7 @@ export function manualHeadBox(focus) {
 
 const FULL = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
 
-/**
- * The one guarded fit for every stage figure. The scale is the smallest of the
- * head target, the width share (G1), 30% of the figure above the dialogue box
- * (G2), the sharpness cap (G3) and a face clear of the box (G4); the figure
- * stays inside the stage (G7). Opaque art (`bounds: null`) or art with no head
- * box becomes a framed standee card (G6). `crop` (a face disc) keeps only the
- * head target and sharpness cap.
- */
+/** The one guarded fit (G1-G7); opaque art or no head box gives a standee card. */
 export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false }) {
     const maxW = phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
     const room = Math.max(1, (Number.isFinite(dockRef) ? dockRef : stageH) - anchorTop);
@@ -129,7 +109,6 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
     return w ? { cutout: false, scale: 0, width: round(w), height: round(w * 1.1), left: round(place(anchorX - w / 2, 0, w)), top: round(anchorTop - w * 0.11) } : null;
 }
 
-/** Fits one figure on a stage box for a layout: spot, head target and dialogue box reference. */
 export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size = 1, stageW, stageH, ...art }) {
     const two = Boolean(duo) && spotsOf(layout, phone).length > 2;
     const spot = stageSpot(layout, phone, two, index, bias);

@@ -51,9 +51,7 @@ export function spriteUrl(path) {
     return path.startsWith('/') ? path : `/${path}`;
 }
 
-/**
- * The sprite for an expression, falling back to neutral, then any sprite.
- */
+/** The sprite for an expression, else neutral, else any sprite. */
 export function spriteFor(sprites, expression) {
     if (!sprites || typeof sprites !== 'object') return '';
     const direct = spriteUrl(sprites[expression]);
@@ -67,10 +65,7 @@ export function spriteFor(sprites, expression) {
     return '';
 }
 
-/**
- * Distinct sprite files, so the table can keep one image per drawing and
- * switch faces without a reload flash.
- */
+/** Distinct sprite files, so faces switch without a reload flash. */
 export function distinctSprites(sprites) {
     const files = new Set();
     for (const expression of GM_EXPRESSIONS) {
@@ -93,9 +88,7 @@ export function personaPortraitOf(view) {
     return safePortraitUrl(view?.persona?.portraitUrl || view?.state?.persona?.portraitUrl || view?.frozen?.persona?.portraitUrl);
 }
 
-/**
- * Resolve generated/assigned Persona sprite art (`pc:<expr>` -> `pc:neutral` -> any approved `pc:*`).
- */
+/** Persona sprite art: `pc:<expr>`, then `pc:neutral`, then any `pc:*`. */
 export function personaSpriteArtOf(view, expression = 'neutral') {
     const expr = String(expression ?? '').trim().toLowerCase() || 'neutral';
     const actorSprites = view?.art?.actorSprites;
