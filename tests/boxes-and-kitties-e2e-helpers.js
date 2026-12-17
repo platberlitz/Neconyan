@@ -31,13 +31,14 @@ export async function openAccount(app, { phone = false, activeConnection = false
 // Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
 // backdrop filters at a few frames per second, so they are dropped for frame sampling. Results are
 // inferred for iOS, not measured on an iPhone. The caller closes the returned browser.
-export async function openWebKitAccount(app, { phone = false } = {}) {
+export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings } = {}) {
     await app.account({
         phone,
         seedConversation: false,
-        activeConnection: false,
+        activeConnection,
         configureSettings: saved => {
-            saved.oai_settings = { ...(saved.oai_settings || {}), custom_url: '', custom_model: '' };
+            if (!activeConnection) saved.oai_settings = { ...(saved.oai_settings || {}), custom_url: '', custom_model: '' };
+            configureSettings?.(saved);
         },
     });
     const browser = await webkit.launch({ headless: true });
