@@ -47,6 +47,7 @@ import { Popup } from './popup.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { getCurrentUserHandle } from './user.js';
 import { kai_settings } from './kai-settings.js';
+import { matchGroupBarHotkey } from './group-chat-hotkeys.js';
 
 const MOVING_UI_SHARED_KEYS = Object.freeze({
     'left-nav-panel': 'nav-panel-shared-size',
@@ -1176,6 +1177,24 @@ export function initRossMods() {
             if (is_send_press == false) {
                 console.debug('Continuing with Alt+Enter');
                 $('#option_continue').trigger('click');
+                return;
+            }
+        }
+
+        // Group bar: Alt+C focuses the cast rail, Alt+L starts or stops Let them talk, Alt+W opens the Scene
+        const groupBarHotkey = selected_group ? matchGroupBarHotkey(event) : '';
+        if (groupBarHotkey && !isInputElementInFocus()) {
+            const bar = document.getElementById('group_speaker_controls');
+            if (bar && !bar.classList.contains('displayNone') && bar.getClientRects().length) {
+                event.preventDefault();
+                if (groupBarHotkey === 'cast') {
+                    const face = bar.querySelector('.group_speaker_avatar[tabindex="0"]') || bar.querySelector('.group_speaker_avatar');
+                    if (face instanceof HTMLElement) face.focus();
+                } else if (groupBarHotkey === 'talk') {
+                    document.getElementById('group_let_them_talk')?.click();
+                } else {
+                    document.getElementById('group_scene_open')?.click();
+                }
                 return;
             }
         }
