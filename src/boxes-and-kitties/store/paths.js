@@ -169,6 +169,15 @@ export function campaignAudioPath(root, familyId) {
     return inside(root, 'appearance', assertCampaignId(familyId), 'audio.json');
 }
 
+export function campaignVoicesPath(root, familyId) {
+    return inside(root, 'appearance', assertCampaignId(familyId), 'voices.json');
+}
+
+// Account voice choices: service, Voices mode and per-speaker voices.
+export function voicesPath(root) {
+    return inside(root, 'voices.json');
+}
+
 export function recentPersonaPath(root) {
     return inside(root, 'recent-persona.json');
 }

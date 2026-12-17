@@ -232,6 +232,18 @@ import {
 } from './audio/library.js';
 import { AUDIO_PROVIDERS, audioProvider, checkCustomUrl } from './audio/providers.js';
 import {
+    VOICE_SAMPLE,
+    listVoices,
+    readCampaignVoices,
+    readVoices,
+    speakLine,
+    updateCampaignVoices,
+    updateVoices,
+    voiceProviders,
+    voiceSecretKey,
+} from './audio/voice.js';
+import { clearVoiceCache } from './audio/voice-cache.js';
+import {
     audioPreviewFile,
     cancelAudioJob,
     discardAudioJob,
@@ -4416,6 +4428,85 @@ export async function putAudioProviderKey(accountRoot, directories, providerId, 
         else deleteSecret(directories, adapter.secretKey);
     }
     return getAudioProviders(accountRoot, directories);
+}
+
+async function secretTools(directories) {
+    if (!directories) return { state: {}, read: () => '' };
+    const secrets = await import('../endpoints/secrets.js');
+    return { state: secrets.readSecretState(directories) ?? {}, read: name => secrets.readSecret(directories, name), secrets };
+}
+
+async function campaignVoicesFor(root, id) {
+    if (!id) return null;
+    assertCampaignId(id);
+    return readCampaignVoices(root, inspectRemovableCampaign(root, id).familyId);
+}
+
+/** Voice settings, services (key presence only) and the campaign's own choices. */
+export async function getVoices(accountRoot, directories, campaignId = '') {
+    const root = await ready(accountRoot);
+    const account = readVoices(root);
+    const { state } = await secretTools(directories);
+    const { providers, active } = voiceProviders(account, state);
+    return { account, providers, active, sample: VOICE_SAMPLE, campaign: await campaignVoicesFor(root, campaignId) };
+}
+
+export async function putVoices(accountRoot, directories, body) {
+    const root = await ready(accountRoot);
+    const adapterKey = typeof body.key === 'string' ? voiceSecretKey(body.keyFor) : '';
+    if (typeof body.key === 'string' && !adapterKey) throw new StoreError(404, 'not_found', 'That voice service is not available.');
+    if (adapterKey && !directories) throw new StoreError(401, 'no_account', 'Sign in to save a key.');
+    updateVoices(root, body);
+    if (adapterKey) {
+        const { secrets } = await secretTools(directories);
+        const key = body.key.trim();
+        if (key) secrets.writeSecret(directories, adapterKey, key);
+        else secrets.deleteSecret(directories, adapterKey);
+    }
+    return getVoices(accountRoot, directories);
+}
+
+export async function getCampaignVoices(accountRoot, id) {
+    const root = await ready(accountRoot);
+    return { campaign: await campaignVoicesFor(root, id) };
+}
+
+export async function putCampaignVoices(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    assertNotFenced(root, [id]);
+    const meta = inspectRemovableCampaign(root, id);
+    return { campaign: await updateCampaignVoices(root, meta.familyId, body) };
+}
+
+export async function listVoiceOptions(accountRoot, directories, providerId, { signal } = {}) {
+    const root = await ready(accountRoot);
+    const account = readVoices(root);
+    const secretKey = voiceSecretKey(providerId);
+    if (!secretKey) throw new StoreError(404, 'not_found', 'That voice service is not available.');
+    const { read } = await secretTools(directories);
+    return { voices: await listVoices(providerId, { custom: account.custom, key: String(read(secretKey) || ''), signal }) };
+}
+
+export async function speakVoice(accountRoot, directories, body, { allowPrivate = false, signal } = {}) {
+    const root = await ready(accountRoot);
+    const { state, read } = await secretTools(directories);
+    return speakLine({
+        accountRoot,
+        account: readVoices(root),
+        campaign: body.campaignId ? await campaignVoicesFor(root, body.campaignId) : null,
+        secretState: state,
+        readKey: read,
+        body,
+        allowPrivate,
+        signal,
+    });
+}
+
+export async function clearVoiceCacheFor(accountRoot) {
+    await ready(accountRoot);
+    clearVoiceCache(accountRoot);
+    return { cleared: true };
 }
 
 export async function generateAudio(accountRoot, directories, body, { allowPrivate = false } = {}) {

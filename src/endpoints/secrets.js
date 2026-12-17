@@ -75,6 +75,7 @@ export const SECRET_KEYS = {
     EXA: 'api_key_exa',
     CUSTOM_SEARCH: 'api_key_custom_search',
     BK_AUDIO_CUSTOM: 'api_key_bk_audio_custom',
+    BK_TTS_CUSTOM: 'api_key_bk_tts_custom',
 };
 
 /**

@@ -15,6 +15,7 @@ import { SETUP_FIELD_KEYS } from '../boxes-and-kitties/modules/setup-field.js';
 import { isAudioSettingsPatch } from '../boxes-and-kitties/audio/settings.js';
 import { AUDIO_NAME_MAX } from '../boxes-and-kitties/audio/validate.js';
 import { DESCRIPTION_MAX } from '../boxes-and-kitties/audio/providers.js';
+import { VOICE_MODES, VOICE_PROVIDER_IDS, VOICE_TEXT_MAX } from '../boxes-and-kitties/audio/voice.js';
 import { AUDIO_LIBRARY_ID, isAssignmentsPatch } from '../../public/scripts/boxes-and-kitties/shared/audio-assign.js';
 import {
     DIRECTOR_STYLES,
@@ -113,6 +114,20 @@ function narratorShape(value) {
     const keys = Object.keys(value).sort().join(',');
     if (keys === 'kind') return value.kind === 'active' || value.kind === 'none';
     return keys === 'kind,profileId' && value.kind === 'profile' && typeof value.profileId === 'string' && /^[\w-]{1,128}$/.test(value.profileId);
+}
+
+function isVoiceCustom(value) {
+    return isPlainObject(value)
+        && Object.keys(value).every(key => ['url', 'model', 'voices'].includes(key))
+        && (value.url === undefined || isString(600)(value.url))
+        && (value.model === undefined || isString(120)(value.model))
+        && (value.voices === undefined || isString(2000)(value.voices) || isStringList(48, 80)(value.voices));
+}
+
+function isVoiceEntries(value) {
+    return isPlainObject(value) && Object.keys(value).length <= 400 && Object.entries(value).every(([key, entry]) => key.length <= 160
+        && (entry === null || (isPlainObject(entry) && Object.keys(entry).every(name => ['provider', 'voiceId', 'name'].includes(name))
+            && VOICE_PROVIDER_IDS.includes(entry.provider) && isString(160)(entry.voiceId) && (entry.name === undefined || isString(80)(entry.name)))));
 }
 
 function isStringList(maxCount, maxChars) {
@@ -670,6 +685,30 @@ export const SCHEMAS = Object.freeze({
         seconds: { check: value => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 600, code: 'bad_seconds' },
         loop: { check: value => typeof value === 'boolean', code: 'bad_loop' },
     }),
+    voices: closed({
+        revision: { check: isSeq, code: 'bad_revision' },
+        mode: { check: value => VOICE_MODES.includes(value), code: 'bad_voice_mode' },
+        provider: { check: value => value === '' || VOICE_PROVIDER_IDS.includes(value), code: 'bad_provider' },
+        custom: { check: isVoiceCustom, code: 'bad_url' },
+        entries: { check: isVoiceEntries, code: 'bad_voice' },
+        resetAll: { check: value => typeof value === 'boolean', code: 'bad_voice' },
+        key: { check: isString(400), code: 'bad_key' },
+        keyFor: { check: value => ['elevenlabs', 'openai', 'custom'].includes(value), code: 'bad_provider' },
+    }),
+    campaignVoices: closed({
+        revision: { required: true, check: isSeq, code: 'bad_revision' },
+        entries: { check: isVoiceEntries, code: 'bad_voice' },
+        resetAll: { check: value => typeof value === 'boolean', code: 'bad_voice' },
+    }),
+    voiceSpeak: closed({
+        campaignId: { check: value => typeof value === 'string' && value.length <= 128, code: 'bad_campaign' },
+        speakerKey: { check: isString(160), code: 'bad_voice' },
+        narrator: { check: value => typeof value === 'boolean', code: 'bad_voice' },
+        text: { required: true, check: value => typeof value === 'string' && value.length <= VOICE_TEXT_MAX * 2, code: 'bad_text' },
+        provider: { check: value => ['elevenlabs', 'openai', 'custom'].includes(value), code: 'bad_provider' },
+        voiceId: { check: isString(160), code: 'bad_voice' },
+        lineKey: { check: isString(200), code: 'bad_voice' },
+    }),
     audioKeep: closed({
         name: { check: value => typeof value === 'string' && value.length <= AUDIO_NAME_MAX * 2, code: 'bad_name' },
     }),
@@ -699,6 +738,7 @@ const QUERIES = Object.freeze({
     castList: ['cursor', 'limit'],
     audioUpload: ['kind', 'name'],
     audioAssignments: ['campaign'],
+    voices: ['campaign'],
 });
 
 function checkQuery(request, allowed) {
@@ -990,6 +1030,48 @@ router.post('/audio/generate', route(QUERIES.none, async (request, response) => 
     const body = SCHEMAS.audioGenerate(request.body);
     const allowPrivate = request.user?.profile?.admin === true;
     response.status(202).json(await bk.generateAudio(root, request.user.directories, body, { allowPrivate }));
+}));
+
+// Voices: keys stay in secrets.json; replies carry key presence only.
+router.get('/voices', route(QUERIES.voices, async (request, response) => {
+    const root = accountRoot(request);
+    const campaign = typeof request.query.campaign === 'string' ? request.query.campaign.slice(0, 128) : '';
+    response.set('Cache-Control', 'no-store');
+    response.json(await bk.getVoices(root, request.user.directories, campaign));
+}));
+
+router.put('/voices', route(QUERIES.none, async (request, response) => {
+    const root = accountRoot(request);
+    const body = SCHEMAS.voices(request.body);
+    response.json(await bk.putVoices(root, request.user.directories, body));
+}));
+
+router.get('/voices/:providerId/list', route(QUERIES.none, async (request, response) => {
+    const root = accountRoot(request);
+    const controller = new AbortController();
+    response.on('close', () => controller.abort());
+    response.json(await bk.listVoiceOptions(root, request.user.directories, request.params.providerId, { signal: controller.signal }));
+}));
+
+router.post('/voice/speak', route(QUERIES.none, async (request, response) => {
+    const root = accountRoot(request);
+    const body = SCHEMAS.voiceSpeak(request.body);
+    const controller = new AbortController();
+    request.on('aborted', () => controller.abort());
+    response.on('close', () => {
+        if (!response.writableFinished) controller.abort();
+    });
+    const allowPrivate = request.user?.profile?.admin === true;
+    const result = await bk.speakVoice(root, request.user.directories, body, { allowPrivate, signal: controller.signal });
+    response.set('Content-Type', result.mime);
+    response.set('Cache-Control', 'private, no-store');
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.set('X-Bk-Voice-Cache', result.cached ? 'hit' : 'miss');
+    response.send(result.audio);
+}));
+
+router.delete('/voice/cache', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.clearVoiceCacheFor(accountRoot(request)));
 }));
 
 router.get('/audio/jobs', route(QUERIES.none, async (request, response) => {
@@ -1611,6 +1693,16 @@ router.put('/campaigns/:id/colours', route(QUERIES.none, async (request, respons
     response.json(await bk.putCampaignColours(accountRoot(request), request.params.id, body));
 }));
 
+// Campaign voice choices, revision-guarded like colours.
+router.get('/campaigns/:id/voices', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getCampaignVoices(accountRoot(request), request.params.id));
+}));
+
+router.put('/campaigns/:id/voices', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.campaignVoices(request.body);
+    response.json(await bk.putCampaignVoices(accountRoot(request), request.params.id, body));
+}));
+
 // Campaign audio overrides: Library ids only, revision-guarded like colours.
 router.get('/campaigns/:id/audio', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getCampaignAudio(accountRoot(request), request.params.id));
@@ -1655,6 +1747,11 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /audio/providers',
     'PUT /audio/providers/:providerId/key',
     'POST /audio/generate',
+    'GET /voices',
+    'PUT /voices',
+    'GET /voices/:providerId/list',
+    'POST /voice/speak',
+    'DELETE /voice/cache',
     'GET /audio/jobs',
     'POST /audio/jobs/:jobId/cancel',
     'POST /audio/jobs/:jobId/discard',
@@ -1761,6 +1858,8 @@ export const ROUTE_TABLE = Object.freeze([
     'PUT /campaigns/:id/look',
     'GET /campaigns/:id/colours',
     'PUT /campaigns/:id/colours',
+    'GET /campaigns/:id/voices',
+    'PUT /campaigns/:id/voices',
     'GET /campaigns/:id/audio',
     'PUT /campaigns/:id/audio',
 ]);

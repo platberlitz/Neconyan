@@ -89,6 +89,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'DELETE /notes/:id',
         'DELETE /scenarios/:id',
         'DELETE /ui-profiles/:id',
+        'DELETE /voice/cache',
         'GET /archive',
         'GET /archive/:id',
         'GET /archive/:id/export',
@@ -122,6 +123,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/save',
         'GET /campaigns/:id/stream',
         'GET /campaigns/:id/turns',
+        'GET /campaigns/:id/voices',
         'GET /cast-library',
         'GET /cast-selections/:id',
         'GET /drafts/:id',
@@ -145,6 +147,8 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /settings',
         'GET /ui-profiles',
         'GET /ui-profiles/:id/export',
+        'GET /voices',
+        'GET /voices/:providerId/list',
         'GET /web-search',
         'GET /workshop',
         'GET /workshop/jobs',
@@ -199,6 +203,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /ui-profiles/:id/copy',
         'POST /ui-profiles/import',
         'POST /ui/reset',
+        'POST /voice/speak',
         'POST /workshop/clear',
         'POST /workshop/generate',
         'POST /workshop/jobs/control',
@@ -212,6 +217,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'PUT /campaigns/:id/colours',
         'PUT /campaigns/:id/look',
         'PUT /campaigns/:id/table',
+        'PUT /campaigns/:id/voices',
         'PUT /cast-selections/:id',
         'PUT /drafts/:id',
         'PUT /drafts/:id/powers',
@@ -219,6 +225,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'PUT /settings',
         'PUT /ui',
         'PUT /ui-profiles/:id',
+        'PUT /voices',
     ]);
     // 'credits' only reads track attribution; the letters 'edit' sit inside the word.
     const readOnlyExceptions = new Set(['GET /audio/credits']);
@@ -229,7 +236,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'assign', 'audio', 'cancel', 'choose', 'colours', 'cutout', 'forfeit', 'generate', 'load', 'look', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-opening', 'save', 'say-check', 'skip-narration', 'table', 'upload']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'assign', 'audio', 'cancel', 'choose', 'colours', 'cutout', 'forfeit', 'generate', 'load', 'look', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-opening', 'save', 'say-check', 'skip-narration', 'table', 'upload', 'voices']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {

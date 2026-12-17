@@ -285,6 +285,9 @@ export function audioProvider(id) {
     return BY_ID.get(id) ?? null;
 }
 
+// Shared with the voice service adapters in ./voice.js.
+export { send, scrub, baseUrl, json, audioResult };
+
 /** Test-only: point adapters at local mock servers. */
 export function setAudioProviderTestHooks(next = {}) {
     hooks.baseUrls = { ...(next.baseUrls ?? {}) };
