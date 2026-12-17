@@ -7781,13 +7781,40 @@
                         </section>
                         <section id="rm_group_panel_turns" class="sb-group-editor-panel displayNone" role="tabpanel" data-tab="turns" aria-labelledby="rm_group_tab_turns">
                             <div class="sb-group-panel-title">
-                                <span data-i18n="Who answers">Who answers</span>
+                                <span id="rm_group_who_answers_label" data-i18n="Who answers">Who answers</span>
                                 <a href="https://platberlitz.github.io/neconyan-docs/workspace/roleplay/#run-a-group-scene" class="notes-link" target="_blank">
                                     <span class="fa-solid fa-circle-question note-link-span"></span>
                                 </a>
                             </div>
+                            <div id="rm_group_reply_order_cards" class="sb-group-order-cards" role="radiogroup" aria-labelledby="rm_group_who_answers_label">
+                                <label class="sb-group-order-card" for="rm_group_order_scene_director">
+                                    <input id="rm_group_order_scene_director" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="4" aria-describedby="rm_group_order_scene_director_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="Scene Director">Scene Director</b><small id="rm_group_order_scene_director_hint" data-i18n="A small model reads the scene and picks who answers.">A small model reads the scene and picks who answers.</small></span>
+                                </label>
+                                <label class="sb-group-order-card" for="rm_group_order_natural">
+                                    <input id="rm_group_order_natural" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="0" aria-describedby="rm_group_order_natural_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="Natural">Natural</b><small id="rm_group_order_natural_hint" data-i18n="Whoever is named answers. Otherwise, chattier members answer more.">Whoever is named answers. Otherwise, chattier members answer more.</small></span>
+                                </label>
+                                <label class="sb-group-order-card" for="rm_group_order_list">
+                                    <input id="rm_group_order_list" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="1" aria-describedby="rm_group_order_list_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="List">List</b><small id="rm_group_order_list_hint" data-i18n="Members answer in roster order.">Members answer in roster order.</small></span>
+                                </label>
+                                <label class="sb-group-order-card" for="rm_group_order_pooled">
+                                    <input id="rm_group_order_pooled" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="3" aria-describedby="rm_group_order_pooled_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="Pooled">Pooled</b><small id="rm_group_order_pooled_hint" data-i18n="Everyone gets a turn before anyone repeats.">Everyone gets a turn before anyone repeats.</small></span>
+                                </label>
+                                <label class="sb-group-order-card" for="rm_group_order_manual">
+                                    <input id="rm_group_order_manual" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="2" aria-describedby="rm_group_order_manual_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="Manual">Manual</b><small id="rm_group_order_manual_hint" data-i18n="Nobody answers until you pick someone.">Nobody answers until you pick someone.</small></span>
+                                </label>
+                            </div>
                             <div name="GroupStragegyAndOrder" id="rm_group_buttons" class="flex-container paddingLeftRight5 flex2">
-                                        <div class="flex1 flexGap5">
+                                        <div id="rm_group_activation_strategy_block" class="flex1 flexGap5 displayNone">
                                             <label for="rm_group_activation_strategy" class="flexnowrap width100p whitespacenowrap">
                                                 <span data-i18n="Group reply strategy">Group reply strategy</span>
                                             </label>

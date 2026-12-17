@@ -66,7 +66,7 @@ describe('group editor tab row', () => {
         for (const id of ['rm_group_buttons', 'rm_group_activation_strategy', 'rm_group_director_profile', 'rm_group_director_timeout', 'rm_group_list_rotate', 'rm_group_talk_burst']) {
             expect(turns).toContain(`id="${id}"`);
         }
-        expect(turns).toContain('<span data-i18n="Who answers">Who answers</span>');
+        expect(turns).toContain('data-i18n="Who answers">Who answers</span>');
         expect(panel('opening')).toContain('id="rm_group_opening"');
         const fine = panel('fine');
         for (const id of ['rm_group_card_handling', 'rm_group_generation_mode', 'rm_group_generation_mode_join_prefix', 'rm_group_generation_mode_join_suffix',

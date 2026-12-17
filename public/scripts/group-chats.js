@@ -3930,6 +3930,33 @@ async function onGroupListRotateInput() {
     }
 }
 
+/**
+ * Ticks the reply order card that matches the hidden strategy select, which stays the source of truth.
+ */
+function syncGroupReplyOrderCards() {
+    const strategy = String($('#rm_group_activation_strategy').val() ?? '');
+    $('#rm_group_reply_order_cards .sb-group-order-input').each(function () {
+        $(this).prop('checked', $(this).val() === strategy);
+    });
+}
+
+/**
+ * A card was chosen (click or arrow keys, which native radios handle): set the select and tell its listeners.
+ */
+function onGroupReplyOrderChange() {
+    const select = document.getElementById('rm_group_activation_strategy');
+    const strategy = String($(this).val());
+    if (!(select instanceof HTMLSelectElement) || !select.querySelector(`option[value="${strategy}"]`)) {
+        return;
+    }
+    if (select.value !== strategy) {
+        select.value = strategy;
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    syncGroupReplyOrderCards();
+}
+
 function syncGroupListRotateBlock(strategy) {
     $('#rm_group_list_rotate_block').toggleClass('displayNone', Number(strategy) !== group_activation_strategy.LIST);
 }
@@ -4570,6 +4597,7 @@ function select_group_chats(groupId, skipAnimation) {
     $(`#rm_group_activation_strategy option[value="${replyStrategy}"]`).prop('selected', true);
     syncGroupDirectorProfileBlock(replyStrategy, group?.director_profile, group?.director_timeout);
     syncGroupListRotateBlock(replyStrategy);
+    syncGroupReplyOrderCards();
     syncGroupGreetingMode(getGroupGreetingMode(group));
     $('#rm_group_greeting').val(typeof group?.greeting === 'string' ? group.greeting : '');
     $('#rm_group_scenario_text').val(typeof group?.scenario === 'string' ? group.scenario : '');
@@ -5550,6 +5578,8 @@ jQuery(() => {
         }
     });
     $('#rm_group_activation_strategy').on('change', onGroupActivationStrategyInput);
+    $('#rm_group_activation_strategy').on('change', syncGroupReplyOrderCards);
+    $('#rm_group_reply_order_cards').on('change', '.sb-group-order-input', onGroupReplyOrderChange);
     $('#rm_group_director_profile').on('change', onGroupDirectorProfileInput);
     $('#rm_group_director_timeout').on('change', onGroupDirectorTimeoutInput);
     $('#rm_group_talk_burst').on('change', onGroupTalkBurstInput);
