@@ -257,11 +257,16 @@ const premiseShape = closed({
 const PERSONA_ID = value => typeof value === 'string' && /^[^/\\]{1,255}\.(png|jpe?g|webp)$/i.test(value) && !value.startsWith('.');
 const NOTE_ID = value => typeof value === 'string' && value.length >= 1 && value.length <= 120;
 const NOTE_IDS = value => Array.isArray(value) && value.length <= 3 && value.every(NOTE_ID);
+// Which Persona sprite set the stage uses: the first selected note with a set, Default, or one named note.
+const SPRITE_CHOICE = value => isPlainObject(value)
+    && Object.keys(value).every(key => key === 'mode' || key === 'noteId')
+    && (value.mode === 'auto' || value.mode === 'default' ? value.noteId === undefined : value.mode === 'note' && NOTE_ID(value.noteId));
 
 const personaChoiceShape = closed({
     id: { required: true, check: PERSONA_ID, code: 'bad_persona' },
     noteIds: { check: NOTE_IDS, code: 'too_many_notes' },
     campaignNotes: { check: isString(1200), code: 'bad_persona' },
+    spriteChoice: { check: SPRITE_CHOICE, code: 'bad_sprite_set' },
 });
 
 // Tracker views kept at setup: each one on or off, nothing else.
@@ -605,6 +610,7 @@ export const SCHEMAS = Object.freeze({
         groupId: { check: isString(64), code: 'bad_request' },
         person: { check: isString(80), code: 'bad_target' },
         action: { check: isString(16), code: 'bad_action' },
+        spriteChoice: { check: SPRITE_CHOICE, code: 'bad_sprite_set' },
     }),
     artAssign: closed({
         slot: { required: true, check: value => typeof value === 'string' && value.length > 0 && value.length <= 64, code: 'bad_slot' },

@@ -447,7 +447,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             return {
                 card,
                 tier: draft.tier,
-                persona: chosen ? { id: chosen.id, noteIds: chosen.noteIds, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } : null,
+                persona: chosen ? { id: chosen.id, noteIds: chosen.noteIds, spriteChoice: chosen.spriteChoice, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } : null,
                 lore: draft.loreBooks.length ? { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } : null,
             };
         },
@@ -607,7 +607,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             length: draft.length,
             ...(draft.intensity ? { intensity: draft.intensity } : {}),
             character: { name: (chosen?.name || draft.name).trim().slice(0, 200), archetype: draft.archetype },
-            ...(chosen ? { persona: { id: chosen.id, noteIds: chosen.noteIds, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } } : {}),
+            ...(chosen ? { persona: { id: chosen.id, noteIds: chosen.noteIds, spriteChoice: chosen.spriteChoice, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } } : {}),
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),

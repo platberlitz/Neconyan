@@ -65,7 +65,8 @@ import {
     runCampaignQigProvider,
 } from './art/qig.js';
 import { createCampaignArtQueue } from './art/queue.js';
-import { createWorkshop } from './workshop.js';
+import { cleanSpriteChoice, createWorkshop } from './workshop.js';
+import { libraryKey, personaNoteOutfit, readLibrary } from './art/library.js';
 import { formatStagePropText } from './stage-prop-html.js';
 import {
     assignCampaignSlot,
@@ -3234,11 +3235,36 @@ function personaDirectories(root) {
 }
 
 async function personaSnapshotFor(root, choice) {
-    return snapshotPersona(personaDirectories(root), {
+    const snapshot = await snapshotPersona(personaDirectories(root), {
         personaId: choice.id,
         noteIds: choice.noteIds ?? [],
         campaignNotes: choice.campaignNotes ?? '',
     }, now());
+    const spriteChoice = cleanSpriteChoice(choice.spriteChoice);
+    if (spriteChoice.mode === 'note' && !snapshot.persona.notes.some(note => note.id === spriteChoice.noteId)) {
+        throw new StoreError(400, 'bad_sprite_set', 'Pick a sprite set from a Scenario Note you selected.');
+    }
+    snapshot.persona.spriteChoice = spriteChoice;
+    return snapshot;
+}
+
+/** Per-note sprite counts from the account Library, so Setup can say which set the stage will use. */
+function personaSpriteCounts(root, personas) {
+    let sets = {};
+    try {
+        sets = readLibrary(root).sets;
+    } catch {
+        return personas;
+    }
+    const count = set => Object.values(set?.faces ?? {}).filter(face => face?.assetId).length;
+    return personas.map(persona => ({
+        ...persona,
+        spriteCount: count(sets[libraryKey('persona', persona.id)]),
+        notes: (persona.notes ?? []).map(note => ({
+            ...note,
+            spriteCount: count(sets[libraryKey('persona', persona.id, personaNoteOutfit(persona.id, note.id))]),
+        })),
+    }));
 }
 
 function personaTerms(persona) {
@@ -3260,7 +3286,7 @@ function rememberPersona(root, personaId) {
 
 export async function listPersonasFor(accountRoot, directories) {
     const root = await ready(accountRoot);
-    const personas = directories?.root ? listPersonas(directories) : [];
+    const personas = directories?.root ? personaSpriteCounts(root, listPersonas(directories)) : [];
     const recent = readRecentPersona(root);
     return {
         personas,

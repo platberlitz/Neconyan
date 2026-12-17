@@ -301,13 +301,20 @@ function filesUnder(root, dir) {
 
 for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries the Boxes & Kitties Library and campaigns never take it away`, async t => {
     const bk = await import('../src/boxes-and-kitties/service.js');
-    const { putLibraryFace, readLibrary, readLibraryObject, findLibrarySet } = await import('../src/boxes-and-kitties/art/library.js');
+    const { putLibraryFace, readLibrary, readLibraryObject, findLibrarySet, personaNoteOutfit } = await import('../src/boxes-and-kitties/art/library.js');
     const { featureRoot } = await import('../src/boxes-and-kitties/store/paths.js');
     const p = setup(t, `bk-library-${mode}`);
     t.after(() => bk.testing.restart());
     const source = fs.mkdtempSync(path.join(path.dirname(p.sourceRoot), 'bk-library-source-'));
     const bytes = Buffer.from('RIFF\x10\x00\x00\x00WEBPVP8 synthetic library object');
     const put = await putLibraryFace(featureRoot(source), { kind: 'persona', owner: 'pip', outfit: 'winter coat', name: 'Pip', face: 'neutral', bytes, source: 'upload' });
+    // A Scenario Note sprite set is its own Library entry and travels with the account too.
+    const noteBytes = Buffer.from('RIFF\x10\x00\x00\x00WEBPVP8 synthetic catboy sprite');
+    const noteOutfit = personaNoteOutfit('pip', 'catboy');
+    const notePut = await putLibraryFace(featureRoot(source), {
+        kind: 'persona', owner: 'pip', outfit: noteOutfit, name: 'Pip', face: 'grim', bytes: noteBytes, source: 'upload',
+        variant: { kind: 'note', noteId: 'catboy', label: 'Catboy' },
+    });
     sourceFile(p, 'settings.json', '{"name1":"Library"}');
     const relatives = filesUnder(source, 'boxes-and-kitties');
     assert.ok(relatives.includes('boxes-and-kitties/library/index.json'));
@@ -331,12 +338,16 @@ for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries the 
     assert.equal(set.outfit, 'winter coat');
     assert.equal(set.faces.neutral.assetId, put.assetId);
     assert.deepEqual(readLibraryObject(root, put.assetId).bytes, bytes);
+    const noteSet = findLibrarySet(root, 'persona', 'pip', noteOutfit).set;
+    assert.deepEqual(noteSet.variant, { kind: 'note', noteId: 'catboy', label: 'Catboy' });
+    assert.equal(noteSet.faces.grim.assetId, notePut.assetId);
+    assert.deepEqual(readLibraryObject(root, notePut.assetId).bytes, noteBytes);
 
     // A campaign begun and deleted in the imported account leaves the Library alone.
     const begun = await bk.beginCampaign(account, { scenarioId: 'crown-of-thistles', tier: 'alley-cat', length: 'short', character: { name: 'Pip', archetype: 'scout' }, accept: true });
     await bk.testing.idle();
     await bk.removeCampaign(account, begun.body.campaignId, { confirm: begun.body.campaign.title });
-    assert.deepEqual(Object.keys(readLibrary(root).sets), [put.key]);
+    assert.deepEqual(Object.keys(readLibrary(root).sets).sort(), [put.key, notePut.key].sort());
     assert.deepEqual(readLibraryObject(root, put.assetId).bytes, bytes);
 
     if (mode === 'folder') {

@@ -42,6 +42,70 @@ export function libraryKey(kind, owner, outfit = '') {
     return `${kind}-${digest}`;
 }
 
+/**
+ * Outfit of a Persona sprite set owned by one Scenario Note. Derived from the
+ * Persona and note ids with length prefixes, never from the note's label.
+ */
+export function personaNoteOutfit(personaId, noteId) {
+    const persona = String(personaId || '');
+    const note = String(noteId || '');
+    if (!persona || !note) throw new StoreError(400, 'bad_target', 'That Scenario Note is not valid.');
+    const digest = createHash('sha256').update(`bk-note/1|${persona.length}:${persona}|${note.length}:${note}`).digest('hex').slice(0, 32);
+    return `note-${digest}`;
+}
+
+/** Library key of a target, with its Scenario Note outfit when it has one. */
+export function targetLibraryKey(target) {
+    const noteId = target?.kind === 'persona' && target?.noteId ? target.noteId : '';
+    return libraryKey(target?.kind, target?.owner, noteId ? personaNoteOutfit(target.owner, noteId) : '');
+}
+
+/**
+ * Persona faces used on stage: each expression comes from the chosen note's set,
+ * else from the Default set, so a partial note set never leaves a blank face.
+ * Two note sets are never mixed.
+ */
+export function mergePersonaSets(defaultSet, noteSet) {
+    const faces = {};
+    const sources = {};
+    for (const face of WORKSHOP_FACES) {
+        const own = noteSet?.faces?.[face];
+        const base = defaultSet?.faces?.[face];
+        if (own?.assetId) {
+            faces[face] = own;
+            sources[face] = 'note';
+        } else if (base?.assetId) {
+            faces[face] = base;
+            sources[face] = 'default';
+        }
+    }
+    return { set: { name: noteSet?.name || defaultSet?.name || '', faces }, sources };
+}
+
+/**
+ * Resolves which Persona sprite set a campaign uses. `notes` are the selected
+ * Scenario Notes in source order; Auto picks the first one with its own set.
+ */
+export function resolvePersonaSprites(sets, personaId, notes = [], choice = { mode: 'auto' }) {
+    const defaultKey = libraryKey('persona', personaId);
+    const noteSet = id => sets?.[libraryKey('persona', personaId, personaNoteOutfit(personaId, id))] ?? null;
+    const filled = set => Object.values(set?.faces ?? {}).some(ref => ref?.assetId);
+    const mode = ['auto', 'default', 'note'].includes(choice?.mode) ? choice.mode : 'auto';
+    let note = null;
+    if (mode === 'note') note = notes.find(item => item?.id === choice.noteId) ?? null;
+    if (mode === 'auto') note = notes.find(item => item?.id && filled(noteSet(item.id))) ?? null;
+    const picked = note ? noteSet(note.id) : null;
+    const merged = mergePersonaSets(sets?.[defaultKey] ?? null, picked);
+    return {
+        mode,
+        noteId: note?.id || '',
+        label: note ? String(note.name || 'Scenario Note').slice(0, 80) : 'Default',
+        setKey: note ? libraryKey('persona', personaId, personaNoteOutfit(personaId, note.id)) : defaultKey,
+        set: merged.set,
+        sources: merged.sources,
+    };
+}
+
 export function libraryAssetUrl(assetId) {
     return `api/boxes-and-kitties/library/assets/${assetId}`;
 }
@@ -80,7 +144,7 @@ function removeObject(root, assetId) {
  * Writes several faces of one set with a single index update. A face written
  * after `since` (a revision tick) is newer work and is left alone.
  */
-export async function putLibraryFaces(root, { kind, owner, outfit = '', name = '', faces = [], source = 'qig', since } = {}) {
+export async function putLibraryFaces(root, { kind, owner, outfit = '', name = '', variant = null, faces = [], source = 'qig', since } = {}) {
     for (const item of faces) {
         if (!FACE_SET.has(item.face)) throw new StoreError(400, 'bad_slot', 'That expression is not valid.');
         if (!item.bytes?.length) throw new StoreError(400, 'bad_image', 'That picture is empty.');
@@ -122,6 +186,7 @@ export async function putLibraryFaces(root, { kind, owner, outfit = '', name = '
             }
             if (staged.length) {
                 set.name = String(name || set.name || '').slice(0, 80);
+                if (variant?.noteId) set.variant = { kind: 'note', noteId: String(variant.noteId).slice(0, 120), label: String(variant.label || set.variant?.label || '').slice(0, 80) };
                 library.sets[key] = set;
                 writeLibrary(root, library);
             }
@@ -177,8 +242,8 @@ export function faceSlot(base, face) {
  * read first and assigned in one batch; `strict` refuses a set with missing
  * pictures. Callers hold the campaign lock and read `set` in the same tick.
  */
-export function copyLibrarySetToCampaign(root, campaignId, set, base, { overwrite = false, strict = false } = {}) {
-    const result = { copied: 0, unchanged: 0, unavailable: [] };
+export function copyLibrarySetToCampaign(root, campaignId, set, base, { overwrite = false, strict = false, clear = [] } = {}) {
+    const result = { copied: 0, unchanged: 0, unavailable: [], cleared: 0 };
     if (!set?.faces) return result;
     const assigned = loadCampaign(root, campaignId).state?.assets ?? {};
     const picks = [];
@@ -218,7 +283,12 @@ export function copyLibrarySetToCampaign(root, campaignId, set, base, { overwrit
                 focalY: 20,
             }) });
         }
-        if (staged.length) assignCampaignAssetSlots(root, campaignId, staged.map(({ slot, asset }) => ({ slot, assetId: asset.id, focalX: 50, focalY: 20 })));
+        // Faces a previous set copied in but this set lacks are emptied in the same batch.
+        const empty = clear.filter(face => FACE_SET.has(face) && !set.faces[face]?.assetId && assigned[faceSlot(base, face)]?.assetId)
+            .map(face => ({ slot: faceSlot(base, face), assetId: null }));
+        result.cleared = empty.length;
+        const batch = [...staged.map(({ slot, asset }) => ({ slot, assetId: asset.id, focalX: 50, focalY: 20 })), ...empty];
+        if (batch.length) assignCampaignAssetSlots(root, campaignId, batch);
     } catch (error) {
         for (const { asset } of staged) {
             try {

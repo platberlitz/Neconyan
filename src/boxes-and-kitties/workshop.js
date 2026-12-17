@@ -9,17 +9,20 @@ import {
     findLibrarySet,
     libraryFaces,
     libraryKey,
+    personaNoteOutfit,
     putLibraryFace,
     putLibraryFaces,
     readCampaignFaces,
     readLibrary,
     readLibraryObject,
+    resolvePersonaSprites,
+    targetLibraryKey,
 } from './art/library.js';
 import { getQigStatus, prepareLibraryQigRequest, runCampaignQigProvider } from './art/qig.js';
 import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readCampaignAssetById } from './art/store.js';
 import { cleanAndEncodeSpriteWebp } from './art/sprite-cleanup.js';
 import { assignCampaignSlot, decodeUploadPayload, uploadCampaignAsset } from './art/uploads.js';
-import { loadCampaign, readPersona, readWorld } from './store/campaign-store.js';
+import { loadCampaign, readPersona, readWorld, writePersona } from './store/campaign-store.js';
 import { readCampaignCast } from './store/cast.js';
 import { StoreError, assertCampaignId } from './store/paths.js';
 import { faceKey, revisionTick, writtenSince } from './art/revisions.js';
@@ -50,7 +53,36 @@ function cleanTarget(raw) {
     if (!['persona', 'gm', 'character', 'foe'].includes(kind) || !owner) {
         throw new StoreError(400, 'bad_target', 'That Workshop person is not valid.');
     }
-    return { kind, owner, name: String(raw?.name || '').slice(0, 80) };
+    const target = { kind, owner, name: String(raw?.name || '').slice(0, 80) };
+    // A Persona sprite set can belong to one Scenario Note; its outfit comes from the ids, never the label.
+    if (raw?.noteId !== undefined && raw?.noteId !== null && raw?.noteId !== '') {
+        if (kind !== 'persona' || typeof raw.noteId !== 'string' || raw.noteId.length > 120) {
+            throw new StoreError(400, 'bad_target', 'That Scenario Note is not valid.');
+        }
+        const label = String(raw.noteName || '').slice(0, 80);
+        Object.assign(target, { noteId: raw.noteId, outfit: personaNoteOutfit(owner, raw.noteId), variant: { kind: 'note', noteId: raw.noteId, label } });
+    }
+    return target;
+}
+
+export function cleanSpriteChoice(raw) {
+    const mode = ['auto', 'default', 'note'].includes(raw?.mode) ? raw.mode : 'auto';
+    if (mode !== 'note') return { mode };
+    if (typeof raw?.noteId !== 'string' || !raw.noteId || raw.noteId.length > 120) {
+        throw new StoreError(400, 'bad_sprite_set', 'That sprite set is not valid.');
+    }
+    return { mode, noteId: raw.noteId };
+}
+
+/** What persona.json records about the stage sprite set, beside the frozen snapshot. */
+function spriteSetRecord(resolved) {
+    return {
+        mode: resolved.mode,
+        ...(resolved.noteId ? { noteId: resolved.noteId } : {}),
+        label: resolved.label,
+        setKey: resolved.setKey,
+        faces: Object.fromEntries(Object.entries(resolved.sources).map(([face, from]) => [face, { sourceVariant: from }])),
+    };
 }
 
 function baseOfSlot(slot) {
@@ -88,6 +120,10 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             people: personas.map(item => libraryPerson(setOf('persona', item.id), {
                 key: libraryKey('persona', item.id), tag: 'persona', name: item.name, thumb: item.portraitUrl,
                 lib: { kind: 'persona', owner: item.id }, autoSave: true,
+                notes: (item.notes ?? []).map(note => {
+                    const key = libraryKey('persona', item.id, personaNoteOutfit(item.id, note.id));
+                    return { id: note.id, name: note.name, ...libraryPerson(library[key] ?? null, { key }) };
+                }),
             })),
         });
 
@@ -144,7 +180,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 if (ref?.assetId) faces[face] = { url: campaignAssetUrl(campaignId, ref.assetId), source: ref.source || 'qig', assetId: ref.assetId, x: ref.focalX ?? 50, y: ref.focalY ?? 20, headTop: ref.headTop, headH: ref.headH };
             }
             const lib = extra.lib ?? null;
-            const set = lib ? library[libraryKey(lib.kind, lib.owner)] : null;
+            const set = lib ? library[targetLibraryKey(lib)] : null;
             return { key: base, base, faces, have: Object.keys(faces).length, libraryCount: Object.keys(libraryFaces(set)).length, ...extra };
         };
 
@@ -153,11 +189,26 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const ids = [...(party.active ?? []), ...(party.reserve ?? [])].filter(id => members[id]);
         const gmInParty = ids.some(id => members[id]?.gm);
         const gm = loaded.campaign?.frozen?.gm ?? null;
-        const partyPeople = [person('pc', {
+        // The stage set decides where new campaign drawings of the Persona are saved in the Library.
+        const spriteSet = persona?.spriteSet ?? null;
+        const pcNote = spriteSet?.noteId ? (persona?.notes ?? []).find(note => note.id === spriteSet.noteId) : null;
+        const pc = person('pc', {
             tag: 'persona', name: persona?.name || 'Persona',
             thumb: persona?.portrait ? `/api/boxes-and-kitties/campaigns/${campaignId}/portrait` : '',
-            lib: persona?.personaId ? { kind: 'persona', owner: persona.personaId } : null, autoSave: true,
-        })];
+            lib: persona?.personaId ? { kind: 'persona', owner: persona.personaId, ...(pcNote ? { noteId: pcNote.id, noteName: pcNote.name } : {}) } : null,
+            autoSave: true,
+            spriteSet: { mode: spriteSet?.mode || 'auto', noteId: pcNote?.id || '', label: pcNote ? (spriteSet.label || pcNote.name) : 'Default' },
+            notes: persona?.personaId ? (persona.notes ?? []).map(note => ({
+                id: note.id, name: note.name,
+                have: Object.keys(libraryFaces(library[libraryKey('persona', persona.personaId, personaNoteOutfit(persona.personaId, note.id))])).length,
+            })) : [],
+        });
+        if (pcNote) {
+            for (const [face, item] of Object.entries(pc.faces)) {
+                if (item.source === 'library' && spriteSet.faces?.[face]?.sourceVariant === 'default') item.inherited = true;
+            }
+        }
+        const partyPeople = [pc];
         if (gm?.id) {
             partyPeople.push(person('gm', {
                 tag: gmInParty ? 'gm-party' : 'gm', name: gm.displayName || 'Game Master', thumb: urlOf(gm.sprites?.neutral),
@@ -243,14 +294,15 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
     });
 
     async function referenceFor(root, directories, job) {
-        const { kind, owner } = job.target;
-        if (job.expression !== 'neutral') {
-            const neutral = findLibrarySet(root, kind, owner).set?.faces?.neutral?.assetId;
-            if (neutral) {
-                try {
-                    return { bytes: readLibraryObject(root, neutral).bytes };
-                } catch { /* fall back to the base picture */ }
-            }
+        const { kind, owner, outfit = '' } = job.target;
+        // A note set draws from its own neutral, then the Default neutral, then the Persona picture.
+        const neutrals = job.expression === 'neutral' ? (outfit ? [''] : []) : [...new Set([outfit, ''])];
+        for (const from of neutrals) {
+            const neutral = findLibrarySet(root, kind, owner, from).set?.faces?.neutral?.assetId;
+            if (!neutral) continue;
+            try {
+                return { bytes: readLibraryObject(root, neutral).bytes };
+            } catch { /* fall back to the base picture */ }
         }
         try {
             if (kind === 'persona') return { bytes: personaAvatarBytes(directories, owner) };
@@ -321,7 +373,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
 
     function enqueueLibrary(root, target, faces, options, groupId = `bklib_${randomUUID().replace(/-/g, '').slice(0, 12)}`) {
         const queue = libQueue(root);
-        const person = libraryKey(target.kind, target.owner);
+        const person = targetLibraryKey(target);
         const sorted = [...faces].sort((a, b) => Number(b === 'neutral') - Number(a === 'neutral'));
         const jobs = [];
         let base = null;
@@ -511,7 +563,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const campaignId = campaignOf(body);
         if (!campaignId) {
             const target = cleanTarget(body.target);
-            return clearLibraryFace(root, target.kind, target.owner, '', face);
+            return clearLibraryFace(root, target.kind, target.owner, target.outfit || '', face);
         }
         assertCampaignId(campaignId);
         const base = cleanBase(body.target?.base);
@@ -535,23 +587,63 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const target = cleanTarget({ ...body.target?.lib, name: body.target?.name });
         if (body.action === 'save') {
             // Read the whole set in one tick under the campaign lock, then publish it with one Library index write.
-            const { faces, unavailable } = await withCampaignLock(root, campaignId, () => readCampaignFaces(root, campaignId, base));
+            const { faces: all, unavailable } = await withCampaignLock(root, campaignId, () => readCampaignFaces(root, campaignId, base));
+            // A note set keeps only its own faces; expressions still borrowed from Default stay in Default.
+            let faces = all;
+            if (base === 'pc' && target.noteId) {
+                const loaded = loadCampaign(root, campaignId);
+                const sources = readPersona(loaded.dir)?.spriteSet?.faces ?? {};
+                const assets = loaded.state?.assets ?? {};
+                faces = all.filter(({ face }) => !(sources[face]?.sourceVariant === 'default' && assets[faceSlot('pc', face)]?.source === 'library'));
+            }
             if (!faces.length) throw new StoreError(404, 'not_found', 'This person has no campaign pictures to save yet.');
             const saved = await putLibraryFaces(root, { ...target, faces, source: 'qig' });
             const result = { copied: saved.saved.length, unchanged: saved.unchanged.length, unavailable };
             return { ok: true, saved: result.copied, ...result, message: describeCopy(result, 'Saved') };
         }
         if (body.action !== 'use') throw new StoreError(400, 'bad_action', 'That Library action is not valid.');
+        if (base === 'pc' && target.kind === 'persona' && body.spriteChoice) {
+            const choice = cleanSpriteChoice(body.spriteChoice);
+            const result = await withCampaignLock(root, campaignId, () => {
+                if (isFenced(root, campaignId)) throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
+                assertWritableCampaign(root, campaignId);
+                return applyPersonaSprites(root, campaignId, choice, { overwrite: true, strict: true });
+            });
+            publishFresh(root, campaignId);
+            return { ok: true, ...result, message: `Using ${result.label} sprites. ${describeCopy(result, 'Copied')}` };
+        }
         const result = await withCampaignLock(root, campaignId, () => {
             if (isFenced(root, campaignId)) throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
             assertWritableCampaign(root, campaignId);
             // The set and its pictures are read in the same tick as the copy, so a replacement cannot slip between them.
-            const { set } = findLibrarySet(root, target.kind, target.owner);
+            const { set } = findLibrarySet(root, target.kind, target.owner, target.outfit || '');
             if (!set) throw new StoreError(404, 'not_found', 'This person has no Library set yet.');
             return copyLibrarySetToCampaign(root, campaignId, set, base, { overwrite: true, strict: true });
         });
         publishFresh(root, campaignId);
         return { ok: true, ...result, message: describeCopy(result, 'Copied') };
+    }
+
+    /**
+     * Puts one Persona sprite set on stage: the chosen note's faces, each missing
+     * expression from the Default set, and records the choice in persona.json.
+     * Switching empties faces the previous set brought in that this one lacks.
+     * Caller holds the campaign lock.
+     */
+    function applyPersonaSprites(root, campaignId, choice, { overwrite = false, strict = false } = {}) {
+        const loaded = loadCampaign(root, campaignId);
+        const persona = readPersona(loaded.dir);
+        if (!persona?.personaId) throw new StoreError(404, 'not_found', 'This campaign has no Persona to dress.');
+        const notes = persona.notes ?? [];
+        if (choice.mode === 'note' && !notes.some(note => note.id === choice.noteId)) {
+            throw new StoreError(400, 'bad_sprite_set', 'That Scenario Note is not part of this campaign.');
+        }
+        const resolved = resolvePersonaSprites(readLibrary(root).sets, persona.personaId, notes, choice);
+        const assets = loaded.state?.assets ?? {};
+        const clear = overwrite ? WORKSHOP_FACES.filter(face => assets[faceSlot('pc', face)]?.source === 'library') : [];
+        const copied = copyLibrarySetToCampaign(root, campaignId, resolved.set, 'pc', { overwrite, strict, clear });
+        writePersona(loaded.dir, { ...persona, spriteChoice: choice, spriteSet: spriteSetRecord(resolved) });
+        return { ...copied, mode: resolved.mode, noteId: resolved.noteId, label: resolved.label };
     }
 
     /** Begin: copy Library sets for the Persona, GM and cast into the new campaign. Caller holds the lock. */
@@ -581,7 +673,13 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             persona = readPersona(loaded.dir);
             cast = readCampaignCast(loaded.dir)?.members ?? [];
         } catch { /* copy whatever can be read */ }
-        copy('persona', persona?.personaId, 'pc');
+        if (persona?.personaId) {
+            try {
+                copied += applyPersonaSprites(root, campaignId, cleanSpriteChoice(persona.spriteChoice)).copied;
+            } catch (error) {
+                console.warn('[boxes-and-kitties] Library copy on Begin skipped pc:', error?.message);
+            }
+        }
         copy('gm', loaded.campaign?.frozen?.gm?.id, 'gm');
         for (const member of cast) {
             if (member.avatar && /^[a-z0-9_-]{1,48}$/.test(member.id)) copy('character', member.avatar, `cast:${member.id}`);

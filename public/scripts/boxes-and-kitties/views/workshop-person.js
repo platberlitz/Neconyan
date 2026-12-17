@@ -7,8 +7,20 @@ const OUTFITS = { 'pack-genre': 'Downloaded genre outfit', saved: 'Saved genre o
 const faceLabel = face => ({ 'combat-ready': 'Combat ready', 'combat-struck': 'Combat struck' })[face] || face[0].toUpperCase() + face.slice(1);
 const faceSlot = (base, face) => (base === 'pc' || base === 'gm' ? `${base}:${face}` : face === 'neutral' ? base : `${base}:${face}`);
 
+// A Scenario Note set shows its own faces and borrows the rest from the Default set.
+function noteView(row, noteId) {
+    const note = !row.base && noteId ? row.notes?.find(item => item.id === noteId) : null;
+    if (!note) return row;
+    const faces = { ...note.faces };
+    for (const [f, item] of Object.entries(row.faces || {})) if (!faces[f]) faces[f] = { ...item, inherited: true };
+    return { ...row, key: note.key, faces, have: note.have, lib: { ...row.lib, noteId: note.id, noteName: note.name } };
+}
+
 export function renderPerson({ person, roster, campaignId, api, say, back, refresh, artPacks }) {
-    let p = person;
+    let row = person;
+    let noteId = '';
+    let p = row;
+    const reload = async () => { row = (await refresh()) || row; p = noteView(row, noteId); };
     let face = 'neutral';
     let scope = 'core';
     let jobs = [];
@@ -35,12 +47,13 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const jobFor = f => active().find(job => job.expression === f) || jobs.find(job => job.expression === f && job.status === 'failed');
     const urlOf = f => p.faces?.[f]?.url || p.defaults?.[f] || '';
     const scopeFaces = () => (scope === 'core' ? core : faces);
-    const missing = () => scopeFaces().filter(f => !p.faces?.[f] && !active().some(job => job.expression === f));
+    const own = f => p.faces?.[f] && !p.faces[f].inherited;
+    const missing = () => scopeFaces().filter(f => !own(f) && !active().some(job => job.expression === f));
 
     function stateOf(f) {
         const job = jobFor(f);
         if (job) return { running: 'Drawing', saving: 'Saving', failed: 'Failed' }[job.status] || (job.paused ? 'Paused' : 'Queued');
-        return p.faces?.[f] ? 'Custom' : p.defaults?.[f] ? 'Default' : 'Missing';
+        return own(f) ? 'Custom' : p.faces?.[f] ? 'Using Default' : p.defaults?.[f] ? 'Default' : 'Missing';
     }
 
     async function sync() {
@@ -59,7 +72,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             jobs = (res.jobs || []).filter(job => job.person === p.key);
             const done = jobs.filter(job => !ACTIVE.has(job.status)).map(job => job.jobId + job.status).join();
             if (seen !== null && done !== seen) {
-                p = (await refresh()) || p;
+                await reload();
                 gmData = null;
             }
             seen = done;
@@ -76,7 +89,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         draw();
         try {
             say((await task())?.message || done);
-            p = (await refresh()) || p;
+            await reload();
             gmData = null;
         } catch (error) {
             say(errText(error, 'That did not finish. Try again.'));
@@ -223,13 +236,38 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         return host;
     }
 
+    function setPanel() {
+        const notes = row.notes || [];
+        const onStage = row.base === 'pc';
+        if (!notes.length || (row.base && !onStage) || (onStage && !canEdit)) return null;
+        const value = onStage ? row.spriteSet?.noteId || '' : noteId;
+        const select = h('select', { class: 'bk-as-select bk-ws-set-select', 'aria-label': 'Sprite set', disabled: busy },
+            [h('option', { value: '', text: 'Default', selected: !value }), ...notes.map(note => h('option', { value: note.id, text: note.name, selected: note.id === value, 'data-i18n-ignore': 'true' }))]);
+        select.addEventListener('change', () => {
+            if (!onStage) {
+                noteId = select.value;
+                p = noteView(row, noteId);
+                seen = null;
+                draw();
+                return void sync();
+            }
+            const spriteChoice = select.value ? { mode: 'note', noteId: select.value } : { mode: 'default' };
+            void run('Switching sprite set...', () => api.workshopDo('library', body({ action: 'use', spriteChoice })), 'Switched sprite set.');
+        });
+        const label = onStage ? row.spriteSet?.label : notes.find(note => note.id === noteId)?.name;
+        return h('div', { class: 'bk-ws-set' }, [
+            h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Sprite set' }), select]),
+            value ? h('p', { class: 'bk-ws-quiet', text: `Using ${label || 'Scenario Note'} sprites. Missing faces use Default.` }) : null,
+        ]);
+    }
+
     function draw() {
         const kept = root.querySelector('.bk-ws-adjust[open]');
         const live = active();
         const todo = missing();
-        const has = Boolean(p.faces?.[face]);
+        const has = cid ? Boolean(p.faces?.[face]) : own(face);
         const libraryRow = h('div', { class: 'bk-as-actions bk-ws-library' });
-        if (cid && canEdit && p.libraryCount) libraryRow.append(button('Use this set', { iconName: 'fa-box-open', className: 'bk-ws-use-set', disabled: busy, onclick: () => run('Copying your Library set...', () => api.workshopDo('library', body({ action: 'use' })), 'Copied your Library set into this campaign.') }));
+        if (cid && canEdit && p.libraryCount) libraryRow.append(button('Use this set', { iconName: 'fa-box-open', className: 'bk-ws-use-set', disabled: busy, onclick: () => run('Copying your Library set...', () => api.workshopDo('library', body({ action: 'use', ...(row.spriteSet ? { spriteChoice: row.spriteSet.mode === 'auto' ? { mode: 'auto' } : row.spriteSet.noteId ? { mode: 'note', noteId: row.spriteSet.noteId } : { mode: 'default' } } : {}) })), 'Copied your Library set into this campaign.') }));
         if (cid && canEdit && p.have && p.lib && !p.autoSave) libraryRow.append(button('Save to Library', { iconName: 'fa-bookmark', className: 'bk-ws-save-lib', disabled: busy, onclick: () => run('Saving to your Library...', () => api.workshopDo('library', body({ action: 'save' })), 'Saved to your Library for future campaigns.') }));
         const scopeRow = h('div', { class: 'bk-ws-scope', role: 'group', 'aria-label': 'Batch size' }, [['core', 'Core 6'], ['all', 'All 14']].map(([id, label]) => h('button', {
             type: 'button', class: 'bk-ws-scope-btn', dataset: { bkScope: id }, 'aria-pressed': String(scope === id), onclick: () => { scope = id; draw(); },
@@ -249,6 +287,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                 standPanel(kept),
                 h('div', { class: 'bk-ws-faces-col' }, [
                     gmPanel(),
+                    setPanel(),
                     sectionTitle('Expressions'),
                     h('div', { class: 'bk-ws-grid' }, faces.map(tile)),
                     faceRow,

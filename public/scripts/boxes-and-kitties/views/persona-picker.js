@@ -32,6 +32,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
     let presets = Array.isArray(notes?.notes) ? notes.notes : [];
     let selected = list.some(item => item.id === personas?.recentId) ? personas.recentId : NEW_ID;
     let noteIds = [];
+    let spriteSet = 'auto';
     let campaignNotes = '';
     let suggesting = false;
 
@@ -73,14 +74,25 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
             id: chosen.id,
             name: chosen.name,
             noteIds: [...noteIds],
+            spriteChoice: spriteSet === 'auto' || spriteSet === 'default' ? { mode: spriteSet } : { mode: 'note', noteId: spriteSet },
             ...(text ? { campaignNotes: text } : {}),
         };
+    }
+
+    // Auto uses the first chosen Scenario Note that has its own sprites, else the Default set.
+    function spriteLabel(chosen) {
+        const notes = (chosen.notes || []).filter(note => noteIds.includes(note.id));
+        const note = spriteSet === 'default' ? null : spriteSet === 'auto' ? notes.find(item => item.spriteCount > 0) : notes.find(item => item.id === spriteSet);
+        return note?.name || 'Default';
     }
 
     function pick(id, origin = 'programmatic') {
         const changed = id !== selected;
         selected = id;
-        if (changed) noteIds = [];
+        if (changed) {
+            noteIds = [];
+            spriteSet = 'auto';
+        }
         for (const option of options) option.setAttribute('aria-checked', String(option.dataset.bkPersona === id));
         if (changed) renderDetail();
         onChange?.(current(), { origin });
@@ -145,11 +157,31 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
         });
         const count = h('p', { class: 'bk-quiet bk-persona-note-count', text: noteCount(noteIds.length) });
         const boxes = [];
+        const spriteText = h('span', { class: 'bk-quiet bk-persona-sprite-using', 'data-i18n-ignore': 'true' });
+        const spritePick = h('select', { class: 'text_pole bk-input bk-persona-sprite-select', 'aria-label': 'Sprite set' });
+        spritePick.addEventListener('change', () => {
+            spriteSet = spritePick.value;
+            fillSprites();
+            onChange?.(current());
+        });
+
+        function fillSprites() {
+            if (spriteSet !== 'auto' && spriteSet !== 'default' && !noteIds.includes(spriteSet)) spriteSet = 'auto';
+            const chosenNotes = (chosen.notes || []).filter(note => noteIds.includes(note.id));
+            spritePick.replaceChildren(
+                h('option', { value: 'auto', text: 'Auto', selected: spriteSet === 'auto' }),
+                h('option', { value: 'default', text: 'Default', selected: spriteSet === 'default' }),
+                ...chosenNotes.map(note => h('option', { value: note.id, text: note.name, selected: spriteSet === note.id, 'data-i18n-ignore': 'true' })),
+            );
+            spriteText.textContent = `Using ${spriteLabel(chosen)} sprites`;
+        }
+        fillSprites();
 
         function refreshNotes() {
             const full = noteIds.length >= maxNotes;
             for (const box of boxes) box.disabled = full && !box.checked;
             count.textContent = noteCount(noteIds.length);
+            fillSprites();
             const next = previewPortrait(chosen, noteIds);
             setImageSource(portrait, next.url);
             portrait.dataset.bkPortraitFrom = next.from;
@@ -279,6 +311,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 h('legend', { class: 'bk-field-label', text: 'Scenario Notes' }),
                 count,
                 ...noteRows,
+                h('label', { class: 'bk-persona-sprite' }, [spriteText, spritePick]),
             ]) : null,
             h('p', { class: 'bk-persona-frozen', text: FROZEN_COPY }),
             h('label', { class: 'bk-field', for: 'bk-setup-campaign-notes' }, [
