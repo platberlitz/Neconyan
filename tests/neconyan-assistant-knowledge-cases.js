@@ -936,7 +936,7 @@ export const refreshedKnowledgeCases = [
     ['Can Add a spoken line change my dice roll or give me a free action in Boxes & Kitties?', 'bk.play-combat', 'spoken dialogue never changes dice, odds or effects'],
     ['How do Compile my powers and Party work in Boxes & Kitties battles?', 'bk.play-combat', 'Compile my powers turns freeform abilities into balanced server-checked moves'],
     ['How do target preview, Confirm move, Showdowns and Chases work in Boxes & Kitties battles?', 'bk.play-combat', 'Showdowns track Composure and Alibi, Chases track Stamina and Stamina lead'],
-    ['How do I install Art Packs or make custom portraits in Boxes & Kitties?', 'bk.lore-web-art', 'Art Packs, now a tab inside the Workshop'],
+    ['How do I install Art Packs or make custom portraits in Boxes & Kitties?', 'bk.lore-web-art', 'Art Packs, now the Packs tab inside the Workshop'],
     ['Where did Sprite & Background Studio go in Boxes & Kitties?', 'bk.lore-web-art', 'it replaced the old Sprite & Background Studio'],
     ['Can I attach Lorebooks or Web Search to a Boxes & Kitties campaign?', 'bk.lore-web-art', 'Lorebooks (optional)'],
     ['Can Custom narrator notes override Immutable hard rules in Boxes & Kitties?', 'bk.studio-prompts-perf', 'lower-priority tone and pacing guidance before Begin or during play without altering frozen rules'],
@@ -984,4 +984,7 @@ export const refreshedKnowledgeCases = [
     ['How does the Generate button work in Make your own scenario in Boxes & Kitties?', 'bk.setup-generate-surprise', 'nothing changes until you tap Use suggestion'],
     ['Can I give Surprise Me a brief like a fandom or premise in Boxes & Kitties?', 'bk.setup-generate-surprise', 'What kind of world, fandom or premise do you want?'],
     ['How many main characters can start in my party in Boxes & Kitties?', 'bk.setup-generate-surprise', 'Mark up to three characters as Main character'],
+    ['How do I mute the music in Boxes & Kitties or change the sound volume?', 'bk.sound-packs', 'the speaker button is Mute sound'],
+    ['How do I download all the optional music and art packs in Boxes & Kitties at once?', 'bk.sound-packs', 'Download all optional assets checks free space'],
+    ['Where can I see who made the Boxes & Kitties music, CC BY credits and licences?', 'bk.sound-packs', 'CC BY 4.0 tracks name their authors there'],
 ];
