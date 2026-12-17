@@ -73,7 +73,7 @@ test('phone Meower keeps character selection controls inside the screen at the l
     const addAll = page.getByRole('button', { name: 'Add all', exact: true });
     await addAll.click();
     await expect(addAll).toBeDisabled();
-    await expect(page.locator('.sbtw-invite-count')).toHaveText('12 invited');
+    await expect(page.locator('.sbtw-invite-count')).toHaveText('Invited: 12');
     await expect.poll(async () => [...(await readStore(account)).settings.sessions.legacy.invited].sort()).toEqual([...library].sort());
     const lines = await heading.evaluate(element => [...element.querySelectorAll('button')].map(control => {
         const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);

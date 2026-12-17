@@ -1,6 +1,7 @@
 // Shared storage validation and legacy import: no host, filesystem or DOM access.
 import { normalizeSettings } from './core.js';
 import { normalizeFeed } from './storage.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const MAX_STORE_BYTES = 128 * 1024 * 1024;
 export const MAX_FEED_BYTES = 20 * 1024 * 1024;
@@ -39,9 +40,12 @@ function checkJson(value, status = 400, depth = 0, parents = new Set()) {
     parents.delete(value);
 }
 
-export function sizeOf(value, limit, what) {
+export const STORE_TOO_LARGE = uiText('The Meower store is too large to save safely (128 MiB limit).');
+const FEED_TOO_LARGE = uiText('A Meower timeline is too large to save safely (20 MiB limit).');
+
+export function sizeOf(value, limit, message) {
     const json = JSON.stringify(value);
-    if (new TextEncoder().encode(json).byteLength > limit) fail(413, `${what} is too large to save safely.`);
+    if (new TextEncoder().encode(json).byteLength > limit) fail(413, message);
     return json;
 }
 
@@ -90,7 +94,7 @@ export function settingsFrom(raw, status = 500) {
 
 export function storeFrom(raw, { strict = false, status = 500 } = {}) {
     checkJson(raw, status);
-    sizeOf(raw, MAX_STORE_BYTES, 'The Meower store (128 MiB limit)');
+    sizeOf(raw, MAX_STORE_BYTES, STORE_TOO_LARGE);
     if (!isRecord(raw) || raw.format !== 1 || !Number.isSafeInteger(raw.revision) || raw.revision < 0
         || !isRecord(raw.settings) || !isRecord(raw.settings.sessions) || !isRecord(raw.feeds)) {
         fail(status, 'Your Meower data is damaged or from a newer version of Meower.');
@@ -106,7 +110,7 @@ export function storeFrom(raw, { strict = false, status = 500 } = {}) {
     const warnings = [];
     const feeds = Object.fromEntries(ids.map(id => {
         const source = raw.feeds[id];
-        sizeOf(source, MAX_FEED_BYTES, 'A Meower timeline (20 MiB limit)');
+        sizeOf(source, MAX_FEED_BYTES, FEED_TOO_LARGE);
         if (!isRecord(source) || source.version !== 1) fail(status, 'A saved timeline format is invalid or newer than this version.');
         let feed;
         try {
@@ -114,14 +118,14 @@ export function storeFrom(raw, { strict = false, status = 500 } = {}) {
         } catch (error) {
             fail(status, error.message);
         }
-        sizeOf(feed, MAX_FEED_BYTES, 'A Meower timeline (20 MiB limit)');
+        sizeOf(feed, MAX_FEED_BYTES, FEED_TOO_LARGE);
         if (strict && !preserves(source, feed)) fail(status, 'A Meower timeline contains invalid or unsupported rows. Nothing was saved.');
         if (!preserves(source, feed, true)) warnings.push('Saved timeline rows were repaired for display; the original saved bytes have not been changed.');
         return [id, feed];
     }));
     if (!preserves(raw.settings, settings, true)) warnings.push('Saved Meower settings were normalised for display; the original saved bytes have not been changed.');
     const store = { format: 1, revision: raw.revision, settings, feeds };
-    sizeOf(store, MAX_STORE_BYTES, 'The Meower store (128 MiB limit)');
+    sizeOf(store, MAX_STORE_BYTES, STORE_TOO_LARGE);
     return { store, warnings: [...new Set(warnings)] };
 }
 
@@ -164,7 +168,7 @@ function sessionFileName(session) {
 /** raw is the legacy extension settings. readFile('/user/files/...', byteLimit) returns bytes or null for a missing file. */
 export async function migrateLegacy(raw, readFile) {
     const settings = settingsFrom(raw);
-    if (raw !== undefined) sizeOf(raw, MAX_STORE_BYTES, 'The Meower store (128 MiB limit)');
+    if (raw !== undefined) sizeOf(raw, MAX_STORE_BYTES, STORE_TOO_LARGE);
     const warnings = [];
     const feeds = [];
     for (const [id, session] of Object.entries(settings.sessions)) {
@@ -203,11 +207,11 @@ export async function migrateLegacy(raw, readFile) {
         const repaired = normalizeFeed(combined);
         if (!preserves(combined, repaired, true)) warnings.push('Legacy timeline rows were repaired for display. The original legacy files will remain unchanged.');
         combined = repaired;
-        sizeOf(combined, MAX_FEED_BYTES, 'A Meower timeline (20 MiB limit)');
+        sizeOf(combined, MAX_FEED_BYTES, FEED_TOO_LARGE);
         feeds.push([id, combined]);
     }
     if (raw !== undefined && !preserves(raw, settings, true)) warnings.push('Legacy Meower settings were normalised for display. The original host settings will remain unchanged.');
     const store = { format: 1, revision: 0, settings, feeds: Object.fromEntries(feeds) };
-    sizeOf(store, MAX_STORE_BYTES, 'The Meower store (128 MiB limit)');
+    sizeOf(store, MAX_STORE_BYTES, STORE_TOO_LARGE);
     return { store, warnings: [...new Set(warnings)] };
 }

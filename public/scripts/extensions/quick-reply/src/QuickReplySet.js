@@ -284,6 +284,7 @@ export class QuickReplySet {
                 const subTitle = document.createElement('h4'); {
                     const entryName = qr.label;
                     const bookName = this.name;
+                    subTitle.setAttribute('data-i18n-ignore', '');
                     subTitle.textContent = `${bookName}: ${entryName}`;
                     dom.append(subTitle);
                 }

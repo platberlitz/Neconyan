@@ -18,6 +18,8 @@ import { createStorageTransport } from './storage-transport.js';
 import { checkChatReasoningEffort, getNativeReasoningRoute } from '../../../../chat-reasoning-capabilities.js';
 import { normalizeChatCompletionBooleanFields } from '../../../../chat-preset-request.js';
 import { resolveProfileRequestOverrides } from '../../../../connection-profile-request.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 // getContext() copies chatId / characterId / chatMetadata by value, so a cached reference
 // silently reads the wrong chat. Always resolve it fresh.
@@ -122,7 +124,7 @@ export function updateSession(sessionId, patch) {
     const settings = getSettings();
     const current = Object.hasOwn(settings.sessions, sessionId) ? settings.sessions[sessionId] : null;
     if (!current) {
-        throw new Error('That timeline session no longer exists.');
+        throw new Error(uiText('That timeline session no longer exists.'));
     }
     const merged = { ...current, ...patch, id: sessionId };
     if (Object.hasOwn(patch, 'name') && !Object.hasOwn(patch, 'defaultNameIndex')) {
@@ -212,7 +214,7 @@ export async function deleteSession(sessionId) {
     const settings = getSettings();
     const session = settings.sessions[sessionId];
     if (!session) {
-        throw new Error('That timeline session no longer exists.');
+        throw new Error(uiText('That timeline session no longer exists.'));
     }
     const fresh = getSettings();
     const sessions = { ...fresh.sessions };
@@ -230,11 +232,11 @@ export async function selectSession(sessionId, { personaId = null } = {}) {
     const before = getSettings();
     const session = before.sessions[sessionId];
     if (!session) {
-        throw new Error('That timeline session no longer exists.');
+        throw new Error(uiText('That timeline session no longer exists.'));
     }
     const targetPersonaId = personaId ?? session.personaId;
     if (targetPersonaId && !listPersonas().some(persona => persona.entityId === targetPersonaId)) {
-        throw new Error('That persona is no longer available.');
+        throw new Error(uiText('That persona is no longer available.'));
     }
     const changedPersona = targetPersonaId !== session.personaId;
     const sessions = changedPersona
@@ -293,7 +295,11 @@ export async function selectSession(sessionId, { personaId = null } = {}) {
                     activeSessionId: fresh.activeSessionId === sessionId ? before.activeSessionId : fresh.activeSessionId,
                     activeSessionByPersona: rolledBackByPersona,
                 });
-                throw new Error(`The host could not switch to that persona (${error.message}).`);
+                const frame = uiText('The host could not switch to that persona (${0}).');
+                const cause = error?.message || String(error);
+                throw Object.assign(new Error(formatLocaleSlots(frame, cause)), {
+                    messageParts: [formatLocaleSlots(ctx().translate(frame), ctx().translate(cause))],
+                });
             }
             console.warn('[Meower] the host switched persona but a listener reported an error', error);
         }
@@ -373,7 +379,7 @@ export async function currentAccounts(sessionId = ensureActiveSession().id) {
     const settings = getSettings();
     const session = settings.sessions[sessionId];
     if (!session) {
-        throw new Error('That timeline session no longer exists.');
+        throw new Error(uiText('That timeline session no longer exists.'));
     }
     const characters = await ensureCharacters();
     const persona = getPersona(session.personaId, session.scenarioNoteIds);
@@ -424,7 +430,11 @@ async function readJson(response, what) {
     const parsed = parseJson(text);
     if (parsed === null) {
         console.error(`[Meower] ${what} did not answer with JSON`, response.url, text.slice(0, 300));
-        throw new Error(`${what} answered with "${text.trim().slice(0, 40)}" instead of data. Is this Neconyan tab still signed in?`);
+        const frame = uiText('${0} answered with "${1}" instead of data. Is this Neconyan tab still signed in?');
+        const start = text.trim().slice(0, 40);
+        throw Object.assign(new Error(formatLocaleSlots(frame, what, start)), {
+            messageParts: [formatLocaleSlots(ctx().translate(frame), ctx().translate(what), start)],
+        });
     }
     return parsed;
 }
@@ -450,15 +460,15 @@ export async function uploadImage(file) {
     const context = ctx();
     const extension = IMAGE_TYPES.get(file?.type);
     if (!extension) {
-        throw new Error('That file is not a supported image.');
+        throw new Error(uiText('That file is not a supported image.'));
     }
     if (file.size > MAX_IMAGE_BYTES) {
-        throw new Error('That image is too large - the limit is 10 MB.');
+        throw new Error(uiText('That image is too large - the limit is 10 MB.'));
     }
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
     if (!hasImageSignature(bytes, file.type)) {
-        throw new Error('That file does not match its image type.');
+        throw new Error(uiText('That file does not match its image type.'));
     }
     let binary = '';
     for (const byte of bytes) {
@@ -472,11 +482,11 @@ export async function uploadImage(file) {
         signal: requestSignal(),
     });
     if (!response.ok) {
-        throw new Error(`Could not upload that image (${response.status})`);
+        throw new Error(formatLocaleSlots(uiText('Could not upload that image (${0})'), response.status));
     }
-    const { path } = await readJson(response, 'The image upload');
+    const { path } = await readJson(response, uiText('The image upload'));
     if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
-        throw new Error('The image upload did not return a valid path.');
+        throw new Error(uiText('The image upload did not return a valid path.'));
     }
     return path;
 }
@@ -533,7 +543,7 @@ export function listConnectionProfiles({ throwOnError = false } = {}) {
         return service.getSupportedProfiles() ?? [];
     } catch (error) {
         if (throwOnError) {
-            throw new Error('Connection Manager profiles could not be read.', { cause: error });
+            throw new Error(uiText('Connection Manager profiles could not be read.'), { cause: error });
         }
         return [];
     }
@@ -580,7 +590,7 @@ async function runNativeJob(kind, input, options) {
         const response = await fetch(url, { ...options, headers: { ...ctx().getRequestHeaders(), 'X-Neconyan-Account': account } });
         const data = await response.json();
         if (account !== user.getCurrentUserHandle()) throw new Error('account_changed');
-        if (!response.ok) throw Object.assign(new Error(data.error || 'Meower could not finish the request. Try again.'), { status: response.status });
+        if (!response.ok) throw Object.assign(new Error(data.error || uiText('Meower could not finish the request. Try again.')), { status: response.status });
         return data;
     };
     const run = createMeowerJobClient({ request, ...jobs, account, uuid: () => ctx().uuidv4(), pendingStorage: localStorage,
@@ -619,7 +629,7 @@ export async function regenerateAllProfiles(sessionId = ensureActiveSession().id
 export function clearStrangers(sessionId = ensureActiveSession().id) {
     const session = getSession(sessionId);
     if (!session) {
-        throw new Error('That timeline session no longer exists.');
+        throw new Error(uiText('That timeline session no longer exists.'));
     }
     const cleared = session.strangers.length;
     if (cleared) {

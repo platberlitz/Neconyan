@@ -9,7 +9,8 @@ import { SlashCommandEnumValue, enumTypes } from '../../slash-commands/SlashComm
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { download, equalsIgnoreCaseAndAccents, escapeHtml, getFileText, getSortableDelay, isFalseBoolean, isTrueBoolean, regexFromString, setInfoBlock, uuidv4 } from '../../utils.js';
 import { allowPresetScripts, allowScopedScripts, disallowPresetScripts, disallowScopedScripts, getCurrentPresetAPI, getCurrentPresetName, getRegexScripts, getScriptsByType, isPresetScriptsAllowed, isScopedScriptsAllowed, regex_placement, RegexProvider, runRegexScript, saveScriptsByType, SCRIPT_TYPE_UNKNOWN, SCRIPT_TYPES, substitute_find_regex } from './engine.js';
-import { t, translate } from '../../i18n.js';
+import { localizeMessage, t, translate } from '../../i18n.js';
+import { shownError } from '../../shown-error.js';
 import { accountStorage } from '../../util/AccountStorage.js';
 import { getPresetManager } from '../../preset-manager.js';
 import { countRegexMatches, filterRegexScriptRows, setupRegexEditorHelpers } from './helpers.js';
@@ -284,7 +285,7 @@ class RegexPresetManager {
                         return foundId;
                     }
 
-                    !quiet && toastr.warning(`Regex preset "${name}" not found`);
+                    !quiet && toastr.warning(t`Regex preset "${name}" not found`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
                     return '';
                 }
 
@@ -464,7 +465,7 @@ class RegexPresetManager {
         }
 
         const presetName = extension_settings.regex_presets[presetIndex].name;
-        const confirm = await Popup.show.confirm(t`Are you sure you want to delete this regex preset?`, presetName);
+        const confirm = await Popup.show.confirm(t`Are you sure you want to delete this regex preset?`, `<span data-i18n-ignore>${escapeHtml(presetName)}</span>`);
         if (!confirm) {
             return;
         }
@@ -935,7 +936,7 @@ function setupRegexAiDraft(editorHtml, { draft }) {
                 return;
             }
             if (!result.ok) {
-                status.textContent = translate(result.error);
+                status.textContent = localizeMessage(result.error);
                 return;
             }
             applyRegexDraft(root, result.draft);
@@ -958,7 +959,7 @@ function setupRegexAiDraft(editorHtml, { draft }) {
             console.warn('[Regex] Drafting a rule failed', error);
             const reason = String(error?.cause?.message || error?.message || '').trim();
             status.textContent = reason
-                ? t`The model could not draft a rule: ${reason}`
+                ? t`The model could not draft a rule: ${shownError(reason)}`
                 : t`The model could not draft a rule. Check the connection and try again.`;
         } finally {
             if (controller === ownController) {
@@ -1277,7 +1278,7 @@ export function executeRegexScriptForDebugging(script, text) {
         originalRegex = regexFromString(script.findRegex);
         if (!originalRegex) throw new Error('Invalid regex string');
     } catch (e) {
-        err = `Compile error: ${e.message}`;
+        err = t`Compile error: ${shownError(e)}`;
         return { output: text, highlightedOutput: escapeHtml(text), error: err, charsCaptured: 0, charsAdded: 0, charsRemoved: 0 };
     }
 
@@ -1362,7 +1363,7 @@ export function executeRegexScriptForDebugging(script, text) {
         outputText += trailingText;
         highlightedOutput += escapeHtml(trailingText);
     } catch (e) {
-        err = (err ? err + '; ' : '') + `Replace error: ${e.message}`;
+        err = t`Replacement failed: ${shownError(e)}`;
         outputText = text; // Fallback
         highlightedOutput = escapeHtml(text);
     }
@@ -1426,8 +1427,8 @@ function populateDebuggerRuleList(container) {
 
         ruleElement.attr('data-id', script.id);
         // @ts-ignore
-        ruleElement.find('.rule-name').text(script.scriptName);
-        ruleElement.find('.rule-regex').text(script.findRegex);
+        ruleElement.find('.rule-name').attr('data-i18n-ignore', '').text(script.scriptName);
+        ruleElement.find('.rule-regex').attr('data-i18n-ignore', '').text(script.findRegex);
         // @ts-ignore
         ruleElement
             .find('.rule-scope')
@@ -1552,7 +1553,7 @@ async function onRegexDebuggerOpenClick() {
                 // Set the ID on the TOP-LEVEL element that is being appended.
                 stepElement.find('>:first-child').attr('id', `step-result-${script.id}`);
                 const stepHeader = stepElement.find('.step-header');
-                stepHeader.find('strong').text(t`After:` + ` ${script.scriptName}`);
+                stepHeader.find('strong').attr('data-i18n-ignore', '').text(t`After:` + ` ${script.scriptName}`);
 
                 const metricsHtml = '<span class="step-metrics">' + t`Captured:` + ` ${result.charsCaptured}, ` + t`Added:` + ` +${result.charsAdded}, ` + t`Removed:` + ` -${result.charsRemoved}</span>`;
                 stepHeader.append(metricsHtml);
@@ -1629,7 +1630,7 @@ async function onRegexDebuggerOpenClick() {
             const scriptId = ruleElement.data('id');
             const scriptName = ruleElement.find('.rule-name').text();
 
-            const link = $(`<a href="#">${escapeHtml(scriptName)}</a>`);
+            const link = $(`<a href="#" data-i18n-ignore>${escapeHtml(scriptName)}</a>`);
             link.data('target-id', `step-result-${scriptId}`);
 
             link.on('click', function (e) {
@@ -1771,7 +1772,7 @@ function runRegexCallback(args, value) {
         }
     }
 
-    toastr.warning(`Regex script "${scriptName}" not found.`);
+    toastr.warning(t`Regex script "${scriptName}" not found.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
     return value;
 }
 
@@ -2414,7 +2415,7 @@ export async function init() {
             const script = scripts.find(s => equalsIgnoreCaseAndAccents(s.scriptName, name));
 
             if (!script) {
-                toastr.warning(`Regex script "${name}" not found.`);
+                toastr.warning(t`Regex script "${name}" not found.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
                 return '';
             }
 

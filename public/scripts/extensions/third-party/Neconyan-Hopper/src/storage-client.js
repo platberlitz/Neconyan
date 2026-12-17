@@ -2,6 +2,7 @@ import { normalizeSettings } from './core.js';
 import { mergeStore, normalizeFeed } from './storage.js';
 import { browserRecovery } from './recovery.js';
 import { storeFrom } from './storage-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 const clone = value => structuredClone(value);
 function equal(a, b) {
@@ -23,19 +24,19 @@ function preparedFeed(feed) {
 }
 
 function envelope(raw) {
-    if (typeof raw?.account !== 'string' || !raw.account.trim()) throw new Error('Meower storage did not say which account is signed in. Reload Meower.');
+    if (typeof raw?.account !== 'string' || !raw.account.trim()) throw new Error(uiText('Meower storage did not say which account is signed in. Reload Meower.'));
     return { ...storeFrom(raw).store, account: raw.account };
 }
 
 function validateCandidate(candidate) {
     for (const feed of Object.values(candidate.feeds)) {
         if (new TextEncoder().encode(JSON.stringify(feed)).length > 20 * 1024 * 1024) {
-            throw new Error('The feed is too large to save safely (20 MiB limit).');
+            throw new Error(uiText('A Meower timeline is too large to save safely (20 MiB limit).'));
         }
-        if (!equal(feed, normalizeFeed(feed))) throw new Error('Some posts in this timeline are damaged or from an unsupported version. Export recovery before replacing it.');
+        if (!equal(feed, normalizeFeed(feed))) throw new Error(uiText('Some posts in this timeline are damaged or from an unsupported version. Export recovery before replacing it.'));
     }
     if (new TextEncoder().encode(JSON.stringify(candidate)).length > 128 * 1024 * 1024) {
-        throw new Error('The Meower store is too large to save safely (128 MiB limit).');
+        throw new Error(uiText('The Meower store is too large to save safely (128 MiB limit).'));
     }
 }
 
@@ -93,9 +94,9 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
     }
     function fail(error) { report('error', error.message); return error; }
     function ready() {
-        if (disposed) throw new Error('This Meower storage session has ended. Reload Meower before editing.');
+        if (disposed) throw new Error(uiText('This Meower storage session has ended. Reload Meower before editing.'));
         if (stopped) throw new Error('The signed-in account changed. Reload Meower before continuing.');
-        if (!local) throw new Error('Open Meower storage before editing.');
+        if (!local) throw new Error(uiText('Open Meower storage before editing.'));
     }
     function checkAccount(raw) {
         if (base && raw.account !== base.account) {
@@ -107,7 +108,7 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
         const raw = await request('GET', undefined, revision);
         checkAccount(raw);
         if (raw.unchanged && (!base || revision !== base.revision || raw.revision !== revision)) {
-            throw new Error('Meower storage sent back an unexpected version of your data. Reload Meower.');
+            throw new Error(uiText('Meower storage sent back an unexpected version of your data. Reload Meower.'));
         }
         return raw.unchanged ? clone(base) : envelope(raw);
     }
@@ -143,7 +144,7 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
                     .filter(([key]) => !['activeSessionId', 'activeSessionByPersona'].includes(key)));
                 if (!equal(checked.feeds, remote.feeds) || !equal(withoutSelection(checked.settings), withoutSelection(remote.settings))) {
                     blocked = true;
-                    throw new Error('A save response was lost and newer saved changes no longer contain that edit. Export recovery or explicitly discard it; it will not be replayed automatically.');
+                    throw new Error(uiText('A save response was lost and newer saved changes no longer contain that edit. Export recovery or explicitly discard it; it will not be replayed automatically.'));
                 }
                 return remote;
             }
@@ -161,11 +162,11 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
             if (!uncertain) await persist({ ...entry, attempted: false });
         }
         blocked = true;
-        throw new Error('Meower keeps changing on another device. Your changes are kept for recovery; reload or export them.');
+        throw new Error(uiText('Meower keeps changing on another device. Your changes are kept for recovery; reload or export them.'));
     }
     async function save() {
         ready();
-        if (blocked) throw new Error('Resolve or discard the conflicting changes before saving again.');
+        if (blocked) throw new Error(uiText('Resolve or discard the conflicting changes before saving again.'));
         await durable;
         const uncertain = memoryPending.get(`${owner}:flush`);
         if (uncertain?.attempted) {
@@ -229,7 +230,7 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
             initialising = (async () => {
                 base = await readRemote();
                 releaseOwner ??= await recovery.claimOwner?.(owner);
-                if (releaseOwner === null) throw new Error('This recovery owner is already active in another tab.');
+                if (releaseOwner === null) throw new Error(uiText('This recovery owner is already active in another tab.'));
                 local = clone(base);
                 const claims = [];
                 try {
@@ -238,13 +239,13 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
                     for (const other of new Set(captured.map(entry => entry.owner))) {
                         if (captured.some(entry => entry.owner === other && !entry.ownerProtected)) {
                             blocked = true;
-                            fail(new Error('A pending recovery owner did not hold a Web Lock. Its copies are kept for export; automatic recovery is blocked.'));
+                            fail(new Error(uiText('A pending recovery owner did not hold a Web Lock. Its copies are kept for export; automatic recovery is blocked.')));
                             return clone(local.settings);
                         }
                         const release = await recovery.claimOwner?.(other);
                         if (release === undefined) {
                             blocked = true;
-                            fail(new Error('Browser recovery ownership cannot be checked without Web Locks. Pending copies are kept for export; automatic recovery is blocked.'));
+                            fail(new Error(uiText('Browser recovery ownership cannot be checked without Web Locks. Pending copies are kept for export; automatic recovery is blocked.')));
                             return clone(local.settings);
                         }
                         if (release) { claims.push(release); recoverable.add(other); }
@@ -304,14 +305,14 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
         },
         feed(sessionId) {
             ready();
-            if (!Object.hasOwn(local.feeds, sessionId)) throw new Error('That timeline session no longer exists.');
+            if (!Object.hasOwn(local.feeds, sessionId)) throw new Error(uiText('That timeline session no longer exists.'));
             const result = clone(local.feeds[sessionId]);
             views.set(result, clone(result));
             return result;
         },
         queue(feed, sessionId, delay = 1200) {
             client.feed(sessionId);
-            if (feed.epoch !== local.feeds[sessionId].epoch) throw fail(new Error('This timeline was reset. Reload it before editing.'));
+            if (feed.epoch !== local.feeds[sessionId].epoch) throw fail(new Error(uiText('This timeline was reset. Reload it before editing.')));
             const before = withFeed(local, sessionId, views.get(feed) ?? local.feeds[sessionId]);
             const candidate = withFeed(local, sessionId, preparedFeed(feed));
             if (!equal(candidate.feeds[sessionId], normalizeFeed(candidate.feeds[sessionId]))) {
@@ -464,10 +465,10 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
                     const writable = new Set([owner]);
                     for (const other of new Set(captured.map(entry => entry.owner).filter(value => value !== owner))) {
                         if (captured.some(entry => entry.owner === other && !entry.ownerProtected)) {
-                            throw new Error('A recovery owner did not hold a Web Lock. Export its copies before resolving them explicitly.');
+                            throw new Error(uiText('A recovery owner did not hold a Web Lock. Export its copies before resolving them explicitly.'));
                         }
                         const release = await recovery.claimOwner?.(other);
-                        if (release === undefined) throw new Error('Recovery ownership cannot be checked without Web Locks. No copies were discarded.');
+                        if (release === undefined) throw new Error(uiText('Recovery ownership cannot be checked without Web Locks. No copies were discarded.'));
                         if (release) { claims.push(release); writable.add(other); }
                     }
                     const remote = await readRemote();
@@ -494,7 +495,7 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
                 throw error;
             }
             publishStatus();
-            if (draftConflicts.has(scope)) throw new Error('Several tabs have different drafts. Export recovery to keep every version before choosing one.');
+            if (draftConflicts.has(scope)) throw new Error(uiText('Several tabs have different drafts. Export recovery to keep every version before choosing one.'));
             draftReads.set(scope, entries.map(item => item.token));
             return clone(entries.find(item => item.value !== null)?.value ?? null);
         },
@@ -507,7 +508,7 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
                 validateDraft(value);
                 unsavedDrafts.set(scope, clone(value));
                 const storage = drafts();
-                if (!storage) throw new Error('Your browser cannot save Meower drafts right now.');
+                if (!storage) throw new Error(uiText('Your browser cannot save Meower drafts right now.'));
                 const prior = storage.getItem(key);
                 const supersedes = [...new Set([...(prior ? JSON.parse(prior).supersedes ?? [] : []), ...(draftReads.get(scope) ?? [])])];
                 storage.setItem(key, JSON.stringify({ scope, owner, value, key, token: id(), supersedes }));
@@ -555,7 +556,7 @@ export function createStorageClient({ request, recovery = browserRecovery(), dra
     events.addEventListener?.('storage', onStorage);
     function draftEntries(scope) {
         const storage = drafts();
-        if (!storage) throw new Error('Your browser cannot save Meower drafts right now.');
+        if (!storage) throw new Error(uiText('Your browser cannot save Meower drafts right now.'));
         const entries = [];
         for (let index = 0; index < storage.length; index += 1) {
             const key = storage.key(index);
@@ -578,7 +579,7 @@ function validateDraft(value) {
         || !(draft.poll === null || (Array.isArray(draft.poll) && draft.poll.every(item => typeof item === 'string')))
         || !Array.isArray(value.replies) || !value.replies.every(item => Array.isArray(item) && item.length === 2
             && typeof item[0] === 'string' && typeof item[1] === 'string')) {
-        throw new Error('The saved draft is damaged or from a newer version of Meower. Export recovery before replacing it.');
+        throw new Error(uiText('The saved draft is damaged or from a newer version of Meower. Export recovery before replacing it.'));
     }
     for (const [key] of value.replies) JSON.parse(key);
 }

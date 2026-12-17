@@ -1,4 +1,5 @@
 import { debounce_timeout } from '../../constants.js';
+import { uiText } from '../../ui-text.js';
 import { debounceAsync, splitRecursive } from '../../utils.js';
 import { getPreviewString, saveTtsProviderSettings } from './index.js';
 
@@ -106,7 +107,7 @@ export class KokoroTtsProvider {
                 // Create a promise that will resolve when initialization completes
                 const initPromise = new Promise((initResolve, initReject) => {
                     const timeoutId = setTimeout(() => {
-                        initReject(new Error('Worker initialization timed out'));
+                        initReject(new Error(uiText('Worker initialization timed out')));
                     }, 600000); // 600 second timeout
 
                     this.pendingRequests.set('initialization', {
@@ -311,7 +312,7 @@ export class KokoroTtsProvider {
         }
 
         if (!this.ready || !this.worker) {
-            throw new Error('Failed to initialize TTS engine');
+            throw new Error(uiText('Failed to initialize TTS engine'));
         }
 
         if (text.trim().length === 0) {

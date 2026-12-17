@@ -2,6 +2,10 @@ import { saveTtsProviderSettings } from './index.js';
 import { event_types, eventSource, getRequestHeaders } from '/script.js';
 import { SECRET_KEYS, secret_state, writeSecret } from '/scripts/secrets.js';
 import { getBase64Async } from '/scripts/utils.js';
+import { t } from '../../i18n.js';
+import { formatLocaleSlots } from '../../localization-format.js';
+import { shownError } from '../../shown-error.js';
+import { uiText } from '../../ui-text.js';
 export { ElevenLabsTtsProvider };
 
 class ElevenLabsTtsProvider {
@@ -214,6 +218,7 @@ class ElevenLabsTtsProvider {
             selectedFilesListElement.innerHTML = '';
             for (const file of audioFilesInput.files) {
                 const listItem = document.createElement('div');
+                listItem.setAttribute('data-i18n-ignore', '');
                 listItem.textContent = file.name;
                 selectedFilesListElement.appendChild(listItem);
             }
@@ -238,7 +243,7 @@ class ElevenLabsTtsProvider {
                 voiceCloningDescriptionInput.value = '';
                 voiceCloningLabelsInput.value = '';
             } catch (error) {
-                toastr.error(`Could not clone the voice: ${error.message}`);
+                toastr.error(t`Could not clone the voice: ${shownError(error)}`);
             }
         });
 
@@ -258,7 +263,7 @@ class ElevenLabsTtsProvider {
             elevenVoice => elevenVoice.name == voiceName,
         )[0];
         if (!match) {
-            throw `TTS Voice name ${voiceName} not found in ElevenLabs account`;
+            throw formatLocaleSlots(uiText('TTS Voice name ${0} not found in ElevenLabs account'), String(voiceName));
         }
         return match;
     }
@@ -406,7 +411,7 @@ class ElevenLabsTtsProvider {
     async addVoice(name, description, labels) {
         const audioFilesInput = /** @type {HTMLInputElement} */ (document.getElementById('elevenlabs_tts_audio_files'));
         if (!(audioFilesInput instanceof HTMLInputElement) || audioFilesInput.files.length === 0) {
-            throw new Error('No audio files selected for voice cloning.');
+            throw new Error(uiText('No audio files selected for voice cloning.'));
         }
 
         const data = {

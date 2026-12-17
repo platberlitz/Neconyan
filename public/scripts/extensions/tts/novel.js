@@ -82,7 +82,9 @@ class NovelTtsProvider {
         let voiceSelect = $('#tts-novel-custom-voices-select');
         voiceSelect.empty();
         this.settings.customVoices.forEach(voice => {
-            voiceSelect.append(new Option(voice, voice));
+            const option = new Option(voice, voice);
+            option.setAttribute('data-i18n-ignore', '');
+            voiceSelect.append(option);
         });
     }
 
@@ -160,7 +162,7 @@ class NovelTtsProvider {
             { name: 'Raid', voice_id: 'Raid', lang: 'en-US', preview_url: false },
             { name: 'Pega', voice_id: 'Pega', lang: 'en-US', preview_url: false },
             { name: 'Lam', voice_id: 'Lam', lang: 'en-US', preview_url: false },
-        ];
+        ].map(voice => ({ ...voice, translatable: true }));
 
         // Add in custom voices to the map
         let addVoices = this.settings.customVoices.map(voice =>

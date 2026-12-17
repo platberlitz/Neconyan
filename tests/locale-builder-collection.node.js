@@ -144,6 +144,25 @@ test('the catalogue does not collect HTTP header names', () => {
     }
 });
 
+test('captions inside event callbacks and helpers named like string methods are collected', () => {
+    const scratch = makeFixtureTree({
+        'public/scripts/callbacks.js': [
+            'button.addEventListener(\'click\', () => { status.value = busy ? \'Saving from a callback...\' : \'\'; });',
+            'replace(\'Passed to a helper called replace.\');',
+            '\'a\'.replace(\'Some words\', \'Other words\');',
+        ].join('\n'),
+    });
+    try {
+        const keys = listFixture(scratch);
+        assert.ok(keys.has('Saving from a callback...'));
+        assert.ok(keys.has('Passed to a helper called replace.'));
+        assert.ok(!keys.has('Some words'));
+        assert.ok(!keys.has('Other words'));
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+});
+
 test('a scoped caption does not also collect its legacy fallback lookup key', () => {
     const keys = new Set(collectedKeys());
     assert.ok(keys.has('scoped.ica.panel_empty_auto'));

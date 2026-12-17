@@ -1,5 +1,9 @@
 import { getRequestHeaders } from '../../../script.js';
 import { oai_settings } from '../../openai.js';
+import { t } from '../../i18n.js';
+import { formatLocaleSlots } from '../../localization-format.js';
+import { shownError } from '../../shown-error.js';
+import { uiText } from '../../ui-text.js';
 import { isValidUrl } from '../../utils.js';
 import { getPreviewString, saveTtsProviderSettings } from './index.js';
 
@@ -81,7 +85,7 @@ export class GoogleNativeTtsProvider {
         const match = this.voices.find(voice => voice.name === voiceName || voice.voice_id === voiceName);
 
         if (!match) {
-            throw `TTS Voice name ${voiceName} not found`;
+            throw formatLocaleSlots(uiText('TTS Voice name ${0} not found'), String(voiceName));
         }
         return match;
     }
@@ -152,7 +156,7 @@ export class GoogleNativeTtsProvider {
             this.audioElement.onended = () => URL.revokeObjectURL(url);
         } catch (error) {
             console.error('TTS Preview Error:', error);
-            toastr.error(`Could not generate preview: ${error.message}`);
+            toastr.error(t`Could not generate preview: ${shownError(error)}`);
         }
     }
 

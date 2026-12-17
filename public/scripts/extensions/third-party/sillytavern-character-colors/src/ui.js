@@ -15,6 +15,7 @@ import { createRestoreSnapshot, redo, saveHistory, showUndoToast, undo } from '.
 import { applyChatColorMarkupCleanup, applyEscapedQuoteRepair, countChatEscapedQuoteRepairs } from './message-cleanup.js';
 import { applyFastColorUiUpdates, applyLiveColorChangesFromSnapshot, applyToolCallMessageRepair, areChatBindingsEqual, captureChatBinding, captureEffectiveColorSnapshot, colorizeMessages, commit, flushChatSave, flushColorStateSave, queueColorStateSave, recolorAllMessages, repaintDomAfterCharacterDataChange } from './live-colors.js';
 import { populateProfileDropdown } from './llm.js';
+import { keepNames, t, translate, viewingModeName } from './localize.js';
 import { getTransientNarratorCount, getNarratorVisual, normalizeNarratorStyle, setNarratorStyle } from './narrator-style.js';
 import { applyGradientPreset, applyThemeReadabilityAndBrightness, buildCharacterEntry, collectDuplicateColorKeys, createGradientRandomMasterSeed, createRandomGradient, deleteColorPreset, deleteCustomPalette, detectTheme, flipColorsForTheme, generateCustomPaletteFromWords, getBaseColor, getCustomPaletteMeta, getCustomPalettes, getEntryEffectiveColor, getNextColor, getPerceptualConflictReport, getPersonaName, getPresets, invalidateThemeCache, loadColorPreset, refreshPaletteDropdown, refreshPresetDropdown, regenerateAllColors, regenerateAllGradients, removeCharacterKeys, repairPerceptualConflicts, resolveColorPresetName, saveColorPreset, saveCustomPalette, setEntryFromBaseColor, setEntryGradient, showHarmonyPopup, suggestColorForName, swapEntryColorData, syncAllEffectiveColors } from './palettes.js';
 import { injectPrompt, updateSystemPromptDisplay } from './prompts.js';
@@ -26,6 +27,8 @@ import { buildStylePackEnvelope } from './style-pack-adapter.js';
 import { escapeAttr, formatCleanedMessagesToast, formatEscapedQuoteRepairToast, formatDeletedCharactersToast, formatRandomizedColorsToast, formatRestoredTablesToast, formatSetGroupToast, getGoogleFontFamily, htmlToNode, normalizeCharacterEntry, normalizeEntryGradientGenerator, normalizeGoogleFontName, normalizeHexColor, normalizeManualColorInput, toast } from './utils.js';
 import { AUTO_HIGH_ATTRIBUTION_CONFIDENCE, cancelStreamingAttributionVerification, clearAutoAttributionVerificationQueue, getAttributionVerifyPasses, queueAutoAttributionVerificationForRenderedMessages, runAttributionVerification, verifyLatestAttributionsWithLLM, verifyVisibleAttributionsWithLLM } from './verify.js';
 import { getCharacterChatName } from '../../../../character-names.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const DYNAMIC_CONTROL_HELP_TEXT = Object.freeze({
     '.dc-char-select': 'Select this character for bulk actions.',
@@ -274,15 +277,22 @@ async function confirmReviewedAction({ title, description, detailsHtml = '', con
 }
 
 function formatScopeName(scope) {
-    if (scope === 'chat') return 'Per chat';
-    if (scope === 'global') return 'Global';
-    return 'Per card';
+    if (scope === 'chat') return translate('Per chat');
+    if (scope === 'global') return translate('Global');
+    return translate('Per card');
 }
 
 function formatDate(value) {
-    if (!value) return 'Not saved yet';
+    if (!value) return translate('Not saved yet');
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? 'Unknown date' : date.toLocaleString();
+    return Number.isNaN(date.getTime()) ? translate('Unknown date') : date.toLocaleString();
+}
+
+/** The first names of a list, as written, and how many more there are. */
+function buildNameListHtml(names, limit) {
+    const shown = names.slice(0, limit).join(', ');
+    const text = names.length > limit ? t`${shown} and ${names.length - limit} more` : shown;
+    return `<p class="dc-review-names" data-i18n-ignore>${escapeHtml(text)}</p>`;
 }
 
 function getGradientPresentation(entry, options = {}) {
@@ -864,7 +874,7 @@ export function updateLegend() {
              const presentation = getGradientPresentation(v, { target: 'ui' });
             const gradientClasses = presentation ? ` dc-gradient-legend-item ${presentation.classes}` : '';
             const gradientAttributes = presentation ? ` ${presentation.dataAttributes}` : '';
-            return `<div class="dc-legend-character${gradientClasses}"${gradientAttributes} style="display:flex;align-items:center;gap:4px;"><span class="dc-legend-swatch${presentation ? ' dc-gradient-surface' : ''}"${gradientAttributes} style="width:8px;height:8px;border-radius:50%;${escapeAttr(buildGradientSurfaceStyle(v))}"></span><span class="dc-legend-name${presentation ? ' dc-gradient-text' : ''}"${gradientAttributes} style="${escapeAttr(buildGradientSurfaceStyle(v, { text: true }) + getTypographyStyle(v))}">${escapeHtml(v.name)}</span><span style="opacity:0.5;font-size:0.8em;">${v.dialogueCount || 0}</span></div>`;
+            return `<div class="dc-legend-character${gradientClasses}"${gradientAttributes} style="display:flex;align-items:center;gap:4px;"><span class="dc-legend-swatch${presentation ? ' dc-gradient-surface' : ''}"${gradientAttributes} style="width:8px;height:8px;border-radius:50%;${escapeAttr(buildGradientSurfaceStyle(v))}"></span><span class="dc-legend-name${presentation ? ' dc-gradient-text' : ''}"${gradientAttributes} style="${escapeAttr(buildGradientSurfaceStyle(v, { text: true }) + getTypographyStyle(v))}" data-i18n-ignore>${escapeHtml(v.name)}</span><span style="opacity:0.5;font-size:0.8em;">${v.dialogueCount || 0}</span></div>`;
         }).join('') + (narrator ? (() => {
             const presentation = getGradientPresentation(narrator, { target: 'ui' });
             const gradientClasses = presentation ? ` dc-gradient-legend-item ${presentation.classes}` : '';
@@ -872,7 +882,7 @@ export function updateLegend() {
             const countLabel = narratorCount === null ? 'Visual only' : String(narratorCount);
             return `<div class="dc-legend-section-label">Narration</div><div class="dc-legend-character dc-legend-narration${gradientClasses}"${gradientAttributes} style="display:flex;align-items:center;gap:4px;"><span class="dc-legend-swatch${presentation ? ' dc-gradient-surface' : ''}"${gradientAttributes} style="width:8px;height:8px;border-radius:50%;${escapeAttr(buildGradientSurfaceStyle(narrator))}"></span><span class="dc-legend-name${presentation ? ' dc-gradient-text' : ''}"${gradientAttributes} style="${escapeAttr(buildGradientSurfaceStyle(narrator, { text: true }) + getTypographyStyle(narrator))}">Narration</span><span style="opacity:0.5;font-size:0.8em;">${escapeHtml(countLabel)}</span></div>`;
         })() : '') + (omittedEntryCount
-        ? `<p class="dc-list-limit">${omittedEntryCount} additional character${omittedEntryCount === 1 ? '' : 's'} omitted from the floating legend.</p>`
+        ? `<p class="dc-list-limit">${t`Characters not shown in the floating legend: ${omittedEntryCount}.`}</p>`
         : '');
     legend.style.display = visible ? 'block' : 'none';
     if (focusSelector && visible) legend.querySelector(focusSelector)?.focus({ preventScroll: true });
@@ -914,21 +924,21 @@ export async function showStatsPopup() {
         const presentation = getGradientPresentation(statEntry);
         const gradientClasses = presentation ? ` ${presentation.classes}` : '';
         const gradientAttributes = presentation ? ` ${presentation.dataAttributes}` : '';
-        return `<div class="dc-stats-character${gradientClasses}"${gradientAttributes}><span class="dc-stats-name${presentation ? ' dc-gradient-text' : ''}"${gradientAttributes} style="${escapeAttr(buildGradientSurfaceStyle(statEntry, { text: true }))}${fontStyle}">${escapeHtml(s.name)}</span><div class="dc-stats-track" aria-hidden="true"><div class="dc-stats-bar${presentation ? ' dc-gradient-surface' : ''}"${gradientAttributes} style="width:${s.count / maxCount * 100}%;${escapeAttr(buildGradientSurfaceStyle(statEntry))}"></div></div><span class="dc-stats-value">${s.count} (${s.pct}%)</span></div>`;
+        return `<div class="dc-stats-character${gradientClasses}"${gradientAttributes}><span class="dc-stats-name${presentation ? ' dc-gradient-text' : ''}"${gradientAttributes} style="${escapeAttr(buildGradientSurfaceStyle(statEntry, { text: true }))}${fontStyle}" data-i18n-ignore>${escapeHtml(s.name)}</span><div class="dc-stats-track" aria-hidden="true"><div class="dc-stats-bar${presentation ? ' dc-gradient-surface' : ''}"${gradientAttributes} style="width:${s.count / maxCount * 100}%;${escapeAttr(buildGradientSurfaceStyle(statEntry))}"></div></div><span class="dc-stats-value">${s.count} (${s.pct}%)</span></div>`;
     }).join('');
     const narratorCount = getTransientNarratorCount(getContext()?.chat);
     const narrationHtml = narrator ? (() => {
         const presentation = getGradientPresentation(narrator);
         const gradientClasses = presentation ? ` ${presentation.classes}` : '';
         const gradientAttributes = presentation ? ` ${presentation.dataAttributes}` : '';
-        const value = narratorCount === null ? 'Visual only; no reliable count available' : `${narratorCount} tagged narration span${narratorCount === 1 ? '' : 's'}`;
+        const value = narratorCount === null ? 'Visual only; no reliable count available' : t`Tagged narration spans: ${narratorCount}`;
         return `<div class="dc-stats-narration${gradientClasses}"${gradientAttributes}><span class="dc-stats-name${presentation ? ' dc-gradient-text' : ''}"${gradientAttributes} style="${escapeAttr(buildGradientSurfaceStyle(narrator, { text: true }) + getTypographyStyle(narrator))}">Narration</span><span class="dc-stats-value">${escapeHtml(value)}</span></div>`;
     })() : '';
     const html = `${dialogueHtml}${narrationHtml ? `<div class="dc-stats-section-label">Narration</div>${narrationHtml}` : ''}`;
     await openDecisionDialog({
         title: 'Dialogue activity',
         description: 'Dialogue percentages exclude narration. Narration is shown separately and counted only when saved tags identify it safely.',
-        detailsHtml: `<div class="dc-stats-list">${html}</div>${omittedCount ? `<p class="dc-list-limit">${omittedCount} additional character${omittedCount === 1 ? '' : 's'} omitted from this bounded view.</p>` : ''}`,
+        detailsHtml: `<div class="dc-stats-list">${html}</div>${omittedCount ? `<p class="dc-list-limit">${t`Characters not shown here: ${omittedCount}.`}</p>` : ''}`,
         choices: [{ value: 'close', label: 'Close', primary: true }],
     });
 }
@@ -949,7 +959,7 @@ export async function showStorageManager() {
         const groupProfileCount = Object.keys(entry.groupProfiles || {}).length;
         const names = Object.values(colors).map(v => v.name).filter(Boolean).slice(0, 3);
         const isCurrent = k === currentKey;
-        const scope = k === 'dc_global' ? 'Global' : k.startsWith('dc_chat_') ? 'Per chat' : 'Per card';
+        const scope = formatScopeName(k === 'dc_global' ? 'global' : k.startsWith('dc_chat_') ? 'chat' : 'card');
         const identity = names.length ? names.join(', ') + (colorCount > 3 ? ` (+${colorCount - 3})` : '') : getStorageLabelForKey(k);
         const label = `${scope}: ${identity}`;
         const sizeStr = size < 1024 ? `${size} B` : `${(size / 1024).toFixed(1)} KB`;
@@ -959,7 +969,7 @@ export async function showStorageManager() {
 
     const rows = entries.map(e => {
         const tag = e.isCurrent ? '<span class="dc-current-badge">Active</span>' : '';
-        return `<label class="dc-storage-row${e.isCurrent ? ' dc-storage-current' : ''}"><input type="checkbox" class="dc-dialog-select" data-value="${escapeAttr(e.key)}"${e.isCurrent ? ' disabled' : ''}><span class="dc-storage-entry"><strong>${escapeHtml(e.label)} ${tag}</strong><small>${e.colorCount} characters, ${e.groupProfileCount} group profiles, ${escapeHtml(e.sizeStr)}, ${escapeHtml(formatDate(e.updatedAt))}</small></span></label>`;
+        return `<label class="dc-storage-row${e.isCurrent ? ' dc-storage-current' : ''}"><input type="checkbox" class="dc-dialog-select" data-value="${escapeAttr(e.key)}"${e.isCurrent ? ' disabled' : ''}><span class="dc-storage-entry"><strong>${escapeHtml(e.label)} ${tag}</strong><small>${escapeHtml(t`${e.colorCount} characters, ${e.groupProfileCount} group profiles, ${e.sizeStr}, ${formatDate(e.updatedAt)}`)}</small></span></label>`;
     }).join('');
     const decision = await openDecisionDialog({
         title: 'Storage manager',
@@ -1085,7 +1095,7 @@ function formatAttributionConfidence(value) {
     const label = confidence >= AUTO_HIGH_ATTRIBUTION_CONFIDENCE
         ? 'High'
         : confidence >= 0.5 ? 'Medium' : 'Low';
-    return `${label} (${Math.round(confidence * 100)}%)`;
+    return `${translate(label)} (${Math.round(confidence * 100)}%)`;
 }
 
 function getPendingAttributionReviews() {
@@ -1100,7 +1110,7 @@ export function refreshAttributionReviewStatus() {
     const button = document.getElementById('dc-review-attr');
     const status = document.getElementById('dc-review-attr-status');
     if (button) button.textContent = `Review suggestions (${count})`;
-    if (status) status.textContent = `${count} review suggestion${count === 1 ? '' : 's'}.`;
+    if (status) status.textContent = t`Suggestions to review: ${count}.`;
     return count;
 }
 
@@ -1142,7 +1152,7 @@ function getAttributionReviewPresentation(review) {
             message: null,
             messageIndex: -1,
             excerpt: '',
-            currentSpeaker: review.currentSpeaker || 'Unassigned',
+            currentSpeaker: review.currentSpeaker || translate('Unassigned'),
             stale: true,
             staleReason: 'Message is no longer in this chat.',
         };
@@ -1155,7 +1165,7 @@ function getAttributionReviewPresentation(review) {
             message,
             messageIndex: resolved.index,
             excerpt: String(message.mes || '').slice(0, 280),
-            currentSpeaker: review.currentSpeaker || 'Unassigned',
+            currentSpeaker: review.currentSpeaker || translate('Unassigned'),
             stale: true,
             staleReason: 'Message text changed.',
         };
@@ -1179,7 +1189,7 @@ function getAttributionReviewPresentation(review) {
         messageIndex: resolved.index,
         segment,
         excerpt,
-        currentSpeaker: segment?.assignment?.name || review.currentSpeaker || 'Unassigned',
+        currentSpeaker: segment?.assignment?.name || review.currentSpeaker || translate('Unassigned'),
         stale: !segmentMatches,
         staleReason: segmentMatches ? '' : 'Dialogue segment changed.',
     };
@@ -1191,12 +1201,12 @@ function buildAttributionReviewDetails(presentation) {
     return `<article class="dc-attribution-review-item${presentation.stale ? ' dc-attribution-review-stale' : ''}">
         <dl class="dc-review-list dc-attribution-review-list">
             <div><dt>Message index</dt><dd>${presentation.messageIndex >= 0 ? presentation.messageIndex : review.messageIndex ?? 'Unknown'}</dd></div>
-            <div><dt>Excerpt</dt><dd><q class="dc-attribution-review-excerpt">${escapeHtml(excerpt)}</q></dd></div>
-            <div><dt>Current speaker</dt><dd>${escapeHtml(presentation.currentSpeaker)}</dd></div>
-            <div><dt>Proposed speaker</dt><dd>${escapeHtml(review.proposedSpeaker)}</dd></div>
+            <div><dt>Excerpt</dt><dd><q class="dc-attribution-review-excerpt"${presentation.excerpt ? ' data-i18n-ignore' : ''}>${escapeHtml(excerpt)}</q></dd></div>
+            <div><dt>Current speaker</dt><dd data-i18n-ignore>${escapeHtml(presentation.currentSpeaker)}</dd></div>
+            <div><dt>Proposed speaker</dt><dd data-i18n-ignore>${escapeHtml(review.proposedSpeaker)}</dd></div>
             <div><dt>Source</dt><dd>${escapeHtml(formatAttributionSource(review.source))}</dd></div>
             <div><dt>Confidence</dt><dd>${escapeHtml(formatAttributionConfidence(review.confidence))}</dd></div>
-            <div><dt>Status</dt><dd><strong>${presentation.stale ? 'Stale' : 'Current'}</strong>${presentation.staleReason ? `: ${escapeHtml(presentation.staleReason)}` : ''}</dd></div>
+            <div><dt>Status</dt><dd><strong>${presentation.stale ? 'Stale' : 'Current'}</strong>${presentation.staleReason ? `: ${escapeHtml(translate(presentation.staleReason))}` : ''}</dd></div>
         </dl>
     </article>`;
 }
@@ -1261,7 +1271,7 @@ async function editAndAcceptAttributionReview(review, opener) {
         const decision = await openDecisionDialog({
             title: 'Edit suggested speaker',
             description: 'Use a configured canonical speaker or alias. This is a reviewed assignment, not a new-character action.',
-            detailsHtml: `<p class="dc-section-note">Suggested: ${escapeHtml(review.proposedSpeaker)}</p>`,
+            detailsHtml: `<p class="dc-section-note">${escapeHtml(t`Suggested: ${review.proposedSpeaker}`)}</p>`,
             input: {
                 label: 'Known speaker or alias',
                 value: editedName,
@@ -1318,8 +1328,15 @@ async function acceptAttributionReviewFromUi(presentation, speakerName = '', opt
         console.error('[Dialogue Colors] Accepted attribution review could not repaint:', error);
         toast.warning('The suggestion was accepted, but its message could not refresh immediately.');
     }
-    if (!options.quiet) toast.success(`Accepted ${escapeHtml(acceptedName)}.`);
+    if (!options.quiet) keepNames(toast.success(t`Accepted ${escapeHtml(acceptedName)}.`));
     return true;
+}
+
+function buildReviewNameListHtml(presentations) {
+    const lines = presentations.slice(0, 12).map(presentation =>
+        t`Message ${presentation.messageIndex}: ${getKnownReviewSpeakerName(presentation.review.proposedSpeaker)}`);
+    if (presentations.length > 12) lines.push(t`and ${presentations.length - 12} more`);
+    return `<p class="dc-review-names" data-i18n-ignore>${lines.map(escapeHtml).join('<br>')}</p>`;
 }
 
 async function acceptAllHighConfidenceAttributionReviews(opener) {
@@ -1338,7 +1355,7 @@ async function acceptAllHighConfidenceAttributionReviews(opener) {
             ? `Accept ${candidates.length} high-confidence suggestion?`
             : `Accept ${candidates.length} high-confidence suggestions?`,
         description: `Each suggestion is at least ${Math.round(AUTO_HIGH_ATTRIBUTION_CONFIDENCE * 100)}% confident and targets an existing speaker. This keeps the default review-all policy unchanged.`,
-        detailsHtml: `<p class="dc-review-names">${candidates.slice(0, 12).map(presentation => `Message ${presentation.messageIndex}: ${escapeHtml(getKnownReviewSpeakerName(presentation.review.proposedSpeaker))}`).join('<br>')}${candidates.length > 12 ? `<br>and ${candidates.length - 12} more` : ''}</p>`,
+        detailsHtml: buildReviewNameListHtml(candidates),
         confirmLabel: 'Accept high-confidence',
         opener,
     });
@@ -1375,7 +1392,7 @@ async function acceptAllProposedAttributionReviews(opener) {
             ? `Accept all ${candidates.length} proposed suggestion?`
             : `Accept all ${candidates.length} proposed suggestions?`,
         description: 'All pending proposed suggestions for known speakers will be applied to local dialogue colors.',
-        detailsHtml: `<p class="dc-review-names">${candidates.slice(0, 12).map(presentation => `Message ${presentation.messageIndex}: ${escapeHtml(getKnownReviewSpeakerName(presentation.review.proposedSpeaker))}`).join('<br>')}${candidates.length > 12 ? `<br>and ${candidates.length - 12} more` : ''}</p>`,
+        detailsHtml: buildReviewNameListHtml(candidates),
         confirmLabel: 'Accept all proposed',
         opener,
     });
@@ -1537,7 +1554,7 @@ export function addCharacter(name, color, options = {}) {
                 row?.scrollIntoView({ block: 'nearest' });
                 row?.querySelector('.dc-more')?.focus({ preventScroll: true });
             });
-            toast.info(`${escapeHtml(characterColors[key].name)} is already in the list.`);
+            keepNames(toast.info(t`${escapeHtml(characterColors[key].name)} is already in the list.`));
             return { added: false, existing: true, key };
         }
         setEntryFromBaseColor(characterColors[key], normalizeHexColor(color, suggestColorForName(name) || getNextColor()));
@@ -1637,7 +1654,7 @@ function buildGradientPresetOptionsHtml({ customOnly = false } = {}) {
         if (builtInOptions) html += `<optgroup label="Built-in">${builtInOptions}</optgroup>`;
     }
     if (customNames.length) {
-        html += `<optgroup label="Custom">${customNames.map(name => `<option value="custom:${escapeAttr(name)}">${escapeHtml(name)}</option>`).join('')}</optgroup>`;
+        html += `<optgroup label="Custom">${customNames.map(name => `<option value="custom:${escapeAttr(name)}" data-i18n-ignore>${escapeHtml(name)}</option>`).join('')}</optgroup>`;
     }
     return html;
 }
@@ -1652,7 +1669,6 @@ function buildGradientDirectionOptions(angle) {
 
 function buildGradientEditorHtml(key, entry) {
     const safeKey = escapeAttr(key);
-    const safeName = escapeAttr(entry.name);
     const gradient = normalizeGradient(entry.gradient);
     // presentation can be null while gradient data still exists: readability
     // flattening rewrites stops to the primary color, the user can pick identical
@@ -1664,15 +1680,15 @@ function buildGradientEditorHtml(key, entry) {
     const presetOptions = buildGradientPresetOptionsHtml();
     const generator = normalizeEntryGradientGenerator(entry.gradientGenerator, gradient);
     const generatorStatus = generator
-        ? `<span class="dc-gradient-generator-status" title="Deterministic gradient variation ${generator.iteration}">Seeded ${generator.iteration}</span>`
+        ? `<span class="dc-gradient-generator-status" title="${escapeAttr(t`Deterministic gradient variation ${generator.iteration}`)}">${t`Seeded ${generator.iteration}`}</span>`
         : '';
     const presetControls = `
         <div class="dc-gradient-presets dc-gradient-compact-presets">
             <label>Preset
-                <select class="dc-gradient-preset-picker text_pole" data-key="${safeKey}" aria-label="Gradient preset for ${safeName}">${presetOptions}</select>
+                <select class="dc-gradient-preset-picker text_pole" data-key="${safeKey}" aria-label="${escapeAttr(t`Gradient preset for ${entry.name}`)}">${presetOptions}</select>
             </label>
             <button type="button" class="dc-gradient-apply-preset menu_button" data-key="${safeKey}" data-focus-id="gradient-preset-apply">Apply</button>
-            <button type="button" class="dc-gradient-randomize menu_button" data-key="${safeKey}" data-focus-id="gradient-randomize" aria-label="Randomize gradient for ${safeName}">Randomize</button>
+            <button type="button" class="dc-gradient-randomize menu_button" data-key="${safeKey}" data-focus-id="gradient-randomize" aria-label="${escapeAttr(t`Randomize gradient for ${entry.name}`)}">Randomize</button>
             ${generatorStatus}
         </div>`;
     if (!gradient) {
@@ -1680,7 +1696,7 @@ function buildGradientEditorHtml(key, entry) {
             <section class="dc-gradient-editor" data-key="${safeKey}" data-gradient-enabled="false">
                 <div class="dc-gradient-compact">
                     <button type="button" class="dc-gradient-toggle menu_button" data-key="${safeKey}" data-focus-id="gradient-toggle">Enable Gradient</button>
-                    <div class="dc-gradient-preview" role="img" aria-label="Solid color preview for ${safeName}" style="${escapeAttr(buildGradientSurfaceStyle(entry))}"></div>
+                    <div class="dc-gradient-preview" role="img" aria-label="${escapeAttr(t`Solid color preview for ${entry.name}`)}" style="${escapeAttr(buildGradientSurfaceStyle(entry))}"></div>
                     ${presetControls}
                 </div>
             </section>`;
@@ -1691,22 +1707,22 @@ function buildGradientEditorHtml(key, entry) {
     const stopRows = [
         `<div class="dc-gradient-stop dc-gradient-stop-primary" data-stop-index="0" data-gradient-primary="true">
             <span class="dc-gradient-stop-label">Stop 1 (primary)</span>
-            <label>Color <input type="color" class="dc-gradient-primary-color" data-key="${safeKey}" value="${primaryBaseColor}" aria-label="Primary gradient color for ${safeName}"></label>
-            <label>Position <input type="number" class="dc-gradient-primary-position text_pole" data-key="${safeKey}" min="0" max="100" step="0.1" value="${gradient.primaryPosition}" aria-label="Primary gradient position for ${safeName}">%</label>
+            <label>Color <input type="color" class="dc-gradient-primary-color" data-key="${safeKey}" value="${primaryBaseColor}" aria-label="${escapeAttr(t`Primary gradient color for ${entry.name}`)}"></label>
+            <label>Position <input type="number" class="dc-gradient-primary-position text_pole" data-key="${safeKey}" min="0" max="100" step="0.1" value="${gradient.primaryPosition}" aria-label="${escapeAttr(t`Primary gradient position for ${entry.name}`)}">%</label>
         </div>`,
         ...gradient.stops.map((stop, index) => `
         <div class="dc-gradient-stop" data-stop-index="${index + 1}" data-gradient-secondary="true">
-            <span class="dc-gradient-stop-label">Stop ${index + 2}</span>
-            <label>Color <input type="color" class="dc-gradient-stop-color" data-key="${safeKey}" value="${stop.baseColor}" aria-label="Gradient stop ${index + 2} color for ${safeName}"></label>
-            <label>Position <input type="number" class="dc-gradient-stop-position text_pole" data-key="${safeKey}" min="0" max="100" step="0.1" value="${stop.position}" aria-label="Gradient stop ${index + 2} position for ${safeName}">%</label>
-            <button type="button" class="dc-gradient-remove-stop menu_button dc-danger-button" data-key="${safeKey}" aria-label="Remove gradient stop ${index + 2}"${gradient.stops.length === 1 ? ' disabled' : ''}>Remove</button>
+            <span class="dc-gradient-stop-label">${t`Stop ${index + 2}`}</span>
+            <label>Color <input type="color" class="dc-gradient-stop-color" data-key="${safeKey}" value="${stop.baseColor}" aria-label="${escapeAttr(t`Gradient stop ${index + 2} color for ${entry.name}`)}"></label>
+            <label>Position <input type="number" class="dc-gradient-stop-position text_pole" data-key="${safeKey}" min="0" max="100" step="0.1" value="${stop.position}" aria-label="${escapeAttr(t`Gradient stop ${index + 2} position for ${entry.name}`)}">%</label>
+            <button type="button" class="dc-gradient-remove-stop menu_button dc-danger-button" data-key="${safeKey}" aria-label="${escapeAttr(t`Remove gradient stop ${index + 2}`)}"${gradient.stops.length === 1 ? ' disabled' : ''}>Remove</button>
         </div>`),
     ].join('');
     // Conic is the only type that uses both: the angle starts the sweep and the
     // origin is the pivot it sweeps around.
-    const angleControl = `<label>${gradient.type === 'conic' ? 'Start angle' : 'Exact angle'} <input type="number" class="dc-gradient-angle text_pole" data-key="${safeKey}" min="0" max="360" step="0.1" value="${gradient.angle}" aria-label="${gradient.type === 'conic' ? 'Conic gradient start angle' : 'Exact linear gradient angle'} for ${safeName}">°</label>`;
-    const originControls = `<label>Origin X <input type="number" class="dc-gradient-origin-x text_pole" data-key="${safeKey}" min="0" max="100" step="0.1" value="${gradient.x}" aria-label="Gradient horizontal origin for ${safeName}">%</label>
-                <label>Origin Y <input type="number" class="dc-gradient-origin-y text_pole" data-key="${safeKey}" min="0" max="100" step="0.1" value="${gradient.y}" aria-label="Gradient vertical origin for ${safeName}">%</label>`;
+    const angleControl = `<label>${gradient.type === 'conic' ? 'Start angle' : 'Exact angle'} <input type="number" class="dc-gradient-angle text_pole" data-key="${safeKey}" min="0" max="360" step="0.1" value="${gradient.angle}" aria-label="${escapeAttr(gradient.type === 'conic' ? t`Conic gradient start angle for ${entry.name}` : t`Exact linear gradient angle for ${entry.name}`)}">°</label>`;
+    const originControls = `<label>Origin X <input type="number" class="dc-gradient-origin-x text_pole" data-key="${safeKey}" min="0" max="100" step="0.1" value="${gradient.x}" aria-label="${escapeAttr(t`Gradient horizontal origin for ${entry.name}`)}">%</label>
+                <label>Origin Y <input type="number" class="dc-gradient-origin-y text_pole" data-key="${safeKey}" min="0" max="100" step="0.1" value="${gradient.y}" aria-label="${escapeAttr(t`Gradient vertical origin for ${entry.name}`)}">%</label>`;
     const geometryControls = gradient.type === 'linear'
         ? `<div class="dc-gradient-geometry dc-gradient-linear-controls">
                 ${angleControl}
@@ -1725,38 +1741,38 @@ function buildGradientEditorHtml(key, entry) {
             <div class="dc-gradient-compact">
                 <button type="button" class="dc-gradient-toggle menu_button dc-danger-button" data-key="${safeKey}" data-focus-id="gradient-toggle">Remove Gradient</button>
                 <div class="dc-gradient-compact-colors">
-                    <label>Primary <input type="color" class="dc-gradient-primary-color" data-key="${safeKey}" value="${primaryBaseColor}" aria-label="Primary gradient color for ${safeName}"></label>
-                    <label>Second <input type="color" class="dc-gradient-secondary-color" data-key="${safeKey}" value="${secondStop.baseColor}" aria-label="Second gradient color for ${safeName}"></label>
+                    <label>Primary <input type="color" class="dc-gradient-primary-color" data-key="${safeKey}" value="${primaryBaseColor}" aria-label="${escapeAttr(t`Primary gradient color for ${entry.name}`)}"></label>
+                    <label>Second <input type="color" class="dc-gradient-secondary-color" data-key="${safeKey}" value="${secondStop.baseColor}" aria-label="${escapeAttr(t`Second gradient color for ${entry.name}`)}"></label>
                 </div>
                 <label>Type
-                    <select class="dc-gradient-type text_pole" data-key="${safeKey}" data-focus-id="gradient-type" aria-label="Gradient type for ${safeName}">
+                    <select class="dc-gradient-type text_pole" data-key="${safeKey}" data-focus-id="gradient-type" aria-label="${escapeAttr(t`Gradient type for ${entry.name}`)}">
                         <option value="linear"${gradient.type === 'linear' ? ' selected' : ''}>Linear</option>
                         <option value="radial"${gradient.type === 'radial' ? ' selected' : ''}>Radial</option>
                         <option value="conic"${gradient.type === 'conic' ? ' selected' : ''}>Conic</option>
                     </select>
                 </label>
-                ${gradient.type === 'linear' ? `<label>Direction <select class="dc-gradient-direction text_pole" data-key="${safeKey}" aria-label="Linear gradient direction for ${safeName}">${buildGradientDirectionOptions(gradient.angle)}</select></label>` : ''}
+                ${gradient.type === 'linear' ? `<label>Direction <select class="dc-gradient-direction text_pole" data-key="${safeKey}" aria-label="${escapeAttr(t`Linear gradient direction for ${entry.name}`)}">${buildGradientDirectionOptions(gradient.angle)}</select></label>` : ''}
                 <label class="checkbox_label dc-gradient-animation-toggle"><input type="checkbox" class="dc-gradient-animation-enabled" data-key="${safeKey}"${gradient.animation.enabled ? ' checked' : ''}><span>Drift colors</span><span class="dc-gradient-motion-paused">Paused by Reduce Motion</span></label>
-                <div class="dc-gradient-preview dc-gradient-surface${presentationClasses}" role="img" aria-label="Live gradient preview for ${safeName}"${presentationAttributes} style="${escapeAttr(buildGradientSurfaceStyle(entry))}"></div>
+                <div class="dc-gradient-preview dc-gradient-surface${presentationClasses}" role="img" aria-label="${escapeAttr(t`Live gradient preview for ${entry.name}`)}"${presentationAttributes} style="${escapeAttr(buildGradientSurfaceStyle(entry))}"></div>
                 ${presetControls}
             </div>
             <details class="dc-gradient-advanced" data-key="${safeKey}"${expandedGradientAdvancedRows.has(key) ? ' open' : ''}>
                 <summary>Advanced Gradient</summary>
                 <div class="dc-gradient-stops-advanced">
                     ${stopRows}
-                    <button type="button" class="dc-gradient-add-stop menu_button" data-key="${safeKey}" data-focus-id="gradient-add-stop"${gradient.stops.length + 1 >= MAX_GRADIENT_STOPS ? ' disabled' : ''}>Add Stop (${gradient.stops.length + 1}/${MAX_GRADIENT_STOPS})</button>
+                    <button type="button" class="dc-gradient-add-stop menu_button" data-key="${safeKey}" data-focus-id="gradient-add-stop"${gradient.stops.length + 1 >= MAX_GRADIENT_STOPS ? ' disabled' : ''}>${t`Add Stop (${gradient.stops.length + 1}/${MAX_GRADIENT_STOPS})`}</button>
                 </div>
                 ${geometryControls}
                 <div class="dc-gradient-animation-controls">
-                    <label>Animation duration <input type="number" class="dc-gradient-animation-duration text_pole" data-key="${safeKey}" min="0.5" max="120" step="0.5" value="${gradient.animation.duration}" aria-label="Gradient animation duration for ${safeName}"> seconds</label>
+                    <label>Animation duration <input type="number" class="dc-gradient-animation-duration text_pole" data-key="${safeKey}" min="0.5" max="120" step="0.5" value="${gradient.animation.duration}" aria-label="${escapeAttr(t`Gradient animation duration for ${entry.name}`)}"> seconds</label>
                     <label class="checkbox_label"><input type="checkbox" class="dc-gradient-animation-reverse" data-key="${safeKey}"${gradient.animation.reverse ? ' checked' : ''}><span>Reverse animation</span></label>
                 </div>
                 <div class="dc-gradient-custom-presets">
-                    <label>Preset name <input type="text" class="dc-gradient-preset-name text_pole" data-key="${safeKey}" maxlength="80" placeholder="Gradient preset name" aria-label="New custom gradient preset name for ${safeName}"></label>
+                    <label>Preset name <input type="text" class="dc-gradient-preset-name text_pole" data-key="${safeKey}" maxlength="80" placeholder="Gradient preset name" aria-label="${escapeAttr(t`New custom gradient preset name for ${entry.name}`)}"></label>
                     <button type="button" class="dc-gradient-save-custom-preset menu_button" data-key="${safeKey}">Save Current</button>
-                    <label>Custom preset <select class="dc-gradient-custom-preset text_pole" data-key="${safeKey}" aria-label="Custom gradient preset for ${safeName}">${customPresetOptions}</select></label>
+                    <label>Custom preset <select class="dc-gradient-custom-preset text_pole" data-key="${safeKey}" aria-label="${escapeAttr(t`Custom gradient preset for ${entry.name}`)}">${customPresetOptions}</select></label>
                     <button type="button" class="dc-gradient-apply-custom-preset menu_button" data-key="${safeKey}">Apply Custom</button>
-                    <label>New name <input type="text" class="dc-gradient-preset-rename text_pole" data-key="${safeKey}" maxlength="80" placeholder="Rename selected preset" aria-label="New custom gradient preset name for ${safeName}"></label>
+                    <label>New name <input type="text" class="dc-gradient-preset-rename text_pole" data-key="${safeKey}" maxlength="80" placeholder="Rename selected preset" aria-label="${escapeAttr(t`New custom gradient preset name for ${entry.name}`)}"></label>
                     <button type="button" class="dc-gradient-rename-custom-preset menu_button" data-key="${safeKey}">Rename</button>
                     <button type="button" class="dc-gradient-delete-custom-preset menu_button dc-danger-button" data-key="${safeKey}">Delete</button>
                 </div>
@@ -1833,6 +1849,7 @@ function refreshGradientVisualSurfaces(keys = Object.keys(characterColors)) {
 export function buildCharRowHtml(k, v) {
     const safeKey = escapeAttr(k);
     const colorControlId = buildCharacterControlId('dc-color', k);
+    const nameId = buildCharacterControlId('dc-name', k);
     const safeColor = getVisualRenderState(v, { target: 'ui' }).fallbackColor;
     const pickerColor = getBaseColor(v, safeColor);
     const gradientPresentation = getGradientPresentation(v);
@@ -1849,29 +1866,35 @@ export function buildCharRowHtml(k, v) {
         isPersonaEntry(v) ? '<span class="dc-status-chip dc-status-chip-persona" title="Your active persona">You</span>' : '',
         isPinnedPersonaEntry(v) ? '<span class="dc-status-chip dc-status-chip-persona" title="One of your personas; its color is kept everywhere">Persona</span>' : '',
         v.locked ? '<span class="dc-status-chip dc-status-chip-lock">Locked</span>' : '',
-        v.group ? `<span class="dc-status-chip">${escapeHtml(v.group)}</span>` : '',
+        v.group ? `<span class="dc-status-chip" data-i18n-ignore>${escapeHtml(v.group)}</span>` : '',
         v.style ? `<span class="dc-status-chip">${escapeHtml(styleLabel)}</span>` : '',
-        fontName ? `<span class="dc-status-chip" style="${fontStyle}">${escapeHtml(fontName)}</span>` : '',
+        fontName ? `<span class="dc-status-chip" style="${fontStyle}" data-i18n-ignore>${escapeHtml(fontName)}</span>` : '',
         getBadge(v.dialogueCount || 0) ? `<span class="dc-status-chip">${getBadge(v.dialogueCount || 0)}</span>` : ''
     ].filter(Boolean).join('');
     const aliasChips = (v.aliases || []).map(a =>
-        `<span class="dc-alias-chip">${escapeHtml(a)}<button type="button" class="dc-alias-remove" data-key="${safeKey}" data-alias="${escapeAttr(a)}" aria-label="Remove alias ${escapeAttr(a)} from ${escapeAttr(v.name)}">&times;</button></span>`
+        `<span class="dc-alias-chip"><span data-i18n-ignore>${escapeHtml(a)}</span><button type="button" class="dc-alias-remove" data-key="${safeKey}" data-alias="${escapeAttr(a)}" aria-label="${escapeAttr(t`Remove alias ${a} from ${v.name}`)}">&times;</button></span>`
     ).join('');
+    const details = [
+        t`Dialogues: ${v.dialogueCount || 0}`,
+        v.aliases?.length ? t`Aliases: ${v.aliases.join(', ')}` : '',
+        v.group ? t`Group: ${v.group}` : '',
+        fontName ? t`Font: ${fontName}` : '',
+    ].filter(Boolean).join('\n');
     return `
-        <article class="dc-char ${swapMode === k ? 'dc-swap-selected' : ''} ${v.keep ? 'dc-char-kept' : ''} ${rowSelected ? 'dc-char-selected' : ''}${gradientClasses}" data-key="${safeKey}" role="listitem" aria-label="${escapeAttr(v.name)}"${gradientAttributes}>
+        <article class="dc-char ${swapMode === k ? 'dc-swap-selected' : ''} ${v.keep ? 'dc-char-kept' : ''} ${rowSelected ? 'dc-char-selected' : ''}${gradientClasses}" data-key="${safeKey}" role="listitem" aria-labelledby="${escapeAttr(nameId)}"${gradientAttributes}>
             <div class="dc-char-main">
-                <label class="checkbox_label dc-char-select-control" title="Select ${escapeAttr(v.name)} for bulk actions">
-                    <input type="checkbox" class="dc-char-select" data-key="${safeKey}" data-focus-id="select" aria-label="Select ${escapeAttr(v.name)} for bulk actions"${rowSelected ? ' checked' : ''}>
-                    <span class="dc-visually-hidden">Select ${escapeHtml(v.name)}</span>
+                <label class="checkbox_label dc-char-select-control" title="${escapeAttr(t`Select ${v.name} for bulk actions`)}">
+                    <input type="checkbox" class="dc-char-select" data-key="${safeKey}" data-focus-id="select" aria-label="${escapeAttr(t`Select ${v.name} for bulk actions`)}"${rowSelected ? ' checked' : ''}>
+                    <span class="dc-visually-hidden">${escapeHtml(t`Select ${v.name}`)}</span>
                 </label>
                 <span class="dc-color-swatch">
                     <span class="dc-color-dot${gradientPresentation ? ' dc-gradient-surface' : ''}"${gradientPresentation ? ` ${gradientPresentation.dataAttributes}` : ''} style="${escapeAttr(buildGradientSurfaceStyle(v))}"></span>
-                    <input type="color" value="${pickerColor}" data-key="${safeKey}" class="dc-color-input" aria-label="Color for ${escapeAttr(v.name)}">
+                    <input type="color" value="${pickerColor}" data-key="${safeKey}" class="dc-color-input" aria-label="${escapeAttr(t`Color for ${v.name}`)}">
                 </span>
-                <div class="dc-char-name-wrap" title="Dialogues: ${v.dialogueCount || 0}${v.aliases?.length ? '\nAliases: ' + escapeHtml(v.aliases.join(', ')) : ''}${v.group ? '\nGroup: ' + escapeHtml(v.group) : ''}${fontName ? '\nFont: ' + escapeHtml(fontName) : ''}">
-                    <div class="dc-char-name${gradientPresentation ? ' dc-gradient-text' : ''}"${gradientPresentation ? ` ${gradientPresentation.dataAttributes}` : ''} style="${escapeAttr(buildGradientSurfaceStyle(v, { text: true }))}${fontStyle}">${escapeHtml(v.name)}</div>
+                <div class="dc-char-name-wrap" title="${escapeAttr(details)}">
+                    <div id="${escapeAttr(nameId)}" class="dc-char-name${gradientPresentation ? ' dc-gradient-text' : ''}"${gradientPresentation ? ` ${gradientPresentation.dataAttributes}` : ''} style="${escapeAttr(buildGradientSurfaceStyle(v, { text: true }))}${fontStyle}" data-i18n-ignore>${escapeHtml(v.name)}</div>
                     <div class="dc-char-meta">
-                        <span class="dc-char-count">${v.dialogueCount || 0} line${v.dialogueCount === 1 ? '' : 's'}</span>
+                        <span class="dc-char-count">${v.dialogueCount === 1 ? translate('1 line', 'scoped.dialogue_colors.lines_one') : formatLocaleSlots(translate('${0} lines', 'scoped.dialogue_colors.lines_many'), v.dialogueCount || 0)}</span>
                         ${statusBadges}
                     </div>
                 </div>
@@ -1883,13 +1906,13 @@ export function buildCharRowHtml(k, v) {
             <div class="dc-char-advanced">
                 <div class="dc-field-row dc-character-color-row">
                     <label class="dc-inline-label" for="${escapeAttr(colorControlId)}">Primary color</label>
-                    <input id="${escapeAttr(colorControlId)}" type="text" value="${escapeAttr(pickerColor)}" data-key="${safeKey}" class="dc-color-hex text_pole" inputmode="text" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="7" aria-label="Hex color for ${escapeAttr(v.name)}">
+                    <input id="${escapeAttr(colorControlId)}" type="text" value="${escapeAttr(pickerColor)}" data-key="${safeKey}" class="dc-color-hex text_pole" inputmode="text" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="7" aria-label="${escapeAttr(t`Hex color for ${v.name}`)}">
                     <button type="button" class="dc-harmony menu_button" data-key="${safeKey}" data-focus-id="harmony">Harmony</button>
                 </div>
                 <div class="dc-inline-toolbar">
                     <button type="button" class="dc-lock menu_button ${v.locked ? 'dc-toggle-active' : ''}" data-key="${safeKey}" data-focus-id="lock" aria-pressed="${v.locked ? 'true' : 'false'}">${v.locked ? 'Locked' : 'Lock'}</button>
                     <button type="button" class="dc-swap menu_button" data-key="${safeKey}" data-focus-id="swap">Swap</button>
-                    <label class="dc-compact-label">Style <select class="dc-style-select text_pole" data-key="${safeKey}" data-focus-id="style" aria-label="Dialogue style for ${escapeAttr(v.name)}"><option value=""${!v.style ? ' selected' : ''}>Normal</option><option value="bold"${v.style === 'bold' ? ' selected' : ''}>Bold</option><option value="italic"${v.style === 'italic' ? ' selected' : ''}>Italic</option><option value="bold italic"${v.style === 'bold italic' ? ' selected' : ''}>Bold italic</option></select></label>
+                    <label class="dc-compact-label">Style <select class="dc-style-select text_pole" data-key="${safeKey}" data-focus-id="style" aria-label="${escapeAttr(t`Dialogue style for ${v.name}`)}"><option value=""${!v.style ? ' selected' : ''}>Normal</option><option value="bold"${v.style === 'bold' ? ' selected' : ''}>Bold</option><option value="italic"${v.style === 'italic' ? ' selected' : ''}>Italic</option><option value="bold italic"${v.style === 'bold italic' ? ' selected' : ''}>Bold italic</option></select></label>
                     <button type="button" class="dc-font menu_button" data-key="${safeKey}" data-focus-id="font">${fontName ? 'Edit Font' : 'Set Font'}</button>
                     <button type="button" class="dc-rename menu_button" data-key="${safeKey}" data-focus-id="rename">Rename</button>
                     <button type="button" class="dc-alias menu_button" data-key="${safeKey}" data-focus-id="alias">Add Alias</button>
@@ -1968,7 +1991,7 @@ export function applyHexInputForElement(i, options = {}) {
     const nextColor = normalizeManualColorInput(i.value, null);
     if (!nextColor) {
         i.value = getBaseColor(c);
-        toast.warning('Enter a hex color like #ff66cc.');
+        toast.warning(uiText('Enter a hex color like #ff66cc.'));
         return false;
     }
     if (applyCharacterBaseColor(i.dataset.key, nextColor, options)) {
@@ -2001,15 +2024,15 @@ function focusCharacterControl(key, focusId) {
 
 async function handleDeleteClick(delBtn) {
     const key = delBtn.dataset.key;
-    const name = characterColors[key]?.name || 'this character';
+    const name = characterColors[key]?.name || translate('this character');
     const rows = [...(delBtn.closest('.dc-char-list')?.querySelectorAll('.dc-char') || [])];
     const rowIndex = rows.indexOf(delBtn.closest('.dc-char'));
     const fallbackKey = rows[rowIndex + 1]?.dataset.key || rows[rowIndex - 1]?.dataset.key || '';
     const result = await confirmCharacterRemoval([key], {
-        title: `Delete ${name}?`,
-        actionLabel: 'Deleted',
+        title: t`Delete ${name}?`,
         emptyMessage: 'Character already removed.',
         blockedMessage: 'Turn off Keep before deleting this character.',
+        describeRemoved: () => t`Character removed.`,
         opener: delBtn,
     });
     if (result?.removed) {
@@ -2040,7 +2063,7 @@ function markNameAsNotCharacter(rawName) {
     const previousNames = [...getExcludedSpeakerNames()];
     const previousSkipNarrator = settings.skipNarratorCard;
     if (!addExcludedSpeakerName(name)) {
-        toast.info(`${escapeHtml(name)} is already marked as not a character.`);
+        keepNames(toast.info(t`${escapeHtml(name)} is already marked as not a character.`));
         return false;
     }
     const identity = normalizeRegistryIdentity(name);
@@ -2063,7 +2086,9 @@ function markNameAsNotCharacter(rawName) {
         refreshAfterExcludedSpeakerChange();
     };
     undoExclusion.capture = restore.capture;
-    showUndoToast(`${escapeHtml(name)} is no longer treated as a character${removedKeys.length ? ' and left the list' : ''}.`, undoExclusion);
+    showUndoToast(removedKeys.length
+        ? t`${name} is no longer treated as a character and left the list.`
+        : t`${name} is no longer treated as a character.`, undoExclusion, { names: true });
     return true;
 }
 
@@ -2079,7 +2104,12 @@ export function renderExcludedSpeakerList() {
     if (!list) return;
     const names = settings.skipNarratorCard !== false ? ['Narrator', ...getExcludedSpeakerNames()] : getExcludedSpeakerNames();
     list.innerHTML = names.length
-        ? names.map(name => `<span class="dc-alias-chip" role="listitem">${escapeHtml(name)}<button type="button" class="dc-alias-remove dc-excluded-remove" data-name="${escapeAttr(name)}" aria-label="Treat ${escapeAttr(name)} as a character again">&times;</button></span>`).join('')
+        ? names.map(name => {
+            // Narrator is the app's own word; every other one was typed in.
+            const isOwnWord = name === 'Narrator';
+            const label = isOwnWord ? translate('Narrator') : name;
+            return `<span class="dc-alias-chip" role="listitem"><span${isOwnWord ? '' : ' data-i18n-ignore'}>${escapeHtml(label)}</span><button type="button" class="dc-alias-remove dc-excluded-remove" data-name="${escapeAttr(name)}" aria-label="${escapeAttr(t`Treat ${label} as a character again`)}">&times;</button></span>`;
+        }).join('')
         : '<small>No names yet.</small>';
 }
 
@@ -2091,9 +2121,11 @@ function handleKeepClick(keepBtn) {
     saveData();
     updateCharList();
     const carries = characterColors[key].keep && getCurrentStorageScope() === 'chat';
-    toast.info(characterColors[key].keep
-        ? `${escapeHtml(characterColors[key].name)} will now survive Clear and bulk delete${carries ? ', and joins every chat with this character' : ''}.`
-        : `${escapeHtml(characterColors[key].name)} can now be cleared or deleted normally.`);
+    const name = escapeHtml(characterColors[key].name);
+    let message = t`${name} can now be cleared or deleted normally.`;
+    if (carries) message = t`${name} will now survive Clear and bulk delete, and joins every chat with this character.`;
+    else if (characterColors[key].keep) message = t`${name} will now survive Clear and bulk delete.`;
+    keepNames(toast.info(message));
 }
 
 function handleLockClick(lockBtn) {
@@ -2145,7 +2177,7 @@ function handleAliasClick(aliasBtn) {
     inputRow.className = 'dc-inline-input';
     const key = aliasBtn.dataset.key;
     const inputId = buildCharacterControlId('dc-alias-input', key);
-    inputRow.innerHTML = `<label class="dc-visually-hidden" for="${escapeAttr(inputId)}">Alias for ${escapeHtml(characterColors[key]?.name || '')}</label><input id="${escapeAttr(inputId)}" type="text" class="text_pole" placeholder="Alias name"><button type="button" class="menu_button dc-inline-submit">Add</button><button type="button" class="menu_button dc-inline-cancel">Cancel</button>`;
+    inputRow.innerHTML = `<label class="dc-visually-hidden" for="${escapeAttr(inputId)}">${escapeHtml(t`Alias for ${characterColors[key]?.name || ''}`)}</label><input id="${escapeAttr(inputId)}" type="text" class="text_pole" placeholder="Alias name"><button type="button" class="menu_button dc-inline-submit">Add</button><button type="button" class="menu_button dc-inline-cancel">Cancel</button>`;
     row.appendChild(inputRow);
     const inp = inputRow.querySelector('input');
     inp.focus();
@@ -2167,7 +2199,7 @@ function handleAliasClick(aliasBtn) {
             const existingKey = resolveCharacterKeyByNameOrAlias(alias);
             if (existingKey && existingKey !== key) {
                 inp.setAttribute('aria-invalid', 'true');
-                toast.warning(`${escapeHtml(alias)} already belongs to another character.`);
+                keepNames(toast.warning(t`${escapeHtml(alias)} already belongs to another character.`));
                 return;
             }
             const aliases = characterColors[key].aliases = characterColors[key].aliases || [];
@@ -2205,7 +2237,7 @@ function handleRenameClick(renameBtn) {
     const inputRow = document.createElement('div');
     inputRow.className = 'dc-inline-input';
     const inputId = buildCharacterControlId('dc-rename-input', key);
-    inputRow.innerHTML = `<label class="dc-visually-hidden" for="${escapeAttr(inputId)}">New name for ${escapeHtml(currentName)}</label><input id="${escapeAttr(inputId)}" type="text" class="text_pole" value="${escapeAttr(currentName)}"><button type="button" class="menu_button dc-inline-submit">Rename</button><button type="button" class="menu_button dc-inline-cancel">Cancel</button>`;
+    inputRow.innerHTML = `<label class="dc-visually-hidden" for="${escapeAttr(inputId)}">${escapeHtml(t`New name for ${currentName}`)}</label><input id="${escapeAttr(inputId)}" type="text" class="text_pole" value="${escapeAttr(currentName)}"><button type="button" class="menu_button dc-inline-submit">Rename</button><button type="button" class="menu_button dc-inline-cancel">Cancel</button>`;
     row.appendChild(inputRow);
     const inp = inputRow.querySelector('input');
     inp.focus();
@@ -2256,7 +2288,7 @@ function handleFontClick(fontBtn) {
     const inputRow = document.createElement('div');
     inputRow.className = 'dc-inline-input';
     const inputId = buildCharacterControlId('dc-font-input', key);
-    inputRow.innerHTML = `<label class="dc-visually-hidden" for="${escapeAttr(inputId)}">Font family for ${escapeHtml(characterColors[key]?.name || '')}</label><input id="${escapeAttr(inputId)}" type="text" class="text_pole" placeholder="Font family name" value="${escapeAttr(current)}" aria-describedby="dc-remote-fonts-note"><button type="button" class="menu_button dc-inline-submit">Set</button><button type="button" class="menu_button dc-inline-cancel">Cancel</button>`;
+    inputRow.innerHTML = `<label class="dc-visually-hidden" for="${escapeAttr(inputId)}">${escapeHtml(t`Font family for ${characterColors[key]?.name || ''}`)}</label><input id="${escapeAttr(inputId)}" type="text" class="text_pole" placeholder="Font family name" value="${escapeAttr(current)}" aria-describedby="dc-remote-fonts-note"><button type="button" class="menu_button dc-inline-submit">Set</button><button type="button" class="menu_button dc-inline-cancel">Cancel</button>`;
     row.appendChild(inputRow);
     const inp = inputRow.querySelector('input');
     inp.focus();
@@ -2297,7 +2329,7 @@ function handleGroupClick(groupBtn) {
     const inputRow = document.createElement('div');
     inputRow.className = 'dc-inline-input';
     const inputId = buildCharacterControlId('dc-group-input', key);
-    inputRow.innerHTML = `<label class="dc-visually-hidden" for="${escapeAttr(inputId)}">Group for ${escapeHtml(characterColors[key]?.name || '')}</label><input id="${escapeAttr(inputId)}" type="text" class="text_pole" placeholder="Group name" value="${escapeAttr(current)}"><button type="button" class="menu_button dc-inline-submit">Set</button><button type="button" class="menu_button dc-inline-cancel">Cancel</button>`;
+    inputRow.innerHTML = `<label class="dc-visually-hidden" for="${escapeAttr(inputId)}">${escapeHtml(t`Group for ${characterColors[key]?.name || ''}`)}</label><input id="${escapeAttr(inputId)}" type="text" class="text_pole" placeholder="Group name" value="${escapeAttr(current)}"><button type="button" class="menu_button dc-inline-submit">Set</button><button type="button" class="menu_button dc-inline-cancel">Cancel</button>`;
     row.appendChild(inputRow);
     const inp = inputRow.querySelector('input');
     inp.focus();
@@ -2707,7 +2739,7 @@ function renderNarratorEditor() {
             <button type="button" id="dc-narrator-gradient-apply-preset" class="menu_button"${disabled}>Apply</button>
             <div id="dc-narrator-preview" class="dc-narrator-preview${gradient ? ' dc-gradient-surface' : ''}" role="img" aria-label="Narration visual preview" style="${escapeAttr(buildGradientSurfaceStyle(visual))}"></div>
         </div>
-        ${gradient ? `<div class="dc-narrator-gradient-controls"><label>Type <select id="dc-narrator-gradient-type" class="text_pole"${disabled}><option value="linear"${gradient.type === 'linear' ? ' selected' : ''}>Linear</option><option value="radial"${gradient.type === 'radial' ? ' selected' : ''}>Radial</option><option value="conic"${gradient.type === 'conic' ? ' selected' : ''}>Conic</option></select></label>${geometry}<label>Primary position <input id="dc-narrator-gradient-primary-position" type="number" class="text_pole" min="0" max="100" step="0.1" value="${gradient.primaryPosition}"${disabled}>%</label><label class="checkbox_label"><input type="checkbox" id="dc-narrator-gradient-animation"${gradient.animation.enabled ? ' checked' : ''}${disabled}><span>Drift colors</span></label><span class="dc-gradient-generator-status">${escapeHtml(generatorStatus)}</span></div><div class="dc-narrator-stops">${stopRows}<button type="button" id="dc-narrator-gradient-add-stop" class="menu_button"${disabled}${gradient.stops.length + 1 >= MAX_GRADIENT_STOPS ? ' disabled' : ''}>Add stop (${gradient.stops.length + 1}/${MAX_GRADIENT_STOPS})</button></div>` : ''}`;
+        ${gradient ? `<div class="dc-narrator-gradient-controls"><label>Type <select id="dc-narrator-gradient-type" class="text_pole"${disabled}><option value="linear"${gradient.type === 'linear' ? ' selected' : ''}>Linear</option><option value="radial"${gradient.type === 'radial' ? ' selected' : ''}>Radial</option><option value="conic"${gradient.type === 'conic' ? ' selected' : ''}>Conic</option></select></label>${geometry}<label>Primary position <input id="dc-narrator-gradient-primary-position" type="number" class="text_pole" min="0" max="100" step="0.1" value="${gradient.primaryPosition}"${disabled}>%</label><label class="checkbox_label"><input type="checkbox" id="dc-narrator-gradient-animation"${gradient.animation.enabled ? ' checked' : ''}${disabled}><span>Drift colors</span></label><span class="dc-gradient-generator-status">${escapeHtml(generatorStatus)}</span></div><div class="dc-narrator-stops">${stopRows}<button type="button" id="dc-narrator-gradient-add-stop" class="menu_button"${disabled}${gradient.stops.length + 1 >= MAX_GRADIENT_STOPS ? ' disabled' : ''}>${t`Add stop (${gradient.stops.length + 1}/${MAX_GRADIENT_STOPS})`}</button></div>` : ''}`;
     setGradientPresentation(host.querySelector('#dc-narrator-preview'), visual);
     applyPreviewTypography(host.querySelector('#dc-narrator-preview'), visual);
     host.dataset.narratorSignature = JSON.stringify(style);
@@ -2847,19 +2879,18 @@ function getGradientPresetCatalog() {
 }
 
 function describeGradientGeometry(gradient) {
-    if (gradient.type === 'radial') return `Radial at ${gradient.x}%, ${gradient.y}%`;
+    if (gradient.type === 'radial') return t`Radial at ${gradient.x}%, ${gradient.y}%`;
     // Conic is defined by both numbers, so naming only one of them would
     // describe a different gradient than the one being previewed.
-    if (gradient.type === 'conic') return `Conic from ${gradient.angle} degrees at ${gradient.x}%, ${gradient.y}%`;
-    return `Linear ${gradient.angle} degrees`;
+    if (gradient.type === 'conic') return t`Conic from ${gradient.angle} degrees at ${gradient.x}%, ${gradient.y}%`;
+    return t`Linear ${gradient.angle} degrees`;
 }
 
 function formatGradientMotion(preset) {
     const animation = preset.gradient.animation;
-    if (!animation.enabled && settings.driftAllGradientColors) return 'Static preset; global drift active';
-    return animation.enabled
-        ? `${animation.duration}s ${animation.reverse ? 'reverse drift' : 'drift'}`
-        : 'Static';
+    if (!animation.enabled && settings.driftAllGradientColors) return translate('Static preset; global drift active');
+    if (!animation.enabled) return translate('Static');
+    return animation.reverse ? t`Reverse drift: ${animation.duration} s` : t`Drift: ${animation.duration} s`;
 }
 
 function getGradientGalleryTargets() {
@@ -2939,7 +2970,7 @@ export function renderGradientPresetGallery(preferredPreset = '', focusId = '') 
     }) : null;
     const selectedClasses = selectedPresentation ? ` dc-gradient-surface ${selectedPresentation.classes}` : '';
     const targetOptions = getGradientGalleryTargets().map(([key, entry]) =>
-        `<option value="character:${escapeAttr(key)}">${escapeHtml(entry.name)}</option>`).join('');
+        `<option value="character:${escapeAttr(key)}" data-i18n-ignore>${escapeHtml(entry.name)}</option>`).join('');
     const selectedCount = getSelectedCharacterKeys().length;
     host.innerHTML = `
         <div class="dc-gradient-gallery-tools">
@@ -2954,12 +2985,12 @@ export function renderGradientPresetGallery(preferredPreset = '', focusId = '') 
                 const itemSelected = item.id === selectedGradientGalleryPreset;
                 const shown = visible.includes(item);
                 const tabStop = itemSelected || (!selectedIsVisible && item === visible[0]);
-                return `<button type="button" class="dc-gradient-gallery-item${itemSelected ? ' dc-gradient-gallery-item-selected' : ''}${shown ? '' : ' displayNone'}" role="option" aria-selected="${itemSelected}" tabindex="${tabStop ? '0' : '-1'}" data-gradient-gallery-preset="${escapeAttr(item.id)}" data-gradient-gallery-name="${escapeAttr(item.name.toLowerCase())}" data-gallery-focus="preset:${escapeAttr(item.id)}"><span class="dc-gradient-gallery-sample dc-gradient-surface" aria-hidden="true" style="${escapeAttr(buildGradientSurfaceStyle(item.preset, { allowAnimation: false }))}"></span><span><strong>${escapeHtml(item.name)}</strong><small>${item.source === 'builtin' ? 'Built-in' : 'Custom'} · ${gradient.stops.length + 1} stops · ${escapeHtml(formatGradientMotion(item.preset))}</small></span></button>`;
+                return `<button type="button" class="dc-gradient-gallery-item${itemSelected ? ' dc-gradient-gallery-item-selected' : ''}${shown ? '' : ' displayNone'}" role="option" aria-selected="${itemSelected}" tabindex="${tabStop ? '0' : '-1'}" data-gradient-gallery-preset="${escapeAttr(item.id)}" data-gradient-gallery-name="${escapeAttr(item.name.toLowerCase())}" data-gallery-focus="preset:${escapeAttr(item.id)}"><span class="dc-gradient-gallery-sample dc-gradient-surface" aria-hidden="true" style="${escapeAttr(buildGradientSurfaceStyle(item.preset, { allowAnimation: false }))}"></span><span><strong${item.source === 'custom' ? ' data-i18n-ignore' : ''}>${escapeHtml(item.name)}</strong><small>${item.source === 'builtin' ? translate('Built-in') : translate('Custom')} · ${t`Stops: ${gradient.stops.length + 1}`} · ${escapeHtml(formatGradientMotion(item.preset))}</small></span></button>`;
             }).join('')}<p class="dc-empty-state${visible.length ? ' displayNone' : ''}" data-gradient-gallery-empty>No matching gradient presets.</p>
         </div>
         ${selected ? `<div class="dc-gradient-gallery-preview">
-            <div class="dc-gradient-gallery-preview-sample${selectedClasses}" role="img" aria-label="${escapeAttr(selected.name)} preview in the current color-vision preview" style="${escapeAttr(buildGradientSurfaceStyle(selected.preset, { allowAnimation: gradientGalleryMotionActive }))}"></div>
-            <div class="dc-gradient-gallery-details"><strong>${escapeHtml(selected.name)}</strong><span>${describeGradientGeometry(selectedGradient)} · ${selectedGradient.stops.length + 1} stops · ${escapeHtml(formatGradientMotion(selected.preset))}</span></div>
+            <div class="dc-gradient-gallery-preview-sample${selectedClasses}" role="img" aria-label="${escapeAttr(t`${selected.source === 'custom' ? selected.name : translate(selected.name)} preview in the current color-vision preview`)}" style="${escapeAttr(buildGradientSurfaceStyle(selected.preset, { allowAnimation: gradientGalleryMotionActive }))}"></div>
+            <div class="dc-gradient-gallery-details"><strong${selected.source === 'custom' ? ' data-i18n-ignore' : ''}>${escapeHtml(selected.name)}</strong><span>${describeGradientGeometry(selectedGradient)} · ${t`Stops: ${selectedGradient.stops.length + 1}`} · ${escapeHtml(formatGradientMotion(selected.preset))}</span></div>
             <button type="button" id="dc-gradient-gallery-motion" class="menu_button" data-gallery-focus="motion" aria-pressed="${gradientGalleryMotionActive}"${selectedGradient.animation.enabled || settings.driftAllGradientColors ? '' : ' disabled'}>${gradientGalleryMotionActive ? 'Pause preview' : 'Play motion'}</button>
         </div>
         <div class="dc-gradient-gallery-apply">
@@ -3058,7 +3089,7 @@ function renameGradientGalleryPreset() {
     selectedGradientGalleryPreset = `custom:${nextName}`;
     refreshGradientPresetControls(nextName);
     focusGradientGalleryControl('rename');
-    toast.success(`Gradient preset renamed to "${escapeHtml(nextName)}"`);
+    keepNames(toast.success(t`Gradient preset renamed to "${escapeHtml(nextName)}"`));
 }
 
 async function deleteGradientGalleryPreset(event) {
@@ -3068,7 +3099,7 @@ async function deleteGradientGalleryPreset(event) {
     const reviewedPreset = JSON.stringify(getCustomGradientPresets()[name] ?? null);
     if (!await confirmReviewedAction({
         title: 'Delete gradient preset?',
-        description: `“${name}” will be removed. Characters already using it are not changed.`,
+        description: t`“${name}” will be removed. Characters already using it are not changed.`,
         confirmLabel: 'Delete preset',
         danger: true,
         opener: event.currentTarget,
@@ -3085,7 +3116,7 @@ async function deleteGradientGalleryPreset(event) {
     selectedGradientGalleryPreset = nextCatalog[Math.min(currentIndex, nextCatalog.length - 1)]?.id || '';
     refreshGradientPresetControls();
     focusGradientGalleryControl(selectedGradientGalleryPreset ? `preset:${selectedGradientGalleryPreset}` : 'search');
-    toast.success(`Gradient preset "${escapeHtml(name)}" deleted`);
+    keepNames(toast.success(t`Gradient preset "${escapeHtml(name)}" deleted`));
 }
 
 function readGradientPresetNameInput(input) {
@@ -3108,7 +3139,7 @@ async function handleSaveCustomGradientPreset(button) {
     const reviewedPreset = JSON.stringify(getCustomGradientPresets()[name] ?? null);
     if (overwrite && !await confirmReviewedAction({
         title: 'Replace gradient preset?',
-        description: `“${name}” already exists. Its saved gradient will be replaced.`,
+        description: t`“${name}” already exists. Its saved gradient will be replaced.`,
         confirmLabel: 'Replace preset',
         danger: true,
         opener: button,
@@ -3126,7 +3157,7 @@ async function handleSaveCustomGradientPreset(button) {
     }
     nameInput.value = '';
     refreshGradientPresetControls(name);
-    toast.success(`Gradient preset "${escapeHtml(name)}" saved`);
+    keepNames(toast.success(t`Gradient preset "${escapeHtml(name)}" saved`));
 }
 
 function handleRenameCustomGradientPreset(button) {
@@ -3145,7 +3176,7 @@ function handleRenameCustomGradientPreset(button) {
     }
     nextInput.value = '';
     refreshGradientPresetControls(nextName);
-    toast.success(`Gradient preset renamed to "${escapeHtml(nextName)}"`);
+    keepNames(toast.success(t`Gradient preset renamed to "${escapeHtml(nextName)}"`));
 }
 
 async function handleDeleteCustomGradientPreset(button) {
@@ -3160,7 +3191,7 @@ async function handleDeleteCustomGradientPreset(button) {
     const reviewedPreset = JSON.stringify(getCustomGradientPresets()[name] ?? null);
     if (!await confirmReviewedAction({
         title: 'Delete gradient preset?',
-        description: `“${name}” will be removed. Characters already using it are not changed.`,
+        description: t`“${name}” will be removed. Characters already using it are not changed.`,
         confirmLabel: 'Delete preset',
         danger: true,
         opener: button,
@@ -3175,7 +3206,7 @@ async function handleDeleteCustomGradientPreset(button) {
         return;
     }
     refreshGradientPresetControls();
-    toast.success(`Gradient preset "${escapeHtml(name)}" deleted`);
+    keepNames(toast.success(t`Gradient preset "${escapeHtml(name)}" deleted`));
 }
 
 function handleCharListClick(e) {
@@ -3390,7 +3421,7 @@ export function refreshGroupProfileControls() {
     if (bulkGroupSelect) {
         const previousBulkGroup = bulkGroupSelect.value;
         bulkGroupSelect.innerHTML = '<option value="">Group selected…</option>' + visibleGroupNames
-            .map(name => `<option value="${escapeAttr(name)}">${escapeHtml(name)}</option>`)
+            .map(name => `<option value="${escapeAttr(name)}" data-i18n-ignore>${escapeHtml(name)}</option>`)
             .join('');
         if (previousBulkGroup && labels.has(normalizeGroupKey(previousBulkGroup))) {
             bulkGroupSelect.value = previousBulkGroup;
@@ -3405,7 +3436,7 @@ export function refreshGroupProfileControls() {
         visibleSources.push([previousSource, characterColors[previousSource]]);
     }
     sourceSelect.innerHTML = '<option value="">Keep saved style</option>' + visibleSources
-        .map(([key, entry]) => `<option value="${escapeAttr(key)}">${escapeHtml(entry.name)}</option>`)
+        .map(([key, entry]) => `<option value="${escapeAttr(key)}" data-i18n-ignore>${escapeHtml(entry.name)}</option>`)
         .join('');
     if (previousSource && characterColors[previousSource]) sourceSelect.value = previousSource;
 
@@ -3457,7 +3488,7 @@ function saveGroupProfileFromEditor() {
     saveHistory();
     saveData();
     refreshGroupProfileControls();
-    toast.success(`Group profile "${escapeHtml(name)}" saved.`);
+    keepNames(toast.success(t`Group profile "${escapeHtml(name)}" saved.`));
 }
 
 function renameGroupProfileFromEditor() {
@@ -3472,7 +3503,7 @@ function renameGroupProfileFromEditor() {
     saveData();
     document.getElementById('dc-group-profile-name').value = nextName;
     refreshGroupProfileControls();
-    toast.success(`Group profile renamed to "${escapeHtml(nextName)}".`);
+    keepNames(toast.success(t`Group profile renamed to "${escapeHtml(nextName)}".`));
 }
 
 async function deleteGroupProfileFromEditor(opener) {
@@ -3483,7 +3514,7 @@ async function deleteGroupProfileFromEditor(opener) {
     const reviewedProfile = JSON.stringify(profile);
     if (!await confirmReviewedAction({
         title: 'Delete group profile?',
-        description: `“${profile.name}” will be removed. Existing character styles and group labels will not change.`,
+        description: t`“${profile.name}” will be removed. Existing character styles and group labels will not change.`,
         confirmLabel: 'Delete profile',
         danger: true,
         opener,
@@ -3498,7 +3529,7 @@ async function deleteGroupProfileFromEditor(opener) {
     saveData();
     refreshGroupProfileControls();
     document.getElementById('dc-group-profile-name')?.focus({ preventScroll: true });
-    toast.success(`Group profile "${escapeHtml(profile.name)}" deleted.`);
+    keepNames(toast.success(t`Group profile "${escapeHtml(profile.name)}" deleted.`));
 }
 
 async function applyGroupProfileToExisting(opener) {
@@ -3511,8 +3542,8 @@ async function applyGroupProfileToExisting(opener) {
     const reviewedMembers = JSON.stringify(keys.map(key => [key, characterColors[key]?.group ?? '']));
     const confirmed = await confirmReviewedAction({
         title: keys.length === 1 ? `Apply profile to ${keys.length} character?` : `Apply profile to ${keys.length} characters?`,
-        description: `The selected fields from “${profile.name}” will be copied into every current member of that group. Later profile edits will not alter them.`,
-        detailsHtml: `<p class="dc-review-names">${keys.slice(0, 12).map(key => escapeHtml(characterColors[key].name)).join(', ')}${keys.length > 12 ? `, and ${keys.length - 12} more` : ''}</p>`,
+        description: t`The selected fields from “${profile.name}” will be copied into every current member of that group. Later profile edits will not alter them.`,
+        detailsHtml: buildNameListHtml(keys.map(key => characterColors[key].name), 12),
         confirmLabel: 'Apply profile',
         opener,
     });
@@ -3558,7 +3589,9 @@ function updateBulkToolbar(visibleEntries = getVisibleCharacterEntries()) {
     const clipboardStatus = toolbar.querySelector('#dc-style-clipboard-status');
     const clipboard = getCharacterStyleClipboard();
     toolbar.hidden = Object.keys(characterColors).length === 0;
-    if (selectionCount) selectionCount.textContent = `${selectedKeys.length} selected${hiddenCount ? ` (${hiddenCount} hidden)` : ''}`;
+    if (selectionCount) selectionCount.textContent = hiddenCount
+        ? t`${selectedKeys.length} selected (${hiddenCount} hidden)`
+        : `${selectedKeys.length} selected`;
     if (selectVisible) {
         selectVisible.disabled = visibleKeys.length === 0;
         selectVisible.textContent = `Select visible (${visibleKeys.length})`;
@@ -3576,7 +3609,7 @@ function updateBulkToolbar(visibleEntries = getVisibleCharacterEntries()) {
         if (pasteOpt) pasteOpt.disabled = !selectedKeys.length || !clipboard || styleFieldMask === 0;
     }
     if (clipboardStatus) clipboardStatus.textContent = clipboard
-        ? `Style copied from ${clipboard.sourceName}`
+        ? t`Style copied from ${clipboard.sourceName}`
         : 'No style copied';
     const gallerySelectedTarget = document.querySelector('#dc-gradient-gallery-target option[value="selected"]');
     if (gallerySelectedTarget) gallerySelectedTarget.textContent = `Selected rows (${selectedKeys.length})`;
@@ -3689,7 +3722,7 @@ export function updateCharList({ keepGallery = false } = {}) {
             const groupKey = groupValue ? `named:${normalizeGroupKey(groupValue)}` : 'ungrouped';
             if (groupKey !== lastGroup) {
                 lastGroup = groupKey;
-                desired.push({ blockKey: `__group__:${groupKey}`, sig: `h:${groupKey}`, html: `<div class="dc-group-header" role="listitem"><span role="heading" aria-level="3">${escapeHtml(g)}</span></div>` });
+                desired.push({ blockKey: `__group__:${groupKey}`, sig: `h:${groupKey}`, html: `<div class="dc-group-header" role="listitem"><span role="heading" aria-level="3"${groupValue ? ' data-i18n-ignore' : ''}>${escapeHtml(g)}</span></div>` });
             }
         }
         desired.push({ blockKey: 'row:' + k, sig: buildCharRowSignature(k, v), html: buildCharRowHtml(k, v) });
@@ -3698,7 +3731,7 @@ export function updateCharList({ keepGallery = false } = {}) {
         desired.push({
             blockKey: '__render_limit__',
             sig: `limit:${omittedEntryCount}:${searchTerm}`,
-            html: `<p class="dc-list-limit" role="listitem">Showing the first ${CHARACTER_LIST_RENDER_LIMIT} matches. Refine the character search to reach ${omittedEntryCount} more.</p>`,
+            html: `<p class="dc-list-limit" role="listitem">${t`Showing the first ${CHARACTER_LIST_RENDER_LIMIT} matches. Refine the character search to reach ${omittedEntryCount} more.`}</p>`,
         });
     }
 
@@ -3789,7 +3822,7 @@ export function autoAssignFromCard() {
         const key = resolveCharacterKeyByNameOrAlias(name);
         if (!key) {
             const result = addCharacter(name);
-            if (result?.added) toast.success(`Added ${escapeHtml(name)}`);
+            if (result?.added) keepNames(toast.success(t`Added ${escapeHtml(name)}`));
         }
     } catch (error) {
         console.warn('[Dialogue Colors] Could not auto-add the active character from its card.', error);
@@ -3812,7 +3845,7 @@ export function ensurePersonaCharacter({ silent = false } = {}) {
             return;
         }
         const result = addCharacter(name, undefined, { origin: 'persona', keep: settings.keepPersonaCharacter === true });
-        if (result?.added && !silent) toast.success(`Added ${escapeHtml(name)}`);
+        if (result?.added && !silent) keepNames(toast.success(t`Added ${escapeHtml(name)}`));
     } catch (error) {
         console.warn('[Dialogue Colors] Could not add the active persona.', error);
     }
@@ -3864,7 +3897,7 @@ export function renameCharacter(oldNameOrKey, newName, { notify = false, renameP
     }
     const existingKey = resolveCharacterKeyByNameOrAlias(nextName);
     if (existingKey && existingKey !== previousKey) {
-        if (notify) toast.warning(`${escapeHtml(nextName)} already belongs to another character.`);
+        if (notify) keepNames(toast.warning(t`${escapeHtml(nextName)} already belongs to another character.`));
         return false;
     }
     if (previousKey === nextKey && entry.name === nextName) return false;
@@ -3899,7 +3932,9 @@ export function updateStorageScopeStatus() {
     const status = document.getElementById('dc-scope-status');
     if (select) select.value = scope;
     if (status) {
-        status.textContent = `${formatScopeName(scope)}: ${characterCount} character${characterCount === 1 ? '' : 's'}${descriptor.updatedAt ? `, saved ${formatDate(descriptor.updatedAt)}` : ''}.`;
+        status.textContent = descriptor.updatedAt
+            ? t`${formatScopeName(scope)} · Characters: ${characterCount} · Saved ${formatDate(descriptor.updatedAt)}`
+            : t`${formatScopeName(scope)} · Characters: ${characterCount}`;
     }
 }
 
@@ -3911,10 +3946,10 @@ async function handleStorageScopeChange(select) {
     const source = getStorageScopeDescriptor(previousScope);
     const target = getStorageScopeDescriptor(nextScope);
     const targetFingerprint = JSON.stringify(target);
-    const detailsHtml = `<dl class="dc-review-list"><div><dt>Current</dt><dd>${escapeHtml(formatScopeName(previousScope))}, ${source.characterCount} characters, ${source.groupProfileCount || 0} group profiles</dd></div><div><dt>Destination</dt><dd>${escapeHtml(formatScopeName(nextScope))}, ${target.characterCount} characters, ${target.groupProfileCount || 0} group profiles</dd></div><div><dt>Last saved</dt><dd>${escapeHtml(formatDate(target.updatedAt))}</dd></div></dl><p class="dc-section-note">If Auto-recolor is enabled, changing assignments can also update saved LLM font tags.</p>`;
+    const detailsHtml = `<dl class="dc-review-list"><div><dt>Current</dt><dd>${escapeHtml(t`${formatScopeName(previousScope)}, ${source.characterCount} characters, ${source.groupProfileCount || 0} group profiles`)}</dd></div><div><dt>Destination</dt><dd>${escapeHtml(t`${formatScopeName(nextScope)}, ${target.characterCount} characters, ${target.groupProfileCount || 0} group profiles`)}</dd></div><div><dt>Last saved</dt><dd>${escapeHtml(formatDate(target.updatedAt))}</dd></div></dl><p class="dc-section-note">If Auto-recolor is enabled, changing assignments can also update saved LLM font tags.</p>`;
     const targetIsEmpty = !target.exists || (target.characterCount === 0 && (target.groupProfileCount || 0) === 0);
     const decision = await openDecisionDialog({
-        title: `Switch to ${formatScopeName(nextScope)} colors?`,
+        title: t`Switch to ${formatScopeName(nextScope)} colors?`,
         description: targetIsEmpty
             ? 'This destination has no assignments. Choose what should appear there.'
             : 'This destination already has assignments. Choose how to handle them.',
@@ -3958,7 +3993,7 @@ function buildImportReviewDetails(preview) {
     const rows = [];
     if (Number.isFinite(preview.characterCount)) rows.push(`<div><dt>Characters</dt><dd>${preview.characterCount}</dd></div>`);
     if (Number.isFinite(preview.groupProfileCount)) rows.push(`<div><dt>Group profiles</dt><dd>${preview.groupProfileCount}</dd></div>`);
-    if (preview.settingsPresent) rows.push(`<div><dt>Settings</dt><dd>${preview.settingsCount} recognized values</dd></div>`);
+    if (preview.settingsPresent) rows.push(`<div><dt>Settings</dt><dd>${t`${preview.settingsCount} recognized values`}</dd></div>`);
     if (preview.customGradientPresetCount) rows.push(`<div><dt>Gradient presets</dt><dd>${preview.customGradientPresetCount}</dd></div>`);
     if (preview.requestedStorageScope) rows.push(`<div><dt>Saved scope</dt><dd>${escapeHtml(formatScopeName(preview.requestedStorageScope))}</dd></div>`);
     const presetNote = preview.customGradientPresetCount
@@ -3998,7 +4033,7 @@ async function runImportAnalysis(task, label, onError = null) {
     try {
         return await task();
     } catch (error) {
-        const message = `${label} could not be analysed; nothing was changed.`;
+        const message = t`${translate(label)} could not be analysed; nothing was changed.`;
         if (typeof onError === 'function') onError(message);
         toast.error(message);
         console.warn(`[Dialogue Colors] ${label} analysis failed:`, error);
@@ -4007,8 +4042,8 @@ async function runImportAnalysis(task, label, onError = null) {
 }
 
 function buildRemoteFontImportDisclosure() {
-    const currentState = settings.allowRemoteFonts === true ? 'enabled' : 'disabled';
-    return `<p class="dc-import-font-disclosure">Reviewing or applying this import cannot grant remote-font permission. Remote Google Fonts are currently ${currentState}; saved family names can make capped requests only after “Allow remote Google Fonts” is enabled separately. Otherwise names are preserved and only locally available fonts are used.</p>`;
+    const currentState = settings.allowRemoteFonts === true ? translate('enabled') : translate('disabled');
+    return `<p class="dc-import-font-disclosure">${t`Reviewing or applying this import cannot grant remote-font permission. Remote Google Fonts are currently ${currentState}; saved family names can make capped requests only after “Allow remote Google Fonts” is enabled separately. Otherwise names are preserved and only locally available fonts are used.`}</p>`;
 }
 
 async function reviewAndApplyImport(analysis, kind, opener) {
@@ -4022,17 +4057,17 @@ async function reviewAndApplyImport(analysis, kind, opener) {
     const requestedScope = analysis.preview.requestedStorageScope;
     const destination = hasRequestedScope ? getStorageScopeDescriptor(requestedScope) : null;
     const scopeDetails = destination
-        ? `<p class="dc-import-scope-warning">Switching storage first loads the ${escapeHtml(formatScopeName(requestedScope))} table, which currently has ${destination.characterCount} character${destination.characterCount === 1 ? '' : 's'}. Any imported colors are then applied to that table.</p>`
+        ? `<p class="dc-import-scope-warning">${escapeHtml(t`Switching storage first loads the "${formatScopeName(requestedScope)}" table (Characters: ${destination.characterCount}). Any imported colors are then applied to that table.`)}</p>`
         : '';
     const decision = await openDecisionDialog({
-        title: kind === 'card' ? 'Review card data' : `Review ${isSettings ? 'settings' : 'color'} import`,
+        title: kind === 'card' ? 'Review card data' : isSettings ? 'Review settings import' : 'Review color import',
         description: isSettings
             ? 'Apply the recognized settings values. Assignments stay unchanged unless you also switch storage below.'
             : analysis.preview.characterCount === 0
                 ? 'This source contains 0 characters. Merge keeps current assignments; Replace clears the current character table.'
                 : 'Merge keeps current entries when names conflict. Replace uses only the incoming character table.',
         detailsHtml: `${buildImportReviewDetails(analysis.preview)}${scopeDetails}${buildRemoteFontImportDisclosure()}${isSettings ? '' : '<p class="dc-section-note">If Auto-recolor is enabled, changed assignments can also update saved LLM font tags.</p>'}`,
-        checkbox: hasRequestedScope ? { label: `Switch to ${formatScopeName(requestedScope)} first (${destination.characterCount} characters)` } : null,
+        checkbox: hasRequestedScope ? { label: t`Switch to ${formatScopeName(requestedScope)} first (${destination.characterCount} characters)` } : null,
         opener,
         choices: isSettings ? [
             { value: 'merge', label: 'Apply included values', primary: true },
@@ -4055,7 +4090,7 @@ async function reviewAndApplyImport(analysis, kind, opener) {
     if (!result || typeof result !== 'object') result = { ok: false, message: 'The reviewed import returned an invalid result.' };
     if (result.ok) {
         updateStorageScopeStatus();
-        toast.success(kind === 'card' ? 'Card data applied.' : `${isSettings ? 'Settings' : 'Colors'} imported.`);
+        toast.success(kind === 'card' ? 'Card data applied.' : t`${isSettings ? translate('Settings') : translate('Colors')} imported.`);
     } else toast.error(result.message || 'The reviewed data could not be applied.');
     return result;
 }
@@ -4065,8 +4100,8 @@ function announceStylePack(message) {
     if (status) status.textContent = message;
 }
 
-function stylePackCheckbox(value, label, checked = false, note = '') {
-    return `<label class="checkbox_label dc-style-pack-choice"><input type="checkbox" class="dc-dialog-select" data-value="${escapeAttr(value)}"${checked ? ' checked' : ''}><span>${escapeHtml(label)}${note ? ` <small>${escapeHtml(note)}</small>` : ''}</span></label>`;
+function stylePackCheckbox(value, label, checked = false, note = '', { names = false } = {}) {
+    return `<label class="checkbox_label dc-style-pack-choice"><input type="checkbox" class="dc-dialog-select" data-value="${escapeAttr(value)}"${checked ? ' checked' : ''}><span><span${names ? ' data-i18n-ignore' : ''}>${escapeHtml(label)}</span>${note ? ` <small>${escapeHtml(note)}</small>` : ''}</span></label>`;
 }
 
 function selectedStylePackNames(selected, category) {
@@ -4097,8 +4132,8 @@ async function deliverStylePack(pack, opener) {
     const canCopy = json.length <= STYLE_PACK_COPY_LIMIT && typeof navigatorApi?.clipboard?.writeText === 'function';
     const decision = await openDecisionDialog({
         title: 'Style pack ready',
-        description: `${(new Blob([json])).size.toLocaleString()} bytes. It contains only the selections you reviewed.`,
-        detailsHtml: `<p class="dc-section-note">Style packs are local JSON. No upload, remote lookup, CSS, or font file is included.</p>${json.length > STYLE_PACK_COPY_LIMIT ? `<p class="dc-section-note">Copy JSON is unavailable above ${(STYLE_PACK_COPY_LIMIT / 1024).toFixed(0)} KiB.</p>` : ''}`,
+        description: t`${(new Blob([json])).size.toLocaleString()} bytes. It contains only the selections you reviewed.`,
+        detailsHtml: `<p class="dc-section-note">Style packs are local JSON. No upload, remote lookup, CSS, or font file is included.</p>${json.length > STYLE_PACK_COPY_LIMIT ? `<p class="dc-section-note">${t`Copy JSON is unavailable above ${(STYLE_PACK_COPY_LIMIT / 1024).toFixed(0)} KiB.`}</p>` : ''}`,
         opener,
         choices: [
             { value: 'download', label: 'Download JSON', primary: true },
@@ -4146,10 +4181,10 @@ async function buildStylePackExport(opener) {
     const selectionHtml = `
         <fieldset class="dc-style-pack-selection"><legend>Include</legend>
             <div class="dc-style-pack-choice-list">
-                ${paletteChoices.length ? paletteChoices.map(name => stylePackCheckbox(`palettes:${name}`, `Palette: ${name}`, true)).join('') : '<p class="dc-section-note">No custom palettes saved.</p>'}
-                ${gradientChoices.length ? gradientChoices.map(name => stylePackCheckbox(`gradientPresets:${name}`, `Gradient preset: ${name}`, true)).join('') : '<p class="dc-section-note">No custom gradient presets saved.</p>'}
+                ${paletteChoices.length ? paletteChoices.map(name => stylePackCheckbox(`palettes:${name}`, t`Palette: ${name}`, true, '', { names: true })).join('') : '<p class="dc-section-note">No custom palettes saved.</p>'}
+                ${gradientChoices.length ? gradientChoices.map(name => stylePackCheckbox(`gradientPresets:${name}`, t`Gradient preset: ${name}`, true, '', { names: true })).join('') : '<p class="dc-section-note">No custom gradient presets saved.</p>'}
                 ${stylePackCheckbox('appearance:current', 'Appearance: theme, palette, brightness, narration color, highlights, legend, and gradient drift', true)}
-                ${assignmentChoices.length ? assignmentChoices.map(name => stylePackCheckbox(`assignmentPresets:${name}`, `Assignment preset: ${name}`, false, 'Optional, may include character names and font family names.')).join('') : '<p class="dc-section-note">No assignment presets saved.</p>'}
+                ${assignmentChoices.length ? assignmentChoices.map(name => stylePackCheckbox(`assignmentPresets:${name}`, t`Assignment preset: ${name}`, false, 'Optional, may include character names and font family names.', { names: true })).join('') : '<p class="dc-section-note">No assignment presets saved.</p>'}
             </div>
         </fieldset>`;
     const formHtml = `
@@ -4209,15 +4244,14 @@ async function buildStylePackExport(opener) {
 
 function stylePackConflictSummary(analysis, category) {
     const result = analysis.conflicts?.categories?.[category];
-    if (!result) return 'No items';
-    if (!Array.isArray(result.conflicts) || !Array.isArray(result.additions)) return 'Summary unavailable';
+    if (!result) return translate('No items');
+    if (!Array.isArray(result.conflicts) || !Array.isArray(result.additions)) return translate('Summary unavailable');
     const identityResolutions = category === 'assignmentPresets' && Array.isArray(result.identityResolutions)
         ? result.identityResolutions.length
         : 0;
-    const overrideSummary = identityResolutions
-        ? `, ${identityResolutions} cross-preset identity resolution${identityResolutions === 1 ? '' : 's'}`
-        : '';
-    return `${result.conflicts.length} conflict${result.conflicts.length === 1 ? '' : 's'}, ${result.additions.length} new${overrideSummary}`;
+    return identityResolutions
+        ? t`Conflicts: ${result.conflicts.length} · New: ${result.additions.length} · Cross-preset resolutions: ${identityResolutions}`
+        : t`Conflicts: ${result.conflicts.length} · New: ${result.additions.length}`;
 }
 
 function buildStylePackAssignmentOverrideDetails(analysis) {
@@ -4227,21 +4261,23 @@ function buildStylePackAssignmentOverrideDetails(analysis) {
     const rows = visible.map(diagnostic => {
         const identities = Array.isArray(diagnostic.identities) && diagnostic.identities.length
             ? diagnostic.identities.join(', ')
-            : 'unspecified identity';
-        const previous = `${diagnostic.previousAssignment || 'unnamed assignment'} in ${diagnostic.previousPreset || 'an earlier preset'}`;
-        const current = `${diagnostic.overridingAssignment || 'an unnamed assignment'} in ${diagnostic.overridingPreset || 'a later preset'}`;
-        const action = diagnostic.resolution === 'replace-assignment'
-            ? `${previous} is replaced by ${current}`
+            : translate('Unspecified identity', 'scoped.dialogue_colors.unspecified_identity');
+        const unnamed = translate('Unnamed assignment', 'scoped.dialogue_colors.unnamed_assignment');
+        const previous = [diagnostic.previousAssignment || unnamed, diagnostic.previousPreset || translate('Earlier preset', 'scoped.dialogue_colors.earlier_preset')];
+        const current = [diagnostic.overridingAssignment || unnamed, diagnostic.overridingPreset || translate('Later preset', 'scoped.dialogue_colors.later_preset')];
+        // In the last case the later assignment is the one that loses the alias.
+        const [loser, winner] = ['replace-assignment', 'reassign-alias', 'remove-previous-alias'].includes(diagnostic.resolution)
+            ? [previous, current]
+            : [current, previous];
+        const description = diagnostic.resolution === 'replace-assignment'
+            ? t`Identity or alias ${identities}: ${loser[0]} (${loser[1]}) is replaced by ${winner[0]} (${winner[1]}).`
             : diagnostic.resolution === 'reassign-alias'
-                ? `${previous} cedes that alias to ${current}`
-                : diagnostic.resolution === 'remove-previous-alias'
-                    ? `${previous} drops that alias because ${current} uses it as a canonical name`
-                    : `${current} drops that alias because ${previous} already uses it as a canonical name`;
-        const description = `Identity/alias ${identities}: ${action}.`;
+                ? t`Identity or alias ${identities}: ${loser[0]} (${loser[1]}) gives that alias up to ${winner[0]} (${winner[1]}).`
+                : t`Identity or alias ${identities}: ${loser[0]} (${loser[1]}) drops that alias because ${winner[0]} (${winner[1]}) uses it as a main name.`;
         return `<li>${escapeHtml(description)}</li>`;
     }).join('');
     const omitted = resolutions.length - visible.length;
-    return `<section class="dc-style-pack-overrides"><h3>Cross-preset identity resolutions</h3><p>Later presets take precedence; canonical-name collisions replace assignments, while alias collisions reassign or drop only the alias.</p><ul>${rows}</ul>${omitted ? `<p>${omitted} additional resolution${omitted === 1 ? '' : 's'} omitted from this bounded review.</p>` : ''}</section>`;
+    return `<section class="dc-style-pack-overrides"><h3>Cross-preset identity resolutions</h3><p>Later presets take precedence; canonical-name collisions replace assignments, while alias collisions reassign or drop only the alias.</p><ul>${rows}</ul>${omitted ? `<p>${t`Resolutions not shown here: ${omitted}.`}</p>` : ''}</section>`;
 }
 
 function buildStylePackImportDetails(analysis) {
@@ -4249,8 +4285,8 @@ function buildStylePackImportDetails(analysis) {
     const metadata = pack.metadata || {};
     const rows = [
         ['Format', `${pack.format} v${pack.formatVersion}`],
-        ['Name', metadata.name || 'Unnamed'],
-        ['Author', metadata.author || 'Not provided'],
+        ['Name', metadata.name || 'Unnamed', metadata.name],
+        ['Author', metadata.author || 'Not provided', metadata.author],
         ['Digest', analysis.digest],
         ['Source', `${Number(source?.byteLength || 0).toLocaleString()} bytes`],
         ['Palettes', `${catalog.totals.palettes} (${stylePackConflictSummary(analysis, 'palettes')})`],
@@ -4260,9 +4296,9 @@ function buildStylePackImportDetails(analysis) {
         ['Unknown/dropped fields', analysis.droppedFields.length ? analysis.droppedFields.slice(0, 8).join(', ') : 'None'],
     ];
     const fontNote = analysis.fontNames.length
-        ? `Font family names: ${analysis.fontNames.join(', ')}. Installing this reviewed pack cannot grant remote-font permission. Applying assignments can make capped Google Fonts requests only after “Allow remote Google Fonts” is enabled separately; otherwise these names remain local-only data.`
-        : 'No font family names were found.';
-    return `<dl class="dc-review-list dc-style-pack-review">${rows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>${buildStylePackAssignmentOverrideDetails(analysis)}<p class="dc-style-pack-privacy">${escapeHtml(fontNote)} No URLs, CSS, profile IDs, storage scope, auto-sync, prompts, automation, attribution settings, or UI positions are accepted from a style pack.</p>`;
+        ? t`Font family names: ${analysis.fontNames.join(', ')}. Installing this reviewed pack cannot grant remote-font permission. Applying assignments can make capped Google Fonts requests only after “Allow remote Google Fonts” is enabled separately; otherwise these names remain local-only data.`
+        : t`No font family names were found.`;
+    return `<dl class="dc-review-list dc-style-pack-review">${rows.map(([label, value, name]) => `<div><dt>${escapeHtml(label)}</dt><dd${name ? ' data-i18n-ignore' : ''}>${escapeHtml(value)}</dd></div>`).join('')}</dl>${buildStylePackAssignmentOverrideDetails(analysis)}<p class="dc-style-pack-privacy">${escapeHtml(t`${fontNote} No URLs, CSS, profile IDs, storage scope, auto-sync, prompts, automation, attribution settings, or UI positions are accepted from a style pack.`)}</p>`;
 }
 
 async function reviewAndApplyStylePack(analysis, opener, binding = captureUiMutationContext()) {
@@ -4379,7 +4415,7 @@ export function renderStylePackRegistry() {
     host.innerHTML = entries.length
         ? entries.map(([key, entry]) => {
             const mapped = Object.values(entry.itemMappings || {}).reduce((count, values) => count + Object.keys(values).length, 0);
-            return `<div class="dc-style-pack-registry-entry"><strong>${escapeHtml(key)}</strong><small>${escapeHtml(formatDate(entry.installedAt))}, ${mapped} mapped item${mapped === 1 ? '' : 's'}</small></div>`;
+            return `<div class="dc-style-pack-registry-entry"><strong data-i18n-ignore>${escapeHtml(key)}</strong><small>${escapeHtml(t`${formatDate(entry.installedAt)} · Mapped items: ${mapped}`)}</small></div>`;
         }).join('')
         : '<p class="dc-section-note">No style packs have been installed.</p>';
 }
@@ -4419,8 +4455,10 @@ async function confirmCharacterRemoval(keys, options = {}) {
     const review = captureCharacterRemovalReview(candidates);
     const confirmed = await confirmReviewedAction({
         title: options.title || 'Delete characters?',
-        description: `${removable.length} character${removable.length === 1 ? '' : 's'} will be deleted. ${pinned.length ? `${pinned.length} pinned ${pinned.length === 1 ? 'entry is' : 'entries are'} protected.` : 'No pinned entries are affected.'}`,
-        detailsHtml: `<p class="dc-review-names">${removable.slice(0, 8).map(key => escapeHtml(characterColors[key].name)).join(', ')}${removable.length > 8 ? `, and ${removable.length - 8} more` : ''}</p>`,
+        description: pinned.length
+            ? t`Characters to delete: ${removable.length}. Pinned characters kept: ${pinned.length}.`
+            : t`Characters to delete: ${removable.length}. No pinned characters are affected.`,
+        detailsHtml: buildNameListHtml(removable.map(key => characterColors[key].name), 8),
         confirmLabel: options.confirmLabel || 'Delete',
         danger: true,
         opener: options.opener,
@@ -4464,8 +4502,10 @@ async function deleteSelectedCharacters(opener) {
         title: removableKeys.length === 1
             ? `Delete ${removableKeys.length} selected character?`
             : `Delete ${removableKeys.length} selected characters?`,
-        description: `${removableKeys.length} selected character${removableKeys.length === 1 ? '' : 's'} will be deleted. ${keptKeys.length ? `${keptKeys.length} kept ${keptKeys.length === 1 ? 'character is' : 'characters are'} protected.` : 'No kept characters are affected.'}`,
-        detailsHtml: `<p class="dc-review-names">${removableKeys.slice(0, 12).map(key => escapeHtml(characterColors[key].name)).join(', ')}${removableKeys.length > 12 ? `, and ${removableKeys.length - 12} more` : ''}</p>`,
+        description: keptKeys.length
+            ? t`Characters to delete: ${removableKeys.length}. Pinned characters kept: ${keptKeys.length}.`
+            : t`Characters to delete: ${removableKeys.length}. No pinned characters are affected.`,
+        detailsHtml: buildNameListHtml(removableKeys.map(key => characterColors[key].name), 12),
         confirmLabel: 'Delete selected',
         danger: true,
         opener,
@@ -4566,19 +4606,16 @@ export function syncUIWithSettings() {
     applyControlHelpText();
 }
 
-function formatColorVisionMode(mode) {
-    if (mode === 'none') return 'None';
-    return String(mode || '').charAt(0).toUpperCase() + String(mode || '').slice(1);
-}
-
 function updateColorVisionPreviewStatus() {
     const status = document.getElementById('dc-cvd-preview-status');
     if (!status) return;
     const severity = Math.max(0, Math.min(100, Number(settings.colorVisionPreviewSeverity) || 0));
     const active = settings.colorVisionPreviewMode !== 'none' && severity > 0;
     status.classList.toggle('dc-preview-active', active);
+    const target = settings.colorVisionPreviewTarget === 'ui' ? translate('Extension only')
+        : settings.colorVisionPreviewTarget === 'chat' ? translate('Chat and cards only') : translate('Extension and chat');
     status.textContent = active
-        ? `Preview: ${formatColorVisionMode(settings.colorVisionPreviewMode)}, ${severity}%, ${settings.colorVisionPreviewTarget === 'ui' ? 'extension only' : settings.colorVisionPreviewTarget === 'chat' ? 'chat and cards only' : 'extension and chat'}`
+        ? t`Preview: ${viewingModeName(settings.colorVisionPreviewMode)} · ${severity}% · ${target}`
         : 'Preview off (stored colors are unchanged)';
 }
 
@@ -4602,7 +4639,14 @@ function refreshColorVisionPreview() {
 }
 
 function formatConflictMode(mode, severity) {
-    return mode === 'none' ? 'Normal color vision' : `${formatColorVisionMode(mode)} at ${Math.round(severity * 100)}%`;
+    if (mode === 'none') return translate('Normal color vision');
+    return formatLocaleSlots(translate('${0} at ${1}%', 'scoped.dialogue_colors.mode_severity'), viewingModeName(mode), Math.round(severity * 100));
+}
+
+function formatReadabilityLevel(level) {
+    if (level === 'pass') return translate('pass', 'scoped.dialogue_colors.level_pass');
+    if (level === 'large-text-only') return translate('large-text-only', 'scoped.dialogue_colors.level_large_text');
+    return translate('low', 'scoped.dialogue_colors.level_low');
 }
 
 function getConflictReportIssues(report) {
@@ -4616,14 +4660,14 @@ function isConflictReportPartial(report) {
 
 function describeConflictReportLimits(report, unexaminedPairs) {
     const reasons = [];
-    if (unexaminedPairs > 0) reasons.push(`${unexaminedPairs} visual pair${unexaminedPairs === 1 ? '' : 's'} per mode remain unexamined`);
-    if (report.truncated?.modes) reasons.push('requested viewing modes were omitted');
-    if (report.truncated?.conflicts || report.truncated?.readabilityIssues) reasons.push('the finding limit was reached');
-    if (report.truncated?.cancelled) reasons.push('analysis was cancelled');
+    if (unexaminedPairs > 0) reasons.push(t`Visual pairs not examined in each mode: ${unexaminedPairs}`);
+    if (report.truncated?.modes) reasons.push(t`Some viewing modes were left out`);
+    if (report.truncated?.conflicts || report.truncated?.readabilityIssues) reasons.push(t`The limit for findings was reached`);
+    if (report.truncated?.cancelled) reasons.push(t`The analysis was cancelled`);
     const omittedItems = Math.max(0, Number(report.omittedItemCount) || 0);
-    if (omittedItems > 0) reasons.push(`${omittedItems} visual${omittedItems === 1 ? ' was' : 's were'} omitted`);
-    else if (report.truncated?.items) reasons.push('visuals were omitted');
-    return reasons.join('; ') || 'an analysis limit was reached';
+    if (omittedItems > 0) reasons.push(t`Visuals left out: ${omittedItems}`);
+    else if (report.truncated?.items) reasons.push(t`Some visuals were left out`);
+    return reasons.join(' · ') || t`An analysis limit was reached`;
 }
 
 function buildConflictReportHtml(report) {
@@ -4635,9 +4679,9 @@ function buildConflictReportHtml(report) {
     const limitDescription = describeConflictReportLimits(report, unexaminedPairs);
     if (!issues.length) {
         if (partial) {
-            return `<p class="dc-conflict-empty">The bounded analysis found no reportable issues in ${evaluatedPairs} of ${possiblePairs} visual pairs per mode. This result is partial because ${escapeHtml(limitDescription)}.</p>`;
+            return `<p class="dc-conflict-empty">${escapeHtml(t`No issues were found in ${evaluatedPairs} of ${possiblePairs} visual pairs per mode. This result is incomplete. ${limitDescription}.`)}</p>`;
         }
-        return `<p class="dc-conflict-empty">No similarity or readability conflicts were found across ${report.itemCount} active visuals and all evaluated color-vision modes.</p>`;
+        return `<p class="dc-conflict-empty">${t`No similarity or readability conflicts were found across all evaluated color-vision modes. Active visuals checked: ${report.itemCount}.`}</p>`;
     }
     const visibleConflicts = issues.slice(0, 120);
     const rows = visibleConflicts.map(conflict => {
@@ -4645,9 +4689,9 @@ function buildConflictReportHtml(report) {
         const leftReadability = conflict.readability?.left;
         const rightReadability = conflict.readability?.right;
         const readability = isReadability && leftReadability
-            ? `${conflict.left.label} ${leftReadability.minimumRatio}:1 (${leftReadability.level})`
+            ? `${conflict.left.label} ${leftReadability.minimumRatio}:1 (${formatReadabilityLevel(leftReadability.level)})`
             : leftReadability && rightReadability
-            ? `${conflict.left.label} ${leftReadability.minimumRatio}:1 (${leftReadability.level}); ${conflict.right.label} ${rightReadability.minimumRatio}:1 (${rightReadability.level})`
+            ? `${conflict.left.label} ${leftReadability.minimumRatio}:1 (${formatReadabilityLevel(leftReadability.level)}); ${conflict.right.label} ${rightReadability.minimumRatio}:1 (${formatReadabilityLevel(rightReadability.level)})`
             : 'Readability not available';
         const identities = [conflict.left, conflict.right].filter(Boolean);
         const repairable = identities.map(item => item.id).filter(key => {
@@ -4655,20 +4699,23 @@ function buildConflictReportHtml(report) {
             return entry && !entry.locked && !entry.keep && String(entry.name || key).toLowerCase() !== 'narrator';
         }).map(key => characterColors[key].name);
         const involvesNarrator = identities.some(item => item.kind === 'narrator');
+        const repairNames = repairable.length === 2
+            ? formatLocaleSlots(translate('${0} or ${1}', 'scoped.dialogue_colors.name_choice'), ...repairable)
+            : repairable[0];
         const repairStatus = involvesNarrator
             ? 'Unresolved; change Narration explicitly in Engine settings'
-            : repairable.length ? `Can recolor ${repairable.join(' or ')}` : 'Protected by Lock or Keep';
+            : repairNames ? t`Can recolor ${repairNames}` : 'Protected by Lock or Keep';
         const heading = isReadability
-            ? `${conflict.left.label} readability`
-            : `${conflict.left.label} and ${conflict.right.label}`;
-        const severity = `${conflict.level === 'strong' ? 'Strong' : 'Potential'}${isReadability ? '' : ` (Delta E ${conflict.deltaE})`}`;
-        return `<article class="dc-conflict-row"><h3>${escapeHtml(heading)}</h3><dl><div><dt>Severity</dt><dd>${escapeHtml(severity)}</dd></div><div><dt>Mode</dt><dd>${escapeHtml(formatConflictMode(conflict.mode, conflict.severity))}</dd></div><div><dt>Reason</dt><dd>${(conflict.reasons || [conflict.narration]).map(escapeHtml).join(' ')}</dd></div><div><dt>Readability</dt><dd>${escapeHtml(readability)}</dd></div><div><dt>Repair</dt><dd>${escapeHtml(repairStatus)}</dd></div></dl></article>`;
+            ? t`Readability: ${conflict.left.label}`
+            : formatLocaleSlots(translate('${0} and ${1}', 'scoped.dialogue_colors.name_pair'), conflict.left.label, conflict.right.label);
+        const severity = `${conflict.level === 'strong' ? translate('Strong') : translate('Potential')}${isReadability ? '' : ` (Delta E ${conflict.deltaE})`}`;
+        return `<article class="dc-conflict-row"><h3 data-i18n-ignore>${escapeHtml(heading)}</h3><dl><div><dt>Severity</dt><dd>${escapeHtml(severity)}</dd></div><div><dt>Mode</dt><dd>${escapeHtml(formatConflictMode(conflict.mode, conflict.severity))}</dd></div><div><dt>Reason</dt><dd>${(conflict.reasons || [conflict.narration]).map(escapeHtml).join(' ')}</dd></div><div><dt>Readability</dt><dd${leftReadability ? ' data-i18n-ignore' : ''}>${escapeHtml(readability)}</dd></div><div><dt>Repair</dt><dd${!involvesNarrator && repairNames ? ' data-i18n-ignore' : ''}>${escapeHtml(repairStatus)}</dd></div></dl></article>`;
     }).join('');
     const omitted = issues.length - visibleConflicts.length;
     const bounded = partial
-        ? ` This report is partial: ${escapeHtml(limitDescription)}.`
+        ? ` ${escapeHtml(t`This report is incomplete. ${limitDescription}.`)}`
         : '';
-    return `<p class="dc-conflict-summary">${report.conflicts.length} similarity pair${report.conflicts.length === 1 ? '' : 's'} and ${(report.readabilityIssues || []).length} readability issue${(report.readabilityIssues || []).length === 1 ? '' : 's'} across modes, from ${evaluatedPairs} of ${possiblePairs} visual pairs per mode.${bounded}</p><div class="dc-conflict-list">${rows}</div>${omitted ? `<p>${omitted} additional results omitted from this view.</p>` : ''}`;
+    return `<p class="dc-conflict-summary">${t`Similar pairs across modes: ${report.conflicts.length}. Readability issues across modes: ${(report.readabilityIssues || []).length}.`} ${t`Visual pairs checked in each mode: ${evaluatedPairs} of ${possiblePairs}.`}${bounded}</p><div class="dc-conflict-list">${rows}</div>${omitted ? `<p>${t`Results not shown here: ${omitted}.`}</p>` : ''}`;
 }
 
 export async function showColorConflictReport(report = getPerceptualConflictReport(), options = {}) {
@@ -4687,7 +4734,7 @@ export async function showColorConflictReport(report = getPerceptualConflictRepo
     const decision = await openDecisionDialog({
         title: options.afterRepair ? 'Conflict repair result' : 'Perceptual color conflicts',
         description: options.afterRepair
-            ? `${options.changedCount} character${options.changedCount === 1 ? '' : 's'} recolored in one saved change. Locked, kept, and Narration visuals were not modified; Narration conflicts remain unresolved.`
+            ? t`Characters recolored in one saved change: ${options.changedCount}. Locked, kept and Narration visuals were not modified. Narration conflicts remain unresolved.`
             : partial
                 ? 'Analysis uses deterministic item, sample, and pair limits. The report identifies omitted visuals and unexamined pairs; partial reports are review-only and are never auto-repaired.'
                 : 'Active primary colors and gradients are sampled under normal vision and four color-vision simulations. Readability is measured against the current chat surface.',
@@ -5284,7 +5331,8 @@ function bindSettingsPanelControls($) {
         if (!button) return;
         if (!removeExcludedSpeakerName(button.dataset.name)) return;
         refreshAfterExcludedSpeakerChange();
-        toast.info(`${escapeHtml(button.dataset.name)} can be colored again. Scan or colorize to bring it back to the list.`);
+        const name = button.dataset.name === 'Narrator' ? translate('Narrator') : button.dataset.name;
+        keepNames(toast.info(t`${escapeHtml(name)} can be colored again. Scan or colorize to bring it back to the list.`));
     };
     $('dc-skip-narrator-card').onchange = e => {
         settings.skipNarratorCard = e.target.checked;
@@ -5512,8 +5560,6 @@ function bindSettingsPanelControls($) {
         await confirmCharacterRemoval(allKeys, {
             title: 'Clear unpinned characters?',
             confirmLabel: 'Clear unpinned',
-            actionLabel: 'Cleared',
-            itemLabel: 'character',
             emptyMessage: 'No characters to clear.',
             blockedMessage: 'Only pinned characters remain.',
             opener: e.currentTarget,
@@ -5582,7 +5628,7 @@ function bindSettingsPanelControls($) {
                 : null;
             copiedGradientFieldIncluded = !!(fieldMask & CHARACTER_STYLE_FIELD_MASKS.GRADIENT);
             updateBulkToolbar();
-            toast.success(`Copied style from ${escapeHtml(copied.sourceName)}.`);
+            keepNames(toast.success(t`Copied style from ${escapeHtml(copied.sourceName)}.`));
         } else if (action === 'paste') {
             const fieldMask = getBulkStyleFieldMask();
             if (!fieldMask) { toast.info('Choose at least one paste field.'); return; }
@@ -5652,8 +5698,8 @@ function bindSettingsPanelControls($) {
         const confirmed = await confirmReviewedAction({
             title: fontTags ? 'Remove color lines and color tags from every message?' : 'Remove color lines from every message?',
             description: fontTags
-                ? 'Every [COLORS] line and every font color tag is removed from character messages and their swipes. The words stay the same. You can undo this from the toast that follows.'
-                : 'Every [COLORS] line is removed from character messages and their swipes. Color tags around dialogue stay. You can undo this from the toast that follows.',
+                ? uiText('Every [COLORS] line and every font color tag is removed from character messages and their swipes. The words stay the same. You can undo this from the toast that follows.')
+                : uiText('Every [COLORS] line is removed from character messages and their swipes. Color tags around dialogue stay. You can undo this from the toast that follows.'),
             confirmLabel: fontTags ? 'Remove lines and tags' : 'Remove lines',
             danger: true,
             opener: button,
@@ -5748,7 +5794,7 @@ function bindSettingsPanelControls($) {
         const reviewedTable = JSON.stringify(characterColors);
         const confirmed = await confirmReviewedAction({
             title: 'Regenerate unlocked colors?',
-            description: `${unlockedCount} character color${unlockedCount === 1 ? '' : 's'} will change. Locked colors remain unchanged.`,
+            description: t`Character colors to change: ${unlockedCount}. Locked colors stay as they are.`,
             confirmLabel: 'Regenerate colors',
             danger: true,
             opener: e.currentTarget,
@@ -5766,7 +5812,7 @@ function bindSettingsPanelControls($) {
         const reviewedTable = JSON.stringify(characterColors);
         const confirmed = await confirmReviewedAction({
             title: 'Re-randomize gradients?',
-            description: `${targetCount} gradient${targetCount === 1 ? '' : 's'} will change. Locked characters and characters without a gradient are skipped.`,
+            description: t`Gradients to change: ${targetCount}. Locked characters and characters without a gradient are skipped.`,
             confirmLabel: 'Re-randomize gradients',
             danger: true,
             opener: e.currentTarget,
@@ -5810,7 +5856,7 @@ function bindSettingsPanelControls($) {
             const reviewedPreset = JSON.stringify(presets[name]);
             const replace = await confirmReviewedAction({
                 title: 'Replace assignment preset?',
-                description: `“${name}” already exists. Its saved character assignments will be replaced.`,
+                description: t`“${name}” already exists. Its saved character assignments will be replaced.`,
                 confirmLabel: 'Replace preset',
                 danger: true,
                 opener: e.currentTarget,
@@ -5831,7 +5877,7 @@ function bindSettingsPanelControls($) {
         if (!name) { toast.warning('Select a preset first.'); return; }
         const binding = captureUiMutationContext();
         const reviewedPreset = JSON.stringify(getPresets()[name] ?? null);
-        if (!await confirmReviewedAction({ title: 'Delete assignment preset?', description: `“${name}” will be removed. Character assignments are not changed.`, confirmLabel: 'Delete preset', danger: true, opener: e.currentTarget })) return;
+        if (!await confirmReviewedAction({ title: 'Delete assignment preset?', description: t`“${name}” will be removed. Character assignments are not changed.`, confirmLabel: 'Delete preset', danger: true, opener: e.currentTarget })) return;
         if (!isUiMutationContextCurrent(binding)
             || $('dc-preset-select').value !== name
             || JSON.stringify(getPresets()[name] ?? null) !== reviewedPreset) {
@@ -5850,7 +5896,7 @@ function bindSettingsPanelControls($) {
         const name = value.slice(7);
         const binding = captureUiMutationContext();
         const reviewedPalette = JSON.stringify(getCustomPalettes()[name] ?? null);
-        if (!await confirmReviewedAction({ title: 'Delete custom palette?', description: `“${name}” will be removed. Existing character colors are not changed.`, confirmLabel: 'Delete palette', danger: true, opener: e.currentTarget })) return;
+        if (!await confirmReviewedAction({ title: 'Delete custom palette?', description: t`“${name}” will be removed. Existing character colors are not changed.`, confirmLabel: 'Delete palette', danger: true, opener: e.currentTarget })) return;
         if (!isUiMutationContextCurrent(binding)
             || $('dc-palette').value !== value
             || JSON.stringify(getCustomPalettes()[name] ?? null) !== reviewedPalette) {
@@ -5921,7 +5967,7 @@ function bindSettingsPanelControls($) {
             }
             commit();
             if (needsDomRepaint) repaintDomAfterCharacterDataChange(0);
-            toast.success(`Set ${escapeHtml(char.name)} to ${color}`);
+            keepNames(toast.success(t`Set ${escapeHtml(char.name)} to ${color}`));
         } catch {
             toast.error('Failed to extract avatar color');
         }
@@ -6012,8 +6058,7 @@ function bindSettingsPanelControls($) {
         confirmCharacterRemoval(Object.keys(characterColors).filter(k => characterColors[k]?.locked), {
             getCandidates: () => Object.keys(characterColors).filter(k => characterColors[k]?.locked),
             title: 'Delete locked characters?',
-            actionLabel: 'Deleted',
-            itemLabel: 'locked character',
+            describeRemoved: count => t`Locked characters removed: ${count}.`,
             emptyMessage: 'No locked characters to delete',
             blockedMessage: 'Only pinned locked characters remain.',
             opener: e.currentTarget,
@@ -6023,8 +6068,7 @@ function bindSettingsPanelControls($) {
         confirmCharacterRemoval(Object.keys(characterColors).filter(k => characterColors[k] && !characterColors[k].locked), {
             getCandidates: () => Object.keys(characterColors).filter(k => characterColors[k] && !characterColors[k].locked),
             title: 'Delete unlocked characters?',
-            actionLabel: 'Deleted',
-            itemLabel: 'unlocked character',
+            describeRemoved: count => t`Unlocked characters removed: ${count}.`,
             emptyMessage: 'No unlocked characters to delete',
             blockedMessage: 'Only pinned unlocked characters remain.',
             opener: e.currentTarget,
@@ -6036,8 +6080,7 @@ function bindSettingsPanelControls($) {
         confirmCharacterRemoval(Object.keys(characterColors).filter(k => (characterColors[k]?.dialogueCount || 0) < min), {
             getCandidates: () => Object.keys(characterColors).filter(k => (characterColors[k]?.dialogueCount || 0) < min),
             title: `Delete characters below ${min} lines?`,
-            actionLabel: 'Deleted',
-            itemLabel: 'low-dialogue character',
+            describeRemoved: count => t`Low-dialogue characters removed: ${count}.`,
             emptyMessage: `No characters below ${min} dialogues`,
             blockedMessage: 'Only pinned low-dialogue characters remain.',
             opener: e.currentTarget,
@@ -6047,8 +6090,7 @@ function bindSettingsPanelControls($) {
         confirmCharacterRemoval(collectDuplicateColorKeys(), {
             getCandidates: collectDuplicateColorKeys,
             title: 'Delete duplicate primary colors?',
-            actionLabel: 'Deleted',
-            itemLabel: 'duplicate-color character',
+            describeRemoved: count => t`Characters with duplicate colors removed: ${count}.`,
             emptyMessage: 'No duplicate colors found',
             blockedMessage: 'Only pinned duplicate-color characters remain.',
             opener: e.currentTarget,
@@ -6086,7 +6128,7 @@ function bindSettingsPanelControls($) {
         const reviewedTable = JSON.stringify(characterColors);
         const confirmed = await confirmReviewedAction({
             title: 'Reset unlocked colors?',
-            description: `${unlockedCount} character color${unlockedCount === 1 ? '' : 's'} will be regenerated. Locked colors remain unchanged.`,
+            description: t`Character colors to regenerate: ${unlockedCount}. Locked colors stay as they are.`,
             confirmLabel: 'Reset colors',
             danger: true,
             opener: e.currentTarget,
@@ -6176,7 +6218,9 @@ export function refreshWandMenuItem() {
     if (iconElement) iconElement.className = `fa-solid ${icon} extensionsMenuExtensionButton`;
     const labelElement = item.querySelector('.dc-wand-label');
     if (labelElement) labelElement.textContent = label;
-    item.title = `Dialogue Colors: ${label.toLowerCase()} using the settings panel target.`;
+    // Only the English label is lower-cased inside the sentence; other languages keep their own capitals.
+    const translated = translate(label);
+    item.title = t`Dialogue Colors: ${translated === label ? label.toLowerCase() : translated} using the settings panel target.`;
 }
 
 export function mountWandMenuItem() {

@@ -1219,6 +1219,7 @@ test('Caption displays preserve every audit macro and escaped lorebook failure d
 
 test('Meower real renderers protect user and model content while keeping UI fallbacks and composer frames translatable (tr-tr)', async ({ page }) => {
     const trDict = await openSlicedRenderer(page, {
+        '../public/scripts/localization-format.js': ['formatLocaleSlots'],
         '../public/scripts/extensions/third-party/Neconyan-Hopper/src/api.js': ['listPersonas', 'getPersona', 'getScenarioNotes'],
         '../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js': ['deriveAccounts', 'accountKey', 'handleFromName', 'stringValue'],
         '../public/scripts/extensions/third-party/Neconyan-Hopper/src/ui.js': [
@@ -2601,7 +2602,8 @@ test('L10N-56: server crash notice and report reader localise unclean-previous-e
 
 test('Meower Follow button isolates ko-kr social Follow from the OpenAI instruction fragment', async ({ page }) => {
     await openSlicedRenderer(page, {
-        '../public/scripts/extensions/third-party/Neconyan-Hopper/src/ui.js': ['el', 'icon', 'translate', 'button', 'profileView', 'whoToFollow'],
+        '../public/scripts/localization-format.js': ['formatLocaleSlots'],
+        '../public/scripts/extensions/third-party/Neconyan-Hopper/src/ui.js': ['el', 'icon', 'hostTag', 'translate', 'button', 'profileView', 'whoToFollow'],
     }, 'ko-kr');
 
     const result = await page.evaluate(() => {

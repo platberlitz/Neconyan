@@ -158,12 +158,12 @@ const escapeToastHtml = value => String(value ?? '')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
-export function showUndoToast(message, restoreFn, { always = false } = {}) {
+export function showUndoToast(message, restoreFn, { always = false, names = false } = {}) {
     if (settings.disableToasts && !always) return;
     if (!toastr?.info) return;
     restoreFn?.capture?.();
     toastr.info(
-        `<span class="dc-undo-message">${escapeToastHtml(message)}</span> <span>Click this toast to undo.</span>`,
+        `<span class="dc-undo-message"${names ? ' data-i18n-ignore' : ''}>${escapeToastHtml(message)}</span> <span>Click this toast to undo.</span>`,
         'Undo Available',
         {
             closeButton: true,

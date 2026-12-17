@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import { CONTENT_PLACEHOLDER, resolveTemplate } from './wrap.js';
 import { SECTIONS } from './sections.js';
 
@@ -98,13 +100,13 @@ export function stripTagsFromStoryString(storyString, rules) {
 export function describeSkip(entry) {
     switch (entry.reason) {
         case SKIP_NOT_REFERENCED:
-            return `${entry.label}: the template never uses {{${entry.variable}}}`;
+            return formatLocaleSlots(uiText('${0}: the template never uses {{${1}}}'), entry.label, entry.variable);
         case SKIP_MULTIPLE:
-            return `${entry.label}: appears ${entry.count} times, left untouched`;
+            return formatLocaleSlots(uiText('${0}: appears ${1} times, left untouched'), entry.label, entry.count);
         case SKIP_ALREADY_TAGGED:
-            return `${entry.label}: already tagged`;
+            return formatLocaleSlots(uiText('${0}: already tagged'), entry.label);
         case SKIP_NO_TEMPLATE:
-            return `${entry.label}: tag name or template is invalid`;
+            return formatLocaleSlots(uiText('${0}: tag name or template is invalid'), entry.label);
         default:
             return entry.label;
     }

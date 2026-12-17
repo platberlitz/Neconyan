@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { canonicalPromptMedia, createPromptMediaContext } from '../public/scripts/prompt-media-policy.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 import { getCharacterChatName, getCharacterDisplayName } from '../public/scripts/character-names.js';
 /* global globalThis */
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
@@ -28,7 +30,13 @@ function getFunctionSource(name) {
 }
 
 function createTtsContext(values = {}) {
-    return vm.createContext({ ...values });
+    return vm.createContext({
+        formatLocaleSlots,
+        shownError: error => error?.message ?? String(error),
+        t: (strings, ...slots) => strings.reduce((text, part, index) => text + slots[index - 1] + part),
+        uiText,
+        ...values,
+    });
 }
 
 function evaluateInContext(name, context) {

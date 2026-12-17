@@ -1,3 +1,5 @@
+import { t, translate } from '../../../../i18n.js';
+
 // Defaults as shipped in openai.js (default_wi_format / default_personality_format /
 // default_scenario_format). A non-default value means the section already carries a wrapper,
 // so adding tags on top of it would nest them.
@@ -159,13 +161,13 @@ export function undoFix(token) {
     if (token.settings !== ctx.chatCompletionSettings
         || token.mainApi !== String(ctx.mainApi ?? '')
         || token.presetName !== getPresetName(ctx)) {
-        return { ok: false, error: `${details.label} belongs to a different preset, so Prompt Tags did not overwrite it.` };
+        return { ok: false, error: t`${translate(details.label)} belongs to a different preset, so Prompt Tags did not overwrite it.` };
     }
     if (String(ctx.chatCompletionSettings[token.fix] ?? '') !== token.appliedValue) {
-        return { ok: false, error: `${details.label} changed after the reset, so Prompt Tags did not overwrite it.` };
+        return { ok: false, error: t`${translate(details.label)} changed after the reset, so Prompt Tags did not overwrite it.` };
     }
     if (!writeFormat(ctx, token.fix, token.previousValue)) {
-        return { ok: false, error: `Could not restore ${details.label}.` };
+        return { ok: false, error: t`Could not restore ${translate(details.label)}.` };
     }
     return { ok: true };
 }

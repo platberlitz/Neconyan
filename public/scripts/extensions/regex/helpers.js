@@ -1,5 +1,7 @@
-import { t } from '../../i18n.js';
+import { t, translate } from '../../i18n.js';
+import { formatLocaleSlots } from '../../localization-format.js';
 import { regexFromString } from '../../regex-utils.js';
+import { uiText } from '../../ui-text.js';
 import { foldSearchText } from '../../util/fuzzy-search.js';
 
 const FLAG_ORDER = 'dgimsuvy';
@@ -27,12 +29,12 @@ export const REGEX_SNIPPETS = Object.freeze([
 
 export const REGEX_RECIPES = Object.freeze([
     { id: 'think', label: 'Remove thinking blocks', name: 'Remove thinking blocks', find: '/<think(?:ing)?>[\\s\\S]*?<\\/think(?:ing)?>\\s*/gi', replace: '' },
-    { id: 'blank-lines', label: 'Collapse extra blank lines', name: 'Collapse blank lines', find: '/\\n{3,}/g', replace: '\\n\\n' },
+    { id: 'blank-lines', label: 'Collapse extra blank lines', name: uiText('Collapse blank lines'), find: '/\\n{3,}/g', replace: '\\n\\n' },
     { id: 'html', label: 'Remove HTML tags', name: 'Remove HTML tags', find: '/<\\/?[a-z][^>]*>/gi', replace: '' },
-    { id: 'brackets', label: 'Remove text in [brackets]', name: 'Remove bracketed notes', find: '/\\s*\\[[^\\]]*\\]/g', replace: '' },
-    { id: 'quotes', label: 'Bold the dialogue', name: 'Bold dialogue', find: '/"([^"\\n]+)"/g', replace: '**"$1"**' },
-    { id: 'swap', label: 'Swap one word for another', name: 'Swap a word', find: '/\\bcolor\\b/gi', replace: 'colour' },
-    { id: 'trailing', label: 'Trim spaces at line ends', name: 'Trim trailing spaces', find: '/[ \\t]+$/gm', replace: '' },
+    { id: 'brackets', label: 'Remove text in [brackets]', name: uiText('Remove bracketed notes'), find: '/\\s*\\[[^\\]]*\\]/g', replace: '' },
+    { id: 'quotes', label: 'Bold the dialogue', get name() { return translate('Bold dialogue', 'scoped.regex.bold_dialogue'); }, find: '/"([^"\\n]+)"/g', replace: '**"$1"**' },
+    { id: 'swap', label: 'Swap one word for another', name: uiText('Swap a word'), find: '/\\bcolor\\b/gi', replace: 'colour' },
+    { id: 'trailing', label: 'Trim spaces at line ends', name: uiText('Trim trailing spaces'), find: '/[ \\t]+$/gm', replace: '' },
 ]);
 
 /**
@@ -98,17 +100,17 @@ export function insertRegexSnippet(input, start, end, snippet) {
 }
 
 const ESCAPES = Object.freeze({
-    d: 'any digit (0-9)',
-    D: 'any character that is not a digit',
-    w: 'any letter, digit or underscore',
-    W: 'any character that is not a letter, digit or underscore',
-    s: 'any space, tab or line break',
-    S: 'any character that is not a space',
-    b: 'the edge of a word',
-    B: 'a spot that is not the edge of a word',
-    n: 'a line break',
-    t: 'a tab',
-    r: 'a carriage return',
+    d: uiText('any digit (0-9)'),
+    D: uiText('any character that is not a digit'),
+    w: uiText('any letter, digit or underscore'),
+    W: uiText('any character that is not a letter, digit or underscore'),
+    s: uiText('any space, tab or line break'),
+    S: uiText('any character that is not a space'),
+    b: uiText('the edge of a word'),
+    B: uiText('a spot that is not the edge of a word'),
+    n: uiText('a line break'),
+    get t() { return translate('a tab', 'scoped.regex.a_tab'); },
+    r: uiText('a carriage return'),
 });
 
 /**
@@ -120,22 +122,24 @@ function readQuantifier(source, index) {
     const char = source[index];
     let text = '';
     let length = 1;
-    if (char === '*') text = 'repeated zero or more times';
-    else if (char === '+') text = 'repeated one or more times';
-    else if (char === '?') text = 'optional';
+    if (char === '*') text = t`repeated zero or more times`;
+    else if (char === '+') text = t`repeated one or more times`;
+    else if (char === '?') text = translate('optional', 'scoped.regex.optional');
     else if (char === '{') {
         const match = source.slice(index).match(/^\{(\d+)(,?)(\d*)\}/);
         if (!match) return null;
         length = match[0].length;
-        if (!match[2]) text = `exactly ${match[1]} times`;
-        else if (!match[3]) text = `${match[1]} or more times`;
-        else text = `between ${match[1]} and ${match[3]} times`;
+        if (!match[2]) text = t`exactly ${match[1]} times`;
+        else if (!match[3]) text = t`${match[1]} or more times`;
+        else text = t`between ${match[1]} and ${match[3]} times`;
     } else {
         return null;
     }
     if (source[index + length] === '?') {
         length += 1;
-        text += ', as few as possible';
+        text = t`the piece before, ${text}, matching as little as possible`;
+    } else {
+        text = t`the piece before, ${text}`;
     }
     return { text, length };
 }
@@ -154,7 +158,7 @@ function describeClassItems(inner) {
             const next = inner[index + 1] ?? '';
             length = 2;
             if (ESCAPES[next]) {
-                items.push(ESCAPES[next].replace(/^any /, ''));
+                items.push(t([ESCAPES[next]]));
                 index += length;
                 continue;
             }
@@ -162,7 +166,7 @@ function describeClassItems(inner) {
         }
         if (inner[index + length] === '-' && index + length + 1 < inner.length) {
             const end = inner[index + length + 1] === '\\' ? inner[index + length + 2] ?? '' : inner[index + length + 1];
-            items.push(`'${char}' to '${end}'`);
+            items.push(formatLocaleSlots(translate('\'${0}\' to \'${1}\'', 'scoped.regex.range'), char, end));
             index += length + (inner[index + length + 1] === '\\' ? 3 : 2);
             continue;
         }
@@ -185,7 +189,7 @@ export function describeRegex(input) {
     let literal = '';
     let groupCount = 0;
     const flushLiteral = () => {
-        if (literal) rows.push({ token: literal, text: `the exact text '${literal}'` });
+        if (literal) rows.push({ token: literal, text: t`the exact text '${literal}'` });
         literal = '';
     };
     const push = (token, text) => {
@@ -202,11 +206,11 @@ export function describeRegex(input) {
                 const last = literal.slice(-1);
                 literal = literal.slice(0, -1);
                 flushLiteral();
-                rows.push({ token: last, text: `the exact text '${last}'` });
+                rows.push({ token: last, text: t`the exact text '${last}'` });
             } else {
                 flushLiteral();
             }
-            push(token, `the piece before, ${quantifier.text}`);
+            push(token, quantifier.text);
             index += quantifier.length;
             continue;
         }
@@ -214,9 +218,9 @@ export function describeRegex(input) {
         if (char === '\\') {
             const next = source[index + 1] ?? '';
             if (ESCAPES[next]) {
-                push(`\\${next}`, ESCAPES[next]);
+                push(`\\${next}`, t([ESCAPES[next]]));
             } else if (/\d/.test(next)) {
-                push(`\\${next}`, `the same text that group ${next} matched`);
+                push(`\\${next}`, t`the same text that group ${next} matched`);
             } else {
                 literal += next;
             }
@@ -234,7 +238,7 @@ export function describeRegex(input) {
             const token = source.slice(index, end + 1);
             const negated = token.startsWith('[^');
             const inner = describeClassItems(token.slice(negated ? 2 : 1, -1));
-            push(token, negated ? `one character that is not any of: ${inner}` : `one character from: ${inner}`);
+            push(token, negated ? t`one character other than: ${inner}` : t`one character from: ${inner}`);
             index = end + 1;
             continue;
         }
@@ -244,36 +248,36 @@ export function describeRegex(input) {
             const named = rest.match(/^\(\?<([a-zA-Z_]\w*)>/);
             if (named) {
                 groupCount += 1;
-                push(named[0], `start of group '${named[1]}' (use $<${named[1]}> in Replace With)`);
+                push(named[0], t`start of group '${named[1]}' (use $<${named[1]}> in Replace With)`);
                 index += named[0].length;
             } else if (rest.startsWith('(?:')) {
-                push('(?:', 'start of a group that is not saved');
+                push('(?:', t`start of a group that is not saved`);
                 index += 3;
             } else if (rest.startsWith('(?=')) {
-                push('(?=', 'only if followed by');
+                push('(?=', t`only if followed by`);
                 index += 3;
             } else if (rest.startsWith('(?!')) {
-                push('(?!', 'only if not followed by');
+                push('(?!', t`only if not followed by`);
                 index += 3;
             } else if (rest.startsWith('(?<=')) {
-                push('(?<=', 'only if preceded by');
+                push('(?<=', t`only if preceded by`);
                 index += 4;
             } else if (rest.startsWith('(?<!')) {
-                push('(?<!', 'only if not preceded by');
+                push('(?<!', t`only if not preceded by`);
                 index += 4;
             } else {
                 groupCount += 1;
-                push('(', `start of group ${groupCount} (use $${groupCount} in Replace With)`);
+                push('(', t`start of group ${groupCount} (use $${groupCount} in Replace With)`);
                 index += 1;
             }
             continue;
         }
 
-        if (char === ')') push(')', 'end of the group');
-        else if (char === '|') push('|', 'or');
-        else if (char === '.') push('.', flags.includes('s') ? 'any character, including line breaks' : 'any character except a line break');
-        else if (char === '^') push('^', flags.includes('m') ? 'the start of a line' : 'the start of the text');
-        else if (char === '$') push('$', flags.includes('m') ? 'the end of a line' : 'the end of the text');
+        if (char === ')') push(')', t`end of the group`);
+        else if (char === '|') push('|', t`or`);
+        else if (char === '.') push('.', flags.includes('s') ? t`any character, including line breaks` : t`any character except a line break`);
+        else if (char === '^') push('^', flags.includes('m') ? t`the start of a line` : t`the start of the text`);
+        else if (char === '$') push('$', flags.includes('m') ? t`the end of a line` : t`the end of the text`);
         else literal += char;
         index += 1;
     }
@@ -392,7 +396,7 @@ export function setupRegexEditorHelpers(root, { getSampleText, onChange } = {}) 
             if (!rows.length) explainList.append(element('li', 'regex_explain_empty', t`Type a pattern or pick a piece above to see what it does.`));
             for (const row of rows) {
                 const item = element('li', '');
-                item.append(element('code', '', row.token), element('span', '', t([row.text])));
+                item.append(element('code', '', row.token), element('span', '', row.text));
                 explainList.append(item);
             }
         }

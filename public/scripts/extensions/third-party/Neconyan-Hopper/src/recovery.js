@@ -1,14 +1,16 @@
+import { uiText } from '../../../../ui-text.js';
+
 // Browser recovery is required, never an optional best-effort cache.
 export function browserRecovery() {
     let opening;
     async function database() {
-        if (!globalThis.indexedDB) throw new Error('Your browser cannot keep a backup copy of your Meower changes right now. Keep this tab open.');
+        if (!globalThis.indexedDB) throw new Error(uiText('Your browser cannot keep a backup copy of your Meower changes right now. Keep this tab open.'));
         opening ??= new Promise((resolve, reject) => {
             const request = indexedDB.open('hopper-recovery', 1);
             request.onupgradeneeded = () => request.result.createObjectStore('pending', { keyPath: 'id' });
             request.onsuccess = () => resolve(request.result);
             request.onerror = () => reject(request.error);
-            request.onblocked = () => reject(new Error('Your browser is blocking the backup copy of your Meower changes. Close other Meower tabs, then reload this one.'));
+            request.onblocked = () => reject(new Error(uiText('Your browser is blocking the backup copy of your Meower changes. Close other Meower tabs, then reload this one.')));
         });
         return opening;
     }
@@ -18,7 +20,7 @@ export function browserRecovery() {
             const tx = db.transaction('pending', mode, { durability: 'strict' });
             const request = run(tx.objectStore('pending'));
             tx.oncomplete = () => resolve(request?.result);
-            tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('Browser recovery could not be saved.'));
+            tx.onerror = tx.onabort = () => reject(tx.error ?? new Error(uiText('Browser recovery could not be saved.')));
         });
     }
     return {

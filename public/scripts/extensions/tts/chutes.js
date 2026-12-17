@@ -1,5 +1,6 @@
 import { event_types, eventSource, getRequestHeaders } from '../../../script.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
+import { uiText } from '../../ui-text.js';
 import { getPreviewString, saveTtsProviderSettings } from './index.js';
 
 export { ChutesTtsProvider };
@@ -195,7 +196,7 @@ class ChutesTtsProvider {
         const apiKey = secret_state[SECRET_KEYS.CHUTES];
 
         if (!apiKey) {
-            throw new Error('No Chutes API key found');
+            throw new Error(uiText('No Chutes API key found'));
         }
 
         const response = await fetch('/api/openai/chutes/generate-voice', {

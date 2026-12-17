@@ -1,5 +1,6 @@
 // Pure logic: no host calls, no DOM. Everything here is unit-testable with plain objects.
 import { REASONING_CONTROL_VALUES } from '../../../../chat-reasoning-capabilities.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
 
 export const SETTINGS_KEY = 'Neconyan-TwitterLike';
 export const EXT_PROMPT_KEY = 'Neconyan-TwitterLike';
@@ -1951,10 +1952,9 @@ export function discountRepeatAuthors(entries, authorOf, factor = 0.8) {
 }
 
 /** One line for the toast after a refresh: what arrived, from whom, and how many notes the console holds. */
-export function summarizeRefresh(result, { accounts = [], topic = '' } = {}) {
+export function summarizeRefresh(result, { accounts = [], topic = '', translate = text => text } = {}) {
     const byKey = new Map(accounts.map(account => [account.key, account]));
-    const nameOf = (key, snapshot) => byKey.get(key)?.name ?? snapshot?.name ?? 'someone';
-    const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+    const nameOf = (key, snapshot) => byKey.get(key)?.name ?? snapshot?.name ?? translate('Someone');
     const counts = { reply: 0, like: 0, repost: 0, vote: 0 };
     for (const item of result?.interactions ?? []) {
         if (Object.hasOwn(counts, item.type)) {
@@ -1966,33 +1966,34 @@ export function summarizeRefresh(result, { accounts = [], topic = '' } = {}) {
     if (posts.length) {
         const names = [...new Set(posts.map(post => nameOf(post.authorKey, post.authorSnapshot)))];
         const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '');
-        parts.push(`${plural(posts.length, 'post')} from ${shown}`);
+        parts.push(formatLocaleSlots(translate('New posts: ${0} (${1})'), posts.length, shown));
     }
     if (counts.reply) {
-        parts.push(plural(counts.reply, 'reply', 'replies'));
+        parts.push(formatLocaleSlots(translate('Replies: ${0}', 'scoped.hopper.replies'), counts.reply));
     }
     if (counts.like) {
-        parts.push(plural(counts.like, 'like'));
+        parts.push(formatLocaleSlots(translate('Likes: ${0}'), counts.like));
     }
     if (counts.repost) {
-        parts.push(plural(counts.repost, 'repost'));
+        parts.push(formatLocaleSlots(translate('Reposts: ${0}'), counts.repost));
     }
     if (counts.vote) {
-        parts.push(plural(counts.vote, 'poll vote'));
+        parts.push(formatLocaleSlots(translate('Poll votes: ${0}'), counts.vote));
     }
     if (result?.follows?.length) {
-        parts.push(plural(result.follows.length, 'new follow'));
+        parts.push(formatLocaleSlots(translate('New follows: ${0}'), result.follows.length));
     }
     if (result?.strangers?.length) {
-        parts.push(`${plural(result.strangers.length, 'stranger')} joined`);
+        parts.push(formatLocaleSlots(translate('Strangers joined: ${0}'), result.strangers.length));
     }
     if (result?.profilesWritten) {
-        parts.push(plural(result.profilesWritten, 'profile') + ' written');
+        parts.push(formatLocaleSlots(translate('Profiles written: ${0}'), result.profilesWritten));
     }
     if (result?.warnings?.length) {
-        parts.push(`${plural(result.warnings.length, 'note')} in the console`);
+        parts.push(formatLocaleSlots(translate('Notes in the console: ${0}'), result.warnings.length));
     }
-    return `${topic ? `About ${topic}: ` : ''}${parts.length ? parts.join(' · ') : 'nothing new'}`;
+    const summary = parts.join(' · ') || translate('Nothing new', 'scoped.hopper.nothing_new');
+    return topic ? formatLocaleSlots(translate('About ${0} · ${1}'), topic, summary) : summary;
 }
 
 /** How many notifications arrived after the persona last looked. */

@@ -1,3 +1,4 @@
+import { isQuickReplyTemplateTitle } from '../../quick-reply-templates.js';
 import { SubMenu } from './SubMenu.js';
 
 export class MenuItem {
@@ -46,6 +47,8 @@ export class MenuItem {
                 // if a title/tooltip is set, add it, otherwise use the QR content
                 // same as for the main QR list
                 item.title = this.title || this.value;
+                // A tooltip the person wrote shows as written; a ready-made one still translates.
+                if (!isQuickReplyTemplateTitle(this.title)) item.setAttribute('data-i18n-ignore', '');
 
                 if (this.callback) {
                     item.addEventListener('click', (evt) => this.callback(evt, this));
