@@ -182,15 +182,6 @@
     box-shadow: 0 0 0 2px var(--neco-ginger, var(--SmartThemeQuoteColor));
 }
 
-#rm_group_members .right_menu_button[data-action="add"],
-#rm_group_members .group_member:not(.disabled) .right_menu_button[data-action="enable"],
-#rm_group_members .group_member.disabled .right_menu_button[data-action="disable"],
-#rm_group_add_members .right_menu_button:not([data-action="add"]):not([data-action="view"]),
-#rm_group_add_members .queue_position,
-#rm_group_add_members .group_member_model {
-    display: none;
-}
-
 .group_select {
     display: flex;
     flex-direction: row;
@@ -231,10 +222,6 @@
     height: 100%;
     object-fit: cover;
     object-position: center top;
-}
-
-.group_member_model {
-    min-width: 0;
 }
 
 .group_member_model_input {

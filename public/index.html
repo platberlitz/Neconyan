@@ -7849,6 +7849,7 @@
                                     <div class="rm_tag_controls">
                                         <div class="tags rm_tag_filter"></div>
                                     </div>
+                                    <p id="rm_group_members_hint" class="sb-cast-hint" data-i18n="Drag a handle to set the speaking order. Tap a row for chattiness, role and model.">Drag a handle to set the speaking order. Tap a row for chattiness, role and model.</p>
                                     <div id="rm_group_members_pagination" class="rm_group_members_pagination group_pagination"></div>
                                     <div id="rm_group_members" class="rm_group_members overflowYAuto flex-container" group_empty_text="Group has no members yet" data-i18n="[group_empty_text]Group has no members yet"></div>
                                 </div>
@@ -9044,21 +9045,54 @@
                     <div class="tags tags_inline"></div>
                 </div>
                 <input class="ch_fav" value="" hidden />
-                <div class="group_member_model">
-                    <input class="group_member_model_input text_pole textarea_compact" type="text" placeholder="Model override" title="Optional model for this member in this group" data-i18n="[placeholder]Model override;[title]Optional model for this member in this group" />
-                </div>
-                <div class="queue_position"></div>
                 <div class="group_member_icon">
-                    <button type="button" title="Temporarily disable automatic replies from this character" data-action="disable" class="menu_button right_menu_button fa-solid fa-lg fa-comment-slash" data-i18n="[title]Temporarily disable automatic replies from this character"><span data-i18n="Mute">Mute</span></button>
-                    <button type="button" title="Enable automatic replies from this character" data-action="enable" class="menu_button right_menu_button fa-solid fa-lg fa-comment-slash" data-i18n="[title]Enable automatic replies from this character"><span data-i18n="Unmute">Unmute</span></button>
-                    <button type="button" title="Trigger a message from this character" data-action="speak" class="menu_button right_menu_button fa-solid fa-lg fa-comment" data-i18n="[title]Trigger a message from this character"><span data-i18n="Generate reply">Generate reply</span></button>
-                    <div class="flexFlowColumn flex-container">
-                        <button type="button" title="Move up" data-action="up" class="menu_button right_menu_button fa-solid fa-chevron-up" data-i18n="[title]Move up"><span data-i18n="Move up">Move up</span></button>
-                        <button type="button" title="Move down" data-action="down" class="menu_button right_menu_button fa-solid fa-chevron-down" data-i18n="[title]Move down"><span data-i18n="Move down">Move down</span></button>
-                    </div>
                     <button type="button" title="View character card" data-action="view" class="menu_button right_menu_button fa-solid fa-xl fa-image-portrait" data-i18n="[title]View character card"><span data-i18n="View card">View card</span></button>
-                    <button type="button" title="Remove from group" data-action="remove" class="menu_button right_menu_button fa-solid fa-xl fa-xmark" data-i18n="[title]Remove from group"><span data-i18n="Remove">Remove</span></button>
                     <button type="button" title="Add to group" data-action="add" class="menu_button right_menu_button fa-solid fa-xl fa-plus" data-i18n="[title]Add to group"><span data-i18n="Add">Add</span></button>
+                </div>
+            </div>
+        </div>
+        <div id="group_roster_member_template" class="template_element">
+            <div class="group_member sb-cast-row">
+                <div class="sb-cast-row-head">
+                    <button type="button" class="sb-cast-grip" title="Drag to reorder" data-i18n="[title]Drag to reorder"><i class="fa-solid fa-grip-lines" aria-hidden="true"></i></button>
+                    <div class="avatar">
+                        <img alt="" src="" />
+                    </div>
+                    <button type="button" class="sb-cast-meta" data-action="details" aria-expanded="false">
+                        <span class="ch_name"></span>
+                        <small class="sb-cast-meta-line"></small>
+                        <span class="sb-cast-chattiness-bar" aria-hidden="true"><i></i></span>
+                    </button>
+                    <div class="queue_position"></div>
+                    <button type="button" class="menu_button sb-cast-mute" data-action="mute" aria-pressed="false" title="Temporarily disable automatic replies from this character" data-i18n="[title]Temporarily disable automatic replies from this character"><span data-i18n="Mute">Mute</span></button>
+                    <button type="button" class="sb-cast-chevron" data-action="details" aria-expanded="false"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+                </div>
+                <div class="sb-cast-details displayNone">
+                    <label class="sb-cast-field sb-cast-group-only">
+                        <span data-i18n="Chattiness in this group">Chattiness in this group</span>
+                        <input type="range" class="sb-cast-chattiness" min="0" max="100" step="5" value="50" />
+                    </label>
+                    <div class="sb-cast-chattiness-row sb-cast-group-only">
+                        <span class="sb-cast-chattiness-hint"></span>
+                        <button type="button" class="menu_button sb-cast-reset" data-action="chattiness-reset"><span data-i18n="Use card value">Use card value</span></button>
+                    </div>
+                    <div class="sb-cast-field sb-cast-group-only">
+                        <span class="sb-cast-role-label" data-i18n="Role">Role</span>
+                        <div class="sb-cast-segmented" role="group">
+                            <button type="button" data-action="role" data-role="character" aria-pressed="true"><span data-i18n="Character">Character</span></button>
+                            <button type="button" data-action="role" data-role="narrator" aria-pressed="false"><span data-i18n="Narrator / GM">Narrator / GM</span></button>
+                        </div>
+                    </div>
+                    <label class="sb-cast-field sb-cast-group-only">
+                        <span data-i18n="Model">Model</span>
+                        <input class="group_member_model_input text_pole" type="text" placeholder="Chat model" title="Optional model for this member in this group" data-i18n="[placeholder]Chat model;[title]Optional model for this member in this group" />
+                    </label>
+                    <div class="sb-cast-actions">
+                        <button type="button" class="menu_button fa-solid fa-chevron-up" data-action="up" title="Move up" data-i18n="[title]Move up"><span data-i18n="Move up">Move up</span></button>
+                        <button type="button" class="menu_button fa-solid fa-chevron-down" data-action="down" title="Move down" data-i18n="[title]Move down"><span data-i18n="Move down">Move down</span></button>
+                        <button type="button" class="menu_button fa-solid fa-image-portrait" data-action="view" title="View character card" data-i18n="[title]View character card"><span data-i18n="View card">View card</span></button>
+                        <button type="button" class="menu_button fa-solid fa-xmark" data-action="remove" title="Remove from group" data-i18n="[title]Remove from group"><span data-i18n="Remove">Remove</span></button>
+                    </div>
                 </div>
             </div>
         </div>
