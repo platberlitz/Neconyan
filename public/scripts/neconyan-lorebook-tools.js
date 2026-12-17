@@ -873,7 +873,13 @@ export async function mountLorebookTools(root) {
             const uid = String(event.detail.uid);
             if (!tabs.includes(uid)) visitedEntries.set(event.detail.name, [...tabs, uid]);
             selectedUid = uid;
-            scheduleDirty();
+            // The first tab adds a row above the editor. Render it together with
+            // the entry so the controls stay put, but keep edits debounced.
+            if (entryTabs.childElementCount === 0) {
+                updateDirty();
+            } else {
+                scheduleDirty();
+            }
         });
         window.addEventListener('neconyan:lorebook-export', event => {
             event.preventDefault();

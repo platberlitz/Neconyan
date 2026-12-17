@@ -104,8 +104,15 @@ for (const [runner, browserType] of [[test, 'chromium'], [webkitTest, 'webkit']]
         const { scroller, entry: entry20, scrollTop: beforeScrollTop } = await scrollEntryToCenter(page, 20);
         expect(beforeScrollTop).toBeGreaterThan(500);
 
+        // Measure when the editor opens, before a delayed tab can move its controls.
+        await page.evaluate(() => {
+            window.addEventListener('neconyan:lorebook-entry', () => {
+                window.firstTabHeight = document.querySelector('.neco-lore-entry-tabs').getBoundingClientRect().height;
+            }, { once: true });
+        });
         const editButton20 = entry20.locator('button.inline-drawer-toggle');
         await editButton20.click();
+        expect(await page.evaluate(() => window.firstTabHeight)).toBeGreaterThanOrEqual(44);
         await expect(entry20).toHaveClass(/world_entry_selected/);
         await expect(editButton20).toBeFocused();
         await expect(page.locator('#world_popup_editor_title')).toHaveText('Chronicle entry 20');

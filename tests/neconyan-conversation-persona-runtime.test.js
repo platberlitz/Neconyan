@@ -138,6 +138,21 @@ describe('conversation persona runtime', () => {
         expect(submitConversationAsideEvent).toHaveBeenCalledWith('rendered', 0);
     });
 
+    test('only new and regenerated greetings can prompt a private reaction', () => {
+        init();
+        hasUsage = true;
+        submitConversationAsideEvent.mockClear();
+        const render = handlers.get('character-message-rendered');
+
+        render(0, 'first_message', { freshChat: false });
+        expect(submitConversationAsideEvent).not.toHaveBeenCalled();
+
+        render(0, 'first_message', { freshChat: true });
+        // Regenerating the greeting does not open a chat or pass an opening context.
+        render(0, 'first_message');
+        expect(submitConversationAsideEvent.mock.calls).toEqual([['rendered', 0], ['rendered', 0]]);
+    });
+
     test('captures a successful save during configure and ignores already acknowledged revisions', async () => {
         await Promise.resolve();
         let finish;
