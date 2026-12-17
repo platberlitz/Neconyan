@@ -39,6 +39,19 @@ import { createStepContext, optionalStepContext, runBkModelStep, runBkRewrite } 
 import { failureDetail } from './llm-dispatch.js';
 import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
 import { sealChoices } from './rules/fallback-choices.js';
+import { checkedRegisterEvents, implicitIntroductions } from './rules/register.js';
+import { isCustomWorld } from './genres.js';
+
+/** Names the Register must not take again, and the battle tier for foe numbers. */
+function registerRules(loaded, state) {
+    const cast = loaded.world?.sealed?.cast ?? [];
+    const frozen = loaded.campaign?.frozen ?? {};
+    return {
+        tier: frozen.tier,
+        act: state.act ?? 1,
+        taken: [...cast.map(person => person?.name), frozen.persona?.name, frozen.gm?.displayName ?? frozen.gm?.name].filter(Boolean),
+    };
+}
 
 export const ORCHESTRATION_MODES = Object.freeze(['auto', 'swift', 'careful']);
 
@@ -345,6 +358,7 @@ function makeStreamParser(options, ctx, { pieceIndex = 0, startBeatIndex = 0, ho
         aliases: ctx?.speakerAliases ?? ctx?.aliases ?? {},
         silenced: ctx?.silenced,
         writeForPlayer: Boolean(ctx?.writeForPlayer),
+        newSpeakers: ctx?.newSpeakers === true,
         epilogue,
         onEvent: event => options.onStoryEvent?.(event),
     });
@@ -718,7 +732,9 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         ...(attached.loreHits.length ? { loreHits: attached.loreHits } : {}),
         ...(attached.webSources.length ? { webSources: attached.webSources } : {}),
     };
-    return { data: told, soft: soft && Object.keys(soft).length > 1 ? soft : null, prefetchedOffer };
+    const { register: tail = [], ...sceneSoft } = soft ?? {};
+    const register = ctx.newSpeakers ? [...implicitIntroductions(diff.lines, state.register, ctx.names), ...tail] : [];
+    return { data: told, soft: soft && Object.keys(sceneSoft).length > 1 ? sceneSoft : null, prefetchedOffer, register };
 }
 
 /** The model writes the cards of an ordinary set; the code-made set stays when it cannot. */
@@ -949,8 +965,10 @@ export async function narrateJobEvents(options) {
     const out = [];
     // Set by a narrated turn that goes on to a choice set in this job.
     let pending = null;
+    const ownWorld = isCustomWorld(loaded.campaign?.frozen);
     for (const [index, item] of events.entries()) {
         let next = item;
+        let register = [];
         if (item.type === 'turn.narrated' && narratable(state, item.data)) {
             const offers = offersFollow(events, index);
             const upcomingOffer = offers ? findPendingOffer(events, index) : null;
@@ -962,6 +980,7 @@ export async function narrateJobEvents(options) {
                 at,
             });
             next = { ...item, data: told.data };
+            register = told.register ?? [];
             pending = offers ? { soft: told.soft, prefetchedOffer: told.prefetchedOffer ?? null } : null;
         } else if (item.type === 'scene.updated' && pending?.soft) {
             // A code-made move decides place, title and cast; the report adds mood, time and faces.
@@ -989,9 +1008,16 @@ export async function narrateJobEvents(options) {
             next = { ...item, data: await narrateEpilogue(jobContext, settings, state, clone(item.data)) };
         } else if (item.type === 'opening.narrated') {
             next = { ...item, data: await narrateOpening(jobContext, settings, state, clone(item.data)) };
+            if (ownWorld) register = implicitIntroductions(next.data.lines, state.register);
         }
         out.push(next);
         state = applyPreview(state, [next], at);
+        if (ownWorld && register.length) {
+            const checked = checkedRegisterEvents(state.register, register, registerRules(loaded, state));
+            const made = checked.events.map(entry => event(entry.type, item.turn, entry.data));
+            out.push(...made);
+            state = applyPreview(state, made, at);
+        }
     }
     return { events: out, usage: jobContext.usage };
 }

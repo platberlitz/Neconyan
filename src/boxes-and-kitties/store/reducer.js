@@ -5,6 +5,7 @@ import { battleStats, changeParty, emptyParty, joinParty } from '../rules/party.
 import { intentKey } from '../rules/stakes.js';
 import { ACT_HP_FACTOR, MAX_INJURIES } from '../rules/tables/battle-v1.js';
 import { normaliseStorySettings } from '../prompts/story-controls.js';
+import { applyRegisterEvent, emptyCampaignRegister, REGISTER_EVENT_TYPES } from '../rules/register.js';
 import { isEventType } from './event-types.js';
 import { StoreError } from './paths.js';
 
@@ -655,6 +656,13 @@ const HANDLERS = {
     'batch.end'(state) {
         return state;
     },
+    // Campaign Register entries arrive checked; a state saved before the Register
+    // existed gains an empty one on its first entry.
+    ...Object.fromEntries(REGISTER_EVENT_TYPES.map(type => [type, (state, data) => {
+        state.register ??= emptyCampaignRegister();
+        applyRegisterEvent(state.register, type, data);
+        return state;
+    }])),
 };
 
 /**

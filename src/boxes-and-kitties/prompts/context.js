@@ -10,6 +10,7 @@ import { normaliseStorySettings } from './story-controls.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
 import { selectPromptGuests } from '../store/cast.js';
+import { isCustomWorld } from '../genres.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 const RECENT_TURNS = 2;
@@ -147,6 +148,11 @@ export function speakersFor(state, world) {
         const npc = state?.npcs?.[id];
         speakers[id] = { alive: npc?.alive !== false };
         names[id] = cast.get(id)?.name ?? npc?.name ?? humanise(id);
+    }
+    for (const person of Object.values(state?.register?.people ?? {})) {
+        if (speakers[person.id]) continue;
+        speakers[person.id] = { alive: true };
+        names[person.id] = person.name;
     }
     const avatar = state?.avatar;
     if (avatar?.id) {
@@ -392,6 +398,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         tropeGuardText: tropeGuardAvoidanceBlock(tropeGuard, pcName),
         allowNames: allowNamesFor(state, world, resolvedPersona, cast),
         writeForPlayer: state?.table?.writeForPlayer === true,
+        newSpeakers: isCustomWorld(campaign?.frozen),
         speakers,
         names,
         deadNames: deadNamesFor(state, world),

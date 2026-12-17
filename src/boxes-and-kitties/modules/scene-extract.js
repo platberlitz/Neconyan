@@ -6,6 +6,7 @@
 
 import { compilePrompt } from '../prompts/compiler.js';
 import { exitsLine, parseSoftLines, SOFT_SCHEMA, softFormatLines, softScenePatch, validateSoftDiff } from '../soft-state.js';
+import { parseRegisterLines, REGISTER_TAIL_LINES } from '../rules/register.js';
 import { StepParseError } from './narrative.js';
 
 function task(ctx) {
@@ -14,6 +15,10 @@ function task(ctx) {
         'Read the narration just written (the last entry under Recent turns) and report where the scene now stands.',
         'Write one `key: value` line for each of these keys that applies, and nothing else:',
         ...softFormatLines().map(line => `- ${line}`),
+        ...(ctx.newSpeakers ? [
+            'For the Campaign Register, also write any of these lines the narration shows:',
+            ...REGISTER_TAIL_LINES.map(line => `- ${line}`),
+        ] : []),
         'Leave out a key when nothing about it changed. Describe only what the narration shows.',
         exitsLine(bounds.state, bounds.world),
     ].join('\n');
@@ -41,15 +46,17 @@ export default Object.freeze({
     },
     parse(text) {
         const parsed = parseSoftLines(text);
-        if (!parsed.found) throw new StepParseError(['no-soft-keys']);
-        return parsed;
+        const register = parseRegisterLines(text);
+        if (!parsed.found && !register.length) throw new StepParseError(['no-soft-keys']);
+        return { ...parsed, register };
     },
     validate(parsed, ctx = {}) {
         if (!ctx.bounds?.state) return { ok: false, value: null, errors: ['no-bounds'] };
         const checked = validateSoftDiff(parsed.raw, ctx.bounds);
+        const register = ctx.newSpeakers ? parsed.register ?? [] : [];
         const advisories = [...checked.dropped.map(key => `dropped:${key}`), ...(parsed.unknown ?? []).map(key => `unknown:${key}`)];
-        if (!checked.fields) return { ok: false, value: null, errors: ['soft-empty', ...advisories] };
-        return { ok: true, value: checked.value, errors: [], advisories };
+        if (!checked.fields && !register.length) return { ok: false, value: null, errors: ['soft-empty', ...advisories] };
+        return { ok: true, value: register.length ? { ...checked.value, register } : checked.value, errors: [], advisories };
     },
     repairHint() {
         return [

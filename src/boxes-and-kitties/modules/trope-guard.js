@@ -189,6 +189,7 @@ export const tropeRewriteModule = {
             names: ctx?.names ?? {},
             aliases: ctx?.speakerAliases ?? {},
             silenced: ctx?.silenced ?? [],
+            newSpeakers: ctx?.newSpeakers === true,
             writeForPlayer: Boolean(ctx?.writeForPlayer),
             spoken: ctx?.spoken ?? '',
         });

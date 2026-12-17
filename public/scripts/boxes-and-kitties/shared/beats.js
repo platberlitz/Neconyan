@@ -118,17 +118,19 @@ export function speakerOf(line, view) {
     const castMember = castLookup(view, speakerId);
     const npcs = view?.state?.npcs;
     const npc = Array.isArray(npcs) ? npcs.find(entry => entry?.id === speakerId) : npcs?.[speakerId];
+    const known = view?.state?.register?.people?.find?.(entry => entry?.id === speakerId);
+    const named = clean(castMember?.name) || clean(npc?.name) || clean(known?.name) || clean(line?.speakerName);
     const art = resolveActorArt(view, {
         id: speakerId,
-        name: castMember?.name || npc?.name,
+        name: named,
         portraitUrl: castMember?.portraitUrl || castMember?.spriteUrl || castMember?.portrait || npc?.portraitUrl || npc?.portrait,
     }, { expression: expr });
     return {
         role: 'npc',
         id: speakerId || 'npc',
         speakerKey: `npc:${cleanKeyPart(speakerId, 'npc')}`,
-        name: clean(castMember?.name) || clean(npc?.name) || humanise(speakerId),
-        roleLabel: clean(castMember?.role) || clean(npc?.role) || 'Character',
+        name: named || humanise(speakerId),
+        roleLabel: clean(castMember?.role) || clean(npc?.role) || clean(known?.role) || 'Character',
         expression: expr,
         portraitUrl: art.url,
         isCatArt: art.isCatArt,

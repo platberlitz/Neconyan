@@ -207,8 +207,10 @@ test('hung model call aborts at stall timeout and settles with timeout reason', 
 
     const settled = await getCampaign(accountRoot, id);
     assert.equal(aborted, true, 'stall timer aborts hung job');
-    assert.equal(settled.state.pending, null, 'campaign is no longer stuck waiting');
+    assert.equal(settled.state.pending?.jobId ?? null, null, 'campaign is no longer stuck waiting on a job');
+    assert.equal(settled.state.phase, 'paused-error', 'the turn waits for Retry instead of template prose');
     assert.equal(settled.storyteller.progress, null);
     assert.equal(settled.storyteller.notice?.reason, 'timeout');
-    assert.equal(settled.state.turns.at(-1).narrationSource, 'template');
+    assert.equal(settled.storyteller.notice?.retry, true);
+    assert.notEqual(settled.state.turns.at(-1)?.narrationSource, 'template');
 });

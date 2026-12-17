@@ -209,6 +209,17 @@ export function resolveSpeaker(rawName, { speakers = {}, aliases = {}, names = {
     return named;
 }
 
+const RESERVED_SPEAKERS = new Set(['gm', 'pc', 'player', 'narrator', 'narration', 'gm-avatar', 'npc-gm-avatar']);
+
+/** A speaker the story names for the first time: an id from the name, never a reserved one. */
+export function newSpeakerOf(rawName) {
+    const name = clean(rawName).replace(/\s+/g, ' ').slice(0, 60).trim();
+    const id = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+    if (!id || !/\p{L}/u.test(name) || RESERVED_SPEAKERS.has(id)) return null;
+    return { id, name };
+}
+
 /**
  * Parses model output into typed lines.
  * @param {string} text
@@ -233,6 +244,7 @@ export function parseNarration(text, options = {}) {
         silenced = [],
         writeForPlayer = false,
         spoken = '',
+        newSpeakers = false,
     } = options;
     const hostSpeakers = new Set(Array.isArray(hostSpeakerIds) ? hostSpeakerIds : []);
     const flags = [];
@@ -369,6 +381,14 @@ export function parseNarration(text, options = {}) {
                 continue;
             }
             const known = Object.hasOwn(speakers, speaker) ? speakers[speaker] : null;
+            const newcomer = !known && newSpeakers ? newSpeakerOf(parsedHead.rawSpeaker) : null;
+            if (newcomer) {
+                // An own world meets new people mid-story: keep the line under the name spoken.
+                const exprKey = parsedHead.rawExpr.toLowerCase();
+                const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
+                lines.push({ tag: 'say', speaker: newcomer.id, speakerName: newcomer.name, expression, text: body });
+                continue;
+            }
             if (!known) {
                 flags.push('unknown-speaker');
                 continue;

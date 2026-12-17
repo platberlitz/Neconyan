@@ -8,6 +8,7 @@ import path from 'node:path';
 import { GENRES, genreFor } from './content/genres.js';
 import { genreSummaries, hasGenre, isCustomWorld, lookKeyFor } from './genres.js';
 import { OPEN_TABLE_ID } from './rules/open-table.js';
+import { emptyCampaignRegister } from './rules/register.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
 import {
     buildWardrobeSnapshot,
@@ -3379,6 +3380,13 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             matchGmOutfitToGenre,
             autoArt,
         });
+        if (custom) {
+            initialState.register = emptyCampaignRegister();
+            for (const member of frozenCast.manifest?.members ?? []) {
+                if (!member?.id || !member.name) continue;
+                initialState.register.people[member.id] = { id: member.id, name: String(member.name).slice(0, 60), role: '', look: '', manner: '', where: null, main: true };
+            }
+        }
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,

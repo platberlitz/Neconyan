@@ -109,6 +109,7 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 silenced: ctx.silenced ?? [],
                 writeForPlayer: Boolean(ctx.writeForPlayer),
                 spoken: ctx.spoken ?? '',
+                newSpeakers: ctx.newSpeakers === true,
             });
             if (!parsed.ok) throw new StepParseError(['no-narrate']);
             const lines = enforceHouseVoiceOnLines(parsed.lines, ctx.gm, {

@@ -45,6 +45,15 @@ export const EVENT_TYPES = Object.freeze([
     'campaign.parked',
     'campaign.activated',
     'cast.priority-changed',
+    'npc.introduced',
+    'npc.updated',
+    'place.revealed',
+    'scene.moved',
+    'clock.started',
+    'clock.ticked',
+    'foe.statted',
+    'fact.learned',
+    'item.named',
 ]);
 
 const KNOWN = new Set(EVENT_TYPES);

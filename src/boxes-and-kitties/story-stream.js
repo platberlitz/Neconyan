@@ -3,7 +3,7 @@
 // and silenced/disallowed speakers before any chunk can reach the browser.
 
 import { EventEmitter } from 'node:events';
-import { EXPRESSIONS, resolveSpeaker } from './prompts/narration-format.js';
+import { EXPRESSIONS, newSpeakerOf, resolveSpeaker } from './prompts/narration-format.js';
 import { parseStagePropLine } from './stage-prop-html.js';
 
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
@@ -117,7 +117,7 @@ function resolveExpression(rawExpr) {
     return lower && EXPRESSIONS.includes(lower) ? lower : 'neutral';
 }
 
-function resolveLiveSpeakerMeta(head, tag, { speakers = {}, names = {}, aliases = {}, silenced = [], writeForPlayer = false } = {}) {
+function resolveLiveSpeakerMeta(head, tag, { speakers = {}, names = {}, aliases = {}, silenced = [], writeForPlayer = false, newSpeakers = false } = {}) {
     const { rawSpeaker, rawExpr } = parseLiveHead(head);
     const expression = resolveExpression(rawExpr);
     if (tag === 'aside' && !rawSpeaker) {
@@ -148,6 +148,8 @@ function resolveLiveSpeakerMeta(head, tag, { speakers = {}, names = {}, aliases 
     }
     if (hasMember(silenced, speaker)) return null;
     const known = lookupMap(speakersObj, speaker) ?? null;
+    const newcomer = !known && newSpeakers && tag !== 'aside' ? newSpeakerOf(rawSpeaker) : null;
+    if (newcomer) return { tag: 'say', speaker: newcomer.id, speakerName: newcomer.name, expression };
     if (!known) {
         if (tag === 'aside') {
             return { tag: 'narrate', speaker: '', speakerName: '', expression: '' };
@@ -344,6 +346,7 @@ export function createStoryStreamParser({
     aliases = {},
     silenced = [],
     writeForPlayer = false,
+    newSpeakers = false,
     epilogue = false,
     onEvent = () => {},
 } = {}) {
@@ -444,7 +447,7 @@ export function createStoryStreamParser({
         lastSanitised = sanitised;
         const { beats, prop } = extractLiveBeats(
             sanitised,
-            { speakers, names, aliases, silenced, writeForPlayer, epilogue },
+            { speakers, names, aliases, silenced, writeForPlayer, newSpeakers, epilogue },
             pieceIndex,
             startBeatIndex,
         );
@@ -521,7 +524,7 @@ export function createStoryStreamParser({
         if (lastSanitised) {
             const { prop } = extractLiveBeats(
                 lastSanitised,
-                { speakers, names, aliases, silenced, writeForPlayer, epilogue },
+                { speakers, names, aliases, silenced, writeForPlayer, newSpeakers, epilogue },
                 pieceIndex,
                 startBeatIndex,
                 { flushFinal: true },

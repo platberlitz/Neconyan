@@ -300,6 +300,23 @@ function publicCast(state, world, invitedCastPortraits = null) {
 }
 
 /**
+ * The Campaign Register of a custom world: the people, places, clocks, foes,
+ * facts and items the story has entered so far. Foe numbers stay sealed.
+ */
+function publicRegister(register) {
+    const pick = (map, fields) => Object.values(map ?? {}).map(entry => Object.fromEntries(fields.map(key => [key, entry?.[key] ?? null])));
+    return {
+        people: pick(register.people, ['id', 'name', 'role', 'look', 'manner', 'where', 'main']),
+        places: pick(register.places, ['id', 'name', 'description', 'kind', 'mood']),
+        clocks: pick(register.clocks, ['id', 'label', 'size', 'filled', 'direction']),
+        foes: pick(register.foes, ['id', 'name', 'look', 'role']),
+        facts: (register.facts ?? []).map(fact => ({ text: text(fact?.text), source: fact?.source ?? null })),
+        items: pick(register.items, ['id', 'name', 'kind']),
+        here: register.here ? clone(register.here) : null,
+    };
+}
+
+/**
  * The map as far as the hero knows it: visited places by name, and each of
  * their exits to somewhere unvisited as its own unnamed door. An unvisited
  * place gets a made-up key, never its id, name, tags, people or affordances
@@ -504,6 +521,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             advance: state.advance ? { act: state.advance.act, offers: clone(state.advance.offers ?? []) } : null,
             journal: (state.journal ?? []).map(String),
             revealedFacts: publicFacts(state, world),
+            ...(state.register ? { register: publicRegister(state.register) } : {}),
             opening: state.opening ? {
                 text: text(state.opening.text),
                 source: state.opening.source ?? null,
