@@ -349,4 +349,32 @@ describe('World Info keyword activation policy', () => {
             expect(calls).toBe(0);
         });
     });
+
+    test('Kaveh & Alhaitham with Pawthfinder on: the excluded solo entries never activate or reach natural activation', async () => {
+        const entry = (uid, comment, key, extra = {}) => ({ uid, world: 'Genshin Impact', comment, key, content: `LORE-${uid}: ${comment}.`,
+            constant: false, position: 0, order: 100, probability: 100, decorators: [], ...extra });
+        const entries = [
+            entry(0, 'Kaveh', ['town']),
+            entry(1, 'Alhaitham', ['river']),
+            entry(2, 'Sumeru', ['town']),
+            entry(3, 'Kaveh and Alhaitham', ['roommates']),
+            entry(4, 'Akademiya', []),
+            entry(5, 'Pinned Kaveh', [], { constant: true }),
+        ];
+        const card = { avatar: 'Kaveh & Alhaitham.png', excludedEntries: [['Genshin Impact', 0], ['Genshin Impact', 1], ['Genshin Impact', 5]] };
+        const natural = normalizeNaturalSettings({ mode: 'random', chance: 100, maxEntries: 3, gentleIntroduction: false });
+        // Pawthfinder on, its retrieval succeeded with Sumeru, and 'Suppress keyword activation' is on.
+        setRetrievedEntryPolicy(item => item.world === 'Genshin Impact' && item.uid === 2);
+        const on = await scan(entries, item => item.world === 'Genshin Impact', { card, natural,
+            scanOptions: { natural: { recentKeys: [], reuseKeys: null, random: () => 0 } } });
+        expect([...on.allActivatedEntries].map(item => item.uid).sort()).toEqual([3, 4]);
+        expect(on.natural.selected.sort()).toEqual(['["Genshin Impact","3"]', '["Genshin Impact","4"]']);
+        for (const hidden of ['LORE-0', 'LORE-1', 'LORE-5']) expect(on.worldInfoBefore).not.toContain(hidden);
+        // Pawthfinder off: keywords match the solo entries' keys, and the card still vetoes them.
+        setRetrievedEntryPolicy(null);
+        const off = await scan(entries, null, { card, natural, scanOptions: { natural: { recentKeys: [], reuseKeys: null, random: () => 0 } } });
+        expect([...off.allActivatedEntries].map(item => item.uid).sort()).toEqual([2, 3, 4]);
+        for (const hidden of ['LORE-0', 'LORE-1', 'LORE-5']) expect(off.worldInfoBefore).not.toContain(hidden);
+        expect(off.worldInfoBefore).toContain('LORE-2');
+    });
 });

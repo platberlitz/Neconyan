@@ -951,6 +951,7 @@ function addTagToMap(tagId, characterId = null) {
 
     if (!Array.isArray(tag_map[key])) {
         tag_map[key] = [tagId];
+        announceCardTagsChanged(key);
         return true;
     } else {
         if (tag_map[key].includes(tagId))
@@ -958,8 +959,18 @@ function addTagToMap(tagId, characterId = null) {
 
         tag_map[key].push(tagId);
         tag_map[key] = tag_map[key].filter(onlyUnique);
+        announceCardTagsChanged(key);
         return true;
     }
+}
+
+/**
+ * Neconyan: tags decide which lorebook entries a card's character filters let through, so
+ * lore caches that serve a card (Pawthfinder retrieval) follow its tag changes.
+ * @param {string} key Tag map key of the card or group
+ */
+function announceCardTagsChanged(key) {
+    if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('neconyan:character-tags-changed', { detail: { key } }));
 }
 
 /**
@@ -981,6 +992,7 @@ function removeTagFromMap(tagId, characterId = null) {
     } else {
         const indexOf = tag_map[key].indexOf(tagId);
         tag_map[key].splice(indexOf, 1);
+        if (indexOf !== -1) announceCardTagsChanged(key);
         return indexOf !== -1;
     }
 }

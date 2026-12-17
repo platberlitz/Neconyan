@@ -37,7 +37,8 @@ import { createRoleplayChatCounter, createRoleplayTextCounter } from './roleplay
 import { createRoleplayTextPrompt } from './roleplay-text-prompt.js';
 import { inject_ids } from '../../public/scripts/constants.js';
 import { worldInfoActivationActions } from './world-info-hook-policy.js';
-import { runBoundPathfinderRetrieval } from './pathfinder-retrieval.js';
+import { fitBoundPathfinderLore, pathfinderScanPolicy, PATHFINDER_SELECTION_ARTIFACT, runBoundPathfinderRetrieval,
+    selectBoundPathfinderLore } from './pathfinder-retrieval.js';
 import { chooseNaturalLoreForJob } from './world-info-natural.js';
 import { prepareRoleplayInputTranslation, translateIncomingRoleplayOutput } from './roleplay-translation.js';
 import { prepareRoleplayQuickReplies } from './roleplay-quick-replies.js';
@@ -740,6 +741,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     let preparedHistory;
     let worldInfo;
     let preparedWorldInfoNow = false;
+    let pathfinderSelection = null;
     if (request.worldInfo) {
         const limit = contextLimit(directories, request.binding);
         if (!Number.isSafeInteger(limit) || limit <= request.maxTokens
@@ -875,11 +877,20 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             acceptedMacros = { ...boundMacroSnapshot(savedRoleplayMacroSnapshot({ ...request.worldInfo, global: data.global, characterExamples: data.characterExamples }, initialRecords)), variables: data.macroState.variables,
                 extra: { ...acceptedMacros.extra, chatMetadata: data.macroState.chatMetadata, bannedWords: data.macroState.bannedWords } };
         }
+        // Pawthfinder chooses its lore before the scan, as in the browser, so the scan can honour
+        // 'Suppress keyword activation' and natural activation can skip what it chose. Jobs that
+        // saved their scan before this order existed keep the single step after the scan.
+        if (request.worldInfo.pathfinder && request.serverPrompt
+            && (savedWorldInfo === undefined || readArtifact(directories, job.id, PATHFINDER_SELECTION_ARTIFACT) !== undefined)) {
+            pathfinderSelection = await selectBoundPathfinderLore(context, { base, snapshot: request.worldInfo, records: initialRecords,
+                preparedHistory, contributions, mainBinding: request.binding, macroSnapshot: acceptedMacros, generate: generatePathfinder,
+                assertBeforeDispatch: assertSource });
+        }
         worldInfo = savedWorldInfo;
         if (worldInfo === undefined) {
             worldInfo = await prepareRoleplayWorldInfo(base, request.worldInfo, { ...worldInfoHooks, macros: acceptedMacros,
                 promptChat: preparedHistory?.promptChat, promptGlobal: preparedHistory?.global, promptInjections: scanContributions,
-                vectorEntries: vectors?.projection.worldInfo ?? [], natural: true,
+                vectorEntries: vectors?.projection.worldInfo ?? [], natural: true, ...pathfinderScanPolicy(pathfinderSelection),
                 naturalChoose: chooser => chooseNaturalLoreForJob(context, request.worldInfo.worldInfoPolicy?.natural?.settings, chooser,
                     worldInfoHooks?.naturalChoice) });
             preparedWorldInfoNow = true;
@@ -1125,11 +1136,14 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     assertMemory();
     const sourceHistory = promptSource ? buildRoleplaySavedHistory(promptRecords, historyOptions) : null;
     const savedHistory = sourceHistory ? [...sourceHistory, ...contributions.history] : null;
-    const retrieval = request.worldInfo?.pathfinder && await runBoundPathfinderRetrieval(context, {
-        base, snapshot: request.worldInfo, records: initialRecords, preparedHistory, worldInfo,
-        contributions, mainBinding: request.binding, macroSnapshot: acceptedMacros, generate: generatePathfinder,
-        assertBeforeDispatch: assertSource,
-    });
+    const retrieval = request.worldInfo?.pathfinder && (pathfinderSelection
+        ? await fitBoundPathfinderLore(context, { base, snapshot: request.worldInfo, preparedHistory, worldInfo, contributions,
+            selection: pathfinderSelection })
+        : await runBoundPathfinderRetrieval(context, {
+            base, snapshot: request.worldInfo, records: initialRecords, preparedHistory, worldInfo,
+            contributions, mainBinding: request.binding, macroSnapshot: acceptedMacros, generate: generatePathfinder,
+            assertBeforeDispatch: assertSource,
+        }));
     const promptExtensions = retrieval?.prompt ? [...contributions.extensions, retrieval.prompt] : contributions.extensions;
     const contributedMessages = new Set(contributions.history);
     const preparedPrompt = request.serverPrompt ? readArtifact(directories, job.id, request.worldInfo?.agents ? 'roleplay-base-prompt' : 'roleplay-prompt') : undefined;

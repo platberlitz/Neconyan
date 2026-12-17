@@ -253,3 +253,183 @@ test('a Remember duplicate check never names an entry hidden from the speaking c
     assert.equal(done.result.result.duplicate, undefined);
     assert.notEqual(done.result.result.uid, 13);
 });
+
+// Kaveh & Alhaitham: one card for two characters sharing the Genshin Impact book. The card
+// excludes the separate Kaveh and Alhaitham entries, which must stay out of every path.
+const { writeCard: writeDualCard, png: dualPng } = await (async () => {
+    const parser = await import('../src/character-card-parser.js');
+    const { png } = await import('./roleplay-transactions-fixture.js');
+    return { writeCard: parser.write, png };
+})();
+const { captureRoleplaySource } = await import('../src/generation/roleplay-source.js');
+const { readRoleplayChat } = await import('../src/generation/roleplay-source.js');
+const { jobKey } = await import('../src/jobs/store.js');
+const { PATHFINDER_SELECTION_ARTIFACT } = await import('../src/generation/pathfinder-retrieval.js');
+
+const DUAL = 'Kaveh & Alhaitham';
+const GENSHIN = () => ({
+    0: { uid: 0, comment: 'Kaveh', key: ['Kaveh'], content: 'KAVEH-SOLO: Kaveh designs the house alone.' },
+    1: { uid: 1, comment: 'Alhaitham', key: ['Alhaitham'], content: 'ALHAITHAM-SOLO: Alhaitham reads alone.' },
+    2: { uid: 2, comment: 'Sumeru', key: ['Sumeru'], content: 'SUMERU-LORE: A nation of wisdom and rainforest.' },
+    3: { uid: 3, comment: 'Kaveh and Alhaitham', key: ['roommates'], content: 'PAIR-LORE: They share a house and argue.' },
+    4: { uid: 4, comment: 'Akademiya', key: [], content: 'AKADEMIYA-LORE: The academy of six darshans.' },
+});
+const SOLO = ['KAVEH-SOLO', 'ALHAITHAM-SOLO', 'Kaveh designs', 'Alhaitham reads', '["Genshin Impact",0]', '["Genshin Impact",1]'];
+const DUAL_EXCLUSIONS = { version: 1, cards: [{ avatar: `${DUAL}.png`, entries: [
+    { book: 'Genshin Impact', uid: '0', title: 'Kaveh' }, { book: 'Genshin Impact', uid: '1', title: 'Alhaitham' }] }] };
+
+function assertNoSolo(text, where) {
+    for (const hidden of SOLO) assert.equal(String(text).includes(hidden), false, `${where}: "${hidden}" leaked`);
+}
+
+function dualWorld(t, { pathfinder = null, natural = { mode: 'random', chance: 100, maxEntries: 1 } } = {}) {
+    const f = fixture(t);
+    const directories = f.scope.directories;
+    directories.worlds = path.join(directories.root, 'worlds');
+    directories.inChatAgents = path.join(directories.root, 'InChatAgents');
+    fs.mkdirSync(directories.worlds);
+    fs.mkdirSync(directories.inChatAgents);
+    fs.writeFileSync(path.join(directories.characters, `${DUAL}.png`), writeDualCard(dualPng, JSON.stringify({ name: DUAL, description: 'Two roommates.' })));
+    fs.mkdirSync(path.join(directories.chats, DUAL));
+    const records = [{ user_name: 'User', character_name: DUAL, chat_metadata: {} },
+        { name: 'User', is_user: true, mes: 'Kaveh and Alhaitham argue in Sumeru again.', extra: {} },
+        { name: DUAL, is_user: false, mes: 'Kaveh sighs while Alhaitham turns a page.', extra: {} },
+        { name: 'User', is_user: true, mes: 'What happens next in Sumeru?', extra: {} }];
+    fs.writeFileSync(path.join(directories.chats, DUAL, 'Source.jsonl'), records.map(record => JSON.stringify(record)).join('\n'));
+    fs.writeFileSync(path.join(directories.worlds, 'Genshin Impact.json'), JSON.stringify({ entries: GENSHIN(),
+        originalData: { entries: [], extensions: {} }, originalDataUidMap: {} }));
+    if (pathfinder) {
+        fs.writeFileSync(path.join(directories.inChatAgents, 'pathfinder.json'), JSON.stringify({ id: 'pathfinder', category: 'tool',
+            name: 'Pathfinder', enabled: true, sourceTemplateId: 'tpl-pathfinder', settings: { enabledLorebooks: ['Genshin Impact'],
+                includeContextualLorebooks: false, pipelineEnabled: true, ...pathfinder } }));
+    }
+    fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({
+        tag_map: {},
+        world_info_settings: { world_info: { globalSelect: ['Genshin Impact'], cardEntryExclusions: DUAL_EXCLUSIONS },
+            world_info_budget: 200, world_info_natural: natural },
+        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1', function_calling: true },
+        extension_settings: {
+            inChatAgents: { globalSettings: { enabled: true, pathfinderEnabled: Boolean(pathfinder) } },
+            connectionManager: { profiles: [{ id: 'main', name: 'Main', api: 'custom', model: 'fixture', 'api-url': 'http://127.0.0.1:18000/v1' }] },
+        },
+    }));
+    const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
+    const locator = { group: false, chat: 'Source', avatar: `${DUAL}.png` };
+    const source = captureRoleplaySource(f.scope, { locator });
+    const worldInfo = captureRoleplayWorldInfo(f.scope, account, source, { avatar: `${DUAL}.png`, maxContext: 4000, serverPrompt: true });
+    const binding = { kind: 'profile', ...captureChatProfile(directories, 'main') };
+    const { jobId } = admitRoleplayJob(f.scope, account, { operationKey: `dual-${Math.random()}`, effect: 'append', source,
+        request: { binding, maxTokens: 32, characterName: DUAL, worldInfo, serverPrompt: true, messages: [] } });
+    releaseJob(directories, jobId);
+    const context = () => ({ job: getJob(directories, jobId), directories, owner: f.scope.owner, signal: new AbortController().signal });
+    const controls = { function_calling: true, prompts: [{ identifier: 'main', role: 'system', system_prompt: true, content: '' },
+        { identifier: 'worldInfoBefore', marker: true, system_prompt: true }, { identifier: 'worldInfoAfter', marker: true, system_prompt: true },
+        { identifier: 'chatHistory', marker: true, system_prompt: true }], prompt_order: [{ character_id: 100001,
+        order: [{ identifier: 'main', enabled: true }, { identifier: 'worldInfoBefore', enabled: true },
+            { identifier: 'worldInfoAfter', enabled: true }, { identifier: 'chatHistory', enabled: true }] }] };
+    const requests = [];
+    const prompts = [];
+    const artifact = name => readArtifact(directories, jobId, name);
+    const run = ({ answer = () => '[]', main = null } = {}) => runRoleplayReplyJob(context(), { contextLimit: () => 4096,
+        promptBackend: () => ({ backend: 'chat', active: controls, profile: { model: 'fixture' }, source: 'custom' }),
+        generate: async ({ messages, beforeDispatch }) => {
+            beforeDispatch();
+            main?.();
+            prompts.push(messages.map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n'));
+            return { text: 'They keep arguing.' };
+        },
+        generatePathfinder: async ({ messages, beforeDispatch, onProviderStep, jobContext }) => {
+            const step = messages[0].content.includes('relevance filter') ? 'filter' : 'candidate';
+            requests.push({ step, messages, scanSaved: artifact('roleplay-world-info') !== undefined });
+            onProviderStep(`provider:pathfinder-dual:${step}`);
+            return providerStep(jobContext, `pathfinder-dual:${step}`, async () => { beforeDispatch(); return { text: answer(step, messages) }; });
+        } });
+    return { f, directories, jobId, worldInfo, run, requests, prompts, artifact, locator };
+}
+
+const everything = () => JSON.stringify({ selected: Object.values(GENSHIN()).map(entry => `["Genshin Impact",${entry.uid}] ${entry.comment}`) });
+
+test('Kaveh & Alhaitham with Pawthfinder on: the excluded solo entries stay out of retrieval, natural lore and the prompt', async t => {
+    const world = dualWorld(t, { pathfinder: { suppressKeywordActivation: true } });
+    assert.deepEqual(world.worldInfo.worldInfoPolicy.excludedEntries, ['["Genshin Impact","0"]', '["Genshin Impact","1"]']);
+    await world.run({ answer: everything });
+    assert.ok(world.requests.length > 0);
+    for (const request of world.requests) {
+        assertNoSolo(JSON.stringify(request.messages), `Pawthfinder ${request.step}`);
+        assert.equal(request.scanSaved, false, 'Pawthfinder chooses before the World Info scan');
+    }
+    const selection = world.artifact(PATHFINDER_SELECTION_ARTIFACT);
+    assert.equal(selection.version, 2);
+    assert.deepEqual(selection.selected, [['Genshin Impact', 2], ['Genshin Impact', 3], ['Genshin Impact', 4]]);
+    assert.equal(selection.suppressKeywords, true);
+    const scan = world.artifact('roleplay-world-info');
+    // Pawthfinder's books lose keyword activation, and natural activation has nothing left that Pawthfinder did not choose.
+    assert.deepEqual(scan.activated.map(entry => entry.uid), []);
+    assert.equal(scan.natural.reason, 'empty_pool');
+    const retrieval = world.artifact('roleplay-pathfinder');
+    assert.deepEqual(retrieval.selected, [['Genshin Impact', 2], ['Genshin Impact', 3], ['Genshin Impact', 4]]);
+    const prompt = world.prompts.at(-1);
+    assertNoSolo(prompt, 'main prompt');
+    for (const shown of ['SUMERU-LORE', 'PAIR-LORE', 'AKADEMIYA-LORE']) assert.equal(prompt.split(shown).length - 1, 1, `${shown} appears once`);
+    assert.equal(readRoleplayChat(world.f.scope, world.locator).records.at(-1).mes, 'They keep arguing.');
+});
+
+test('Kaveh & Alhaitham with Pawthfinder off: keywords and natural lore still never reach the solo entries', async t => {
+    for (let attempt = 0; attempt < 4; attempt++) {
+        const world = dualWorld(t, { natural: { mode: 'random', chance: 100, maxEntries: 3 } });
+        assert.equal(world.worldInfo.pathfinder, undefined);
+        await world.run();
+        assert.equal(world.requests.length, 0);
+        const scan = world.artifact('roleplay-world-info');
+        assert.ok(scan.activated.some(entry => entry.uid === 2), 'Sumeru still activates by keyword');
+        assert.equal(scan.activated.some(entry => [0, 1].includes(entry.uid)), false);
+        assert.deepEqual(scan.natural.selected.sort(), ['["Genshin Impact","3"]', '["Genshin Impact","4"]']);
+        assertNoSolo(world.prompts.at(-1), 'main prompt');
+        assert.match(world.prompts.at(-1), /SUMERU-LORE/);
+    }
+});
+
+test('without keyword suppression World Info keeps its keyword match and Pawthfinder drops the duplicate', async t => {
+    const world = dualWorld(t, { pathfinder: { suppressKeywordActivation: false }, natural: { mode: 'off' } });
+    await world.run({ answer: () => JSON.stringify({ selected: ['["Genshin Impact",2] Sumeru', '["Genshin Impact",3] Kaveh and Alhaitham'] }) });
+    const selection = world.artifact(PATHFINDER_SELECTION_ARTIFACT);
+    assert.equal(selection.suppressKeywords, false);
+    assert.deepEqual(world.artifact('roleplay-world-info').activated.map(entry => entry.uid), [2]);
+    assert.deepEqual(world.artifact('roleplay-pathfinder').selected, [['Genshin Impact', 3]]);
+    const prompt = world.prompts.at(-1);
+    assert.equal(prompt.split('SUMERU-LORE').length - 1, 1);
+    assert.equal(prompt.split('PAIR-LORE').length - 1, 1);
+    assertNoSolo(prompt, 'main prompt');
+});
+
+test('natural activation skips what Pawthfinder chose for the same reply', async t => {
+    const world = dualWorld(t, { pathfinder: { suppressKeywordActivation: false }, natural: { mode: 'random', chance: 100, maxEntries: 3 } });
+    await world.run({ answer: () => JSON.stringify({ selected: ['["Genshin Impact",3] Kaveh and Alhaitham'] }) });
+    const scan = world.artifact('roleplay-world-info');
+    assert.deepEqual(scan.natural.selected, ['["Genshin Impact","4"]']);
+    assert.deepEqual(world.artifact('roleplay-pathfinder').selected, [['Genshin Impact', 3]]);
+    const prompt = world.prompts.at(-1);
+    for (const shown of ['SUMERU-LORE', 'PAIR-LORE', 'AKADEMIYA-LORE']) assert.equal(prompt.split(shown).length - 1, 1, `${shown} appears once`);
+});
+
+test('a job that saved its scan before the selection stage existed still finishes on the single-step path', async t => {
+    const world = dualWorld(t, { pathfinder: { suppressKeywordActivation: true } });
+    await assert.rejects(world.run({ answer: everything, main: () => { throw new Error('server stopped'); } }), /server stopped/);
+    // Leave what a job from before this change had saved by then: its history, its scan and its
+    // settled provider results, but no selection stage, stage inputs or prompt.
+    const artifacts = path.join(world.directories.root, 'jobs', 'artifacts', jobKey(world.jobId));
+    for (const name of [PATHFINDER_SELECTION_ARTIFACT, 'roleplay-pathfinder', 'pathfinder:0:input', 'pathfinder:1:input',
+        'roleplay-prompt', 'roleplay-base-prompt']) {
+        fs.rmSync(path.join(artifacts, `${jobKey(name)}.json`), { force: true });
+    }
+    const savedScan = world.artifact('roleplay-world-info');
+    world.requests.length = 0;
+    await world.run({ answer: everything });
+    assert.ok(world.requests.length > 0);
+    assert.ok(world.requests.every(request => request.scanSaved), 'the legacy job retrieves after its saved scan');
+    assert.equal(world.artifact(PATHFINDER_SELECTION_ARTIFACT), undefined);
+    assert.deepEqual(world.artifact('roleplay-world-info'), savedScan);
+    const retrieval = world.artifact('roleplay-pathfinder');
+    assert.equal(retrieval.version, undefined);
+    assertNoSolo(world.prompts.at(-1), 'main prompt');
+});
