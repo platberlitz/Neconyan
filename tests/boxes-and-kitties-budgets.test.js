@@ -76,14 +76,14 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(28 * KIB);
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40 * KIB);
         expect(Buffer.byteLength(battleStylesheet)).toBeLessThanOrEqual(28 * KIB);
-        expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14 * KIB);
+        expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14.5 * KIB);
     });
 
     test('keeps the entry module and the Hall under 60.5 KiB', () => {
@@ -99,9 +99,9 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 1,096 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,125 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1096 * KIB);
+        expect(total).toBeLessThanOrEqual(1125 * KIB);
     });
 
     test('keeps the lazy sound runtime and its imports under 26 KiB', () => {
@@ -134,6 +134,26 @@ describe('Boxes & Kitties budgets', () => {
         expect(studio).toMatch(/import\('\.\/workshop-audio\.js'\)/);
         expect(staticImports(path.join(modeRoot, 'views', 'asset-studio.js')).some(file => file.includes('workshop-audio'))).toBe(false);
         expect(staticImports(path.join(modeRoot, 'index.js')).some(file => file.includes('workshop-audio'))).toBe(false);
+    });
+
+    test('keeps the lazy Spotify player under 12 KiB and the Workshop Spotify tab under 14 KiB, out of every eager graph', () => {
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
+        const added = entry => [...graphFiles(entry)]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(added(path.join('audio', 'spotify.js'))).toBeLessThanOrEqual(12 * KIB);
+        const workshop = new Set([...loaded, ...graphFiles(path.join('views', 'workshop-audio.js'))]);
+        const tab = [...graphFiles(path.join('views', 'workshop-spotify.js'))]
+            .filter(file => !workshop.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(tab).toBeLessThanOrEqual(14 * KIB);
+        const eager = [...loaded, ...graphFiles(path.join('views', 'table.js')), ...graphFiles(path.join('views', 'workshop-audio.js'))];
+        expect(eager.some(file => /spotify/.test(path.basename(file)))).toBe(false);
+        const overrides = fs.readFileSync(path.join(modeRoot, 'audio', 'overrides.js'), 'utf8');
+        expect(overrides).toMatch(/import\('\.\/spotify\.js'\)/);
+        const panel = fs.readFileSync(path.join(modeRoot, 'components', 'audio-panel.js'), 'utf8');
+        expect(panel).toMatch(/import\('\.\.\/audio\/spotify\.js'\)/);
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'workshop-audio.js'), 'utf8')).toMatch(/import\('\.\/workshop-spotify\.js'\)/);
     });
 
     test('keeps the bundled sounds to MP3 files within 2.5 MiB', () => {

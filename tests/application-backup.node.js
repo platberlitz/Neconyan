@@ -102,6 +102,25 @@ test('secret exposure policy is frozen before archive generation', async t => {
     assert.equal(fs.readFileSync(path.join(p.base.directories.root, 'secrets.json'), 'utf8'), '{"api":"private"}');
 });
 
+test('backups with keys still leave the Spotify sign-in out', async t => {
+    const p = setup(t, 'spotify-owner');
+    const secretsFile = path.join(p.base.directories.root, 'secrets.json');
+    const saved = JSON.stringify({
+        api_key_openai: [{ id: 'a', value: 'sk-kept', label: 'Main', active: true }],
+        spotify_refresh_token: [{ id: 'b', value: 'SPOTIFY-REFRESH-SECRET', label: 'Spotify', active: true }],
+    }, null, 4);
+    fs.writeFileSync(secretsFile, saved);
+    const plan = captureAccountBackup(p.base, p.f.scope, { handle: p.base.owner }, { includeSecrets: true });
+    const accepted = admitOperation(p.base, p.f.scope, { key: 'with-keys', kind: 'account-backup', input: {}, plan, label: 'Test backup' });
+    await runOperation(p.context(accepted.job));
+    const files = await unzip(readDownload(p.base, 'with-keys').bytes);
+    const copied = JSON.parse(files['secrets.json'].toString('utf8'));
+    assert.equal(copied.api_key_openai[0].value, 'sk-kept');
+    assert.equal('spotify_refresh_token' in copied, false);
+    assert.equal(Object.values(files).some(bytes => bytes.includes('SPOTIFY-REFRESH-SECRET')), false);
+    assert.equal(fs.readFileSync(secretsFile, 'utf8'), saved);
+});
+
 test('binary downloads are account-bound and reset invalidates old download authority', async t => {
     const alice = setup(t, 'alice'); const bob = setup(t, 'bob');
     await assert.rejects(acceptApplicationOperation(alice.request, { key: 'foreign', kind: 'account-backup', handle: 'bob' }), /administrator/);

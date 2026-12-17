@@ -13,6 +13,7 @@ import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
 import { failureDetail, redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
 import { SETUP_FIELD_KEYS } from '../boxes-and-kitties/modules/setup-field.js';
 import { isAudioSettingsPatch } from '../boxes-and-kitties/audio/settings.js';
+import * as spotify from '../boxes-and-kitties/audio/spotify.js';
 import { AUDIO_NAME_MAX } from '../boxes-and-kitties/audio/validate.js';
 import { DESCRIPTION_MAX } from '../boxes-and-kitties/audio/providers.js';
 import { VOICE_MODES, VOICE_PROVIDER_IDS, VOICE_TEXT_MAX } from '../boxes-and-kitties/audio/voice.js';
@@ -79,6 +80,7 @@ function isPlainObject(value) {
 
 const isSeq = value => Number.isInteger(value) && value >= 0;
 const isString = max => value => typeof value === 'string' && value.length <= max;
+const isSpotifyDevice = value => typeof value === 'string' && /^[\w-]{1,128}$/.test(value);
 const isAssetChoice = value => value === null || (typeof value === 'string' && ASSET_ID.test(value));
 
 // Builds a validator for one closed body shape.
@@ -717,6 +719,23 @@ export const SCHEMAS = Object.freeze({
         name: { check: value => typeof value === 'string' && value.length <= AUDIO_NAME_MAX * 2, code: 'bad_name' },
     }),
     empty: closed({}),
+    spotifyStart: closed({
+        origin: { required: true, check: isString(200), code: 'bad_origin' },
+    }),
+    spotifyFinish: closed({
+        address: { required: true, check: isString(2000), code: 'bad_return_address' },
+    }),
+    spotifyPlay: closed({
+        uri: { required: true, check: isString(300), code: 'bad_spotify_link' },
+        deviceId: { check: isSpotifyDevice, code: 'bad_device' },
+    }),
+    spotifyDevice: closed({
+        deviceId: { check: isSpotifyDevice, code: 'bad_device' },
+    }),
+    spotifyVolume: closed({
+        percent: { required: true, check: value => Number.isInteger(value) && value >= 0 && value <= 100, code: 'bad_volume' },
+        deviceId: { check: isSpotifyDevice, code: 'bad_device' },
+    }),
 });
 
 const GM_ID = /^[a-z][a-z0-9-]{0,63}$/;
@@ -1076,6 +1095,89 @@ router.post('/voice/speak', route(QUERIES.none, async (request, response) => {
 
 router.delete('/voice/cache', route(QUERIES.none, async (request, response) => {
     response.json(await bk.clearVoiceCacheFor(accountRoot(request)));
+}));
+
+// Spotify: PKCE sign-in and Spotify Connect. Tokens stay in secrets.json and memory, never in a reply.
+function spotifyAbort(request, response) {
+    const controller = new AbortController();
+    request.on('aborted', () => controller.abort());
+    response.on('close', () => {
+        if (!response.writableFinished) controller.abort();
+    });
+    return controller.signal;
+}
+
+async function spotifyContext(request, response) {
+    const root = accountRoot(request);
+    const { spotifyClientId } = await bk.audioSettingsOf(root);
+    response.set('Cache-Control', 'no-store');
+    return { root, directories: request.user.directories, clientId: spotifyClientId, signal: spotifyAbort(request, response) };
+}
+
+router.get('/spotify/status', route(QUERIES.none, async (request, response) => {
+    const { root, directories, clientId, signal } = await spotifyContext(request, response);
+    response.json(await spotify.spotifyStatus(root, directories, clientId, { signal }));
+}));
+
+router.post('/spotify/auth/start', route(QUERIES.none, async (request, response) => {
+    const { root, clientId } = await spotifyContext(request, response);
+    const body = SCHEMAS.spotifyStart(request.body);
+    const requestOrigin = request.get('origin') || `${request.protocol}://${request.get('host')}`;
+    const origin = spotify.checkOrigin(body.origin, requestOrigin);
+    if (!origin) throw new RequestError(400, 'bad_origin', 'Open Neconyan at http://127.0.0.1:8000 instead of localhost to connect Spotify.');
+    response.json(spotify.startAuth(root, { clientId, origin }));
+}));
+
+router.post('/spotify/auth/finish', route(QUERIES.none, async (request, response) => {
+    const { root, directories, signal } = await spotifyContext(request, response);
+    const body = SCHEMAS.spotifyFinish(request.body);
+    const params = spotify.returnParams(body.address);
+    if (!params) throw new RequestError(400, 'bad_return_address', 'Paste the whole address Spotify sent you back to.');
+    response.json(await spotify.finishAuth(root, directories, params, { signal }));
+}));
+
+const SPOTIFY_PAGE = message => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Spotify</title></head><body><p>${message}</p><p><a href="/">Back to Neconyan</a></p></body></html>`;
+
+// Spotify sends the browser here. Nothing from the query is ever written into the page.
+router.get('/spotify/callback', async (request, response) => {
+    response.set('Cache-Control', 'no-store');
+    response.set('Content-Security-Policy', 'default-src \'none\'');
+    response.type('html');
+    try {
+        const root = accountRoot(request);
+        const read = key => (typeof request.query[key] === 'string' ? request.query[key] : '');
+        await spotify.finishAuth(root, request.user.directories, { code: read('code'), state: read('state'), error: read('error') });
+        response.send(SPOTIFY_PAGE('Spotify is connected. You can go back to Boxes &amp; Kitties.'));
+    } catch (error) {
+        if (!(error instanceof spotify.SpotifyError)) console.error('[boxes-and-kitties] Spotify sign-in failed', error?.message);
+        response.status(400).send(SPOTIFY_PAGE('Spotify could not be connected. Go back to Boxes &amp; Kitties and press Connect Spotify again.'));
+    }
+});
+
+router.post('/spotify/disconnect', route(QUERIES.none, async (request, response) => {
+    const { root, directories } = await spotifyContext(request, response);
+    SCHEMAS.empty(request.body ?? {});
+    response.json(await spotify.disconnect(root, directories));
+}));
+
+router.get('/spotify/devices', route(QUERIES.none, async (request, response) => {
+    const { root, directories, clientId, signal } = await spotifyContext(request, response);
+    response.json(await spotify.listDevices(root, directories, clientId, { signal }));
+}));
+
+router.post('/spotify/play', route(QUERIES.none, async (request, response) => {
+    const { root, directories, clientId, signal } = await spotifyContext(request, response);
+    response.json(await spotify.play(root, directories, clientId, SCHEMAS.spotifyPlay(request.body), { signal }));
+}));
+
+router.post('/spotify/pause', route(QUERIES.none, async (request, response) => {
+    const { root, directories, clientId, signal } = await spotifyContext(request, response);
+    response.json(await spotify.pause(root, directories, clientId, SCHEMAS.spotifyDevice(request.body ?? {}), { signal }));
+}));
+
+router.post('/spotify/volume', route(QUERIES.none, async (request, response) => {
+    const { root, directories, clientId, signal } = await spotifyContext(request, response);
+    response.json(await spotify.setVolume(root, directories, clientId, SCHEMAS.spotifyVolume(request.body), { signal }));
 }));
 
 router.get('/audio/jobs', route(QUERIES.none, async (request, response) => {
@@ -1756,6 +1858,15 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /voices/:providerId/list',
     'POST /voice/speak',
     'DELETE /voice/cache',
+    'GET /spotify/status',
+    'POST /spotify/auth/start',
+    'POST /spotify/auth/finish',
+    'GET /spotify/callback',
+    'POST /spotify/disconnect',
+    'GET /spotify/devices',
+    'POST /spotify/play',
+    'POST /spotify/pause',
+    'POST /spotify/volume',
     'GET /audio/jobs',
     'POST /audio/jobs/:jobId/cancel',
     'POST /audio/jobs/:jobId/discard',

@@ -24,6 +24,10 @@
 #bk-root .bk-sound-check { flex: 0 0 auto; width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--neco-ginger); }
 #bk-root .bk-sound-now { display: grid; gap: 0.25rem; padding: 0.75rem 0.875rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-plaque); background: color-mix(in oklch, var(--bk-accent) 6%, var(--bk-page)); }
 #bk-root .bk-sound-track { margin: 0; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+#bk-root :is(.bk-spotify-card, .bk-spotify-slot):not([hidden]) { display: grid; gap: 0.5rem; }
+#bk-root .bk-spotify-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+#bk-root .bk-spotify-address { overflow-wrap: anywhere; line-height: 1.4; padding: 0.25rem 0.5rem; }
+#bk-root .bk-spotify-embed { width: 100%; height: 152px; border: 0; border-radius: var(--bk-radius-plaque); }
 #bk-root .bk-sound-mood { margin: 0; font-size: 0.8125rem; color: var(--bk-ink-quiet); }
 #bk-root :is(.bk-sound-credit-host, .bk-sound-hint, .bk-dl-body, .bk-dl-live):empty { display: none; }
 #bk-root .bk-sound-credit { margin: 0; font-size: 0.8125rem; color: var(--bk-ink-quiet); overflow-wrap: anywhere; }

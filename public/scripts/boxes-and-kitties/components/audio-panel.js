@@ -94,6 +94,9 @@ export function renderAudioControls({ audio, host, openPacks, compact = false } 
 
     const voices = h('div');
     audio.voice?.().then(voice => voices.replaceChildren(voice.controls()), () => {});
+    const spot = h('div');
+    let stopSpot = null;
+    if (document.querySelector('[data-bk-spotify]')) import('../audio/spotify.js').then(mod => { stopSpot = mod.renderSpotifyCard(audio, spot); }, () => {});
     const element = h('div', { class: compact ? 'bk-sound-controls bk-sound-compact' : 'bk-sound-controls', dataset: { bkSoundControls: 'true' } }, [
         h('div', { class: 'bk-sound-row' }, [muteButton, testButton]),
         h('div', { class: 'bk-sound-levels', role: 'group', 'aria-label': 'Volume' }, sliders.map(item => item.field)),
@@ -104,6 +107,7 @@ export function renderAudioControls({ audio, host, openPacks, compact = false } 
             nowTitle,
             nowMood,
             nowCredit,
+            spot,
         ]),
         hint,
         packsButton,
@@ -113,7 +117,7 @@ export function renderAudioControls({ audio, host, openPacks, compact = false } 
     let unsubscribe = null;
     function sync(snap) {
         if (element.isConnected) seen = true;
-        else if (seen) { unsubscribe?.(); return; }
+        else if (seen) { unsubscribe?.(); stopSpot?.(); return; }
         const values = snap.settings;
         for (const item of sliders) {
             if (document.activeElement !== item.range) item.range.value = String(values[item.key]);
@@ -133,7 +137,7 @@ export function renderAudioControls({ audio, host, openPacks, compact = false } 
 
     unsubscribe = audio.subscribe(sync);
     host?.append(element);
-    return Object.freeze({ element, destroy: () => unsubscribe() });
+    return Object.freeze({ element, destroy: () => { unsubscribe(); stopSpot?.(); } });
 }
 
 export function openAudioPanel({ audio, trigger, host, openPacks } = {}) {

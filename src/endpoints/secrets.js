@@ -113,6 +113,35 @@ const EXPORTABLE_KEYS = [
 
 export const allowKeysExposure = !!getConfigValue('allowKeysExposure', false, 'boolean');
 
+// Sign-in tokens that only the server uses. They are never shown, sent to the
+// browser or copied into an account backup, even when allowKeysExposure is on.
+export const NEVER_EXPORTED_SECRET_KEYS = Object.freeze(['spotify_refresh_token']);
+
+/**
+ * A copy of secrets.json without the never-exported keys, for account backups.
+ * Returns the original bytes when there is nothing to remove, and null when the
+ * file cannot be read safely (so the caller leaves it out).
+ * @param {Buffer} raw File bytes as stored
+ * @param {string} dataRoot Root used to find the encryption passphrase
+ * @returns {Buffer|null}
+ */
+export function stripNeverExportedSecrets(raw, dataRoot) {
+    try {
+        const encrypted = isEncrypted(raw);
+        const passphrase = encrypted ? getEncryptionPassphrase(dataRoot) : null;
+        if (encrypted && !passphrase) return null;
+        const text = encrypted ? decrypt(raw, passphrase) : raw.toString('utf8');
+        const secrets = JSON.parse(text);
+        if (!secrets || typeof secrets !== 'object' || Array.isArray(secrets)) return null;
+        if (!NEVER_EXPORTED_SECRET_KEYS.some(key => Object.hasOwn(secrets, key))) return raw;
+        for (const key of NEVER_EXPORTED_SECRET_KEYS) delete secrets[key];
+        const json = JSON.stringify(secrets, null, 4);
+        return encrypted ? encrypt(json, passphrase) : Buffer.from(json, 'utf8');
+    } catch {
+        return null;
+    }
+}
+
 /**
  * Stat-validated cache of parsed secrets, shared across SecretManager instances.
  * Entries are only reused while the file's inode, size and modification time are
@@ -518,6 +547,18 @@ export function deleteSecret(directories, key) {
 }
 
 /**
+ * Keeps exactly one value for a server-only key (older values are removed).
+ * @param {import('../users.js').UserDirectoryList} directories User directories
+ * @param {string} key Secret key
+ * @param {string} value Secret value; empty removes the key
+ */
+export function replaceSecret(directories, key, value) {
+    const manager = new SecretManager(directories);
+    manager.deleteSecrets(key);
+    if (value) manager.writeSecret(key, value);
+}
+
+/**
  * Reads a secret from the secrets file
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @param {string} key Secret key
@@ -570,8 +611,8 @@ export function getAllSecrets(directories) {
     const secrets = new SecretManager(directories).getAllSecrets();
     const result = /** @type {Record<string, string>} */ ({});
     for (const [key, values] of Object.entries(secrets)) {
-        // Skip migration marker
-        if (key === SECRET_KEYS._MIGRATED) {
+        // Skip migration marker and server-only tokens
+        if (key === SECRET_KEYS._MIGRATED || NEVER_EXPORTED_SECRET_KEYS.includes(key)) {
             continue;
         }
         if (Array.isArray(values) && values.length > 0) {
@@ -608,6 +649,10 @@ router.post('/write', (request, response) => {
 
         if (!key || typeof value !== 'string') {
             return response.status(400).send('That secret needs a name and a value.');
+        }
+
+        if (NEVER_EXPORTED_SECRET_KEYS.includes(key)) {
+            return response.sendStatus(403);
         }
 
         const manager = new SecretManager(request.user.directories);
@@ -659,7 +704,7 @@ router.post('/find', (request, response) => {
             return response.status(400).send('The secret name is required.');
         }
 
-        if (!allowKeysExposure && !EXPORTABLE_KEYS.includes(key)) {
+        if (NEVER_EXPORTED_SECRET_KEYS.includes(key) || (!allowKeysExposure && !EXPORTABLE_KEYS.includes(key))) {
             console.error('Cannot fetch secrets unless allowKeysExposure in config.yaml is set to true');
             return response.sendStatus(403);
         }

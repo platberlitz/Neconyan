@@ -5,7 +5,7 @@ import { Transform } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import archiver from 'archiver';
 import { getUserDirectories } from '../users.js';
-import { allowKeysExposure, SECRETS_FILE } from '../endpoints/secrets.js';
+import { allowKeysExposure, SECRETS_FILE, stripNeverExportedSecrets } from '../endpoints/secrets.js';
 import { getConfigValue } from '../util.js';
 import { inspectRoleplayFile, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
 import { registerOperation } from './jobs.js';
@@ -63,6 +63,24 @@ function openSource(context, plan, item) {
     });
 }
 
+// secrets.json is copied without server-only sign-in tokens (such as Spotify's).
+function keptSecrets(fd, item, plan) {
+    let bytes;
+    try { bytes = fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+    if (bytes.length !== item.size || createHash('sha256').update(bytes).digest('hex') !== item.rawHash) throw operationError('A backup source changed while it was read.');
+    return stripNeverExportedSecrets(bytes, plan.source.directories.root);
+}
+
+function appendBuffer(archive, output, bytes, item) {
+    return new Promise((resolve, reject) => {
+        const cleanup = () => { archive.off('entry', complete); archive.off('error', rejectEntry); output.off('error', rejectEntry); };
+        const complete = () => { cleanup(); resolve(); };
+        const rejectEntry = error => { cleanup(); reject(error); };
+        archive.once('entry', complete); archive.once('error', rejectEntry); output.once('error', rejectEntry);
+        archive.append(bytes, { name: item.relative.replaceAll(path.sep, '/'), date: new Date(item.mtime), mode: 0o600 });
+    });
+}
+
 export async function runAccountBackup(context, plan, dependencies = {}) {
     const prepared = prepareBinaryOutput(context, 'account-backup', plan.limit);
     const result = { fileName: plan.fileName, type: 'application/zip', files: plan.files.length, includeSecrets: plan.includeSecrets, handle: plan.source.owner };
@@ -87,6 +105,12 @@ export async function runAccountBackup(context, plan, dependencies = {}) {
             if (failure) throw failure;
             const item = plan.files[index];
             const sourceFd = openSource(context, plan, item);
+            if (item.relative === SECRETS_FILE) {
+                const kept = keptSecrets(sourceFd, item, plan);
+                if (kept) await appendBuffer(archive, output, kept, item);
+                await context.progress({ stage: 'Saving account backup', completed: index + 1, total: plan.files.length });
+                continue;
+            }
             const hash = createHash('sha256'); let bytes = 0;
             const source = fs.createReadStream(null, { fd: sourceFd, autoClose: true });
             const verify = new Transform({ transform(chunk, _encoding, callback) { bytes += chunk.length; hash.update(chunk); callback(null, chunk); },

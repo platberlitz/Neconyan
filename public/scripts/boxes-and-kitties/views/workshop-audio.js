@@ -81,7 +81,7 @@ export function renderWorkshopAudio({ campaignId = '', api, say = () => {}, chan
 
     function renderTabs() {
         clear(tabs);
-        const list = [['library', 'Library'], ['account', 'All campaigns'], campaignId && ['campaign', 'This campaign'], ['ai', 'Make with AI'], ['voices', 'Voices']].filter(Boolean);
+        const list = [['library', 'Library'], ['account', 'All campaigns'], campaignId && ['campaign', 'This campaign'], ['ai', 'Make with AI'], ['voices', 'Voices'], ['spotify', 'Spotify']].filter(Boolean);
         for (const [id, label] of list) {
             tabs.append(h('button', {
                 type: 'button',
@@ -222,6 +222,7 @@ export function renderWorkshopAudio({ campaignId = '', api, say = () => {}, chan
 
     function describe(value) {
         if (value.type === 'off') return { badge: 'Off', text: 'Silent' };
+        if (value.type === 'spotify') return { badge: 'Spotify', text: value.name || 'Spotify link' };
         const item = value.type === 'library' ? byId(value.id) : null;
         return item ? { badge: sourceLabel(item), text: item.name, item } : { badge: 'Default', text: 'Built-in sound' };
     }
@@ -300,7 +301,7 @@ export function renderWorkshopAudio({ campaignId = '', api, say = () => {}, chan
         const mine = ++token;
         player.stop();
         try {
-            const nodes = tab === 'library' ? libraryView() : tab === 'ai' ? await aiView() : tab === 'voices' ? await (await import('./workshop-voices.js')).renderWorkshopVoices({ campaignId, api, say }) : open ? slotView() : slotsView();
+            const nodes = tab === 'library' ? libraryView() : tab === 'ai' ? await aiView() : tab === 'voices' ? await (await import('./workshop-voices.js')).renderWorkshopVoices({ campaignId, api, say }) : tab === 'spotify' ? await (await import('./workshop-spotify.js')).renderWorkshopSpotify({ campaignId, api, say, slots: slotList('music'), value: (scope, key) => scopeData(scope)?.music?.[key], assign: (key, next, scope) => save('music', key, next, { scope, redraw: false }) }) : open ? slotView() : slotsView();
             if (mine !== token) return;
             clear(body);
             body.append(...[].concat(nodes).filter(Boolean));

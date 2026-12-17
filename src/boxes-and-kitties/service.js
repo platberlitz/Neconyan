@@ -4708,6 +4708,12 @@ export async function getSettings(accountRoot) {
     return withStoryteller(root, settingsView(readSettings(root)));
 }
 
+/** Just the sound settings, for the Spotify routes. */
+export async function audioSettingsOf(accountRoot) {
+    const root = await ready(accountRoot);
+    return normaliseAudioSettings(readSettings(root).values?.audio);
+}
+
 // Every write to settings.json goes through here: one lock, one revision check.
 async function writeSettings(accountRoot, revision, change) {
     const root = await ready(accountRoot);
