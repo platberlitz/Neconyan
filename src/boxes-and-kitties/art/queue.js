@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { campaignArt } from './packs.js';
+import { ownLook } from '../genres.js';
 import {
     BK_AUTO_ART_MAX,
     commitCampaignQigAsset,
@@ -813,7 +814,7 @@ export function createCampaignArtQueue({
                         label: locName,
                         locationName: locName,
                         sceneTitle: loaded.state?.scene?.title || locName,
-                        genre: loaded.campaign?.frozen?.genre || '',
+                        genre: ownLook(loaded.campaign?.frozen, loaded.state?.table) ? '' : loaded.campaign?.frozen?.genre || '',
                         autoAssign: true,
                     },
                 });

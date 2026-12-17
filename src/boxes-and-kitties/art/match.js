@@ -6,6 +6,7 @@ import {
     genreChapterIdFor,
 } from './manifest.js';
 import { resolveGmAppearance } from './gm-appearance.js';
+import { lookKeyFor, ownLook } from '../genres.js';
 
 const STOP_WORDS = new Set([
     'a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'into', 'is', 'it',
@@ -813,9 +814,11 @@ export function matchCampaignArt({
     assetsManifest = [],
     gmAppearance = null,
 } = {}) {
-    const genre = campaign?.frozen?.genre || '';
-    const wardrobeGenre = campaign?.frozen?.wardrobeGenre || genre;
-    const secondaryGenre = campaign?.frozen?.secondaryGenre || '';
+    // An own look never borrows a pack's stage, portraits or outfits.
+    const own = ownLook(campaign?.frozen, state?.table);
+    const genre = own ? '' : campaign?.frozen?.genre || '';
+    const wardrobeGenre = lookKeyFor(campaign?.frozen, state?.table) || '';
+    const secondaryGenre = own ? '' : campaign?.frozen?.secondaryGenre || '';
     const scenarioId = campaign?.frozen?.scenario?.id || null;
     const chapter = genreChapterIdFor(genre);
     const coversInstalled = installedChapters.has('covers');
@@ -867,7 +870,7 @@ export function matchCampaignArt({
     // Semantic sprite matches keyed by public actor slots (unversioned allowlisted sprite paths).
     const actorSprites = {};
     const actorFocus = {};
-    if (useArtPacks) {
+    if (useArtPacks && !own) {
         for (const member of collectPublicParty(state)) {
             if (member.portrait || member.portraitUrl) continue;
             const match = matchActorSprite({

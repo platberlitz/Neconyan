@@ -89,6 +89,7 @@ export function publicDraftView(draft, world, job, art = null) {
             worldReady: Boolean(world),
             stockUsed: draft.stockUsed ?? [],
             ...(draft.worldNotice?.reason ? { notice: clone(draft.worldNotice) } : {}),
+            ...(draft.worldFailed?.reason ? { worldFailed: clone(draft.worldFailed) } : {}),
             updatedAt: draft.updatedAt,
             ...(art ? { art: publicDraftArt(art) } : {}),
         },

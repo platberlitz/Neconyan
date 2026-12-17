@@ -14,7 +14,8 @@ const PREMISE = Object.freeze([
 const NOTES_MAX = 2000;
 const SEED_PLACES = 6;
 const SEED_PEOPLE = 8;
-const WORLD_NOTE = 'Changing the genre or premise means a new world is written when you begin.';
+const WORLD_NOTE = 'Changing the style pack or premise means a new world is written when you begin.';
+const OWN_WORLD = Object.freeze({ id: 'open-table', label: 'None (use my world)', content: { defaultIntensity: 'dark', allowed: ['mild', 'dark', 'grim'] } });
 
 let fieldCount = 0;
 
@@ -96,8 +97,8 @@ function problemText(error) {
 // Bundled scenarios are copied before editing; the server caps every field again.
 export function renderScenarioEditor({ scenario = null, genres = [], rules = null, api, activeProof = null, signal = null, onSaved, onCancel }) {
     const editing = Boolean(scenario?.id);
-    const usable = genres.filter(genre => genre?.id);
-    const startGenre = usable.some(genre => genre.id === scenario?.genre) ? scenario.genre : (usable[0]?.id || '');
+    const usable = [OWN_WORLD, ...genres.filter(genre => genre?.id && genre.id !== OWN_WORLD.id)];
+    const startGenre = usable.some(genre => genre.id === scenario?.genre) ? scenario.genre : OWN_WORLD.id;
     const genreLock = Boolean(scenario?.locks?.genre);
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
     const saved = h('p', { class: 'bk-quiet bk-scn-saved', role: 'status', 'aria-live': 'polite' });
@@ -108,10 +109,10 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
     const pitch = textField({ name: 'pitch', label: 'Pitch', value: scenario?.pitch, max: 300, hint: 'One or two sentences on the gallery card.', multiline: true, rows: 2 });
     const genre = selectField({
         name: 'genre',
-        label: 'Genre',
+        label: 'Style pack',
         options: usable.map(item => ({ id: item.id, label: item.label })),
         value: startGenre,
-        hint: genreLock ? 'This scenario keeps its genre.' : '',
+        hint: genreLock ? 'This scenario keeps its genre.' : 'Optional. Pick one by name to borrow its rules, names and art.',
         onchange: () => {
             refreshSecondary();
             refreshIntensity();
@@ -157,7 +158,8 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
 
     function refreshSecondary() {
         const keep = secondary.control.value || scenario?.secondaryGenre || '';
-        const options = [{ id: '', label: 'None' }, ...usable.filter(item => item.id !== genre.control.value).map(item => ({ id: item.id, label: item.label }))];
+        const own = genre.control.value === OWN_WORLD.id;
+        const options = [{ id: '', label: 'None' }, ...(own ? [] : usable.filter(item => item.id !== genre.control.value && item.id !== OWN_WORLD.id)).map(item => ({ id: item.id, label: item.label }))];
         secondary.control.replaceChildren(...options.map(option => h('option', { value: option.id, text: option.label })));
         secondary.control.value = options.some(option => option.id === keep) ? keep : '';
     }
@@ -173,7 +175,7 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
     refreshSecondary();
     refreshIntensity();
 
-    const fields = [[title, 'Title'], [pitch, 'Pitch'], [genre, 'Genre'], [secondary, 'Second genre'], [length, 'Length'], [tier, 'Recommended difficulty'], [intensity, 'Content level'], ...premise.map(item => [item.field, item.label]), [notes, 'Author notes'], [places, 'Places'], [people, 'People']];
+    const fields = [[title, 'Title'], [pitch, 'Pitch'], [genre, 'Style pack'], [secondary, 'Second genre'], [length, 'Length'], [tier, 'Recommended difficulty'], [intensity, 'Content level'], ...premise.map(item => [item.field, item.label]), [notes, 'Author notes'], [places, 'Places'], [people, 'People']];
     const genNote = h('p', { id: fieldId('gen'), class: 'bk-quiet bk-scn-gen-note', text: 'Generate uses your current connection.' });
     const row = (...items) => h('div', { class: 'bk-scn-gen-actions' }, items);
     function generator([field, label]) {
@@ -302,7 +304,7 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
         canGenerate ? genNote : null,
         title.element,
         pitch.element,
-        sectionTitle('Genre and pacing'),
+        sectionTitle('Style and pacing'),
         h('div', { class: 'bk-scn-row' }, [genre.element, secondary.element]),
         h('div', { class: 'bk-scn-row' }, [length.element, tier.element, intensity.element]),
         sectionTitle('Premise'),

@@ -209,6 +209,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             if (app.packOutfit === 'download') row.append(button('Download genre pack', { iconName: 'fa-images', onclick: () => artPacks(app.chapter || pd.sceneBgChapter) }));
             if (app.packOutfit === 'ready' && app.source !== 'pack-genre') row.append(button('Use downloaded outfit', { onclick: () => setChoice({ gmOutfitChoice: { source: 'pack' }, matchGmOutfitToGenre: true }, 'Switched to the downloaded genre outfit.') }));
             if (saved.length && app.source !== 'saved') row.append(button('Use saved outfit', { onclick: () => setChoice({ gmOutfitChoice: { source: 'saved', groupId: saved[0].groupId }, matchGmOutfitToGenre: true }, 'Switched to the saved genre outfit.') }));
+            if (!pd.customWorld) row.append(button(pd.ownLook ? 'Use the style pack look' : 'Switch to my world\'s look', { className: 'bk-as-own-look', disabled: busy, onclick: () => setChoice({ ownLook: !pd.ownLook }, pd.ownLook ? 'Back to the style pack look.' : 'Classic Game Master and a neutral stage. Nothing was deleted.') }));
             if (app.hasManualGm && app.overrideManualGm) row.append(button('Restore my GM art', { onclick: () => setChoice({ gmOutfitChoice: { source: 'manual' } }, 'Restored your manual GM artwork.') }));
             clear(host).append(
                 h('div', { class: 'bk-as-status-head' }, [h('strong', { text: 'Outfit' }), h('span', { class: 'bk-badge', text: OUTFITS[app.source] || 'Classic outfit' })]),

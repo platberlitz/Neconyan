@@ -352,6 +352,8 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 
 /* Wave 4: Persona Sprites (stage placement, duo framing across all layouts + Asset Studio) */
 #bk-root .bk-stage-plate { z-index: 1; }
+#bk-root .bk-stage-crest b { display: grid; place-items: center; width: 5.5rem; aspect-ratio: 1; border: 3px solid var(--neco-ginger); border-radius: 50%; background: var(--bk-stage-dark); font-size: 2rem; }
+#bk-root .bk-stage-crest span { padding: 0.25rem 0.75rem; border-radius: 4px; background: var(--bk-stage-dark); }
 #bk-root[data-bk-persona='off'] .bk-actor-slot[data-bk-persona-actor='true'], #bk-root[data-bk-pictureless='true'] .bk-actor-slot[data-bk-persona-actor='true'] { display: none; }
 #bk-root .bk-stage-actors[data-bk-duo='true'] .bk-actor-primary:not([data-bk-fit]) { inset-inline-start: 2%; width: 46%; }
 #bk-root .bk-stage-actors[data-bk-duo='true'] .bk-actor-secondary:not([data-bk-fit]) { inset-inline-end: 2%; width: 46%; height: calc(88% * var(--bk-actor-scale, 1)); }

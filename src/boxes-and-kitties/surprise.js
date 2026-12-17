@@ -6,6 +6,7 @@
 // the title, the pitch, the genre, the length and the cover.
 
 import { BUNDLED_GENRE_IDS, GENRES, genreFor } from './genres.js';
+import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { pickIndex, rollFor } from './rules/dice.js';
 import { SCENARIO_SCHEMA } from './scenarios.js';
 import { normaliseCustomPrompt } from './prompts/sanitise.js';
@@ -150,10 +151,15 @@ export function surpriseOptions(options = {}, gmIds = []) {
 export function drawSurprise({ seed, draftId, roll = 0, options = {}, gmIds = [] }) {
     const draw = counterDraw(seed, draftId, roll);
     const genres = allowedGenres(options.genres);
-    const genreId = genres[draw(genres.length)];
+    // A typed brief is the player's own world: a style pack joins only when
+    // they named one. The built-in sample keeps a drawn pack.
+    const ownWorld = Boolean(options.instructions) && !options.stock && !options.genres?.length;
+    const drawn = genres[draw(genres.length)];
+    const genreId = ownWorld ? OPEN_TABLE_ID : drawn;
     const genre = genreFor(genreId);
     const others = BUNDLED_GENRE_IDS.filter(id => id !== genreId && GENRES[id]);
-    const secondaryGenre = chance(draw) <= SECONDARY_CHANCE ? others[draw(others.length)] : null;
+    const mixed = chance(draw) <= SECONDARY_CHANCE ? others[draw(others.length)] : null;
+    const secondaryGenre = ownWorld ? null : mixed;
     const frame = SURPRISE_FRAMES[draw(SURPRISE_FRAMES.length)];
     const threat = THREAT_TYPES[draw(THREAT_TYPES.length)];
     const twist = TWIST_TYPES[draw(TWIST_TYPES.length)];

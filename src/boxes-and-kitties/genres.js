@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { QIG_STYLES } from '../../public/scripts/extensions/quick-image-gen/lib/styles.js';
 import { deepFreeze } from './rules/canonical.js';
+import { OPEN_TABLE, OPEN_TABLE_ID } from './rules/open-table.js';
 import { SIGNATURE_IDS, signatureFor } from './rules/signature.js';
 import { ATTRIBUTES, SKILLS, STAKES, STATUSES } from './rules/tables/v1.js';
 
@@ -234,14 +235,53 @@ const LOADED = loadGenres();
 export const GENRES = LOADED.genres;
 export const REJECTED_GENRES = LOADED.rejected;
 
+// The rules-only kit for the player's own world. It is never listed as a
+// style pack, so it is never offered or picked by name.
+const OPEN = validateGenre(OPEN_TABLE).ok ? deepFreeze(structuredClone(OPEN_TABLE)) : null;
+
 export function genreFor(id) {
-    const genre = GENRES[id];
+    const genre = id === OPEN_TABLE_ID ? OPEN : GENRES[id];
     if (!genre) throw new RangeError(`Unknown genre: ${id}`);
     return genre;
 }
 
 export function hasGenre(id) {
-    return Object.prototype.hasOwnProperty.call(GENRES, id);
+    return (id === OPEN_TABLE_ID && Boolean(OPEN)) || Object.prototype.hasOwnProperty.call(GENRES, id);
+}
+
+/**
+ * A campaign plays the player's own world when it was begun with no style
+ * pack. Campaigns saved before the split (no schema) always used a pack.
+ */
+export function isCustomWorld(frozen) {
+    return frozen?.worldMode === 'custom' || (!frozen?.schema && frozen?.genre === OPEN_TABLE_ID);
+}
+
+/** The numbers and labels a campaign plays by. */
+export function rulesFor(frozen) {
+    return genreFor(frozen?.rulesKit || frozen?.genre || OPEN_TABLE_ID);
+}
+
+/** The art and tone pack the player chose by name, or null for their own world. */
+export function styleFor(frozen) {
+    if (isCustomWorld(frozen)) return null;
+    const id = frozen?.schema >= 2 ? frozen?.stylePack : frozen?.genre;
+    return id && hasGenre(id) && id !== OPEN_TABLE_ID ? genreFor(id) : null;
+}
+
+/**
+ * Whether the table shows the player's own look: a custom world, or a saved
+ * campaign switched to it. The GM keeps the classic dress and the stage stays
+ * neutral unless the player picks an outfit or a picture.
+ */
+export function ownLook(frozen, table) {
+    return isCustomWorld(frozen) || table?.ownLook === true;
+}
+
+/** The wardrobe key the GM outfit resolves against: 'custom' for an own look. */
+export function lookKeyFor(frozen, table) {
+    if (ownLook(frozen, table)) return 'custom';
+    return frozen?.wardrobeGenre || frozen?.genre || null;
 }
 
 /**

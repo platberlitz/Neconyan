@@ -231,7 +231,7 @@ test('a typed brief writes the premise from the brief and keeps it out of the vi
     assert.equal(view.draft.surprise.ready, true);
     assert.equal(view.draft.surprise.brief, true);
     assert.equal(view.draft.scenario.title, MODEL_WORDS.title);
-    assert.equal(draft.scenario.genre, 'cosy-mystery', 'Any / Custom world lets the model pick the rules genre');
+    assert.equal(draft.scenario.genre, 'open-table', 'a typed brief is the player\'s own world: the model never picks a genre pack');
     assert.deepEqual(draft.scenario.seeds.locations, BRIEF_WORDS.places);
     assert.deepEqual(draft.scenario.seeds.cast.map(person => person.name), ['Old Wen', 'Mei']);
     assert.ok(!JSON.stringify(view).includes(BRIEF), 'the brief stays on the server');

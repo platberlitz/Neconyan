@@ -8,6 +8,7 @@ import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
 import { publicStageProp } from '../stage-prop-html.js';
+import { isCustomWorld, styleFor } from '../genres.js';
 
 /**
  * The browser-facing view of a campaign. Every field is copied by name from an
@@ -387,6 +388,8 @@ function publicFrozen(frozen = {}) {
         genre: frozen.genre ?? null,
         secondaryGenre: frozen.secondaryGenre ?? null,
         wardrobeGenre: frozen.wardrobeGenre ?? null,
+        worldMode: isCustomWorld(frozen) ? 'custom' : 'pack',
+        stylePack: styleFor(frozen)?.id ?? null,
         scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
         gm: frozen.gm ? publicGm(frozen.gm) : null,
         limits: frozen.limits ? clone(frozen.limits) : null,
@@ -528,6 +531,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 art: state.table?.art ?? null,
                 useArtPacks: state.table?.useArtPacks !== false,
                 matchGmOutfitToGenre: state.table?.matchGmOutfitToGenre !== false,
+                ownLook: state.table?.ownLook === true,
                 gmOutfitChoice: state.table?.gmOutfitChoice && typeof state.table.gmOutfitChoice === 'object'
                     ? clone(state.table.gmOutfitChoice)
                     : null,

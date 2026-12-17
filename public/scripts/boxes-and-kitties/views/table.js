@@ -215,7 +215,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [secondaryActorImg]);
     const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
     const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
-    const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot]);
+    const stageCrest = h('div', { class: 'bk-stage-crest', hidden: true });
+    const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot, stageCrest]);
     const stagePropDock = h('div', { class: 'bk-prop-dock', hidden: true });
     let lastResolvedActors = { primary: null, secondary: null };
     const partyPips = h('div', { class: 'bk-party-pips' });
@@ -958,6 +959,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         lastResolvedActors = { primary: a, secondary: b };
         applyActorSlot(primaryActorSlot, primaryActorImg, a, focus[0]);
         applyActorSlot(secondaryActorSlot, secondaryActorImg, b, focus[1]);
+        const crest = a?.monogram && !a.portraitUrl && !['gm', 'player'].includes(a.role) ? a : null;
+        stageCrest.hidden = !crest;
+        if (crest && stageCrest.dataset.bkActorId !== crest.actorId) {
+            stageCrest.dataset.bkActorId = crest.actorId;
+            stageCrest.replaceChildren(h('b', { text: crest.monogram }), h('span', { text: crest.name }));
+        }
         const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(activePageKind === 'choices' && b.role === 'player'))));
         primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
         secondaryActorSlot.dataset.bkSolo = keepB ? 'keep' : 'drop';

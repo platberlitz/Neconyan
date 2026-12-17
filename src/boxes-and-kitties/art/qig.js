@@ -8,6 +8,7 @@ import { loadCampaign, readCampaignAsset, readPersona, readWorld } from '../stor
 import { readCampaignCast } from '../store/cast.js';
 import { StoreError, newId } from '../store/paths.js';
 import { GENRES } from '../content/genres.js';
+import { isCustomWorld } from '../genres.js';
 import { isHouseGmIdentity, wardrobeEntryFor } from '../content/gm-wardrobe.js';
 import { gmFilePath } from '../gms.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
@@ -216,6 +217,17 @@ function cleanSnippet(value, maxLen = 220) {
     return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
+// A player's own world is drawn from its own words, never from a genre pack.
+function worldLine(campaign, world, genre, label) {
+    const title = cleanSnippet(world?.public?.title || campaign?.title || '', 80);
+    if (!genre && isCustomWorld(campaign?.frozen)) {
+        const setting = cleanSnippet(world?.public?.setting || '', 240);
+        return [title ? `${label}: ${title}.` : '', setting].filter(Boolean).join(' ');
+    }
+    const kind = cleanSnippet(genre || campaign?.frozen?.genre || 'cozy tabletop fantasy', 60);
+    return title ? `${label}: ${title} (${kind}).` : `Genre: ${kind}.`;
+}
+
 /**
  * Builds a 16:9 scene background prompt with safe framing for both phone
  * (393x236) and desktop (916x388) viewports.
@@ -230,8 +242,6 @@ export function buildSceneBackgroundPrompt({
     subject = '',
     styleNote = '',
 } = {}) {
-    const cleanGenre = cleanSnippet(genre || campaign?.frozen?.genre || 'cozy tabletop fantasy', 60);
-    const title = cleanSnippet(world?.public?.title || campaign?.title || '', 80);
     const locId = state?.scene?.location || '';
     const loc = (world?.sealed?.locations ?? []).find(entry => entry.id === locId);
     const placeName = cleanSnippet(locationName || loc?.name || locId || 'story scene', 80);
@@ -242,7 +252,7 @@ export function buildSceneBackgroundPrompt({
     const parts = [
         `Wide 16:9 landscape storybook tabletop illustration of ${customSubject ? `${customSubject} at ${placeName}` : placeName}.`,
         heading ? `Scene focus: ${heading}.` : '',
-        title ? `World: ${title} (${cleanGenre}).` : `Genre: ${cleanGenre}.`,
+        worldLine(campaign, world, genre, 'World'),
         extraStyle,
         'Balanced central-horizontal composition safe for wide phone and desktop banners; calm open foreground on the lower third for readable overlays.',
         'Painterly warm lighting, crisp detail, rich atmosphere. No text, no letters, no UI borders, no speech bubbles, no watermarks.',
@@ -270,8 +280,6 @@ export function buildSpritePrompt({
     chromaKey = '',
     editMode = false,
 } = {}) {
-    const genre = cleanSnippet(campaign?.frozen?.genre || 'cozy tabletop fantasy', 60);
-    const title = cleanSnippet(world?.public?.title || campaign?.title || '', 80);
     const actor = cleanSnippet(subject || actorName || campaign?.frozen?.gm?.displayName || 'expressive tabletop character', 220);
     const roleLabel = cleanSnippet(actorRole, 60);
     const mood = cleanSnippet(expression || 'neutral', 40);
@@ -296,7 +304,7 @@ export function buildSpritePrompt({
 
     const parts = [
         `Crisp upper-body visual-novel character sprite portrait of ${actor}${roleLabel ? ` (${roleLabel})` : ''}, expression: ${mood}.`,
-        title ? `Setting: ${title} (${genre}).` : `Genre: ${genre}.`,
+        worldLine(campaign, world, '', 'Setting'),
         extraStyle,
         `Isolated on a single ${keySpec}, completely uniform flat backdrop colour with crisp clean silhouette edges, no cast shadows, no floor, no scenery, no glow halo, no text or borders.`,
         'Expressive face, painterly storybook linework and colour.',
@@ -780,7 +788,7 @@ export function prepareCampaignQigRequest({
         : subject;
 
     const gmObj = loaded.campaign?.frozen?.gm ?? null;
-    const effectiveGenre = cleanSnippet(genre || loaded.campaign?.frozen?.wardrobeGenre || loaded.campaign?.frozen?.genre || '', 60);
+    const effectiveGenre = cleanSnippet(genre || loaded.campaign?.frozen?.wardrobeGenre || (isCustomWorld(loaded.campaign?.frozen) ? '' : loaded.campaign?.frozen?.genre) || '', 60);
     const genreLabel = GENRES[effectiveGenre]?.name || effectiveGenre || 'campaign';
     const wardrobeEntry = gmObj && isHouseGmIdentity(gmObj) ? wardrobeEntryFor(gmObj.id, effectiveGenre) : null;
     const outfitExpression = cleanSnippet(expression || 'neutral', 24).toLowerCase() || 'neutral';
@@ -824,7 +832,7 @@ export function prepareCampaignQigRequest({
                 campaign: loaded.campaign,
                 world,
                 state: loaded.state,
-                genre: genre || loaded.campaign?.frozen?.genre || '',
+                genre,
                 locationName: slotContext.locationName,
                 sceneTitle: slotContext.sceneTitle,
                 subject,

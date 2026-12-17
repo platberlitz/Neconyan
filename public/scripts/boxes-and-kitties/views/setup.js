@@ -234,7 +234,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         gmOutfitHint.hidden = false;
         let text = '';
         let chapter = '';
-        if (!draft.matchGmOutfitToGenre) text = 'Your Game Master keeps their classic outfit.';
+        if (!draft.matchGmOutfitToGenre || genreId === 'open-table') text = 'Your Game Master keeps their classic outfit.';
         else if (!isHouse) text = 'Custom Game Masters keep their own portrait until you generate a genre outfit in Asset Studio.';
         else if (!draft.useArtPacks) text = 'Downloaded art is off, so your Game Master wears their classic outfit.';
         else {

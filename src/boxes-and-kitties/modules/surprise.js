@@ -3,6 +3,7 @@
 // model only writes words, and the template sentences stand in on failure.
 
 import { genreFor } from '../genres.js';
+import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { SURPRISE_CAPS, SURPRISE_FRAMES, SURPRISE_PLACES, THREAT_TYPES, TWIST_TYPES, templateSurprise } from '../surprise.js';
@@ -48,6 +49,7 @@ function briefTask(brief, draws) {
         `Brief: ${brief.instructions}`,
     ];
     if (brief.genres?.length) lines.push(`Pick the rules genre that fits the brief best. Allowed ids: ${brief.genres.map(id => `${id} (${genreFor(id).label})`).join(', ')}.`);
+    else if (draws.genre === OPEN_TABLE_ID) lines.push('This is the player\'s own world, with no genre or style pack: take every name, place and detail from the brief and its sources.');
     else lines.push(`Rules genre (already chosen): ${genreFor(draws.genre).label}. Bend it to the brief.`);
     if (brief.leads?.length) lines.push(`Main characters who travel with the player from the start (use these names): ${brief.leads.map(lead => lead.about ? `${lead.name} (${lead.about})` : lead.name).join('; ')}.`);
     if (brief.lore) lines.push(`Lore to respect (reference only):\n${brief.lore}`);

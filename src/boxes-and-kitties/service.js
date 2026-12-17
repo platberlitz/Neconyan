@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { GENRES, genreFor } from './content/genres.js';
-import { BUNDLED_GENRE_IDS, genreSummaries, hasGenre } from './genres.js';
+import { genreSummaries, hasGenre, isCustomWorld, lookKeyFor } from './genres.js';
+import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
 import {
     buildWardrobeSnapshot,
@@ -536,7 +537,7 @@ function gmVoiceWithWardrobe(root, loaded) {
     const dataRoot = resolveArtDataRoot(root);
     const useArtPacks = loaded.state?.table?.useArtPacks !== false;
     const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
-    const genreKey = loaded.campaign?.frozen?.wardrobeGenre ?? loaded.campaign?.frozen?.genre ?? null;
+    const genreKey = lookKeyFor(loaded.campaign?.frozen, loaded.state?.table);
     const appearance = resolveGmAppearance({
         gm: loaded.campaign?.frozen?.gm,
         genreKey,
@@ -1865,7 +1866,13 @@ async function executeWorldgen(job) {
             job.progress = progress;
         },
     });
-    await settleWorld(job, job.input, result.world, result.stockUsed, worldNotice(result, reason, detail));
+    await settleWorld(job, job.input, result.world, result.stockUsed, builtNotice(result, reason, detail));
+}
+
+// A world the model could not finish: the stock notice for a pack world, the
+// honest failure for the player's own world (which has no world to show).
+function builtNotice(result, reason, detail) {
+    return result.world ? worldNotice(result, reason, detail) : stepFailure(result.failure, reason, detail);
 }
 
 // Why stock parts stand in a written world: { reason, detail? }, or null when
@@ -1881,8 +1888,16 @@ function settleWorld(job, input, world, stockUsed, notice = null) {
     return withLock(draftLockKey(job.root), () => {
         const draft = readDraft(job.root, job.draftId);
         if (!draft || draftWorldInput(draft).hash !== input.hash) return;
+        if (!world) {
+            const failed = { ...draft, worldReady: false, worldInputHash: null, stockUsed: [], worldFailed: notice ?? { reason: 'model_error' }, updatedAt: now() };
+            delete failed.worldNotice;
+            writeDraft(job.root, failed);
+            job.progress = { stage: 'failed', completed: 0, total: WORLDGEN_TOTAL };
+            return;
+        }
         writeDraftWorld(job.root, draft.id, world);
         const next = { ...draft, worldReady: true, worldInputHash: input.hash, stockUsed: [...stockUsed], updatedAt: now() };
+        delete next.worldFailed;
         if (notice) next.worldNotice = notice;
         else delete next.worldNotice;
         writeDraft(job.root, next);
@@ -1967,7 +1982,8 @@ function failSurprise(job, failed) {
 async function surpriseBrief(job, directories) {
     const options = job.options;
     const brief = { instructions: options.instructions };
-    if (!options.random) brief.genres = options.genres?.length ? options.genres : [...BUNDLED_GENRE_IDS];
+    // Style packs join only by name: with none named the world is the player's own.
+    if (!options.random && options.genres?.length) brief.genres = options.genres;
     const castId = options.setup?.castSelection?.id;
     if (castId && directories) {
         try {
@@ -2051,7 +2067,7 @@ async function executeSurprise(job) {
             job.progress = progress;
         },
     });
-    await settleWorld(job, input, result.world, result.stockUsed, worldNotice(result, reason, detail));
+    await settleWorld(job, input, result.world, result.stockUsed, builtNotice(result, reason, detail));
 }
 
 async function executePowerCompile(job) {
@@ -2157,11 +2173,17 @@ async function handleJobFailure(job, error) {
         return;
     }
     if (job.kind === 'worldgen') {
-        // A crashed pipeline still leaves a playable world: the genre's stock one.
-        await settleWorld(job, job.input, stockWorld(job.input), ['all'], crashNotice(error));
+        // A crashed pipeline still leaves a playable world: the genre's stock
+        // one. The player's own world says what failed instead.
+        const own = job.input?.genreId === OPEN_TABLE_ID;
+        await settleWorld(job, job.input, own ? null : stockWorld(job.input), own ? [] : ['all'], crashNotice(error));
         return;
     }
     if (job.kind === 'scenario-surprise') {
+        if (job.input?.genreId === OPEN_TABLE_ID) {
+            await settleWorld(job, job.input, null, [], crashNotice(error));
+            return;
+        }
         if (job.options?.instructions && !job.input) {
             await failSurprise(job, crashNotice(error));
             return;
@@ -2656,11 +2678,11 @@ function applyGeneratedOutfit(root, id, fresh, groupId) {
     return { ...fresh, state: nextState };
 }
 
-function savedGmOutfitsFor(manifest, campaign) {
+function savedGmOutfitsFor(manifest, campaign, table = null) {
     return listSavedGmOutfits({
         assetsManifest: manifest,
         gmIdentity: campaign?.frozen?.gm?.id ?? null,
-        genreKey: campaign?.frozen?.wardrobeGenre ?? campaign?.frozen?.genre ?? null,
+        genreKey: lookKeyFor(campaign?.frozen, table),
         campaignId: campaign?.id ?? null,
     });
 }
@@ -2678,7 +2700,7 @@ function normaliseGmOutfitChoice(raw, loaded) {
             throw new PlayError(400, 'unknown_gm_outfit', 'Choose a saved GM outfit to apply.');
         }
         if (loaded?.dir) {
-            const saved = savedGmOutfitsFor(readAssetManifest(loaded.dir), loaded.campaign);
+            const saved = savedGmOutfitsFor(readAssetManifest(loaded.dir), loaded.campaign, loaded.state?.table);
             if (!saved.some(entry => entry.groupId === groupId)) {
                 throw new PlayError(400, 'unknown_gm_outfit', 'That saved GM outfit is no longer available for this Game Master and genre.');
             }
@@ -2718,6 +2740,10 @@ function tableCommand(state, game, body, loaded = null) {
     }
     if (body.matchGmOutfitToGenre !== undefined) {
         table.matchGmOutfitToGenre = Boolean(body.matchGmOutfitToGenre);
+    }
+    if (body.ownLook !== undefined) {
+        table.ownLook = Boolean(body.ownLook);
+        if (table.ownLook) table.gmOutfitChoice = null;
     }
     if (body.gmOutfitChoice !== undefined) {
         table.gmOutfitChoice = normaliseGmOutfitChoice(body.gmOutfitChoice, loaded);
@@ -3291,7 +3317,9 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             ? Boolean(body.matchGmOutfitToGenre)
             : (accountSettingsValues.matchGmOutfitToGenre !== false);
         const autoArt = normaliseAutoArtSettings(body.autoArt);
-        const wardrobeGenre = resolveWardrobeGenre({
+        // A world of the player's own uses the open table rules, no style pack, and the classic Game Master look.
+        const custom = entry.scenario.genre === OPEN_TABLE_ID;
+        const wardrobeGenre = custom ? null : resolveWardrobeGenre({
             genre: entry.scenario.genre,
             secondaryGenre: entry.scenario.secondaryGenre ?? null,
             locked: entry.scenario.source !== 'custom',
@@ -3301,10 +3329,14 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
         const frozen = {
             ...rulesTerms(),
             ...rulesPromptTerms(),
+            schema: 2,
+            worldMode: custom ? 'custom' : 'pack',
+            rulesKit: entry.scenario.genre,
+            stylePack: custom ? null : entry.scenario.genre,
             tier: tierId,
             length: lengthId,
             genre: entry.scenario.genre,
-            secondaryGenre: entry.scenario.secondaryGenre ?? null,
+            secondaryGenre: custom ? null : (entry.scenario.secondaryGenre ?? null),
             wardrobeGenre,
             signature: signatureId,
             content: { intensity },
@@ -3661,7 +3693,9 @@ export async function requestWorld(accountRoot, id, body) {
             progress: { stage: 'queued', completed: 0, total: WORLDGEN_TOTAL },
         });
         if (live && live !== job) live.abandoned = true;
-        const next = writeDraft(root, { ...draft, worldJobId: job.id });
+        const rest = { ...draft, worldJobId: job.id };
+        delete rest.worldFailed;
+        const next = writeDraft(root, rest);
         return { status: 202, body: { jobId: job.id, ...draftView(root, next) } };
     });
 }
@@ -5066,7 +5100,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
         const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world, assetsManifest });
         const gm = loaded.campaign?.frozen?.gm;
         const gmAppearance = baseArt?.gmAppearance ?? null;
-        const genreKey = loaded.campaign?.frozen?.wardrobeGenre ?? loaded.campaign?.frozen?.genre ?? null;
+        const genreKey = lookKeyFor(loaded.campaign?.frozen, loaded.state?.table);
         const baseGmSprites = gmAppearance?.normalSprites
             ? { ...gmAppearance.normalSprites }
             : ((gm?.kind === 'bundled' || gm?.kind === 'house')
@@ -5078,10 +5112,12 @@ export async function listCampaignArtAssets(accountRoot, id) {
             sceneBgInstalled: Boolean(baseArt?.sceneBgInstalled),
             gmSprites: baseGmSprites,
             gmAppearance,
-            savedGmOutfits: savedGmOutfitsFor(assetsManifest, loaded.campaign),
+            savedGmOutfits: savedGmOutfitsFor(assetsManifest, loaded.campaign, loaded.state?.table),
             matchGmOutfitToGenre: loaded.state?.table?.matchGmOutfitToGenre !== false,
             gmOutfitChoice: loaded.state?.table?.gmOutfitChoice ? clone(loaded.state.table.gmOutfitChoice) : null,
             wardrobeGenre: genreKey,
+            customWorld: isCustomWorld(loaded.campaign?.frozen),
+            ownLook: loaded.state?.table?.ownLook === true,
             actorSprites: baseArt?.actorSprites ?? {},
             useArtPacks,
         };

@@ -2,9 +2,12 @@
 // names the cast and then fans the other parts out together, stage 4 checks
 // the whole world in code. Every part that fails twice is filled with the
 // genre's stock part, and a world that fails its checks is replaced whole by
-// the stock world, so a run always ends with a playable world.
+// the stock world, so a run always ends with a playable world. The player's
+// own world (the Open Table rules kit) never runs on stock parts: any part the
+// model did not write ends the run with no world and an honest failure.
 
 import { canonicalJson, deepFreeze, sha256Hex } from '../rules/canonical.js';
+import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import { runParallelSteps } from '../concurrency.js';
 import { runBkModelStep } from '../run-step.js';
 import { failureDetail } from '../llm-dispatch.js';
@@ -78,7 +81,7 @@ export function skeletonOf(ctx, cast) {
         ctx,
         flags,
         public: stockPublic(ctx),
-        genreLabel: ctx.genre.label,
+        genreLabel: ctx.genre.id === OPEN_TABLE_ID ? '' : ctx.genre.label,
         tone: ctx.genre.narrationGuide,
         cast,
         locations,
@@ -325,6 +328,11 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     report('checks');
 
     const stockUsed = WORLDGEN_PARTS.filter(name => sources[name] === 'stock');
+    const ownWorld = input.genreId === OPEN_TABLE_ID;
+    if (ownWorld && stockUsed.length) {
+        report('done');
+        return { world: null, stockUsed, sources, errors: [], dropped: [], failure: failure ?? { errors: ['no-model'] } };
+    }
     const draft = assembleWorld({
         core: {
             public: skeleton.public,
@@ -336,10 +344,15 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
         acts: parts.acts,
         calamities: parts.calamities,
         finale: parts.finale,
-        facts: stockFacts(ctx, cast),
-        encounters: parts.encounters,
+        facts: ownWorld ? stockFacts(ctx, cast).slice(0, 1) : stockFacts(ctx, cast),
+        encounters: ownWorld ? parts.encounters.map(encounter => {
+            if (!encounter.rewards?.fact) return encounter;
+            const rewards = { ...encounter.rewards };
+            delete rewards.fact;
+            return { ...encounter, rewards };
+        }) : parts.encounters,
         bestiary: parts.bestiary,
-        allies: stockAllies(ctx),
+        allies: ownWorld ? [] : stockAllies(ctx),
         endings: parts.endings,
     }, {
         source: 'worldgen',
@@ -349,6 +362,10 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     draft.checks.inputHash = input.hash ?? sha256Hex(canonicalJson(input));
     const verdict = checkWorld(draft);
     completed += 1;
+    if (!verdict.ok && ownWorld) {
+        report('done');
+        return { world: null, stockUsed: [], sources, errors: verdict.errors, dropped: [], failure: failure ?? { errors: ['checks'] } };
+    }
     if (!verdict.ok) {
         const world = stockWorld(input);
         report('done');
