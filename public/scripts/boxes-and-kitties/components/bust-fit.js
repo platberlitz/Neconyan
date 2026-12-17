@@ -66,7 +66,7 @@ function applyFit(el) {
     el.dataset.bkFraming = fit.framing;
     el.style.setProperty('--bk-focal-x', `${fit.x}%`);
     el.style.setProperty('--bk-focal-y', `${fit.y}%`);
-    if (fit.zoom > 1) el.style.setProperty('--bk-focal-zoom', String(fit.zoom));
+    if (fit.zoom > 1 || baseFocal?.face) el.style.setProperty('--bk-focal-zoom', String(fit.zoom));
     else el.style.removeProperty('--bk-focal-zoom');
     return true;
 }

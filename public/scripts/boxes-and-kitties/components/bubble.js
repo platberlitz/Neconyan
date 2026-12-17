@@ -8,6 +8,7 @@ import {
 } from '../shared/bubble-tone.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const FACE = { face: true };
 
 // Fixed SVG comic cues, no innerHTML.
 const CUE_SHAPES = Object.freeze({
@@ -127,6 +128,7 @@ export function renderBubble(beat, options = {}) {
         });
         setImageSource(img, portraitUrl);
         media = h('div', { class: 'bk-bubble-media', 'aria-hidden': 'true' }, [img]);
+        if (isCatArt) import('./bust-fit.js').then(m => m.fitBattleBust(img, media, portraitUrl, FACE), () => {});
     } else {
         media = h('div', { class: 'bk-bubble-media bk-bubble-media--mono', 'aria-hidden': 'true' }, [
             h('span', { class: 'bk-bubble-monogram', text: monogramOf(speakerName) }),

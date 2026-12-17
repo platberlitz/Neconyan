@@ -72,4 +72,24 @@ describe('Boxes & Kitties battle bust framing', () => {
         expect(computeBustFraming({ baseFocal: { x: 30, y: 12, framing: 'portrait' } }))
             .toEqual({ x: 30, y: 12, framing: 'portrait', zoom: 1 });
     });
+
+    test('a dialogue thumbnail of a full-body sprite like Beau is framed on the head and shoulders', () => {
+        const input = {
+            naturalWidth: 512, naturalHeight: 1024, boxWidth: 56, boxHeight: 56,
+            bounds: { minX: 0.25, minY: 0.03, maxX: 0.75, maxY: 0.99, upperX: 0.5 },
+            baseFocal: { face: true },
+        };
+        const framing = computeBustFraming(input);
+        expect(framing.framing).toBe('face');
+        expect(framing.zoom).toBeGreaterThan(1.5);
+        const rows = visibleRows(input, framing);
+        expect(rows.top).toBeLessThanOrEqual(0.03);
+        expect(rows.bottom).toBeLessThan(0.4);
+        expect(rows.bottom).toBeGreaterThan(0.2);
+    });
+
+    test('a dialogue thumbnail without a pixel scan still frames the top of a tall sprite', () => {
+        const framing = computeBustFraming({ naturalWidth: 512, naturalHeight: 1024, boxWidth: 56, boxHeight: 56, scanFailed: true, baseFocal: { face: true } });
+        expect(framing).toEqual({ x: 50, y: 6, framing: 'face', zoom: 2 });
+    });
 });
