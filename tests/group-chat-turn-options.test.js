@@ -116,7 +116,7 @@ describe('group greeting and group scenario', () => {
             getGroupEnabledMembers: item => item.members.filter(avatar => !item.disabled_members?.includes(avatar)),
             getCharacterIdByAvatar: avatar => characters.findIndex(character => character.avatar === avatar),
             getCharacterChatName: character => character.name, getThumbnailUrl: (_type, avatar) => `thumb/${avatar}`,
-            getMessageTimeStamp: () => 'now', selectedGroupSpeakerAvatar: '',
+            getMessageTimeStamp: () => 'now', getSelectedGroupSpeakerAvatar: () => '',
             substituteGroupGreetingMacros: (text, _chid, name) => text.replaceAll('{{char}}', name),
             substituteParams: (text, { name2Override }) => text.replaceAll('{{char}}', name2Override),
             getGroupGreetingMember: () => ({ avatar: characters[0].avatar, message: { name: characters[0].name, mes: 'Card greeting' } }),

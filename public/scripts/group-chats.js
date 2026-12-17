@@ -968,11 +968,7 @@ function reportBlockedGroupSpeakers(group, chids) {
 }
 
 function getGroupMemberChattinessPercent(group, character) {
-    const raw = group?.member_talkativeness?.[character?.avatar];
-    const override = raw === undefined || raw === null || raw === '' ? NaN : Number(raw);
-    const value = Number.isFinite(override)
-        ? override
-        : (isNaN(character?.talkativeness) ? talkativeness_default : Number(character.talkativeness));
+    const value = getMemberChattiness(group, character?.avatar, character, talkativeness_default);
     return Math.round(Math.min(1, Math.max(0, Number(value) || 0)) * 100);
 }
 
@@ -1537,7 +1533,7 @@ function updateGroupNextUp(directed = null) {
     let predicted = [];
     let reason = '';
     if (strategy === group_activation_strategy.LIST) {
-        predicted = members.slice(0, 1);
+        predicted = [getListRotateNextAvatar(group, members, chat)].filter(Boolean);
     } else if (strategy === group_activation_strategy.POOLED) {
         predicted = getGroupSpeakerPool(members, chat);
     } else if (isDirector && currentPreview && !currentPreview.fallback) {
