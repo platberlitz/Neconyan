@@ -485,6 +485,8 @@ export function normaliseAutoArtSettings(input, fallback = null) {
     };
 }
 
+const lookOf = actor => cleanSnippet(actor?.look || actor?.appearance || actor?.description || '', 200);
+
 export function resolveSlotPromptContext(campaign, world, state, slot, overrides = {}) {
     const locations = world?.sealed?.locations ?? [];
     const sceneLocId = state?.scene?.location || '';
@@ -528,6 +530,7 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             const gm = campaign?.frozen?.gm;
             if (!actorName) actorName = gm?.displayName || 'Narrator';
             if (!actorRole) actorRole = 'Game Master';
+            if (!actorTraits) actorTraits = lookOf(gm);
             if (!expression) {
                 const expr = slot.slice(3);
                 expression = expr === 'default' ? 'neutral' : expr;
@@ -542,11 +545,13 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             const member = state?.party?.members?.[id];
             if (!actorName) actorName = member?.name || id;
             if (!actorRole) actorRole = member?.role || 'party companion';
+            if (!actorTraits) actorTraits = lookOf(member);
         } else if (slot.startsWith('cast:')) {
             const id = slot.split(':')[1];
             const npc = (world?.sealed?.cast ?? []).find(entry => entry.id === id);
             if (!actorName) actorName = npc?.name || id;
             if (!actorRole) actorRole = npc?.role || 'story character';
+            if (!actorTraits) actorTraits = lookOf(npc);
         } else if (slot.startsWith('enemy:')) {
             const id = slot.split(':')[1];
             const actors = state?.battle?.actors && typeof state.battle.actors === 'object'
@@ -651,13 +656,16 @@ export function prepareCampaignQigRequest({
     auto = false,
     settingsOverride = null,
 } = {}) {
-    assertWritableCampaign(root, campaignId);
     const isGmOutfit = purpose === 'gm-outfit';
     const cleanKind = (isGmOutfit || kind === 'sprite') ? 'sprite' : 'background';
     const effectiveAutoAssign = isGmOutfit ? false : (autoAssign !== false);
+    if (!slot && effectiveAutoAssign && cleanKind === 'sprite') {
+        throw new StoreError(400, 'slot_required', 'Choose whose picture this is first.');
+    }
+    assertWritableCampaign(root, campaignId);
     const targetSlot = slot
         ? validateSlot(slot).slot
-        : (effectiveAutoAssign ? (cleanKind === 'sprite' ? 'gm:neutral' : 'scene') : null);
+        : (effectiveAutoAssign ? 'scene' : null);
     if (targetSlot) {
         const parsed = validateSlot(targetSlot);
         if (parsed.kind !== cleanKind) {

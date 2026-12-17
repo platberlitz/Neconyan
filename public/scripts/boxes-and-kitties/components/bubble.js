@@ -193,6 +193,7 @@ export function renderBubble(beat, options = {}) {
         bkTag: tag,
         bkKind: beat?.kind || 'line',
         bkSpeaker: speakerId,
+        bkSpeakerId: speakerId,
         bkSpeakerKey: fallbackSpeakerKey(beat, role, speakerId),
         bkBubble: theme,
         bkTone: activeTone,

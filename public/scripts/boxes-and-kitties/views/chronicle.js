@@ -41,8 +41,6 @@ function chronicleViewShape(chronicle) {
                 actorSprites[slot] = url;
             } else if (slot.startsWith('party:') || slot.startsWith('cast:') || slot.startsWith('enemy:')) {
                 actorSprites[slot] = url;
-                const key = slot.slice(slot.indexOf(':') + 1);
-                if (key && !actorSprites[key]) actorSprites[key] = url;
             }
         }
     }

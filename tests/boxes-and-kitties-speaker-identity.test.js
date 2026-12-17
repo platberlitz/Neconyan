@@ -1,0 +1,93 @@
+import { describe, expect, test } from '@jest/globals';
+import { beatsForTurn, speakerOf, stageActorsForBeat, stageFocusFor } from '../public/scripts/boxes-and-kitties/shared/beats.js';
+import { spriteFor } from '../public/scripts/boxes-and-kitties/shared/gm-face.js';
+
+const BEAU_SRC = 'img/boxes-and-kitties/core/gm-beau-neutral.webp';
+const BEAU = `/${BEAU_SRC}`;
+const NAHIDA = '/api/boxes-and-kitties/campaigns/aaaaaaaaaaaaaaaaaaaa/cast/c-nahida/portrait';
+
+function sumeruView({ gmSprites = { neutral: BEAU_SRC } } = {}) {
+    return {
+        id: 'aaaaaaaaaaaaaaaaaaaa',
+        frozen: { gm: { id: 'beau', displayName: 'Beau', kind: 'house', sprites: gmSprites } },
+        persona: { name: 'Traveller' },
+        state: {
+            avatar: { id: 'beau', name: 'Beau' },
+            party: [{ id: 'beau', name: 'Beau', gm: true }],
+            npcs: [{ id: 'tighnari', name: 'Tighnari' }, { id: 'cyno', name: 'Cyno' }],
+            cast: [],
+        },
+        invitedCast: { count: 1, members: [{ id: 'c-nahida', name: 'Nahida', role: 'guest', portraitUrl: NAHIDA }] },
+    };
+}
+
+function stageFor(line, view = sumeruView()) {
+    const [beat] = beatsForTurn({ n: 1, lines: [line] }, view);
+    const gm = { name: 'Beau', portraitUrl: spriteFor(view.frozen.gm.sprites, 'neutral'), isCatArt: true };
+    const stage = stageActorsForBeat(beat, { gm, pageKind: 'beat' });
+    const focus = stageFocusFor(beat, 'beat', [stage.primary, stage.secondary]);
+    return { beat, stage, focus };
+}
+
+describe('Boxes & Kitties speaker and sprite identity', () => {
+    test.each([
+        ['GM speech tagged gm', { tag: 'say', speaker: 'gm', text: 'Welcome to Sumeru City.' }, 'gm', 'Beau'],
+        ['House GM companion id', { tag: 'say', speaker: 'npc-gm-avatar', text: 'Stay close.' }, 'gm', 'Beau'],
+        ['legacy gm-avatar id', { tag: 'say', speaker: 'gm-avatar', text: 'Stay close.' }, 'gm', 'Beau'],
+        ['GM party member', { tag: 'say', speaker: 'beau', text: 'This way.' }, 'gm', 'Beau'],
+        ['narration with a speaker attribute', { tag: 'narrate', speaker: 'tighnari', text: 'Leaves fall.' }, 'gm', 'Beau'],
+        ['known NPC', { tag: 'say', speaker: 'tighnari', text: 'Mind the mushrooms.' }, 'tighnari', 'Tighnari'],
+        ['invited main character', { tag: 'say', speaker: 'c-nahida', text: 'Hello.' }, 'c-nahida', 'Nahida'],
+        ['unknown speaker', { tag: 'say', speaker: 'alhaitham', text: 'Hm.' }, 'alhaitham', 'Alhaitham'],
+    ])('%s keeps nameplate, speaker id and lit sprite on one actor', (_label, line, speakerId, name) => {
+        const { beat, stage, focus } = stageFor(line);
+        const id = speakerId === 'gm' ? 'gm' : speakerId;
+        expect(beat.speakerName).toBe(name);
+        expect(beat.speakerName).not.toBe('Gm');
+        expect(stage.speakerId).toBe(id);
+        const lit = [stage.primary, stage.secondary][focus.indexOf('speaking')];
+        expect(lit?.actorId ?? id).toBe(id);
+        const borrowed = stage.actors.filter(actor => (actor.actorId !== 'gm' && actor.portraitUrl === BEAU)
+            || (actor.actorId !== 'c-nahida' && actor.portraitUrl === NAHIDA));
+        expect(borrowed).toEqual([]);
+    });
+
+    test('an NPC without art gets its own named crest, never the GM sprite', () => {
+        const { stage, focus } = stageFor({ tag: 'say', speaker: 'cyno', text: 'Halt.' });
+        expect(stage.primary).toMatchObject({ actorId: 'cyno', name: 'Cyno', portraitUrl: '', state: 'active' });
+        expect(stage.primary.monogram).toBeTruthy();
+        expect(focus[0]).toBe('speaking');
+    });
+
+    test('a GM line with the GM sprite missing never promotes the previous speaker', () => {
+        const view = sumeruView({ gmSprites: {} });
+        stageFor({ tag: 'say', speaker: 'c-nahida', text: 'Hello.' }, view);
+        const { stage } = stageFor({ tag: 'say', speaker: 'gm', text: 'Onward.' }, view);
+        expect(stage.speakerId).toBe('gm');
+        expect(stage.actors.some(actor => actor.actorId === 'c-nahida')).toBe(false);
+        expect(stage.actors.some(actor => actor.portraitUrl === NAHIDA)).toBe(false);
+    });
+
+    test('paging is pure: the same beat always stages the same actors', () => {
+        const view = sumeruView();
+        const first = stageFor({ tag: 'say', speaker: 'tighnari', text: 'One.' }, view).stage;
+        stageFor({ tag: 'say', speaker: 'c-nahida', text: 'Two.' }, view);
+        const again = stageFor({ tag: 'say', speaker: 'tighnari', text: 'One.' }, view).stage;
+        expect(again).toEqual(first);
+    });
+
+    test('speakerOf names the GM truthfully for every GM alias', () => {
+        const view = sumeruView();
+        for (const speaker of ['gm', 'gm-avatar', 'npc-gm-avatar', 'beau', '']) {
+            expect(speakerOf({ tag: 'say', speaker }, view)).toMatchObject({ id: 'gm', role: 'gm', name: 'Beau' });
+        }
+    });
+
+    test('spriteFor falls back expression, neutral, default, then nothing', () => {
+        expect(spriteFor({ worried: BEAU_SRC }, 'worried')).toBe(BEAU);
+        expect(spriteFor({ neutral: BEAU_SRC }, 'worried')).toBe(BEAU);
+        expect(spriteFor({ default: BEAU_SRC }, 'worried')).toBe(BEAU);
+        expect(spriteFor({ smug: BEAU_SRC }, 'worried')).toBe('');
+        expect(spriteFor({}, 'worried')).toBe('');
+    });
+});

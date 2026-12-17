@@ -218,10 +218,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot]);
     const stagePropDock = h('div', { class: 'bk-prop-dock', hidden: true });
     let lastResolvedActors = { primary: null, secondary: null };
-    const partyPips = h('div', { class: 'bk-party-pips', 'aria-hidden': 'true' });
+    const partyPips = h('div', { class: 'bk-party-pips' });
     let activeBeat = null;
     let activePageKind = 'beat';
-    let previousOtherActor = null;
 
     const stagePlate = h('div', { class: 'bk-plate' }, [
         stageBg,
@@ -925,7 +924,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!url || img.dataset.bkErr === url) {
             slot.hidden = true;
             d.bkActorState = 'empty';
-            for (const key of ['bkRole', 'bkKind', 'bkSpeaker']) delete d[key];
+            for (const key of ['bkRole', 'bkKind', 'bkSpeaker', 'bkActorId', 'bkSpeaking']) delete d[key];
             return;
         }
         setImageSource(img, url);
@@ -934,7 +933,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             bkActorState: actor.state || 'active',
             bkRole: actor.role || 'gm',
             bkKind: actor.isCatArt || actor.isSpriteArt ? 'sprite' : 'portrait',
-            bkSpeaker: actor.id || actor.role || 'gm',
+            bkSpeaker: actor.actorId,
+            bkActorId: actor.actorId,
+            bkSpeaking: String(focus === 'speaking'),
         });
         if (actor.role === 'player') d.bkPersonaActor = 'true';
     }
@@ -948,12 +949,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const resolved = stageActorsForBeat(activeBeat, {
             gm: { name: gmName(gm), portraitUrl: gmUrl || '', isCatArt: gm.frame !== 'portrait', expression },
             persona: pcUrl ? { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr } : null,
-            previousOther: previousOtherActor, pageKind: activePageKind, kittyless, personaMode, pictureless,
+            pageKind: activePageKind, kittyless, personaMode, pictureless,
         });
-        previousOtherActor = resolved.nextOther;
-        let a = resolved.primary || null, b = resolved.secondary || null;
-        const held = (slot, actor) => !slot.hidden && slot.dataset.bkSpeaker === (actor.id || actor.role || 'gm');
-        if (a && b && (held(primaryActorSlot, b) || held(secondaryActorSlot, a) || (a.role === 'player' && !held(primaryActorSlot, a)))) [a, b] = [b, a];
+        const a = resolved.primary, b = resolved.secondary;
         const focus = stageFocusFor(activeBeat, activePageKind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
         applyActorSlot(primaryActorSlot, primaryActorImg, a, focus[0]);

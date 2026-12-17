@@ -49,18 +49,10 @@ export function spriteUrl(path) {
     return path.startsWith('/') ? path : `/${path}`;
 }
 
-/** The sprite for an expression, else neutral, else any sprite. */
+/** The sprite for an expression, else neutral, else default, else nothing. */
 export function spriteFor(sprites, expression) {
     if (!sprites || typeof sprites !== 'object') return '';
-    const direct = spriteUrl(sprites[expression]);
-    if (direct) return direct;
-    const neutral = spriteUrl(sprites.neutral);
-    if (neutral) return neutral;
-    for (const value of Object.values(sprites)) {
-        const url = spriteUrl(value);
-        if (url) return url;
-    }
-    return '';
+    return spriteUrl(sprites[expression]) || spriteUrl(sprites.neutral) || spriteUrl(sprites.default);
 }
 
 /** Distinct sprite files, so faces switch without a reload flash. */
@@ -86,7 +78,7 @@ export function personaPortraitOf(view) {
     return safePortraitUrl(view?.persona?.portraitUrl || view?.state?.persona?.portraitUrl || view?.frozen?.persona?.portraitUrl);
 }
 
-/** Persona sprite: `pc:<expr>`, `pc:neutral`, then any. */
+/** Persona sprite: `pc:<expr>`, then `pc:neutral`. */
 export function personaSpriteArtOf(view, expression = 'neutral') {
     const expr = String(expression ?? '').trim().toLowerCase() || 'neutral';
     const actorSprites = view?.art?.actorSprites;
@@ -98,12 +90,6 @@ export function personaSpriteArtOf(view, expression = 'neutral') {
             pcMap?.neutral,
             actorSprites['pc:neutral'],
         ];
-        if (pcMap) {
-            for (const value of Object.values(pcMap)) candidates.push(value);
-        }
-        for (const [key, value] of Object.entries(actorSprites)) {
-            if (key.startsWith('pc:')) candidates.push(value);
-        }
         for (const candidate of candidates) {
             const safe = safePortraitUrl(candidate);
             if (safe) return safe;

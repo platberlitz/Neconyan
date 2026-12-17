@@ -37,9 +37,9 @@ describe('Boxes & Kitties Wave 2 UI helpers', () => {
 
         const actors = stageActorsForBeat(sayBeat, {
             gm: { name: 'Beau', spriteUrl: 'assets/boxes-and-kitties/gm/beau/neutral.webp' },
-            previousOther: { name: 'Library Guest 1', portraitUrl: members[0].portraitUrl },
         });
         const standing = [actors.primary, actors.secondary].filter(Boolean);
+        expect(standing.some(entry => entry.name === 'Library Guest 1')).toBe(false);
         expect(standing.length).toBeLessThanOrEqual(2);
         expect(actors.primary.name).toBe('Library Guest 6');
         expect(actors.primary.portraitUrl).toBe(members[5].portraitUrl);

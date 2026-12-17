@@ -87,11 +87,13 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         );
         expect(npcTurn.primary).toMatchObject({ role: 'npc', name: 'Rook', portraitUrl: npcUrl, state: 'active' });
         expect(npcTurn.secondary).toMatchObject({ role: 'gm', portraitUrl: gmUrl, state: 'dimmed' });
-        expect(npcTurn.nextOther).toMatchObject({ name: 'Rook', portraitUrl: npcUrl });
+        expect(npcTurn.speakerId).toBe('npc-1');
+        expect(npcTurn.primary.actorId).toBe('npc-1');
 
-        const choices = stageActorsForBeat(null, { gm, previousOther: npcTurn.nextOther, pageKind: 'choices' });
+        const choices = stageActorsForBeat(null, { gm, pageKind: 'choices' });
+        expect(choices.speakerId).toBeNull();
         expect(choices.primary).toMatchObject({ role: 'gm', state: 'dimmed' });
-        expect(choices.secondary).toMatchObject({ name: 'Rook', state: 'dimmed' });
+        expect(choices.secondary).toBeNull();
     });
 
     test('respects Kittyless mode by hiding cat-art sprites while preserving non-cat portraits', () => {

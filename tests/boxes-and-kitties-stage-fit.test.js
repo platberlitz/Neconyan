@@ -250,7 +250,11 @@ describe('Boxes & Kitties speaker focus', () => {
     });
 
     test('an NPC line lights that NPC', () => {
-        expect(stageFocusFor({ role: 'npc' }, 'beat', [npc, pc])).toEqual(['speaking', 'listening']);
+        expect(stageFocusFor({ role: 'npc', speakerId: 'npc:beau' }, 'beat', [npc, pc])).toEqual(['speaking', 'listening']);
+    });
+
+    test('focus follows the speaker id, never the role', () => {
+        expect(stageFocusFor({ role: 'npc', speakerId: 'npc:other' }, 'beat', [npc, pc])).toEqual(['rest', 'rest']);
     });
 
     test('the choices page keeps the Persona lit, or everyone in full colour without one', () => {

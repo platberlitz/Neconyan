@@ -222,7 +222,8 @@ describe('Boxes & Kitties GM faces', () => {
         expect(spriteFor(sprites, 'wince')).toBe('/img/boxes-and-kitties/core/gm-beau-worried.webp');
         expect(spriteFor(sprites, 'mourning')).toBe('/img/boxes-and-kitties/core/gm-beau-grim.webp');
         expect(spriteFor({ neutral: sprites.neutral }, 'proud')).toBe('/img/boxes-and-kitties/core/gm-beau-neutral.webp');
-        expect(spriteFor({ smug: sprites.smug }, 'proud')).toBe('/img/boxes-and-kitties/core/gm-beau-pleased.webp');
+        expect(spriteFor({ smug: sprites.smug }, 'proud')).toBe('');
+        expect(spriteFor({ default: sprites.neutral, smug: sprites.smug }, 'proud')).toBe('/img/boxes-and-kitties/core/gm-beau-neutral.webp');
         expect(spriteFor(null, 'neutral')).toBe('');
         expect(spriteUrl('https://evil.example/a.webp')).toBe('');
         expect(spriteUrl('javascript:alert(1)')).toBe('');

@@ -125,9 +125,9 @@ export function resolveActorArt(view, actor, opts = {}) {
         const gmObj = view?.frozen?.gm || view?.gm;
         const gmId = String(w.gm || mem?.gm || gmObj?.id || '').trim();
         const same = !gmId || gmId === gmObj?.id;
-        const ov = assigned(view, [id && id !== 'gm' ? `party:${id}` : '', ...(same ? [struck ? 'gm:combat-struck' : 'gm:combat-ready', 'gm:combat-ready', 'gm:battle'] : [])], m);
+        const ov = assigned(view, [id && id !== 'gm' ? `party:${id}` : '', ...(same && opts.battle ? [struck ? 'gm:combat-struck' : 'gm:combat-ready', 'gm:combat-ready', 'gm:battle'] : [])], m);
         if (ov) return ov;
-        if (opts.battle || kind === 'house') {
+        if (opts.battle) {
             const c = gmCombat(view, gmId, struck, expr, m);
             if (c) return c;
         }
@@ -159,7 +159,7 @@ export function resolveActorArt(view, actor, opts = {}) {
     if (assets && typeof assets === 'object') {
         for (const aid of [id, cid]) {
             if (!aid) continue;
-            for (const k of [`party:${aid}`, `cast:${aid}`, aid]) {
+            for (const k of [`party:${aid}`, `cast:${aid}`]) {
                 const u = safePortraitUrl(assets[k]?.url || assets[k]);
                 if (u) return pack(u, 'asset', m, focusFor(view, fSlot));
             }

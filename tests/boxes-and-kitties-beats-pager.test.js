@@ -227,8 +227,10 @@ describe('shared/beats', () => {
             roleLabel: 'Scout',
         });
         expect(speakerOf({ tag: 'say', speaker: 'gm-avatar', expression: 'pleased', text: 'Careful.' }, view)).toMatchObject({
-            role: 'party',
+            role: 'gm',
+            id: 'gm',
             name: 'Miso',
+            roleLabel: 'Companion',
             portraitUrl: '/img/boxes-and-kitties/gms/miso/pleased.webp',
         });
         expect(speakerOf({ tag: 'player', speaker: 'pc', expression: 'grim', text: '"Not yet."' }, view)).toMatchObject({

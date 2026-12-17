@@ -8,7 +8,7 @@ import {
     safePortraitUrl,
     spriteFor,
 } from './gm-face.js';
-import { castLookup, isCatArtUrl, partyLookup, resolveActorArt } from './actor-art.js';
+import { castLookup, isCatArtUrl, monogramOf, partyLookup, resolveActorArt } from './actor-art.js';
 import { classifyBubbleToneDetail } from './bubble-tone.js';
 
 export { hasPersonaSpriteArt, isCatArtUrl, personaPortraitOf, personaSpriteArtOf, personaSpriteOf, safePortraitUrl };
@@ -67,14 +67,17 @@ export function speakerOf(line, view) {
         };
     }
 
-    if (tag === 'narrate' || (tag === 'aside' && (!speakerId || speakerId === 'gm')) || tag === 'report') {
+    const avatar = view?.state?.avatar;
+    const member = partyLookup(view, speakerId);
+    const asGm = speakerId === 'gm-avatar' || speakerId === 'npc-gm-avatar' || Boolean(member?.gm) || Boolean(avatar?.id && speakerId === avatar.id);
+    if (tag === 'narrate' || tag === 'report' || !speakerId || speakerId === 'gm' || asGm) {
         const url = spriteFor(gm.sprites, gmExpr);
         return {
             role: 'gm',
             id: 'gm',
             speakerKey: gmKey,
-            name: gmName(gm),
-            roleLabel: tag === 'aside' ? 'Game Master aside' : 'Game Master',
+            name: (asGm && tag !== 'narrate' && clean(member?.name || avatar?.name)) || gmName(gm),
+            roleLabel: tag === 'aside' ? 'Game Master aside' : (asGm ? 'Companion' : 'Game Master'),
             expression: gmExpr,
             portraitUrl: url,
             isCatArt: isCatArtUrl(url),
@@ -82,22 +85,6 @@ export function speakerOf(line, view) {
     }
 
     const expr = line?.expression || 'neutral';
-    const avatar = view?.state?.avatar;
-    if (avatar && ((avatar.id && speakerId === avatar.id) || speakerId === 'gm-avatar' || speakerId === 'npc-gm-avatar')) {
-        const art = resolveActorArt(view, { id: speakerId, kind: 'gm', name: avatar.name }, { expression: expr });
-        return {
-            role: 'party',
-            id: speakerId,
-            speakerKey: gmKey,
-            name: clean(avatar.name) || gmName(gm),
-            roleLabel: 'Companion',
-            expression: expr,
-            portraitUrl: art.url,
-            isCatArt: art.isCatArt,
-        };
-    }
-
-    const member = partyLookup(view, speakerId);
     if (member) {
         const art = resolveActorArt(view, { ...member, id: speakerId, kind: 'member', side: 'party' }, { expression: expr });
         return {
@@ -322,81 +309,57 @@ export function paginateBeats(beats, { maxChars = 0, maxLines = 4 } = {}) {
     return out;
 }
 
+const beatSpeakerId = beat => beat.speakerId || (beat.role === 'player' ? 'pc' : !beat.role || beat.role === 'gm' ? 'gm' : beat.role);
+
 export function stageFocusFor(beat, pageKind, actors = []) {
     let speaker = -1;
     if (pageKind === 'choices') speaker = actors.findIndex(a => a?.role === 'player');
     else if (beat && pageKind !== 'empty') {
-        const role = beat.role || 'gm';
-        speaker = actors.findIndex(a => a && (role === 'gm' || role === 'player' ? a.role === role : a.role === role && a.state === 'active'));
+        const id = beatSpeakerId(beat);
+        speaker = actors.findIndex(a => a && (a.actorId || a.id) === id);
     }
     return actors.map((a, i) => (!a || speaker < 0 ? 'rest' : i === speaker ? 'speaking' : 'listening'));
 }
 
+/** Pure: the speaker's own art or crest, plus one dimmed companion; never another actor's image. */
 export function stageActorsForBeat(beat, {
-    gm = null, persona = null, previousOther = null, pageKind = 'beat',
+    gm = null, persona = null, pageKind = 'beat',
     kittyless = false, personaMode = 'auto', pictureless = false,
 } = {}) {
-    if (pictureless) return { primary: null, secondary: null, nextOther: null };
+    const actor = (actorId, name, role, url, extra = {}) => ({
+        actorId, id: actorId, name, role, portraitUrl: url || '', monogram: monogramOf(name), isCatArt: false, isSpriteArt: false, expression: 'neutral', state: 'dimmed', ...extra,
+    });
+    const speakerId = beat && pageKind !== 'choices' && pageKind !== 'empty'
+        ? beatSpeakerId(beat)
+        : null;
+    if (pictureless) return { speakerId, actors: [], primary: null, secondary: null };
     const mode = personaMode === 'always' || personaMode === 'off' ? personaMode : 'auto';
     const gmUrl = safePortraitUrl(gm?.portraitUrl);
     const gmActor = gmUrl && !(kittyless && gm?.isCatArt !== false)
-        ? { id: 'gm', name: clean(gm?.name) || 'Game Master', role: 'gm', portraitUrl: gmUrl, isCatArt: gm?.isCatArt !== false, isSpriteArt: false, expression: clean(gm?.expression) || 'neutral' }
+        ? actor('gm', clean(gm?.name) || 'Game Master', 'gm', gmUrl, { isCatArt: gm?.isCatArt !== false, expression: clean(gm?.expression) || 'neutral' })
         : null;
-    const pcUrl = safePortraitUrl(persona?.portraitUrl);
-    const pcActor = pcUrl && mode !== 'off'
-        ? { id: 'pc', name: clean(persona?.name) || 'You', role: 'player', portraitUrl: pcUrl, isCatArt: false, isSpriteArt: Boolean(persona?.isSpriteArt), expression: clean(persona?.expression) || 'neutral' }
+    const pcUrl = mode !== 'off' ? safePortraitUrl(persona?.portraitUrl) : '';
+    const pcActor = pcUrl
+        ? actor('pc', clean(persona?.name) || 'You', 'player', pcUrl, { isSpriteArt: Boolean(persona?.isSpriteArt), expression: clean(persona?.expression) || 'neutral' })
         : null;
-    const otherUrl = safePortraitUrl(previousOther?.portraitUrl);
-    const other = otherUrl && !(kittyless && previousOther?.isCatArt) && !(mode === 'off' && previousOther?.role === 'player')
-        ? { ...previousOther, portraitUrl: otherUrl }
-        : null;
-    const keepPc = Boolean(pcActor && mode !== 'off');
-    const pcAsSecondary = () => (keepPc ? { ...pcActor, state: 'dimmed' } : null);
-    const fallback = (gmState = 'dimmed') => {
-        const primary = gmActor ? { ...gmActor, state: gmState } : (other ? { ...other, state: 'dimmed' } : (keepPc ? { ...pcActor, state: 'active' } : null));
-        const secondary = primary?.role === 'player'
-            ? (gmActor ? { ...gmActor, state: 'dimmed' } : null)
-            : (pcAsSecondary() || (gmActor && other ? { ...other, state: 'dimmed' } : null));
-        return { primary, secondary, nextOther: other };
-    };
-    if (!beat || pageKind === 'choices' || pageKind === 'empty') return fallback('dimmed');
+    const done = (primary, secondary) => ({ speakerId, actors: [primary, secondary].filter(Boolean), primary: primary || null, secondary: secondary || null });
+    if (!speakerId) return gmActor ? done(gmActor, pcActor) : done(pcActor && { ...pcActor, state: 'active' }, null);
     const role = beat.role || 'gm';
-    const tag = beat.tag || 'narrate';
     const beatUrl = safePortraitUrl(beat.portraitUrl);
     if (role === 'player') {
-        const partner = (other && other.role !== 'player') ? { ...other, state: 'dimmed' } : (gmActor ? { ...gmActor, state: 'dimmed' } : null);
-        const keepOther = other && other.role !== 'player' ? other : null;
-        const activeUrl = mode !== 'off' ? (beatUrl || pcActor?.portraitUrl || '') : '';
-        if (!activeUrl) return { primary: null, secondary: partner, nextOther: keepOther };
-        const active = {
-            id: 'pc',
-            name: clean(beat.speakerName) || pcActor?.name || 'You',
-            role: 'player',
-            portraitUrl: activeUrl,
-            isCatArt: false,
-            isSpriteArt: Boolean(beat.isSpriteArt || pcActor?.isSpriteArt),
-            expression: clean(beat.expression) || 'neutral',
-            state: 'active',
-        };
-        return { primary: active, secondary: partner, nextOther: keepOther || { ...active, state: 'dimmed' } };
+        const url = mode !== 'off' ? (beatUrl || pcUrl) : '';
+        const active = url
+            ? actor('pc', clean(beat.speakerName) || pcActor?.name || 'You', 'player', url, { isSpriteArt: Boolean(beat.isSpriteArt || pcActor?.isSpriteArt), expression: clean(beat.expression) || 'neutral', state: 'active' })
+            : null;
+        return active && gmActor ? done(gmActor, active) : done(active, gmActor);
     }
-    if (role === 'npc' || role === 'party') {
-        if (beatUrl && !(kittyless && beat.isCatArt)) {
-            const active = {
-                id: beat.speakerId || role,
-                name: clean(beat.speakerName) || (role === 'party' ? 'Ally' : 'Stranger'),
-                role,
-                portraitUrl: beatUrl,
-                isCatArt: Boolean(beat.isCatArt),
-                isSpriteArt: Boolean(beat.isSpriteArt),
-                expression: clean(beat.expression) || 'neutral',
-                state: 'active',
-            };
-            const secondary = pcAsSecondary() || (gmActor ? { ...gmActor, state: 'dimmed' } : null);
-            return { primary: active, secondary, nextOther: { ...active, state: 'dimmed' } };
-        }
-        return fallback('dimmed');
+    if (speakerId === 'gm' || role === 'gm') {
+        const state = beat.tag === 'say' || beat.tag === 'aside' ? 'active' : 'dimmed';
+        return gmActor ? done({ ...gmActor, state }, pcActor) : done(pcActor, null);
     }
-    return fallback(tag === 'say' || tag === 'aside' ? 'active' : 'dimmed');
+    const own = beatUrl && !(kittyless && beat.isCatArt) ? beatUrl : '';
+    const active = actor(speakerId, clean(beat.speakerName) || (role === 'party' ? 'Ally' : 'Stranger'), role, own, {
+        isCatArt: Boolean(own && beat.isCatArt), isSpriteArt: Boolean(own && beat.isSpriteArt), expression: clean(beat.expression) || 'neutral', state: 'active',
+    });
+    return done(active, pcActor || gmActor);
 }
-

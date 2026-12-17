@@ -283,7 +283,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     });
     const openingArtRow = h('label', { class: 'bk-accept', for: 'bk-setup-opening-art' }, [
         openingArtInput,
-        h('span', { text: 'Create opening art automatically (Quick Image Gen)' }),
+        h('span', { text: 'Draw the first scene (Quick Image Gen)' }),
     ]);
 
     const autoArtInput = h('input', {
@@ -385,7 +385,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
             draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
             draft.writeForPlayer ? h('li', { text: 'Persona voice: on. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
-            draft.openingArt ? h('li', { text: 'Opening art: queued automatically in the background with Quick Image Gen.' }) : null,
+            draft.openingArt ? h('li', { text: 'Draw the first scene: queued in the background with Quick Image Gen.' }) : null,
             draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds and character sprites as you play (up to 4 images).' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
             draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
@@ -622,7 +622,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             writeForPlayer: Boolean(draft.writeForPlayer),
             useArtPacks: Boolean(draft.useArtPacks),
             matchGmOutfitToGenre: Boolean(draft.matchGmOutfitToGenre),
-            ...(draft.openingArt ? { openingArt: { background: true, gm: true } } : {}),
+            ...(draft.openingArt ? { openingArt: { background: true, gm: !/^(house|bundled)$/.test(picker.current()?.kind) } } : {}),
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
             ...(draft.castSelection?.id && draft.castSelection.count > 0 ? {

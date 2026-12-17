@@ -896,10 +896,6 @@ export function matchCampaignArt({
                 const slot = `cast:${npc.id}`;
                 actorSprites[slot] = match.url;
                 actorFocus[slot] = actorFocusEntry(match.focus);
-                if (!actorSprites[npc.id]) {
-                    actorSprites[npc.id] = match.url;
-                    actorFocus[npc.id] = actorFocusEntry(match.focus);
-                }
             }
         }
         for (const foe of collectPublicEnemies(state)) {

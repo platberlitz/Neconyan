@@ -418,10 +418,12 @@ test('look schema validates stage.persona and beats.js resolves Persona fallback
     assert.equal(autoGm.secondary?.role, 'player');
     assert.equal(autoGm.secondary?.state, 'dimmed');
 
-    // Auto promotes PC to primary on PC spoken / GM-written PC beat.
+    // Auto lights the PC on PC spoken / GM-written PC beat; the GM listens in the other slot.
     const autoPc = stageActorsForBeat(beatByPc, { gm: gmActor, persona: pcActor, personaMode: 'auto' });
-    assert.equal(autoPc.primary?.role, 'player');
-    assert.equal(autoPc.secondary?.role, 'gm');
+    assert.equal(autoPc.speakerId, 'pc');
+    assert.equal(autoPc.secondary?.role, 'player');
+    assert.equal(autoPc.secondary?.state, 'active');
+    assert.equal(autoPc.primary?.role, 'gm');
 
     // Off hides PC figure even when PC speaks (nameplate/authorship badge stays in dialogue box).
     const offPc = stageActorsForBeat(beatByPc, { gm: gmActor, persona: pcActor, personaMode: 'off' });

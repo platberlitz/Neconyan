@@ -97,6 +97,21 @@ export function validateSlot(slot) {
     throw new StoreError(400, 'bad_slot', 'That artwork slot is not valid.');
 }
 
+/** The one actor a slot's picture belongs to: `gm:<id>`, `cast:<id>`, `party:<id>`, `enemy:<id>`, `pc`, `location:<id>` or `scene`. */
+export function subjectIdForSlot(slot, gmId = '') {
+    const parsed = typeof slot === 'string' ? validateSlot(slot) : slot;
+    if (parsed.group === 'scene') return 'scene';
+    if (parsed.group === 'gm') return `gm:${String(gmId || '').trim() || 'gm'}`;
+    if (parsed.group === 'pc') return 'pc';
+    if (parsed.group === 'location') return `location:${parsed.key}`;
+    return `${parsed.group}:${parsed.actorId}`;
+}
+
+/** Bundled House GMs (Beau, Bella, Mecha-Kris) wear their official art unless a person picks otherwise. */
+export function isBundledGm(gm) {
+    return gm?.kind === 'bundled' || gm?.kind === 'house';
+}
+
 export function campaignAssetUrl(campaignId, assetId) {
     return `api/boxes-and-kitties/campaigns/${assertCampaignId(campaignId)}/assets/${assertAssetId(assetId)}`;
 }
@@ -486,6 +501,8 @@ export function assignCampaignAssetSlots(root, id, items) {
                 model: entry.model || null,
                 sha256: entry.sha256 || '',
                 createdAt: entry.createdAt || null,
+                auto: Boolean(entry.auto),
+                subjectId: subjectIdForSlot(parsed, loaded.campaign?.frozen?.gm?.id),
             },
         };
     });
@@ -540,7 +557,7 @@ export function deleteCampaignAsset(root, id, assetId) {
  * `gm:*` slot assignments stay parked in `state.assets` without leaking over
  * the elected outfit family.
  */
-export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearance = null }) {
+export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearance = null, gm = null, assetsManifest = null }) {
     const slots = state?.assets ?? {};
     const location = state?.scene?.location;
     const locSlot = location ? slots[`location:${location}`] : null;
@@ -593,13 +610,6 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
             if (ref.focalX !== undefined || ref.focalY !== undefined || ref.focal) {
                 nextArt.actorFocus[slotKey] = focusFromSlot(ref);
             }
-            if (slotKey.startsWith('cast:')) {
-                const castId = slotKey.slice(5);
-                nextArt.actorSprites[castId] = ref.url;
-                if (ref.focalX !== undefined || ref.focalY !== undefined || ref.focal) {
-                    nextArt.actorFocus[castId] = focusFromSlot(ref);
-                }
-            }
         }
     }
     if (Object.keys(pcSprites).length > 0) {
@@ -607,16 +617,32 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
     }
 
     const nextSprites = { ...(gmSprites ?? {}) };
+    // A `gm:*` picture shows only for this campaign's GM, and auto art never
+    // replaces a bundled House GM's official sprites.
+    const gmId = String(gm?.id || '').trim();
+    const bundled = isBundledGm(gm);
+    const gmSlot = (key) => {
+        const ref = slots[key];
+        if (!ref?.url) return null;
+        if ((ref.subjectId && gmId && ref.subjectId !== `gm:${gmId}`)
+            || (bundled && (ref.auto || assetsManifest?.items?.[ref.assetId]?.auto))) {
+            delete nextArt.assignedSlots[key];
+            return null;
+        }
+        return ref;
+    };
+    for (const key of Object.keys(slots)) if (key.startsWith('gm:')) gmSlot(key);
     if (gmAppearance?.overrideManualGm) {
         return { art: nextArt, gmSprites: nextSprites };
     }
-    const defaultGm = slots['gm:default'];
+    const shipped = new Set(bundled ? Object.keys(nextSprites).filter(expr => nextSprites[expr]) : []);
+    const defaultGm = gmSlot('gm:default');
     const reverseAlias = new Map(Object.entries(GM_EXPRESSION_ALIASES).map(([alias, canonical]) => [canonical, alias]));
 
     for (const expr of CANONICAL_GM_EXPRESSIONS) {
-        const specific = slots[`gm:${expr}`];
+        const specific = gmSlot(`gm:${expr}`);
         const aliasName = reverseAlias.get(expr);
-        const aliased = aliasName ? slots[`gm:${aliasName}`] : null;
+        const aliased = aliasName ? gmSlot(`gm:${aliasName}`) : null;
         if (specific?.url) {
             nextSprites[expr] = specific.url;
             // The stage reads a saved face box ('Frame the face') through these keys.
@@ -624,12 +650,12 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
             nextArt.actorFocus[`gm:${expr}`] = focusFromSlot(specific);
         } else if (aliased?.url) {
             nextSprites[expr] = aliased.url;
-        } else if (defaultGm?.url) {
+        } else if (defaultGm?.url && !shipped.has(expr)) {
             nextSprites[expr] = defaultGm.url;
         }
     }
     for (const [alias, canonical] of Object.entries(GM_EXPRESSION_ALIASES)) {
-        const specific = slots[`gm:${alias}`];
+        const specific = gmSlot(`gm:${alias}`);
         if (specific?.url) {
             nextSprites[alias] = specific.url;
         } else if (nextSprites[canonical]) {
@@ -637,8 +663,8 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
         }
     }
 
-    const readySlot = slots['gm:combat-ready']?.url ? slots['gm:combat-ready'] : (slots['gm:battle']?.url ? slots['gm:battle'] : null);
-    const struckSlot = slots['gm:combat-struck']?.url ? slots['gm:combat-struck'] : null;
+    const readySlot = gmSlot('gm:combat-ready') || gmSlot('gm:battle');
+    const struckSlot = gmSlot('gm:combat-struck');
     const readyOverride = readySlot?.url || null;
     const struckOverride = struckSlot?.url || null;
     if (readyOverride) {

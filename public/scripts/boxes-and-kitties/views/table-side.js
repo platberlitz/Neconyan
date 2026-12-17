@@ -218,6 +218,9 @@ export function createTableSide({
             fill.style.width = `${tile.ratio}%`;
             partyPips.append(h('div', {
                 class: 'bk-pip-tile',
+                role: 'img',
+                title: tile.name,
+                'aria-label': tile.name,
                 dataset: { bkLow: tile.low ? 'true' : 'false' },
             }, [
                 media,

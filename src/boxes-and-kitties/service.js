@@ -45,6 +45,7 @@ import {
 } from './assets/download-all.js';
 import {
     applyCampaignAssetOverrides,
+    isBundledGm,
     assertWritableCampaign,
     listCampaignAssets,
     rebaseAssetSlots,
@@ -365,6 +366,16 @@ function scheduleAutoArtCheck(root, id) {
     });
 }
 
+export function openingArtJobs(openingArt, loaded) {
+    const jobs = [];
+    const locId = loaded?.state?.scene?.location;
+    if (openingArt?.background) jobs.push({ kind: 'background', slot: locId ? `location:${locId}` : 'scene', autoAssign: true });
+    if (openingArt?.gm && !isBundledGm(loaded?.campaign?.frozen?.gm)) {
+        jobs.push({ kind: 'sprite', slot: 'gm:neutral', cutout: true, autoAssign: true });
+    }
+    return jobs;
+}
+
 function scheduleOpeningArt(root, id, openingArt = null, autoArt = null) {
     if (isCampaignFenced(root, id)) return;
     const wantBg = Boolean(openingArt?.background);
@@ -380,31 +391,10 @@ function scheduleOpeningArt(root, id, openingArt = null, autoArt = null) {
             try {
                 const status = getQigStatus({ directories, settingsOverride: qigOverride?.settings ?? null });
                 if (!status.available) return;
-                if (wantBg) {
-                    let slot = 'scene';
-                    try {
-                        const loaded = loadCampaign(root, id);
-                        const locId = loaded.state?.scene?.location;
-                        if (locId) slot = `location:${locId}`;
-                    } catch { /* fall back to scene */ }
-                    await artQueue.enqueue({
-                        root,
-                        directories,
-                        campaignId: id,
-                        auto: true,
-                        autoLimit: cap,
-                        payload: { kind: 'background', slot, autoAssign: true },
-                    });
-                }
-                if (wantGm) {
-                    await artQueue.enqueue({
-                        root,
-                        directories,
-                        campaignId: id,
-                        auto: true,
-                        autoLimit: cap,
-                        payload: { kind: 'sprite', slot: 'gm:neutral', cutout: true, autoAssign: true },
-                    });
+                let campaign = null;
+                try { campaign = loadCampaign(root, id); } catch { /* fall back to scene */ }
+                for (const payload of openingArtJobs(openingArt, campaign)) {
+                    await artQueue.enqueue({ root, directories, campaignId: id, auto: true, autoLimit: cap, payload });
                 }
                 if (hasAuto) {
                     await artQueue.maybeQueueMissingAutoArt({
@@ -581,6 +571,8 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         art,
         gmSprites: baseGmSprites,
         gmAppearance,
+        gm: loaded.campaign?.frozen?.gm ?? null,
+        assetsManifest,
     });
     campaignForView.art = overridden.art;
     if (campaignForView.frozen?.gm) {
@@ -5212,7 +5204,10 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
     const purpose = body?.purpose === 'gm-outfit' ? 'gm-outfit' : 'slot';
     const slotInfo = body?.slot ? validateSlot(body.slot) : null;
     const kind = purpose === 'gm-outfit' || body?.kind === 'sprite' || slotInfo?.kind === 'sprite' ? 'sprite' : 'background';
-    const slot = slotInfo ? slotInfo.slot : (kind === 'background' ? 'scene' : 'gm:neutral');
+    if (!slotInfo && kind === 'sprite' && purpose !== 'gm-outfit') {
+        throw new StoreError(400, 'slot_required', 'Choose whose picture this is first.');
+    }
+    const slot = slotInfo ? slotInfo.slot : (kind === 'background' ? 'scene' : null);
     const payload = {
         kind,
         slot,

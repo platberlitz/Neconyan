@@ -308,11 +308,14 @@ describe('Playtest polish - Fix 3: Persona stays staged when swiping pages', () 
             const onNpc = stageActorsForBeat(npcBeat, { gm, persona, pageKind: 'beat', layout });
             assert.equal(onNpc.secondary?.role, 'player', `${layout} NPC beat should keep Persona staged`);
 
-            const onPlayer = stageActorsForBeat(playerBeat, { gm, persona, previousOther: onNpc.nextOther, pageKind: 'beat', layout });
-            assert.equal(onPlayer.primary?.role, 'player', `${layout} Player beat should stage Persona as primary`);
-            assert.ok(onPlayer.secondary, `${layout} Player beat should keep partner staged`);
+            assert.equal(onNpc.primary?.role, 'npc', `${layout} NPC beat should never be drawn as the GM`);
 
-            const onChoices = stageActorsForBeat(null, { gm, persona, previousOther: onNpc.nextOther, pageKind: 'choices', layout });
+            const onPlayer = stageActorsForBeat(playerBeat, { gm, persona, pageKind: 'beat', layout });
+            assert.equal(onPlayer.secondary?.role, 'player', `${layout} Player beat should stage the speaking Persona`);
+            assert.equal(onPlayer.secondary?.state, 'active');
+            assert.ok(onPlayer.primary, `${layout} Player beat should keep partner staged`);
+
+            const onChoices = stageActorsForBeat(null, { gm, persona, pageKind: 'choices', layout });
             assert.equal(onChoices.secondary?.role, 'player', `${layout} Choices page should keep Persona staged`);
         }
     });
