@@ -311,6 +311,57 @@ export function expandRoleChoices(role, values) {
     return { offline: false, choices };
 }
 
+/**
+ * The routing values with one role pinned to a chosen connection for a single
+ * job (Surprise Me's own profile). The role's usual chain stays behind it as
+ * fallbacks; saved settings are never changed.
+ */
+export function withRoleConnection(role, values, connection) {
+    if (!ROLE_IDS.includes(role) || !connection) return values;
+    const check = validateChoice(connection, { label: 'connection profile' });
+    if (!check.ok) return values;
+    const usual = expandRoleChoices(role, values);
+    if (usual.offline) return values;
+    const key = choiceKey(check.value);
+    const fallbacks = usual.choices.filter(choice => choiceKey(choice) !== key).slice(0, MAX_ROLE_FALLBACKS);
+    if (role === 'story') return { ...values, narrator: check.value, narratorFallbacks: fallbacks };
+    return { ...values, [role]: { primary: check.value, fallbacks } };
+}
+
+/** The `Single user message` prompt post-processing mode. */
+export const SINGLE_USER_MESSAGE = 'single';
+/** What Boxes & Kitties runs a `Single user message` connection with. */
+export const BK_PROMPT_PROCESSING = 'merge';
+
+/**
+ * The prompt post-processing a captured connection uses: a saved profile's
+ * own setting, or the current chat connection's.
+ */
+export function promptProcessingOf(accountSettings, binding) {
+    if (binding?.backend && binding.backend !== 'chat') return '';
+    if (binding?.kind === 'profile') {
+        const profiles = accountSettings?.extension_settings?.connectionManager?.profiles;
+        const profile = Array.isArray(profiles) ? profiles.find(item => item?.id === binding.profileId) : null;
+        const mode = profile?.['prompt-post-processing'];
+        return typeof mode === 'string' ? mode : '';
+    }
+    if (binding?.kind === 'active') {
+        const mode = accountSettings?.oai_settings?.custom_prompt_post_processing;
+        return typeof mode === 'string' ? mode : '';
+    }
+    return '';
+}
+
+/**
+ * The request override that keeps story rules in a system message. A
+ * `Single user message` connection folds the system prompt into one user
+ * turn, which breaks structured replies, so this call runs with Merge. The
+ * saved profile keeps its own setting.
+ */
+export function promptProcessingOverride(mode) {
+    return mode === SINGLE_USER_MESSAGE ? { custom_prompt_post_processing: BK_PROMPT_PROCESSING } : {};
+}
+
 function activeProfileIdOf(accountSettings) {
     const selected = accountSettings?.extension_settings?.connectionManager?.selectedProfile;
     return typeof selected === 'string' && PROFILE_ID_PATTERN.test(selected) ? selected : null;

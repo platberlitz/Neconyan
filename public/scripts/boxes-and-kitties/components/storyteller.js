@@ -146,7 +146,18 @@ function hintText(value, storyteller) {
     return 'The Game Master narrates with this saved connection.';
 }
 
-function fillProfileSelect(select, current, storyteller, { allowStory = false, allowEmpty = false, allowNone = false, exclude = new Set() } = {}) {
+export const MERGE_NOTE = 'Boxes & Kitties runs this profile with Merge so story instructions stay intact.';
+
+// True when the chosen connection uses Single user message, which B&K swaps
+// for Merge on its own calls.
+export function usesSingleMessage(value, storyteller) {
+    if (value === 'active') return storyteller?.active?.single === true;
+    if (!value?.startsWith?.('profile:')) return false;
+    const id = value.slice('profile:'.length);
+    return (storyteller?.profiles || []).some(profile => profile.id === id && profile.single === true);
+}
+
+export function fillProfileSelect(select, current, storyteller, { allowStory = false, allowEmpty = false, allowNone = false, emptyText = 'None', exclude = new Set() } = {}) {
     const profiles = Array.isArray(storyteller?.profiles) ? storyteller.profiles : [];
     const option = (value, text, extra = {}) => h('option', { value, text, selected: value === current, ...extra });
     const known = !current
@@ -160,7 +171,7 @@ function fillProfileSelect(select, current, storyteller, { allowStory = false, a
     });
     const showActive = current === 'active' || !exclude.has('active');
     const children = [
-        allowEmpty ? option('', 'None') : null,
+        allowEmpty ? option('', emptyText) : null,
         allowStory ? option('story', 'Same as Storyteller') : null,
         showActive ? option('active', activeText(storyteller)) : null,
         availableProfiles.length ? h('optgroup', { label: 'Saved connections' }, availableProfiles.map(profile => h('option', {
@@ -193,6 +204,7 @@ function uniqueFallbacks(list, excludeValues) {
 export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-storyteller' }) {
     const select = h('select', { id, class: 'text_pole bk-input bk-storyteller-select', dataset: { bkStoryteller: 'select' } });
     const hint = h('p', { class: 'bk-quiet bk-storyteller-hint' });
+    const mergeNote = h('p', { class: 'bk-quiet', dataset: { bkMergeNote: '' }, text: MERGE_NOTE, hidden: true });
 
     const storyFb1 = h('select', { id: `${id}-fb1`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'story-fb1' } });
     const storyFb2 = h('select', { id: `${id}-fb2`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'story-fb2' } });
@@ -253,6 +265,7 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
             button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connections', onclick: () => openConnections() }),
         ]),
         hint,
+        mergeNote,
         streamRow,
         piecesRow,
         rolesDetails,
@@ -269,6 +282,7 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
 
         fillProfileSelect(select, current, storyteller, { allowNone: true });
         hint.textContent = hintText(current, storyteller);
+        mergeNote.hidden = !usesSingleMessage(current, storyteller);
 
         const sFbs = Array.isArray(values.narratorFallbacks) ? values.narratorFallbacks : [];
         const sFb1Val = choiceValue(sFbs[0]);

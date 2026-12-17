@@ -11,7 +11,10 @@ import {
     withProviderScope,
 } from './concurrency.js';
 import { failureDetail, finalUserMessages } from './llm-dispatch.js';
-import { buildRouteNotice, roleForModuleId } from './model-routing.js';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { buildRouteNotice, promptProcessingOf, promptProcessingOverride, roleForModuleId } from './model-routing.js';
 
 const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
@@ -203,6 +206,44 @@ export function reasoningOptions(binding) {
     return { overridePayload: { reasoning_effort: 'none' } };
 }
 
+/**
+ * Every request option a Boxes & Kitties call adds: reasoning off, and Merge in
+ * place of `Single user message` so the story rules stay a system message.
+ * Only this request changes; the saved profile keeps its own setting.
+ */
+export function modelRequestOptions(binding, promptMode = '') {
+    const options = reasoningOptions(binding);
+    if (binding?.backend && binding.backend !== 'chat') return options;
+    const prompt = promptProcessingOverride(promptMode);
+    if (Object.keys(prompt).length === 0) return options;
+    return { ...options, overridePayload: { ...options.overridePayload, ...prompt } };
+}
+
+// Read once per job and connection: the account's settings file can be large.
+const promptModes = new WeakMap();
+
+function promptModeFor(jobContext, binding) {
+    if (binding?.backend && binding.backend !== 'chat') return '';
+    const root = jobContext?.directories?.root;
+    if (!root || !jobContext || typeof jobContext !== 'object') return '';
+    let modes = promptModes.get(jobContext);
+    if (!modes) {
+        modes = new Map();
+        promptModes.set(jobContext, modes);
+    }
+    const key = `${binding?.kind || ''}|${binding?.profileId || ''}`;
+    if (!modes.has(key)) {
+        let settings = {};
+        try {
+            settings = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')) || {};
+        } catch {
+            settings = {};
+        }
+        modes.set(key, promptProcessingOf(settings, binding));
+    }
+    return modes.get(key);
+}
+
 function remainingDeadlineMs(jobContext) {
     if (!jobContext?.deadlineAt) return null;
     return jobContext.deadlineAt - Date.now();
@@ -274,6 +315,7 @@ async function callModel(jobContext, { generate, binding, limits, messages: draf
         }
         : {};
     const wantStream = Boolean(stream && typeof onStream === 'function');
+    const requestOptions = modelRequestOptions(binding, promptModeFor(jobContext, binding));
 
     const invokeWithSignal = attemptSignal => {
         const request = {
@@ -296,7 +338,7 @@ async function callModel(jobContext, { generate, binding, limits, messages: draf
                 }
                 : {}),
             ...durablePayload,
-            ...reasoningOptions(binding),
+            ...requestOptions,
         };
         return generate(request);
     };

@@ -33,6 +33,7 @@ import {
     TROPE_GUARD_MODES,
 } from '../boxes-and-kitties/prompts/trope-guard.js';
 import {
+    PROFILE_ID_PATTERN,
     STORY_CALL_MODES,
     validateDecisionFallbacks,
     validateEditorRole,
@@ -355,6 +356,9 @@ const SURPRISE_FIELDS = {
     instructions: { check: isString(2000), code: 'bad_surprise' },
     random: { check: isBoolean, code: 'bad_surprise' },
     stock: { check: isBoolean, code: 'bad_surprise' },
+    // Surprise Me's own saved connection profile; null goes back to the
+    // account's Preparation connection.
+    profileId: { check: value => value === null || (typeof value === 'string' && PROFILE_ID_PATTERN.test(value)), code: 'bad_profile_id' },
     setup: {
         check: nested(closed({
             gmInStory: { check: isBoolean, code: 'bad_surprise' },

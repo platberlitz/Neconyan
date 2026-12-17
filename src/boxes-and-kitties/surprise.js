@@ -10,6 +10,7 @@ import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { pickIndex, rollFor } from './rules/dice.js';
 import { SCENARIO_SCHEMA } from './scenarios.js';
 import { normaliseCustomPrompt } from './prompts/sanitise.js';
+import { PROFILE_ID_PATTERN } from './model-routing.js';
 
 export const SURPRISE_SOURCE = 'surprise';
 export const SURPRISE_BRIEF_MAX = 2000;
@@ -119,6 +120,11 @@ export function surpriseOptions(options = {}, gmIds = []) {
         tier: options?.tier === true,
         ironcat: options?.tier === true && options?.ironcat === true,
     };
+    // Surprise Me can run on its own saved connection profile; the account's
+    // usual Preparation chain stays behind it.
+    if (typeof options?.profileId === 'string' && PROFILE_ID_PATTERN.test(options.profileId)) {
+        picked.profileId = options.profileId;
+    }
     // A typed brief makes the surprise a directed one: the model writes the
     // whole premise from the brief, and a failure is shown rather than hidden.
     const instructions = typeof options?.instructions === 'string'

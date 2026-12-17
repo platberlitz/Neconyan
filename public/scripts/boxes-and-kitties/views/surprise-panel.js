@@ -1,9 +1,27 @@
-import { reasonClause } from '../components/storyteller.js';
+import { MERGE_NOTE, fillProfileSelect, reasonClause, usesSingleMessage } from '../components/storyteller.js';
 import { createWorkingCard } from '../components/working.js';
 import { button, h } from '../ui.js';
 
 const POLL_MS = 700;
 const POLL_LIMIT = 120;
+const PROFILE_KEY = 'neconyan:boxes-and-kitties:surprise-profile:v1';
+const PROFILE_ID = /^[\w-]{1,128}$/;
+
+function storedProfile() {
+    try {
+        const id = localStorage.getItem(PROFILE_KEY) || '';
+        return PROFILE_ID.test(id) ? id : '';
+    } catch {
+        return '';
+    }
+}
+
+function storeProfile(id) {
+    try {
+        if (id) localStorage.setItem(PROFILE_KEY, id);
+        else localStorage.removeItem(PROFILE_KEY);
+    } catch { /* private mode keeps it for this visit only */ }
+}
 
 const OPTIONS = Object.freeze([
     { id: 'gm', label: 'Also surprise me with the Game Master' },
@@ -17,9 +35,31 @@ function wait(ms) {
 
 // Surprise Me draws a sealed scenario; the card shows only title, pitch, genre and length.
 // A brief asks the model for that world; it never falls back silently.
-export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe, context, slot = null }) {
+export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe, context, settings = null, slot = null }) {
     const ticked = new Set();
     const options = { gm: false, tier: false, ironcat: false };
+    let profileId = storedProfile();
+
+    // Surprise Me's own connection profile, kept on this device; the account's
+    // Storyteller and roleplay chat profiles stay as they are.
+    const profile = h('select', {
+        id: 'bk-srp-profile',
+        class: 'text_pole bk-input',
+        'data-bk-surprise-profile': '',
+        onchange: () => {
+            profileId = profile.value.startsWith('profile:') ? profile.value.slice('profile:'.length) : '';
+            storeProfile(profileId);
+            drawProfile();
+        },
+    });
+    const mergeNote = h('p', { class: 'bk-quiet', 'data-bk-merge-note': '', text: MERGE_NOTE, hidden: true });
+
+    function drawProfile() {
+        const storyteller = settings?.()?.storyteller || null;
+        const current = profileId ? `profile:${profileId}` : '';
+        fillProfileSelect(profile, current, storyteller, { allowEmpty: true, emptyText: 'Same as scenario prep model', exclude: new Set(['active']) });
+        mergeNote.hidden = !usesSingleMessage(current, storyteller);
+    }
     let draftId = '';
     let revision = 0;
     let view = null;
@@ -85,7 +125,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
     });
 
     function picked(stock) {
-        const base = { genres: [...ticked], gm: options.gm, tier: options.tier, ironcat: options.tier && options.ironcat };
+        const base = { genres: [...ticked], gm: options.gm, tier: options.tier, ironcat: options.tier && options.ironcat, profileId: profileId || null };
         const instructions = brief.value.trim();
         if (!instructions) return base;
         return { ...base, instructions, random: mode.value === 'random', stock: Boolean(stock), setup: context?.() || {} };
@@ -115,6 +155,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
 
     function render() {
         const ready = card();
+        drawProfile();
         drawButton.querySelector('span')?.replaceChildren(draftId ? 'Surprise me again' : 'Surprise me');
         drawButton.disabled = drawing;
         if (drawing && !ready) {
@@ -214,6 +255,12 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
             h('span', { class: 'bk-quiet', text: 'Optional. Leave it empty for a classic surprise from the genre tables.' }),
         ]),
         modeField,
+        h('div', { class: 'bk-field' }, [
+            h('label', { class: 'bk-field-label', for: 'bk-srp-profile', text: 'Connection profile' }),
+            profile,
+            h('span', { class: 'bk-quiet', text: 'Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is.' }),
+            mergeNote,
+        ]),
         slot,
         h('fieldset', { class: 'bk-srp-set' }, [
             h('legend', { class: 'bk-field-label', text: 'Surprise me within these genres' }),

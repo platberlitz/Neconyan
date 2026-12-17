@@ -309,6 +309,8 @@ import {
 import {
     DEFAULT_EDITOR_ROLE,
     DEFAULT_STORY_CALLS,
+    PROFILE_ID_PATTERN,
+    SINGLE_USER_MESSAGE,
     SPECIALIST_ROLE_IDS,
     STORY_CALL_MODES,
     dropPrimaryFallbacks,
@@ -316,10 +318,12 @@ import {
     normaliseDecisionFallbacks,
     normaliseEditorRole,
     normaliseFallbackList,
+    promptProcessingOf,
     resolveRoleCandidates,
     validateDecisionFallbacks,
     validateEditorRole,
     validateFallbackList,
+    withRoleConnection,
 } from './model-routing.js';
 import { askTactics, calloutLineFor, checkVoiceSheet, guardFreeAction, guardSpeech, selectSceneBackground, selectSpriteVisual, speechNudge } from './decision-sites.js';
 import {
@@ -971,7 +975,7 @@ function labelForChoice(settings, choice) {
  * suppresses all text calls even when fallbacks or editor roles are saved.
  * @returns {Promise<{narrator: object|null, reason: 'offline_mode'|'no_connection'|null}>}
  */
-async function resolveNarrator(root, role = 'story') {
+async function resolveNarrator(root, role = 'story', { profileId = null } = {}) {
     const setting = narratorSetting(root);
     if (narratorOverride) {
         return {
@@ -989,11 +993,15 @@ async function resolveNarrator(root, role = 'story') {
     const directories = accountDirectories.get(root);
     if (!directories) return { narrator: null, reason: 'no_connection' };
     const settings = accountSettings(directories);
-    const routingValues = {
+    const saved = {
         narrator: narratorChoice(setting),
         narratorFallbacks: setting.narratorFallbacks,
         ...specialistRolesOf(setting),
     };
+    // A job's own profile (Surprise Me) leads this role; the saved chain stays behind it.
+    const routingValues = typeof profileId === 'string' && PROFILE_ID_PATTERN.test(profileId)
+        ? withRoleConnection(role, saved, { kind: 'profile', profileId })
+        : saved;
     // Each role stands on its own chain: a specialist with a working connection
     // serves its own tasks even when the Storyteller has none.
     const configured = expandRoleChoices(role, routingValues).choices.some(choice => connectionConfigured(settings, choice));
@@ -2075,7 +2083,7 @@ async function executeSurprise(job) {
         await settleWorld(job, input, stockWorld(input), ['all']);
         return;
     }
-    const { narrator, reason, detail } = await resolveNarrator(job.root, 'preparation');
+    const { narrator, reason, detail } = await resolveNarrator(job.root, 'preparation', { profileId: job.options?.profileId });
     const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
     const jobContext = await stepContext(job.root, narrator, {
         signal: job.signal,
@@ -4672,13 +4680,15 @@ async function storytellerOptions(root) {
         id: profile.id,
         name: sanitiseText(String(profile.name || profile.id)).slice(0, 80),
         model: sanitiseText(String(profile.model ?? '')).slice(0, 80),
+        ...(profile['prompt-post-processing'] === SINGLE_USER_MESSAGE ? { single: true } : {}),
     }));
     if (!connectionConfigured(settings, { kind: 'active' })) return { active: null, hint: 'no_connection', profiles };
     try {
         const modules = await generationModules();
         const binding = captureNarrator(modules, directories, { kind: 'active' }, settings);
         const label = connectionLabel(modules.profiles.resolveGenerationProfile(directories, binding));
-        return { active: { label }, hint: null, profiles };
+        const single = promptProcessingOf(settings, binding) === SINGLE_USER_MESSAGE;
+        return { active: { label, ...(single ? { single: true } : {}) }, hint: null, profiles };
     } catch {
         return { active: null, hint: 'no_connection', profiles };
     }
