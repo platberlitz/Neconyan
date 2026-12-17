@@ -17,6 +17,7 @@ import {
     setTable,
     skipNarration,
     testing,
+    uploadCampaignArtAsset,
 } from '../src/boxes-and-kitties/service.js';
 import { featureRoot, campaignDir } from '../src/boxes-and-kitties/store/paths.js';
 import { eventsPath } from '../src/boxes-and-kitties/store/state.js';
@@ -192,7 +193,9 @@ test('a manual artwork assignment and a table change during the opening both sur
     testing.setGenerationModules(conn.modules);
     const { id, choices } = await begin(accountRoot);
     await conn.openingStarted;
-    const assetId = await landAutoArt(accountRoot, id);
+    const uploaded = await uploadCampaignArtAsset(accountRoot, id, { kind: 'background', slot: 'scene', data: `data:image/png;base64,${PNG.toString('base64')}`, mime: 'image/png', label: 'Hedge' });
+    const assetId = uploaded.slots.scene.assetId;
+    assert.equal(uploaded.assigned.asset.source, 'upload');
     const state = loadCampaign(featureRoot(accountRoot), id).state;
     await setTable(accountRoot, id, { seq: state.seq, writeForPlayer: !state.table?.writeForPlayer });
     gate.resolve();
