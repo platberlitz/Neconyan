@@ -4,11 +4,28 @@ import { isolateSettingsSaves, openPersonaEditor, openQuietChatForSmoke } from '
 
 test.setTimeout(180000);
 
+// Each document starts without a live copy of the previous row's image. Keep it
+// free of the settings routes below, since Playwright routing disables HTTP caching.
+async function portraitTransferSize(page, src) {
+    const tab = await page.context().newPage();
+    try {
+        await tab.goto('/img/user-default.png');
+        return await tab.evaluate(async src => {
+            const image = document.createElement('img');
+            image.src = src;
+            await image.decode();
+            return performance.getEntriesByName(image.src, 'resource')[0].transferSize;
+        }, src);
+    } finally {
+        await tab.close();
+    }
+}
+
 for (const phone of [true, false]) {
     test.describe(`Scenario Note avatars on ${phone ? 'phone' : 'desktop'}`, () => {
         test.use({ viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 }, isMobile: phone, hasTouch: phone });
 
-        test('stages uploads, preserves sent portraits and falls back after removal', async ({ page }) => {
+        test('reuses portraits, preserves sent ones after edits and falls back after removal', async ({ page }) => {
             page.setDefaultNavigationTimeout(90000);
             await isolateSettingsSaves(page, settings => {
                 settings.firstRun = false;
@@ -18,8 +35,13 @@ for (const phone of [true, false]) {
             });
             await openQuietChatForSmoke(page);
             await page.evaluate(async () => {
+                // The Persona drawer hides the chat. Start the isolated chat empty
+                // so its first portrait loads even on a preview with a long history.
+                await (await import('/script.js')).clearChat({ clearData: true });
                 const { power_user } = await import('/scripts/power-user.js');
                 const { user_avatar, setPersonaDescription } = await import('/scripts/personas.js');
+                // Keep both messages on screen when comparing their portraits.
+                power_user.aggressive_dom_unload = false;
                 power_user.personas[user_avatar] = 'Rin';
                 power_user.persona_descriptions[user_avatar] = {
                     description: 'A traveller who always finds a reason to stay.',
@@ -81,14 +103,41 @@ for (const phone of [true, false]) {
                 return { roleplay: roleplay.force_avatar, conversation: conversation.extra.scenario_avatar };
             });
             expect(snapshot).toEqual({ roleplay: portrait, conversation: portrait });
-            const sentPortrait = page.locator('#chat .mes[is_user="true"]').last().locator('.avatar img');
+            const sentRows = page.locator('#chat .mes[is_user="true"]');
+            const sentPortrait = sentRows.first().locator('.avatar img');
             await expect(sentPortrait).toHaveAttribute('src', portrait);
             await expect.poll(() => sentPortrait.evaluate(image => [image.naturalWidth, image.naturalHeight])).toEqual([1200, 1600]);
+            await portraitTransferSize(page, snapshot.roleplay);
+            expect(await portraitTransferSize(page, snapshot.conversation), 'no network check for the same portrait').toBe(0);
 
             await edit.click();
             await page.getByRole('button', { name: 'Remove avatar', exact: true }).click();
             await cancel.click();
             await expect(card.locator('img')).toHaveAttribute('src', portrait);
+
+            await edit.click();
+            await preview.evaluate(async image => {
+                await image.decode();
+                window.scenarioPreviewLoads = [];
+                image.addEventListener('load', () => window.scenarioPreviewLoads.push(image.getAttribute('src')));
+            });
+            await upload.setInputFiles('../public/img/user-default.png');
+            await expect(preview).not.toHaveAttribute('src', portrait);
+            const replacement = await preview.getAttribute('src');
+            await expect.poll(() => page.evaluate(() => window.scenarioPreviewLoads)).toEqual([replacement]);
+            await save.click();
+            await expect(card.locator('img')).toHaveAttribute('src', replacement);
+            const nextPortrait = await page.evaluate(async () => {
+                const core = await import('/script.js');
+                const conversation = await import('/scripts/neconyan-conversation/personas.js');
+                await core.sendMessageAsUser('Replacement portrait', '');
+                return conversation.getConversationScenarioAvatar();
+            });
+            expect(nextPortrait).toBe(replacement);
+            await expect(sentRows).toHaveCount(2);
+            await expect(sentRows.last().locator('.avatar img')).toHaveAttribute('src', replacement);
+            await expect(sentPortrait).toHaveAttribute('src', portrait);
+
             await edit.click();
             await page.getByRole('button', { name: 'Remove avatar', exact: true }).click();
             await save.click();
