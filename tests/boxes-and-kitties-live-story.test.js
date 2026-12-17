@@ -341,6 +341,7 @@ describe('P2-06 inactive pages leave the keyboard order', () => {
         // A tap and then a scroll with no swipe (WebKit re-snapping after a layout change) keeps the page.
         pager.track.dispatch('touchstart');
         pager.track.dispatch('pointerdown');
+        pager.track.dispatch('touchend');
         pager.track.scrollLeft = 0;
         pager.track.dispatch('scrollend');
         expect(pager.index()).toBe(1);

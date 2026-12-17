@@ -35,7 +35,7 @@ export function createPager({
     let programmatic = false;
     let settleTimer = null;
     let touched = -1e9;
-    const touch = e => { if (e.type !== 'keydown' || e.target === track) touched = Date.now(); };
+    const touch = (e, t = e.type, n = Date.now()) => { if (t === 'touchend' ? n - touched < 1500 : t !== 'keydown' || e.target === track) touched = n; };
     const inputs = ['touchmove', 'touchend', 'wheel', 'keydown'];
 
     const track = h('div', {
