@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { setConfigFilePath } from '../src/util.js';
-import { beginDraft, createDraft, getDraft, requestWorld, testing } from '../src/boxes-and-kitties/service.js';
+import { beginDraft, choose, createDraft, getCampaign, getDraft, requestWorld, testing } from '../src/boxes-and-kitties/service.js';
 import { BUNDLED_GENRE_IDS, GENRES, genreSummaries, hasGenre, isCustomWorld, rulesFor, styleFor, validateGenre } from '../src/boxes-and-kitties/genres.js';
 import { OPEN_TABLE, OPEN_TABLE_ID } from '../src/boxes-and-kitties/rules/open-table.js';
 import { missingOpeningCast } from '../src/boxes-and-kitties/narration-verify.js';
 import { openingCastFor } from '../src/boxes-and-kitties/prompts/context.js';
-import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
+import { BK_OUTPUT_FLOOR, createStepContext } from '../src/boxes-and-kitties/run-step.js';
 import { loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { drawSurprise, surpriseOptions } from '../src/boxes-and-kitties/surprise.js';
@@ -211,4 +211,37 @@ test('a typed Surprise brief is the player\'s own world unless a pack is named',
     assert.equal(own.secondaryGenre, null);
     const named = drawSurprise({ seed: 'abcd1234abcd1234abcd1234abcd1234', draftId: 'bkdraft_1', options: surpriseOptions({ instructions: 'A rainy case', genres: ['noir-detective'] }) });
     assert.equal(named.genre, 'noir-detective');
+});
+
+test('custom world opening, turn and extraction requests keep the output floor and end on the player', async t => {
+    const { accountRoot } = setup(t);
+    const requests = [];
+    const world = fakeModel();
+    const story = ' Lamps glow over the Grand Bazaar while Nahida waits beside the fountain, and a scholar in a green hood watches you from the steps of the House of Daena.';
+    const generate = async request => {
+        const task = request.messages.map(message => message.content).join('\n');
+        if (Object.keys(SUMERU).some(marker => task.includes(marker))) return world.generate(request);
+        requests.push(request);
+        if (/scene-extract/.test(request.stepNamespace)) return { text: 'location: Sumeru City\nnewPerson: Layla | student | sleepy eyes | quiet', model: 'fake' };
+        return { text: story, model: 'fake' };
+    };
+    testing.setNarrator({ generate, binding: world.binding });
+    const created = await createDraft(accountRoot, { genre: OPEN_TABLE_ID, premise: { setting: 'Sumeru City', objective: 'Wake the sleepers' } });
+    const { id, revision } = created.body.draft;
+    await requestWorld(accountRoot, id, { revision });
+    await testing.idle();
+    const begun = await beginDraft(accountRoot, id, { revision, ...BEGIN });
+    await testing.idle();
+    const campaignId = begun.body.campaignId;
+    const opened = await getCampaign(accountRoot, campaignId);
+    await choose(accountRoot, campaignId, { seq: opened.state.seq, choiceId: opened.state.choices.offered[0].id });
+    await testing.idle();
+
+    const steps = new Set(requests.map(request => String(request.stepNamespace).split(':').at(-1)));
+    assert.ok([...steps].some(step => /opening/.test(step)), [...steps].join(', '));
+    assert.ok(steps.has('narration') || [...steps].some(step => /turn|narration/.test(step)), [...steps].join(', '));
+    for (const request of requests) {
+        assert.ok(request.maxTokens >= BK_OUTPUT_FLOOR, `${request.stepNamespace} asked for ${request.maxTokens}`);
+        assert.equal(request.messages.at(-1).role, 'user', `${request.stepNamespace} ended on ${request.messages.at(-1).role}`);
+    }
 });
