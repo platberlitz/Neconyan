@@ -117,6 +117,7 @@
 - Inline links and inline code now stay readable when a very pale or dark **Accent Profile** is used on matching light or dark themes.
 - Reopening a one-message chat no longer recounts the greeting in **MacroEnhanced** (**This chat**'s character message counter and **{{charmsgcount}}**) or schedules an unnecessary chat save when switching chats.
 - **NanoGPT** now shows sampling controls for the selected model and provider. When the list is incomplete, you can still adjust **Temperature** and **Top P** where the model allows them, with a note that the provider may skip them.
+- Reopening a chat with only a greeting no longer saves it again or triggers **React to current roleplay**. On desktop, the first **Lorebook** entry tab opens with the editor so the controls stay put.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -260,6 +261,7 @@
 - PR #1258 (2026-12-16) `fix(nanogpt): match sampling controls to the selected providers`
 - PR #1259 (2026-12-16) `fix(home): conceal Home when Meower or Story Mode opens`
 - PR #1260 (2026-12-16) `fix(markdown): skip unused showdown scans and calibrate redos guard`
+- PR #1261 (2026-12-17) `fix: leave saved greetings alone and stop the Lorebook editor jumping`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

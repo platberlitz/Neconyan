@@ -326,7 +326,7 @@ async function quietChatForSmoke(page) {
 const pagesSkippingTour = new WeakSet();
 
 export async function openQuietChatForSmoke(page, options = {}) {
-    const { chatSaveDelayMs = 0, selectCharacter = true, realChatSaves = false } = options;
+    const { chatSaveDelayMs = 0, selectCharacter = true, realChatSaves = false, url = APP_URL } = options;
     if (!realChatSaves) {
         const storage = createMockRoleplayStore(() => null, { realReads: true });
         await page.route('**/api/chats/save', async route => {
@@ -335,7 +335,7 @@ export async function openQuietChatForSmoke(page, options = {}) {
         });
     }
 
-    await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction('document.getElementById("preloader") === null', undefined, { timeout: 60000 });
     await quietChatForSmoke(page);
     await dismissOnboardingIfPresent(page);

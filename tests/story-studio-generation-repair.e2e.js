@@ -1,21 +1,20 @@
 /* global window */
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { test as disposableTest, waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
 import { withStoryProviders } from './story-studio-providers.js';
 
-test.use({ serviceWorkers: 'block' });
-test.setTimeout(120000);
-
-let cleanupAccount;
-test.afterEach(async ({ page }) => {
-    if (cleanupAccount) {
-        const cleanup = cleanupAccount;
-        cleanupAccount = null;
-        await page.close();
-        await cleanup();
-    }
+// A shared account can send background Conversation summaries to the active
+// provider. Keep one short Conversation here so opening a saved greeting still
+// exercises the same path, without inheriting other tests' messages.
+const test = disposableTest.extend({
+    page: async ({ app }, use) => {
+        const account = await app.account();
+        await use(await account.context.newPage());
+    },
 });
+test.setTimeout(120000);
 
 async function openStudio(page, providers, { native = false, wholePassage = false } = {}) {
     const { active, bound } = providers;
@@ -29,23 +28,13 @@ async function openStudio(page, providers, { native = false, wholePassage = fals
     };
     const envelope = async () => (await post('/api/settings/get', {})).json();
     const initial = await envelope();
-    const original = JSON.parse(initial.settings);
-    const settings = structuredClone(original);
-    const created = [];
+    const settings = JSON.parse(initial.settings);
     const cards = [];
-    cleanupAccount = async () => {
-        const latest = JSON.parse((await envelope()).settings);
-        await post('/api/settings/save', { ...original, _version: latest._version, _settingsRevision: latest._settingsRevision, _conversationOmitted: true });
-        for (const name of created) await post('/api/presets/delete', { apiId: 'openai', name });
-        // Only cards allocated by this test may be removed.
-        for (const avatar of cards) await post('/api/characters/delete', { avatar_url: avatar, delete_chats: true });
-    };
     // The native active generator requires the server's settings acknowledgement.
     for (const provider of [active, bound]) {
         expect(initial.openai_setting_names ?? []).not.toContain(provider.preset);
         await post('/api/presets/save', { apiId: 'openai', name: provider.preset,
             preset: { temp_openai: provider === bound ? 0.38 : 0.61 } });
-        created.push(provider.preset);
     }
     settings.main_api = 'openai';
     settings.oai_settings = { ...settings.oai_settings, chat_completion_source: 'custom', stream_openai: false, temp_openai: 0.61,
@@ -89,7 +78,8 @@ async function openStudio(page, providers, { native = false, wholePassage = fals
         if (native && cards.includes(body.source?.locator?.avatar)) return route.continue();
         return route.fulfill({ status: 400, json: { error: 'Synthetic refusal' } });
     });
-    await openQuietChatForSmoke(page, { selectCharacter: !native });
+    await openQuietChatForSmoke(page, { url: '/', selectCharacter: !native });
+    await waitForAgentsFirstStart(page);
     if (native) {
         await page.unroute('**/api/chats/save');
         await openSavedStudioChat(page, cards[0], filename);
@@ -236,6 +226,15 @@ test('a bound native passage survives refused Retry and Story prompts stay out o
         expect(original.at(-1).mes).toContain('The bell rang at the pier.');
         expect(original.at(-1).extra.story_mode.cuts).toHaveLength(1);
         const untouched = (await fixture.read(fixture.cards[1])).at(-1);
+        const greetingRequests = [];
+        page.on('request', request => {
+            if (request.url().endsWith('/api/chats/save') && request.postDataJSON().avatar_url === fixture.cards[1]) {
+                greetingRequests.push('save');
+            }
+            if (request.url().endsWith('/api/neconyan-conversation/aside/event') && request.postDataJSON().source.locator.avatar === fixture.cards[1]) {
+                greetingRequests.push('reaction');
+            }
+        });
         await openSavedStudioChat(page, fixture.cards[1], fixture.filename);
         expect(await page.evaluate(() => window.studioFixture.api.retry())).toBe(false);
         await openSavedStudioChat(page, fixture.cards[0], fixture.filename);
@@ -244,6 +243,7 @@ test('a bound native passage survives refused Retry and Story prompts stay out o
             api.ctx().extensionSettings.connectionManager.profiles = [];
             return api.retry();
         })).toBe(false);
+        expect(greetingRequests).toEqual([]);
         expect((await fixture.read(fixture.cards[0])).at(-1)).toEqual(original.at(-1));
         expect((await fixture.read(fixture.cards[1])).at(-1)).toEqual(untouched);
         expect(bound.calls).toHaveLength(1);
@@ -400,9 +400,16 @@ for (const change of ['same-name profile', 'new destination', 'edited preset']) 
             let failure;
             let stage = 'waiting for the Story swipe submission';
             await page.route('**/api/roleplay/workflow/submit', async route => {
+                let resume;
                 try {
                     submitted = route.request().postDataJSON();
                     stage = 'changing the saved settings';
+                    // Retry has already built its request. Finish pending page saves
+                    // and keep autosave out of the external edit until admission.
+                    resume = await page.evaluateHandle(async () => {
+                        const { pauseSettingsForAccountImport } = await import('/script.js');
+                        return pauseSettingsForAccountImport({ flush: false });
+                    });
                     const settings = JSON.parse((await fixture.envelope()).settings);
                     const profile = settings.extension_settings.connectionManager.profiles.find(p => p.id === 'studio-bound');
                     if (change === 'same-name profile') Object.assign(profile, { id: 'another-id', name: 'studio-bound', model: active.model, 'api-url': active.url });
@@ -418,6 +425,9 @@ for (const change of ['same-name profile', 'new destination', 'edited preset']) 
                 } catch (error) {
                     failure = new Error(`${change} failed while ${stage}`, { cause: error });
                     await route.fulfill({ status: 400, json: { error: 'Fixture could not exercise admission.' } }).catch(() => {});
+                } finally {
+                    await resume?.evaluate(release => release());
+                    await resume?.dispose();
                 }
             }, { times: 1 });
             await page.evaluate(() => {
