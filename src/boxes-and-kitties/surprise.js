@@ -8,8 +8,10 @@
 import { BUNDLED_GENRE_IDS, GENRES, genreFor } from './genres.js';
 import { pickIndex, rollFor } from './rules/dice.js';
 import { SCENARIO_SCHEMA } from './scenarios.js';
+import { normaliseCustomPrompt } from './prompts/sanitise.js';
 
 export const SURPRISE_SOURCE = 'surprise';
+export const SURPRISE_BRIEF_MAX = 2000;
 export const SECONDARY_CHANCE = 30;
 export const SURPRISE_TIERS = Object.freeze(['housecat', 'alley-cat', 'feral']);
 export const SURPRISE_PLACES = 6;
@@ -110,12 +112,32 @@ function allowedGenres(genres) {
  */
 export function surpriseOptions(options = {}, gmIds = []) {
     const genres = allowedGenres(options?.genres);
-    return {
+    const picked = {
         genres: genres.length === BUNDLED_GENRE_IDS.length ? [] : genres,
         gm: options?.gm === true && gmIds.length > 0,
         tier: options?.tier === true,
         ironcat: options?.tier === true && options?.ironcat === true,
     };
+    // A typed brief makes the surprise a directed one: the model writes the
+    // whole premise from the brief, and a failure is shown rather than hidden.
+    const instructions = typeof options?.instructions === 'string'
+        ? normaliseCustomPrompt(options.instructions, SURPRISE_BRIEF_MAX)
+        : '';
+    if (!instructions) return picked;
+    picked.instructions = instructions;
+    if (options.random === true) picked.random = true;
+    if (options.stock === true) picked.stock = true;
+    const setup = options.setup;
+    if (setup && typeof setup === 'object') {
+        const books = Array.isArray(setup.lore?.books) ? setup.lore.books.filter(book => typeof book === 'string' && book).slice(0, 6) : [];
+        const cast = setup.castSelection;
+        picked.setup = {
+            gmInStory: setup.gmInStory === true,
+            ...(cast?.id ? { castSelection: { id: cast.id, revision: cast.revision, manifestHash: cast.manifestHash } } : {}),
+            ...(books.length ? { lore: { books, pathfinder: setup.lore.pathfinder !== false } } : {}),
+        };
+    }
+    return picked;
 }
 
 /**
@@ -255,11 +277,11 @@ export function surpriseScenario(draws, words) {
             objective: words.objective,
             threat: words.threat,
         },
-        notes: '',
+        notes: words.notes ?? '',
         locks: { genre: false, length: false, tier: false },
         seeds: {
-            locations: draws.places.map(place => capital(place).slice(0, 48)),
-            cast: draws.cast.map(person => ({ name: person.name, role: person.kind === 'local' ? 'local' : person.kind.slice(0, 60), disposition: person.disposition })),
+            locations: (words.places ?? draws.places).map(place => capital(place).slice(0, 48)),
+            cast: words.locals ?? draws.cast.map(person => ({ name: person.name, role: person.kind === 'local' ? 'local' : person.kind.slice(0, 60), disposition: person.disposition })),
         },
         prebuiltWorld: null,
         spoilerSealed: true,

@@ -101,7 +101,8 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root .bk-scn-empty { grid-column: 1 / -1; margin: 0; padding: 0.5rem 0; }
 #bk-root .bk-scn-status { min-height: 1.25rem; margin: 0; font-size: 0.875rem; }
 #bk-root .bk-world-progress { margin: 0; font-size: 0.9375rem; }
-#bk-root .bk-srp { display: grid; gap: 0.875rem; }
+#bk-root :is(.bk-srp, .bk-srp-extras, .bk-srp-failed) { display: grid; gap: 0.875rem; }
+#bk-root .bk-srp-extras:empty { display: none; }
 #bk-root .bk-srp-set { display: grid; gap: 0.375rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 #bk-root .bk-srp-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: 0.25rem 0.75rem; }
 #bk-root .bk-srp-tick { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; font-size: 0.9375rem; cursor: pointer; }

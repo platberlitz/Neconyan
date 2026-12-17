@@ -981,4 +981,7 @@ export const refreshedKnowledgeCases = [
     ['What do the layout miniatures and Solo + rail mean in Boxes & Kitties Table Studio?', 'bk.studio-prompts-perf', 'live miniature of that layout'],
     ['Why is there a slim roll strip instead of the big roll card on my Boxes & Kitties phone table?', 'bk.studio-prompts-perf', 'slim roll strip you tap for the full check breakdown'],
     ['How do I use Frame the face so my uploaded sprite matches the Game Master face size in Boxes & Kitties?', 'bk.cast-persona-sprites', 'Frame the face sets Face top and Face height'],
+    ['How does the Generate button work in Make your own scenario in Boxes & Kitties?', 'bk.setup-generate-surprise', 'nothing changes until you tap Use suggestion'],
+    ['Can I give Surprise Me a brief like a fandom or premise in Boxes & Kitties?', 'bk.setup-generate-surprise', 'What kind of world, fandom or premise do you want?'],
+    ['How many main characters can start in my party in Boxes & Kitties?', 'bk.setup-generate-surprise', 'Mark up to three characters as Main character'],
 ];

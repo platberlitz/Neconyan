@@ -181,6 +181,10 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         onSettings: openStoryteller,
     });
     const begin = button('Begin', { variant: 'primary', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
+    // Surprise Me borrows the lorebook and main character drawers while its tab is open.
+    const srpSlot = h('div', { class: 'bk-srp-extras' });
+    let surprising = false;
+    let onStory = true;
     const gallery = createScenarioGallery({
         scenarios: listed,
         genres,
@@ -188,6 +192,15 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         useArtPacks: draft.useArtPacks,
         onPick: (picked, meta) => pickScenario(picked, meta),
         onEdit: scenario => void openEditor(scenario),
+        srp: {
+            slot: srpSlot,
+            onTab: on => { surprising = on; dock(); },
+            context: () => ({
+                gmInStory: draft.gmInStory,
+                castSelection: draft.castSelection?.count ? { id: draft.castSelection.id, revision: draft.castSelection.revision, manifestHash: draft.castSelection.manifestHash } : undefined,
+                lore: draft.loreBooks.length ? { books: draft.loreBooks, pathfinder: draft.lorePathfinder } : undefined,
+            }),
+        },
     });
 
     const gmOutfitHint = h('div', { class: 'bk-gm-outfit-hint', hidden: true });
@@ -460,6 +473,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         class: 'bk-accept-box',
         onchange: event => {
             draft.gmInStory = event.target.checked;
+            castPicker?.setAuthoredCompanion(draft.gmInStory);
             refreshTerms();
         },
     });
@@ -765,6 +779,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const castPickerHost = h('div', { class: 'bk-setup-cast-host' });
     const castPickerBadge = h('span', { class: 'bk-setup-cast-badge', text: '' });
     let castPickerMounted = false;
+    let castPicker = null;
     const castPickerDrawer = h('details', {
         class: 'bk-setup-extra bk-setup-cast-drawer',
         dataset: { bkSetupExtra: 'cast' },
@@ -773,9 +788,10 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             castPickerMounted = true;
             import('../components/cast-picker.js').then(mod => {
                 if (signal?.aborted) return;
-                const pickerInstance = mod.createCastPicker({
+                const pickerInstance = castPicker = mod.createCastPicker({
                     api,
                     signal,
+                    hasAuthoredCompanion: draft.gmInStory,
                     onChange: next => {
                         draft.castSelection = next;
                         castPickerBadge.textContent = next && next.count > 0 ? `${next.count} selected` : '';
@@ -795,6 +811,16 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ]),
         h('div', { class: 'bk-setup-extra-body' }, [castPickerHost]),
     ]);
+    const loreDrawer = extraDrawer('Lorebooks (optional)', 'lore', loreField);
+    const docked = [loreDrawer, castPickerDrawer].filter(Boolean).map(node => [node, h('i', { hidden: true })]);
+    function dock() {
+        for (const [node, mark] of docked) {
+            if (surprising && onStory) {
+                if (!mark.parentNode) node.replaceWith(mark);
+                srpSlot.append(node);
+            } else mark.replaceWith(node);
+        }
+    }
 
     archetypeField = choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, (id, meta) => {
         draft.archetype = id;
@@ -843,7 +869,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     extraDrawer('Story & prose', 'story', storyField),
                     extraDrawer('Prose, polish & banned names', 'prose', proseField),
                     extraDrawer('Trope Guard (optional)', 'trope-guard', tropeGuardField),
-                    extraDrawer('Lorebooks (optional)', 'lore', loreField),
+                    loreDrawer,
                     extraDrawer('Web Search (optional)', 'web', webSearchField),
                     extraDrawer('What the table shows', 'views', viewsField),
                     extraDrawer('Rules & narrator notes', 'prompt', promptField),
@@ -896,6 +922,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             render: () => h('div', { class: 'bk-setup-step', dataset: { bkSetupStepPanel: step.id } }, step.nodes),
         })),
         onChange: index => {
+            onStory = index === 0;
+            dock();
             stepButtons.forEach((btn, idx) => btn.setAttribute('aria-current', idx === index ? 'step' : 'false'));
             advance.scrollStepTop(wizardSteps);
         },

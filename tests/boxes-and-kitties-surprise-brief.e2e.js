@@ -1,0 +1,210 @@
+/* global document */
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+
+// Surprise Me with a typed brief: the player describes the world they want, attaches a lorebook
+// and picks up to three main characters on the Surprise tab. The current connection writes the
+// premise from the brief; a provider error keeps the brief, shows the real error and offers
+// Retry or an offline adventure, and the chosen main characters join the party from turn 1.
+
+test.describe.configure({ mode: 'serial' });
+
+const GALLERY = `${ROOT} .bk-scn-gallery`;
+const PANEL = `${GALLERY} .bk-srp`;
+const DENIED = 'Incorrect API key provided (fixture-401)';
+const BRIEF = 'A harbour mystery set in Liyue during Lantern Rite, with smugglers under the pier.';
+const BOOK = 'Liyue Lantern Notes';
+const LORE = 'Lantern Rite fills Liyue Harbour with floating lanterns for three nights.';
+const LEADS = ['Ayla Brook', 'Corin Vale', 'Mira Quill'];
+const EXTRA = 'Tobin Reed';
+const WORDS = {
+    genre: 'cosy-mystery',
+    title: 'Lanterns Over the Pier',
+    pitch: 'Someone is smuggling under the pier while the harbour celebrates. Find them before the last lantern rises.',
+    setting: 'Liyue Harbour during Lantern Rite, crowded piers and lantern stalls.',
+    playerRole: 'A harbour clerk with a good memory for faces.',
+    objective: 'Expose the smugglers before the final night of Lantern Rite.',
+    threat: 'A smuggling ring that hides cargo inside lantern crates.',
+    places: ['Lantern Pier', 'Customs House', 'Chiwang Terrace', 'Feiyun Slope'],
+    locals: [{ name: 'Old Shen', role: 'lantern maker' }, { name: 'Lady Wen', role: 'harbour official' }],
+};
+
+function promptOf(body) {
+    return (body.messages || []).map(message => String(message?.content || '')).join('\n');
+}
+
+function reply(body, content) {
+    return { id: `srp-${Date.now()}`, object: 'chat.completion', model: body.model,
+        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] };
+}
+
+function collectParty(page) {
+    const seen = [];
+    page.on('response', async response => {
+        if (!new URL(response.url()).pathname.startsWith('/api/boxes-and-kitties/campaigns')) return;
+        try {
+            const found = [];
+            const walk = value => {
+                if (Array.isArray(value)) value.forEach(walk);
+                else if (value && typeof value === 'object') {
+                    if (Array.isArray(value.party?.active)) found.push(value.party.active.map(member => member?.name));
+                    Object.values(value).forEach(walk);
+                }
+            };
+            walk(await response.json());
+            seen.push(...found);
+        } catch {
+            // Not JSON; nothing to read.
+        }
+    });
+    return seen;
+}
+
+for (const device of ['phone', 'desktop']) {
+    test(`Surprise Me brief with lorebooks and main characters on ${device}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const phone = device === 'phone';
+        const worlds = path.join(app.dataRoot, 'default-user', 'worlds');
+        fs.mkdirSync(worlds, { recursive: true });
+        fs.writeFileSync(path.join(worlds, `${BOOK}.json`), JSON.stringify({
+            entries: { 0: { uid: 0, key: [], comment: 'Lantern Rite', content: LORE, constant: true, disable: false, order: 100 } },
+        }));
+        const { account, page } = await openAccount(app, {
+            phone,
+            activeConnection: true,
+            configureSettings: saved => {
+                saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+                saved.oai_settings.openai_max_tokens = 300;
+            },
+        });
+        for (const name of [...LEADS, EXTRA]) {
+            const created = await account.context.request.post('/api/characters/create', {
+                headers: account.headers,
+                data: { ch_name: name, description: `${name} knows every alley of the harbour.` },
+            });
+            expect(created.ok(), await created.text()).toBe(true);
+        }
+        const errors = [];
+        page.on('pageerror', error => errors.push(String(error?.message || error)));
+        const parties = collectParty(page);
+        const briefs = [];
+        app.provider.mode.reply = body => {
+            const prompt = promptOf(body);
+            if (!prompt.includes('from the player\'s brief')) return reply(body, 'not json');
+            briefs.push(body);
+            return reply(body, JSON.stringify(WORDS));
+        };
+
+        await openMode(page);
+        await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+        await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+        await press(page, page.locator(`${GALLERY} .bk-gm-tab[data-bk-scn-tab='surprise']`), phone);
+        await expect(page.locator(PANEL)).toBeVisible();
+
+        // The brief box comes first; the genre choice appears once there is a brief.
+        const brief = page.locator(`${PANEL} [data-bk-surprise-instructions]`);
+        await expect(page.locator(`${PANEL} label[for='bk-srp-brief']`)).toHaveText('What kind of world, fandom or premise do you want?');
+        await expect(brief).toHaveAttribute('maxlength', '2000');
+        await expect(brief).toHaveAttribute('placeholder', 'A harbour mystery set in Genshin Impact\'s Liyue during Lantern Rite…');
+        const mode = page.locator(`${PANEL} [data-bk-surprise-genre]`);
+        await expect(mode).toBeHidden();
+        await brief.fill(BRIEF);
+        await expect(mode).toBeVisible();
+        await expect(mode).toHaveValue('custom');
+        expect(await mode.locator('option').allTextContents()).toEqual(['Any / Custom world', 'Random genre']);
+
+        // Lorebooks and main characters sit on the Surprise tab itself.
+        const extras = page.locator(`${PANEL} .bk-srp-extras`);
+        const lore = extras.locator('details[data-bk-setup-extra=\'lore\']');
+        const cast = extras.locator('details[data-bk-setup-extra=\'cast\']');
+        await expect(lore).toBeVisible();
+        await expect(cast).toBeVisible();
+        await press(page, lore.locator('summary'), phone);
+        await press(page, lore.locator(`input[data-bk-lore-book="${BOOK}"]`), phone);
+        await expect(lore.locator(`input[data-bk-lore-book="${BOOK}"]`)).toBeChecked();
+        await press(page, cast.locator('summary'), phone);
+        const rowOf = name => cast.locator('.bk-cast-picker-row').filter({ hasText: name });
+        for (const name of [...LEADS, EXTRA]) {
+            await expect(rowOf(name)).toBeVisible({ timeout: 15000 });
+            await press(page, rowOf(name).locator('.bk-cast-picker-option'), phone);
+            await expect(rowOf(name).locator('.bk-cast-role-toggle')).toBeEnabled();
+        }
+        for (const name of LEADS) {
+            await press(page, rowOf(name).locator('.bk-cast-role-toggle'), phone);
+            await expect(rowOf(name).locator('.bk-cast-role-toggle')).toHaveText('Main character');
+        }
+        // A fourth main character is over the cap while the Game Master stays out of the party.
+        await expect(rowOf(EXTRA).locator('.bk-cast-role-toggle')).toHaveText('Guest');
+        await expect(rowOf(EXTRA).locator('.bk-cast-role-toggle')).toBeDisabled();
+        expect(await layoutProblems(page)).toEqual([]);
+        await page.evaluate(() => document.querySelector('#bk-root .bk-srp-extras')?.scrollIntoView({ block: 'start' }));
+        await screenshot(page, info, `${device}-surprise-brief-setup`);
+
+        // Draw: one request that carries the brief, the lore and the three main characters.
+        await press(page, page.locator(`${PANEL} .bk-srp-draw`), phone);
+        const sealed = page.locator(`${PANEL} .bk-srp-card`);
+        await expect(sealed).toBeVisible({ timeout: 60000 });
+        await expect(sealed.locator('.bk-scn-title')).toHaveText(WORDS.title);
+        expect(briefs).toHaveLength(1);
+        const sent = promptOf(briefs[0]);
+        expect(sent).toContain(BRIEF);
+        expect(sent).toContain(LORE);
+        for (const name of LEADS) expect(sent).toContain(name);
+        expect(sent).not.toContain(EXTRA);
+        expect(briefs[0].messages.at(-1).role).toBe('user');
+        expect(briefs[0].max_tokens ?? briefs[0].max_completion_tokens).toBeGreaterThanOrEqual(16384);
+        await expect(brief).toHaveValue(BRIEF);
+        expect(await layoutProblems(page)).toEqual([]);
+        await page.evaluate(() => document.querySelector('#bk-root .bk-srp-card')?.scrollIntoView({ block: 'end' }));
+        await screenshot(page, info, `${device}-surprise-brief-drawn`);
+
+        // A provider error keeps the brief and says what went wrong, with Retry and an offline adventure.
+        app.provider.mode.httpError = { status: 401, body: { error: { message: DENIED, type: 'invalid_request_error' } } };
+        try {
+            await press(page, page.locator(`${PANEL} .bk-srp-draw`), phone);
+            const failed = page.locator(`${PANEL} .bk-srp-failed`);
+            await expect(failed.locator('[role=\'alert\']')).toContainText(DENIED, { timeout: 60000 });
+            await expect(failed.locator('[role=\'alert\']')).toContainText('Your brief is kept.');
+            await expect(brief).toHaveValue(BRIEF);
+            await expect(failed.locator('.bk-srp-retry')).toHaveText('Retry');
+            await expect(failed.locator('.bk-srp-stock')).toHaveText('Use an offline adventure');
+            expect(await layoutProblems(page)).toEqual([]);
+            await page.evaluate(() => document.querySelector('#bk-root .bk-srp-failed')?.scrollIntoView({ block: 'end' }));
+            await screenshot(page, info, `${device}-surprise-brief-error`);
+
+            // The offline adventure needs no model.
+            await press(page, failed.locator('.bk-srp-stock'), phone);
+            await expect(sealed).toBeVisible({ timeout: 60000 });
+            await expect(failed).toHaveCount(0);
+        } finally {
+            app.provider.mode.httpError = null;
+        }
+
+        // Retry after another failure writes from the brief again.
+        app.provider.mode.httpError = { status: 401, body: { error: { message: DENIED, type: 'invalid_request_error' } } };
+        try {
+            await press(page, page.locator(`${PANEL} .bk-srp-draw`), phone);
+            await expect(page.locator(`${PANEL} .bk-srp-failed [role='alert']`)).toContainText(DENIED, { timeout: 60000 });
+        } finally {
+            app.provider.mode.httpError = null;
+        }
+        await press(page, page.locator(`${PANEL} .bk-srp-retry`), phone);
+        await expect(sealed.locator('.bk-scn-title')).toHaveText(WORDS.title, { timeout: 60000 });
+        await expect(page.locator(`${ROOT} .bk-terms`)).toContainText(`Scenario: ${WORDS.title}`);
+
+        // Begin: the three main characters are the active party from the first turn.
+        await goToSetupStep(page, 'character', phone);
+        await page.locator('#bk-setup-name').fill('Lin Qiao');
+        await goToSetupStep(page, 'terms', phone);
+        await press(page, page.locator('#bk-setup-accept'), phone);
+        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 90000 });
+        await waitForChoices(page);
+        await expect.poll(() => parties.findLast(names => names.length)?.toSorted() ?? [], { timeout: 30000 })
+            .toEqual([...LEADS].sort());
+        expect(errors).toEqual([]);
+    });
+}

@@ -34,13 +34,20 @@ export function sealedWorldView(world) {
  * @param {{roll: number, ready: boolean, options: object, draws: object}} surprise
  */
 export function surpriseView(surprise) {
-    const { roll, ready, options, draws, notice } = surprise;
+    const { roll, ready, options, draws, notice, failed } = surprise;
+    // The typed brief and the setup snapshot stay on the server.
+    const shown = { ...options };
+    const brief = Boolean(shown.instructions);
+    delete shown.instructions;
+    delete shown.setup;
     return {
         roll,
         ready,
-        options: clone(options),
+        options: clone(shown),
         picks: { gm: draws.gm ?? null, tier: draws.tier ?? null },
+        ...(brief ? { brief: true } : {}),
         ...(notice?.reason ? { notice: clone(notice) } : {}),
+        ...(failed?.reason ? { failed: clone(failed) } : {}),
     };
 }
 

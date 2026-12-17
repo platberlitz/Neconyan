@@ -271,6 +271,7 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 @media (max-width: 768px) {
     #bk-root .bk-cast-picker-row { flex-wrap: wrap; }
     #bk-root .bk-cast-role-toggle { width: 100%; }
+    #bk-root .bk-cast-tag-chip { min-width: 44px; min-height: 44px; }
 }
 
 /* Wave 3: Bubble Themes & Automatic Comic-Style Speech Cues */

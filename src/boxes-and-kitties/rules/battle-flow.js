@@ -4,13 +4,15 @@ import { SCAR_MAX_HEALTH_COST } from './constants.js';
 import { battleTurns, createBattle, encounterById, encounterFor, PC_ID, resolveRound, scarCost } from './battle.js';
 import { evaluateEnding } from './endings.js';
 import { frameFor } from './frames.js';
-import { gmMember, GM_MEMBER_IDS } from './party.js';
+import { allyMember, gmMember, GM_MEMBER_IDS } from './party.js';
 import { PlayError } from './play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers } from './powers.js';
 import { applyPreview, event } from './preview.js';
 import { rewardAllyEvents, starterMembers } from './recruits.js';
 import { battleTemplate } from '../templates/battle-narration.js';
 import { MAX_ACTIVE_MEMBERS, STANCES } from './tables/battle-v1.js';
+
+const LEAD_ROLES = Object.freeze(['striker', 'support', 'controller']);
 
 const SCAR_GROUPS = Object.freeze({ health: 'combat', resolve: 'social' });
 
@@ -27,7 +29,7 @@ function withDraws(data, ctx) {
  * Events that set up the party and the frozen power sheet at Begin (spec 14.9, 14.11).
  * The sheet is clamped and hashed once here and never changes afterwards (INV-20).
  */
-export function beginEvents(state, game, { powers = null, frozenPowers = null, companion = null } = {}) {
+export function beginEvents(state, game, { powers = null, frozenPowers = null, companion = null, leads = [] } = {}) {
     const genreId = game.genreId ?? 'cosmic-horror';
     const frozen = frozenPowers ?? freezePowers(clampPowerSheet(powers, budgetFor(game.tierId), { genreId }));
     const events = [event('powers.frozen', state.turn, {
@@ -42,6 +44,8 @@ export function beginEvents(state, game, { powers = null, frozenPowers = null, c
         if (!GM_MEMBER_IDS.includes(companion)) throw new TypeError(`Unknown companion: ${companion}`);
         members.push(gmMember(companion, { tierId: game.tierId, genreId }));
     }
+    // The player's chosen main characters travel from turn one, ahead of the world's own starters.
+    leads.forEach((lead, index) => members.push(allyMember({ id: lead.id, name: lead.name, role: LEAD_ROLES[index % LEAD_ROLES.length] }, { tierId: game.tierId, genreId })));
     members.push(...starterMembers(game.world, { tierId: game.tierId, genreId }));
     for (const member of members.slice(0, MAX_ACTIVE_MEMBERS)) {
         events.push(event('ally.joined', state.turn, { member, from: 'start' }));

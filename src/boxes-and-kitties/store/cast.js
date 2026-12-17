@@ -13,7 +13,7 @@ import { StoreError, campaignAsset, campaignFile, castSelectionPath, newId } fro
 import { CAST_SCHEMA, CAST_SELECTION_SCHEMA } from './schemas.js';
 
 export const CAST_ROLES = Object.freeze(['guest', 'starter']);
-export const MAX_CAST_STARTERS = 2;
+export const MAX_CAST_STARTERS = 3;
 export const MAX_ITEMS_PER_MUTATION = 100;
 export const GUEST_PROMPT_TOKEN_CAP = 768;
 export const FOCUSED_GUEST_TOKEN_CAP = 192;

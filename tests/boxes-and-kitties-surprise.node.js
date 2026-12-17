@@ -201,6 +201,69 @@ test('the picks the player handed over decide the difficulty and the Game Master
     assert.equal(loaded.campaign.frozen.scenario.source, 'surprise');
 });
 
+const BRIEF = 'A harbour mystery set in Liyue during Lantern Rite';
+
+const BRIEF_WORDS = Object.freeze({
+    ...MODEL_WORDS,
+    genre: 'cosy-mystery',
+    places: ['Yujing Terrace', 'Chihu Rock', 'Wangshu Inn', 'Feiyun Slope'],
+    locals: [{ name: 'Old Wen', role: 'lantern maker' }, { name: 'Mei', role: 'dock clerk' }],
+});
+
+test('a typed brief writes the premise from the brief and keeps it out of the view', async t => {
+    const { accountRoot, root } = setup(t);
+    const prompts = [];
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock' },
+        generate: async ({ messages }) => {
+            if (!messages.some(message => String(message.content).includes('from the player\'s brief'))) return { text: 'not json' };
+            prompts.push(messages);
+            return { text: JSON.stringify(BRIEF_WORDS).slice(1), model: 'fake' };
+        },
+    });
+    const { body } = await createDraft(accountRoot, { surprise: { instructions: BRIEF, setup: { gmInStory: false } } });
+    await testing.idle();
+    const view = await getDraft(accountRoot, body.draft.id);
+    const draft = readDraft(root, body.draft.id);
+    assert.equal(prompts.length, 1);
+    assert.equal(prompts[0].at(-1).role, 'user', 'the request never ends on an assistant message');
+    assert.ok(prompts[0].map(message => message.content).join('\n').includes(`Brief: ${BRIEF}`));
+    assert.equal(view.draft.surprise.ready, true);
+    assert.equal(view.draft.surprise.brief, true);
+    assert.equal(view.draft.scenario.title, MODEL_WORDS.title);
+    assert.equal(draft.scenario.genre, 'cosy-mystery', 'Any / Custom world lets the model pick the rules genre');
+    assert.deepEqual(draft.scenario.seeds.locations, BRIEF_WORDS.places);
+    assert.deepEqual(draft.scenario.seeds.cast.map(person => person.name), ['Old Wen', 'Mei']);
+    assert.ok(!JSON.stringify(view).includes(BRIEF), 'the brief stays on the server');
+    assert.equal(view.draft.surprise.options.instructions, undefined);
+});
+
+test('a failed brief keeps the brief, shows the real error and offers an offline adventure', async t => {
+    const { accountRoot, root } = setup(t);
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock' },
+        generate: async () => {
+            throw Object.assign(new Error('Incorrect API key provided (fixture-401)'), { status: 401 });
+        },
+    });
+    const { body } = await createDraft(accountRoot, { surprise: { instructions: BRIEF } });
+    await testing.idle();
+    const failed = await getDraft(accountRoot, body.draft.id);
+    assert.equal(failed.draft.surprise.ready, false);
+    assert.match(failed.draft.surprise.failed.detail, /HTTP 401: Incorrect API key provided \(fixture-401\)/);
+    assert.equal(readDraft(root, body.draft.id).surprise.options.instructions, BRIEF, 'the brief is kept');
+
+    const stock = await rerollSurprise(accountRoot, body.draft.id, { revision: failed.draft.revision, instructions: BRIEF, stock: true });
+    assert.equal(stock.status, 202);
+    await testing.idle();
+    const view = await getDraft(accountRoot, body.draft.id);
+    assert.equal(view.draft.surprise.ready, true);
+    assert.equal(view.draft.surprise.failed, undefined);
+    assert.equal(view.draft.worldReady, true);
+    assert.deepEqual(view.draft.stockUsed, ['all']);
+    assert.equal(readDraft(root, body.draft.id).surprise.source, 'template');
+});
+
 test('only a surprise can be drawn again', async t => {
     const { accountRoot } = setup(t);
     const { body } = await createDraft(accountRoot, { genre: 'wuxia' });

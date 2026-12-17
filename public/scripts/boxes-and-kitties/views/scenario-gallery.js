@@ -28,12 +28,8 @@ function slug(text) {
     return String(text || 'scenario').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'scenario';
 }
 
-/**
- * The scenario shelf on the New game page: the twelve bundled scenarios and
- * the player's own. Bundled ones are read-only; Customise makes an editable
- * copy. Picking a card only selects it; nothing is written until Begin.
- */
-export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit, useArtPacks = true }) {
+// Bundled scenarios are read-only (Customise copies them); nothing is written until Begin.
+export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit, useArtPacks = true, srp = {} }) {
     let bundled = Array.isArray(scenarios?.bundled) ? scenarios.bundled : [];
     let mine = Array.isArray(scenarios?.mine) ? scenarios.mine : [];
     let artPacksEnabled = useArtPacks !== false;
@@ -114,6 +110,8 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         api,
         setStatus,
         describe: { hue: hueStyle, art: artImage, meta: genreText },
+        context: srp.context,
+        slot: srp.slot,
         onCard: drawn => {
             const wasSurprise = Boolean(surpriseCard) && selected === surpriseCard.id;
             surpriseCard = drawn;
@@ -137,6 +135,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     function showTab(id) {
         tab = id;
         confirming = '';
+        srp.onTab?.(id === 'surprise');
         for (const other of tabButtons) other.setAttribute('aria-selected', String(other.dataset.bkScnTab === tab));
         render();
         if (tab === 'surprise' && surpriseCard && selected !== surpriseCard.id) {
@@ -173,8 +172,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         return guarded(async () => {
             setStatus('Making your copy.');
             const made = await api.copyScenario(card.id);
-            tab = 'mine';
-            for (const other of tabButtons) other.setAttribute('aria-selected', String(other.dataset.bkScnTab === tab));
+            showTab('mine');
             await refresh(made?.scenario?.id);
             setStatus(`${made?.scenario?.title || 'Your copy'} is in Mine.`);
             onEdit?.(made?.scenario || null);
@@ -219,8 +217,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                 return;
             }
             const made = await api.importScenario(raw);
-            tab = 'mine';
-            for (const other of tabButtons) other.setAttribute('aria-selected', String(other.dataset.bkScnTab === tab));
+            showTab('mine');
             await refresh(made?.scenario?.id);
             const trimmed = Array.isArray(made?.advisories) && made.advisories.length > 0;
             setStatus(trimmed
@@ -313,8 +310,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             surprise?.refreshArt?.();
         },
         showMine(id) {
-            tab = 'mine';
-            for (const other of tabButtons) other.setAttribute('aria-selected', String(other.dataset.bkScnTab === tab));
+            showTab('mine');
             return refresh(id);
         },
     };

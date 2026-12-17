@@ -15,13 +15,9 @@ function wait(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/**
- * Surprise Me: the server draws a sealed scenario from seeded tables and the
- * player sees only its title, pitch, genre and length. Drawing again is free
- * until Begin. The card handed to the setup page carries the draft id, never
- * the premise.
- */
-export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe }) {
+// Surprise Me draws a sealed scenario; the card shows only title, pitch, genre and length.
+// A brief asks the model for that world; it never falls back silently.
+export function createSurprisePanel({ genres = [], api, onCard, setStatus, describe, context, slot = null }) {
     const ticked = new Set();
     const options = { gm: false, tier: false, ironcat: false };
     let draftId = '';
@@ -33,6 +29,24 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
 
     const result = h('div', { class: 'bk-srp-result', 'aria-live': 'polite' });
     const drawButton = button('Surprise me', { variant: 'primary', iconName: 'fa-wand-magic-sparkles', className: 'bk-srp-draw', onclick: () => void draw() });
+
+    const brief = h('textarea', {
+        id: 'bk-srp-brief',
+        class: 'text_pole bk-input bk-scn-textarea',
+        rows: 3,
+        maxlength: 2000,
+        placeholder: 'A harbour mystery set in Genshin Impact\'s Liyue during Lantern Rite…',
+        'data-bk-surprise-instructions': '',
+        oninput: () => { modeField.hidden = !brief.value.trim(); },
+    });
+    const mode = h('select', { id: 'bk-srp-mode', class: 'text_pole bk-input', 'data-bk-surprise-genre': '' }, [
+        h('option', { value: 'custom', text: 'Any / Custom world' }),
+        h('option', { value: 'random', text: 'Random genre' }),
+    ]);
+    const modeField = h('div', { class: 'bk-field', hidden: true }, [
+        h('label', { class: 'bk-field-label', for: 'bk-srp-mode', text: 'Genre for your brief' }),
+        mode,
+    ]);
 
     const genreTicks = genres.map(genre => h('label', { class: 'bk-srp-tick' }, [
         h('input', {
@@ -70,8 +84,11 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         return h('label', { class: 'bk-srp-tick' }, [box, h('span', { text: option.label })]);
     });
 
-    function picked() {
-        return { genres: [...ticked], gm: options.gm, tier: options.tier, ironcat: options.tier && options.ironcat };
+    function picked(stock) {
+        const base = { genres: [...ticked], gm: options.gm, tier: options.tier, ironcat: options.tier && options.ironcat };
+        const instructions = brief.value.trim();
+        if (!instructions) return base;
+        return { ...base, instructions, random: mode.value === 'random', stock: Boolean(stock), setup: context?.() || {} };
     }
 
     function card() {
@@ -110,6 +127,17 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
             workingCard = null;
         }
         const notice = view?.draft?.surprise?.notice;
+        const failed = !drawing && view?.draft?.surprise?.failed;
+        if (failed) {
+            result.replaceChildren(h('div', { class: 'bk-srp-failed' }, [
+                h('p', { class: 'bk-error', role: 'alert', text: `Your surprise could not be written: ${reasonClause(failed.reason, failed.detail)}. Your brief is kept.` }),
+                h('div', { class: 'bk-srp-actions' }, [
+                    button('Retry', { iconName: 'fa-rotate-right', className: 'bk-srp-retry', onclick: () => void draw() }),
+                    button('Use an offline adventure', { iconName: 'fa-box-open', className: 'bk-srp-stock', onclick: () => void draw(true) }),
+                ]),
+            ]));
+            return;
+        }
         if (!ready) {
             result.replaceChildren(h('p', { class: 'bk-quiet bk-scn-empty', text: 'Tick genres to narrow it down, or leave them all clear for anything.' }));
             return;
@@ -128,15 +156,15 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         ]));
     }
 
-    async function start() {
-        const body = { surprise: picked() };
+    async function start(stock) {
+        const body = { surprise: picked(stock) };
         if (draftId) {
             try {
-                return await api.rerollSurprise(draftId, { revision, ...picked() });
+                return await api.rerollSurprise(draftId, { revision, ...body.surprise });
             } catch (error) {
                 if (error?.code === 'draft_changed') {
                     const fresh = await api.draft(draftId);
-                    return api.rerollSurprise(draftId, { revision: fresh.draft.revision, ...picked() });
+                    return api.rerollSurprise(draftId, { revision: fresh.draft.revision, ...body.surprise });
                 }
                 if (error?.code !== 'unknown_draft') throw error;
             }
@@ -144,7 +172,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         return api.createDraft(body);
     }
 
-    async function draw() {
+    async function draw(stock) {
         if (drawing) return;
         drawing = true;
         draws += 1;
@@ -152,10 +180,10 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         onCard?.(null);
         render();
         try {
-            let next = await start();
+            let next = await start(stock);
             draftId = next.draft.id;
             revision = next.draft.revision;
-            for (let polls = 0; !next.draft.surprise?.ready; polls += 1) {
+            for (let polls = 0; !next.draft.surprise?.ready && !next.draft.surprise?.failed; polls += 1) {
                 if (polls >= POLL_LIMIT) throw new Error('The surprise took too long. Try again.');
                 await wait(POLL_MS);
                 if (mine !== draws || !result.isConnected) return;
@@ -180,6 +208,13 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
     render();
 
     const element = h('div', { class: 'bk-srp' }, [
+        h('div', { class: 'bk-field' }, [
+            h('label', { class: 'bk-field-label', for: 'bk-srp-brief', text: 'What kind of world, fandom or premise do you want?' }),
+            brief,
+            h('span', { class: 'bk-quiet', text: 'Optional. Leave it empty for a classic surprise from the genre tables.' }),
+        ]),
+        modeField,
+        slot,
         h('fieldset', { class: 'bk-srp-set' }, [
             h('legend', { class: 'bk-field-label', text: 'Surprise me within these genres' }),
             h('div', { class: 'bk-srp-ticks' }, genreTicks),

@@ -148,7 +148,7 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
     assert.equal(byTag.status, 200);
     assert.equal(byTag.data.matched, 12);
 
-    // 3. Unlimited draft selection: Add all 25 cards, Clear, Undo, set 2 Starters, block 3rd Starter!
+    // 3. Unlimited draft selection: Add all 25 cards, Clear, Undo, set 3 main characters, block a 4th!
     const created = await call(srv.url, 'POST', '/cast-selections', {});
     assert.equal(created.status, 201);
     const selId = created.data.id;
@@ -175,27 +175,27 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
     assert.equal(undone.status, 200);
     assert.equal(undone.data.count, 25);
 
-    // Assign 2 starters: ok; 3 starters: refused 400 too_many_starters
-    const first3 = undone.data.items.slice(0, 3).map(item => item.key);
-    const twoStarters = await call(srv.url, 'PUT', `/cast-selections/${selId}`, {
-        op: 'roles',
-        revision: undone.data.revision,
-        roles: { [first3[0]]: 'starter', [first3[1]]: 'starter' },
-    });
-    assert.equal(twoStarters.status, 200, JSON.stringify(twoStarters.data));
-    assert.equal(twoStarters.data.starterCount, 2);
-
+    // Assign 3 main characters: ok; a 4th: refused 400 too_many_starters
+    const first4 = undone.data.items.slice(0, 4).map(item => item.key);
     const threeStarters = await call(srv.url, 'PUT', `/cast-selections/${selId}`, {
         op: 'roles',
-        revision: twoStarters.data.revision,
-        roles: { [first3[2]]: 'starter' },
+        revision: undone.data.revision,
+        roles: { [first4[0]]: 'starter', [first4[1]]: 'starter', [first4[2]]: 'starter' },
     });
-    assert.equal(threeStarters.status, 400);
-    assert.equal(threeStarters.data.error, 'too_many_starters');
+    assert.equal(threeStarters.status, 200, JSON.stringify(threeStarters.data));
+    assert.equal(threeStarters.data.starterCount, 3);
+
+    const fourStarters = await call(srv.url, 'PUT', `/cast-selections/${selId}`, {
+        op: 'roles',
+        revision: threeStarters.data.revision,
+        roles: { [first4[3]]: 'starter' },
+    });
+    assert.equal(fourStarters.status, 400);
+    assert.equal(fourStarters.data.error, 'too_many_starters');
 
     // Freeze endpoint validates manifest
     const frozenJob = await call(srv.url, 'POST', `/cast-selections/${selId}/freeze`, {
-        revision: twoStarters.data.revision,
+        revision: threeStarters.data.revision,
     });
     assert.equal(frozenJob.status, 202, JSON.stringify(frozenJob.data));
     assert.equal(frozenJob.data.count, 25);
@@ -208,8 +208,8 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
         character: { name: 'Pip', archetype: 'scout' },
         castSelection: {
             id: selId,
-            revision: twoStarters.data.revision,
-            manifestHash: twoStarters.data.manifestHash,
+            revision: threeStarters.data.revision,
+            manifestHash: threeStarters.data.manifestHash,
         },
         accept: true,
     });
@@ -217,6 +217,13 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
     await testing.idle();
 
     const campaignId = begun.data.campaignId;
+
+    // The three main characters join the active party from turn one.
+    const started = await call(srv.url, 'GET', `/campaigns/${campaignId}`);
+    const party = started.data.state.party;
+    assert.equal(party.active.length, 3, JSON.stringify(party));
+    const leadNames = undone.data.items.slice(0, 3).map(item => item.name);
+    assert.deepEqual(party.active.map(member => member.name).sort(), [...leadNames].sort(), JSON.stringify(party.active));
 
     // Paged campaign cast + portrait endpoint returns metadata-free PNG!
     const castPage = await call(srv.url, 'GET', `/campaigns/${campaignId}/cast?limit=10`);

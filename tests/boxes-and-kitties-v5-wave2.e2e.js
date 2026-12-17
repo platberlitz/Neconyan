@@ -222,7 +222,7 @@ async function beginCampaignWithCastAndTier(page, { phone, tier = 'ironcat', sel
         const firstRoleBtn = picker.locator('.bk-cast-role-toggle').first();
         await expect(firstRoleBtn).toBeVisible();
         await press(page, firstRoleBtn, phone);
-        await expect(firstRoleBtn).toContainText('Starter', { timeout: 10000 });
+        await expect(firstRoleBtn).toContainText('Main character', { timeout: 10000 });
 
         if (shotPrefix) {
             await picker.scrollIntoViewIfNeeded();

@@ -326,6 +326,20 @@ const SURPRISE_FIELDS = {
     gm: { check: isBoolean, code: 'bad_surprise' },
     tier: { check: isBoolean, code: 'bad_surprise' },
     ironcat: { check: isBoolean, code: 'bad_surprise' },
+    // A custom surprise: the player's own world brief, with the lorebooks and
+    // main characters already chosen in setup. random draws a bundled genre
+    // instead of letting the brief decide; stock asks for the offline sample.
+    instructions: { check: isString(2000), code: 'bad_surprise' },
+    random: { check: isBoolean, code: 'bad_surprise' },
+    stock: { check: isBoolean, code: 'bad_surprise' },
+    setup: {
+        check: nested(closed({
+            gmInStory: { check: isBoolean, code: 'bad_surprise' },
+            castSelection: { check: nested(castSelectionRefShape), code: 'bad_cast_selection' },
+            lore: { check: nested(loreShape), code: 'bad_lore' },
+        })),
+        code: 'bad_surprise',
+    },
 };
 const surpriseShape = closed(SURPRISE_FIELDS);
 

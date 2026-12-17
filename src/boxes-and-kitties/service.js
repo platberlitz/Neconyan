@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { GENRES, genreFor } from './content/genres.js';
-import { genreSummaries, hasGenre } from './genres.js';
+import { BUNDLED_GENRE_IDS, genreSummaries, hasGenre } from './genres.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
 import {
     buildWardrobeSnapshot,
@@ -1896,6 +1896,7 @@ function startSurpriseJob(root, draft) {
         draftId: draft.id,
         roll: draft.surprise.roll,
         draws: draft.surprise.draws,
+        options: draft.surprise.options,
         input: null,
         progress: { stage: 'surprise', completed: 0, total: WORLDGEN_TOTAL },
     });
@@ -1903,21 +1904,60 @@ function startSurpriseJob(root, draft) {
 
 // Writes the words for one draw, unless the player has drawn again since.
 // Returns the world input for the settled premise, or null when stale.
-function settleSurprise(job, words, source, notice = null) {
+function settleSurprise(job, words, source, notice = null, draws = null) {
     return withLock(draftLockKey(job.root), () => {
         const draft = readDraft(job.root, job.draftId);
         if (!draft?.surprise || draft.surprise.roll !== job.roll) return null;
-        const surprise = { ...draft.surprise, ready: true, source };
+        const surprise = { ...draft.surprise, ready: true, source, draws: draws ?? draft.surprise.draws };
+        delete surprise.failed;
         if (notice) surprise.notice = notice;
         else delete surprise.notice;
         const next = writeDraft(job.root, {
             ...draft,
-            scenario: surpriseScenario(draft.surprise.draws, words),
+            scenario: surpriseScenario(surprise.draws, words),
             surprise,
             updatedAt: now(),
         });
         return draftWorldInput(next);
     });
+}
+
+// A directed surprise that could not be written: the draft keeps its brief and
+// says why, so the player can retry or ask for an offline adventure instead.
+function failSurprise(job, failed) {
+    return withLock(draftLockKey(job.root), () => {
+        const draft = readDraft(job.root, job.draftId);
+        if (!draft?.surprise || draft.surprise.roll !== job.roll) return;
+        writeDraft(job.root, { ...draft, surprise: { ...draft.surprise, ready: false, failed }, updatedAt: now() });
+        job.progress = { stage: 'failed', completed: 0, total: WORLDGEN_TOTAL };
+    });
+}
+
+// The reference data a typed brief brings along: the chosen main characters
+// and an excerpt of the attached lorebooks.
+async function surpriseBrief(job, directories) {
+    const options = job.options;
+    const brief = { instructions: options.instructions };
+    if (!options.random) brief.genres = options.genres?.length ? options.genres : [...BUNDLED_GENRE_IDS];
+    const castId = options.setup?.castSelection?.id;
+    if (castId && directories) {
+        try {
+            const { manifest } = await buildFrozenCast(getCastSelection(job.root, castId), directories, { at: now() });
+            brief.leads = manifest.members.filter(member => member.role === 'starter').slice(0, options.setup.gmInStory ? 2 : 3).map(member => ({
+                name: member.name,
+                about: sanitiseText(member.description ?? '', { max: 200, stripInstructions: true }),
+            }));
+        } catch {
+            brief.leads = [];
+        }
+    }
+    const books = options.setup?.lore?.books ?? [];
+    if (books.length && directories) {
+        const { entries } = await loadLorebookEntries(directories, books);
+        const text = entries.map(entry => sanitiseText(entry.content ?? '', { max: 400, stripInstructions: true })).filter(Boolean).join('\n');
+        if (text) brief.lore = sanitiseText(text, { max: 1500 });
+    }
+    return brief;
 }
 
 // One Architect call names the surprise; the world is then written in the
@@ -1929,6 +1969,15 @@ async function executeSurprise(job) {
         fault.remaining -= 1;
         throw new Error(fault.code);
     }
+    const directed = Boolean(job.options?.instructions);
+    if (directed && job.options.stock) {
+        // The player asked for the built-in sample: no model call at all.
+        const input = await settleSurprise(job, templateSurprise(job.draws), 'template');
+        if (!input || job.abandoned) return;
+        job.input = input;
+        await settleWorld(job, input, stockWorld(input), ['all']);
+        return;
+    }
     const { narrator, reason, detail } = await resolveNarrator(job.root, 'preparation');
     const prose = normaliseProseSettings(readSettings(job.root).values?.prose);
     const jobContext = await stepContext(job.root, narrator, {
@@ -1936,15 +1985,21 @@ async function executeSurprise(job) {
         attemptTimeoutMs: job.attemptTimeoutMs,
         deadlineAt: job.deadlineAt,
     });
+    const brief = directed ? await surpriseBrief(job, narrator?.directories ?? accountDirectories.get(job.root) ?? null) : null;
     const step = await runBkModelStep(jobContext, {
         module: surpriseModule,
-        ctx: { draws: job.draws, prose, limits: narrator?.limits ?? null },
+        ctx: { draws: job.draws, prose, limits: narrator?.limits ?? null, ...(brief ? { brief } : {}) },
         binding: narrator?.binding ?? null,
         generate: narrator?.generate ?? null,
         namespace: `bk-surprise:${job.draftId}:${job.roll}`,
     });
+    if (directed && (step.source === 'fallback' || !step.value)) {
+        await failSurprise(job, stepFailure(step, reason, detail));
+        return;
+    }
     const failed = step.source === 'fallback' && reason !== 'offline_mode' ? stepFailure(step, reason, detail) : null;
-    const input = await settleSurprise(job, step.value, step.source === 'fallback' ? 'template' : 'model', failed);
+    const draws = step.value?.genre ? { ...job.draws, genre: step.value.genre, secondaryGenre: null } : null;
+    const input = await settleSurprise(job, step.value, step.source === 'fallback' ? 'template' : 'model', failed, draws);
     if (!input || job.abandoned) return;
     job.input = input;
     job.progress = { stage: 'core', completed: 0, total: WORLDGEN_TOTAL };
@@ -2069,6 +2124,10 @@ async function handleJobFailure(job, error) {
         return;
     }
     if (job.kind === 'scenario-surprise') {
+        if (job.options?.instructions && !job.input) {
+            await failSurprise(job, crashNotice(error));
+            return;
+        }
         // Template words and the stock world: the surprise still arrives.
         const input = job.input ?? await settleSurprise(job, templateSurprise(job.draws), 'template', crashNotice(error));
         if (input) await settleWorld(job, input, stockWorld(input), ['all'], crashNotice(error));
@@ -2997,10 +3056,11 @@ export async function campaignPortrait(accountRoot, id) {
 
 // The events that make a just-begun run playable: party, frozen powers, the
 // house GM in the story and the template opening.
-function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, at }) {
+function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, at }) {
     const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
     const game = { ...gameFor(loaded, world, at), persona };
-    const joined = beginEvents(created.state, game, { frozenPowers, companion });
+    const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
+    const joined = beginEvents(created.state, game, { frozenPowers, companion, leads });
     const gm = created.campaign.frozen?.gm;
     if (gm?.asNpc) {
         joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(gm, { tierId: game.tierId, genreId: genreFor(game.genreId).id }) } });
@@ -3017,7 +3077,7 @@ function completeBegunRun(root, id) {
     if (!Array.isArray(saved?.cards)) return false;
     const frozenPowers = { cards: saved.cards, hash: saved.hash, budget: saved.budget, notes: saved.clampNotes ?? [] };
     const at = now();
-    const events = firstPlayableEvents(loaded, readWorld(dir), { frozenPowers, companion: campaign.frozen?.gm?.companion ?? null, persona: readPersona(dir), at });
+    const events = firstPlayableEvents(loaded, readWorld(dir), { frozenPowers, companion: campaign.frozen?.gm?.companion ?? null, persona: readPersona(dir), cast: readCampaignCast(dir), at });
     commitEvents(root, id, state, events, { at, campaign });
     return true;
 }
@@ -3133,8 +3193,9 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             throw new StoreError(409, 'stale_cast_selection', 'Your invited character selection changed. Review it and try again.');
         }
         const starterCount = selection.items.filter(item => item.role === 'starter').length;
-        if ((companion ? 1 : 0) + starterCount > 2) {
-            throw new StoreError(400, 'too_many_starters', 'Choose at most two starting characters in total, including a house companion.');
+        // The active party holds four: the player, then up to three companions.
+        if ((companion ? 1 : 0) + starterCount > 3) {
+            throw new StoreError(400, 'too_many_starters', 'Choose up to three main characters, or two when the Game Master joins the party.');
         }
         const directories = directoriesFor(root);
         if (selection.items.length > 0 && directories) {
@@ -3260,7 +3321,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             },
             // The party, powers and opening land before the folder is published,
             // so a new adventure is never visible without its first playable state.
-            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, at }),
+            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, at }),
         });
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         if (castSelection) deleteCastSelection(root, castSelection.id);
@@ -3411,8 +3472,11 @@ export async function rerollSurprise(accountRoot, id, body) {
         const gmIds = surpriseGmIds(root);
         const picked = { ...body };
         delete picked.revision;
+        // A brief, its fallback choice and its setup apply to one draw only.
+        const kept = { ...draft.surprise.options };
+        for (const key of ['instructions', 'random', 'stock', 'setup']) delete kept[key];
         const options = Object.keys(picked).length > 0
-            ? surpriseOptions({ ...draft.surprise.options, ...picked }, gmIds)
+            ? surpriseOptions({ ...kept, ...picked }, gmIds)
             : draft.surprise.options;
         dropDraftWorld(root, id);
         const next = drawnDraft({ ...draft, revision: draft.revision + 1, updatedAt: now() }, draft.surprise.roll + 1, options, gmIds);

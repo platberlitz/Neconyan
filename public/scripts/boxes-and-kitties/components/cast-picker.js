@@ -1,11 +1,4 @@
-/**
- * Unlimited character library picker for Boxes & Kitties setup.
- * Mirrors the Chatroom Extra Character Reactions & Meower invite picker
- * interaction model (hidden backing <select multiple>, 150ms debounced
- * search, tappable tag filters, selected-only view, Add all / Clear / Undo,
- * 44px phone rows, round 2rem avatars, ginger selection edge) without
- * mutating the RP character library.
- */
+/** Library cast picker for setup; never changes the Roleplay character library. */
 
 import { clear, h } from '../ui.js';
 
@@ -18,7 +11,7 @@ function el(tag, { className, attrs, ...rest } = {}, children = []) {
 
 const PAGE_LIMIT = 48;
 const SEARCH_DEBOUNCE_MS = 150;
-const MAX_STARTERS = 2;
+const MAX_STARTERS = 3;
 
 function initialsFor(name) {
     const words = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -115,7 +108,7 @@ export function createCastPicker({
     const tagRail = el('div', { className: 'bk-cast-picker-tags', attrs: { hidden: 'hidden' } });
     const roleHint = el('p', {
         className: 'bk-cast-picker-hint',
-        text: 'Invite as many library characters as you like. Up to 2 can start beside you; everyone else enters as a rotating guest, and you can prioritise one at a time.',
+        text: 'Invite as many library characters as you like. Up to 3 main characters join your party from the first turn (2 when the Game Master joins); everyone else enters as a rotating guest.',
     });
     const feedback = el('p', {
         className: 'bk-cast-picker-feedback',
@@ -211,7 +204,7 @@ export function createCastPicker({
         statusPill.textContent = count === 0
             ? 'None selected'
             : starters > 0
-                ? `${count} selected (${starters} starter${starters === 1 ? '' : 's'})`
+                ? `${count} selected (${starters} main)`
                 : `${count} selected`;
         clearBtn.disabled = busy || count === 0;
         addAllBtn.disabled = busy || matched === 0;
@@ -394,15 +387,15 @@ export function createCastPicker({
                 const canPromote = role === 'starter' || currentStarters < cap;
                 const roleBtn = el('button', {
                     className: `bk-cast-role-toggle${role === 'starter' ? ' is-starter' : ''}`,
-                    text: role === 'starter' ? 'Starter' : 'Guest',
+                    text: role === 'starter' ? 'Main character' : 'Guest',
                     attrs: {
                         type: 'button',
                         'aria-pressed': role === 'starter' ? 'true' : 'false',
                         title: role === 'starter'
-                            ? 'Starts beside you (tap to switch to rotating guest)'
+                            ? 'In your party from turn 1 (tap to make a guest)'
                             : canPromote
-                                ? 'Rotating guest (tap to start beside you)'
-                                : `Starter limit reached (${MAX_STARTERS} max including story companion)`,
+                                ? 'Rotating guest (tap to make a main character)'
+                                : `Up to ${cap} main characters with this Game Master choice`,
                     },
                 });
                 roleBtn.disabled = busy || (!canPromote && role !== 'starter');
