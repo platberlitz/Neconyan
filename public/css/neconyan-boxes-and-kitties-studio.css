@@ -233,7 +233,7 @@ body.reduced-motion #bk-root .bk-studio-flag-knob::after { transition: none; }
   #bk-root .bk-studio-preview-mode { min-height: 44px; }
   #bk-root .bk-studio-sample > * { margin-inline: 0.625rem; }
   #bk-root .bk-studio-stage-frame { order: -1; }
-  #bk-root .bk-studio-stage-frame[data-bk-preview-device='phone'] { width: min(100%, 19rem); min-height: min(16.5rem, calc(30dvh - 2.5rem)); }
+  #bk-root .bk-studio-stage-frame[data-bk-preview-device='phone'] { width: min(100%, 19rem); min-height: min(16.5rem, calc(30dvh - 2.875rem)); }
   #bk-root .bk-studio-preview .bk-studio-stage-pager { display: none; }
   #bk-root .bk-studio-stage-frame .bk-studio-scene-pill { margin: 0.375rem; padding: 0.25rem 0.5rem; }
   #bk-root .bk-studio-stage-frame .bk-studio-scene-pill .bk-scene-title { font-size: 0.875rem; }

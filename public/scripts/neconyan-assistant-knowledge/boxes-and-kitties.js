@@ -300,4 +300,28 @@ export default [
         anchors: ['Connection profile', 'Same as scenario prep model', 'Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is.', 'Boxes & Kitties runs this profile with Merge so story instructions stay intact.'],
         content: 'The Surprise Me card has a Connection profile picker. Same as scenario prep model uses your usual Storyteller setup; picking a saved connection profile makes Surprise Me and Surprise me again use that profile first, with your usual models as backups. Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is. Profiles whose Prompt Post-Processing is Single user message squash the rules into one message, which breaks story building. Boxes & Kitties runs this profile with Merge so story instructions stay intact: only its own calls change, and the saved profile keeps Single user message for your chats. The same note shows in the Storyteller model settings. Boxes & Kitties sends no tool calls, so a profile does not need tool support.',
     },
+    {
+        id: 'bk.note-sprite-sets',
+        title: 'Boxes & Kitties: Persona sprite sets for each Scenario Note',
+        keys: ['Scenario Note sprites', 'Scenario Note sprite set', 'note sprite set', 'per-note sprites', 'Sprite set', 'Catboy sprites', 'Using Default', 'different sprites per Scenario Note'],
+        sources: [
+            bk + 'views/workshop-person.js',
+            bk + 'views/persona-picker.js',
+            bkServer + 'workshop.js',
+        ],
+        anchors: ['Sprite set', 'Using Default', 'Missing faces use Default.', 'Auto'],
+        content: 'Each Scenario Note on a Persona can have its own sprite set, for example a Catboy note with catboy sprites. In Workshop, open the Persona and pick the note from Sprite set above the expressions; uploads and generated faces then save to that note set, and faces the note set lacks show Using Default because they borrow the Persona\'s Default set. In setup, under Scenario Notes, the game picks the first ticked note that has its own sprites (Auto) and shows which set it will use; pick Default or another ticked note to override. During a game, Workshop in the table menu switches the campaign between sets. Missing faces use Default, so a partial set never shows a blank sprite. Note sets stay in your Library and survive full backup, import and campaign reset.',
+    },
+    {
+        id: 'bk.styled-clues',
+        title: 'Boxes & Kitties: styled interactive clues and objects',
+        keys: ['Style clues and objects', 'styled clues', 'styled objects', 'interactive clue', 'interactive letter', 'Styled view', 'clue plain text', 'Turn over', 'HTML clue', 'sandboxed clue'],
+        sources: [
+            bk + 'components/story-controls.js',
+            bk + 'components/stage-prop.js',
+            bk + 'components/prop-frame.js',
+        ],
+        anchors: ['Style clues and objects', 'Open letters, maps and clues as interactive objects. Plain text is always available.', 'Styled view', 'Plain text', 'Turn over'],
+        content: 'Style clues and objects is on by default in Story & prose during setup and in Table Studio. When the Game Master hands you a letter, docket, map or clue, Inspect opens it as a styled object you can play with, such as Turn over for its back, tabs or a dial. The object runs in a sealed frame with no network, cookies or access to the rest of the app, so it cannot load anything or change your game. Plain text switches to the readable text version and Styled view switches back; Hide from stage and Close stay outside the object. Turn the setting off and every object opens as plain text, which is also used when an object has no styling.',
+    },
 ];
