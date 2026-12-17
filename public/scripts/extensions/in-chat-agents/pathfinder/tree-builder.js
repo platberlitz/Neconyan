@@ -1,5 +1,6 @@
 import { addEntryToNode, saveTree, getSettings, getTree, getAllEntryUids, isEntryEligible, syncTrackerUidsForLorebook } from './tree-store.js';
 import { createLayoutNode, getEntryPlacement, readTreeLayout } from './tree-layout.js';
+import { attachPathfinderTreeEntries, getActivePathfinderCardScope, getPathfinderTreeView, hasPathfinderTreeEntries } from './runtime-scope.js';
 
 function getCategory(entry) {
     const title = String(entry.comment || entry.key?.[0] || `Entry ${entry.uid}`).trim();
@@ -55,6 +56,7 @@ export function deriveTreeFromMetadata(bookName, bookData, cachedTree = null) {
 
 export async function buildTreeFromMetadata(bookName, bookData) {
     const tree = deriveTreeFromMetadata(bookName, bookData);
+    attachPathfinderTreeEntries(tree, bookData);
     saveTree(bookName, tree);
     syncTrackerUidsForLorebook(bookName, bookData);
     return tree;
@@ -69,6 +71,26 @@ export async function getTreeWithAutoBuild(bookName) {
     } catch {
         return null;
     }
+}
+
+/**
+ * The speaking card's view of a book's waypoint tree, building the canonical tree when needed.
+ * The canonical tree stays cached unchanged; the view is a pruned copy.
+ * @param {string} bookName
+ * @param {object} [scope]
+ */
+export async function getTreeViewWithAutoBuild(bookName, scope = getActivePathfinderCardScope()) {
+    const tree = await getTreeWithAutoBuild(bookName);
+    if (!tree) return null;
+    if (!hasPathfinderTreeEntries(tree)) {
+        try {
+            const bookData = await window?.SillyTavern?.getContext?.()?.loadWorldInfo?.(bookName);
+            if (getTree(bookName) === tree && bookData?.entries) attachPathfinderTreeEntries(tree, bookData);
+        } catch {
+            // Without entry data the view shows no entries.
+        }
+    }
+    return getPathfinderTreeView(bookName, scope, getTree(bookName) ?? tree);
 }
 
 export async function buildTreeWithLLM(bookName, bookData, llmGenerate) {
@@ -126,6 +148,7 @@ Respond ONLY with the waypoint structure. Do not add commentary.`;
 
     const covered = new Set(getAllEntryUids(tree));
     if (entries.some(entry => !covered.has(entry.uid))) return buildTreeFromMetadata(bookName, bookData);
+    attachPathfinderTreeEntries(tree, bookData);
     saveTree(bookName, tree);
     syncTrackerUidsForLorebook(bookName, bookData);
     return tree;

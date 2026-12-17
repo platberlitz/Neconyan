@@ -262,3 +262,75 @@ describe('Pathfinder write tool actions', () => {
         expect(Object.getOwnPropertyDescriptors(Object.prototype)).toEqual(before);
     });
 });
+
+describe('Pathfinder write tools only reach entries the speaking card can see', () => {
+    let store;
+    let save;
+    let load;
+
+    beforeEach(async () => {
+        clearAllTrees();
+        replaceSettings({ enabledLorebooks: ['Memory Book'], includeContextualLorebooks: false, dedupDetection: true, dedupThreshold: 0.85 });
+        store = { 'Memory Book': { entries: {
+            0: { uid: 0, comment: 'Zero', content: 'zero lore' },
+            3: { uid: 3, comment: 'Excluded', content: 'the excluded lore is long enough to compare' },
+            4: { uid: 4, comment: 'Filtered', content: 'filtered lore', characterFilter: { names: ['Other Card'], tags: [], isExclude: false } },
+        } } };
+        load = jest.fn(async name => store[name] ? structuredClone(store[name]) : null);
+        save = jest.fn(async (name, data) => {
+            store[name] = structuredClone(data);
+            return name;
+        });
+        initEntryManagerAPIs(load, (name, data) => {
+            const uid = Math.max(-1, ...Object.keys(data.entries).map(Number)) + 1;
+            return (data.entries[uid] = { uid });
+        }, save);
+        const ctx = {
+            loadWorldInfo: load,
+            characters: [{ avatar: 'Alice.png' }],
+            characterId: 0,
+            tagMap: {},
+            worldInfoSettings: { cardEntryExclusions: { version: 1, cards: [{ avatar: 'Alice.png', entries: [{ book: 'Memory Book', uid: '3' }] }] } },
+        };
+        globalThis.window = { SillyTavern: { getContext: () => ctx } };
+        await buildTreeFromMetadata('Memory Book', store['Memory Book']);
+    });
+
+    afterEach(() => { delete globalThis.window; });
+
+    test.each([3, 4])('hidden UID %p fails exactly like an unknown UID and saves nothing', async uid => {
+        const before = structuredClone(store);
+        const root = getTree('Memory Book').id;
+        const calls = id => [
+            ['pathfinder_update', { uid: id, content: 'new' }],
+            ['pathfinder_forget', { uid: id }],
+            ['pathfinder_forget', { uid: id, hard_delete: true }],
+            ['pathfinder_merge_split', { action: 'merge', uid1: 0, uid2: id }],
+            ['pathfinder_merge_split', { action: 'split', uid: id, content1: 'one', content2: 'two' }],
+            ['pathfinder_reorganize', { action: 'move', uid: id, target_node_id: root }],
+        ];
+        const hidden = calls(uid);
+        const unknown = calls(99);
+        for (let index = 0; index < hidden.length; index++) {
+            const [action, args] = hidden[index];
+            const hiddenResult = await getToolAction(action)(args);
+            const unknownResult = await getToolAction(unknown[index][0])(unknown[index][1]);
+            expect(hiddenResult.replaceAll(String(uid), '#')).toBe(unknownResult.replaceAll('99', '#'));
+            expect(hiddenResult).not.toMatch(/Excluded|Filtered|excluded lore|filtered lore/);
+        }
+        const update = { name: 'Pathfinder_Update', parameters: getUpdateDefinition().parameters };
+        const hiddenError = await prepareToolCall(update, { uid, content: 'x', book: 'Memory Book' }).catch(error => error.message);
+        const unknownError = await prepareToolCall(update, { uid: 99, content: 'x', book: 'Memory Book' }).catch(error => error.message);
+        expect(hiddenError.replaceAll(String(uid), '#')).toBe(unknownError.replaceAll('99', '#'));
+        expect(save).not.toHaveBeenCalled();
+        expect(store).toEqual(before);
+    });
+
+    test('a visible entry still updates, and Remember never names a hidden duplicate', async () => {
+        expect(await getToolAction('pathfinder_update')({ uid: 0, content: 'changed' })).toContain('Updated');
+        const remembered = await getToolAction('pathfinder_remember')({ title: 'Copy', content: 'the excluded lore is long enough to compare' });
+        expect(remembered).toContain('Remembered');
+        expect(remembered).not.toMatch(/Excluded|UID: 3/);
+        expect(store['Memory Book'].entries[3].content).toBe('the excluded lore is long enough to compare');
+    });
+});

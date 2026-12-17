@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { getDefaultPipelines, getDefaultPrompts } from '../../public/scripts/extensions/in-chat-agents/pathfinder/prompts/default-prompts.js';
 import { canReadBook } from '../../public/scripts/extensions/in-chat-agents/pathfinder/lorebook-policy.js';
+import { createPathfinderCardScope } from '../../public/scripts/extensions/in-chat-agents/pathfinder/runtime-view.js';
 import { captureChatProfile } from './profiles.js';
 import { readRoleplayFile, roleplayError, roleplayHash } from '../roleplay-store.js';
 import { AGENT_STORAGE_LIMITS, getAgentRecordError } from '../../public/scripts/extensions/in-chat-agents/setup-presets.js';
@@ -23,6 +24,38 @@ export function readPathfinderAgent(directories, reference) {
         throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'The selected Pathfinder agent changed after admission.', 409);
     }
     return agent;
+}
+
+/**
+ * The card a bound reply's Pawthfinder serves: the speaking card of the World Info snapshot,
+ * with its tags and the exclusions captured at admission. Snapshots from before card
+ * exclusions still apply character filters.
+ * @param {object} snapshot Captured roleplay World Info.
+ */
+export function pathfinderCardScopeFromSnapshot(snapshot) {
+    const excluded = snapshot?.worldInfoPolicy?.excludedEntries;
+    const tags = snapshot?.global?.characterTags;
+    return createPathfinderCardScope({
+        avatar: typeof snapshot?.avatar === 'string' ? snapshot.avatar : '',
+        characterFile: typeof snapshot?.characterFile === 'string' ? snapshot.characterFile : undefined,
+        tags: Array.isArray(tags) ? tags : [],
+        excludedEntries: Array.isArray(excluded) ? excluded.filter(key => typeof key === 'string') : [],
+    });
+}
+
+/**
+ * The card a Pawthfinder tool call serves, read from the saved account settings: the speaking
+ * card's tags and its saved entry exclusions.
+ * @param {object} settings Parsed account settings.json.
+ * @param {string} avatar Speaking card.
+ */
+export function pathfinderCardScopeFromSettings(settings, avatar) {
+    const tags = settings?.tag_map?.[avatar];
+    return createPathfinderCardScope({
+        avatar,
+        tags: Array.isArray(tags) ? tags : [],
+        exclusions: settings?.world_info_settings?.world_info?.cardEntryExclusions,
+    });
 }
 
 export function pathfinderPipeline(settings) {

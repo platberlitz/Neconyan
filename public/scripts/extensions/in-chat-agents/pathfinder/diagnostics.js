@@ -1,4 +1,5 @@
 import { canDeleteBook, canReadBook, canWriteBook, getSettings, getTree, getAllEntryUids } from './tree-store.js';
+import { getActivePathfinderCardScope, getPathfinderTreeView } from './runtime-scope.js';
 import { ALL_TOOL_NAMES, getActiveTunnelVisionBooks, getContextualLorebooks } from './pathfinder-tool-bridge.js';
 import { getFeedItems } from './activity-feed.js';
 import { getEnabledToolAgents } from '../agent-store.js';
@@ -195,6 +196,7 @@ export async function runDiagnostics() {
 
     // Check trees built
     const activeBooks = getActiveTunnelVisionBooks();
+    const scope = getActivePathfinderCardScope();
     let treesBuilt = 0;
     let totalEntries = 0;
 
@@ -202,7 +204,8 @@ export async function runDiagnostics() {
         const tree = getTree(bookName);
         if (tree) {
             treesBuilt++;
-            totalEntries += getAllEntryUids(tree).length;
+            // Count what Pawthfinder can see for the current card, not hidden entries.
+            totalEntries += getAllEntryUids(getPathfinderTreeView(bookName, scope, tree)).length;
         }
     }
 

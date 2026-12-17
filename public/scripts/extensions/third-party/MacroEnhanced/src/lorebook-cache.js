@@ -4,6 +4,9 @@
  * lifecycle events and patched directly from WORLDINFO_UPDATED payloads.
  */
 
+import { createWorldInfoCardContext, getWorldInfoScanRejection } from '../../../../world-info-eligibility.js';
+import { getCardExcludedEntryKeys, normalizeCardEntryExclusions } from '../../../../world-info-card-exclusions.js';
+
 /** @type {Map<string, {entries: object[], byUid: Map<string, object>, byTitle: Map<string, object>}>} */
 const books = new Map();
 /** @type {object[]} last WORLD_INFO_ACTIVATED payload */
@@ -57,6 +60,27 @@ export function isBookCached(name) {
 
 function stripExtension(fileName) {
     return String(fileName ?? '').replace(/\.[^/.]+$/, '');
+}
+
+/**
+ * The current card's view of lorebooks: its character filters and the entries
+ * it excludes. Macros read lore through this so they never reveal what the
+ * card's World Info scan would hide.
+ *
+ * @param {object} ctx - SillyTavern context.
+ */
+export function getCardScope(ctx) {
+    const character = ctx?.characters?.[ctx?.characterId];
+    const avatar = String(character?.avatar ?? '');
+    const tags = Array.isArray(ctx?.tagMap?.[avatar]) ? ctx.tagMap[avatar] : [];
+    const excludedEntries = avatar
+        ? getCardExcludedEntryKeys(normalizeCardEntryExclusions(ctx?.worldInfoSettings?.cardEntryExclusions), avatar)
+        : [];
+    return createWorldInfoCardContext({ avatar, tags, excludedEntries });
+}
+
+function isVisible(entry, scope, bookName) {
+    return !getWorldInfoScanRejection(entry, scope, bookName);
 }
 
 /**
@@ -180,6 +204,8 @@ export function findEntry(ctx, entryName, bookName) {
     const searchBooks = bookName ? [bookName] : getSearchOrder(ctx);
     const wanted = normalizeTitle(entryName);
     const missing = [];
+    const scope = getCardScope(ctx);
+    const wantedUid = String(entryName).trim();
 
     for (const name of searchBooks) {
         const book = books.get(name);
@@ -188,7 +214,8 @@ export function findEntry(ctx, entryName, bookName) {
             warmBook(ctx, name);
             continue;
         }
-        const entry = book.byTitle.get(wanted) ?? book.byUid.get(String(entryName).trim());
+        const entry = book.entries.find(item => normalizeTitle(item.comment) === wanted && isVisible(item, scope, name))
+            ?? book.entries.find(item => String(item.uid) === wantedUid && isVisible(item, scope, name));
         if (entry) {
             return { entry, book: name, missing };
         }
@@ -198,17 +225,19 @@ export function findEntry(ctx, entryName, bookName) {
 }
 
 /**
- * Enabled entries across the given books (cached books only).
+ * Enabled entries across the given books (cached books only). With a context,
+ * entries the current card filters out or excludes are left out too.
  */
-export function getEnabledEntries(bookNames) {
+export function getEnabledEntries(bookNames, ctx = null) {
     const result = [];
+    const scope = ctx ? getCardScope(ctx) : null;
     for (const name of bookNames) {
         const book = books.get(name);
         if (!book) {
             continue;
         }
         for (const entry of book.entries) {
-            if (!entry.disable) {
+            if (!entry.disable && (!scope || isVisible(entry, scope, name))) {
                 result.push({ entry, book: name });
             }
         }

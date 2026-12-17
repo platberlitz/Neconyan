@@ -100,6 +100,7 @@ import { confirmToolCall, shouldConfirmToolCall } from './pathfinder/tool-confir
 import { injectPathfinderRetrieval, PATHFINDER_RETRIEVAL_PROMPT_KEYS, runSidecarRetrieval } from './pathfinder/sidecar-retrieval.js';
 import { setPathfinderRetrievalState } from './pathfinder/activation-policy.js';
 import { resetAutoSummaryCount, shouldAutoSummarize } from './pathfinder/auto-summary.js';
+import { getPathfinderRuntimeCacheKey, resolvePathfinderCardScopeFromContext } from './pathfinder/runtime-view.js';
 import { buildRegexScriptRefsForAgent, cacheAgentRegexScripts, migrateLegacyRegexSnapshotsInMessages } from './regex-snapshot-store.js';
 import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from './regex-scripts.js';
 import { getCompanionReferenceIds, stripEmptyOutputSentinelLines } from './companion/companion-shared.js';
@@ -1658,10 +1659,18 @@ function getPathfinderRetrievalSettingsSnapshot(pathfinderAgent) {
         runtimeSettings = {};
     }
 
+    let cardScope = '';
+    try {
+        cardScope = getPathfinderRuntimeCacheKey({ scope: resolvePathfinderCardScopeFromContext(getContext()) });
+    } catch {
+        cardScope = '';
+    }
+
     return normalizePathfinderCacheValue({
         agentId: pathfinderAgent?.id ?? '',
         settings: pathfinderAgent?.settings ?? {},
         runtimeSettings,
+        cardScope,
     });
 }
 

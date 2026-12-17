@@ -1,6 +1,8 @@
-import { findNodeById, getSettings, isEntryEligible } from '../tree-store.js';
+import { findNodeById, getSettings } from '../tree-store.js';
 import { getReadableBooks, isToolReadCurrent, getToolArgumentError, TOOL_NAMES, getBookListWithDescriptions } from '../pathfinder-tool-bridge.js';
-import { getTreeWithAutoBuild } from '../tree-builder.js';
+import { getTreeViewWithAutoBuild } from '../tree-builder.js';
+import { getActivePathfinderCardScope } from '../runtime-scope.js';
+import { filterPathfinderBookView } from '../runtime-view.js';
 import { registerToolAction, registerToolFormatter } from '../../tool-action-registry.js';
 import { logToolCallStarted, logToolCallCompleted, logToolCallError } from '../activity-feed.js';
 
@@ -70,6 +72,8 @@ async function searchAction(args, options = {}) {
     const s = getSettings();
     const nodeId = args.node_id;
     const books = getReadableBooks();
+    // The speaking card's view: entries it cannot see are absent, exactly like unknown ones.
+    const scope = Object.hasOwn(options, 'cardScope') ? options.cardScope : getActivePathfinderCardScope();
 
     logToolCallStarted(TOOL_NAMES.SEARCH, args);
 
@@ -82,12 +86,12 @@ async function searchAction(args, options = {}) {
         const results = [];
         for (const bookName of books) {
             if (!isToolReadCurrent(bookName, options)) continue;
-            const tree = await getTreeWithAutoBuild(bookName);
+            const tree = await getTreeViewWithAutoBuild(bookName, scope);
             if (!tree || !isToolReadCurrent(bookName, options)) continue;
             results.push({ bookName, text: `=== ${bookName} ===\n${getTreeOverview(tree, bookName, s.searchMode)}` });
         }
         if (options.signal?.aborted || (options.isCurrent && !options.isCurrent())) return 'Search cancelled.';
-        const bookList = getBookListWithDescriptions();
+        const bookList = getBookListWithDescriptions(scope);
         const output = `📊 Pawthfinder Waypoint Map\n\n${bookList}\n\n${results.filter(result => isToolReadCurrent(result.bookName, options)).map(result => result.text).join('\n\n')}\n\nCall this tool again with a specific node_id to drill deeper into a waypoint.`;
         logToolCallCompleted(TOOL_NAMES.SEARCH, output);
         return output;
@@ -98,11 +102,11 @@ async function searchAction(args, options = {}) {
     let allEntries = [];
     for (const bookName of books) {
         if (!isToolReadCurrent(bookName, options)) continue;
-        const tree = await getTreeWithAutoBuild(bookName);
+        const tree = await getTreeViewWithAutoBuild(bookName, scope);
         if (!tree || !isToolReadCurrent(bookName, options)) continue;
         const cachedNode = findNodeById(tree, nodeId);
         if (!cachedNode) continue;
-        const bookData = await loadWorldInfoSafe(bookName);
+        const bookData = filterPathfinderBookView(bookName, await loadWorldInfoSafe(bookName), scope);
         if (!bookData || !isToolReadCurrent(bookName, options)) continue;
         const node = { ...cachedNode, entries: (cachedNode.entries || []).filter(uid => findEntrySafe(bookData.entries, uid)) };
 
@@ -153,10 +157,11 @@ async function loadWorldInfoSafe(name) {
     }
 }
 
+// Entries here are already the card's visible view (see filterPathfinderBookView).
 function findEntrySafe(entries, uid) {
     if (!entries) return null;
     for (const [, entry] of Object.entries(entries)) {
-        if (isEntryEligible(entry) && entry.uid === uid) return entry;
+        if (entry?.uid === uid) return entry;
     }
     return null;
 }

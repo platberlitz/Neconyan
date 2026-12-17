@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readTreeLayout, getEntryPlacement } from '../../public/scripts/extensions/in-chat-agents/pathfinder/layout-data.js';
 import { isEntryEligible } from '../../public/scripts/extensions/in-chat-agents/pathfinder/lorebook-policy.js';
+import { filterPathfinderTreeView, getPathfinderVisibleUids, isPathfinderEntryVisible } from '../../public/scripts/extensions/in-chat-agents/pathfinder/runtime-view.js';
 import { getCounter } from '../mewmory/tokens.js';
 import { readArtifact, unresolvedProviderStep, writeArtifact, providerStep, providerRefused, isDefiniteProviderRefusal } from '../jobs/artifacts.js';
 import { getJob } from '../jobs/store.js';
@@ -10,7 +11,7 @@ import { getChatProfileContextLimit, resolveGenerationProfile } from './profiles
 import { resolvePathfinderModel, requestPathfinderModel, buildPathfinderDecisions, parsePathfinderResponse } from './pathfinder-model.js';
 import { entryDecisionCandidates, waypointDecisionCandidates } from '../../public/scripts/extensions/in-chat-agents/pathfinder/decision-input.js';
 import { runChatProfile } from './service.js';
-import { pathfinderPipeline, readPathfinderAgent } from './world-info-pathfinder.js';
+import { pathfinderCardScopeFromSnapshot, pathfinderPipeline, readPathfinderAgent } from './world-info-pathfinder.js';
 import { assertRoleplayWorldInfoCurrent, readBoundPathfinderBooks } from './world-info.js';
 
 const invalid = message => { throw roleplayError('ROLEPLAY_INVALID', message, 409); };
@@ -65,6 +66,16 @@ export function pathfinderTreeForBook(bookName, book, bookHash) {
     return root;
 }
 
+/**
+ * The card's view of a book's waypoint tree: the same deterministic IDs as the canonical tree,
+ * without entries the card cannot see and without waypoints left empty by them. With no scope
+ * (a user action) the canonical tree is returned.
+ */
+export function pathfinderTreeViewForBook(bookName, book, bookHash, scope = null) {
+    const tree = pathfinderTreeForBook(bookName, book, bookHash);
+    return scope ? filterPathfinderTreeView(tree, getPathfinderVisibleUids(bookName, book, scope)) : tree;
+}
+
 function guide(tree) {
     const lines = [];
     const walk = (node, depth = 0) => {
@@ -83,17 +94,18 @@ function namesInTree(tree) {
     return new Set([...(tree.entries ?? []), ...tree.children.flatMap(child => [...namesInTree(child)])].map(String));
 }
 
-function entriesForBooks(names, books, hashes) {
+function entriesForBooks(names, books, hashes, scope) {
     const entries = [];
     const trees = new Map();
     for (const name of names) {
         const book = books[name];
-        const tree = pathfinderTreeForBook(name, book, hashes[name]);
+        const tree = pathfinderTreeViewForBook(name, book, hashes[name], scope);
         trees.set(name, tree);
         const uids = namesInTree(tree);
         for (const [key, entry] of Object.entries(book.entries)) {
             const uid = entry.uid ?? (Number.isSafeInteger(Number(key)) ? Number(key) : key);
-            if (!isEntryEligible(entry) || !uids.has(String(uid))) continue;
+            if (!isEntryEligible(entry) || !uids.has(String(uid))
+                || !isPathfinderEntryVisible(name, entry.uid === undefined ? { ...entry, uid } : entry, scope)) continue;
             if (entry.content !== undefined && typeof entry.content !== 'string') invalid('A Pathfinder lorebook entry must contain text.');
             const title = String(entry.comment || entry.key?.[0] || `Entry ${uid}`);
             entries.push({ bookName: name, uid, name: title, content: entry.content || '', key: entry.key || [],
@@ -249,7 +261,8 @@ export async function runBoundPathfinderRetrieval(context, { base, snapshot, rec
         id: snapshot.pathfinder.agentId, revision: snapshot.pathfinder.revision, physical: snapshot.pathfinder.physical,
     }));
     const settings = agent.settings ?? {};
-    const { entries, trees } = entriesForBooks(snapshot.pathfinder.books, books, snapshot.bookHashes);
+    // Only the speaking card's view of each book reaches the retrieval model.
+    const { entries, trees } = entriesForBooks(snapshot.pathfinder.books, books, snapshot.bookHashes, pathfinderCardScopeFromSnapshot(snapshot));
     const history = records.slice(1).map((record, index) => ({
         name: record.name, is_user: record.is_user, mes: preparedHistory.content[index],
     })).slice(-10);

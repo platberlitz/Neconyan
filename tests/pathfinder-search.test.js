@@ -148,3 +148,70 @@ describe('Pathfinder search and category reads', () => {
         expect(result).toContain('Denied: Root');
     });
 });
+
+describe('Pathfinder search serves the speaking card view', () => {
+    let ctx;
+
+    beforeEach(() => {
+        clearAllTrees();
+        replaceSettings({ enabledLorebooks: ['Lore'], includeContextualLorebooks: false });
+        const lore = { entries: {
+            0: { uid: 0, comment: 'Location: Harbour', content: 'harbour text' },
+            1: { uid: 1, comment: 'Location: Vault', content: 'vault text', characterFilter: { names: ['Other Card'], tags: [], isExclude: false } },
+            2: { uid: 2, comment: 'Faction: Guild', content: 'guild text' },
+            3: { uid: 3, comment: 'Rule: Magic', content: 'magic text', characterFilter: { names: [], tags: ['tag-a'], isExclude: false } },
+        } };
+        const load = jest.fn(async () => structuredClone(lore));
+        initEntryManagerAPIs(load, jest.fn(), jest.fn(async name => name));
+        ctx = {
+            loadWorldInfo: load,
+            characters: [{ avatar: 'Alice.png' }, { avatar: 'Bob.png' }],
+            characterId: 0,
+            tagMap: { 'Alice.png': ['tag-a'] },
+            worldInfoSettings: { cardEntryExclusions: { version: 1, cards: [{ avatar: 'Alice.png', entries: [{ book: 'Lore', uid: '2', title: 'Faction: Guild' }] }] } },
+        };
+        globalThis.window = { SillyTavern: { getContext: () => ctx } };
+        initCommands();
+    });
+
+    afterEach(() => {
+        removeCommands();
+        delete globalThis.window;
+    });
+
+    test('the waypoint map, counts and drill-downs never show hidden lore', async () => {
+        const search = getToolAction('pathfinder_search');
+        const overview = await search({});
+        expect(overview).toContain('📚 Lore (2 entries)');
+        expect(overview).toContain('Locations (1 entries)');
+        expect(overview).toContain('World Rules (1 entries)');
+        expect(overview).not.toMatch(/Characters|Guild|Vault/);
+        const canonical = getTree('Lore');
+        expect(getAllEntryUids(canonical).sort()).toEqual([0, 1, 2, 3]);
+        const locations = canonical.children.find(node => node.name === 'Locations');
+        const places = await search({ node_id: locations.id });
+        expect(places).toContain('harbour text');
+        expect(places).not.toMatch(/vault text|UID:1/);
+        const hidden = canonical.children.find(node => node.name === 'Characters');
+        expect(await search({ node_id: hidden.id })).toBe(await search({ node_id: 'node_missing' }));
+        expect(await listNodeEntries('Lore', hidden.id)).toEqual(await listNodeEntries('Lore', 'node_missing'));
+        expect(await parser.commands['pf-search'].callback({}, 'Characters')).toBe(await parser.commands['pf-search'].callback({}, 'Nothing'));
+        expect(await getEntryContent('Lore', 2)).toEqual(await getEntryContent('Lore', 99));
+        expect(await getEntryContent('Lore', 1)).toBeNull();
+        expect((await getAllEntriesWithContent('Lore')).map(entry => entry.uid)).toEqual([0, 3]);
+        expect(getAllEntryUids(getTree('Lore')).sort()).toEqual([0, 1, 2, 3]);
+    });
+
+    test('a different speaker sees its own view of the same cached tree', async () => {
+        const search = getToolAction('pathfinder_search');
+        await search({});
+        const canonical = getTree('Lore');
+        ctx.characterId = 1;
+        const overview = await search({});
+        expect(getTree('Lore')).toBe(canonical);
+        expect(overview).toContain('📚 Lore (2 entries)');
+        expect(overview).toContain('Characters (1 entries)');
+        expect(overview).not.toMatch(/World Rules|Vault/);
+        expect(await search({ node_id: canonical.children.find(node => node.name === 'Characters').id })).toContain('guild text');
+    });
+});

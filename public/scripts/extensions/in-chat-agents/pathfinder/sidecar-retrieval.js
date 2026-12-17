@@ -6,6 +6,8 @@ import { getReadableBooks } from './pathfinder-tool-bridge.js';
 import { retrieveWithModel, waypointDecisionCandidates } from './retrieval-model.js';
 import { logPathfinderRetrievalDetail, logSidecarRetrieval, logPipelineStart, logPipelineComplete } from './activity-feed.js';
 import { buildTreeFromMetadata } from './tree-builder.js';
+import { attachPathfinderTreeEntries, getActivePathfinderCardScope, getPathfinderTreeView, hasPathfinderTreeEntries } from './runtime-scope.js';
+import { isCardExcludedEntry } from '../../../world-info-eligibility.js';
 import { loadRetrievalEntries, runPipeline } from './prompts/pipeline-runner.js';
 import { isSummaryMemoryEntry, markSummaryMemoryInjected } from './summary-memory-store.js';
 import { fitRetrievalEntries, formatRetrievalContext } from './retrieval-budget.js';
@@ -49,7 +51,8 @@ async function ensureReadableBookTrees(bookNames, signal) {
     const books = [...new Set(bookNames.filter(Boolean))];
     for (const bookName of books) {
         throwIfAborted(signal);
-        if (getTree(bookName)) continue;
+        const cached = getTree(bookName);
+        if (cached && hasPathfinderTreeEntries(cached)) continue;
 
         const ctx = globalThis.window?.SillyTavern?.getContext?.();
         const bookData = await ctx?.loadWorldInfo?.(bookName);
@@ -57,13 +60,15 @@ async function ensureReadableBookTrees(bookNames, signal) {
         if (!bookData?.entries) {
             throw new Error(`Could not build a tree for "${bookName}" because no lorebook entries were found.`);
         }
-        await buildTreeFromMetadata(bookName, bookData);
+        // A cached canonical tree only needs its entry data recorded for card views.
+        if (cached && getTree(bookName) === cached) attachPathfinderTreeEntries(cached, bookData);
+        else await buildTreeFromMetadata(bookName, bookData);
         throwIfAborted(signal);
     }
     return books;
 }
 
-async function runPipelineRetrieval(books, chatMessages, signal) {
+async function runPipelineRetrieval(books, chatMessages, signal, scope) {
     const pipelineId = getSettings().pipelineId || 'default';
     if (books.length === 0 || chatMessages.length === 0) {
         return {
@@ -75,7 +80,7 @@ async function runPipelineRetrieval(books, chatMessages, signal) {
     }
 
     logPipelineStart(pipelineId, 2);
-    const result = await runPipeline(pipelineId, chatMessages, 10, signal, books);
+    const result = await runPipeline(pipelineId, chatMessages, 10, signal, books, scope);
     throwIfAborted(signal);
     if (result.success) logPipelineComplete(pipelineId, result.selectedEntries?.length ?? 0, result.stageResults);
 
@@ -92,8 +97,10 @@ async function runPipelineRetrieval(books, chatMessages, signal) {
     };
 }
 
-async function runLegacySidecarRetrieval(books, chatMessages, signal) {
-    const contextText = books.map(bookName => `\n### ${bookName}\n${formatCollapsedGuide(getTree(bookName))}\n`).join('');
+async function runLegacySidecarRetrieval(books, chatMessages, signal, scope) {
+    // The model only ever sees the speaking card's view of each tree.
+    const views = new Map(books.map(bookName => [bookName, getPathfinderTreeView(bookName, scope)]));
+    const contextText = books.map(bookName => `\n### ${bookName}\n${formatCollapsedGuide(views.get(bookName))}\n`).join('');
     if (!contextText.trim()) {
         return { success: true, selectedEntries: [], stageResults: [], metadata: {} };
     }
@@ -101,17 +108,17 @@ async function runLegacySidecarRetrieval(books, chatMessages, signal) {
     const history = chatMessages.map(message => `${message.is_user || message.role === 'user' ? 'User' : (message.name || 'Assistant')}: ${message.mes}`).join('\n\n');
     const prompt = `Given the current conversation context, which of these lorebook waypoints contain information relevant to what's happening right now? List the waypoint/node IDs (the "id: node_..." values) you'd retrieve.\n\n${history}\n\n${contextText}`;
     const result = await retrieveWithModel(prompt, 'You are a lorebook retrieval assistant. Analyze the conversation and identify which waypoints are relevant. Respond with waypoint/node IDs (the "id: node_..." values), one per line.', getSettings().connectionProfile || '', 2048, signal,
-        { candidates: waypointDecisionCandidates(books.map(book => [book, getTree(book)])) });
+        { candidates: waypointDecisionCandidates(books.map(book => [book, views.get(book)])) });
     throwIfAborted(signal);
     const nodeIds = result.protocol === 'decision' ? result.selected : [...new Set(result.text.split('\n').map(line => line.match(/node_[a-z0-9]+/i)?.[0]).filter(Boolean))];
     const selectedEntries = [];
 
     for (const bookName of books) {
-        const tree = getTree(bookName);
+        const tree = views.get(bookName);
         const uids = new Set(nodeIds.flatMap(nodeId => findNodeById(tree, nodeId)?.entries ?? []));
         if (uids.size === 0) continue;
 
-        const entries = await loadRetrievalEntries(bookName, signal);
+        const entries = await loadRetrievalEntries(bookName, signal, scope);
         for (const entry of entries) {
             if (uids.has(entry.uid)) selectedEntries.push({ name: entry.comment, bookName, uid: entry.uid, content: entry.content || '' });
         }
@@ -136,8 +143,9 @@ export async function injectPathfinderRetrieval(result, setExtensionPrompt, exte
     const selectedEntries = [];
     const skippedNaturalEntries = [];
     const readableBooks = new Set(getReadableBooks());
+    const scope = getActivePathfinderCardScope();
     for (const entry of result.selectedEntries) {
-        if (!readableBooks.has(entry.bookName)) continue;
+        if (!readableBooks.has(entry.bookName) || isCardExcludedEntry(scope.context, entry.bookName, entry.uid)) continue;
         if (result.dedupeNaturalActivation !== false && nativeEntries.some(native =>
             native.world === entry.bookName && String(native.uid) === String(entry.uid),
         )) {
@@ -223,10 +231,12 @@ export async function runSidecarRetrieval(setExtensionPrompt, extensionPromptTyp
         for (const key of PATHFINDER_RETRIEVAL_PROMPT_KEYS) {
             clearRetrievalPrompt(writePrompt, key, extensionPromptTypes, extensionPromptRoles);
         }
+        // Resolve the speaking card once, so every stage of this retrieval serves the same card.
+        const scope = getActivePathfinderCardScope();
         const treeBooks = await ensureReadableBookTrees(books, signal);
         const selection = s.pipelineEnabled
-            ? await runPipelineRetrieval(treeBooks, messages, signal)
-            : await runLegacySidecarRetrieval(treeBooks, messages, signal);
+            ? await runPipelineRetrieval(treeBooks, messages, signal, scope)
+            : await runLegacySidecarRetrieval(treeBooks, messages, signal, scope);
         throwIfAborted(signal);
         if (!isCurrent()) return { success: false };
 
