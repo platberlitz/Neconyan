@@ -213,9 +213,12 @@ test('custom UI looks support CRUD, duplicate, safe import/export, campaign over
 
 test('recovery controls sit strictly outside .bk-custom-look-scope in play and Table Studio views', () => {
     const tableSrc = fs.readFileSync('public/scripts/boxes-and-kitties/views/table.js', 'utf8');
+    const menuSrc = fs.readFileSync('public/scripts/boxes-and-kitties/views/table-menu.js', 'utf8');
     const studioSrc = fs.readFileSync('public/scripts/boxes-and-kitties/views/table-studio.js', 'utf8');
     assert.match(tableSrc, /bk-safe-look-btn/);
-    assert.match(tableSrc, /bk-menu-safe-look/);
+    assert.match(menuSrc, /bk-menu-safe-look/);
+    assert.match(tableSrc, /h\('div', \{ class: 'bk-menu-wrap' \}, \[menuButton, menu\]\)/);
+    assert.ok(!menuSrc.includes('bk-custom-look-scope'));
     assert.match(tableSrc, /bk-left bk-custom-look-scope/);
     assert.ok(!tableSrc.includes('bk-topbar bk-custom-look-scope'));
     assert.match(studioSrc, /bk-studio-safe-look-btn/);

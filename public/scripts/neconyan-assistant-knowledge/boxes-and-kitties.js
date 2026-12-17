@@ -24,6 +24,7 @@ export default [
         keys: ['Reroll choices', 'Add a spoken line', 'spoken dialogue', 'critical failure', 'Compile my powers', 'Power Compiler', 'Boxes & Kitties battle', 'Boxes & Kitties party', 'Stance', 'Confirm move', 'preview target', 'Showdown', 'Composure', 'Alibi', 'Chase', 'Stamina lead', 'Likely order', 'Book pages', 'Classic scroll', 'Story log', 'Game Master writes for your persona', 'Persona voice', 'write dialogue for my persona', 'write for my persona', 'persona dialogue', 'Use the house template', 'house template', 'taking a long time', 'taking longer'],
         sources: [
             bk + 'views/table.js',
+            bk + 'views/table-menu.js',
             bk + 'views/story-pages.js',
             bk + 'views/setup.js',
             bk + 'views/table-studio.js',

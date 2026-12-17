@@ -55,8 +55,7 @@ export function createTableSide({
     partyPips,
     noticeHost,
     parkedBanner,
-    saveOnceItem,
-    loadSaveItem,
+    menuItems = {},
     tableElement,
     gm,
     kittyless,
@@ -330,6 +329,7 @@ export function createTableSide({
     }
 
     function syncSaveMenuItems() {
+        const { saveOnceItem, loadSaveItem } = menuItems;
         const view = getView();
         const save = view.save || null;
         if (saveOnceItem) {

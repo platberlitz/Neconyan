@@ -116,3 +116,30 @@ describe('Boxes & Kitties battle moves while the battle view loads', () => {
         table.destroy();
     });
 });
+
+describe('Boxes & Kitties table menu', () => {
+    test('fills on first open, keeps its items and their save state, and closes again', async () => {
+        const { table } = mountTable(() => Promise.resolve());
+        const menu = table.element.querySelector('.bk-menu');
+        const menuButton = table.element.querySelector('.bk-menu-button');
+        expect(menu.hidden).toBe(true);
+        expect(menu.childNodes.length).toBe(0);
+        menuButton.click();
+        await waitFor(() => !menu.hidden);
+        expect(menuButton.getAttribute('aria-expanded')).toBe('true');
+        const items = () => menu.querySelectorAll('.bk-menu-item');
+        const labels = items().map(node => node.textContent);
+        expect(labels).toEqual(['Models & profiles', 'Create scene art', 'Story log', 'Save once', 'Load save', 'Forfeit this campaign']);
+        expect(items().every(node => node.getAttribute('role') === 'menuitem')).toBe(true);
+        expect(menu.querySelector('.bk-menu-save-once').hidden).toBe(true);
+        expect(menu.querySelector('.bk-menu-load-save').hidden).toBe(true);
+        menuButton.click();
+        expect(menu.hidden).toBe(true);
+        expect(menuButton.getAttribute('aria-expanded')).toBe('false');
+        const first = items()[0];
+        menuButton.click();
+        expect(menu.hidden).toBe(false);
+        expect(items()[0]).toBe(first);
+        table.destroy();
+    });
+});

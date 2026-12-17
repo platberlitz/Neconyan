@@ -114,39 +114,26 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const tierBadge = h('span', { class: 'bk-tier-badge' });
     const callSide = method => (sideController ? sideController[method]() : ensureSide());
     const syncSaveMenuItems = () => callSide('syncSaveMenuItems');
-    const mi = (label, iconName, cls, onclick) => button(label, {
-        iconName,
-        className: cls ? `bk-menu-item ${cls}` : 'bk-menu-item',
-        role: 'menuitem',
-        onclick: event => { toggleMenu(false); onclick(event); },
-    });
-    const mp = fn => import('../components/models-profiles.js').then(fn);
     const snd = f => actions.audio?.()?.then?.(a => a && f(a));
     const cue = (t, d) => void snd(a => a.cue(t, d));
     const say = t => { announcer.textContent = t; };
-    const saveOnceItem = mi('Save once', 'fa-floppy-disk', 'bk-menu-save-once', async e => {
-        if (!actions.saveCampaign || !view.save?.canSave) return;
-        const out = await actions.saveCampaign(view, e.currentTarget);
-        if (out?.saved) { say('Save recorded. You can load it any time, even after the adventure ends.'); await refetch(); }
-    });
-    const loadSaveItem = mi('Load save', 'fa-rotate-left', 'bk-menu-load-save', e => {
-        if (actions.loadSave && view.save?.canLoad) actions.loadSave({ id: view.id, title: view.world?.title || view.title || 'Untitled', tier: view.frozen?.tier, save: view.save, isEnded: false }, e.currentTarget);
-    });
     const doSafeLook = () => { actions.safeLook(); syncSafeLookControl(); say('Switched to Safe look. Custom CSS is paused.'); };
-    const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true }, [
-        actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
-        actions.assetStudio ? mi('Workshop', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
-        actions.assetStudio && !sealed ? mi('Persona sprite', 'fa-user-pen', 'bk-menu-persona-sprite', () => actions.assetStudio('pc:neutral')) : null,
-        !sealed ? mi('Models & profiles', 'fa-sliders', 'bk-menu-models', () => mp(m => m.openModelsProfiles({ api, onSaved: () => composer?.resetChecks(), say, returnFocus: menuButton }))) : null,
-        !sealed ? mi('Create scene art', 'fa-image', '', () => mp(m => m.openSceneArtDialog({ api, campaignId: view.id, say, returnFocus: menuButton }))) : null,
-        actions.artPacks ? mi('Art Packs', 'fa-images', 'bk-art-open', () => actions.artPacks(view.art?.sceneBgChapter || '')) : null,
-        actions.audio ? mi('Sound', 'fa-music', 'bk-sound-open', () => snd(a => a.openPanel(menuButton, { openPacks: () => actions.artPacks?.('credits') }))) : null,
-        mi('Story log', 'fa-book', 'bk-relog-menu-open', () => openStoryLog(menuButton)),
-        saveOnceItem,
-        loadSaveItem,
-        actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
-        mi('Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit()),
-    ]);
+    const menuItems = {};
+    const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true });
+    let menuLoading = null;
+    let menuOpening = false;
+    const buildMenu = () => (menuLoading ??= import('./table-menu.js').then(({ fillTableMenu }) => {
+        if (destroyed) return;
+        Object.assign(menuItems, fillTableMenu(menu, {
+            actions, api, say, snd, menuButton, toggleMenu, openStoryLog, forfeit, doSafeLook, refetch,
+            getView: () => view,
+            getComposer: () => composer,
+        }));
+        syncSaveMenuItems();
+    }).catch(() => {
+        menuLoading = null;
+        say('The table menu could not load. Try again.');
+    }));
     const safeLookButton = actions.safeLook ? button('Safe look', {
         variant: 'menu',
         iconName: 'fa-shield-halved',
@@ -164,6 +151,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         'aria-expanded': 'false',
         onclick: () => toggleMenu(),
     });
+    menuButton.addEventListener('pointerdown', () => void buildMenu(), { once: true });
 
     const muteButton = actions.audio ? button('Mute sound', { variant: 'menu', iconName: 'fa-volume-high', className: 'bk-icon-btn bk-mute' }) : null;
     if (muteButton) snd(a => a.bindMute(muteButton));
@@ -355,7 +343,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function toggleMenu(force) {
-        const open = typeof force === 'boolean' ? force : menu.hidden;
+        const open = typeof force === 'boolean' ? force : menu.hidden && !menuOpening;
+        if (open && !menu.firstChild) {
+            menuOpening = true;
+            void buildMenu().then(() => {
+                const wanted = menuOpening;
+                menuOpening = false;
+                if (wanted && menu.firstChild && !destroyed) toggleMenu(true);
+            });
+            return;
+        }
+        menuOpening = false;
         menu.hidden = !open;
         menuButton.setAttribute('aria-expanded', String(open));
         if (open) menu.querySelector('[role="menuitem"]:not([disabled]):not([hidden])')?.focus();
@@ -804,8 +802,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 partyPips,
                 noticeHost,
                 parkedBanner,
-                saveOnceItem,
-                loadSaveItem,
+                menuItems,
                 tableElement: element,
                 gm,
                 kittyless,
