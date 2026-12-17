@@ -12,6 +12,7 @@ import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CH
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
 import { failureDetail, redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
 import { SETUP_FIELD_KEYS } from '../boxes-and-kitties/modules/setup-field.js';
+import { isAudioSettingsPatch } from '../boxes-and-kitties/audio/settings.js';
 import {
     DIRECTOR_STYLES,
     GROUNDED_MODES,
@@ -163,6 +164,7 @@ const settingsPatch = closed({
     matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
     streamStory: { check: value => typeof value === 'boolean', code: 'bad_stream_story' },
     storyCalls: { check: value => STORY_CALL_MODES.includes(value), code: 'bad_story_calls' },
+    audio: { check: value => isAudioSettingsPatch(value), code: 'bad_audio_settings' },
 });
 
 function nested(validator) {
@@ -500,6 +502,9 @@ export const SCHEMAS = Object.freeze({
         scenarioId: { check: value => value === null || (typeof value === 'string' && value.length <= 48), code: 'bad_note' },
     }),
     artDownload: closed({}),
+    downloadAll: closed({
+        packs: { check: value => Array.isArray(value) && value.length <= 64 && value.every(id => typeof id === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(id)), code: 'bad_packs' },
+    }),
     artGenerate: closed({
         kind: { check: value => value === 'background' || value === 'sprite', code: 'bad_asset_kind' },
         purpose: { check: value => value === 'slot' || value === 'gm-outfit', code: 'bad_request' },
@@ -639,6 +644,9 @@ const GM_ID = /^[a-z][a-z0-9-]{0,63}$/;
 const GM_FILE = /^[a-z][a-z0-9-]{0,40}\.(png|webp|jpe?g|gif)$/;
 const AVATAR_FILE = /^[^/\\]{1,200}\.png$/i;
 const ART_CHAPTER = /^[a-z][a-z0-9-]{0,63}$/;
+const AUDIO_CHAPTER = /^audio-[a-z0-9][a-z0-9-]{0,56}$/;
+const AUDIO_KIND = /^(?:music|sfx)$/;
+const AUDIO_FILE = /^[a-z0-9][a-z0-9-]{0,80}\.mp3$/;
 const ART_ASSET_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 
 const QUERIES = Object.freeze({
@@ -678,7 +686,9 @@ function accountRoot(request) {
 
 function sendError(response, error) {
     const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500;
-    if (status >= 500) {
+    // A full disk is the reader's to fix, so it keeps its own message and the space figures.
+    const expected = status === 507 && error?.code === 'not_enough_space';
+    if (status >= 500 && !expected) {
         console.error('[boxes-and-kitties]', error);
         // A model or image provider that failed upstream keeps its own words, sanitised.
         const upstream = status >= 502 && status <= 504 && error?.name === 'StoreError' ? failureDetail(error.message) : '';
@@ -692,6 +702,8 @@ function sendError(response, error) {
     if (Array.isArray(error.problems)) body.problems = error.problems;
     if (Array.isArray(error.active)) body.active = error.active;
     if (error.save !== undefined) body.save = error.save;
+    if (error.job !== undefined) body.job = error.job;
+    if (error.disk !== undefined) body.disk = error.disk;
     if (!response.headersSent) response.status(status).json(body);
 }
 
@@ -787,6 +799,73 @@ router.get('/art/asset/:id', route(QUERIES.artAsset, async (request, response) =
 
 router.get('/art/qig/status', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getQigArtStatus(accountRoot(request)));
+}));
+
+// Optional assets: one catalogue for art and audio packs, plus the server-wide Download all job.
+router.get('/assets/optional', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getOptionalAssets(accountRoot(request)));
+}));
+
+router.get('/assets/download-all', route(QUERIES.none, async (request, response) => {
+    response.json({ job: await bk.getDownloadAllJob(accountRoot(request)) });
+}));
+
+router.post('/assets/download-all', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.downloadAll(request.body ?? {});
+    response.json({ job: await bk.startDownloadAllJob(accountRoot(request), { packs: body.packs ?? null }) });
+}));
+
+for (const action of ['pause', 'resume', 'cancel', 'retry-failed', 'dismiss']) {
+    router.post(`/assets/download-all/${action}`, route(QUERIES.none, async (request, response) => {
+        SCHEMAS.empty(request.body ?? {});
+        response.json({ job: await bk.controlDownloadAllJob(accountRoot(request), action) });
+    }));
+}
+
+// Audio: bundled core sounds from the app folder, optional packs from the shared cache.
+router.get('/audio/catalogue', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getAudioCatalogue(accountRoot(request)));
+}));
+
+router.get('/audio/credits', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getAudioCredits(accountRoot(request)));
+}));
+
+router.post('/audio/packs/:chapter/download', route(QUERIES.none, async (request, response) => {
+    SCHEMAS.artDownload(request.body ?? {});
+    const { chapter } = request.params;
+    if (!AUDIO_CHAPTER.test(chapter)) throw new RequestError(404, 'audio_pack_not_found', 'No such audio pack.');
+    response.json(await bk.downloadAudioPack(accountRoot(request), chapter));
+}));
+
+router.delete('/audio/packs/:chapter', route(QUERIES.none, async (request, response) => {
+    const { chapter } = request.params;
+    if (!AUDIO_CHAPTER.test(chapter)) throw new RequestError(404, 'audio_pack_not_found', 'No such audio pack.');
+    response.json(await bk.deleteAudioPack(accountRoot(request), chapter));
+}));
+
+function sendAudioFile(response, filePath) {
+    if (!filePath) throw new RequestError(404, 'unknown_audio', 'No such sound.');
+    response.set('Content-Type', 'audio/mpeg');
+    response.set('Accept-Ranges', 'bytes');
+    // File names carry their version, so a day of caching never serves stale audio.
+    response.set('Cache-Control', 'private, max-age=86400');
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.sendFile(filePath, { acceptRanges: true, cacheControl: false, lastModified: true, dotfiles: 'deny' });
+}
+
+router.get('/audio/core/:kind/:file', route(QUERIES.none, async (request, response) => {
+    const { kind, file } = request.params;
+    if (!AUDIO_KIND.test(kind) || !AUDIO_FILE.test(file)) throw new RequestError(404, 'unknown_audio', 'No such sound.');
+    sendAudioFile(response, await bk.getCoreAudioFile(accountRoot(request), kind, file));
+}));
+
+router.get('/audio/pack/:chapter/:kind/:file', route(QUERIES.none, async (request, response) => {
+    const { chapter, kind, file } = request.params;
+    if (!AUDIO_CHAPTER.test(chapter) || !AUDIO_KIND.test(kind) || !AUDIO_FILE.test(file)) {
+        throw new RequestError(404, 'unknown_audio', 'No such sound.');
+    }
+    sendAudioFile(response, await bk.getPackAudioFile(accountRoot(request), chapter, kind, file));
 }));
 
 // Table Studio: the look lives in the feature's own settings file, never in
@@ -1394,6 +1473,20 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /art/packs/:chapter/download',
     'DELETE /art/packs/:chapter',
     'GET /art/asset/:id',
+    'GET /assets/optional',
+    'GET /assets/download-all',
+    'POST /assets/download-all',
+    'POST /assets/download-all/pause',
+    'POST /assets/download-all/resume',
+    'POST /assets/download-all/cancel',
+    'POST /assets/download-all/retry-failed',
+    'POST /assets/download-all/dismiss',
+    'GET /audio/catalogue',
+    'GET /audio/credits',
+    'POST /audio/packs/:chapter/download',
+    'DELETE /audio/packs/:chapter',
+    'GET /audio/core/:kind/:file',
+    'GET /audio/pack/:chapter/:kind/:file',
     'GET /art/qig/status',
     'GET /lorebooks',
     'GET /web-search',

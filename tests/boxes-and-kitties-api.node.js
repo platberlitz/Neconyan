@@ -80,6 +80,7 @@ test('the router exposes exactly the reviewed route table', () => {
     assert.deepEqual(routeTableFromRouter(), expected);
     assert.deepEqual(expected, [
         'DELETE /art/packs/:chapter',
+        'DELETE /audio/packs/:chapter',
         'DELETE /campaigns/:id',
         'DELETE /campaigns/:id/assets/:assetId',
         'DELETE /cast-selections/:id',
@@ -93,6 +94,12 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /art/asset/:id',
         'GET /art/packs',
         'GET /art/qig/status',
+        'GET /assets/download-all',
+        'GET /assets/optional',
+        'GET /audio/catalogue',
+        'GET /audio/core/:kind/:file',
+        'GET /audio/credits',
+        'GET /audio/pack/:chapter/:kind/:file',
         'GET /avatar-thumbnail/:avatar',
         'GET /campaigns/:id',
         'GET /campaigns/:id/assets',
@@ -136,6 +143,13 @@ test('the router exposes exactly the reviewed route table', () => {
         'PATCH /campaigns/:id/assets/assign',
         'POST /archive/:id/remove',
         'POST /art/packs/:chapter/download',
+        'POST /assets/download-all',
+        'POST /assets/download-all/cancel',
+        'POST /assets/download-all/dismiss',
+        'POST /assets/download-all/pause',
+        'POST /assets/download-all/resume',
+        'POST /assets/download-all/retry-failed',
+        'POST /audio/packs/:chapter/download',
         'POST /begin',
         'POST /campaigns/:id/activate',
         'POST /campaigns/:id/advance',
@@ -189,7 +203,10 @@ test('the router exposes exactly the reviewed route table', () => {
         'PUT /ui',
         'PUT /ui-profiles/:id',
     ]);
+    // 'credits' only reads track attribution; the letters 'edit' sit inside the word.
+    const readOnlyExceptions = new Set(['GET /audio/credits']);
     for (const route of routeTableFromRouter()) {
+        if (readOnlyExceptions.has(route)) continue;
         assert.doesNotMatch(route, FORBIDDEN_ROUTE_WORDS, route);
     }
     const mutatingCampaignRoutes = routeTableFromRouter()

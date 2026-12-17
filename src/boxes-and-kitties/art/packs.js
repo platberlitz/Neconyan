@@ -8,9 +8,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import yauzl from 'yauzl';
 
-import { safeFetchFollowRedirects } from '../../safe-http.js';
+import {
+    ALLOWED_DOWNLOAD_HOSTS,
+    ARCHIVE_MAX_BYTES,
+    extractVerifiedZip,
+    installVerifiedArchive,
+    isAllowedPackHost,
+    isSafeEntryName,
+    parseTestBaseUrl,
+    streamArchiveToFile,
+} from '../assets/archive-stream.js';
 import { sharedCacheDir, StoreError } from '../store/paths.js';
 import {
     ART_MANIFEST,
@@ -55,16 +63,11 @@ export {
     resolveGmAppearance,
 };
 
-export const ALLOWED_DOWNLOAD_HOSTS = Object.freeze([
-    'github.com',
-    'objects.githubusercontent.com',
-    'release-assets.githubusercontent.com',
-]);
+export { ALLOWED_DOWNLOAD_HOSTS, ARCHIVE_MAX_BYTES };
 
 export const CHAPTER_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,60}$/;
 export const ASSET_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,80}$/;
 export const SAFE_WEBP_NAME = /^[a-z0-9][a-z0-9-]*\.webp$/;
-export const ARCHIVE_MAX_BYTES = 16 * 1024 * 1024;
 export const DOWNLOAD_TIMEOUT_MS = 60_000;
 export const PACK_RECEIPT_FILE = '.pack.json';
 export const PACK_RECEIPT_SCHEMA = 'bk.art-pack-receipt/1';
@@ -135,31 +138,12 @@ export function chapterSpecFor(chapterId) {
     };
 }
 
-function sha256Hex(buffer) {
-    return crypto.createHash('sha256').update(buffer).digest('hex');
-}
-
 function genreFromChapterId(chapterId) {
     return chapterId.startsWith('genre-') ? chapterId.slice('genre-'.length) : null;
 }
 
 export function isAllowedArtHost(hostname) {
-    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
-    return ALLOWED_DOWNLOAD_HOSTS.includes(host);
-}
-
-function parseTestBaseUrl(raw) {
-    if (!raw || typeof raw !== 'string') return null;
-    let parsed;
-    try {
-        parsed = new URL(raw);
-    } catch {
-        return null;
-    }
-    if (parsed.protocol !== 'http:') return null;
-    const host = parsed.hostname.toLowerCase();
-    if (host !== '127.0.0.1' && host !== 'localhost') return null;
-    return parsed;
+    return isAllowedPackHost(hostname);
 }
 
 function resolveDownloadTarget(chapter, options = {}) {
@@ -365,138 +349,12 @@ export function listArtPacks({ dataRoot = globalThis.DATA_ROOT } = {}) {
     };
 }
 
-function readZipEntryBuffer(zipfile, entry, maxBytes) {
-    return new Promise((resolve, reject) => {
-        zipfile.openReadStream(entry, (openError, stream) => {
-            if (openError) {
-                reject(openError);
-                return;
-            }
-            const chunks = [];
-            let total = 0;
-            let settled = false;
-            const fail = (error) => {
-                if (settled) return;
-                settled = true;
-                stream.destroy();
-                reject(error);
-            };
-            stream.on('data', (chunk) => {
-                total += chunk.length;
-                if (total > maxBytes) {
-                    fail(new StoreError(422, 'art_archive_unsafe', `Entry "${entry.fileName}" exceeds declared size.`));
-                    return;
-                }
-                chunks.push(chunk);
-            });
-            stream.on('error', fail);
-            stream.on('end', () => {
-                if (settled) return;
-                settled = true;
-                resolve(Buffer.concat(chunks, total));
-            });
-        });
-    });
-}
-
 export function validateZipEntryName(name) {
-    if (typeof name !== 'string' || !name) return false;
-    if (name.includes('\0') || name.includes('/') || name.includes('\\') || name.includes('..')) return false;
-    if (path.isAbsolute(name)) return false;
-    return SAFE_WEBP_NAME.test(name);
+    return isSafeEntryName(name, SAFE_WEBP_NAME);
 }
 
-export async function extractVerifiedArchive(buffer, chapter, stageDir) {
-    const expected = new Map(chapter.files.map(file => [file.file, file]));
-    const seen = new Set();
-
-    await fs.promises.mkdir(stageDir, { recursive: true });
-
-    await new Promise((resolve, reject) => {
-        yauzl.fromBuffer(buffer, { lazyEntries: true, decodeStrings: true, validateEntrySizes: true }, (openErr, zipfile) => {
-            if (openErr || !zipfile) {
-                reject(new StoreError(422, 'art_archive_invalid', openErr?.message || 'Art pack archive could not be opened.'));
-                return;
-            }
-            let settled = false;
-            const fail = (error) => {
-                if (settled) return;
-                settled = true;
-                try {
-                    zipfile.close();
-                } catch {
-                    // ignore close errors
-                }
-                reject(error);
-            };
-
-            zipfile.on('error', (error) => {
-                const msg = String(error?.message || 'Art pack archive error.');
-                const code = /relative path|absolute path|path/i.test(msg) ? 'art_archive_unsafe' : 'art_archive_invalid';
-                fail(new StoreError(422, code, msg));
-            });
-
-            zipfile.on('entry', (entry) => {
-                if (settled) return;
-                const fileName = entry.fileName;
-                if (fileName.endsWith('/')) {
-                    fail(new StoreError(422, 'art_archive_unsafe', `Directory entry "${fileName}" is not allowed in art packs.`));
-                    return;
-                }
-                if (!validateZipEntryName(fileName)) {
-                    fail(new StoreError(422, 'art_archive_unsafe', `Unsafe file name "${fileName}" rejected.`));
-                    return;
-                }
-                const unixMode = (entry.externalFileAttributes >>> 16) & 0o170000;
-                if (unixMode === 0o120000) {
-                    fail(new StoreError(422, 'art_archive_unsafe', `Symbolic link "${fileName}" rejected.`));
-                    return;
-                }
-                const spec = expected.get(fileName);
-                if (!spec) {
-                    fail(new StoreError(422, 'art_archive_unsafe', `Unexpected file "${fileName}" is not in the pinned manifest.`));
-                    return;
-                }
-                if (seen.has(fileName)) {
-                    fail(new StoreError(422, 'art_archive_unsafe', `Duplicate entry "${fileName}" rejected.`));
-                    return;
-                }
-
-                readZipEntryBuffer(zipfile, entry, spec.bytes)
-                    .then(async (content) => {
-                        if (content.length !== spec.bytes) {
-                            throw new StoreError(422, 'art_checksum_mismatch', `File "${fileName}" size does not match the manifest.`);
-                        }
-                        const digest = sha256Hex(content);
-                        if (digest !== spec.sha256) {
-                            throw new StoreError(422, 'art_checksum_mismatch', `File "${fileName}" checksum does not match the manifest.`);
-                        }
-                        const dest = path.join(stageDir, fileName);
-                        if (path.dirname(dest) !== stageDir) {
-                            throw new StoreError(422, 'art_archive_unsafe', `Resolved path for "${fileName}" escaped staging folder.`);
-                        }
-                        await fs.promises.writeFile(dest, content);
-                        seen.add(fileName);
-                        zipfile.readEntry();
-                    })
-                    .catch(fail);
-            });
-
-            zipfile.on('end', () => {
-                if (settled) return;
-                if (seen.size !== expected.size) {
-                    fail(new StoreError(422, 'art_archive_incomplete', `Art pack is missing ${expected.size - seen.size} expected file(s).`));
-                    return;
-                }
-                settled = true;
-                resolve();
-            });
-
-            zipfile.readEntry();
-        });
-    });
-
-    const receipt = {
+function artReceipt(chapter) {
+    return {
         schema: PACK_RECEIPT_SCHEMA,
         version: ART_MANIFEST.artVersion,
         chapter: chapter.id,
@@ -504,99 +362,63 @@ export async function extractVerifiedArchive(buffer, chapter, stageDir) {
         bytes: chapter.bytes,
         fileCount: chapter.fileCount,
     };
-    await fs.promises.writeFile(path.join(stageDir, PACK_RECEIPT_FILE), JSON.stringify(receipt, null, 2) + '\n', 'utf8');
 }
 
-async function swapDirectoryAtomic(stageDir, finalDir) {
-    const parent = path.dirname(finalDir);
-    const backupDir = path.join(parent, `.old-${path.basename(finalDir)}-${crypto.randomUUID()}`);
-    let movedExisting = false;
-    try {
-        if (fs.existsSync(finalDir)) {
-            await fs.promises.rename(finalDir, backupDir);
-            movedExisting = true;
-        }
-        await fs.promises.rename(stageDir, finalDir);
-        if (movedExisting) {
-            await fs.promises.rm(backupDir, { recursive: true, force: true }).catch(() => {});
-        }
-    } catch (error) {
-        if (movedExisting && !fs.existsSync(finalDir) && fs.existsSync(backupDir)) {
-            await fs.promises.rename(backupDir, finalDir).catch(() => {});
-        }
-        throw error;
-    }
+export async function extractVerifiedArchive(source, chapter, stageDir) {
+    await extractVerifiedZip(source, { files: chapter.files, namePattern: SAFE_WEBP_NAME, codePrefix: 'art', label: 'art pack' }, stageDir);
+    await fs.promises.writeFile(path.join(stageDir, PACK_RECEIPT_FILE), JSON.stringify(artReceipt(chapter), null, 2) + '\n', 'utf8');
+}
+
+/** Download target and verification spec for one art chapter, shared with Download all. */
+export function artPackDownloadSpec(chapterId, options = {}) {
+    const chapter = chapterSpecFor(chapterId);
+    if (!chapter) return null;
+    return {
+        chapter,
+        target: resolveDownloadTarget(chapter, options),
+        fetchImpl: options.fetchImpl ?? testDownloadOverride?.fetchImpl ?? null,
+        lookupAddresses: options.lookupAddresses ?? testDownloadOverride?.lookupAddresses ?? null,
+        userAgent: `Neconyan-BoxesAndKitties/${ART_MANIFEST.artVersion}`,
+    };
+}
+
+/** Installs an already downloaded and hash-checked archive file for one art chapter. */
+export async function installArtArchive(chapter, archivePath, { dataRoot = globalThis.DATA_ROOT } = {}) {
+    await installVerifiedArchive(archivePath, {
+        rootDir: artPacksRoot(dataRoot),
+        packId: chapter.id,
+        files: chapter.files,
+        namePattern: SAFE_WEBP_NAME,
+        codePrefix: 'art',
+        label: 'art pack',
+        receipt: artReceipt(chapter),
+    });
+    invalidateChapterCache(dataRoot, chapter.id);
+    return packSummary(chapter, dataRoot);
 }
 
 async function runChapterDownload(chapter, options = {}) {
     const dataRoot = options.dataRoot ?? globalThis.DATA_ROOT;
-    const target = resolveDownloadTarget(chapter, options);
-    const maxBytes = Math.min(ARCHIVE_MAX_BYTES, Math.max(chapter.bytes, 1));
-    const fetchImpl = options.fetchImpl ?? testDownloadOverride?.fetchImpl;
-
-    let response;
-    let buffer;
-    try {
-        response = await safeFetchFollowRedirects(target.url, {
-            method: 'GET',
-            headers: {
-                Accept: 'application/octet-stream, application/zip',
-                'User-Agent': `Neconyan-BoxesAndKitties/${ART_MANIFEST.artVersion}`,
-            },
-            maxRedirects: 5,
-            maxBytes,
-            timeoutMs: options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS,
-            signal: options.signal,
-            allowPrivate: target.allowLocalhost,
-            disallowIpLiterals: !target.allowLocalhost,
-            standardPortsOnly: !target.allowLocalhost,
-            isAllowedHost: (hostname) => {
-                if (isAllowedArtHost(hostname)) return true;
-                return Boolean(target.allowedHost && String(hostname || '').toLowerCase() === target.allowedHost);
-            },
-            lookupAddresses: options.lookupAddresses ?? testDownloadOverride?.lookupAddresses,
-            ...(fetchImpl ? { fetchImpl } : {}),
-        });
-
-        if (response.status < 200 || response.status >= 300) {
-            throw new StoreError(502, 'art_download_failed', `Art pack server responded with HTTP ${response.status}.`);
-        }
-
-        const raw = await response.arrayBuffer();
-        buffer = Buffer.from(raw);
-    } catch (error) {
-        if (error instanceof StoreError) throw error;
-        const message = String(error?.message || 'Art pack download failed.');
-        if (/not allowed|private|loopback|hostname|IP literal|standard port|http or https/i.test(message)) {
-            throw new StoreError(403, 'art_host_disallowed', message);
-        }
-        if (error?.code === 'SAFE_HTTP_TOO_LARGE' || /exceeds (?:maximum size|byte limit)/i.test(message)) {
-            throw new StoreError(422, 'art_size_mismatch', message);
-        }
-        throw new StoreError(502, 'art_download_failed', message);
-    }
-
-    if (buffer.length !== chapter.bytes) {
-        throw new StoreError(422, 'art_size_mismatch', `Downloaded archive size (${buffer.length} B) does not match manifest (${chapter.bytes} B).`);
-    }
-    const digest = sha256Hex(buffer);
-    if (digest !== chapter.sha256) {
-        throw new StoreError(422, 'art_checksum_mismatch', 'Downloaded art pack failed SHA-256 verification.');
-    }
-
+    const spec = artPackDownloadSpec(chapter.id, options);
     const rootDir = artPacksRoot(dataRoot);
-    const finalDir = path.join(rootDir, chapter.id);
-    const stageDir = path.join(rootDir, `.tmp-${chapter.id}-${crypto.randomUUID()}`);
-    await fs.promises.mkdir(rootDir, { recursive: true });
+    const partPath = path.join(rootDir, `.tmp-${chapter.id}-${crypto.randomUUID()}.part`);
     try {
-        await extractVerifiedArchive(buffer, chapter, stageDir);
-        await swapDirectoryAtomic(stageDir, finalDir);
-    } catch (error) {
-        await fs.promises.rm(stageDir, { recursive: true, force: true }).catch(() => {});
-        throw error;
+        await streamArchiveToFile(spec.target, {
+            partPath,
+            expectedBytes: chapter.bytes,
+            expectedSha256: chapter.sha256,
+            signal: options.signal,
+            fetchImpl: spec.fetchImpl,
+            lookupAddresses: spec.lookupAddresses,
+            userAgent: spec.userAgent,
+            idleTimeoutMs: options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS,
+            codePrefix: 'art',
+            label: 'art pack',
+        });
+        await installArtArchive(chapter, partPath, { dataRoot });
+    } finally {
+        await fs.promises.rm(partPath, { force: true }).catch(() => {});
     }
-    invalidateChapterCache(dataRoot, chapter.id);
-
     return {
         ok: true,
         pack: packSummary(chapter, dataRoot),

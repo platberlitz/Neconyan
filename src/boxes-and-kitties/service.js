@@ -26,6 +26,24 @@ import {
     scenarioArt,
 } from './art/packs.js';
 import {
+    audioCatalogue,
+    audioCredits,
+    downloadAudioChapter,
+    removeAudioChapter,
+    resolveCoreAudioFile,
+    resolvePackAudioFile,
+} from './audio/packs.js';
+import { optionalAssetsCatalogue } from './assets/optional.js';
+import {
+    cancelDownloadAll,
+    dismissDownloadAll,
+    getDownloadAll,
+    pauseDownloadAll,
+    resumeDownloadAll,
+    retryFailedDownloads,
+    startDownloadAll,
+} from './assets/download-all.js';
+import {
     applyCampaignAssetOverrides,
     assertWritableCampaign,
     listCampaignAssets,
@@ -187,6 +205,7 @@ import { campaignSeed } from './store/secret.js';
 import { hasOnlyTableChangesSince } from './store/events.js';
 import { createInitialState, eventsPath } from './store/state.js';
 import { normaliseProseSettings, PROSE_DEFAULTS } from './prompts/banned-names.js';
+import { AUDIO_SETTINGS_DEFAULTS, isAudioSettingsPatch, normaliseAudioSettings } from './audio/settings.js';
 import {
     isStoryPatchValid,
     isToneDefaultsPatchValid,
@@ -4107,6 +4126,69 @@ export async function getArtAsset(accountRoot, assetId, { variant = 'full' } = {
     return resolveArtAsset(assetId, { variant, dataRoot });
 }
 
+async function sharedDataRoot(accountRoot) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    if (!dataRoot) throw new StoreError(500, 'no_data_root', 'The data folder is not set.');
+    return dataRoot;
+}
+
+export async function getOptionalAssets(accountRoot) {
+    const dataRoot = await sharedDataRoot(accountRoot);
+    return optionalAssetsCatalogue({ dataRoot, job: await getDownloadAll({ dataRoot }) });
+}
+
+export async function getDownloadAllJob(accountRoot) {
+    return getDownloadAll({ dataRoot: await sharedDataRoot(accountRoot) });
+}
+
+export async function startDownloadAllJob(accountRoot, { packs = null } = {}) {
+    return startDownloadAll({ dataRoot: await sharedDataRoot(accountRoot), packs });
+}
+
+const DOWNLOAD_ALL_ACTIONS = Object.freeze({
+    pause: pauseDownloadAll,
+    resume: resumeDownloadAll,
+    cancel: cancelDownloadAll,
+    'retry-failed': retryFailedDownloads,
+    dismiss: dismissDownloadAll,
+});
+
+export async function controlDownloadAllJob(accountRoot, action) {
+    const run = Object.hasOwn(DOWNLOAD_ALL_ACTIONS, action) ? DOWNLOAD_ALL_ACTIONS[action] : null;
+    if (!run) throw new StoreError(400, 'bad_action', 'That download action is not available.');
+    return run({ dataRoot: await sharedDataRoot(accountRoot) });
+}
+
+export async function getAudioCatalogue(accountRoot) {
+    return audioCatalogue({ dataRoot: await sharedDataRoot(accountRoot) });
+}
+
+export async function getAudioCredits(accountRoot) {
+    return audioCredits({ dataRoot: await sharedDataRoot(accountRoot) });
+}
+
+export async function downloadAudioPack(accountRoot, chapter) {
+    const dataRoot = await sharedDataRoot(accountRoot);
+    const result = await downloadAudioChapter(chapter, { dataRoot });
+    return { ...result, catalogue: await optionalAssetsCatalogue({ dataRoot, job: await getDownloadAll({ dataRoot }) }) };
+}
+
+export async function deleteAudioPack(accountRoot, chapter) {
+    const dataRoot = await sharedDataRoot(accountRoot);
+    const result = await removeAudioChapter(chapter, { dataRoot });
+    return { ...result, catalogue: await optionalAssetsCatalogue({ dataRoot, job: await getDownloadAll({ dataRoot }) }) };
+}
+
+export async function getCoreAudioFile(accountRoot, kind, file) {
+    await ready(accountRoot);
+    return resolveCoreAudioFile(kind, file);
+}
+
+export async function getPackAudioFile(accountRoot, chapter, kind, file) {
+    return resolvePackAudioFile(chapter, kind, file, { dataRoot: await sharedDataRoot(accountRoot) });
+}
+
 export async function listLorebooks(accountRoot) {
     const root = await ready(accountRoot);
     const directories = accountDirectories.get(root) ?? null;
@@ -4174,6 +4256,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     matchGmOutfitToGenre: true,
     streamStory: true,
     storyCalls: DEFAULT_STORY_CALLS,
+    audio: AUDIO_SETTINGS_DEFAULTS,
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, STORY_CALL_MODES, WEB_SEARCH_MODES };
 
@@ -4205,6 +4288,7 @@ function settingsView(settings) {
             matchGmOutfitToGenre: values.matchGmOutfitToGenre !== false,
             streamStory: values.streamStory !== false,
             storyCalls: STORY_CALL_MODES.includes(values.storyCalls) ? values.storyCalls : DEFAULT_STORY_CALLS,
+            audio: normaliseAudioSettings(values.audio),
         },
         ui: safeUi(settings.ui),
     };
@@ -4333,6 +4417,9 @@ export async function putSettings(accountRoot, body) {
             throw new StoreError(400, 'bad_story_calls', 'That story call mode is not valid.');
         }
     }
+    if (patch.audio !== undefined && !isAudioSettingsPatch(patch.audio)) {
+        throw new StoreError(400, 'bad_audio_settings', 'Those sound settings are not valid.');
+    }
     return writeSettings(accountRoot, body.revision, (settings, root) => {
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
         if (patch.prose !== undefined) {
@@ -4349,6 +4436,9 @@ export async function putSettings(accountRoot, body) {
         }
         if (patch.tropeGuard !== undefined) {
             nextValues.tropeGuard = normaliseTropeGuardSettings(patch.tropeGuard, settings.values?.tropeGuard);
+        }
+        if (patch.audio !== undefined) {
+            nextValues.audio = normaliseAudioSettings(patch.audio, settings.values?.audio);
         }
         const directories = accountDirectories.get(root);
         const activeId = directories ? activeSelectedProfileId(accountSettings(directories)) : null;
