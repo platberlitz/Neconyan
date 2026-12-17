@@ -343,9 +343,12 @@ test('a successful opening is kept when only the player card refinement runs lat
     const begun = await beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png' } });
     assert.equal(begun.status, 201);
     const started = Date.now();
+    while (loadCampaign(root, begun.body.campaignId).state.opening.source !== 'model' && Date.now() - started < 900) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(Date.now() - started < 900, 'the opening committed without waiting for the late card');
     await testing.idle();
     const loaded = loadCampaign(root, begun.body.campaignId);
     assert.equal(loaded.state.opening.source, 'model', 'the valid opening is committed');
-    assert.ok(Date.now() - started < 900, 'the late card gave way before the job deadline');
     assert.equal(readPersona(loaded.dir).card.madeBy, 'code', 'the code-made card stays');
 });

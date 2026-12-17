@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 
 import { canonicalJson } from '../rules/canonical.js';
-import { hasOnlyTableChangesSince } from './events.js';
+import { describeChangesSince } from './events.js';
 import { readJson, writeJsonAtomic } from './files.js';
 import { campaignDir, checkpointPath, checkpointsDir, isCampaignId } from './paths.js';
 import { eventsPath } from './state.js';
@@ -216,11 +216,11 @@ export function reconcileCheckpoint(root, id, loadedState = null) {
     }
 
     // Canonical state already advanced past the checkpoint's baseSeq: never double-commit,
-    // unless every intervening batch was a preference-only table.changed event.
+    // unless every intervening batch was a table preference or a visual artwork assignment.
     let seqValid = loadedState.seq === checkpoint.baseSeq;
     if (Number.isInteger(loadedState.seq) && loadedState.seq > checkpoint.baseSeq) {
-        const onlyTable = hasOnlyTableChangesSince(eventsPath(campaignDir(root, id)), id, checkpoint.baseSeq, loadedState.seq);
-        if (!onlyTable) {
+        const since = describeChangesSince(eventsPath(campaignDir(root, id)), id, { fromSeq: checkpoint.baseSeq, toSeq: loadedState.seq });
+        if (!since.compatible) {
             clearCheckpoint(root, id);
             return { action: 'discarded-committed', checkpoint: null };
         }

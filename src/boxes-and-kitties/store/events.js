@@ -234,3 +234,38 @@ export function hasOnlyTableChangesSince(file, campaignId, fromSeq, toSeq) {
     }
     return sawEvent;
 }
+
+// Events an in-flight story job may commit over: table preferences and
+// purely visual artwork assignments. Anything else moves the story on.
+export const STORY_SAFE_EVENT_TYPES = Object.freeze(['table.changed', 'asset.assigned']);
+
+/**
+ * What changed between the state a story job read (`fromSeq` with its head
+ * `fromHash`) and the fresh state (`toSeq`). `compatible` is true only when
+ * the history is the same one the job read and every later event is in
+ * `allowed`; `reason` is `stale_input` when the history was replaced or
+ * cannot be read, `superseded` when play moved on.
+ */
+export function describeChangesSince(file, campaignId, { fromSeq, fromHash = null, toSeq, allowed = STORY_SAFE_EVENT_TYPES } = {}) {
+    const stale = types => ({ compatible: false, reason: 'stale_input', types });
+    if (!Number.isInteger(fromSeq) || !Number.isInteger(toSeq) || toSeq < fromSeq) return stale([]);
+    let log;
+    try {
+        log = readLog(file, campaignId);
+    } catch {
+        return stale([]);
+    }
+    if (log.head.seq < toSeq) return stale([]);
+    if (fromHash) {
+        const base = fromSeq === 0 ? genesisHash(campaignId) : log.events.findLast(record => record.seq === fromSeq)?.hash;
+        if (base !== fromHash) return stale([]);
+    }
+    const types = [];
+    let compatible = true;
+    for (const record of log.events) {
+        if (record.seq <= fromSeq || record.seq > toSeq || record.type === 'batch.end') continue;
+        if (!types.includes(record.type)) types.push(record.type);
+        if (!allowed.includes(record.type)) compatible = false;
+    }
+    return compatible ? { compatible: true, reason: null, types } : { compatible: false, reason: 'superseded', types };
+}

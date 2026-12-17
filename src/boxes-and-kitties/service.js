@@ -214,7 +214,7 @@ import { countActive, emptyRegister, readRegister } from './store/register.js';
 import { SETTINGS_SCHEMA } from './store/schemas.js';
 import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
 import { campaignSeed } from './store/secret.js';
-import { hasOnlyTableChangesSince } from './store/events.js';
+import { describeChangesSince } from './store/events.js';
 import { createInitialState, eventsPath } from './store/state.js';
 import { normaliseProseSettings, PROSE_DEFAULTS } from './prompts/banned-names.js';
 import { AUDIO_SETTINGS_DEFAULTS, isAudioSettingsPatch, normaliseAudioSettings } from './audio/settings.js';
@@ -294,7 +294,7 @@ import {
     normaliseConcurrency,
     runParallelSteps,
 } from './concurrency.js';
-import { createStepContext, fallbackReason, optionalStepContext, runBkModelStep } from './run-step.js';
+import { createStepContext, fallbackReason, runBkModelStep } from './run-step.js';
 import { failureDetail } from './llm-dispatch.js';
 import {
     DECISION_DEFAULTS,
@@ -776,6 +776,36 @@ const storytellerNotices = new Map();
 const sideNotices = new Map();
 // Live progress of an active narration job, per campaign: { kind, step, phase, label, attempt, startedAt, updatedAt }.
 const jobProgress = new Map();
+// The last opening job's ruling per campaign, without story text:
+// { operationId, attempt, stages, seqBefore, seqAfter, types, reason, at }.
+const openingDecisions = new Map();
+const MAX_OPENING_DECISIONS = 200;
+const OPENING_REASONS = new Map([
+    ['timeout', 'provider_timeout'],
+    ['context_too_small', 'context_too_small'],
+    ['no_connection', 'offline'],
+    ['offline_mode', 'offline'],
+]);
+
+function noteOpeningStage(job, stage) {
+    job.openingStages = [...(job.openingStages ?? []), stage].slice(-12);
+}
+
+function noteOpeningDecision(root, id, job, { reason, seqBefore = null, seqAfter = null, types = [] }) {
+    const key = streamKey(root, id);
+    openingDecisions.delete(key);
+    openingDecisions.set(key, {
+        operationId: job.id,
+        attempt: job.attempt ?? 1,
+        stages: [...(job.openingStages ?? [])],
+        seqBefore,
+        seqAfter,
+        types: [...types],
+        reason,
+        at: now(),
+    });
+    while (openingDecisions.size > MAX_OPENING_DECISIONS) openingDecisions.delete(openingDecisions.keys().next().value);
+}
 
 const INITIAL_PROGRESS_LABELS = Object.freeze({
     opening: 'Writing the opening scene',
@@ -1114,6 +1144,7 @@ const KNOWN_STORYTELLER_REASONS = new Set([
     'empty_reply',
     'offline_mode',
     'opening_fallback',
+    'opening_conflict',
     'timeout',
     'skipped',
     'checks_failed',
@@ -1333,17 +1364,34 @@ function resolveEvidenceFor(root, loaded, world) {
     };
 }
 
-// Returns true when an in-flight narration or opening job may still commit its
-// finished events even if preference-only table.changed batches bumped seq.
+// Whether an in-flight narration or opening job may still commit its finished
+// events onto the fresh state. Table preferences and purely visual artwork
+// assignments are admitted; anything else, or a replaced history, is not.
+function storyCommitDecision(loaded, fresh) {
+    if (!loaded?.state || !fresh?.state) return { ok: false, reason: 'stale_input', types: [] };
+    if (fresh.campaign?.id !== loaded.campaign?.id) return { ok: false, reason: 'stale_input', types: [] };
+    if (fresh.state.seq < loaded.state.seq) return { ok: false, reason: 'stale_input', types: [] };
+    if (fresh.state.seq === loaded.state.seq) {
+        const same = (fresh.state.headHash ?? null) === (loaded.state.headHash ?? null);
+        return same ? { ok: true, reason: null, types: [] } : { ok: false, reason: 'stale_input', types: [] };
+    }
+    const moved = fresh.state.status !== loaded.state.status
+        || fresh.state.phase !== loaded.state.phase
+        || fresh.state.turn !== loaded.state.turn
+        || (fresh.state.turns?.length ?? 0) !== (loaded.state.turns?.length ?? 0)
+        || (fresh.state.pending?.jobId ?? null) !== (loaded.state.pending?.jobId ?? null);
+    const since = describeChangesSince(eventsPath(fresh.dir), fresh.campaign.id, {
+        fromSeq: loaded.state.seq,
+        fromHash: loaded.state.headHash ?? null,
+        toSeq: fresh.state.seq,
+    });
+    if (since.reason === 'stale_input') return { ok: false, reason: 'stale_input', types: since.types };
+    if (moved || !since.compatible) return { ok: false, reason: 'superseded', types: since.types };
+    return { ok: true, reason: null, types: since.types };
+}
+
 function canCommitAfterMidTurnTableChanges(loaded, fresh) {
-    if (!loaded?.state || !fresh?.state) return false;
-    if (fresh.state.seq === loaded.state.seq) return true;
-    if (fresh.state.seq < loaded.state.seq) return false;
-    if (fresh.state.status !== loaded.state.status) return false;
-    if (fresh.state.phase !== loaded.state.phase) return false;
-    if (fresh.state.turn !== loaded.state.turn) return false;
-    if ((fresh.state.pending?.jobId ?? null) !== (loaded.state.pending?.jobId ?? null)) return false;
-    return hasOnlyTableChangesSince(eventsPath(fresh.dir), fresh.campaign.id, loaded.state.seq, fresh.state.seq);
+    return storyCommitDecision(loaded, fresh).ok;
 }
 
 // The checkpoint keeps the sequence its input hash was made from. A resumed
@@ -1371,6 +1419,7 @@ function patchOwnedCheckpoint(root, id, jobId, patch) {
 // (preference-only table.changed saves are preserved and never abort the job).
 async function executeJob(job) {
     if (job.kind === 'opening') return executeOpening(job);
+    if (job.kind === 'pc-card') return executePlayerCard(job);
     if (job.kind === 'gm-adapt') return executeGmAdapt(job);
     if (job.kind === 'worldgen') return executeWorldgen(job);
     if (job.kind === 'scenario-surprise') return executeSurprise(job);
@@ -1711,13 +1760,10 @@ async function executeOpening(job) {
         label: INITIAL_PROGRESS_LABELS.opening,
         startedAt: job.startedAt,
     });
+    noteOpeningStage(job, 'prepare');
+    let committed = false;
     try {
         const openingBatch = await runParallelSteps(jobContext, [
-            {
-                key: 'pc-card',
-                stepNamespace: `bk-pc-card:${id}`,
-                run: stepCtx => refinePlayerCard(job, narrator, optionalStepContext(stepCtx)),
-            },
             {
                 key: 'opening',
                 stepNamespace: `bk:${loaded.campaign.id}:opening`,
@@ -1739,21 +1785,26 @@ async function executeOpening(job) {
                 }),
             },
         ], { scope: 'turn' });
+        noteOpeningStage(job, 'provider');
         if ((job.abandoned && !job.timedOut) || isCampaignFenced(root, id)) return;
         const openingStep = openingBatch.byKey.opening;
         const narrated = openingStep?.ok
             ? openingStep.value
             : { events: prepared.events, usage: jobContext.usage };
-        // A finished opening is kept even when only the card refinement ran late.
         const notice = openingStep?.ok
             ? templateNotice(narrated.events)
             : (job.timedOut ? { step: 'opening', reason: 'timeout' } : openingFailureNotice(openingStep?.error));
-        noteStoryteller(root, id, notice);
+        noteOpeningStage(job, 'validate');
         // A partly template opening still replaces the stock one; it keeps its notice.
         if (notice && !notice.partial) {
+            noteStoryteller(root, id, notice);
             clearProgress(root, id);
             clearOwnedCheckpoint(root, id, job.id);
             job.openingDone = true;
+            noteOpeningDecision(root, id, job, {
+                reason: OPENING_REASONS.get(notice.reason) ?? 'invalid_narration',
+                seqBefore: loaded.state.seq,
+            });
             publishFresh(root, id);
             return;
         }
@@ -1762,21 +1813,55 @@ async function executeOpening(job) {
             job.openingDone = true;
             if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return;
             const fresh = loadCampaign(root, id);
-            if (!canCommitAfterMidTurnTableChanges(loaded, fresh) || fresh.state.turns?.length || fresh.state.opening?.source !== 'template') {
+            const decision = storyCommitDecision(loaded, fresh);
+            if (decision.ok && (fresh.state.turns?.length || fresh.state.opening?.source !== 'template')) {
+                decision.ok = false;
+                decision.reason = 'superseded';
+            }
+            if (!decision.ok) {
+                clearOwnedCheckpoint(root, id, job.id);
+                // A replaced history keeps the stock opening with Retry; play that moved on needs no notice.
+                noteStoryteller(root, id, decision.reason === 'stale_input' ? { step: 'opening', reason: 'opening_conflict' } : null);
+                noteOpeningDecision(root, id, job, { reason: decision.reason, seqBefore: loaded.state.seq, seqAfter: fresh.state.seq, types: decision.types });
                 publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
                 return;
             }
+            noteStoryteller(root, id, notice);
             let state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
+            committed = true;
+            job.openingCommitted = true;
+            noteOpeningStage(job, 'commit');
             clearCheckpoint(root, id);
             if (state.status === 'active' && artQueue.flushDeferredAssignmentsSync(root, id) > 0) {
                 state = loadCampaign(root, id).state;
             }
+            noteOpeningStage(job, 'publish');
+            noteOpeningDecision(root, id, job, { reason: 'committed', seqBefore: loaded.state.seq, seqAfter: state.seq, types: decision.types });
             publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, world) });
             if (state.status === 'active') scheduleAutoArtCheck(root, id);
         });
     } finally {
         if (!job.abandoned || job.timedOut) clearProgress(root, id);
     }
+    if (!committed || job.abandoned || isCampaignFenced(root, id)) return;
+    // The card is a separate, optional refinement: it never holds the opening back.
+    const cardKey = `${streamKey(root, id)}:pc-card`;
+    if (!runner.liveFor(cardKey)) runner.accept({ key: cardKey, kind: 'pc-card', root, id, campaignKey: campaignJobKey(root, id), attempt: 1 });
+}
+
+// Refines the code-made player card after the opening is saved, on its own budget.
+async function executePlayerCard(job) {
+    const { root, campaignId: id } = job;
+    if (job.abandoned || isCampaignFenced(root, id)) return;
+    const { narrator } = await resolveNarrator(root);
+    if (!narrator || job.abandoned || isCampaignFenced(root, id)) return;
+    const cardContext = await stepContext(root, narrator, {
+        signal: job.signal,
+        attemptTimeoutMs: job.attemptTimeoutMs,
+        deadlineAt: job.deadlineAt,
+        checkFence: () => job.abandoned || isCampaignFenced(root, id),
+    });
+    await refinePlayerCard(job, narrator, cardContext);
 }
 
 // The player card starts as a code-made summary at Begin; with a model, the
@@ -2211,8 +2296,13 @@ function crashNotice(error) {
 }
 
 async function handleJobFailure(job, error) {
+    // The code-made card stays when its optional refinement fails.
+    if (job.kind === 'pc-card') return;
     if (job.kind === 'opening') {
+        // The opening is saved; only the optional card refinement failed.
+        if (job.openingCommitted) return;
         job.openingDone = true;
+        noteOpeningDecision(job.root, job.campaignId, job, { reason: job.timedOut ? 'provider_timeout' : 'invalid_narration' });
         noteStoryteller(job.root, job.campaignId, openingFailureNotice(error));
         clearOwnedCheckpoint(job.root, job.campaignId, job.id);
         publishFresh(job.root, job.campaignId);
@@ -2683,7 +2773,10 @@ export async function skipNarration(accountRoot, id) {
         const { state } = loaded;
         if (isOpeningPending(root, id, state)) {
             const aborted = runner.abort(openingJobKey(root, id), 'skipped');
-            if (aborted) aborted.openingDone = true;
+            if (aborted) {
+                aborted.openingDone = true;
+                noteOpeningDecision(root, id, aborted, { reason: 'superseded', seqBefore: state.seq, seqAfter: state.seq });
+            }
             clearCheckpoint(root, id);
             clearProgress(root, id);
             noteStoryteller(root, id, { step: 'opening', reason: 'skipped' });
@@ -6180,6 +6273,11 @@ export const testing = Object.freeze({
     clearCheckpoint(accountRoot, id) {
         return clearCheckpoint(rootFor(accountRoot), id);
     },
+    // The last opening job's ruling for a campaign, or null.
+    openingDecision(accountRoot, id) {
+        const decision = openingDecisions.get(streamKey(rootFor(accountRoot), id));
+        return decision ? { ...decision } : null;
+    },
     // Forgets in-memory jobs and recovery, as a restarted server would.
     restart() {
         runner.reset();
@@ -6191,5 +6289,6 @@ export const testing = Object.freeze({
         storytellerNotices.clear();
         sideNotices.clear();
         jobProgress.clear();
+        openingDecisions.clear();
     },
 });

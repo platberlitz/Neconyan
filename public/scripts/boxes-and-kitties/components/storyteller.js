@@ -14,6 +14,7 @@ const REASONS = Object.freeze({
     skipped: 'You switched to the house template for this part.',
     offline_mode: 'Offline preview is on. Sample table: built-in text, no model.',
     opening_fallback: 'The opening fell back to the house template.',
+    opening_conflict: 'The campaign changed while the opening was written, so the house template stays for now.',
 });
 
 const CLAUSES = Object.freeze({
@@ -27,6 +28,7 @@ const CLAUSES = Object.freeze({
     skipped: 'you switched to the house template',
     offline_mode: 'offline preview is on',
     opening_fallback: 'the opening fell back to the house template',
+    opening_conflict: 'the campaign changed while the opening was written',
 });
 
 const LEADS = Object.freeze({
