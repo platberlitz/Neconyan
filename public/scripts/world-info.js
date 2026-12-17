@@ -913,7 +913,38 @@ export function getWorldInfoNaturalSettings() {
 export function updateWorldInfoNaturalSettings(patch) {
     world_info_natural = normalizeNaturalSettings({ ...world_info_natural, ...(patch && typeof patch === 'object' ? patch : {}) });
     saveSettingsDebounced();
+    if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('neconyan:world-info-natural-changed'));
     return getWorldInfoNaturalSettings();
+}
+
+/**
+ * Opens Lorebooks on the global Natural activation settings, expanded and in view. Pawthfinder's
+ * settings link here, because natural activation belongs to the lorebook activation settings.
+ */
+export async function openWorldInfoNaturalActivation() {
+    openWorldInfoCharacterPanelTab();
+    // The shell moves the global settings into a 'Lorebook settings' disclosure when Lorebooks
+    // first shows, so wait for the panel and that move before opening anything.
+    const ready = () => {
+        const panel = document.getElementById('WorldInfo');
+        const drawer = document.getElementById('wiNaturalActivation');
+        const wrapped = !globalThis.NeconyanShell || document.getElementById('wiTopBlock')?.dataset.neconyanNativeDisclosure === 'true';
+        return panel instanceof HTMLElement && panel.getClientRects().length > 0 && drawer?.closest('#WorldInfo') === panel && wrapped;
+    };
+    try {
+        await waitUntilCondition(ready, 5000, 50);
+    } catch {
+        return false;
+    }
+    const drawer = document.getElementById('wiNaturalActivation');
+    const settings = drawer.closest('details');
+    if (settings instanceof HTMLDetailsElement) settings.open = true;
+    const toggle = drawer.querySelector(':scope > .inline-drawer-toggle');
+    const content = drawer.querySelector(':scope > .inline-drawer-content');
+    if (content instanceof HTMLElement && getComputedStyle(content).display === 'none' && toggle instanceof HTMLElement) toggle.click();
+    drawer.scrollIntoView({ block: 'start' });
+    if (toggle instanceof HTMLElement) toggle.focus({ preventScroll: true });
+    return true;
 }
 
 export function getCardEntryExclusionStore() {

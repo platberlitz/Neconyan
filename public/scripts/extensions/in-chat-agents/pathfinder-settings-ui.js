@@ -11,7 +11,9 @@ import { accountStorage } from '../../util/AccountStorage.js';
 import { cancelDebounce, debounce, escapeHtml } from '../../utils.js';
 import { debounce_timeout } from '../../constants.js';
 import { attachTextareaFullscreen } from './textarea-fullscreen.js';
-import { world_names } from '../../world-info.js';
+import { getWorldInfoNaturalSettings, openWorldInfoNaturalActivation, world_names } from '../../world-info.js';
+import { describeNaturalModel } from '../../world-info-natural-ui-core.js';
+import { extension_settings } from '../../extensions.js';
 import { areAgentsGloballyEnabled, getActiveAgentChatScope, getAgentById, getGlobalSettings, isAgentEnabledForCurrentScope, isPathfinderSubmoduleEnabled, persistAgentGlobalSettings, saveAgent, setAgentEnabledForScope } from './agent-store.js';
 import { runDiagnostics } from './pathfinder-init.js';
 import {
@@ -294,6 +296,13 @@ export async function openPathfinderSettings(agent) {
         if (settingsSession === session) renderSummaryMemoryEditor();
     }));
     session.cleanup.push(onAgentGenerationStateChanged(refreshPathfinderSettings));
+    const refreshNaturalSummary = () => {
+        if (settingsSession === session) renderNaturalSummary();
+    };
+    for (const name of ['neconyan:world-info-natural-changed', 'neconyan:world-info-natural-loaded']) {
+        globalThis.addEventListener?.(name, refreshNaturalSummary);
+        session.cleanup.push(() => globalThis.removeEventListener?.(name, refreshNaturalSummary));
+    }
     const refreshContext = () => {
         session.summaryController?.abort();
         // A chat switch invalidates queued edits; the runner owns auto-sync.
@@ -566,6 +575,43 @@ function readPromptMaxTokens() {
 }
 
 /**
+ * The words on the Natural activation card for the saved lorebook settings.
+ * @param {unknown} settings Natural activation settings.
+ * @param {{ profiles?: object[], presets?: object[] }} [sources]
+ * @returns {{ state: 'off'|'random'|'ai', text: string }}
+ */
+export function describePathfinderNaturalSummary(settings, { profiles = [], presets = JEV_DECISION_PRESETS } = {}) {
+    const mode = ['random', 'ai'].includes(settings?.mode) ? settings.mode : 'off';
+    if (mode === 'off') {
+        return { state: 'off', text: translate('Off. Only keywords, constant entries and Pawthfinder bring lore in.') };
+    }
+    const parts = [];
+    if (mode === 'random') {
+        parts.push(formatLocaleSlots(translate('Random chance, ${0}% per reply'), settings.chance));
+    } else {
+        const model = describeNaturalModel(settings, { profiles, presets });
+        parts.push(model.state === 'ready'
+            ? formatLocaleSlots(translate('Let AI choose with ${0}'), model.source === 'main' ? translate('the main model') : (model.name || model.model))
+            : model.source === 'main' ? translate('Let AI choose with the main model') : translate('Let AI choose, no model chosen yet'));
+    }
+    parts.push(Number(settings.maxEntries) === 1 ? translate('up to 1 entry') : formatLocaleSlots(translate('up to ${0} entries'), settings.maxEntries));
+    parts.push(settings.keywordMode === 'replace' ? translate('replaces keywords') : translate('keeps keywords'));
+    return { state: mode, text: parts.join(' · ') };
+}
+
+function renderNaturalSummary() {
+    const state = settingsEl?.find('#pf--natural-summary-state');
+    if (!state?.length) return;
+    let summary;
+    try {
+        summary = describePathfinderNaturalSummary(getWorldInfoNaturalSettings(), { profiles: extension_settings.connectionManager?.profiles ?? [] });
+    } catch {
+        summary = { state: 'off', text: translate('Off. Only keywords, constant entries and Pawthfinder bring lore in.') };
+    }
+    state.text(summary.text).attr('data-state', summary.state);
+}
+
+/**
  * Load current settings into UI elements
  */
 function loadSettingsIntoUI() {
@@ -592,6 +638,7 @@ function loadSettingsIntoUI() {
     settingsEl.find('#pf--dedupe-natural-activation').prop('checked', s.dedupeNaturalActivation !== false);
     settingsEl.find('#pf--suppress-keyword-activation').prop('checked', s.suppressKeywordActivation === true);
     settingsEl.find('#pf--reuse-retrieval-on-swipe').prop('checked', s.reuseRetrievalOnSwipe !== false);
+    renderNaturalSummary();
     settingsEl.find('#pf--auto-summary').prop('checked', s.autoSummary || false);
     settingsEl.find('#pf--auto-summary-interval').val(s.autoSummaryInterval ?? 20);
 
@@ -872,6 +919,12 @@ function bindEvents() {
     const panel = settingsEl;
     // Autosave failures remain visible and retryable; explicit saves await rejection.
     const save = keys => updateAgentSettings(keys).catch(() => {});
+
+    settingsEl.find('#pf--open-natural-activation').on('click', async () => {
+        if (!await openWorldInfoNaturalActivation()) {
+            toastr.warning(translate('Natural activation could not be opened. Open Lorebooks and look under Lorebook settings.'));
+        }
+    });
 
     settingsEl.find('#pf--quickstart-dismiss').on('click', () => {
         safeSetAccountStorageItem(PATHFINDER_QUICKSTART_DISMISSED_KEY, 'true');
