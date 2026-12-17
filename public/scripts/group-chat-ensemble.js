@@ -28,6 +28,12 @@ export function splitEnsembleReply(text, members) {
     return passages;
 }
 
+/**
+ * Agent records every passage needs: the display rules Agents applied and the runs already done,
+ * so a later passage is neither shown raw nor processed again. One-time results stay on the first.
+ */
+export const ENSEMBLE_AGENT_PASSAGE_KEYS = Object.freeze(['inChatAgents', 'inChatAgentPostRuns']);
+
 /** Build separate messages while keeping request-wide metadata on the first one only. */
 export function createEnsembleMessages(message, members, avatarUrl, narratorAvatar) {
     const passages = splitEnsembleReply(message.mes, members);
@@ -38,7 +44,9 @@ export function createEnsembleMessages(message, members, avatarUrl, narratorAvat
     return passages.map((passage, index) => {
         const extra = index === 0 ? { ...message.extra } : { gen_id: message.extra?.gen_id,
             ...(message.extra?.group_scene ? { group_scene: structuredClone(message.extra.group_scene) } : {}) };
-        if (message.extra?.generation_outcome) extra.generation_outcome = structuredClone(message.extra.generation_outcome);
+        for (const key of ['generation_outcome', ...ENSEMBLE_AGENT_PASSAGE_KEYS]) {
+            if (message.extra?.[key]) extra[key] = structuredClone(message.extra[key]);
+        }
         extra.group_ensemble = true;
         extra.group_speaker = { name: passage.name, original_avatar: passage.avatar, force_avatar: avatarUrl(passage.avatar) };
         const result = { ...message, name: passage.name, mes: passage.text, original_avatar: passage.avatar,

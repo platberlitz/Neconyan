@@ -152,6 +152,7 @@ import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js
 import { renameGroupMemberFields, renameGroupSceneRecords } from './group-member-rename.js';
 import { appendComposerSendAdditions } from './composer-send-hooks.js';
 import { claimChatOpenRequest, endChatOpensFor } from './chat-open-requests.js';
+import { waitForAgentWorkIdle } from './extensions/in-chat-agents/agent-work-state.js';
 
 export {
     selected_group,
@@ -2864,8 +2865,12 @@ async function generateGroupEnsemble(group, chids, params) {
     } finally {
         activeGroupEnsemble = null;
         // Keep completed output even when an after-reply Agent or cancellation interrupts the call.
-        if (selected_group === scope.groupId && getCurrentChatId() === scope.chatId && getChatGeneration() === scope.generation) {
-            const index = chat.findIndex((message, i) => i >= before && !message.is_user && !message.is_system && message.extra?.gen_id === group_generation_id);
+        const current = () => selected_group === scope.groupId && getCurrentChatId() === scope.chatId && getChatGeneration() === scope.generation;
+        const findReply = () => chat.findIndex((message, i) => i >= before && !message.is_user && !message.is_system && message.extra?.gen_id === group_generation_id);
+        // After-reply Agents read the whole reply, so let them finish before it becomes passages.
+        if (current() && chat[findReply()]?.mes) await waitForAgentWorkIdle({ isCancelled: () => !current() });
+        if (current()) {
+            const index = findReply();
             if (index !== -1 && chat[index].mes) {
                 const messages = createEnsembleMessages(chat[index], scope.members, avatar => getThumbnailUrl('avatar', avatar), system_avatar);
                 chat.splice(index, 1, ...messages);
