@@ -657,7 +657,7 @@ describe('Neconyan save behaviour', () => {
             printGroupCandidates() {}, printGroupMembers() {}, toggleHiddenControls() {}, isValidImageUrl() {},
             isExternalMediaAllowed() {}, updateFavButtonState() {}, updateGroupSpeakerControls() {},
             syncGroupListRotateBlock() {}, isListRotateEnabled: group => group?.list_rotate === true,
-            syncGroupGreetingMode() {}, getGroupGreetingMode: () => 'member',
+            syncGroupGreetingMode() {}, getGroupGreetingMode: () => 'member', selectGroupEditorTab() {}, groupEditorTab: 'cast',
             isHearReplyTargetEnabled: group => group?.hear_reply_target !== false,
             getGroupActivationStrategy: group => Number(group?.activation_strategy ?? 4),
             CSS: { supports: () => true }, eventSource: { emit() {} }, t: strings => strings.join(''),
@@ -745,7 +745,10 @@ describe('Neconyan character and group workflows', () => {
         expect(groups).toContain('if (members.length === 0)');
         expect(groups).toContain('Add at least one character before creating a group.');
         expect(groups).toContain('globalThis.NeconyanShell?.openTab?.(\'characters\', \'groups\');');
-        expect(groups).toContain('let membersGrid = block.querySelector(\'.sb-group-members-grid\');');
+        // Both member lists sit in one grid inside the editor's Cast tab.
+        const castPanel = html.slice(html.indexOf('<section id="rm_group_panel_cast"'), html.indexOf('<section id="rm_group_panel_turns"'));
+        expect(castPanel).toContain('<div class="sb-group-members-grid">');
+        expect(castPanel.indexOf('id="groupCurrentMemberListToggle"')).toBeLessThan(castPanel.indexOf('id="groupAddMemberListToggle"'));
         expect(html).toContain('id="sb_group_commit_bar"');
     });
 

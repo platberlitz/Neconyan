@@ -438,6 +438,7 @@ describe('mobile shell lifecycle wiring', () => {
             ['#chat', '.mes_text pre code'],
             ['#chat', '.mes_reasoning pre code'],
             ['.notes-table-pane', '.notes-property-table-scroll'],
+            ['#right-nav-panel', '#rm_group_editor_tabs'],
             ['#left-nav-panel', '.sbpl-tabs'],
             ['#left-nav-panel', '.sbwil-tabs'],
             ['#sbstory-inspector', '.sbstory-inspector-tabs'],

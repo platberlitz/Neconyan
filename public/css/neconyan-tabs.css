@@ -5744,37 +5744,6 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
     box-sizing: border-box;
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block > .inline-drawer {
-    gap: 6px;
-    margin: 0;
-    border: 1px solid color-mix(in srgb, var(--sb-shell-border) 72%, transparent);
-    border-radius: var(--sb-radius-md, 16px);
-    background: color-mix(in srgb, var(--sb-shell-surface) 50%, transparent);
-    overflow: hidden;
-}
-
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block > .inline-drawer > .inline-drawer-header {
-    min-height: 34px;
-    padding: 7px 10px;
-    justify-content: flex-start;
-    border-bottom: 1px solid color-mix(in srgb, var(--sb-shell-border) 54%, transparent);
-    background: color-mix(in srgb, var(--sb-shell-surface) 64%, transparent);
-    cursor: default;
-}
-
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block > .inline-drawer > .inline-drawer-header .inline-drawer-icon {
-    display: none !important;
-}
-
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block > .inline-drawer > .inline-drawer-content {
-    display: block !important;
-    height: auto !important;
-    max-height: none !important;
-    padding: 8px 10px 10px;
-    margin: 0;
-    overflow: visible !important;
-}
-
 #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #group-metadata-controls {
     display: flex;
     flex-direction: column;

@@ -4490,8 +4490,8 @@ async function onHideMutedSpritesClick(value) {
  */
 function toggleHiddenControls(group, generationMode = null) {
     const isJoin = [group_generation_mode.APPEND, group_generation_mode.APPEND_DISABLED].includes(generationMode ?? group?.generation_mode);
-    $('#rm_group_generation_mode_join_prefix').parent().toggle(isJoin);
-    $('#rm_group_generation_mode_join_suffix').parent().toggle(isJoin);
+    $('#rm_group_generation_mode_join_prefix').parent().toggleClass('displayNone', !isJoin);
+    $('#rm_group_generation_mode_join_suffix').parent().toggleClass('displayNone', !isJoin);
 
     if (!CSS.supports('field-sizing', 'content')) {
         initScrollHeight($('#rm_group_generation_mode_join_prefix'));
@@ -4499,28 +4499,43 @@ function toggleHiddenControls(group, generationMode = null) {
     }
 }
 
+const GROUP_EDITOR_TABS = Object.freeze(['cast', 'turns', 'opening', 'fine']);
+/** The editor tab last chosen this session; a group being created always starts on Cast. */
+let groupEditorTab = 'cast';
+
+/**
+ * Shows one editor tab panel and marks its tab selected; the other tabs leave the Tab order (roving focus).
+ * @param {string} tab 'cast', 'turns', 'opening' or 'fine'
+ * @param {{ focus?: boolean }} [options]
+ */
+function selectGroupEditorTab(tab, { focus = false } = {}) {
+    const value = GROUP_EDITOR_TABS.includes(tab) ? tab : 'cast';
+    groupEditorTab = value;
+    $('#rm_group_editor_tabs [role="tab"]').each(function () {
+        const selected = $(this).attr('data-tab') === value;
+        $(this).attr({ 'aria-selected': String(selected), 'tabindex': selected ? '0' : '-1' });
+        if (selected && focus) this.focus();
+    });
+    $('#rm_group_chats_block .sb-group-editor-panel').each(function () {
+        $(this).toggleClass('displayNone', $(this).attr('data-tab') !== value);
+    });
+}
+
+function onGroupEditorTabKeydown(event) {
+    const index = GROUP_EDITOR_TABS.indexOf(String($(this).attr('data-tab')));
+    const last = GROUP_EDITOR_TABS.length - 1;
+    const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: last }[event.key];
+    if (next === undefined || index === -1) {
+        return;
+    }
+    event.preventDefault();
+    selectGroupEditorTab(GROUP_EDITOR_TABS[(next + GROUP_EDITOR_TABS.length) % GROUP_EDITOR_TABS.length], { focus: true });
+}
+
 function ensureGroupEditorLayout() {
     const block = document.getElementById('rm_group_chats_block');
     if (!(block instanceof HTMLElement)) {
         return;
-    }
-
-    const controls = document.getElementById('groupControlsToggle')?.closest('.inline-drawer');
-    const currentMembers = document.getElementById('groupCurrentMemberListToggle')?.closest('.inline-drawer');
-    const addMembers = document.getElementById('groupAddMemberListToggle')?.closest('.inline-drawer');
-    if (currentMembers instanceof HTMLElement && addMembers instanceof HTMLElement) {
-        let membersGrid = block.querySelector('.sb-group-members-grid');
-        if (!(membersGrid instanceof HTMLElement)) {
-            membersGrid = document.createElement('div');
-            membersGrid.className = 'sb-group-members-grid';
-            block.insertBefore(membersGrid, controls || block.lastElementChild);
-        }
-        if (currentMembers.parentElement !== membersGrid) {
-            membersGrid.append(currentMembers);
-        }
-        if (addMembers.parentElement !== membersGrid) {
-            membersGrid.append(addMembers);
-        }
     }
 
     const commitBar = document.getElementById('sb_group_commit_bar');
@@ -4546,6 +4561,7 @@ function select_group_chats(groupId, skipAnimation) {
     const generationMode = Number(group?.generation_mode ?? group_generation_mode.SWAP);
 
     setMenuType(group ? 'group_edit' : 'group_create');
+    selectGroupEditorTab(group ? groupEditorTab : 'cast');
     $('#group_avatar_preview').empty().append(getGroupAvatar(group));
     $('#rm_group_restore_avatar').toggle(!!group && isValidImageUrl(group.avatar_url));
     $('#rm_group_filter').val('').trigger('input');
@@ -5538,6 +5554,10 @@ jQuery(() => {
     $('#rm_group_director_timeout').on('change', onGroupDirectorTimeoutInput);
     $('#rm_group_talk_burst').on('change', onGroupTalkBurstInput);
     $('#rm_group_list_rotate').on('input', onGroupListRotateInput);
+    $('#rm_group_editor_tabs').on('click', '[role="tab"]', function () {
+        selectGroupEditorTab(String($(this).attr('data-tab')));
+    });
+    $('#rm_group_editor_tabs').on('keydown', '[role="tab"]', onGroupEditorTabKeydown);
     $('#rm_group_greeting_mode').on('click', '[data-greeting-mode]', onGroupGreetingModeClick);
     $('#rm_group_greeting, #rm_group_scenario_text').on('input', onGroupOpeningTextInput);
     $('#rm_group_generation_mode').on('change', onGroupGenerationModeInput);

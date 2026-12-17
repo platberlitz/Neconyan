@@ -7711,11 +7711,6 @@
                                                     <button type="button" id="group_chat_lorebook_link" class="menu_button fa-solid fa-link" title="Link a lorebook to this chat" data-i18n="[title]Link a lorebook to this chat"><span data-i18n="Link lorebook">Link lorebook</span></button>
                                                     <div class="chat_lorebook_button menu_button fa-solid fa-passport" title="Chat Lore&#10;&#10;Click to load&#10;Shift/Alt-click or long-press to open 'Link to Chat Lorebook' popup" data-i18n="[title]chat_lorebook_button_title"><span data-i18n="Chat Lore">Chat Lore</span></div>
                                                     <button type="button" id="rm_group_submit" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-check" title="Create group" aria-label="Create group" data-i18n="[title]Create group;[aria-label]Create group" data-label="Create Group"><span data-i18n="Create group">Create group</span></button>
-                                                    <div id="group_open_media_overrides" class="heightFitContent margin0 menu_button menu_button_icon open_media_overrides" title="Click to allow/forbid the use of external media for this group." data-i18n="[title]Click to allow/forbid the use of external media for this group.">
-                                                        <i id="group_media_allowed_icon" class="fa-solid fa-fw fa-link" aria-hidden="true"></i>
-                                                        <i id="group_media_forbidden_icon" class="fa-solid fa-fw fa-link-slash" aria-hidden="true"></i>
-                                                        <span data-i18n="Ext. Media">Ext. Media</span>
-                                                    </div>
                                                     <div id="rm_group_delete" class="heightFitContent margin0 menu_button menu_button_danger fa-solid fa-fw fa-trash-can" title="Delete" data-i18n="[title]Delete"><span data-i18n="Delete">Delete</span></div>
                                                 </div>
                                             </div>
@@ -7731,170 +7726,188 @@
                                 </div>
                             </div>
                         </section>
-                        <div class="inline-drawer wide100p flexFlowColumn">
-                            <div id="groupControlsToggle" class="inline-drawer-toggle inline-drawer-header">
-                                <span>
-                                    <span data-i18n="Group Controls">Group Controls</span>
-                                    <a href="https://platberlitz.github.io/neconyan-docs/workspace/roleplay/#run-a-group-scene" class="notes-link" target="_blank">
-                                        <span class="fa-solid fa-circle-question note-link-span"></span>
-                                    </a>
-                                </span>
-                                <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                            </div>
-                            <div class="inline-drawer-content">
-                                <div name="GroupStragegyAndOrder" id="rm_group_buttons" class="flex-container paddingLeftRight5 flex2">
-                                            <div class="flex1 flexGap5">
-                                                <label for="rm_group_activation_strategy" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Group reply strategy">Group reply strategy</span>
-                                                </label>
-                                                <select id="rm_group_activation_strategy">
-                                                    <option value="4" data-i18n="Scene Director">Scene Director</option>
-                                                    <option value="2" data-i18n="Manual">Manual</option>
-                                                    <option value="0" data-i18n="Natural order">Natural order</option>
-                                                    <option value="1" data-i18n="List order">List order</option>
-                                                    <option value="3" data-i18n="Pooled order">Pooled order</option>
-                                                </select>
+                        <div id="rm_group_editor_tabs" class="sb-group-editor-tabs" role="tablist" aria-label="Group editor sections" data-i18n="[aria-label]Group editor sections">
+                            <button type="button" id="rm_group_tab_cast" class="sb-group-editor-tab" role="tab" data-tab="cast" aria-selected="true" aria-controls="rm_group_panel_cast" tabindex="0"><span data-i18n="scoped.cast.title">Cast</span></button>
+                            <button type="button" id="rm_group_tab_turns" class="sb-group-editor-tab" role="tab" data-tab="turns" aria-selected="false" aria-controls="rm_group_panel_turns" tabindex="-1"><span data-i18n="Turns">Turns</span></button>
+                            <button type="button" id="rm_group_tab_opening" class="sb-group-editor-tab" role="tab" data-tab="opening" aria-selected="false" aria-controls="rm_group_panel_opening" tabindex="-1"><span data-i18n="Opening">Opening</span></button>
+                            <button type="button" id="rm_group_tab_fine" class="sb-group-editor-tab" role="tab" data-tab="fine" aria-selected="false" aria-controls="rm_group_panel_fine" tabindex="-1"><span data-i18n="Fine-tuning">Fine-tuning</span></button>
+                        </div>
+                        <section id="rm_group_panel_cast" class="sb-group-editor-panel" role="tabpanel" data-tab="cast" aria-labelledby="rm_group_tab_cast">
+                            <div class="sb-group-members-grid">
+                                <div class="inline-drawer wide100p flexFlowColumn">
+                                    <div id="groupCurrentMemberListToggle" class="inline-drawer-toggle inline-drawer-header">
+                                        <span data-i18n="Current Members">Current Members </span><i id="groupCurrentMemberPopoutButton" class="fa-solid fa-window-restore menu_button"></i>
+                                        <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
+                                    </div>
+                                    <div class="inline-drawer-content">
+                                        <div id="currentGroupMembers" name="Current Group Members" class="flex-container flexFlowColumn overflowYAuto flex1">
+                                            <div id="rm_group_members_header">
+                                                <input id="rm_group_members_filter" class="text_pole margin0" type="search" data-i18n="[placeholder]Search..." placeholder="Search..." />
                                             </div>
-                                            <div id="rm_group_director_profile_block" class="flex1 flexGap5 displayNone" title="The model that picks who speaks next. A small, fast model keeps replies quick." data-i18n="[title]The model that picks who speaks next. A small, fast model keeps replies quick.">
-                                                <label for="rm_group_director_profile" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Director model">Director model</span>
-                                                </label>
-                                                <select id="rm_group_director_profile">
-                                                    <option value="" data-i18n="Current chat model">Current chat model</option>
-                                                </select>
+                                            <div class="rm_tag_controls">
+                                                <div class="tags rm_tag_filter"></div>
                                             </div>
-                                            <div id="rm_group_director_timeout_block" class="flex1 flexGap5 displayNone" title="How many seconds to wait for the Scene Director before falling back to the usual order (1 to 300)" data-i18n="[title]How many seconds to wait for the Scene Director before falling back to the usual order (1 to 300)">
-                                                <label for="rm_group_director_timeout" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Director timeout (seconds)">Director timeout (seconds)</span>
-                                                </label>
-                                                <input id="rm_group_director_timeout" class="text_pole" type="number" min="1" max="300" step="1" value="30" inputmode="numeric" />
-                                            </div>
-                                            <div id="rm_group_list_rotate_block" class="flex1 flexGap5 displayNone">
-                                                <label for="rm_group_list_rotate" class="checkbox_label" title="On a plain send, the member after whoever spoke last answers, instead of always the first member" data-i18n="[title]On a plain send, the member after whoever spoke last answers, instead of always the first member">
-                                                    <input id="rm_group_list_rotate" type="checkbox" checked />
-                                                    <span data-i18n="List order carries on from the last speaker">List order carries on from the last speaker</span>
-                                                </label>
-                                            </div>
-                                            <div id="rm_group_talk_burst_block" class="flex1 flex-container alignItemsCenter flexnowrap flexGap5" title="How many replies 'Let them talk' writes before handing back to you (1 to 8)" data-i18n="[title]How many replies 'Let them talk' writes before handing back to you (1 to 8)">
-                                                <label for="rm_group_talk_burst" class="whitespacenowrap">
-                                                    <span data-i18n="Let them talk: replies">Let them talk: replies</span>
-                                                </label>
-                                                <input id="rm_group_talk_burst" class="text_pole" type="number" min="1" max="8" step="1" value="3" inputmode="numeric" />
-                                            </div>
-                                            <div class="flex1 flexGap5">
-                                                <label for="rm_group_generation_mode" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Group generation handling mode">Group generation handling mode</span>
-                                                </label>
-                                                <select id="rm_group_generation_mode">
-                                                    <option value="0" data-i18n="Swap character cards">Swap character cards</option>
-                                                    <option value="1" data-i18n="Join character cards (exclude muted)">Join character cards (exclude muted)</option>
-                                                    <option value="2" data-i18n="Join character cards (include muted)">Join character cards (include muted)</option>
-                                                </select>
-                                            </div>
-                                            <div class="flex1 flexGap5" title="Inserted before each part of the joined fields." data-i18n="[title]Inserted before each part of the joined fields.">
-                                                <label for="rm_group_generation_mode_join_prefix" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Join Prefix">Join Prefix</span>
-                                                    <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]When 'Join character cards' is selected, all respective fields of the characters are being joined together.This means that in the story string for example all character descriptions will be joined to one big text.If you want those fields to be separated, you can define a prefix or suffix here.This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)" title="When 'Join character cards' is selected, all respective fields of the characters are being joined together.&#13;This means that in the story string for example all character descriptions will be joined to one big text.&#13;If you want those fields to be separated, you can define a prefix or suffix here.&#13;&#13;This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)">
-                                                    </div>
-                                                </label>
-                                                <textarea id="rm_group_generation_mode_join_prefix" class="text_pole wide100p textarea_compact autoSetHeight" placeholder="&mdash;" rows="1"></textarea>
-                                            </div>
-                                            <div class="flex1 flexGap5" title="Inserted after each part of the joined fields." data-i18n="[title]Inserted after each part of the joined fields.">
-                                                <label for="rm_group_generation_mode_join_suffix" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Join Suffix">Join Suffix</span>
-                                                    <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]When 'Join character cards' is selected, all respective fields of the characters are being joined together.This means that in the story string for example all character descriptions will be joined to one big text.If you want those fields to be separated, you can define a prefix or suffix here.This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)" title="When 'Join character cards' is selected, all respective fields of the characters are being joined together.&#13;This means that in the story string for example all character descriptions will be joined to one big text.&#13;If you want those fields to be separated, you can define a prefix or suffix here.&#13;&#13;This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)">
-                                                    </div>
-                                                </label>
-                                                <textarea id="rm_group_generation_mode_join_suffix" class="text_pole wide100p textarea_compact autoSetHeight" placeholder="&mdash;" rows="1"></textarea>
-                                            </div>
-                                </div>
-                                <div id="GroupFavDelOkBack" class="flex-container flexGap5 spaceEvenly flex1">
-                                            <div id="rm_button_back_from_group" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-left-long"></div>
-                                            <div id="rm_group_restore_avatar" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-images" title="Restore collage avatar" data-i18n="[title]Restore collage avatar"></div>
-                                            <div class="flex1">
-                                                <label id="rm_group_hidemutedsprites_label" class="checkbox_label whitespacenowrap">
-                                                    <input id="rm_group_hidemutedsprites" type="checkbox" />
-                                                    <span data-i18n="Hide Muted Member Sprites">Hide Muted Member Sprites</span>
-                                                </label>
-                                                <label class="checkbox_label whitespacenowrap">
-                                                    <input id="rm_group_allow_self_responses" type="checkbox" />
-                                                    <span data-i18n="Allow self responses">Allow self responses</span>
-                                                </label>
-                                                <label class="checkbox_label whitespacenowrap" title="Cut a reply where it starts writing another member's lines" data-i18n="[title]Cut a reply where it starts writing another member's lines">
-                                                    <input id="rm_group_keep_own_lines" type="checkbox" checked />
-                                                    <span data-i18n="Keep characters to their own lines">Keep characters to their own lines</span>
-                                                </label>
-                                                <label class="checkbox_label" title="A member always hears the line they answer, even if they were away when it was said" data-i18n="[title]A member always hears the line they answer, even if they were away when it was said">
-                                                    <input id="rm_group_hear_reply_target" type="checkbox" checked />
-                                                    <span data-i18n="Members hear the line they reply to">Members hear the line they reply to</span>
-                                                </label>
-                                                <label class="checkbox_label" title="Write several characters in one request, then separate their replies" data-i18n="[title]Write several characters in one request, then separate their replies">
-                                                    <input id="rm_group_ensemble_replies" type="checkbox" />
-                                                    <span data-i18n="Ensemble replies">Ensemble replies</span>
-                                                </label>
-                                            </div>
-                                </div>
-                                <div id="rm_group_opening" class="sb-group-opening">
-                                    <div class="sb-group-field">
-                                        <span id="rm_group_greeting_mode_label" data-i18n="Open new chats with">Open new chats with</span>
-                                        <div id="rm_group_greeting_mode" class="sb-group-segmented" role="group" aria-labelledby="rm_group_greeting_mode_label">
-                                            <button type="button" data-greeting-mode="group" aria-pressed="false"><span data-i18n="Group greeting">Group greeting</span></button>
-                                            <button type="button" data-greeting-mode="member" aria-pressed="true"><span data-i18n="A member's greeting">A member's greeting</span></button>
+                                            <p id="rm_group_members_hint" class="sb-cast-hint" data-i18n="Drag a handle to set the speaking order. Tap a row for chattiness, role and model.">Drag a handle to set the speaking order. Tap a row for chattiness, role and model.</p>
+                                            <div id="rm_group_members_pagination" class="rm_group_members_pagination group_pagination"></div>
+                                            <div id="rm_group_members" class="rm_group_members overflowYAuto flex-container" group_empty_text="Group has no members yet" data-i18n="[group_empty_text]Group has no members yet"></div>
                                         </div>
                                     </div>
-                                    <textarea id="rm_group_greeting" class="text_pole displayNone" rows="4" aria-label="Group greeting" data-i18n="[aria-label]Group greeting"></textarea>
-                                    <p id="rm_group_greeting_member_hint" class="sb-cast-hint" data-i18n="Uses the first member whose card has a greeting.">Uses the first member whose card has a greeting.</p>
-                                    <label class="sb-group-field" for="rm_group_scenario_text">
-                                        <span data-i18n="Group scenario">Group scenario</span>
-                                        <textarea id="rm_group_scenario_text" class="text_pole" rows="4"></textarea>
+                                </div>
+                                <div class="inline-drawer wide100p flexFlowColumn">
+                                    <div id="groupAddMemberListToggle" class="inline-drawer-toggle inline-drawer-header">
+                                        <span data-i18n="Add Members">Add Members</span>
+                                        <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
+                                    </div>
+                                    <div class="inline-drawer-content">
+                                        <div id="unaddedCharList" name="Unadded Char List" class="flex-container flexFlowColumn overflowYAuto flex1">
+                                            <div id="rm_group_add_members_header">
+                                                <div class="flex-container flexGap5">
+                                                    <input id="rm_group_filter" class="text_pole margin0 flex1" type="search" data-i18n="[placeholder]Search..." placeholder="Search..." />
+                                                    <div id="rm_group_quick_create" class="menu_button menu_button_icon" title="Create group from selected members" data-i18n="[title]Create group from selected members">
+                                                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                                        <span data-i18n="Quick Create">Quick Create</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="rm_tag_controls">
+                                                <div class="tags rm_tag_filter"></div>
+                                            </div>
+                                            <div id="rm_group_add_members_pagination" class="group_pagination"></div>
+                                            <div id="rm_group_add_members" class="overflowYAuto flex-container" no_characters_text="No characters available" data-i18n="[no_characters_text]No characters available"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+                        <section id="rm_group_panel_turns" class="sb-group-editor-panel displayNone" role="tabpanel" data-tab="turns" aria-labelledby="rm_group_tab_turns">
+                            <div class="sb-group-panel-title">
+                                <span data-i18n="Who answers">Who answers</span>
+                                <a href="https://platberlitz.github.io/neconyan-docs/workspace/roleplay/#run-a-group-scene" class="notes-link" target="_blank">
+                                    <span class="fa-solid fa-circle-question note-link-span"></span>
+                                </a>
+                            </div>
+                            <div name="GroupStragegyAndOrder" id="rm_group_buttons" class="flex-container paddingLeftRight5 flex2">
+                                        <div class="flex1 flexGap5">
+                                            <label for="rm_group_activation_strategy" class="flexnowrap width100p whitespacenowrap">
+                                                <span data-i18n="Group reply strategy">Group reply strategy</span>
+                                            </label>
+                                            <select id="rm_group_activation_strategy">
+                                                <option value="4" data-i18n="Scene Director">Scene Director</option>
+                                                <option value="2" data-i18n="Manual">Manual</option>
+                                                <option value="0" data-i18n="Natural order">Natural order</option>
+                                                <option value="1" data-i18n="List order">List order</option>
+                                                <option value="3" data-i18n="Pooled order">Pooled order</option>
+                                            </select>
+                                        </div>
+                                        <div id="rm_group_director_profile_block" class="flex1 flexGap5 displayNone" title="The model that picks who speaks next. A small, fast model keeps replies quick." data-i18n="[title]The model that picks who speaks next. A small, fast model keeps replies quick.">
+                                            <label for="rm_group_director_profile" class="flexnowrap width100p whitespacenowrap">
+                                                <span data-i18n="Director model">Director model</span>
+                                            </label>
+                                            <select id="rm_group_director_profile">
+                                                <option value="" data-i18n="Current chat model">Current chat model</option>
+                                            </select>
+                                        </div>
+                                        <div id="rm_group_director_timeout_block" class="flex1 flexGap5 displayNone" title="How many seconds to wait for the Scene Director before falling back to the usual order (1 to 300)" data-i18n="[title]How many seconds to wait for the Scene Director before falling back to the usual order (1 to 300)">
+                                            <label for="rm_group_director_timeout" class="flexnowrap width100p whitespacenowrap">
+                                                <span data-i18n="Director timeout (seconds)">Director timeout (seconds)</span>
+                                            </label>
+                                            <input id="rm_group_director_timeout" class="text_pole" type="number" min="1" max="300" step="1" value="30" inputmode="numeric" />
+                                        </div>
+                                        <div id="rm_group_list_rotate_block" class="flex1 flexGap5 displayNone">
+                                            <label for="rm_group_list_rotate" class="checkbox_label" title="On a plain send, the member after whoever spoke last answers, instead of always the first member" data-i18n="[title]On a plain send, the member after whoever spoke last answers, instead of always the first member">
+                                                <input id="rm_group_list_rotate" type="checkbox" checked />
+                                                <span data-i18n="List order carries on from the last speaker">List order carries on from the last speaker</span>
+                                            </label>
+                                        </div>
+                                        <div id="rm_group_talk_burst_block" class="flex1 flex-container alignItemsCenter flexnowrap flexGap5" title="How many replies 'Let them talk' writes before handing back to you (1 to 8)" data-i18n="[title]How many replies 'Let them talk' writes before handing back to you (1 to 8)">
+                                            <label for="rm_group_talk_burst" class="whitespacenowrap">
+                                                <span data-i18n="Let them talk: replies">Let them talk: replies</span>
+                                            </label>
+                                            <input id="rm_group_talk_burst" class="text_pole" type="number" min="1" max="8" step="1" value="3" inputmode="numeric" />
+                                        </div>
+                            </div>
+                        </section>
+                        <section id="rm_group_panel_opening" class="sb-group-editor-panel displayNone" role="tabpanel" data-tab="opening" aria-labelledby="rm_group_tab_opening">
+                            <div id="rm_group_opening" class="sb-group-opening">
+                                <div class="sb-group-field">
+                                    <span id="rm_group_greeting_mode_label" data-i18n="Open new chats with">Open new chats with</span>
+                                    <div id="rm_group_greeting_mode" class="sb-group-segmented" role="group" aria-labelledby="rm_group_greeting_mode_label">
+                                        <button type="button" data-greeting-mode="group" aria-pressed="false"><span data-i18n="Group greeting">Group greeting</span></button>
+                                        <button type="button" data-greeting-mode="member" aria-pressed="true"><span data-i18n="A member's greeting">A member's greeting</span></button>
+                                    </div>
+                                </div>
+                                <textarea id="rm_group_greeting" class="text_pole displayNone" rows="4" aria-label="Group greeting" data-i18n="[aria-label]Group greeting"></textarea>
+                                <p id="rm_group_greeting_member_hint" class="sb-cast-hint" data-i18n="Uses the first member whose card has a greeting.">Uses the first member whose card has a greeting.</p>
+                                <label class="sb-group-field" for="rm_group_scenario_text">
+                                    <span data-i18n="Group scenario">Group scenario</span>
+                                    <textarea id="rm_group_scenario_text" class="text_pole" rows="4"></textarea>
+                                </label>
+                                <p class="sb-cast-hint" data-i18n="Kept for every chat in this group unless a chat sets its own.">Kept for every chat in this group unless a chat sets its own.</p>
+                            </div>
+                        </section>
+                        <section id="rm_group_panel_fine" class="sb-group-editor-panel displayNone" role="tabpanel" data-tab="fine" aria-labelledby="rm_group_tab_fine">
+                            <div id="rm_group_card_handling" class="sb-group-card-handling">
+                                <div class="flex1 flexGap5">
+                                    <label for="rm_group_generation_mode" class="flexnowrap width100p whitespacenowrap">
+                                        <span data-i18n="Group generation handling mode">Group generation handling mode</span>
                                     </label>
-                                    <p class="sb-cast-hint" data-i18n="Kept for every chat in this group unless a chat sets its own.">Kept for every chat in this group unless a chat sets its own.</p>
+                                    <select id="rm_group_generation_mode">
+                                        <option value="0" data-i18n="Swap character cards">Swap character cards</option>
+                                        <option value="1" data-i18n="Join character cards (exclude muted)">Join character cards (exclude muted)</option>
+                                        <option value="2" data-i18n="Join character cards (include muted)">Join character cards (include muted)</option>
+                                    </select>
                                 </div>
-                            </div>
-                        </div>
-                        <div class="inline-drawer wide100p flexFlowColumn">
-                            <div id="groupCurrentMemberListToggle" class="inline-drawer-toggle inline-drawer-header">
-                                <span data-i18n="Current Members">Current Members </span><i id="groupCurrentMemberPopoutButton" class="fa-solid fa-window-restore menu_button"></i>
-                                <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                            </div>
-                            <div class="inline-drawer-content">
-                                <div id="currentGroupMembers" name="Current Group Members" class="flex-container flexFlowColumn overflowYAuto flex1">
-                                    <div id="rm_group_members_header">
-                                        <input id="rm_group_members_filter" class="text_pole margin0" type="search" data-i18n="[placeholder]Search..." placeholder="Search..." />
-                                    </div>
-                                    <div class="rm_tag_controls">
-                                        <div class="tags rm_tag_filter"></div>
-                                    </div>
-                                    <p id="rm_group_members_hint" class="sb-cast-hint" data-i18n="Drag a handle to set the speaking order. Tap a row for chattiness, role and model.">Drag a handle to set the speaking order. Tap a row for chattiness, role and model.</p>
-                                    <div id="rm_group_members_pagination" class="rm_group_members_pagination group_pagination"></div>
-                                    <div id="rm_group_members" class="rm_group_members overflowYAuto flex-container" group_empty_text="Group has no members yet" data-i18n="[group_empty_text]Group has no members yet"></div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="inline-drawer wide100p flexFlowColumn">
-                            <div id="groupAddMemberListToggle" class="inline-drawer-toggle inline-drawer-header">
-                                <span data-i18n="Add Members">Add Members</span>
-                                <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                            </div>
-                            <div class="inline-drawer-content">
-                                <div id="unaddedCharList" name="Unadded Char List" class="flex-container flexFlowColumn overflowYAuto flex1">
-                                    <div id="rm_group_add_members_header">
-                                        <div class="flex-container flexGap5">
-                                            <input id="rm_group_filter" class="text_pole margin0 flex1" type="search" data-i18n="[placeholder]Search..." placeholder="Search..." />
-                                            <div id="rm_group_quick_create" class="menu_button menu_button_icon" title="Create group from selected members" data-i18n="[title]Create group from selected members">
-                                                <i class="fa-solid fa-wand-magic-sparkles"></i>
-                                                <span data-i18n="Quick Create">Quick Create</span>
-                                            </div>
+                                <div class="flex1 flexGap5" title="Inserted before each part of the joined fields." data-i18n="[title]Inserted before each part of the joined fields.">
+                                    <label for="rm_group_generation_mode_join_prefix" class="flexnowrap width100p whitespacenowrap">
+                                        <span data-i18n="Join Prefix">Join Prefix</span>
+                                        <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]When 'Join character cards' is selected, all respective fields of the characters are being joined together.This means that in the story string for example all character descriptions will be joined to one big text.If you want those fields to be separated, you can define a prefix or suffix here.This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)" title="When 'Join character cards' is selected, all respective fields of the characters are being joined together.&#13;This means that in the story string for example all character descriptions will be joined to one big text.&#13;If you want those fields to be separated, you can define a prefix or suffix here.&#13;&#13;This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)">
                                         </div>
-                                    </div>
-                                    <div class="rm_tag_controls">
-                                        <div class="tags rm_tag_filter"></div>
-                                    </div>
-                                    <div id="rm_group_add_members_pagination" class="group_pagination"></div>
-                                    <div id="rm_group_add_members" class="overflowYAuto flex-container" no_characters_text="No characters available" data-i18n="[no_characters_text]No characters available"></div>
+                                    </label>
+                                    <textarea id="rm_group_generation_mode_join_prefix" class="text_pole wide100p textarea_compact autoSetHeight" placeholder="&mdash;" rows="1"></textarea>
+                                </div>
+                                <div class="flex1 flexGap5" title="Inserted after each part of the joined fields." data-i18n="[title]Inserted after each part of the joined fields.">
+                                    <label for="rm_group_generation_mode_join_suffix" class="flexnowrap width100p whitespacenowrap">
+                                        <span data-i18n="Join Suffix">Join Suffix</span>
+                                        <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]When 'Join character cards' is selected, all respective fields of the characters are being joined together.This means that in the story string for example all character descriptions will be joined to one big text.If you want those fields to be separated, you can define a prefix or suffix here.This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)" title="When 'Join character cards' is selected, all respective fields of the characters are being joined together.&#13;This means that in the story string for example all character descriptions will be joined to one big text.&#13;If you want those fields to be separated, you can define a prefix or suffix here.&#13;&#13;This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)">
+                                        </div>
+                                    </label>
+                                    <textarea id="rm_group_generation_mode_join_suffix" class="text_pole wide100p textarea_compact autoSetHeight" placeholder="&mdash;" rows="1"></textarea>
                                 </div>
                             </div>
-                        </div>
+                            <div id="GroupFavDelOkBack" class="flex-container flexGap5 spaceEvenly flex1">
+                                        <div id="rm_button_back_from_group" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-left-long"></div>
+                                        <div id="rm_group_restore_avatar" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-images" title="Restore collage avatar" data-i18n="[title]Restore collage avatar"></div>
+                                        <div class="flex1">
+                                            <label id="rm_group_hidemutedsprites_label" class="checkbox_label whitespacenowrap">
+                                                <input id="rm_group_hidemutedsprites" type="checkbox" />
+                                                <span data-i18n="Hide Muted Member Sprites">Hide Muted Member Sprites</span>
+                                            </label>
+                                            <label class="checkbox_label whitespacenowrap">
+                                                <input id="rm_group_allow_self_responses" type="checkbox" />
+                                                <span data-i18n="Allow self responses">Allow self responses</span>
+                                            </label>
+                                            <label class="checkbox_label whitespacenowrap" title="Cut a reply where it starts writing another member's lines" data-i18n="[title]Cut a reply where it starts writing another member's lines">
+                                                <input id="rm_group_keep_own_lines" type="checkbox" checked />
+                                                <span data-i18n="Keep characters to their own lines">Keep characters to their own lines</span>
+                                            </label>
+                                            <label class="checkbox_label" title="A member always hears the line they answer, even if they were away when it was said" data-i18n="[title]A member always hears the line they answer, even if they were away when it was said">
+                                                <input id="rm_group_hear_reply_target" type="checkbox" checked />
+                                                <span data-i18n="Members hear the line they reply to">Members hear the line they reply to</span>
+                                            </label>
+                                            <label class="checkbox_label" title="Write several characters in one request, then separate their replies" data-i18n="[title]Write several characters in one request, then separate their replies">
+                                                <input id="rm_group_ensemble_replies" type="checkbox" />
+                                                <span data-i18n="Ensemble replies">Ensemble replies</span>
+                                            </label>
+                                        </div>
+                            </div>
+                            <div class="sb-group-fine-actions">
+                                <div id="group_open_media_overrides" class="heightFitContent margin0 menu_button menu_button_icon open_media_overrides" title="Click to allow/forbid the use of external media for this group." data-i18n="[title]Click to allow/forbid the use of external media for this group.">
+                                    <i id="group_media_allowed_icon" class="fa-solid fa-fw fa-link" aria-hidden="true"></i>
+                                    <i id="group_media_forbidden_icon" class="fa-solid fa-fw fa-link-slash" aria-hidden="true"></i>
+                                    <span data-i18n="Ext. Media">Ext. Media</span>
+                                </div>
+                            </div>
+                        </section>
                         <div id="sb_group_commit_bar" class="sb-group-commit-bar" aria-live="polite">
                             <div class="sb-group-commit-copy">
                                 <strong data-i18n="Group">Group</strong>

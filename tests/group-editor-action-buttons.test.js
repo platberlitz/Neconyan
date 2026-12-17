@@ -46,11 +46,14 @@ describe('group editor action buttons', () => {
         const block = extractUtilityActionsBlock(indexHtml);
         expect(block).toContain('class="chat_lorebook_button menu_button fa-solid fa-passport"');
         expect(block).toContain('<span data-i18n="Chat Lore">Chat Lore</span>');
-        expect(block).toContain('id="group_open_media_overrides"');
-        expect(block).toContain('id="group_media_allowed_icon" class="fa-solid fa-fw fa-link" aria-hidden="true"');
-        expect(block).toContain('id="group_media_forbidden_icon" class="fa-solid fa-fw fa-link-slash" aria-hidden="true"');
-        expect(block).toContain('<span data-i18n="Ext. Media">Ext. Media</span>');
         expect(block).toContain('id="rm_group_delete" class="heightFitContent margin0 menu_button menu_button_danger fa-solid fa-fw fa-trash-can"');
+        // The header keeps Rename, Link lorebook, Chat Lore and Delete; Ext. Media moved to Fine-tuning.
+        expect(block).not.toContain('id="group_open_media_overrides"');
+        const fine = indexHtml.slice(indexHtml.indexOf('<section id="rm_group_panel_fine"'), indexHtml.indexOf('<div id="sb_group_commit_bar"'));
+        expect(fine).toContain('id="group_open_media_overrides"');
+        expect(fine).toContain('id="group_media_allowed_icon" class="fa-solid fa-fw fa-link" aria-hidden="true"');
+        expect(fine).toContain('id="group_media_forbidden_icon" class="fa-solid fa-fw fa-link-slash" aria-hidden="true"');
+        expect(fine).toContain('<span data-i18n="Ext. Media">Ext. Media</span>');
         expect(block).toContain('<span data-i18n="Delete">Delete</span>');
 
         for (const key of ['Chat Lore', 'Ext. Media', 'Delete']) {
