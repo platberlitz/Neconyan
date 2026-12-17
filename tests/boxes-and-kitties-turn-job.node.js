@@ -451,6 +451,25 @@ test('Swift: narration, then the scene report and the model-written cards, seale
     assert.deepEqual(after.flags, loaded.state.flags);
 });
 
+test('a second pass after a mid-narration event re-seals its cards', async () => {
+    const { game, template, loaded } = pendingTurn();
+    const model = wiringModel();
+    const jobContext = createStepContext();
+    const first = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, game, at: game.at, jobContext });
+    // An event lands while the story is written: the sheet the cards were sealed against is gone.
+    const changed = structuredClone(loaded.state);
+    for (const skill of ['sneak', 'persuade', 'lore']) changed.sheet.skills[skill] = (changed.sheet.skills[skill] ?? 0) + 10;
+    const again = tm.turnJob(changed, game).events;
+    const loadedAgain = { ...loaded, state: changed };
+    const second = await narrateJobEvents({ loaded: loadedAgain, events: again, binding: model.binding, generate: model.generate, game, at: game.at, jobContext });
+    const fresh = await narrateJobEvents({ loaded: loadedAgain, events: again, binding: model.binding, generate: model.generate, game, at: game.at, jobContext: createStepContext() });
+    const targets = out => out.events.find(item => item.type === 'choices.offered').data.choices.map(choice => choice.target);
+    assert.notDeepEqual(targets(fresh), targets(first), 'the change moves the targets');
+    assert.deepEqual(targets(second), targets(fresh), 'the second pass seals against the state it commits onto');
+    assert.deepEqual(second.events.find(item => item.type === 'choices.offered').data.choices.map(choice => choice.sealed),
+        fresh.events.find(item => item.type === 'choices.offered').data.choices.map(choice => choice.sealed));
+});
+
 test('Careful: the plan carries the scene report, then narration, then the cards', async () => {
     const { game, template, loaded } = pendingTurn();
     const model = wiringModel();

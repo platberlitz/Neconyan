@@ -11,7 +11,7 @@ import { battleSummaryLine } from './rules/battle-flow.js';
 import { choiceCtx, turnRuling } from './rules/turn-machine.js';
 import { resolveConcurrency, runParallelSteps } from './concurrency.js';
 import battleNarrationModule from './modules/battle-narration.js';
-import choicesModule, { composeSet } from './modules/choices.js';
+import choicesModule, { composeSet, resealChoices } from './modules/choices.js';
 import epilogueModule from './modules/epilogue.js';
 import narrationModule from './modules/narration.js';
 import openingModule from './modules/opening.js';
@@ -38,7 +38,6 @@ import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
 import { createStepContext, optionalStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
 import { failureDetail } from './llm-dispatch.js';
 import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
-import { sealChoices } from './rules/fallback-choices.js';
 import { checkedRegisterEvents, implicitIntroductions } from './rules/register.js';
 import { isCustomWorld } from './genres.js';
 import { shortfallOf } from './narrative-policy.js';
@@ -251,7 +250,7 @@ async function checkedNarration(jobContext, options, ctx, namespace, artifact, {
  * J4: the decision model reads the model-written cards of a set that already
  * passed code validation. A card that cannot be attempted, or a second card
  * for the same action, is dropped and the set is topped up and sealed again
- * by code. Null keeps the set as it is.
+ * by code at offer time. Null keeps the set as it is.
  */
 async function reviewedChoices(jobContext, options, ctx, namespace, artifact) {
     const { decision } = options;
@@ -266,12 +265,11 @@ async function reviewedChoices(jobContext, options, ctx, namespace, artifact) {
     const written = value.proposals.slice(0, value.modelCount);
     const verdict = await reviewChoices(decision, { scene: ctx.history?.scene ?? '', proposals: written }, { signal: jobContext.signal });
     if (!verdict.ok || !verdict.drop.size) return save(null);
-    const offer = ctx.offer;
     const kept = written.filter((_proposal, index) => !verdict.drop.has(index));
-    const set = kept.length ? composeSet(kept, offer) : null;
-    if (!set) return save(choicesModule.toDiff(choicesModule.fallback(ctx), ctx));
-    const choices = sealChoices(set.proposals, offer.state, offer.world, offer.seal);
-    return save(choicesModule.toDiff({ choices, source: 'model', modelCount: set.modelCount }, ctx));
+    const set = kept.length ? composeSet(kept, ctx.offer) : null;
+    // The memo keeps proposals only; offerChoices seals them against the state in hand.
+    if (!set) return save({ source: 'model', modelCount: 0 });
+    return save({ source: 'model', modelCount: set.modelCount, proposals: set.proposals });
 }
 
 function throwIfAborted(signal) {
@@ -768,7 +766,8 @@ async function offerChoices(jobContext, options, state, data) {
     };
     const namespace = `bk:${loaded.campaign.id}:offer-${data.turn}-${data.set}`;
     const artifact = await runBkModelStep(jobContext, { module: choicesModule, ctx, binding, namespace, generate });
-    const diff = await reviewedChoices(jobContext, options, ctx, namespace, artifact) ?? choicesModule.toDiff(artifact.value, ctx);
+    const reviewed = await reviewedChoices(jobContext, options, ctx, namespace, artifact);
+    const diff = choicesModule.toDiff(resealChoices(reviewed ?? artifact.value, ctx), ctx);
     return { ...data, choices: diff.choices, source: diff.source };
 }
 

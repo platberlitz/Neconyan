@@ -352,7 +352,7 @@ function task(ctx) {
     ].filter(Boolean).join('\n');
 }
 
-export default Object.freeze({
+const choicesModule = Object.freeze({
     id: 'choices',
     sourceTemplateId: 'bk-choices',
     sourceTemplateVersion: 1,
@@ -415,3 +415,23 @@ export default Object.freeze({
         return { choices: value.choices ?? [], source: value.modelCount > 0 ? 'model' : value.source ?? 'template' };
     },
 });
+
+export default choicesModule;
+
+/**
+ * Cards are sealed against the offer in hand. A step reused from an earlier
+ * pass keeps its model-written proposals, but its targets and outcome rows
+ * are made again from the state this pass commits onto.
+ */
+export function resealChoices(value, ctx = {}) {
+    const offer = ctx.offer;
+    if (!value || !offer?.state || !offer.seal) return value;
+    if (value.modelCount > 0 && Array.isArray(value.proposals)) {
+        const set = composeSet(value.proposals.slice(0, value.modelCount), offer);
+        if (!set) return choicesModule.fallback(ctx);
+        const choices = sealChoices(set.proposals, offer.state, offer.world, offer.seal);
+        return { ...value, choices, modelCount: set.modelCount, proposals: set.proposals };
+    }
+    if (value.modelCount === 0 || value.source === 'fallback' || value.source === 'template') return choicesModule.fallback(ctx);
+    return value;
+}
