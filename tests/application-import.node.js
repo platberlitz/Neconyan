@@ -349,6 +349,40 @@ for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries the 
     }
 });
 
+for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries the Boxes & Kitties audio Library, assignments and settings`, async t => {
+    const bk = await import('../src/boxes-and-kitties/service.js');
+    const { featureRoot } = await import('../src/boxes-and-kitties/store/paths.js');
+    const p = setup(t, `bk-audio-${mode}`);
+    t.after(() => bk.testing.restart());
+    const source = fs.mkdtempSync(path.join(path.dirname(p.sourceRoot), 'bk-audio-source-'));
+    const ogg = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(1024, 3)]);
+    const uploaded = await bk.uploadAudio(source, ogg, { kind: 'sfx', name: 'Door creak', contentType: 'audio/ogg' });
+    const accountAudio = await bk.getAudioAssignments(source);
+    await bk.putAudioAssignments(source, { revision: accountAudio.account.revision, sfx: { 'ui-open': { type: 'library', id: uploaded.item.id } } });
+    fs.writeFileSync(path.join(featureRoot(source), 'settings.json'), JSON.stringify({ revision: 4, audio: { music: 0.4 } }));
+    sourceFile(p, 'settings.json', '{"name1":"Audio"}');
+    const relatives = filesUnder(source, 'boxes-and-kitties').filter(relative => !relative.startsWith('boxes-and-kitties/runtime/'));
+    for (const expected of ['audio-library/index.json', 'audio-library/assignments.json', `audio-library/objects/${uploaded.item.id}.ogg`, 'settings.json']) {
+        assert.ok(relatives.includes(`boxes-and-kitties/${expected}`), expected);
+    }
+    for (const relative of relatives) sourceFile(p, relative, fs.readFileSync(path.join(source, relative)));
+    let input = { mode: 'folder', path: p.sourceRoot };
+    if (mode === 'zip') {
+        const filename = path.join(p.sourceRoot, 'audio.zip');
+        await zipFile(filename, [['settings.json', '{"name1":"Audio"}'], ...relatives.map(relative => [relative, fs.readFileSync(path.join(source, relative))])]);
+        const retained = await retainUploadedArchive(p.base, p.f.scope, 'audio-upload', filename);
+        input = { mode: 'zip', inputId: retained.id };
+    }
+    const accepted = await accept(p, 'audio-import', input);
+    await runOperation(accepted.context);
+    assert.equal(readOperation(p.base, 'audio-import').state, 'completed');
+    const account = p.base.directories.root;
+    for (const relative of relatives) assert.deepEqual(fs.readFileSync(path.join(account, relative)), fs.readFileSync(path.join(source, relative)), relative);
+    const restored = await bk.getAudioAssignments(account);
+    assert.equal(restored.resolved.sfx['ui-open'].id, uploaded.item.id);
+    assert.deepEqual(fs.readFileSync((await bk.getAudioLibraryFile(account, uploaded.item.id)).file), ogg);
+});
+
 test('a complete import recovers the replaced Boxes & Kitties files without a restart', async t => {
     const bk = await import('../src/boxes-and-kitties/service.js');
     const { featureRoot } = await import('../src/boxes-and-kitties/store/paths.js');

@@ -142,13 +142,22 @@ import {
     writeDraftWorld,
 } from './store/drafts.js';
 import { readJson, writeJsonAtomic } from './store/files.js';
-import { pageCampaignColours, readCampaignColours, readCampaignLook, updateCampaignColours, writeCampaignLook } from './store/appearance.js';
+import {
+    pageCampaignColours,
+    readCampaignAudio,
+    readCampaignColours,
+    readCampaignLook,
+    updateCampaignAudio,
+    updateCampaignColours,
+    writeCampaignLook,
+} from './store/appearance.js';
 import { checkColourChangeList } from '../../public/scripts/boxes-and-kitties/shared/dialogue-colours.js';
 import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
 import {
     StoreError,
     archiveDir,
     assertCampaignId,
+    audioLibraryDir,
     campaignAsset,
     campaignDir,
     featureRoot,
@@ -209,6 +218,27 @@ import { hasOnlyTableChangesSince } from './store/events.js';
 import { createInitialState, eventsPath } from './store/state.js';
 import { normaliseProseSettings, PROSE_DEFAULTS } from './prompts/banned-names.js';
 import { AUDIO_SETTINGS_DEFAULTS, isAudioSettingsPatch, normaliseAudioSettings } from './audio/settings.js';
+import {
+    addAudioToLibrary,
+    audioFileFor,
+    checkPatchTargets,
+    listAudioLibrary,
+    readAccountAssignments,
+    readAudioLibrary,
+    removeAudio,
+    renameAudio,
+    resolvedAssignments,
+    updateAccountAssignments,
+} from './audio/library.js';
+import { AUDIO_PROVIDERS, audioProvider, checkCustomUrl } from './audio/providers.js';
+import {
+    audioPreviewFile,
+    cancelAudioJob,
+    discardAudioJob,
+    keepAudioJob,
+    listAudioJobs,
+    startAudioJob,
+} from './audio/jobs.js';
 import {
     isStoryPatchValid,
     isToneDefaultsPatchValid,
@@ -4256,6 +4286,175 @@ export async function getCoreAudioFile(accountRoot, kind, file) {
 
 export async function getPackAudioFile(accountRoot, chapter, kind, file) {
     return resolvePackAudioFile(chapter, kind, file, { dataRoot: await sharedDataRoot(accountRoot) });
+}
+
+// Account audio Library, slot choices and AI audio jobs (Workshop Audio tab).
+const AUDIO_PROVIDER_SCHEMA = 'bk-audio-providers/1';
+
+function audioProviderSettingsPath(root) {
+    return path.join(audioLibraryDir(root), 'providers.json');
+}
+
+function readAudioProviderSettings(root) {
+    const data = readJson(audioProviderSettingsPath(root), AUDIO_PROVIDER_SCHEMA, { optional: true });
+    return { customUrl: typeof data?.customUrl === 'string' ? data.customUrl : '' };
+}
+
+export async function getAudioLibrary(accountRoot) {
+    return listAudioLibrary(await ready(accountRoot));
+}
+
+export async function uploadAudio(accountRoot, body, { kind, name, contentType } = {}) {
+    const root = await ready(accountRoot);
+    const item = await addAudioToLibrary(root, body, { kind, name, contentType, source: 'upload' });
+    return { item, ...listAudioLibrary(root) };
+}
+
+export async function renameAudioItem(accountRoot, id, name) {
+    const root = await ready(accountRoot);
+    return { item: await renameAudio(root, id, name) };
+}
+
+export async function removeAudioItem(accountRoot, id) {
+    const root = await ready(accountRoot);
+    await removeAudio(root, id);
+    return listAudioLibrary(root);
+}
+
+export async function getAudioLibraryFile(accountRoot, id) {
+    return audioFileFor(await ready(accountRoot), id);
+}
+
+function campaignAudioView(id, familyId, stored) {
+    return { campaignId: id, familyId, revision: stored.revision, music: stored.music, sfx: stored.sfx, updatedAt: stored.updatedAt };
+}
+
+/** Account slots, this campaign's overrides (when given) and the merged result the player uses. */
+export async function getAudioAssignments(accountRoot, campaignId = '') {
+    const root = await ready(accountRoot);
+    const account = readAccountAssignments(root);
+    let campaign = null;
+    if (campaignId) {
+        assertCampaignId(campaignId);
+        const meta = inspectRemovableCampaign(root, campaignId);
+        campaign = campaignAudioView(campaignId, meta.familyId, readCampaignAudio(root, meta.familyId));
+    }
+    return { account, campaign, resolved: resolvedAssignments(root, campaign) };
+}
+
+export async function putAudioAssignments(accountRoot, body) {
+    const root = await ready(accountRoot);
+    const patch = { ...(body.music ? { music: body.music } : {}), ...(body.sfx ? { sfx: body.sfx } : {}) };
+    const saved = await updateAccountAssignments(root, body.revision, patch);
+    if (saved.conflict) {
+        throw new StoreError(409, 'audio_conflict', 'Audio choices changed in another window. Refresh and try again.');
+    }
+    return { account: saved.assignments, resolved: resolvedAssignments(root, null) };
+}
+
+export async function getCampaignAudio(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const meta = inspectRemovableCampaign(root, id);
+    const campaign = campaignAudioView(id, meta.familyId, readCampaignAudio(root, meta.familyId));
+    return { campaign, resolved: resolvedAssignments(root, campaign) };
+}
+
+export async function putCampaignAudio(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    assertNotFenced(root, [id]);
+    const meta = inspectRemovableCampaign(root, id);
+    const patch = { ...(body.music ? { music: body.music } : {}), ...(body.sfx ? { sfx: body.sfx } : {}) };
+    checkPatchTargets(readAudioLibrary(root), patch);
+    const saved = await updateCampaignAudio(root, meta.familyId, body.revision, patch, { resetAll: body.resetAll === true });
+    if (saved.conflict) {
+        throw new StoreError(409, 'audio_conflict', 'Audio choices changed in another window. Refresh and try again.');
+    }
+    const campaign = campaignAudioView(id, meta.familyId, saved);
+    return { campaign, resolved: resolvedAssignments(root, campaign) };
+}
+
+/** Services the account can use, with key presence only; never key values. */
+export async function getAudioProviders(accountRoot, directories) {
+    const root = await ready(accountRoot);
+    const state = directories ? (await import('../endpoints/secrets.js')).readSecretState(directories) : {};
+    const settings = readAudioProviderSettings(root);
+    return {
+        providers: AUDIO_PROVIDERS.map(adapter => ({
+            id: adapter.id,
+            label: adapter.label,
+            kinds: [...adapter.kinds],
+            limits: { ...adapter.limits },
+            hasKey: Boolean(state?.[adapter.secretKey]),
+            ...(adapter.needsUrl ? { needsUrl: true, url: settings.customUrl, notice: adapter.notice } : {}),
+        })),
+    };
+}
+
+export async function putAudioProviderKey(accountRoot, directories, providerId, body) {
+    const root = await ready(accountRoot);
+    const adapter = audioProvider(providerId);
+    if (!adapter) throw new StoreError(404, 'not_found', 'That audio service is not available.');
+    if (!directories) throw new StoreError(401, 'no_account', 'Sign in to save a key.');
+    if (typeof body.url === 'string') {
+        if (!adapter.needsUrl) throw new StoreError(400, 'bad_url', 'This service does not take an address.');
+        let customUrl = '';
+        if (body.url.trim()) {
+            try {
+                customUrl = checkCustomUrl(body.url);
+            } catch (error) {
+                throw new StoreError(400, 'bad_url', error.message);
+            }
+        }
+        writeJsonAtomic(audioProviderSettingsPath(root), { schema: AUDIO_PROVIDER_SCHEMA, customUrl });
+    }
+    if (typeof body.key === 'string') {
+        const { deleteSecret, writeSecret } = await import('../endpoints/secrets.js');
+        const key = body.key.trim();
+        if (key) writeSecret(directories, adapter.secretKey, key);
+        else deleteSecret(directories, adapter.secretKey);
+    }
+    return getAudioProviders(accountRoot, directories);
+}
+
+export async function generateAudio(accountRoot, directories, body, { allowPrivate = false } = {}) {
+    const root = await ready(accountRoot);
+    const adapter = audioProvider(body.provider);
+    if (!adapter) throw new StoreError(404, 'not_found', 'That audio service is not available.');
+    const { readSecret } = await import('../endpoints/secrets.js');
+    const key = directories ? String(readSecret(directories, adapter.secretKey) || '') : '';
+    const options = adapter.needsUrl ? { url: readAudioProviderSettings(root).customUrl, allowPrivate } : {};
+    if (adapter.needsUrl && !options.url) throw new StoreError(400, 'no_url', 'Add the address of your audio service first.');
+    const job = startAudioJob(root, {
+        provider: adapter.id,
+        kind: body.kind,
+        description: body.description,
+        seconds: body.seconds,
+        loop: body.loop === true,
+        key,
+        options,
+    });
+    return { job };
+}
+
+export async function getAudioJobs(accountRoot) {
+    return { jobs: listAudioJobs(await ready(accountRoot)) };
+}
+
+export async function controlAudioJob(accountRoot, jobId, action, body = {}) {
+    const root = await ready(accountRoot);
+    if (action === 'cancel') return { job: cancelAudioJob(root, jobId) };
+    if (action === 'discard') return discardAudioJob(root, jobId);
+    if (action === 'keep') {
+        const item = await keepAudioJob(root, jobId, { name: body.name });
+        return { item, ...listAudioLibrary(root) };
+    }
+    throw new StoreError(400, 'bad_action', 'That audio action is not available.');
+}
+
+export async function getAudioPreviewFile(accountRoot, jobId) {
+    return audioPreviewFile(await ready(accountRoot), jobId);
 }
 
 export async function listLorebooks(accountRoot) {

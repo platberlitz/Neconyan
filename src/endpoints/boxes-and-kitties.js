@@ -13,6 +13,9 @@ import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
 import { failureDetail, redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
 import { SETUP_FIELD_KEYS } from '../boxes-and-kitties/modules/setup-field.js';
 import { isAudioSettingsPatch } from '../boxes-and-kitties/audio/settings.js';
+import { AUDIO_NAME_MAX } from '../boxes-and-kitties/audio/validate.js';
+import { DESCRIPTION_MAX } from '../boxes-and-kitties/audio/providers.js';
+import { AUDIO_LIBRARY_ID, isAssignmentsPatch } from '../../public/scripts/boxes-and-kitties/shared/audio-assign.js';
 import {
     DIRECTOR_STYLES,
     GROUNDED_MODES,
@@ -40,7 +43,8 @@ export const router = express.Router();
 /**
  * Mounts the mode's JSON body parsers on the app, before the shared parsers.
  * Picture uploads (campaign art and Workshop faces) take up to 10 MiB of
- * base64 JSON, scenario files 512 KiB and every other route 256 KiB. Each
+ * base64 JSON, scenario files 512 KiB, audio uploads 21 MiB of raw bytes and
+ * every other route 256 KiB. Each
  * route-specific parser runs first, so the 256 KiB parser skips that body.
  */
 export function useBodyParsers(app) {
@@ -48,6 +52,8 @@ export function useBodyParsers(app) {
     app.use('/api/boxes-and-kitties/campaigns/:id/assets/upload', upload);
     app.use('/api/boxes-and-kitties/workshop/upload', upload);
     app.use('/api/boxes-and-kitties/scenarios/import', express.json({ limit: '512kb' }));
+    // Audio uploads arrive as raw bytes; the route checks size, type and magic bytes again.
+    app.use('/api/boxes-and-kitties/audio/library', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '21mb' }));
     app.use('/api/boxes-and-kitties', express.json({ limit: '256kb' }));
 }
 
@@ -639,6 +645,34 @@ export const SCHEMAS = Object.freeze({
         resetAll: { check: value => value === undefined || typeof value === 'boolean', code: 'bad_colour_value' },
         preserveLocked: { check: value => value === undefined || typeof value === 'boolean', code: 'bad_colour_value' },
     }),
+    audioRename: closed({
+        name: { required: true, check: value => typeof value === 'string' && value.trim().length > 0 && value.length <= AUDIO_NAME_MAX * 2, code: 'bad_name' },
+    }),
+    audioAssignments: closed({
+        revision: { required: true, check: isSeq, code: 'bad_revision' },
+        music: { check: value => isAssignmentsPatch({ music: value }), code: 'bad_audio_slot' },
+        sfx: { check: value => isAssignmentsPatch({ sfx: value }), code: 'bad_audio_slot' },
+    }),
+    campaignAudio: closed({
+        revision: { required: true, check: isSeq, code: 'bad_revision' },
+        music: { check: value => isAssignmentsPatch({ music: value }), code: 'bad_audio_slot' },
+        sfx: { check: value => isAssignmentsPatch({ sfx: value }), code: 'bad_audio_slot' },
+        resetAll: { check: value => typeof value === 'boolean', code: 'bad_audio_slot' },
+    }),
+    audioProviderKey: closed({
+        key: { check: isString(400), code: 'bad_key' },
+        url: { check: isString(600), code: 'bad_url' },
+    }),
+    audioGenerate: closed({
+        provider: { required: true, check: value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,40}$/.test(value), code: 'bad_provider' },
+        kind: { required: true, check: value => value === 'music' || value === 'sfx', code: 'bad_kind' },
+        description: { required: true, check: value => typeof value === 'string' && value.trim().length > 0 && value.length <= DESCRIPTION_MAX, code: 'bad_description' },
+        seconds: { check: value => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 600, code: 'bad_seconds' },
+        loop: { check: value => typeof value === 'boolean', code: 'bad_loop' },
+    }),
+    audioKeep: closed({
+        name: { check: value => typeof value === 'string' && value.length <= AUDIO_NAME_MAX * 2, code: 'bad_name' },
+    }),
     empty: closed({}),
 });
 
@@ -663,6 +697,8 @@ const QUERIES = Object.freeze({
     castLibrary: ['q', 'tag', 'cursor', 'limit'],
     workshop: ['campaign', 'q'],
     castList: ['cursor', 'limit'],
+    audioUpload: ['kind', 'name'],
+    audioAssignments: ['campaign'],
 });
 
 function checkQuery(request, allowed) {
@@ -868,6 +904,116 @@ router.get('/audio/pack/:chapter/:kind/:file', route(QUERIES.none, async (reques
         throw new RequestError(404, 'unknown_audio', 'No such sound.');
     }
     sendAudioFile(response, await bk.getPackAudioFile(accountRoot(request), chapter, kind, file));
+}));
+
+// Account audio Library: the player's own sounds, referenced by id from slots.
+const AUDIO_JOB_ID = /^job-[a-z2-7]{12}$/;
+const AUDIO_PROVIDER_ID = /^[a-z][a-z0-9-]{1,40}$/;
+
+function audioIdParam(request, name = 'audioId') {
+    const id = request.params[name];
+    if (!AUDIO_LIBRARY_ID.test(id)) throw new RequestError(404, 'not_found', 'That sound is not in your Library.');
+    return id;
+}
+
+function jobIdParam(request) {
+    const id = request.params.jobId;
+    if (!AUDIO_JOB_ID.test(id)) throw new RequestError(404, 'not_found', 'That sound is no longer waiting.');
+    return id;
+}
+
+function sendStoredAudio(response, { file, mime }, cacheControl) {
+    response.set('Content-Type', mime);
+    response.set('Accept-Ranges', 'bytes');
+    response.set('Cache-Control', cacheControl);
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.set('Content-Security-Policy', 'default-src \'none\'; media-src \'self\'; sandbox');
+    response.sendFile(file, { acceptRanges: true, cacheControl: false, lastModified: true, dotfiles: 'deny' });
+}
+
+router.get('/audio/library', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getAudioLibrary(accountRoot(request)));
+}));
+
+router.put('/audio/library', route(QUERIES.audioUpload, async (request, response) => {
+    const kind = request.query.kind;
+    if (kind !== 'music' && kind !== 'sfx') throw new RequestError(400, 'bad_kind', 'Choose music or a sound effect.');
+    const name = typeof request.query.name === 'string' ? request.query.name.slice(0, 400) : '';
+    const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+    const contentType = String(request.get('content-type') ?? '');
+    response.status(201).json(await bk.uploadAudio(accountRoot(request), body, { kind, name, contentType }));
+}));
+
+router.get('/audio/library/:audioId', route(QUERIES.none, async (request, response) => {
+    const id = audioIdParam(request);
+    sendStoredAudio(response, await bk.getAudioLibraryFile(accountRoot(request), id), 'private, max-age=3600');
+}));
+
+router.patch('/audio/library/:audioId', route(QUERIES.none, async (request, response) => {
+    const id = audioIdParam(request);
+    const body = SCHEMAS.audioRename(request.body);
+    response.json(await bk.renameAudioItem(accountRoot(request), id, body.name));
+}));
+
+router.delete('/audio/library/:audioId', route(QUERIES.none, async (request, response) => {
+    const id = audioIdParam(request);
+    response.json(await bk.removeAudioItem(accountRoot(request), id));
+}));
+
+router.get('/audio/assignments', route(QUERIES.audioAssignments, async (request, response) => {
+    const campaign = typeof request.query.campaign === 'string' ? request.query.campaign.slice(0, 128) : '';
+    response.json(await bk.getAudioAssignments(accountRoot(request), campaign));
+}));
+
+router.put('/audio/assignments', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.audioAssignments(request.body);
+    if (!body.music && !body.sfx) throw new RequestError(400, 'bad_audio_slot', 'Choose a slot to change.');
+    response.json(await bk.putAudioAssignments(accountRoot(request), body));
+}));
+
+// AI audio: keys stay in the account's secrets file and never come back in a reply.
+router.get('/audio/providers', route(QUERIES.none, async (request, response) => {
+    const root = accountRoot(request);
+    response.json(await bk.getAudioProviders(root, request.user.directories));
+}));
+
+router.put('/audio/providers/:providerId/key', route(QUERIES.none, async (request, response) => {
+    const root = accountRoot(request);
+    if (!AUDIO_PROVIDER_ID.test(request.params.providerId)) throw new RequestError(404, 'not_found', 'That audio service is not available.');
+    const body = SCHEMAS.audioProviderKey(request.body);
+    if (body.key === undefined && body.url === undefined) throw new RequestError(400, 'bad_key', 'Add a key or an address.');
+    response.json(await bk.putAudioProviderKey(root, request.user.directories, request.params.providerId, body));
+}));
+
+router.post('/audio/generate', route(QUERIES.none, async (request, response) => {
+    const root = accountRoot(request);
+    const body = SCHEMAS.audioGenerate(request.body);
+    const allowPrivate = request.user?.profile?.admin === true;
+    response.status(202).json(await bk.generateAudio(root, request.user.directories, body, { allowPrivate }));
+}));
+
+router.get('/audio/jobs', route(QUERIES.none, async (request, response) => {
+    response.set('Cache-Control', 'no-store');
+    response.json(await bk.getAudioJobs(accountRoot(request)));
+}));
+
+for (const action of ['cancel', 'discard']) {
+    router.post(`/audio/jobs/:jobId/${action}`, route(QUERIES.none, async (request, response) => {
+        const id = jobIdParam(request);
+        SCHEMAS.empty(request.body ?? {});
+        response.json(await bk.controlAudioJob(accountRoot(request), id, action));
+    }));
+}
+
+router.post('/audio/jobs/:jobId/keep', route(QUERIES.none, async (request, response) => {
+    const id = jobIdParam(request);
+    const body = SCHEMAS.audioKeep(request.body ?? {});
+    response.status(201).json(await bk.controlAudioJob(accountRoot(request), id, 'keep', body));
+}));
+
+router.get('/audio/jobs/:jobId/preview', route(QUERIES.none, async (request, response) => {
+    const id = jobIdParam(request);
+    sendStoredAudio(response, await bk.getAudioPreviewFile(accountRoot(request), id), 'private, no-cache');
 }));
 
 // Table Studio: the look lives in the feature's own settings file, never in
@@ -1465,6 +1611,16 @@ router.put('/campaigns/:id/colours', route(QUERIES.none, async (request, respons
     response.json(await bk.putCampaignColours(accountRoot(request), request.params.id, body));
 }));
 
+// Campaign audio overrides: Library ids only, revision-guarded like colours.
+router.get('/campaigns/:id/audio', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getCampaignAudio(accountRoot(request), request.params.id));
+}));
+
+router.put('/campaigns/:id/audio', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.campaignAudio(request.body);
+    response.json(await bk.putCampaignAudio(accountRoot(request), request.params.id, body));
+}));
+
 // Every route a body can reach. The API test compares this with the router itself.
 export const ROUTE_TABLE = Object.freeze([
     'GET /overview',
@@ -1489,6 +1645,21 @@ export const ROUTE_TABLE = Object.freeze([
     'DELETE /audio/packs/:chapter',
     'GET /audio/core/:kind/:file',
     'GET /audio/pack/:chapter/:kind/:file',
+    'GET /audio/library',
+    'PUT /audio/library',
+    'GET /audio/library/:audioId',
+    'PATCH /audio/library/:audioId',
+    'DELETE /audio/library/:audioId',
+    'GET /audio/assignments',
+    'PUT /audio/assignments',
+    'GET /audio/providers',
+    'PUT /audio/providers/:providerId/key',
+    'POST /audio/generate',
+    'GET /audio/jobs',
+    'POST /audio/jobs/:jobId/cancel',
+    'POST /audio/jobs/:jobId/discard',
+    'POST /audio/jobs/:jobId/keep',
+    'GET /audio/jobs/:jobId/preview',
     'GET /art/qig/status',
     'GET /lorebooks',
     'GET /web-search',
@@ -1590,4 +1761,6 @@ export const ROUTE_TABLE = Object.freeze([
     'PUT /campaigns/:id/look',
     'GET /campaigns/:id/colours',
     'PUT /campaigns/:id/colours',
+    'GET /campaigns/:id/audio',
+    'PUT /campaigns/:id/audio',
 ]);

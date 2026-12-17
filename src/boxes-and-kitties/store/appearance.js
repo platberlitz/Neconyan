@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 
+import {
+    applyAssignmentsPatch,
+    normaliseAssignments,
+} from '../../../public/scripts/boxes-and-kitties/shared/audio-assign.js';
 import { readJson, writeJsonAtomic } from './files.js';
-import { campaignLookPath, campaignColoursPath } from './paths.js';
+import { campaignAudioPath, campaignLookPath, campaignColoursPath } from './paths.js';
 import { withFamilyLock } from './saves.js';
 
 export const APPEARANCE_SCHEMA = 'bk.appearance/1';
@@ -117,5 +121,31 @@ export async function updateCampaignColours(root, familyId, {
             entries: next,
             updatedAt: record.updatedAt,
         };
+    });
+}
+
+/** Campaign audio overrides: { revision, music, sfx } slots that refer to Library ids. */
+export function readCampaignAudio(root, familyId) {
+    const data = readJson(campaignAudioPath(root, familyId), APPEARANCE_SCHEMA, { optional: true });
+    return {
+        revision: Number.isInteger(data?.revision) && data.revision >= 0 ? data.revision : 0,
+        ...normaliseAssignments(data?.audio),
+        updatedAt: data?.updatedAt ?? null,
+    };
+}
+
+export async function updateCampaignAudio(root, familyId, revision, patch, { resetAll = false } = {}) {
+    return withFamilyLock(root, familyId, () => {
+        const current = readCampaignAudio(root, familyId);
+        if (Number(revision) !== current.revision) return { conflict: true, ...current };
+        const audio = resetAll ? normaliseAssignments(null) : applyAssignmentsPatch(current, patch);
+        const record = {
+            schema: APPEARANCE_SCHEMA,
+            revision: current.revision + 1,
+            audio,
+            updatedAt: new Date().toISOString(),
+        };
+        writeJsonAtomic(campaignAudioPath(root, familyId), record);
+        return { conflict: false, revision: record.revision, ...audio, updatedAt: record.updatedAt };
     });
 }

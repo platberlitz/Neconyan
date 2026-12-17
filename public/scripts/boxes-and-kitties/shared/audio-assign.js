@@ -1,0 +1,92 @@
+import { AUDIO_MOODS } from './audio-mood.js';
+import { SFX_CUE_MAP } from './audio-slots.js';
+
+// Which sound plays in each music mood and effect cue. Account choices apply
+// everywhere; a campaign can override single slots. A slot only refers to a
+// Library id, so a deleted sound quietly falls back to the default.
+export const AUDIO_LIBRARY_ID = /^aud-[a-z2-7]{12}$/;
+export const AUDIO_SLOT_TYPES = Object.freeze(['default', 'library', 'off']);
+export const AUDIO_SLOT_GROUPS = Object.freeze(['music', 'sfx']);
+
+const MOOD_SET = new Set(AUDIO_MOODS);
+
+export function isSlotKey(group, key) {
+    if (group === 'music') return MOOD_SET.has(key);
+    if (group === 'sfx') return Object.hasOwn(SFX_CUE_MAP, key);
+    return false;
+}
+
+/** A clean slot value, or null for anything malformed. */
+export function normaliseSlot(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    if (value.type === 'default' && Object.keys(value).length === 1) return { type: 'default' };
+    if (value.type === 'off' && Object.keys(value).length === 1) return { type: 'off' };
+    if (value.type === 'library' && Object.keys(value).length === 2 && AUDIO_LIBRARY_ID.test(String(value.id))) {
+        return { type: 'library', id: value.id };
+    }
+    return null;
+}
+
+/** Keep only known slots with valid values; 'default' means no entry. */
+export function normaliseAssignments(value) {
+    const out = { music: {}, sfx: {} };
+    for (const group of AUDIO_SLOT_GROUPS) {
+        const source = value?.[group];
+        if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+        for (const [key, slot] of Object.entries(source)) {
+            const clean = isSlotKey(group, key) ? normaliseSlot(slot) : null;
+            if (clean && clean.type !== 'default') out[group][key] = clean;
+        }
+    }
+    return out;
+}
+
+/** A patch is { music?: { mood: slot }, sfx?: { cue: slot } } with nothing else. */
+export function isAssignmentsPatch(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const keys = Object.keys(value);
+    if (!keys.length || keys.some(key => !AUDIO_SLOT_GROUPS.includes(key))) return false;
+    return keys.every(group => {
+        const slots = value[group];
+        if (!slots || typeof slots !== 'object' || Array.isArray(slots)) return false;
+        return Object.entries(slots).every(([key, slot]) => isSlotKey(group, key) && normaliseSlot(slot) !== null);
+    });
+}
+
+/** Apply a validated patch; a 'default' slot removes the entry. */
+export function applyAssignmentsPatch(current, patch) {
+    const next = normaliseAssignments(current);
+    for (const group of AUDIO_SLOT_GROUPS) {
+        for (const [key, slot] of Object.entries(patch?.[group] ?? {})) {
+            const clean = isSlotKey(group, key) ? normaliseSlot(slot) : null;
+            if (!clean) continue;
+            if (clean.type === 'default') delete next[group][key];
+            else next[group][key] = clean;
+        }
+    }
+    return next;
+}
+
+/**
+ * Merge account and campaign slots. `has(id)` says whether a Library sound
+ * still exists; a missing one is left out so the default plays instead.
+ * Each resolved slot carries scope 'campaign' or 'account'.
+ */
+export function resolveAssignments(account, campaign, has = () => true) {
+    const base = normaliseAssignments(account);
+    const over = normaliseAssignments(campaign);
+    const out = { music: {}, sfx: {} };
+    for (const group of AUDIO_SLOT_GROUPS) {
+        const keys = new Set([...Object.keys(base[group]), ...Object.keys(over[group])]);
+        for (const key of keys) {
+            for (const [scope, source] of [['campaign', over], ['account', base]]) {
+                const slot = source[group][key];
+                if (!slot) continue;
+                if (slot.type === 'library' && !has(slot.id)) continue;
+                out[group][key] = { ...slot, scope };
+                break;
+            }
+        }
+    }
+    return out;
+}

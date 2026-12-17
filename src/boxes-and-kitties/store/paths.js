@@ -92,6 +92,15 @@ export function libraryDir(root) {
     return inside(root, 'library');
 }
 
+// Account audio Library: uploaded and AI-made sounds that campaigns refer to by id.
+export function audioLibraryDir(root) {
+    return inside(root, 'audio-library');
+}
+
+export function audioPreviewsDir(root) {
+    return inside(root, 'runtime', 'audio-previews');
+}
+
 export function campaignsDir(root) {
     return inside(root, 'campaigns');
 }
@@ -154,6 +163,10 @@ export function campaignLookPath(root, familyId) {
 
 export function campaignColoursPath(root, familyId) {
     return inside(root, 'appearance', assertCampaignId(familyId), 'colours.json');
+}
+
+export function campaignAudioPath(root, familyId) {
+    return inside(root, 'appearance', assertCampaignId(familyId), 'audio.json');
 }
 
 export function recentPersonaPath(root) {

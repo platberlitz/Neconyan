@@ -59,6 +59,14 @@ function makeTempDirs(prefix = 'bk-sec-audit-') {
     return { base, userDir, directories };
 }
 
+function listFilesUnder(root) {
+    if (!fs.existsSync(root)) return [];
+    return fs.readdirSync(root, { withFileTypes: true, recursive: true })
+        .filter(entry => entry.isFile())
+        .map(entry => path.relative(root, path.join(entry.parentPath ?? entry.path, entry.name)).split(path.sep).join('/'))
+        .sort();
+}
+
 async function startRouterServer(directories) {
     const app = express();
     app.use(express.json({ limit: '16mb' }));
@@ -904,6 +912,18 @@ describe('Boxes & Kitties M5.5 Security, Boundary & 22-Invariant Audit', () => {
                 assert.equal(upload.status, 201);
                 const uploadedAssetId = upload.json.asset.id;
 
+                // Seed the audio Library, an account assignment, a campaign override and a stored provider key.
+                const sourceAccount = sourceBase.directories.root;
+                const mp3 = Buffer.concat([Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x00', 'latin1'), crypto.randomBytes(4096)]);
+                const uploadedAudio = await bk.uploadAudio(sourceAccount, mp3, { kind: 'music', name: 'Audit theme', contentType: 'audio/mpeg' });
+                const audioId = uploadedAudio.item.id;
+                const accountAudio = await bk.getAudioAssignments(sourceAccount);
+                await bk.putAudioAssignments(sourceAccount, { revision: accountAudio.account.revision, music: { hall: { type: 'library', id: audioId } } });
+                const campaignAudio = await bk.getCampaignAudio(sourceAccount, active.id);
+                await bk.putCampaignAudio(sourceAccount, active.id, { revision: campaignAudio.campaign.revision, music: { battle: { type: 'library', id: audioId } } });
+                const AUDIO_KEY = 'bk-audit-audio-key-5521';
+                fs.writeFileSync(path.join(sourceAccount, 'secrets.json'), JSON.stringify({ api_key_bk_audio_custom: AUDIO_KEY }));
+
                 const archived = await beginViaApi(isoSrv, { tier: 'alley-cat' });
                 await isoSrv.req('POST', `/campaigns/${archived.id}/forfeit`, { seq: archived.view.state.seq, confirm: 'forfeit' });
                 await waitForPhase(isoSrv, archived.id, ['sealed']);
@@ -970,6 +990,25 @@ describe('Boxes & Kitties M5.5 Security, Boundary & 22-Invariant Audit', () => {
                 const restoredSettings = JSON.parse(fs.readFileSync(path.join(targetBase.directories.root, 'settings.json'), 'utf8'));
                 assert.equal(restoredSettings.theme, 'Neconyan Calico');
                 assert.equal(restoredSettings.sentinel, 'untouched');
+
+                // The audio Library, assignments, campaign overrides and settings come back byte for byte; the key never travels.
+                const sourceBkRoot = path.join(sourceAccount, 'boxes-and-kitties');
+                const audioFiles = listFilesUnder(sourceBkRoot).filter(relative => relative.startsWith('audio-library/') || relative.endsWith('/audio.json') || relative === 'settings.json');
+                assert.ok(audioFiles.includes('audio-library/index.json'));
+                assert.ok(audioFiles.includes('audio-library/assignments.json'));
+                assert.ok(audioFiles.includes(`audio-library/objects/${audioId}.mp3`));
+                assert.ok(audioFiles.some(relative => relative.startsWith('appearance/') && relative.endsWith('/audio.json')));
+                for (const relative of audioFiles) {
+                    assert.deepEqual(fs.readFileSync(path.join(targetBkRoot, relative)), fs.readFileSync(path.join(sourceBkRoot, relative)), relative);
+                }
+                const restoredAudio = await bk.getAudioAssignments(targetBase.directories.root, active.id);
+                assert.equal(restoredAudio.resolved.music.hall.id, audioId);
+                assert.equal(restoredAudio.resolved.music.battle.scope, 'campaign');
+                const served = await bk.getAudioLibraryFile(targetBase.directories.root, audioId);
+                assert.deepEqual(fs.readFileSync(served.file), mp3);
+                for (const relative of listFilesUnder(targetBase.directories.root)) {
+                    assert.equal(fs.readFileSync(path.join(targetBase.directories.root, relative)).includes(AUDIO_KEY), false, `${relative} must not hold the audio key`);
+                }
             } finally {
                 await isoSrv.close();
             }

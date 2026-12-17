@@ -80,6 +80,7 @@ test('the router exposes exactly the reviewed route table', () => {
     assert.deepEqual(routeTableFromRouter(), expected);
     assert.deepEqual(expected, [
         'DELETE /art/packs/:chapter',
+        'DELETE /audio/library/:audioId',
         'DELETE /audio/packs/:chapter',
         'DELETE /campaigns/:id',
         'DELETE /campaigns/:id/assets/:assetId',
@@ -96,15 +97,22 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /art/qig/status',
         'GET /assets/download-all',
         'GET /assets/optional',
+        'GET /audio/assignments',
         'GET /audio/catalogue',
         'GET /audio/core/:kind/:file',
         'GET /audio/credits',
+        'GET /audio/jobs',
+        'GET /audio/jobs/:jobId/preview',
+        'GET /audio/library',
+        'GET /audio/library/:audioId',
         'GET /audio/pack/:chapter/:kind/:file',
+        'GET /audio/providers',
         'GET /avatar-thumbnail/:avatar',
         'GET /campaigns/:id',
         'GET /campaigns/:id/assets',
         'GET /campaigns/:id/assets/:assetId',
         'GET /campaigns/:id/assets/jobs',
+        'GET /campaigns/:id/audio',
         'GET /campaigns/:id/battle',
         'GET /campaigns/:id/cast',
         'GET /campaigns/:id/cast/:guestId/portrait',
@@ -140,6 +148,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /web-search',
         'GET /workshop',
         'GET /workshop/jobs',
+        'PATCH /audio/library/:audioId',
         'PATCH /campaigns/:id/assets/assign',
         'POST /archive/:id/remove',
         'POST /art/packs/:chapter/download',
@@ -149,6 +158,10 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /assets/download-all/pause',
         'POST /assets/download-all/resume',
         'POST /assets/download-all/retry-failed',
+        'POST /audio/generate',
+        'POST /audio/jobs/:jobId/cancel',
+        'POST /audio/jobs/:jobId/discard',
+        'POST /audio/jobs/:jobId/keep',
         'POST /audio/packs/:chapter/download',
         'POST /begin',
         'POST /campaigns/:id/activate',
@@ -191,6 +204,10 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /workshop/jobs/control',
         'POST /workshop/library',
         'POST /workshop/upload',
+        'PUT /audio/assignments',
+        'PUT /audio/library',
+        'PUT /audio/providers/:providerId/key',
+        'PUT /campaigns/:id/audio',
         'PUT /campaigns/:id/cast/priority',
         'PUT /campaigns/:id/colours',
         'PUT /campaigns/:id/look',
@@ -212,7 +229,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'assign', 'cancel', 'choose', 'colours', 'cutout', 'forfeit', 'generate', 'load', 'look', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-opening', 'save', 'say-check', 'skip-narration', 'table', 'upload']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'assign', 'audio', 'cancel', 'choose', 'colours', 'cutout', 'forfeit', 'generate', 'load', 'look', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-opening', 'save', 'say-check', 'skip-narration', 'table', 'upload']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
