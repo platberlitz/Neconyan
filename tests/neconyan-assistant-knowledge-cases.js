@@ -992,4 +992,7 @@ export const refreshedKnowledgeCases = [
     ['How do I mute the music in Boxes & Kitties or change the sound volume?', 'bk.sound-packs', 'the speaker button is Mute sound'],
     ['How do I download all the optional music and art packs in Boxes & Kitties at once?', 'bk.sound-packs', 'Download all optional assets checks free space'],
     ['Where can I see who made the Boxes & Kitties music, CC BY credits and licences?', 'bk.sound-packs', 'CC BY 4.0 tracks name their authors there'],
+    ['How do I upload my own battle music to Boxes & Kitties?', 'bk.audio-library', 'Upload music (up to 20 MB)'],
+    ['How do I replace a sound effect for just one Boxes & Kitties campaign?', 'bk.audio-library', 'This campaign (open the Workshop from a campaign)'],
+    ['How do I make music with ElevenLabs or Stable Audio for Boxes & Kitties?', 'bk.audio-library', 'Save key keeps the key on the server'],
 ];

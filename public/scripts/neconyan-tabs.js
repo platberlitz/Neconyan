@@ -179,10 +179,10 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261217-bk-realtime-roleplay';
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261217-bk-audio-wave-b';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261217-bk-realtime-roleplay', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261217-bk-audio-wave-b', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
