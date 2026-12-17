@@ -67,10 +67,7 @@ function ramp(context, param, value, ms) {
     }
 }
 
-/**
- * One sound system per Boxes & Kitties session. Music starts after the first tap or key press
- * inside the mode (browsers block sound before that) and stays silent when a file is missing.
- */
+/** One sound system per session. Music waits for the first tap and stays silent when a file is missing. */
 export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {}) {
     const { root, signal } = state;
     const fromAccount = state.look?.values?.audio;
@@ -108,11 +105,13 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
     let live = 0;
     let cues = null;
     let cuesReady = null;
-    // Sound effects only play after the first tap, so their player loads then.
+    let custom = null;
+    // Effects load after the first tap.
     const loadCues = () => (cuesReady ||= import('./cues.js').then(mod => {
         if (disposed) return null;
         cues = mod.createCuePlayer({ context: () => context, bus: () => sfxBus, signal });
         cues.setTracks(tracks);
+        cues.setOverrides(custom?.sfx);
         return cues;
     }).catch(() => null));
 
@@ -131,9 +130,11 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
         el.preload = 'auto';
         const deck = { el, source: null, filter: null, gain: null, track: null };
         el.addEventListener('error', () => {
-            if (!deck.track || disposed) return;
+            const track = deck.track;
+            if (!track || disposed) return;
             deck.track = null;
             if (decks[live] === deck) nowPlaying = null;
+            if (track.library && custom?.drop(track.id)) enterMood(mood);
             publish();
         });
         return deck;
@@ -149,9 +150,7 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
             deck.filter.frequency.value = 20000;
             deck.gain = context.createGain();
             deck.gain.gain.value = 0;
-            deck.source.connect(deck.filter);
-            deck.filter.connect(deck.gain);
-            deck.gain.connect(musicBus);
+            deck.source.connect(deck.filter).connect(deck.gain).connect(musicBus);
             return true;
         } catch {
             return false;
@@ -172,11 +171,10 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
         master.connect(context.destination);
         musicBus = context.createGain();
         duckBus = context.createGain();
-        musicBus.connect(duckBus);
-        duckBus.connect(master);
+        musicBus.connect(duckBus).connect(master);
         sfxBus = context.createGain();
-        sfxBus.connect(master);
         voiceBus = context.createGain();
+        sfxBus.connect(master);
         voiceBus.connect(master);
         context.onstatechange = () => {
             if (disposed || hidden || !unlocked) return;
@@ -290,7 +288,17 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
             rotation = turnCount + entries[next] - 1;
             mood = next;
         }
-        playPick(pickMusic(tracks, { mood: next, genre, families, rotation }));
+        const own = custom?.music(next);
+        playPick(own !== undefined ? own : pickMusic(tracks, { mood: next, genre, families, rotation }));
+    }
+
+    function loadCustom(force) {
+        import('./overrides.js').then(mod => mod.follow(state, force)).then(next => {
+            if (!next || disposed) return;
+            custom = next;
+            cues?.setOverrides(next.sfx);
+            repick();
+        }).catch(noop);
     }
 
     function chooseMusic() {
@@ -312,6 +320,11 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
             heldMood = '';
         }
         enterMood(next);
+    }
+
+    function repick() {
+        mood = '';
+        chooseMusic();
     }
 
     function syncPlayback() {
@@ -448,12 +461,13 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
             if (data.genreFamilies && typeof data.genreFamilies === 'object') families = data.genreFamilies;
             cues?.setTracks(tracks);
             if (unlocked) cues?.warm(WARM_CUES);
-            mood = '';
-            chooseMusic();
+            repick();
         } catch {
             /* stays silent */
         }
     }
+
+    const panel = () => Promise.resolve(loadStyles()).then(() => import('../components/audio-panel.js'));
 
     const api = {
         snapshot() {
@@ -498,6 +512,7 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
             if (disposed) return;
             adoptAccount();
             screen = name || 'hall';
+            loadCustom();
             if (screen !== 'table') {
                 tableView = null;
                 genre = '';
@@ -525,17 +540,16 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
             if (!unlocked || settings.muted || !settings.sfxEnabled) return Promise.resolve(false);
             return loadCues().then(player => (player ? player.play(cue) : false));
         },
-        refresh: loadCatalogue,
+        refresh() {
+            loadCustom(true);
+            return loadCatalogue();
+        },
         loadStyles,
         async openPanel(trigger, options = {}) {
-            await loadStyles();
-            const { openAudioPanel } = await import('../components/audio-panel.js');
-            return openAudioPanel({ audio: api, trigger, host: root, ...options });
+            return (await panel()).openAudioPanel({ audio: api, trigger, host: root, ...options });
         },
         async renderControls(host, options = {}) {
-            await loadStyles();
-            const { renderAudioControls } = await import('../components/audio-panel.js');
-            return renderAudioControls({ audio: api, host, ...options });
+            return (await panel()).renderAudioControls({ audio: api, host, ...options });
         },
         dispose() {
             if (disposed) return;

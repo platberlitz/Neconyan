@@ -46,7 +46,7 @@ function staticImports(file) {
         .filter(target => target.startsWith(modeRoot + path.sep));
 }
 
-function graphBytes(entry) {
+function graphFiles(entry) {
     const seen = new Set();
     const queue = [path.join(modeRoot, entry)];
     while (queue.length) {
@@ -57,7 +57,11 @@ function graphBytes(entry) {
         seen.add(file);
         queue.push(...staticImports(file));
     }
-    return [...seen].reduce((total, file) => total + fs.statSync(file).size, 0);
+    return seen;
+}
+
+function graphBytes(entry) {
+    return [...graphFiles(entry)].reduce((total, file) => total + fs.statSync(file).size, 0);
 }
 
 function rules(nodes, visit, media = '') {
@@ -106,6 +110,18 @@ describe('Boxes & Kitties budgets', () => {
         const entry = fs.readFileSync(path.join(modeRoot, 'index.js'), 'utf8');
         expect(entry).toMatch(/import\('\.\/audio\/runtime\.js'\)/);
         expect(staticImports(path.join(modeRoot, 'index.js')).filter(file => file.includes(`${path.sep}audio${path.sep}`))).toEqual([]);
+    });
+
+    test('keeps what the lazy Workshop Audio tab adds under 36 KiB', () => {
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
+        const added = [...graphFiles(path.join('views', 'workshop-audio.js')), path.join(modeRoot, 'views', 'workshop-audio-ai.js')]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(added).toBeLessThanOrEqual(36 * KIB);
+        const studio = fs.readFileSync(path.join(modeRoot, 'views', 'asset-studio.js'), 'utf8');
+        expect(studio).toMatch(/import\('\.\/workshop-audio\.js'\)/);
+        expect(staticImports(path.join(modeRoot, 'views', 'asset-studio.js')).some(file => file.includes('workshop-audio'))).toBe(false);
+        expect(staticImports(path.join(modeRoot, 'index.js')).some(file => file.includes('workshop-audio'))).toBe(false);
     });
 
     test('keeps the bundled sounds to MP3 files within 2.5 MiB', () => {

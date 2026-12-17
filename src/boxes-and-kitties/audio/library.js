@@ -79,7 +79,7 @@ function writeAudioLibrary(root, library) {
 }
 
 export function audioLibraryUrl(id) {
-    return `api/boxes-and-kitties/audio/library/${id}`;
+    return `/api/boxes-and-kitties/audio/library/${id}`;
 }
 
 function publicEntry(entry) {

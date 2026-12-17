@@ -136,7 +136,7 @@ describe('Boxes & Kitties audio Library routes', () => {
         assert.equal(mp3.status, 201, JSON.stringify(mp3.data));
         assert.match(mp3.data.item.id, /^aud-[a-z2-7]{12}$/);
         assert.equal(mp3.data.item.mime, 'audio/mpeg');
-        assert.equal(mp3.data.item.url, `api/boxes-and-kitties/audio/library/${mp3.data.item.id}`);
+        assert.equal(mp3.data.item.url, `/api/boxes-and-kitties/audio/library/${mp3.data.item.id}`);
         assert.equal(mp3.data.item.sha256, undefined);
         for (const [bytes, type, mime] of [[WAV, 'audio/x-wav', 'audio/wav'], [OGG, 'audio/ogg', 'audio/ogg'], [M4A, 'application/octet-stream', 'audio/mp4']]) {
             const result = await upload(url, 'sfx', 'Clink', bytes, type);
@@ -269,7 +269,7 @@ describe('Boxes & Kitties audio Library routes', () => {
         const saved = await call(url, 'PUT', '/audio/assignments', { revision: 0, music: { hall: { type: 'library', id: music.id }, battle: { type: 'off' } } });
         assert.equal(saved.status, 200, JSON.stringify(saved.data));
         assert.equal(saved.data.account.revision, 1);
-        assert.equal(saved.data.resolved.music.hall.url, `api/boxes-and-kitties/audio/library/${music.id}`);
+        assert.equal(saved.data.resolved.music.hall.url, `/api/boxes-and-kitties/audio/library/${music.id}`);
         const stale = await call(url, 'PUT', '/audio/assignments', { revision: 0, music: { hall: { type: 'off' } } });
         assert.equal(stale.status, 409);
         assert.equal(stale.data.error, 'audio_conflict');

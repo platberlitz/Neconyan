@@ -555,7 +555,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             h('div', { class: 'bk-studio-top-actions' }, [
                 studioSafeBtn,
                 actions.assetStudio ? button('Workshop', { iconName: 'fa-wand-magic-sparkles', className: 'bk-asset-studio-open', onclick: () => actions.assetStudio() }) : null,
-                actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks() }) : null,
+                actions.artPacks ? button('Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks() }) : null,
             ]),
         ]),
         h('div', { class: 'bk-studio-body' }, [

@@ -9,6 +9,7 @@ const BUFFER_CAP = 40;
  */
 export function createCuePlayer({ context, bus, signal }) {
     let index = new Map();
+    let own = {};
     const buffers = new Map();
     const loading = new Map();
     const failed = new Set();
@@ -61,20 +62,28 @@ export function createCuePlayer({ context, bus, signal }) {
         setTracks(tracks) {
             index = indexSfx(tracks);
         },
-        has: cue => index.has(cue),
+        // Library sounds chosen in the Workshop; a missing file falls back to the default.
+        setOverrides(map) {
+            own = map && typeof map === 'object' ? map : {};
+        },
+        has: cue => index.has(cue) || own[cue]?.type === 'library',
         events: viewEvents,
         play(cue, delayMs = 0) {
+            const slot = own[cue];
+            if (slot?.type === 'off') return Promise.resolve(false);
             const turn = turns.get(cue) || 0;
             turns.set(cue, turn + 1);
             const track = pickSfx(index, cue, turn);
-            return track ? start(track, delayMs) : Promise.resolve(false);
+            const fallback = () => (track ? start(track, delayMs) : false);
+            if (slot?.type === 'library' && slot.url) return start({ url: slot.url, gainDb: 0 }, delayMs).then(played => played || fallback());
+            return Promise.resolve(fallback());
         },
         event(type, data, options) {
             for (const { cue, delayMs } of cuesForEvent(type, data, options)) void this.play(cue, delayMs);
         },
         warm(cues) {
             for (const cue of cues) {
-                const track = pickSfx(index, cue, 0);
+                const track = own[cue]?.url ? own[cue] : pickSfx(index, cue, 0);
                 if (track) void load(track.url);
             }
         },

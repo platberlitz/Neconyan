@@ -127,3 +127,12 @@
 }
 
 body.reduced-motion #bk-root .bk-sound-switch, body.reduced-motion #bk-root .bk-credits-toggle, body.reduced-motion #bk-root .bk-dl-toggle { transition: none; }
+
+#bk-root :is(.bk-au, .bk-au-body) { display: grid; gap: 0.75rem; min-width: 0; }
+#bk-root .bk-au .bk-ws-scope { flex-wrap: wrap; max-width: 100%; }
+#bk-root .bk-au-option { display: flex; align-items: center; gap: 0.5rem; }
+#bk-root .bk-au-option > .bk-ws-row { flex: 1 1 auto; min-width: 0; }
+#bk-root .bk-au .bk-ws-row[aria-pressed='true'] { border-color: var(--neco-ginger); box-shadow: inset 0 0 0 2px var(--neco-ginger); background: color-mix(in oklch, var(--neco-ginger) 12%, var(--bk-plaque)); }
+#bk-root .bk-au-play[aria-pressed='true'] { border-color: var(--neco-ginger-hover); background: var(--neco-ginger); color: var(--neco-on-accent); }
+#bk-root .bk-au-play[aria-pressed='true'] :is(i, span) { color: inherit; }
+#bk-root .bk-au .bk-as-card-actions > .text_pole { flex: 1 1 12rem; width: auto; }

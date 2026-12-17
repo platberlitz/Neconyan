@@ -125,7 +125,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
     }
 
     function renderTabs() {
-        const tabs = [['sprites', 'Sprites', 'fa-user-astronaut'], campaignId && ['backgrounds', 'Backgrounds', 'fa-panorama'], ['packs', 'Packs', 'fa-images']].filter(Boolean);
+        const tabs = [['sprites', 'Sprites', 'fa-user-astronaut'], campaignId && ['backgrounds', 'Backgrounds', 'fa-panorama'], ['packs', 'Packs', 'fa-images'], ['audio', 'Audio', 'fa-music']].filter(Boolean);
         clear(tabRow);
         for (const [id, label, iconName] of tabs) {
             const active = tab === id;
@@ -212,6 +212,10 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
             if (tab === 'packs') {
                 const [{ renderArtPacks }, packs] = await Promise.all([import('./art-packs.js'), api.artPacks()]);
                 return put(renderArtPacks({ initial: packs, api, highlightChapter: chapter, actions: { back: () => select('sprites'), loadStyles: actions.loadStyles } }));
+            }
+            if (tab === 'audio') {
+                const [{ renderWorkshopAudio }] = await Promise.all([import('./workshop-audio.js'), actions.loadStyles?.()]);
+                return put(renderWorkshopAudio({ campaignId, api, say, changed: actions.audioChanged }));
             }
             if (tab === 'backgrounds') {
                 const { renderBackgrounds } = await import('./workshop-backgrounds.js');

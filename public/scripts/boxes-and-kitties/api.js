@@ -92,14 +92,16 @@ function queryString(params = {}) {
 export function createApi({ signal } = {}) {
     async function send(method, path, body, refresh = false, base = BASE, stop = signal) {
         const token = await csrfToken(refresh);
+        const file = body instanceof Blob;
+        const type = file ? (/^audio\//.test(body.type) ? body.type : 'application/octet-stream') : 'application/json';
         const init = {
             method,
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+            headers: { 'Content-Type': type, 'X-CSRF-Token': token },
             signal: stop,
             cache: 'no-store',
             credentials: 'same-origin',
         };
-        if (body !== undefined) init.body = JSON.stringify(body);
+        if (body !== undefined) init.body = file ? body : JSON.stringify(body);
         return fetch(`${base}${path}`, init);
     }
 
@@ -219,6 +221,7 @@ export function createApi({ signal } = {}) {
         workshop: (campaign, q) => request('GET', `/workshop${queryString({ campaign, q })}`),
         workshopJobs: campaign => request('GET', `/workshop/jobs${queryString({ campaign })}`),
         workshopDo: (verb, body) => request('POST', `/workshop/${verb}`, body),
+        audio: (method, path, body) => request(method, path, body),
         lorebooks: () => request('GET', '/lorebooks'),
         webSearch: () => request('GET', '/web-search'),
         exportUrl: (id, format) => `${BASE}${archivePath(id, `/export?format=${format === 'text' ? 'text' : 'json'}`)}`,

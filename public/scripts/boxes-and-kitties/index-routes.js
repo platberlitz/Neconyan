@@ -291,7 +291,7 @@ export function renderAssetStudioRoute(ctx, state, from = {}) {
             initialTab: from.tab || '',
             initial,
             api: state.api,
-            actions: { back: () => backTo(ctx, state, from), loadStyles: () => soundStyles(state) },
+            actions: { back: () => backTo(ctx, state, from), loadStyles: () => soundStyles(state), audioChanged: () => state.audioReady?.then(a => a?.refresh()) },
         }), { campaignId: from.campaignId || '' });
     });
 }

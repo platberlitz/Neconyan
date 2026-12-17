@@ -59,7 +59,7 @@ function publicJob(job) {
     if (Number.isFinite(job.progress)) out.progress = job.progress;
     if (job.error) out.error = job.error;
     if (job.state === 'ready') {
-        out.previewUrl = `api/boxes-and-kitties/audio/jobs/${job.id}/preview`;
+        out.previewUrl = `/api/boxes-and-kitties/audio/jobs/${job.id}/preview`;
         out.mime = MIMES.get(job.ext);
         out.bytes = job.bytes;
     }

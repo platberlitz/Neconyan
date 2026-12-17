@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { parseHttpBaseUrl } from '../../endpoints/provider-url-validation.js';
 import { safeFetchFollowRedirects } from '../../safe-http.js';
 import { sanitiseFailureText } from '../llm-dispatch.js';
+import { parseTestBaseUrl } from '../assets/archive-stream.js';
 import { AUDIO_FORMATS, MiB, sniffAudio } from './validate.js';
 
 // AI audio services. Each adapter turns a short description into audio bytes,
@@ -26,8 +27,13 @@ export class AudioProviderError extends Error {
     }
 }
 
+// Browser tests point the named services at a local stand-in; only http://127.0.0.1 or localhost is accepted.
+function testBase() {
+    return parseTestBaseUrl(process.env.NECONYAN_BK_AUDIO_AI_TEST_BASE_URL)?.origin || '';
+}
+
 function baseUrl(name, fallback) {
-    return hooks.baseUrls[name] || fallback;
+    return hooks.baseUrls[name] || testBase() || fallback;
 }
 
 /** Pulls the readable part out of a JSON error body, if there is one. */
@@ -78,7 +84,7 @@ async function send(label, url, { method = 'POST', headers = {}, body, signal, k
             maxRedirects: 2,
             maxBytes: PROVIDER_MAX_BYTES,
             timeoutMs: hooks.timeoutMs || PROVIDER_TIMEOUT_MS,
-            allowPrivate: allowPrivate || hooks.allowPrivate,
+            allowPrivate: allowPrivate || hooks.allowPrivate || Boolean(testBase() && url.startsWith(`${testBase()}/`)),
         });
     } catch (error) {
         throw transportError(label, error, signal);
