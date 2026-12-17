@@ -20,6 +20,8 @@ const NAME = 'Wren Hollow';
 const RED = [210, 40, 40];
 const GREEN = [40, 170, 60];
 const BLUE = [30, 60, 220];
+// The avatar gets its own colour so a sprite can never pass by falling back to it.
+const AMBER = [200, 150, 30];
 
 function chunk(type, data) {
     const length = Buffer.alloc(4);
@@ -64,7 +66,7 @@ function configureSettings(saved) {
 function seedAvatar(app) {
     const avatars = path.join(app.dataRoot, 'default-user', 'User Avatars');
     fs.mkdirSync(avatars, { recursive: true });
-    fs.writeFileSync(path.join(avatars, PERSONA_ID), solidPng(48, 64, RED));
+    fs.writeFileSync(path.join(avatars, PERSONA_ID), solidPng(48, 64, AMBER));
 }
 
 // Library faces through the real Workshop upload route.
@@ -99,6 +101,9 @@ function centrePixel(page, selector) {
 function near(pixel, colour) {
     return Array.isArray(pixel) && pixel.every((value, index) => Math.abs(value - colour[index]) <= 28);
 }
+
+// The desktop stage shows the Persona beside the GM; phones keep the GM alone on stage.
+const STAGE_PERSONA = `${ROOT} .bk-actor-slot[data-bk-persona-actor="true"]:not([hidden]) img.bk-actor-sprite`;
 
 async function shot(page, name) {
     fs.mkdirSync(SHOTS, { recursive: true });
@@ -148,7 +153,7 @@ async function playThrough(page, { phone, label, shots = true }) {
     await goToSetupStep(page, 'character', phone);
     await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='${PERSONA_ID}']`), phone);
     const detail = page.locator(`${ROOT} .bk-persona-detail`);
-    const using = detail.locator('.bk-persona-sprite-using');
+    const using = detail.locator('.bk-persona-sprite > .bk-quiet');
     const spritePick = detail.locator('.bk-persona-sprite-select');
     await expect(using).toHaveText('Using Default sprites');
     await press(page, detail.locator('label.bk-persona-note:has(#bk-persona-note-blade)'), phone);
@@ -177,6 +182,7 @@ async function playThrough(page, { phone, label, shots = true }) {
     // 3. On stage: the Catboy neutral face leads the party pips.
     const pip = `${ROOT} .bk-pip-tile img.bk-pip-portrait`;
     await expect.poll(async () => near(await centrePixel(page, pip), BLUE), { timeout: 20000 }).toBe(true);
+    if (!phone) await expect.poll(async () => near(await centrePixel(page, STAGE_PERSONA), BLUE), { timeout: 20000 }).toBe(true);
     if (shots) await shot(page, `${label}-stage-catboy`);
 
     // 4. Campaign Workshop: pleased is inherited from Default, and switching to Default swaps the stage.
@@ -201,6 +207,7 @@ async function playThrough(page, { phone, label, shots = true }) {
     if (await workshop.isVisible()) await press(page, workshop.locator('.bk-ws-head .bk-back'), phone);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await expect.poll(async () => near(await centrePixel(page, pip), RED), { timeout: 20000 }).toBe(true);
+    if (!phone) await expect.poll(async () => near(await centrePixel(page, STAGE_PERSONA), RED), { timeout: 20000 }).toBe(true);
     if (shots) await shot(page, `${label}-stage-default`);
     expect(errors).toEqual([]);
 }

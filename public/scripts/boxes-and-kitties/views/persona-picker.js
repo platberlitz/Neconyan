@@ -157,7 +157,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
         });
         const count = h('p', { class: 'bk-quiet bk-persona-note-count', text: noteCount(noteIds.length) });
         const boxes = [];
-        const spriteText = h('span', { class: 'bk-quiet bk-persona-sprite-using', 'data-i18n-ignore': 'true' });
+        const spriteText = h('span', { class: 'bk-quiet', 'data-i18n-ignore': 'true' });
         const spritePick = h('select', { class: 'text_pole bk-input bk-persona-sprite-select', 'aria-label': 'Sprite set' });
         spritePick.addEventListener('change', () => {
             spriteSet = spritePick.value;
