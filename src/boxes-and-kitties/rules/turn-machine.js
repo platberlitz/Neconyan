@@ -24,7 +24,7 @@ import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallb
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
 import { signatureFor } from './signature.js';
-import { SKILLS, TIERS } from './tables/v1.js';
+import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { genreFor } from '../content/genres.js';
 import {
     battleContinues,
@@ -38,6 +38,7 @@ import {
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
 import { personaModeOf } from '../narrative-policy.js';
+import { publicFreeAction } from '../store/public.js';
 
 export { applyPreview };
 
@@ -195,7 +196,7 @@ function rulingFrom(current, choice) {
         effects: current.effects ?? [],
         ...(current.avatar ? { avatar: { ...current.avatar } } : {}),
         ...(current.callout ? { callout: { ...current.callout } } : {}),
-        ...(current.freeAction ? { freeAction: current.freeAction } : {}),
+        ...(current.freeAction ? { freeAction: publicFreeAction(current.freeAction) } : {}),
     };
 }
 
@@ -392,6 +393,7 @@ export function choose(state, game, body = {}) {
         const adjudicated = combineGuardAndAdjudication({
             rawText: rawFree,
             state,
+            world: game.world,
             battle: inBattle ? state.battle : null,
             tier1: game.freeActionTier1 ?? null,
             j13: game.freeActionJ13 ?? null,
@@ -449,6 +451,9 @@ export function choose(state, game, body = {}) {
         const choice = sealFreeAction(adjudicated.draft, {
             ...choiceCtx(state, game, 0),
             state,
+            world: game.world,
+            consumables: CONSUMABLES,
+            signature: signatureFor(game.signatureId ?? 'none'),
             calloutPenalty: state.clocks?.extra?.calloutPenalty ?? 0,
         });
         return resolveExplorationTurn(state, game, choice, say, {

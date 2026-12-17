@@ -596,4 +596,4 @@ function publicAvatar(avatar) {
     };
 }
 
-export { publicChoice, publicSheet, publicTurn };
+export { publicChoice, publicFreeAction, publicSheet, publicTurn };

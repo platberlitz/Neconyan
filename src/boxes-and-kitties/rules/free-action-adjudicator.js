@@ -90,13 +90,30 @@ function findOwnedItem(text, sheet, { battleOnly = false, frame = 'fight' } = {}
     return null;
 }
 
-function findPresentNpc(text, state) {
+const NAME_FILLER = new Set(['the', 'and', 'old', 'young', 'mr', 'mrs', 'ms', 'miss', 'sir', 'dame', 'lady', 'lord', 'captain', 'doctor', 'dr']);
+
+function escapeRegExp(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function mentionsName(low, name) {
+    if (!name) return false;
+    if (low.includes(name)) return true;
+    return name.split(/[^\p{L}\p{N}'-]+/u)
+        .filter(word => word.length >= 3 && !NAME_FILLER.has(word))
+        .some(word => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(word)}($|[^\\p{L}\\p{N}])`, 'u').test(low));
+}
+
+/** People carry no stored name in play state; the sealed cast list holds it. */
+function findPresentNpc(text, state, world = null) {
     const low = String(text || '').toLowerCase();
+    const cast = Array.isArray(world?.sealed?.cast) ? world.sealed.cast : [];
     for (const id of state?.scene?.npcsPresent || []) {
         const npc = state?.npcs?.[id];
         if (!npc || npc.alive === false) continue;
-        const name = String(npc.name || '').toLowerCase();
-        if ((name && low.includes(name)) || low.includes(String(id).toLowerCase())) {
+        const member = cast.find(entry => entry?.id === id);
+        const name = String(member?.name || npc.name || '').toLowerCase();
+        if (mentionsName(low, name) || low.includes(String(id).toLowerCase())) {
             return id;
         }
     }
@@ -197,7 +214,7 @@ export function adjudicateFreeActionDeterministic(rawText, ctx = {}) {
 
     const skill = pickSkillFromText(text, 'fate');
     const aggressive = AGGRESSIVE_RE.test(text);
-    const npc = findPresentNpc(text, state);
+    const npc = findPresentNpc(text, state, ctx.world);
     const item = findOwnedItem(text, sheet, { battleOnly: false });
     const stakes = aggressive ? ['harm', 'time'] : ['time', 'exposure'];
     const reward = npc && (skill === 'persuade' || skill === 'deceive') ? ['info', 'ally'] : ['info'];
@@ -647,6 +664,7 @@ export function combineGuardAndAdjudication({
     rawText,
     ctx = null,
     state = null,
+    world = null,
     battle = null,
     sheet = null,
     tier1 = null,
@@ -656,7 +674,7 @@ export function combineGuardAndAdjudication({
     llmDraft = null,
     adjudication = null,
 }) {
-    const mergedCtx = ctx || { state, battle, sheet };
+    const mergedCtx = ctx || { state, world, battle, sheet };
     const verdict = j13Verdict || j13 || null;
     const rawLlm = llmAdjudication || llmDraft || adjudication || null;
     const guard = tier1 || guardFreeActionDeterministic(rawText, mergedCtx);

@@ -18,7 +18,7 @@ import {
 } from '../src/boxes-and-kitties/decision-sites.js';
 import { freeActionAdjudicateModule, freeActionScene } from '../src/boxes-and-kitties/modules/free-action-adjudicate.js';
 import * as bk from '../src/boxes-and-kitties/service.js';
-import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { compilePrompt } from '../src/boxes-and-kitties/prompts/compiler.js';
 import { RULES_PROMPT_VERSION, RULES_PROMPTS, rulesPromptHash } from '../src/boxes-and-kitties/prompts/rules-core.js';
@@ -28,6 +28,7 @@ import { createBattle, resolveRound } from '../src/boxes-and-kitties/rules/battl
 import { buildFreeBattleChoice, buildImproviseCard } from '../src/boxes-and-kitties/rules/battle-deck.js';
 import { FREE_ACTION_MAX_CHARS, HARD_RULES_SUMMARY } from '../src/boxes-and-kitties/rules/constants.js';
 import { rollFor } from '../src/boxes-and-kitties/rules/dice.js';
+import { outcomeKey } from '../src/boxes-and-kitties/rules/outcome.js';
 import {
     adjudicateFreeActionDeterministic,
     combineGuardAndAdjudication,
@@ -604,6 +605,68 @@ describe('Boxes & Kitties turn-machine free-action end-to-end rules', () => {
         assert.equal(next.clocks.extra.actTurns, 1);
     });
 
+    it('a typed tonic heals: the free-action card carries the consumable it spends', () => {
+        const { state, world } = makeReadyState();
+        state.sheet.inventory.push({ key: 'tonic-1', name: 'Salt tonic', tags: ['consumable'], uses: 1, consumable: 'heal-8' });
+        state.sheet.health.now = 20;
+        const game = makeGame({ world });
+        const res = choose(state, game, { seq: state.seq, freeAction: 'I uncork the salt tonic and drink it down' });
+        const next = applyEvents(state, res.events);
+        const card = lockedChoice(next);
+        assert.equal(card.kind, 'use-item');
+        assert.equal(card.item, 'tonic-1');
+        for (const row of ['criticalSuccess', 'success', 'partial']) {
+            assert.ok(card.sealed[row].some(effect => effect.type === 'health' && effect.value === 8), `${row} heals 8`);
+        }
+        const rolled = res.events.find(e => e.type === 'roll.resolved').data;
+        const healed = card.sealed[outcomeKey(rolled.outcome)].filter(effect => effect.type === 'health').reduce((sum, effect) => sum + effect.value, 0);
+        assert.equal(next.sheet.health.now, Math.min(next.sheet.health.max, 20 + healed));
+        assert.ok(!next.sheet.inventory.some(item => item.key === 'tonic-1'), 'the tonic is spent');
+    });
+
+    it('free-action info and loot rewards land', () => {
+        const { state, world } = makeReadyState();
+        const game = makeGame({
+            world,
+            freeActionAdjudication: { classification: 'check', actionSummary: 'I search the crates for anything useful', skill: 'sneak', band: 'easy', risk: 'low', stakes: ['time'], reward: ['info', 'loot'] },
+        });
+        const res = choose(state, game, { seq: state.seq, freeAction: 'I search the crates for anything useful' });
+        const card = lockedChoice(applyEvents(state, res.events));
+        assert.deepEqual(card.reward, ['info', 'loot']);
+        for (const row of ['criticalSuccess', 'success']) {
+            assert.ok(card.sealed[row].some(effect => effect.type === 'fact.reveal' && ['f1', 'f2'].includes(effect.id)), `${row} reveals a hidden fact`);
+            assert.ok(card.sealed[row].some(effect => effect.type === 'item.add' && effect.item?.key), `${row} draws loot from the act table`);
+        }
+    });
+
+    it('a person from the pack named in typed text joins the free-action card', () => {
+        const { state, world } = makeReadyState();
+        state.scene.npcsPresent = ['ada'];
+        state.npcs.ada = { ...(state.npcs.ada ?? {}), alive: true };
+        const draft = combineGuardAndAdjudication({ rawText: 'I ask Ada quietly about the harbour tide tables', state, world }).draft;
+        assert.equal(draft.npc, 'ada');
+        const game = makeGame({ world });
+        const res = choose(state, game, { seq: state.seq, freeAction: 'I ask Ada quietly about the harbour tide tables' });
+        assert.equal(lockedChoice(applyEvents(state, res.events)).npc, 'ada');
+        assert.equal(combineGuardAndAdjudication({ rawText: 'I ask Marsh about the harbour tide tables', state, world }).draft.npc, 'ada',
+            'a surname alone names the person too');
+        assert.ok(!combineGuardAndAdjudication({ rawText: 'I ask the gulls about the tide tables', state, world }).draft.npc,
+            'nobody is named, so nobody joins the card');
+    });
+
+    it('the choose ruling carries the free action without its sealed outcome rows', () => {
+        const { state, world } = makeReadyState();
+        const game = makeGame({ world });
+        const res = choose(state, game, { seq: state.seq, freeAction: 'I creep along the shadowed pier to spy on the crates' });
+        assert.equal(res.ruling.freeAction.origin, 'free-action');
+        assert.equal(res.ruling.freeAction.rawText, 'I creep along the shadowed pier to spy on the crates');
+        assert.ok(Number.isInteger(res.ruling.freeAction.target));
+        assert.ok(!JSON.stringify(res.ruling).includes('"sealed"'));
+        const retry = choose(applyEvents(state, res.events), game, { seq: state.seq, freeAction: 'I creep along the shadowed pier to spy on the crates' });
+        assert.equal(retry.duplicate, true);
+        assert.ok(!JSON.stringify(retry.ruling).includes('"sealed"'));
+    });
+
     it('handles battle freeAction and battle callout through turn-machine choose()', () => {
         const { state, game } = makeBattleState({ tierId: 'feral', frame: 'fight' });
         const res = choose(state, game, { seq: state.seq, freeAction: 'A god descends from the sky and vaporises both dock thugs' });
@@ -855,7 +918,7 @@ describe('Curated 45-case offline free-action evaluation corpus', () => {
 describe('Free actions through the service and the selected Adjudicator', () => {
     const MODEL_REASON = 'Humming a lullaby will not tame a dog that is not in this scene.';
 
-    function judged({ hang = false } = {}) {
+    function judged({ hang = false, adjudication = null } = {}) {
         const calls = [];
         const modules = {
             profiles: {
@@ -872,6 +935,7 @@ describe('Free actions through the service and the selected Adjudicator', () => 
                     calls.push({ profile: request.binding?.profileId ?? 'current', step, request });
                     if (step === 'free-action-adjudicate') {
                         if (hang) return new Promise(() => {});
+                        if (adjudication) return { text: JSON.stringify(adjudication), model: 'judge' };
                         return { text: JSON.stringify({ classification: 'callout', category: 'conjure_unowned', severity: 'minor', reason: MODEL_REASON, inCharacterHook: 'The GM raises an eyebrow.' }), model: 'judge' };
                     }
                     return { text: ' Lantern light trembles over the wet stones while everyone waits to see what you do next.', model: 'main' };
@@ -940,6 +1004,37 @@ describe('Free actions through the service and the selected Adjudicator', () => 
         assert.equal(blatant.status, 202);
         assert.equal(blatant.body.callout.severity, 'blatant');
         assert.equal(judgeCalls(generation.calls).length, 1, 'an obvious call-out never waits for a model');
+    });
+
+    it('a typed tonic heals through the real service path, and the reply never carries sealed outcome rows', async t => {
+        const generation = judged({
+            adjudication: { classification: 'check', actionSummary: 'I uncork the salt tonic and drink it down', skill: 'survival', band: 'easy', risk: 'low', stakes: ['time'], reward: ['recover'], item: 'tonic-1' },
+        });
+        const { accountRoot, id, stored } = await table(t, generation);
+        const loaded = stored();
+        const wounded = commitEvents(featureRoot(accountRoot), id, loaded.state, [{
+            type: 'effects.applied',
+            data: { effects: [
+                { type: 'item.add', item: { key: 'tonic-1', name: 'Salt tonic', tags: ['consumable'], uses: 1, consumable: 'heal-8' } },
+                { type: 'health', value: -12 },
+            ] },
+        }], { campaign: loaded.campaign });
+        const before = wounded.sheet.health.now;
+        assert.ok(before < wounded.sheet.health.max - 8, 'the hero has room to heal');
+        const chosen = await bk.choose(accountRoot, id, { seq: wounded.seq, freeAction: 'I uncork the salt tonic and drink it down' });
+        assert.equal(chosen.status, 202, JSON.stringify(chosen.body));
+        assert.equal(chosen.body.ruling.freeAction.kind, 'use-item');
+        assert.ok(!JSON.stringify(chosen.body).includes('"sealed"'), 'the reply holds no sealed outcome rows');
+        await bk.testing.idle();
+        const after = stored().state;
+        assert.ok(!after.sheet.inventory.some(item => item.key === 'tonic-1'), 'the tonic is spent');
+        // The campaign seed is random here, so the roll is too: a landed roll must heal, a missed one never does.
+        const landed = ['criticalSuccess', 'success', 'partial'].includes(outcomeKey(chosen.body.ruling.outcome));
+        if (landed) {
+            assert.ok(after.sheet.health.now >= Math.min(after.sheet.health.max, before + 8), `drinking it healed at least 8 (from ${before} to ${after.sheet.health.now})`);
+        } else {
+            assert.ok(after.sheet.health.now <= before, `a missed roll heals nothing (from ${before} to ${after.sheet.health.now})`);
+        }
     });
 
     it('a silent Adjudicator gives way to the house ruling within the time limit and says why', async t => {
