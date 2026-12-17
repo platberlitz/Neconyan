@@ -1,4 +1,5 @@
 // Pure logic: no host, no network, no DOM.
+import { uiText } from '../../../../ui-text.js';
 
 export const MAX_KEYS = 6;
 export const MAX_CONTENT_CHARS = 1200;
@@ -28,13 +29,13 @@ export async function chunkLines(lines, tokenOf, budget, wrap = text => text) {
             continue;
         }
         if (!current.length) {
-            throw new Error('One chat message is too long for the connection you selected. Choose a connection with a larger limit.');
+            throw new Error(uiText('One chat message is too long for the connection you selected. Choose a connection with a larger limit.'));
         }
         chunks.push(current.join('\n'));
         current = [line];
         const singleTokens = Math.max(1, Number(await tokenOf(wrap(line))) || 0);
         if (singleTokens > budget) {
-            throw new Error('One chat message is too long for the connection you selected. Choose a connection with a larger limit.');
+            throw new Error(uiText('One chat message is too long for the connection you selected. Choose a connection with a larger limit.'));
         }
     }
     if (current.length) {

@@ -4,6 +4,7 @@ import { ATTRIBUTION_SOURCE, isHostSystemOrToolMessage } from './attribution-sto
 import { resolveCharacterKeyByNameOrAlias } from './color-blocks.js';
 import { cancelMessageDomFollowupRepairs, clearMessageDomRepairTimer, clearStreamingAttributionOverrides, decorateMessageDomFromCurrentRender, deleteMessageQuoteOverride, getMessageAttributionFreezeSegments, getMessageIndexFromElement, getMessageQuoteOverrideEntry, getMessageQuoteOverrideOptions, isStreamingOwnedMessage, matchSegmentsToElements, refreshAndDecorateMessageDom, refreshMessageDom, resolveDomSegmentIndexForElement, restoreMessageQuoteOverrideEntry, scheduleMessageDomFollowupRepair, setMessageQuoteOverride } from './dom-engine.js';
 import { scheduleCustomFontRefresh } from './fonts.js';
+import { keepNames, t, translate } from './localize.js';
 import { applyLiveColorChangesFromSnapshot, captureEffectiveColorSnapshot, commit, flushChatSave, parseCanonicalFontMarkup, queueChatSave, replaceCanonicalFontSpanColor } from './live-colors.js';
 import { buildCharacterEntry, getEntryEffectiveColor, setEntryFromEffectiveColor } from './palettes.js';
 import { escapeHtml, eventSource, event_types, getContext, power_user } from './st-api.js';
@@ -52,7 +53,7 @@ function formatAttributionSource(source) {
         imported: 'Imported',
         unknown: 'Unknown',
     };
-    return labels[source] || String(source || 'Unknown').replace(/-/g, ' ');
+    return labels[source] ? translate(labels[source]) : String(source || translate('Unknown')).replace(/-/g, ' ');
 }
 
 function getCharacterSuggestionMarkup() {
@@ -63,7 +64,7 @@ function getCharacterSuggestionMarkup() {
         .join('');
     const omittedCount = Math.max(0, entries.length - CONTEXT_CHARACTER_OPTION_LIMIT);
     const truncationNote = omittedCount
-        ? `<p class="dc-context-note" role="note">Suggestions show the first ${CONTEXT_CHARACTER_OPTION_LIMIT} of ${entries.length} characters. Type an exact existing name or alias to select one of the ${omittedCount} omitted entries.</p>`
+        ? `<p class="dc-context-note" role="note">${t`Suggestions show the first ${CONTEXT_CHARACTER_OPTION_LIMIT} of ${entries.length} characters. Type an exact existing name or alias to select one of the ${omittedCount} omitted entries.`}</p>`
         : '';
     return { datalistOptions, truncationNote };
 }
@@ -409,7 +410,10 @@ function showMenu(e, fontTag, qElement = null) {
     const text = targetEl.textContent.substring(0, 30) + (targetEl.textContent.length > 30 ? '...' : '');
     const domAssignmentTarget = isDomSegment ? captureDomAssignmentTarget(targetEl, attributionDetails) : null;
     const attributionStatus = attributionDetails?.source
-        ? `<div class="dc-context-attribution">Source: ${escapeHtml(formatAttributionSource(attributionDetails.source))}${Number.isFinite(attributionDetails.confidence) ? `; Confidence: ${Math.round(Math.max(0, Math.min(1, attributionDetails.confidence)) * 100)}%` : ''}</div>`
+        ? `<div class="dc-context-attribution">${escapeHtml([
+            t`Source: ${formatAttributionSource(attributionDetails.source)}`,
+            Number.isFinite(attributionDetails.confidence) ? t`Confidence: ${Math.round(Math.max(0, Math.min(1, attributionDetails.confidence)) * 100)}%` : '',
+        ].filter(Boolean).join(' · '))}</div>`
         : '';
     const automaticAttributionAction = attributionDetails?.hasOverride
         ? '<button id="dc-ctx-use-automatic" class="menu_button" style="width:100%;margin-bottom:4px;">Use automatic attribution</button>'
@@ -427,7 +431,7 @@ function showMenu(e, fontTag, qElement = null) {
     menu.style.cssText = `position:fixed;left:${x}px;top:${y}px;background:var(--SmartThemeBlurTintColor);border:1px solid var(--SmartThemeBorderColor);border-radius:6px;padding:8px;z-index:999999;min-width:180px;color:var(--SmartThemeBodyColor);box-shadow:0 4px 12px rgba(0,0,0,0.5);`;
     menu.innerHTML = `
         <div id="dc-ctx-title" style="font-weight:600;margin-bottom:4px;">Assign dialogue manually</div>
-        <div id="dc-ctx-preview" style="font-size:0.8em;opacity:0.7;margin-bottom:6px;">${isDomSegment ? '<em style="font-size:0.9em;">(DOM override)</em><br>' : isBareQuote ? '<em style="font-size:0.9em;">(uncolored quote)</em><br>' : ''}"${escapeHtml(text)}"</div>
+        <div id="dc-ctx-preview" style="font-size:0.8em;opacity:0.7;margin-bottom:6px;">${isDomSegment ? '<em style="font-size:0.9em;">(DOM override)</em><br>' : isBareQuote ? '<em style="font-size:0.9em;">(uncolored quote)</em><br>' : ''}"<span data-i18n-ignore>${escapeHtml(text)}</span>"</div>
         ${attributionStatus}
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
             <span aria-hidden="true" style="width:12px;height:12px;border-radius:50%;background:${color};"></span>
@@ -678,10 +682,10 @@ function showMenu(e, fontTag, qElement = null) {
                 }
             }
 
-            if (refreshPending && chatSaveUnconfirmed) toast.warning(`Assigned to ${escapeHtml(name)}; visual refresh is pending and the chat save was not confirmed.`);
-            else if (refreshPending) toast.warning(`Assigned to ${escapeHtml(name)}; visual refresh is pending.`);
-            else if (chatSaveUnconfirmed) toast.warning(`Assigned to ${escapeHtml(name)}; the host did not confirm the chat save.`);
-            else toast.success(`Assigned to ${escapeHtml(name)}`);
+            if (refreshPending && chatSaveUnconfirmed) keepNames(toast.warning(t`Assigned to ${escapeHtml(name)}; visual refresh is pending and the chat save was not confirmed.`));
+            else if (refreshPending) keepNames(toast.warning(t`Assigned to ${escapeHtml(name)}; visual refresh is pending.`));
+            else if (chatSaveUnconfirmed) keepNames(toast.warning(t`Assigned to ${escapeHtml(name)}; the host did not confirm the chat save.`));
+            else keepNames(toast.success(t`Assigned to ${escapeHtml(name)}`));
             }
         } catch (error) {
             if (assignmentPersisted) {
@@ -771,7 +775,7 @@ function showSelectionMenu(e, selection, range, selectedText, mesEl) {
     menu.style.cssText = `position:fixed;left:${x}px;top:${y}px;background:var(--SmartThemeBlurTintColor);border:1px solid var(--SmartThemeBorderColor);border-radius:6px;padding:8px;z-index:999999;min-width:180px;color:var(--SmartThemeBodyColor);box-shadow:0 4px 12px rgba(0,0,0,0.5);`;
     menu.innerHTML = `
         <div id="dc-ctx-title" style="font-weight:600;margin-bottom:4px;">Assign selected dialogue manually</div>
-        <div id="dc-ctx-preview" style="font-size:0.8em;opacity:0.7;margin-bottom:6px;"><em style="font-size:0.9em;">(selected text)</em><br>"${escapeHtml(preview)}"</div>
+        <div id="dc-ctx-preview" style="font-size:0.8em;opacity:0.7;margin-bottom:6px;"><em style="font-size:0.9em;">(selected text)</em><br>"<span data-i18n-ignore>${escapeHtml(preview)}</span>"</div>
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
             <span id="dc-ctx-color-dot" aria-hidden="true" style="width:12px;height:12px;border-radius:50%;background:#888888;"></span>
             <input type="color" id="dc-ctx-color" value="#888888" aria-label="Character color" style="width:24px;height:20px;border:none;">
@@ -876,8 +880,8 @@ function showSelectionMenu(e, selection, range, selectedText, mesEl) {
             // scheduled above loses the race if it lands before the re-render settles.
             void refreshMessageDom(msgIndex, msg).then(() => scheduleCustomFontRefresh(0));
             const chatSaveConfirmed = await chatSaveConfirmation;
-            if (chatSaveConfirmed) toast.success(`Assigned to ${escapeHtml(name)}`);
-            else toast.warning(`Assigned to ${escapeHtml(name)}; the host did not confirm the chat save.`);
+            if (chatSaveConfirmed) keepNames(toast.success(t`Assigned to ${escapeHtml(name)}`));
+            else keepNames(toast.warning(t`Assigned to ${escapeHtml(name)}; the host did not confirm the chat save.`));
         } else {
             toast.error('The selection could not be mapped unambiguously to plain message source; nothing was changed.');
         }

@@ -10,6 +10,7 @@ beforeAll(async () => {
         t: (strings, ...values) => Array.isArray(strings) && !strings.raw
             ? strings[0]
             : strings.reduce((joined, part, index) => joined + part + (index < values.length ? values[index] : ''), ''),
+        translate: text => text,
     }));
     helpers = await import('../public/scripts/extensions/regex/helpers.js');
 });
@@ -45,10 +46,10 @@ describe('regex editor helpers', () => {
         expect(rows.map(row => row.token)).toEqual(['"', '(', '[^"\\n]', '+', ')', '"']);
         expect(rows[0].text).toBe('the exact text \'"\'');
         expect(rows[1].text).toContain('$1');
-        expect(rows[2].text).toBe('one character that is not any of: \'"\', a line break');
+        expect(rows[2].text).toBe('one character other than: \'"\', a line break');
         expect(rows[3].text).toBe('the piece before, repeated one or more times');
         expect(helpers.describeRegex('/[a-z0-9]{2,4}?/')[0].text).toBe('one character from: \'a\' to \'z\', \'0\' to \'9\'');
-        expect(helpers.describeRegex('/[a-z0-9]{2,4}?/')[1].text).toBe('the piece before, between 2 and 4 times, as few as possible');
+        expect(helpers.describeRegex('/[a-z0-9]{2,4}?/')[1].text).toBe('the piece before, between 2 and 4 times, matching as little as possible');
         expect(helpers.describeRegex('/hello/')).toEqual([{ token: 'hello', text: 'the exact text \'hello\'' }]);
         expect(helpers.describeRegex('')).toEqual([]);
     });

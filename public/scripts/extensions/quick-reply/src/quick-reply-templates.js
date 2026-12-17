@@ -3,6 +3,8 @@
  * Kept free of DOM and app imports so the message building can be unit tested.
  */
 
+import { uiText } from '../../../ui-text.js';
+
 export const DEFAULT_CUSTOM_SET_NAME = 'My quick replies';
 
 const DIRECTION_INJECT_ID = 'quick-reply-direction';
@@ -22,7 +24,7 @@ export const QUICK_REPLY_MODES = [
     {
         id: 'box',
         label: 'Put it in the message box',
-        hint: 'Fills the box so you can edit it before sending. Use {{input}} to keep what you had typed.',
+        hint: uiText('Fills the box so you can edit it before sending. Use {{input}} to keep what you had typed.'),
         placeholder: '*{{input}}*',
     },
     {
@@ -194,6 +196,15 @@ export const QUICK_REPLY_TEMPLATES = [
         ],
     },
 ];
+
+/**
+ * Whether a tooltip is a ready-made one, so it is the app's own and still translates.
+ * @param {string} title
+ * @returns {boolean}
+ */
+export function isQuickReplyTemplateTitle(title) {
+    return QUICK_REPLY_TEMPLATES.some(template => template.replies.some(reply => reply.title === title));
+}
 
 /**
  * Finds a template by id.

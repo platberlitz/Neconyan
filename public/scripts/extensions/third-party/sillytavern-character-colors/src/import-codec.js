@@ -1,4 +1,6 @@
 // import-codec.js - bounded, side-effect-free JSON decoding and canonicalization.
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 export const MAX_JSON_SOURCE_BYTES = 1024 * 1024;
 export const MAX_JSON_DEPTH = 20;
@@ -52,7 +54,7 @@ function assertByteLimit(length, maxBytes) {
     if (length > maxBytes) {
         throw new ImportCodecError(
             'input_too_large',
-            `JSON source exceeds the ${maxBytes}-byte limit.`,
+            formatLocaleSlots(uiText('JSON source exceeds the ${0}-byte limit.'), maxBytes),
             { byteLength: length, maxBytes },
         );
     }
@@ -192,7 +194,7 @@ function decodeUtf8(bytes) {
         }
         if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('utf8');
     } catch {
-        throw new ImportCodecError('invalid_encoding', 'JSON source is not valid UTF-8.');
+        throw new ImportCodecError('invalid_encoding', uiText('JSON source is not valid UTF-8.'));
     }
     throw new ImportCodecError('unsupported_source', 'This environment cannot decode UTF-8 input.');
 }
@@ -242,7 +244,7 @@ async function readTextSource(source, limits) {
         return { text, byteLength: length };
     } catch (error) {
         if (error instanceof ImportCodecError) throw error;
-        throw new ImportCodecError('read_failed', 'The JSON source could not be read.');
+        throw new ImportCodecError('read_failed', uiText('The JSON source could not be read.'));
     }
 }
 
@@ -251,7 +253,7 @@ function parseText(text) {
     try {
         return JSON.parse(normalized);
     } catch {
-        throw new ImportCodecError('invalid_json', 'The source is not valid JSON.');
+        throw new ImportCodecError('invalid_json', uiText('The source is not valid JSON.'));
     }
 }
 

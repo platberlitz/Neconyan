@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import {
     createBlankRule,
     isTaggablePromptIdentifier,
@@ -171,16 +173,17 @@ function setWriteState(presetName, status, error = '') {
 }
 
 function reportWriteFailure(job, error) {
-    const message = error?.message || 'The preset manager could not be opened. Reload the page and try again.';
+    const message = error?.message || uiText('The preset manager could not be opened. Reload the page and try again.');
     if (job.reportedError === message) {
         return;
     }
     job.reportedError = message;
     console.error('[Prompt Tags] Failed to save preset data:', error);
+    const translate = globalThis.SillyTavern?.getContext?.()?.translate ?? (text => text);
     globalThis.toastr?.error?.(
-        `Could not save prompt tags to “${job.presetName}”. ${message}`,
+        formatLocaleSlots(translate(uiText('Could not save prompt tags to “${0}”. ${1}')), job.presetName, translate(message)),
         'Prompt Tags',
-    );
+    )?.find?.('.toast-message').attr('data-i18n-ignore', '');
 }
 
 async function drainWrites() {
@@ -198,7 +201,7 @@ async function drainWrites() {
         attempted.add(job);
         const target = manager();
         if (!target?.writePresetExtensionField) {
-            const error = new Error('The Chat Completion preset manager is unavailable.');
+            const error = new Error(uiText('The Chat Completion preset manager is unavailable.'));
             setWriteState(presetName, 'error', error.message);
             reportWriteFailure(job, error);
             firstError ??= error;

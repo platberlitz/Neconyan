@@ -7,10 +7,17 @@ import { SlashCommandDebugController } from '../../../slash-commands/SlashComman
 import { SlashCommandEnumValue, enumTypes } from '../../../slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import { SlashCommandScope } from '../../../slash-commands/SlashCommandScope.js';
+import { t } from '../../../i18n.js';
+import { shownError } from '../../../shown-error.js';
 import { isTrueBoolean } from '../../../utils.js';
 import { QuickReplyApi } from '../api/QuickReplyApi.js';
 import { QuickReply } from './QuickReply.js';
 import { QuickReplySet } from './QuickReplySet.js';
+
+/** Shows an error as a finished sentence, so a name in it stays as written. */
+function showError(error) {
+    toastr.error(shownError(error))?.find?.('.toast-message').attr('data-i18n-ignore', '');
+}
 
 export class SlashCommandHandler {
     /** @type {QuickReplyApi} */ api;
@@ -782,7 +789,7 @@ export class SlashCommandHandler {
     getSetByName(name) {
         const set = this.api.getSetByName(name);
         if (!set) {
-            toastr.error(`No quick reply set named "${name}" was found.`);
+            toastr.error(t`No quick reply set named "${name}" was found.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
         }
         return set;
     }
@@ -790,7 +797,7 @@ export class SlashCommandHandler {
     getQrByLabel(setName, label) {
         const qr = this.api.getQrByLabel(setName, label);
         if (!qr) {
-            toastr.error(`No quick reply labelled "${label}" was found in the set "${setName}".`);
+            toastr.error(t`No quick reply labelled "${label}" was found in the set "${setName}".`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
         }
         return qr;
     }
@@ -800,7 +807,7 @@ export class SlashCommandHandler {
         try {
             return await this.api.executeQuickReplyByIndex(idx);
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
 
@@ -809,21 +816,21 @@ export class SlashCommandHandler {
         try {
             this.api.toggleGlobalSet(name, isTrueBoolean(args.visible ?? 'true'));
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     addGlobalSet(name, args = {}) {
         try {
             this.api.addGlobalSet(name, isTrueBoolean(args.visible ?? 'true'));
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     removeGlobalSet(name) {
         try {
             this.api.removeGlobalSet(name);
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
 
@@ -832,21 +839,21 @@ export class SlashCommandHandler {
         try {
             this.api.toggleChatSet(name, isTrueBoolean(args.visible ?? 'true'));
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     addChatSet(name, args = {}) {
         try {
             this.api.addChatSet(name, isTrueBoolean(args.visible ?? 'true'));
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     removeChatSet(name) {
         try {
             this.api.removeChatSet(name);
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
 
@@ -873,7 +880,7 @@ export class SlashCommandHandler {
                 },
             );
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     getQuickReply(args) {
@@ -884,7 +891,7 @@ export class SlashCommandHandler {
         try {
             return JSON.stringify(this.api.getQrByLabel(args.set, args.id !== undefined ? Number(args.id) : args.label));
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     updateQuickReply(args, message) {
@@ -910,14 +917,14 @@ export class SlashCommandHandler {
                 },
             );
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     deleteQuickReply(args, label) {
         try {
             this.api.deleteQuickReply(args.set, args.id !== undefined ? Number(args.id) : (args.label ?? label));
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
 
@@ -930,21 +937,21 @@ export class SlashCommandHandler {
                 isTrueBoolean(args.chain),
             );
         }  catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     deleteContextItem(args, name) {
         try {
             this.api.deleteContextItem(args.set, args.id !== undefined ? Number(args.id) : args.label, name);
         }  catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     clearContextMenu(args, label) {
         try {
             this.api.clearContextMenu(args.set, args.id !== undefined ? Number(args.id) : args.label ?? label);
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
 
@@ -960,7 +967,7 @@ export class SlashCommandHandler {
                 },
             );
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     async updateSet(name, args) {
@@ -974,14 +981,14 @@ export class SlashCommandHandler {
                 },
             );
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     async deleteSet(name) {
         try {
             await this.api.deleteSet(name ?? '');
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
 
@@ -996,14 +1003,14 @@ export class SlashCommandHandler {
                     return this.api.listSets();
             }
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
     listQuickReplies(name) {
         try {
             return this.api.listQuickReplies(name);
         } catch (ex) {
-            toastr.error(ex.message);
+            showError(ex);
         }
     }
 }

@@ -1,5 +1,7 @@
 import { event_types, eventSource, getRequestHeaders } from '../../../script.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
+import { formatLocaleSlots } from '../../localization-format.js';
+import { uiText } from '../../ui-text.js';
 import { getPreviewString, saveTtsProviderSettings, initVoiceMap } from './index.js';
 
 export { ElectronHubTtsProvider };
@@ -225,6 +227,7 @@ class ElectronHubTtsProvider {
             for (const m of models) {
                 const opt = document.createElement('option');
                 opt.value = m.id;
+                opt.setAttribute('data-i18n-ignore', '');
                 opt.text = m.name || m.id;
                 optgroup.appendChild(opt);
             }
@@ -363,7 +366,7 @@ class ElectronHubTtsProvider {
         }
         const match = this.voices.filter(v => v.name == voiceName)[0];
         if (!match) {
-            throw `TTS Voice name ${voiceName} not found`;
+            throw formatLocaleSlots(uiText('TTS Voice name ${0} not found'), String(voiceName));
         }
         return match;
     }

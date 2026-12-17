@@ -1,6 +1,7 @@
 import { event_types, eventSource, getRequestHeaders } from '../../../script.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
 import { saveTtsProviderSettings, initVoiceMap } from './index.js';
+import { t } from '../../i18n.js';
 import { Popup } from '../../popup.js';
 export { VolcengineTtsProvider };
 
@@ -159,6 +160,7 @@ class VolcengineTtsProvider {
         for (const customVoice of this.settings.customVoices) {
             const option = document.createElement('option');
             option.value = customVoice;
+            option.setAttribute('data-i18n-ignore', '');
             option.textContent = customVoice;
             voiceSelect.append(option);
         }
@@ -268,7 +270,7 @@ class VolcengineTtsProvider {
             return;
         }
 
-        const confirm = await Popup.show.confirm(`Are you sure you want to delete the selected voice ${selectedVoiceName}?`);
+        const confirm = await Popup.show.confirm(t`Are you sure you want to delete the selected voice ${selectedVoiceName}?`);
         if (!confirm) {
             return;
         }

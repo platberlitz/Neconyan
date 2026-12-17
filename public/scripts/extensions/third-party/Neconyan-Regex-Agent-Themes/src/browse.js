@@ -38,6 +38,12 @@ export function matchesMode(entry, mode) {
     return entry.mode === mode;
 }
 
+/** Also finds an animated theme by that word in the page's language. */
+function motionWords() {
+    const translate = globalThis.SillyTavern?.getContext?.()?.translate ?? (text => text);
+    return `animated motion ${translate('animated motion', 'scoped.regex_themes.animated_motion')}`;
+}
+
 export function matchesQuery(entry, query) {
     const terms = String(query ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) {
@@ -50,7 +56,7 @@ export function matchesQuery(entry, query) {
         entry.mode,
         modeLabel(entry.mode),
         entry.motion,
-        isAnimatedEntry(entry) ? 'animated motion' : '',
+        isAnimatedEntry(entry) ? motionWords() : '',
     ].filter(Boolean).join(' ').toLowerCase();
     return terms.every(term => haystack.includes(term));
 }

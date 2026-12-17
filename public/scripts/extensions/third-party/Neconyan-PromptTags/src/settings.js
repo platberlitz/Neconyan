@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import { createDefaultRules, MODULE_NAME, normalizeRuleFields, SECTION_IDS } from './sections.js';
 import { isValidTagName } from './wrap.js';
 import {
@@ -1000,8 +1002,10 @@ export function importProfiles(json) {
     }
 
     if (!imported.length) {
-        const detail = rejected.length ? ` ${rejected.length} profile(s) were rejected.` : '';
-        return { imported, rejected, error: `No valid profiles found in that file.${detail}` };
+        const error = rejected.length
+            ? formatLocaleSlots(uiText('No valid profiles found in that file. Rejected: ${0}.'), rejected.length)
+            : uiText('No valid profiles found in that file.');
+        return { imported, rejected, error };
     }
 
     return { imported, rejected, error: null };

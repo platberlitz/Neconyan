@@ -12,6 +12,10 @@ import { SlashCommandEnumValue, enumTypes } from '../../slash-commands/SlashComm
 import { enumIcons } from '../../slash-commands/SlashCommandCommonEnumsProvider.js';
 import { POPUP_TYPE, callGenericPopup } from '../../popup.js';
 import { applyLocale, localizeMessage, t } from '/scripts/i18n.js';
+import { translate } from '../../i18n.js';
+import { formatLocaleSlots } from '../../localization-format.js';
+import { shownError } from '../../shown-error.js';
+import { uiText } from '../../ui-text.js';
 import { registerExtensionCapability } from '../../neconyan-conversation/extension-capabilities.js';
 import { getCharacterChatName, getCharacterDisplayName } from '../../character-names.js';
 
@@ -242,7 +246,7 @@ function createLazyTtsProviderLoader(name, importProvider) {
     const loader = async () => {
         const Provider = await importProvider();
         if (typeof Provider !== 'function') {
-            throw new Error(`TTS provider ${name} did not load.`);
+            throw new Error(formatLocaleSlots(uiText('TTS provider ${0} did not load.'), name));
         }
         return Provider;
     };
@@ -314,13 +318,13 @@ async function onNarrateText(args, text) {
     const voiceMapEntry = resolveSpeakerVoiceMapEntry(name);
 
     if (voiceMapEntry === DISABLED_VOICE_MARKER) {
-        toastr.info(`TTS voice for ${name} is disabled.`);
+        toastr.info(t`TTS voice for ${name} is disabled.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
         await initVoiceMap(false);
         return;
     }
 
     if (!voiceMapEntry) {
-        toastr.info(`Specified voice for ${name} was not found. Check the TTS extension settings.`);
+        toastr.info(t`Specified voice for ${name} was not found. Check the TTS extension settings.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
         await initVoiceMap(false);
         return;
     }
@@ -402,7 +406,7 @@ export async function narrateTtsMessage(message, { messageId = null, manual = fa
             await ensureTtsProviderLoaded();
             await initVoiceMap(Boolean(unrestrictedVoiceMap), [speaker]);
             if (!hasVoiceMapForSpeaker(speaker)) {
-                if (isManual) toastr.info(`Specified voice for ${speaker} was not found. Check the TTS extension settings.`);
+                if (isManual) toastr.info(t`Specified voice for ${speaker} was not found. Check the TTS extension settings.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
                 return false;
             }
         } catch (error) {
@@ -644,7 +648,7 @@ async function onTtsVoicesClick() {
             popupText += `
             <div class="voice_preview">
                 <span class="voice_lang">${voice.lang || ''}</span>
-                <b class="voice_name">${voice.name}</b>
+                <b class="voice_name"${voice.translatable ? '' : ' data-i18n-ignore'}>${voice.name}</b>
                 <i onclick="tts_preview('${voice.voice_id}')" class="fa-solid fa-play"></i>
             </div>`;
             if (voice.preview_url) {
@@ -801,7 +805,7 @@ async function processAudioJobQueue() {
     currentAudioJob = audioJob;
     audioQueuePumpPromise = playAudioData(audioJob)
         .catch(error => {
-            toastr.error(error.toString());
+            toastr.error(shownError(error) || translate(error?.name || 'Error'))?.find?.('.toast-message').attr('data-i18n-ignore', '');
             console.error(error);
             if (currentAudioJob === audioJob) {
                 currentAudioJob = null;
@@ -1003,7 +1007,7 @@ async function processTtsQueue() {
                 const storageKey = `tts_disabled_warned_${char}`;
                 if (!accountStorage.getItem(storageKey) || currentTtsJob.manual) {
                     accountStorage.setItem(storageKey, 'true');
-                    toastr.info(`TTS voice for ${char} is disabled.`);
+                    toastr.info(t`TTS voice for ${char} is disabled.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
                 }
                 currentTtsJob = null;
                 scheduleTtsQueueWakeup();
@@ -1011,14 +1015,14 @@ async function processTtsQueue() {
             }
 
             if (!voiceMapEntry) {
-                throw `${char} not in voicemap. Configure character in extension settings voice map`;
+                throw formatLocaleSlots(uiText('${0} not in voicemap. Configure character in extension settings voice map'), char);
             }
 
             const voice = await ttsProvider.getVoice(voiceMapEntry);
             const voiceId = voice.voice_id;
             if (voiceId == null) {
-                toastr.error(`The voice chosen for ${char} could not be found. Check the text to speech settings.`);
-                throw `Unable to attain voiceId for ${char}`;
+                toastr.error(t`The voice chosen for ${char} could not be found. Check the text to speech settings.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
+                throw formatLocaleSlots(uiText('Unable to attain voiceId for ${0}'), char);
             }
 
             // Pass the full voiceMapKey (e.g., "User ("Quotes")") as well with character name
@@ -1237,9 +1241,9 @@ function onRefreshClick() {
         initVoiceMap();
         updateVoiceMap();
     }).catch(error => {
-        toastr.error(error.toString());
+        toastr.error(shownError(error) || translate(error?.name || 'Error'))?.find?.('.toast-message').attr('data-i18n-ignore', '');
         console.error(error);
-        setTtsStatus(error, false);
+        setTtsStatus(shownError(error) || translate(error?.name || 'Error'), false);
     });
 }
 
@@ -1356,17 +1360,17 @@ function updateRegexPatternWarning() {
 
 async function loadTtsProviderInternal(provider) {
     if (!provider) {
-        throw new Error('No TTS provider is selected.');
+        throw new Error(uiText('No TTS provider is selected.'));
     }
 
     const providerEntry = ttsProviders[provider];
     if (typeof providerEntry !== 'function') {
-        throw new Error(`TTS provider ${provider} is unavailable.`);
+        throw new Error(formatLocaleSlots(uiText('TTS provider ${0} is unavailable.'), provider));
     }
 
     const Provider = lazyTtsProviderLoaders.has(providerEntry) ? await providerEntry() : providerEntry;
     if (typeof Provider !== 'function') {
-        throw new Error(`TTS provider ${provider} is unavailable.`);
+        throw new Error(formatLocaleSlots(uiText('TTS provider ${0} is unavailable.'), provider));
     }
 
     // Clear the current config and add new config only once the provider code is ready.
@@ -1400,13 +1404,13 @@ function loadTtsProvider(provider) {
 async function ensureTtsProviderLoaded() {
     const providerName = String(extension_settings.tts.currentProvider || $('#tts_provider').val() || defaultSettings.currentProvider || '').trim();
     if (!providerName) {
-        throw new Error('No TTS provider is selected.');
+        throw new Error(uiText('No TTS provider is selected.'));
     }
     if (!ttsProvider || ttsProviderName !== providerName) {
         await loadTtsProvider(providerName);
     }
     if (!ttsProvider || ttsProviderName !== providerName || typeof ttsProvider.checkReady !== 'function') {
-        throw new Error(`TTS provider ${providerName} did not initialize.`);
+        throw new Error(formatLocaleSlots(uiText('TTS provider ${0} did not initialize.'), providerName));
     }
 }
 
@@ -1415,7 +1419,7 @@ function onTtsProviderChange() {
     extension_settings.tts.currentProvider = ttsProviderSelection;
     $('#playback_rate_block').toggle(extension_settings.tts.currentProvider !== 'System');
     void loadTtsProvider(ttsProviderSelection).catch(error => {
-        toastr.error(error.toString());
+        toastr.error(shownError(error) || translate(error?.name || 'Error'))?.find?.('.toast-message').attr('data-i18n-ignore', '');
         console.error(error);
     });
 }
@@ -1782,7 +1786,13 @@ class VoiceMapEntry {
 
         const label = document.createElement('span');
         label.id = `tts_voicemap_char_${sanitizedName}`;
-        label.textContent = this.name;
+        // The default row is the app's own. Every other row is a name, shown as written.
+        if (this.name === DEFAULT_VOICE_MARKER) {
+            label.textContent = translate('[Default Voice]', 'scoped.tts.default_voice');
+        } else {
+            label.setAttribute('data-i18n-ignore', '');
+            label.textContent = this.name;
+        }
 
         const select = document.createElement('select');
         select.id = `tts_voicemap_char_${sanitizedName}_voice`;
@@ -1791,7 +1801,10 @@ class VoiceMapEntry {
             ? [DISABLED_VOICE_MARKER]
             : [DEFAULT_VOICE_MARKER, DISABLED_VOICE_MARKER];
         for (const marker of markers) {
-            select.append(new Option(marker, marker));
+            const markerLabel = marker === DEFAULT_VOICE_MARKER
+                ? translate('[Default Voice]', 'scoped.tts.default_voice')
+                : translate('disabled', 'scoped.tts.voice_disabled');
+            select.append(new Option(markerLabel, marker));
         }
 
         block.append(label, select);
@@ -1800,6 +1813,8 @@ class VoiceMapEntry {
         // Populate voice ID select list
         for (const voiceId of voiceIds) {
             const option = document.createElement('option');
+            // Only voices with the app's own names, Novel's and the browser's default one, are translated.
+            if (!voiceId.translatable) option.setAttribute('data-i18n-ignore', '');
             option.innerText = voiceId.name;
             option.value = voiceId.name;
             select.append(option);
@@ -1836,14 +1851,14 @@ async function initVoiceMapInternal(unrestricted, speakers, provider, providerNa
         return false;
     }
     if (!provider || typeof provider.checkReady !== 'function') {
-        throw new Error(`TTS provider ${providerName || ''} did not initialize.`);
+        throw new Error(formatLocaleSlots(uiText('TTS provider ${0} did not initialize.'), providerName || ''));
     }
 
     // Keep errors inside extension UI rather than toastr. Toastr errors for TTS are annoying.
     try {
         await provider.checkReady();
     } catch (error) {
-        const message = `TTS Provider not ready. ${error}`;
+        const message = t`The speech provider is not ready. ${shownError(error) || translate(error?.name || 'Error')}`;
         setTtsStatus(message, false);
         throw error;
     }

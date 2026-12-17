@@ -1,5 +1,8 @@
 import * as api from './api.js';
 import { getLabClient, prepareLabConnection, mountLabRecovery } from '../../../../labs-client.js';
+import { t, translate } from '../../../../i18n.js';
+import { shownError } from '../../../../shown-error.js';
+import { uiText } from '../../../../ui-text.js';
 
 const SETTINGS_KEY = 'NeconyanLorebookDistiller';
 const NEW_BOOK = '__sbld_new__';
@@ -23,6 +26,33 @@ function option(value, label) {
     const node = el('option', '', label);
     node.value = value;
     return node;
+}
+
+/** An option labelled with a name the person chose, which the page must not translate. */
+function namedOption(value, name) {
+    const node = option(value, name);
+    node.setAttribute('data-i18n-ignore', '');
+    return node;
+}
+
+/** Where a saved distillation stands (the record states of src/labs/store.js), in the page's language. */
+function recordState(state) {
+    switch (state) {
+        case 'preparing': return translate('preparing', 'scoped.lorebook_distiller.preparing');
+        case 'accepted': return translate('accepted', 'scoped.lorebook_distiller.accepted');
+        case 'refused': return translate('refused', 'scoped.lorebook_distiller.refused');
+        case 'completed': return translate('completed', 'scoped.lorebook_distiller.completed');
+        default: return state;
+    }
+}
+
+/** What the server is doing right now (the stages of src/labs/distill.js), in the page's language. */
+function stageText(stage) {
+    switch (stage) {
+        case 'Distilling saved chat': return t`Distilling saved chat`;
+        case 'Proposals saved for review': return t`Proposals saved for review`;
+        default: return stage || t`Working on the server`;
+    }
 }
 
 function setShown(node, shown) {
@@ -60,14 +90,14 @@ function proposalCard(proposal) {
     include.type = 'checkbox';
     include.className = 'sbld-include';
     include.checked = !proposal.duplicateOf;
-    include.setAttribute('aria-label', `Include "${proposal.title}"`);
+    include.setAttribute('aria-label', t`Include "${proposal.title}"`);
     const title = el('input', 'text_pole sbld-title');
     title.type = 'text';
     title.value = proposal.title;
     title.setAttribute('aria-label', 'Entry title');
     head.append(include, title);
     if (proposal.duplicateOf) {
-        head.append(el('span', 'sbld-badge sbld-badge-duplicate', `May duplicate "${proposal.duplicateOf}"`));
+        head.append(el('span', 'sbld-badge sbld-badge-duplicate', t`May duplicate "${proposal.duplicateOf}"`));
     }
     if (proposal.multiConcept) {
         head.append(el('span', 'sbld-badge', 'May mix two concepts'));
@@ -125,7 +155,7 @@ export async function openDistiller(ctx, opener) {
     const profileSelect = el('select', 'text_pole sbld-select');
     profileSelect.append(option('', 'Current connection'));
     for (const profile of api.listConnectionProfiles(ctx)) {
-        profileSelect.append(option(profile.id, profile.name));
+        profileSelect.append(namedOption(profile.id, profile.name));
     }
     const bookSelect = el('select', 'text_pole sbld-select');
     const newBookName = el('input', 'text_pole sbld-new-name');
@@ -179,7 +209,7 @@ export async function openDistiller(ctx, opener) {
         const previous = bookSelect.value || settings.targetBook || '';
         bookSelect.replaceChildren(option(NEW_BOOK, 'New lorebook...'));
         for (const name of books) {
-            bookSelect.append(option(name, name));
+            bookSelect.append(namedOption(name, name));
         }
         bookSelect.value = books.includes(previous) ? previous : NEW_BOOK;
         syncNewBookVisibility();
@@ -200,7 +230,7 @@ export async function openDistiller(ctx, opener) {
         for (const row of rows) {
             const character = (ctx.characters ?? []).find(item => item?.avatar === row.avatar);
             const name = character?.name ?? row.avatar.replace(/\.png$/, '');
-            sourceSelect.append(option(
+            sourceSelect.append(namedOption(
                 JSON.stringify({ avatar: row.avatar, fileName: row.file_name }),
                 `${name} - ${row.file_name.replace(/\.jsonl$/, '')}`,
             ));
@@ -223,7 +253,7 @@ export async function openDistiller(ctx, opener) {
         if (abort.signal.aborted) return;
         const selected = savedSelect.value;
         savedSelect.replaceChildren(option('', 'Choose a saved distillation'));
-        for (const record of records) savedSelect.append(option(record.key, `${new Date(record.createdAt).toLocaleString()} - ${record.state}`));
+        for (const record of records) savedSelect.append(option(record.key, `${new Date(record.createdAt).toLocaleString()} - ${recordState(record.state)}`));
         savedSelect.value = selected;
     }
     function showResult(record) {
@@ -233,14 +263,16 @@ export async function openDistiller(ctx, opener) {
         const proposals = record.result.proposals.filter(proposal => !used.has(proposal.id));
         list.replaceChildren(...proposals.map(proposalCard));
         setShown(applyButton, Boolean(proposals.length));
-        status.textContent = proposals.length
-            ? `Review ${proposals.length} proposed entries for '${record.result.target.name}'. Unticked entries are skipped.`
-            : 'There are no remaining proposed entries to add.';
-        if (record.result.failedChunks) status.textContent += ` ${record.result.failedChunks} parts returned no readable proposals.`;
-        if (record.result.incomplete) status.textContent += ' This is a partial result from the earlier request; other parts were stopped.';
+        status.textContent = !proposals.length
+            ? t`There are no remaining proposed entries to add.`
+            : proposals.length === 1
+                ? t`Review 1 proposed entry for "${record.result.target.name}". Unticked entries are skipped.`
+                : t`Review ${proposals.length} proposed entries for "${record.result.target.name}". Unticked entries are skipped.`;
+        if (record.result.failedChunks) status.textContent += ' ' + t`Parts with no readable proposals: ${record.result.failedChunks}.`;
+        if (record.result.incomplete) status.textContent += ' ' + t`This is a partial result from the earlier request; other parts were stopped.`;
     }
     const observation = { signal: abort.signal, onProgress: progress => {
-        if (!abort.signal.aborted) status.textContent = `${progress?.stage || 'Working on the server'}${progress?.total ? ` (${progress.completed}/${progress.total})` : ''}...`;
+        if (!abort.signal.aborted) status.textContent = `${stageText(progress?.stage)}${progress?.total ? ` (${progress.completed}/${progress.total})` : ''}...`;
     } };
     function showPrevious(record) {
         previousRecord = record;
@@ -260,29 +292,29 @@ export async function openDistiller(ctx, opener) {
             setShown(applyButton, false);
         }
         status.textContent = uncertain
-            ? `${record.state === 'preparing' ? 'The earlier acceptance is incomplete. ' : ''}The previous request may still be processing, or its reply may have been lost. Trying again may use tokens again.`
-            : record.lifecycle?.removed ? record.lifecycle.reason === 'cleared' ? 'The previous job was cleared. You can distill with current selections.'
-                : 'The previous job is no longer available. You can distill with current selections.'
-                : record.lifecycle?.retired ? `Previous distillation: ${record.error || record.lifecycle.reason}. You can distill with current selections.`
-                    : 'The previous distillation is still on the server. Check its progress or stop it.';
+            ? (record.state === 'preparing' ? t`The earlier acceptance is incomplete.` + ' ' : '') + t`The previous request may still be processing, or its reply may have been lost. Trying again may use tokens again.`
+            : record.lifecycle?.removed ? record.lifecycle.reason === 'cleared' ? t`The previous job was cleared. You can distill with current selections.`
+                : t`The previous job is no longer available. You can distill with current selections.`
+                : record.lifecycle?.retired ? t`Previous distillation: ${shownError(record.error || record.lifecycle.reason)}. You can distill with current selections.`
+                    : t`The previous distillation is still on the server. Check its progress or stop it.`;
     }
     function reportDistillError(error) {
         if (abort.signal.aborted || error?.name === 'AbortError') return;
         if (error.record) {
             showPrevious(error.record);
             if (error.phase === 'generation') {
-                const message = String(error.generationMessage || error.record.error || 'No completed result was saved').replace(/\.\s*$/, '');
+                const message = shownError(error.generationMessage || error.record.error || uiText('No completed result was saved')).replace(/[.。]\s*$/, '');
                 const guidance = error.record.lifecycle?.uncertain || error.record.lifecycle?.removed
-                    ? status.textContent : 'You can distill with current selections.';
-                status.textContent = `The distillation failed while generating: ${message}. ${guidance}`;
+                    ? status.textContent : t`You can distill with current selections.`;
+                status.textContent = t`The distillation failed while generating: ${message}. ${guidance}`;
             }
         } else {
-            const prefix = error.phase === 'submission' ? 'The distillation could not be submitted'
-                : error.phase === 'generation' ? 'The distillation failed while generating' : 'The previous request could not be checked';
-            status.textContent = `${prefix}: ${error.message}`;
-            if (error.phase === 'submission' && !error.uncertain) status.textContent += ' Check the selected chat, lorebook and connection, then try Distill again.';
+            const prefix = error.phase === 'submission' ? t`The distillation could not be submitted`
+                : error.phase === 'generation' ? t`The distillation failed while generating` : t`The previous request could not be checked`;
+            status.textContent = `${prefix}: ${shownError(error)}`;
+            if (error.phase === 'submission' && !error.uncertain) status.textContent += ' ' + t`Check the selected chat, lorebook and connection, then try Distill again.`;
             if (error.uncertain || error.phase === 'observation') {
-                status.textContent += ' The previous request may still be processing, or its reply may have been lost. Trying again may use tokens again.';
+                status.textContent += ' ' + t`The previous request may still be processing, or its reply may have been lost. Trying again may use tokens again.`;
                 setShown(retryButton, true); setShown(checkButton, true);
             }
         }
@@ -321,9 +353,9 @@ export async function openDistiller(ctx, opener) {
                 setShown(applyButton, false);
                 list.replaceChildren(...(saved.partial?.proposals ?? []).map(proposalCard));
                 status.textContent = saved.partial?.proposals?.length
-                    ? 'Partial proposals from an earlier distillation. They remain saved; this view does not start or replace work.'
-                    : `Earlier distillation: ${saved.error || saved.lifecycle.reason}.`;
-                if (saved.lifecycle.uncertain) status.textContent += ' Its request may still be processing, or its reply may have been lost.';
+                    ? t`Partial proposals from an earlier distillation. They remain saved; this view does not start or replace work.`
+                    : t`Earlier distillation: ${shownError(saved.error || saved.lifecycle.reason)}.`;
+                if (saved.lifecycle.uncertain) status.textContent += ' ' + t`Its request may still be processing, or its reply may have been lost.`;
             } else showResult(await client.observe(saved, observation));
         } catch (error) { if (!abort.signal.aborted) status.textContent = error.message; } finally { busy = false; distillButton.disabled = !retryButton.hidden; }
     });
@@ -365,10 +397,10 @@ export async function openDistiller(ctx, opener) {
                     if (source === CURRENT_CHAT) {
                         const current = SillyTavern.getContext();
                         const before = currentLocator(current);
-                        if (JSON.stringify(before) !== JSON.stringify(input.locator)) throw new Error('The selected chat changed. Choose it again.');
+                        if (JSON.stringify(before) !== JSON.stringify(input.locator)) throw new Error(uiText('The selected chat changed. Choose it again.'));
                         await current.saveChat();
                         if (JSON.stringify(currentLocator(SillyTavern.getContext())) !== JSON.stringify(before)) {
-                            throw new Error('The selected chat changed while saving. Choose it again.');
+                            throw new Error(uiText('The selected chat changed while saving. Choose it again.'));
                         }
                     }
                     return prepareLabConnection(input);
@@ -413,7 +445,9 @@ export async function openDistiller(ctx, opener) {
         applyButton.disabled = true;
         let savedResult;
         try {
-            status.textContent = `Saving ${approved.length} ${approved.length === 1 ? 'entry' : 'entries'} to "${bookName}"...`;
+            status.textContent = approved.length === 1
+                ? t`Saving 1 entry to "${bookName}"...`
+                : t`Saving ${approved.length} entries to "${bookName}"...`;
             const applied = await client.run('apply', { proposalKey: resultTarget.key, resultHash: resultTarget.resultHash,
                 selected: approved.map(({ id, title, content, keys }) => ({ id, title, content, keys })) },
             { ...observation, scope: `apply:${resultTarget.key}` });
@@ -424,19 +458,19 @@ export async function openDistiller(ctx, opener) {
             saveSettings(ctx, { targetBook: saved.name });
             refreshBooks();
             if (![...bookSelect.options].some(item => item.value === saved.name)) {
-                bookSelect.append(option(saved.name, saved.name));
+                bookSelect.append(namedOption(saved.name, saved.name));
             }
             bookSelect.value = saved.name;
             syncNewBookVisibility();
-            status.textContent = `Added ${saved.selected.length} entries to '${saved.name}'.`;
+            status.textContent = t`Added ${saved.selected.length} entries to '${saved.name}'.`;
             if (!list.children.length) {
                 setShown(applyButton, false);
                 resultTarget = null;
             }
         } catch (error) {
             status.textContent = savedResult
-                ? `The entries were saved to '${savedResult.name}'. Reload the lorebook to see them. ${error?.message ?? error}`
-                : `The entries could not be saved: ${error?.message ?? error}`;
+                ? t`The entries were saved to '${savedResult.name}'. Reload the lorebook to see them. ${shownError(error)}`
+                : t`The entries could not be saved: ${shownError(error)}`;
         } finally {
             busy = false;
             applyButton.disabled = false;

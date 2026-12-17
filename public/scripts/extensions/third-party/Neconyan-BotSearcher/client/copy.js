@@ -3,13 +3,27 @@
  * Machine values stay unchanged; only their user-facing labels live here.
  */
 
+import { formatInterfaceCount, formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
+
 const NUMBER_FORMAT = new Intl.NumberFormat();
 
 /** The host's t`` when Neconyan provides one (version values stay as written); otherwise the English text, as before. */
-function hostT(strings, ...values) {
+export function hostT(strings, ...values) {
     const translate = globalThis.SillyTavern?.getContext?.()?.t;
     if (typeof translate === 'function') return translate(strings, ...values);
     return strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '');
+}
+
+/** The host's translate() when Neconyan provides one; otherwise the English text. Takes captions hostT cannot: those that start with a slot, or have a scoped key. */
+export function translate(text, key) {
+    const hostTranslate = globalThis.SillyTavern?.getContext?.()?.translate;
+    return typeof hostTranslate === 'function' ? hostTranslate(text, key) : text;
+}
+
+/** A card's own name, or the app's word for a card without one. */
+export function cardName(card) {
+    return card?.name || translate('Untitled');
 }
 
 export const SORT_LABELS = Object.freeze({
@@ -48,6 +62,18 @@ export const SORT_LABELS = Object.freeze({
     trending_day: 'Trending 24h',
     trending_week: 'Trending 7d',
     popular: 'Popular',
+});
+
+const STAT_CAPTIONS = Object.freeze({
+    token: uiText('Tokens: ${0}'),
+    download: uiText('Downloads: ${0}'),
+    view: uiText('Views: ${0}'),
+    fork: uiText('Forks: ${0}'),
+    chat: uiText('Chats: ${0}'),
+    star: uiText('Stars: ${0}'),
+    favorite: uiText('Favorites: ${0}'),
+    like: uiText('Likes: ${0}'),
+    message: uiText('Messages: ${0}'),
 });
 
 const STAT_FIELDS = Object.freeze({
@@ -97,23 +123,24 @@ export function formatNumber(value) {
     return number === null ? '' : NUMBER_FORMAT.format(number);
 }
 
-export function formatCount(value, singular, plural = `${singular}s`) {
-    const number = finiteNumber(value);
-    if (number === null) {
-        return '';
-    }
-    return `${formatNumber(number)} ${number === 1 ? singular : plural}`;
+/** "Downloads: 1,234", in the page's language; empty when the source reports no number. */
+function statCount(stat, value) {
+    const number = formatNumber(value);
+    return number && formatLocaleSlots(translate(STAT_CAPTIONS[stat]), number);
 }
 
 export function formatResultCount(shown, total) {
     const shownCount = finiteNumber(shown) ?? 0;
     const totalCount = finiteNumber(total);
     if (totalCount !== null) {
-        const resultWord = totalCount === 1 ? 'result' : 'results';
-        return `${formatNumber(shownCount)} of ${formatNumber(totalCount)} ${resultWord}`;
+        return hostT`Results shown: ${formatNumber(shownCount)} of ${formatNumber(totalCount)}`;
     }
-    const resultWord = shownCount === 1 ? 'result' : 'results';
-    return `${formatNumber(shownCount)} ${resultWord} shown`;
+    return hostT`Results shown: ${formatNumber(shownCount)}`;
+}
+
+/** "1,234 tokens", or "1 token" for a single one, in the page's language. */
+export function tokenCount(value) {
+    return formatInterfaceCount('tokens', value, globalThis.SillyTavern?.getContext?.());
 }
 
 export function sortLabel(sort) {
@@ -137,9 +164,9 @@ export function sourceStatLine(sourceId, stats, omit = []) {
     const fields = STAT_FIELDS[sourceId] ?? [];
     return fields
         .filter(([key]) => !omit.includes(key))
-        .map(([key, label]) => formatCount(stats[key], label))
+        .map(([key, stat]) => statCount(stat, stats[key]))
         .filter(Boolean)
-        .join(', ');
+        .join(' · ');
 }
 
 /**
@@ -165,12 +192,12 @@ export function insideRows(inside) {
     if (inside.lorebookEntries === null) {
         add('Lorebook', 'Not reported');
     } else if (inside.lorebookEntries > 0) {
-        add('Lorebook', formatCount(inside.lorebookEntries, 'entry', 'entries'));
+        add('Lorebook entries', formatNumber(inside.lorebookEntries));
     }
     if (inside.alternateGreetings === null) {
         add('Alternate greetings', 'Not reported');
     } else if (inside.alternateGreetings > 0) {
-        add('Alternate greetings', formatCount(inside.alternateGreetings, 'greeting'));
+        add('Alternate greetings', formatNumber(inside.alternateGreetings));
     }
     if (inside.hasSystemPrompt === null) {
         add('System prompt', 'Not reported');
@@ -190,15 +217,15 @@ export function insideRows(inside) {
     if (inside.regexScripts === null) {
         add('Regex scripts', 'Not reported');
     } else if (inside.regexScripts > 0) {
-        add('Regex scripts', formatCount(inside.regexScripts, 'script'));
+        add('Regex scripts', formatNumber(inside.regexScripts));
     }
     if (inside.embeddedAssets === null) {
         add('Embedded assets', 'Not reported');
     } else if (inside.embeddedAssets > 0) {
-        add('Embedded assets', formatCount(inside.embeddedAssets, 'asset'));
+        add('Embedded assets', formatNumber(inside.embeddedAssets));
     }
     if (externalUrlCount(inside) > 0) {
-        add('External URL references', formatCount(externalUrlCount(inside), 'reference'));
+        add('External URL references', formatNumber(externalUrlCount(inside)));
     }
     if (inside.originSite) {
         add('Reported origin', inside.originSite);
@@ -222,13 +249,13 @@ export function insideRows(inside) {
  */
 export function emptyResultMessage(sourceLabel, query, activeFilters = 0) {
     if (query && activeFilters > 0) {
-        return `No results for "${query}" on ${sourceLabel} with these filters. Try removing a filter or broadening the search.`;
+        return hostT`No results for "${query}" on ${sourceLabel} with these filters. Try removing a filter or broadening the search.`;
     }
     if (activeFilters > 0) {
         return `No cards on ${sourceLabel} match these filters. Try removing one.`;
     }
     if (query) {
-        return `No results for "${query}" on ${sourceLabel}. Try a broader search.`;
+        return hostT`No results for "${query}" on ${sourceLabel}. Try a broader search.`;
     }
     return `No cards are currently listed on ${sourceLabel}.`;
 }
@@ -241,7 +268,7 @@ export function emptyResultMessage(sourceLabel, query, activeFilters = 0) {
  * @returns {string}
  */
 export function listOnlyQueryNote(sourceLabel) {
-    return `${sourceLabel} shows its own lists and cannot search by text. Pick a list from the sort menu, or choose another source to search.`;
+    return formatLocaleSlots(translate('${0} shows its own lists and cannot search by text. Pick a list from the sort menu, or choose another source to search.'), sourceLabel);
 }
 
 /**
@@ -256,13 +283,13 @@ export function listOnlyQueryNote(sourceLabel) {
 export function unreachableReason(sourceLabel, reason) {
     switch (reason) {
         case 'forbidden':
-            return `${sourceLabel} refused the request from your Neconyan server.`;
+            return formatLocaleSlots(translate('${0} refused the request from your Neconyan server.'), sourceLabel);
         case 'dns':
-            return `${sourceLabel} could not be found from your Neconyan server.`;
+            return formatLocaleSlots(translate('${0} could not be found from your Neconyan server.'), sourceLabel);
         case 'not_found':
-            return `${sourceLabel} no longer offers the address BotSearcher uses to fetch cards.`;
+            return formatLocaleSlots(translate('${0} no longer offers the address BotSearcher uses to fetch cards.'), sourceLabel);
         default:
-            return `${sourceLabel} is not responding.`;
+            return formatLocaleSlots(translate('${0} is not responding.'), sourceLabel);
     }
 }
 
@@ -272,7 +299,9 @@ export function unreachableReason(sourceLabel, reason) {
  * part the user is being asked to accept.
  */
 export function directRoutingNotice(sourceLabel, reason) {
-    return `${unreachableReason(sourceLabel, reason)} BotSearcher is now requesting ${sourceLabel} from this browser instead, so ${sourceLabel} sees your browser's address rather than the server's. You can turn this off in Extensions > BotSearcher.`;
+    return formatLocaleSlots(
+        translate('${0} BotSearcher is now requesting ${1} from this browser instead, so ${2} sees your browser\'s address rather than the server\'s. You can turn this off in Extensions > BotSearcher.'),
+        unreachableReason(sourceLabel, reason), sourceLabel, sourceLabel);
 }
 
 // ---- URL import via the search box ----
@@ -308,14 +337,14 @@ export function jannyCloudflareHintTitle(sourceId) {
  */
 export function jannyCloudflareHint(sourceId) {
     if (sourceId === 'janitorai') {
-        return 'JanitorAI uses a Cloudflare check (a security check that stops automated visitors) which blocks the Neconyan server until someone passes it. Its lists and card imports both go through a browser window on the Neconyan server. Press "Open JannyAI login window" below, finish the check and sign in to JanitorAI if asked, then press Refresh results.';
+        return uiText('JanitorAI uses a Cloudflare check (a security check that stops automated visitors) which blocks the Neconyan server until someone passes it. Its lists and card imports both go through a browser window on the Neconyan server. Press "Open JannyAI login window" below, finish the check and sign in to JanitorAI if asked, then press Refresh results.');
     }
-    return 'JannyAI uses a Cloudflare check (a security check that stops automated visitors) which blocks the Neconyan server until someone passes it. Searching works without it. Before importing, press "Open JannyAI login window" below and finish the check in that window on the Neconyan server, then import the card. You can also download the card from JannyAI and open it with "Inspect a card file".';
+    return uiText('JannyAI uses a Cloudflare check (a security check that stops automated visitors) which blocks the Neconyan server until someone passes it. Searching works without it. Before importing, press "Open JannyAI login window" below and finish the check in that window on the Neconyan server, then import the card. You can also download the card from JannyAI and open it with "Inspect a card file".');
 }
 
 /** The pasted URL belongs to a source the user has switched off. */
 export function urlImportDisabledMessage(sourceLabel) {
-    return `Turn on ${sourceLabel} under Sources and logins to import cards from this address.`;
+    return hostT`Turn on ${sourceLabel} under Sources and logins to import cards from this address.`;
 }
 
 /** The pasted URL belongs to no source at all. */
@@ -332,7 +361,7 @@ export function searchUnavailableMessage(urlSourceLabels) {
     if (urlSourceLabels.length === 0) {
         return 'No sources are turned on. Press Choose sources to turn one on.';
     }
-    return `No searchable source is enabled. Paste a card URL from ${list(urlSourceLabels)} to review and import it.`;
+    return hostT`No searchable source is enabled. Paste a card URL to review and import it. Sources: ${urlSourceLabels.join(', ')}.`;
 }
 
 /**
@@ -383,28 +412,28 @@ export function searchErrorMessage(error, sourceLabel) {
         case 'janny_restore_failed':
             return accountErrorMessage(error, sourceLabel);
         case 'timeout':
-            return `${sourceLabel} did not respond in time. Try again.`;
+            return formatLocaleSlots(translate('${0} did not respond in time. Try again.'), sourceLabel);
         case 'rate_limited':
             return 'Too many searches. Wait a moment and try again.';
         case 'source_busy':
-            return `${sourceLabel} is busy. Try again shortly.`;
+            return formatLocaleSlots(translate('${0} is busy. Try again shortly.'), sourceLabel);
         case 'source_down':
-            return `${sourceLabel} is not responding.`;
+            return formatLocaleSlots(translate('${0} is not responding.'), sourceLabel);
         case 'direct_blocked':
-            return `${sourceLabel} refused the request from your Neconyan server and from this browser.`;
+            return formatLocaleSlots(translate('${0} refused the request from your Neconyan server and from this browser.'), sourceLabel);
         case 'bad_direct_url':
             return `BotSearcher will not request ${sourceLabel} from an unexpected address.`;
         case 'direct_unsupported':
-            return `${sourceLabel} cannot be requested from this browser.`;
+            return formatLocaleSlots(translate('${0} cannot be requested from this browser.'), sourceLabel);
         case 'http_error':
-            return `${sourceLabel} returned an error. Try again later.`;
+            return formatLocaleSlots(translate('${0} returned an error. Try again later.'), sourceLabel);
         case 'too_large':
-            return `${sourceLabel} sent more data than BotSearcher accepts.`;
+            return formatLocaleSlots(translate('${0} sent more data than BotSearcher accepts.'), sourceLabel);
         case 'bad_cursor':
             return `The ${sourceLabel} result page expired. Start a new search to continue.`;
         case 'bad_json':
         case 'unsafe_json':
-            return `${sourceLabel} sent data BotSearcher could not read. Try again later.`;
+            return formatLocaleSlots(translate('${0} sent data BotSearcher could not read. Try again later.'), sourceLabel);
         default:
             return `Could not connect to ${sourceLabel}.`;
     }
@@ -434,11 +463,11 @@ export function detailErrorMessage(error, sourceLabel) {
         case 'janny_restore_failed':
             return accountErrorMessage(error, sourceLabel);
         case 'timeout':
-            return `${sourceLabel} did not respond in time.`;
+            return formatLocaleSlots(translate('${0} did not respond in time.'), sourceLabel);
         case 'rate_limited':
             return 'Too many requests. Wait a moment and try again.';
         case 'source_busy':
-            return `${sourceLabel} is busy. Try again shortly.`;
+            return formatLocaleSlots(translate('${0} is busy. Try again shortly.'), sourceLabel);
         default:
             return `Could not load this card from ${sourceLabel}.`;
     }
@@ -493,7 +522,9 @@ export function accountErrorMessage(error, sourceLabel = '') {
         default:
             return sourceLabel === 'JannyAI'
                 ? 'Could not update the JannyAI browser session. Refresh status before trying again.'
-                : `Could not update the ${sourceLabel ? `${sourceLabel} account` : 'account'}. Try again.`;
+                : sourceLabel
+                    ? hostT`Could not update the ${formatLocaleSlots(translate('${0} account'), sourceLabel)}. Try again.`
+                    : 'Could not update the account. Try again.';
     }
 }
 
@@ -542,17 +573,17 @@ export function importErrorMessage(error) {
 export function undoErrorMessage(error) {
     switch (error?.code ?? error?.message) {
         case 'character_missing':
-            return 'The character is no longer in your collection.';
+            return translate('The character is no longer in your collection.');
         case 'character_changed':
-            return 'This character changed after import. Undo will not delete your modified copy.';
+            return translate('This character changed after import. Undo will not delete your modified copy.');
         case 'character_unverified':
-            return 'The imported file could not be verified. Undo will not delete an unverified copy.';
+            return translate('The imported file could not be verified. Undo will not delete an unverified copy.');
         case 'generation_active':
-            return 'Stop the current reply before undoing an import.';
+            return translate('Stop the current reply before undoing an import.');
         case 'chat_close_failed':
-            return 'The active chat could not be closed safely. Save or stop the chat, then try Undo again.';
+            return translate('The active chat could not be closed safely. Save or stop the chat, then try Undo again.');
         default:
-            return 'The character could not be removed. Delete it from the character list.';
+            return translate('The character could not be removed. Delete it from the character list.');
     }
 }
 
@@ -563,35 +594,30 @@ export function undoErrorMessage(error) {
 export function bulkImportSummary({ imported, installed, failed, unknown = 0, review = 0, pending = 0, uncertain = 0, replaced = 0, stopped = false }) {
     const parts = [];
     if (installed > 0) {
-        parts.push(`${installed} already in your collection`);
+        parts.push(hostT`Already in your collection: ${installed}`);
     }
     if (failed > 0) {
-        parts.push(`${failed} failed`);
+        parts.push(hostT`Failed: ${failed}`);
     }
     if (unknown > 0) {
-        parts.push(`${unknown} collection ${unknown === 1 ? 'check' : 'checks'} unavailable`);
+        parts.push(hostT`Collection checks unavailable: ${unknown}`);
     }
     if (review > 0) {
-        parts.push(`${review} ${review === 1 ? 'card needs' : 'cards need'} inspection review`);
+        parts.push(hostT`Cards needing inspection review: ${review}`);
     }
     if (uncertain > 0) {
-        parts.push(`${uncertain} ${uncertain === 1 ? 'import outcome' : 'import outcomes'} unconfirmed`);
+        parts.push(hostT`Unconfirmed imports: ${uncertain}`);
     }
     if (replaced > 0) {
-        parts.push(`${replaced} replaced`);
+        parts.push(hostT`Replaced: ${replaced}`);
     }
     if (pending > 0) {
-        parts.push(`${pending} not started`);
+        parts.push(hostT`Not started: ${pending}`);
     }
-    const head = `${stopped ? 'Stopped. ' : ''}Imported ${formatCount(imported, 'card')}.`;
-    return parts.length === 0 ? head : `${head} ${list(parts)}.`;
-}
-
-function list(items) {
-    if (items.length === 1) {
-        return items[0];
-    }
-    return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+    const head = stopped
+        ? hostT`Stopped. Imported: ${formatNumber(imported)}`
+        : formatLocaleSlots(translate('Imported: ${0}', 'scoped.botsearcher.imported'), formatNumber(imported));
+    return [head, ...parts].join(' · ');
 }
 
 export function additionalImportContents(actual, reported) {
@@ -607,31 +633,31 @@ export function additionalImportContents(actual, reported) {
     const reportedFlag = (key) => reported && typeof reported === 'object' && reported[key] === true;
 
     if (actual.lorebookEntries > reportedCount('lorebookEntries')) {
-        notes.push(formatCount(actual.lorebookEntries, 'lorebook entry', 'lorebook entries'));
+        notes.push(formatLocaleSlots(translate('Lorebook entries (${0})', 'scoped.botsearcher.lorebook_entries'), formatNumber(actual.lorebookEntries)));
     }
     if (actual.alternateGreetings > reportedCount('alternateGreetings')) {
-        notes.push(formatCount(actual.alternateGreetings, 'alternate greeting'));
+        notes.push(hostT`Alternate greetings (${formatNumber(actual.alternateGreetings)})`);
     }
     if (actual.hasSystemPrompt && !reportedFlag('hasSystemPrompt')) {
-        notes.push('a system prompt');
+        notes.push(translate('System prompt'));
     }
     if (actual.hasPostHistoryInstructions && !reportedFlag('hasPostHistoryInstructions')) {
-        notes.push('post-history instructions');
+        notes.push(translate('Post-history instructions'));
     }
     if (actual.hasDepthPrompt && !reportedFlag('hasDepthPrompt')) {
-        notes.push('a depth prompt');
+        notes.push(translate('Depth prompt'));
     }
     if (actual.regexScripts > reportedCount('regexScripts')) {
-        notes.push(formatCount(actual.regexScripts, 'regex script'));
+        notes.push(formatLocaleSlots(translate('Regex scripts (${0})', 'scoped.botsearcher.regex_scripts'), formatNumber(actual.regexScripts)));
     }
     if (actual.embeddedAssets > reportedCount('embeddedAssets')) {
-        notes.push(formatCount(actual.embeddedAssets, 'embedded asset'));
+        notes.push(formatLocaleSlots(translate('Embedded assets (${0})', 'scoped.botsearcher.embedded_assets'), formatNumber(actual.embeddedAssets)));
     }
     if (externalUrlCount(actual) > 0) {
-        notes.push(formatCount(externalUrlCount(actual), 'external URL reference'));
+        notes.push(hostT`External URL references (${formatNumber(externalUrlCount(actual))})`);
     }
 
-    return notes.length === 0 ? '' : `The imported card also contains ${list(notes)}.`;
+    return notes.length === 0 ? '' : hostT`The imported card also contains: ${notes.join(' · ')}.`;
 }
 
 /** Compares stable X.Y.Z releases, or returns null for an unknown format. */
@@ -737,7 +763,7 @@ export function intakeSections(inside) {
     // Things that change model input or message processing on their own.
     const automation = [];
     if (inside.regexScripts > 0) {
-        automation.push(row('Regex scripts', formatCount(inside.regexScripts, 'script'), 'warn'));
+        automation.push(row('Regex scripts', formatNumber(inside.regexScripts), 'warn'));
     }
     if (inside.hasSystemPrompt) {
         automation.push(row('System prompt', 'Included'));
@@ -749,7 +775,7 @@ export function intakeSections(inside) {
         automation.push(row('Depth prompt', 'Included'));
     }
     if (inside.macros?.count > 0) {
-        automation.push(row('Macros', macroSummary(inside.macros)));
+        automation.push(row('Macro uses', macroSummary(inside.macros)));
     }
     if (inside.html?.hasScriptOrIframe) {
         automation.push(row('Embedded script or iframe', 'Present', 'warn'));
@@ -770,16 +796,16 @@ export function intakeSections(inside) {
     if (inside.lorebookEntries === null) {
         content.push(row('Lorebook', 'Not reported'));
     } else if (inside.lorebookEntries > 0) {
-        content.push(row('Lorebook', formatCount(inside.lorebookEntries, 'entry', 'entries')));
+        content.push(row('Lorebook entries', formatNumber(inside.lorebookEntries)));
     }
     if (inside.alternateGreetings > 0) {
-        content.push(row('Alternate greetings', formatCount(inside.alternateGreetings, 'greeting')));
+        content.push(row('Alternate greetings', formatNumber(inside.alternateGreetings)));
     }
     if (inside.embeddedAssets > 0) {
-        content.push(row('Embedded assets', formatCount(inside.embeddedAssets, 'asset')));
+        content.push(row('Embedded assets', formatNumber(inside.embeddedAssets)));
     }
     if (inside.tagCount > 0) {
-        content.push(row('Tags', formatCount(inside.tagCount, 'tag')));
+        content.push(row('Tags', formatNumber(inside.tagCount)));
     }
     if (externalUrlCount(inside) > 0) {
         content.push(row('External URLs', externalUrlSummary(inside.externalUrls)));
@@ -789,10 +815,10 @@ export function intakeSections(inside) {
     // Things worth a second look before starting a chat.
     const findings = [];
     for (const hit of inside.privateInfo ?? []) {
-        findings.push(row(privateInfoLabel(hit.kind), `${hit.redacted} in ${fieldLabel(hit.field)}`, 'warn'));
+        findings.push(row(privateInfoLabel(hit.kind), `${hit.redacted} · ${fieldLabel(hit.field)}`, 'warn'));
     }
     for (const problem of inside.malformed ?? []) {
-        findings.push(row(fieldLabel(problem.field), problem.problem, 'note'));
+        findings.push(row(fieldLabel(problem.field), PROBLEM_CAPTIONS.includes(problem.problem) ? translate(problem.problem) : problem.problem, 'note'));
     }
     section('Worth checking', findings);
 
@@ -803,20 +829,29 @@ function macroSummary(macros) {
     const identifiers = (Array.isArray(macros.names) ? macros.names : [])
         .filter((name) => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name));
     const names = identifiers.slice(0, 6).map((name) => `{{${name}}}`);
-    const count = formatCount(macros.count, 'use');
-    return names.length === 0 ? count : `${count}: ${names.join(', ')}${identifiers.length > names.length ? '...' : ''}`;
+    const count = formatNumber(macros.count);
+    return names.length === 0 ? count : `${count} · ${names.join(', ')}${identifiers.length > names.length ? '...' : ''}`;
 }
 
 function htmlSummary(html) {
     const fields = (html.fields ?? []).slice(0, 4).map(fieldLabel);
-    return fields.length === 0 ? 'Present' : `In ${list(fields)}`;
+    return fields.length === 0 ? 'Present' : fields.join(', ');
 }
 
 function externalUrlSummary(externalUrls) {
     const hosts = (externalUrls.hosts ?? []).slice(0, 4);
-    const count = formatCount(externalUrls.count, 'reference');
-    return hosts.length === 0 ? count : `${count}: ${hosts.join(', ')}${externalUrls.hosts.length > hosts.length ? '...' : ''}`;
+    const count = formatNumber(externalUrls.count);
+    return hosts.length === 0 ? count : `${count} · ${hosts.join(', ')}${externalUrls.hosts.length > hosts.length ? '...' : ''}`;
 }
+
+/** What the server's inspection says about a misshapen field (findMalformed in server/cardbytes.js). */
+const PROBLEM_CAPTIONS = Object.freeze([
+    uiText('should be text'),
+    uiText('should be an array'),
+    uiText('should be an object'),
+    uiText('does not match the declared spec'),
+    uiText('is not a field in this card format'),
+]);
 
 const PRIVATE_INFO_LABELS = Object.freeze({
     email: 'Email address',
@@ -833,24 +868,29 @@ function privateInfoLabel(kind) {
 }
 
 const FIELD_LABELS = Object.freeze({
-    description: 'the description',
-    personality: 'the personality',
-    scenario: 'the scenario',
-    first_mes: 'the first message',
-    mes_example: 'the example messages',
-    system_prompt: 'the system prompt',
-    post_history_instructions: 'the post-history instructions',
-    creator_notes: "the creator's notes",
-    alternate_greetings: 'the alternate greetings',
-    character_book: 'the lorebook',
-    extensions: 'the extension data',
-    spec_version: 'the card format version',
-    card: 'the card',
+    description: 'Description',
+    personality: 'Personality',
+    scenario: 'Scenario',
+    first_mes: 'First message',
+    mes_example: 'Example messages',
+    system_prompt: 'System prompt',
+    post_history_instructions: 'Post-history instructions',
+    creator_notes: "Creator's notes",
+    alternate_greetings: 'Alternate greetings',
+    character_book: 'Lorebook',
+    tags: 'Tags',
+    creator: 'Creator',
+    character_version: 'Character version',
+    group_only_greetings: 'Group-only greetings',
+    assets: 'Embedded assets',
+    extensions: 'Extension data',
+    spec_version: 'Card format version',
+    card: 'Card',
 });
 
 function fieldLabel(field) {
     return Object.prototype.hasOwnProperty.call(FIELD_LABELS, field)
-        ? FIELD_LABELS[field]
+        ? translate(FIELD_LABELS[field])
         : String(field ?? '').replace(/_/g, ' ');
 }
 
@@ -858,7 +898,9 @@ function fieldLabel(field) {
 export function intakeIdentity(inside) {
     const parts = [];
     if (inside?.specVersion) {
-        parts.push(SPEC_LABELS[inside.specVersion] ?? inside.specVersion);
+        parts.push(Object.prototype.hasOwnProperty.call(SPEC_LABELS, inside.specVersion)
+            ? translate(SPEC_LABELS[inside.specVersion])
+            : inside.specVersion);
     }
     if (finiteNumber(inside?.byteSize) !== null) {
         parts.push(formatBytes(inside.byteSize));
@@ -881,7 +923,7 @@ export function formatBytes(value) {
         return '';
     }
     if (bytes < 1024) {
-        return `${bytes} bytes`;
+        return formatLocaleSlots(translate('${0} bytes'), bytes);
     }
     if (bytes < 1024 * 1024) {
         return `${Math.round(bytes / 1024)} KB`;
@@ -892,25 +934,25 @@ export function formatBytes(value) {
 /** How the installed copy compares, or that there is not one. */
 export function duplicateMessage(match) {
     if (!match) {
-        return 'This card is not in your collection.';
+        return translate('This card is not in your collection.');
     }
     // Not knowing is its own answer. Reporting it as "not installed" would be a
     // false all-clear, and duplicates are one of the things this screen is for.
     if (match.unknown === true) {
-        return 'BotSearcher could not read your collection, so it cannot say whether this card is already in it.';
+        return translate('BotSearcher could not read your collection, so it cannot say whether this card is already in it.');
     }
     if (Array.isArray(match.matches)) {
         return match.matches.length === 1
             ? duplicateMessage(match.matches[0])
-            : `${formatCount(match.matches.length, 'installed copy', 'installed copies')} have this name. Choose a copy below to compare or replace.`;
+            : hostT`Installed copies with this name: ${formatNumber(match.matches.length)}. Choose a copy below to compare or replace.`;
     }
     if (!Array.isArray(match.differences)) {
-        return `Already in your collection as "${match.name}". Its contents could not be compared.`;
+        return hostT`Already in your collection as "${match.name}". Its contents could not be compared.`;
     }
     if (match.differences.length === 0) {
-        return `Already in your collection as "${match.name}". The compared fields and counts match.`;
+        return hostT`Already in your collection as "${match.name}". The compared fields and counts match.`;
     }
-    return `Already in your collection as "${match.name}", with a different ${list(match.differences)}.`;
+    return hostT`Already in your collection as "${match.name}". Differs in: ${match.differences.map((label) => translate(label)).join(', ')}.`;
 }
 
 /** What clean import will do to THIS card, itemised. */
@@ -919,23 +961,23 @@ export function cleanPlan(inside) {
         return [];
     }
     if (inside.scan?.complete !== true) {
-        return ['regex scripts, unrecognised extension blocks, fields outside the card format and matching personal details where present'];
+        return [translate('Regex scripts, unrecognised extension blocks, fields outside the card format and matching personal details where present')];
     }
 
     const items = [];
     if (inside.regexScripts > 0) {
-        items.push(formatCount(inside.regexScripts, 'regex script'));
+        items.push(formatLocaleSlots(translate('Regex scripts (${0})', 'scoped.botsearcher.regex_scripts'), formatNumber(inside.regexScripts)));
     }
     const unknown = inside.extensions?.unknown ?? [];
     if (unknown.length > 0) {
-        items.push(`${formatCount(unknown.length, 'unrecognised extension block')} (${unknown.slice(0, 3).join(', ')})`);
+        items.push(hostT`Unrecognised extension blocks (${formatNumber(unknown.length)}: ${unknown.slice(0, 3).join(', ') + (unknown.length > 3 ? '...' : '')})`);
     }
     const unrecognized = (inside.malformed ?? []).filter((problem) => problem.problem === 'is not a field in this card format');
     if (unrecognized.length > 0) {
-        items.push(formatCount(unrecognized.length, 'field outside the card format'));
+        items.push(hostT`Fields outside the card format (${formatNumber(unrecognized.length)})`);
     }
     if ((inside.privateInfo ?? []).length > 0) {
-        items.push(formatCount(inside.privateInfo.length, 'personal detail'));
+        items.push(formatLocaleSlots(translate('Personal details (${0})', 'scoped.botsearcher.personal_details'), formatNumber(inside.privateInfo.length)));
     }
     return items;
 }
@@ -944,27 +986,27 @@ export function cleanPlan(inside) {
 export function cleanKeeps(inside) {
     const keeps = [];
     if (inside?.lorebookEntries > 0) {
-        keeps.push(formatCount(inside.lorebookEntries, 'lorebook entry', 'lorebook entries'));
+        keeps.push(formatLocaleSlots(translate('Lorebook entries (${0})', 'scoped.botsearcher.lorebook_entries'), formatNumber(inside.lorebookEntries)));
     }
     if (inside?.alternateGreetings > 0) {
-        keeps.push(formatCount(inside.alternateGreetings, 'greeting'));
+        keeps.push(formatLocaleSlots(translate('Greetings (${0})', 'scoped.botsearcher.greetings'), formatNumber(inside.alternateGreetings)));
     }
     if (inside?.hasSystemPrompt) {
-        keeps.push('the system prompt');
+        keeps.push(translate('System prompt'));
     }
     if (inside?.hasPostHistoryInstructions) {
-        keeps.push('post-history instructions');
+        keeps.push(translate('Post-history instructions'));
     }
     if (inside?.hasDepthPrompt) {
-        keeps.push('the depth prompt');
+        keeps.push(translate('Depth prompt'));
     }
     if (inside?.macros?.count > 0) {
-        keeps.push('macros in retained fields');
+        keeps.push(translate('Macros in retained fields'));
     }
     if (inside?.html?.hasScriptOrIframe) {
-        keeps.push('embedded scripts or iframes in retained fields');
+        keeps.push(translate('Embedded scripts or iframes in retained fields'));
     } else if (inside?.html?.count > 0) {
-        keeps.push('HTML formatting in retained fields');
+        keeps.push(translate('HTML formatting in retained fields'));
     }
     return keeps;
 }
@@ -987,9 +1029,9 @@ export function tokenFootprint(counts) {
     }
 
     const rows = [];
-    const row = (label, value, suffix = '') => {
+    const row = (label, value) => {
         if (typeof value === 'number') {
-            rows.push({ label, value: `${formatNumber(value)} tokens${suffix}` });
+            rows.push({ label, value: tokenCount(value) });
         }
     };
 
@@ -998,21 +1040,28 @@ export function tokenFootprint(counts) {
     row('Example messages', counts.examples);
 
     if (counts.lorebook === null) {
-        rows.push({ label: 'Lorebook', value: 'None in this card' });
+        rows.push({ label: 'Lorebook', value: translate('None in this card') });
     } else if (counts.lorebook?.measured !== true) {
-        rows.push({ label: 'Lorebook', value: 'Too large to measure' });
+        rows.push({ label: 'Lorebook', value: translate('Too large to measure') });
     } else {
-        if (counts.lorebook.alwaysEntries > 0) {
-            row(
-                'Lorebook, always on',
-                counts.lorebook.always,
-                ` across ${formatCount(counts.lorebook.alwaysEntries, 'entry', 'entries')}`,
-            );
+        if (counts.lorebook.alwaysEntries > 0 && typeof counts.lorebook.always === 'number') {
+            rows.push({
+                label: 'Lorebook, always on',
+                value: formatLocaleSlots(
+                    translate('${0} tokens · Entries: ${1}'),
+                    formatNumber(counts.lorebook.always),
+                    formatNumber(counts.lorebook.alwaysEntries),
+                ),
+            });
         }
         if (counts.lorebook.conditionalEntries > 0) {
             rows.push({
                 label: 'Lorebook, only when triggered',
-                value: `up to ${formatNumber(counts.lorebook.conditional)} tokens across ${formatCount(counts.lorebook.conditionalEntries, 'entry', 'entries')}`,
+                value: formatLocaleSlots(
+                    translate('Up to ${0} tokens · Entries: ${1}'),
+                    formatNumber(counts.lorebook.conditional),
+                    formatNumber(counts.lorebook.conditionalEntries),
+                ),
             });
         }
     }
@@ -1176,14 +1225,14 @@ export function intakeCompletionMessage(receipt) {
 export const NAMED_SEARCH_COPY = Object.freeze({
     title: 'Named searches',
     optIn: 'Save named searches in Neconyan profile settings',
-    privacy: 'Separate from search history. Names, search terms and filter values may be included in profile backups. Do not include private details in them. Card URLs, login fields and card contents are not saved. Turning this off clears all named searches.',
+    privacy: uiText('Separate from search history. Names, search terms and filter values may be included in profile backups. Do not include private details in them. Card URLs, login fields and card contents are not saved. Turning this off clears all named searches.'),
     name: 'Search name',
     save: 'Save search',
     load: 'Load search',
     remove: 'Delete search',
     clear: 'Clear all named searches',
     empty: 'No named searches',
-    disabled: 'Turn on named searches under Extensions > BotSearcher to save a search.',
+    disabled: uiText('Turn on named searches under Extensions > BotSearcher to save a search.'),
     invalid: 'Enter a name and a search without URLs or login details.',
     full: 'You can save up to 20 named searches. Delete one or replace an existing name.',
     saved: 'Search saved.',

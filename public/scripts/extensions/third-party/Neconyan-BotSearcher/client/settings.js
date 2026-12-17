@@ -36,6 +36,7 @@ import {
     subscribeSaucepanAccount,
 } from './account.js';
 import { accountErrorMessage, NAMED_SEARCH_COPY } from './copy.js';
+import { uiText } from '../../../../ui-text.js';
 
 const PAGE_SIZES = [12, 24, 48];
 
@@ -512,7 +513,7 @@ export async function mountSettings() {
         setText(history, history.disabled ? 'No saved history' : `Clear search history (${value.queryHistory.length})`);
         const named = content.querySelector('#sbbs_clear_named_searches');
         named.disabled = value.namedSearches.length === 0;
-        setText(named, named.disabled ? NAMED_SEARCH_COPY.empty : `${NAMED_SEARCH_COPY.clear} (${value.namedSearches.length})`);
+        setText(named, named.disabled ? NAMED_SEARCH_COPY.empty : `Clear all named searches (${value.namedSearches.length})`);
     };
     const unsubscribeSettings = subscribeSettings(refreshControls);
     const refreshOnOpen = () => requestAnimationFrame(() => {
@@ -994,7 +995,7 @@ export function jannyBrowserControl(idPrefix = 'sbbs_janny', capability = null) 
     const recoveryNote = el(
         'span',
         'sbbs-setting-note',
-        'Refresh status retries restoring the JanitorAI settings. If the window is closed, reopen it, sign in to the same JanitorAI account, then refresh status. The recovery copy exists only in server memory. Do not restart Neconyan until recovery succeeds. If a restart is unavoidable, manually restore the API and generation settings in JanitorAI before another private import.',
+        uiText('Refresh status retries restoring the JanitorAI settings. If the window is closed, reopen it, sign in to the same JanitorAI account, then refresh status. The recovery copy exists only in server memory. Do not restart Neconyan until recovery succeeds. If a restart is unavoidable, manually restore the API and generation settings in JanitorAI before another private import.'),
     );
     wrapper.append(heading, status, login, refresh, logout, note, recoveryNote);
 
@@ -1139,7 +1140,7 @@ function sourceList(sources) {
         if (source.capabilities?.search !== true && source.capabilities?.urlImport === true) {
             row.append(el('small', 'sbbs-source-note', 'URL import only, no catalog search'));
         } else if (source.tier > DEFAULT_MAX_TIER) {
-            row.append(el('small', 'sbbs-source-note', 'limited public catalog'));
+            row.append(el('small', 'sbbs-source-note', uiText('limited public catalog')));
         }
         if (source.state === 'down') {
             row.append(el('small', 'sbbs-source-note', 'unavailable'));

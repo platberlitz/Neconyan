@@ -8,14 +8,19 @@
  * benefit in a "pick a card" flow.
  */
 
-import { el, setText, setImgSafe, setLinkSafe } from './render.js';
+import { asWritten, el, setText, setImgSafe, setLinkSafe } from './render.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import { postRouted, thumbSrc } from './api.js';
 import { getSettings, simpleModeActive, skipsReview } from './settings.js';
 import { noteBotbooruAccountError } from './account.js';
 import {
+    cardName,
     detailErrorMessage,
+    hostT,
     insideRows,
     sourceStatLine,
+    translate,
 } from './copy.js';
 
 /**
@@ -95,7 +100,7 @@ export async function showDetail(container, summary, source, onBack, options = {
     }
 
     loading.className = 'sbbs-visually-hidden';
-    setText(loading, `Details loaded for ${card.name || 'Untitled'}.`);
+    setText(asWritten(loading), hostT`Details loaded for ${cardName(card)}.`);
 
     const body = el('div', 'sbbs-detail-body');
 
@@ -117,7 +122,7 @@ export async function showDetail(container, summary, source, onBack, options = {
                 };
                 // A real button, so revealing works by keyboard too; the
                 // blurred artwork itself is the natural pointer target.
-                const reveal = el('button', 'sbbs-reveal', `Show ${rating.reveal} image`);
+                const reveal = el('button', 'sbbs-reveal', rating.reveal);
                 reveal.type = 'button';
                 reveal.addEventListener('click', show, { once: true });
                 figure.addEventListener('click', (event) => {
@@ -136,13 +141,14 @@ export async function showDetail(container, summary, source, onBack, options = {
 
     // ---- identity ----
     const identity = el('div', 'sbbs-detail-identity');
-    identity.append(el('h2', 'sbbs-detail-name', card.name || 'Untitled'));
+    const name = el('h2', 'sbbs-detail-name', cardName(card));
+    identity.append(card.name ? asWritten(name) : name);
 
     const meta = el('div', 'sbbs-detail-meta');
     const rating = ratingOf(card);
     meta.append(el('span', `sbbs-chip sbbs-rating-${rating.value}`, rating.label));
     if (card.creator) {
-        meta.append(el('span', 'sbbs-chip', `by ${card.creator}`));
+        meta.append(asWritten(el('span', 'sbbs-chip', formatLocaleSlots(translate('by ${0}', 'scoped.botsearcher.by_creator'), card.creator))));
     }
     if (card.pageUrl) {
         const link = document.createElement('a');
@@ -158,7 +164,7 @@ export async function showDetail(container, summary, source, onBack, options = {
 
     const intro = card.tagline || summary.tagline;
     if (intro) {
-        identity.append(el('p', 'sbbs-detail-intro', intro));
+        identity.append(asWritten(el('p', 'sbbs-detail-intro', intro)));
     }
     body.prepend(identity);
 
@@ -179,12 +185,12 @@ export async function showDetail(container, summary, source, onBack, options = {
         const tagRow = el('div', 'sbbs-tags');
         for (const tag of card.tags) {
             if (!canFilter) {
-                tagRow.append(el('span', 'sbbs-tag', tag));
+                tagRow.append(asWritten(el('span', 'sbbs-tag', tag)));
                 continue;
             }
-            const button = el('button', 'sbbs-tag sbbs-tag-button', tag);
+            const button = asWritten(el('button', 'sbbs-tag sbbs-tag-button', tag));
             button.type = 'button';
-            button.setAttribute('aria-label', `Search ${source.label} for tag ${tag}`);
+            button.setAttribute('aria-label', hostT`Search ${source.label} for tag ${tag}`);
             button.addEventListener('click', () => onTag(tag));
             tagRow.append(button);
         }
@@ -212,15 +218,15 @@ export async function showDetail(container, summary, source, onBack, options = {
         main.append(el('h3', 'sbbs-detail-subhead', source.capabilities?.detail === false
             ? 'Description (listing excerpt)'
             : 'Description'));
-        main.append(el('div', 'sbbs-description', card.description));
+        main.append(asWritten(el('div', 'sbbs-description', card.description)));
     }
     if (card.firstMessage) {
         main.append(el('h3', 'sbbs-detail-subhead', 'First message'));
-        main.append(el('div', 'sbbs-description', card.firstMessage));
+        main.append(asWritten(el('div', 'sbbs-description', card.firstMessage)));
     }
     if (card.creatorNotes) {
         main.append(el('h3', 'sbbs-detail-subhead', "Creator's notes"));
-        main.append(el('div', 'sbbs-description', card.creatorNotes));
+        main.append(asWritten(el('div', 'sbbs-description', card.creatorNotes)));
     }
 
     body.append(main);
@@ -240,12 +246,12 @@ function isExpectedDetail(card, summary, source) {
 
 function ratingOf(card) {
     if (card?.contentRating === 'sfw') {
-        return { value: 'sfw', label: 'SFW', reveal: 'SFW' };
+        return { value: 'sfw', label: 'SFW' };
     }
     if (card?.contentRating === 'sensitive') {
-        return { value: 'sensitive', label: 'Sensitive content', reveal: 'sensitive' };
+        return { value: 'sensitive', label: 'Sensitive content', reveal: 'Show sensitive image' };
     }
-    return { value: 'unknown', label: 'Content rating not reported', reveal: 'unrated' };
+    return { value: 'unknown', label: 'Content rating not reported', reveal: 'Show unrated image' };
 }
 
 /**
@@ -303,7 +309,7 @@ function actionBar(card, source, onIntake, skipReview) {
     bar.append(el('p', 'sbbs-trust-note', simpleModeActive()
         ? 'Cards come from third-party sites. Simple Mode adds this one and opens its chat straight away, without a report of its contents.'
         : skipReview
-        ? 'Cards come from third-party sites. The review screen is off under Extensions > BotSearcher, so this adds the card without a report of its contents.'
+        ? uiText('Cards come from third-party sites. The review screen is off under Extensions > BotSearcher, so this adds the card without a report of its contents.')
         : 'Cards come from third-party sites. The next screen reports what is inside this one before anything is added to your collection.'));
     return bar;
 }

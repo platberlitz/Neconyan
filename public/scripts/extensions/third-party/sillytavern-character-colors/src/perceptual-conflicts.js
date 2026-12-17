@@ -1,6 +1,7 @@
 // perceptual-conflicts.js - gradient sampling and generic visual conflict reports.
 import { COLOR_VISION_MODES, normalizeColorVisionSimulation, simulateColorVision } from './color-vision.js';
 import { MAX_GRADIENT_RAMP_SAMPLES, MAX_GRADIENT_UNIFORM_SAMPLES, colorToOklab, oklabDistance, sampleGradientRamp } from './gradients.js';
+import { t, translate, viewingModeName } from './localize.js';
 
 export const PERCEPTUAL_CONFLICT_REPORT_VERSION = 'dc-perceptual-conflict-v1';
 export const PERCEPTUAL_CONFLICT_THRESHOLDS = Object.freeze({
@@ -179,8 +180,8 @@ function copyIdentity(item) {
 }
 
 function describeViewingCondition(simulation) {
-    if (simulation.mode === 'none') return 'normal color vision';
-    return `${simulation.mode} simulation at ${Math.round(simulation.severity * 100)}% severity`;
+    if (simulation.mode === 'none') return translate('Normal color vision');
+    return t`${viewingModeName(simulation.mode)} simulation at ${Math.round(simulation.severity * 100)}% severity`;
 }
 
 export function createPerceptualConflictReport(value, options = {}) {
@@ -281,7 +282,7 @@ export function createPerceptualConflictReport(value, options = {}) {
                     left: { ...closest.left },
                     right: { ...closest.right },
                 },
-                narration: `${left.label} and ${right.label} may be difficult to distinguish under ${describeViewingCondition(simulation)}.`,
+                narration: t`${left.label} and ${right.label} may be difficult to distinguish. Viewing mode: ${describeViewingCondition(simulation)}.`,
             });
         }
         if (comparisonCount < possibleComparisonCount) comparisonsTruncated = true;

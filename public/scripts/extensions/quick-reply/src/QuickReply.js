@@ -11,11 +11,14 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
 import { SlashCommandParserError } from '../../../slash-commands/SlashCommandParserError.js';
 import { SlashCommandScope } from '../../../slash-commands/SlashCommandScope.js';
 import { accountStorage } from '../../../util/AccountStorage.js';
+import { translate } from '../../../i18n.js';
+import { uiText } from '../../../ui-text.js';
 import { debounce, delay, getSortableDelay, showFontAwesomePicker } from '../../../utils.js';
 import { log, warn } from './shared.js';
 import { QuickReplyContextLink } from './QuickReplyContextLink.js';
 import { QuickReplySet } from './QuickReplySet.js';
 import { getUniqueQuickReplySetsByName } from './quick-reply-set-list.js';
+import { isQuickReplyTemplateTitle, QUICK_REPLY_TEMPLATES } from './quick-reply-templates.js';
 import { ContextMenu } from './ui/ctx/ContextMenu.js';
 
 export class QuickReply {
@@ -92,9 +95,14 @@ export class QuickReply {
         this.dom?.remove();
         this.dom = null;
     }
+    /** A tooltip the person wrote shows as written; a ready-made one still translates. */
+    updateTooltip() {
+        this.dom.title = this.title || this.message;
+        this.dom.toggleAttribute('data-i18n-ignore', !isQuickReplyTemplateTitle(this.title));
+    }
     updateRender() {
         if (!this.dom) return;
-        this.dom.title = this.title || this.message;
+        this.updateTooltip();
         if (this.icon) {
             this.domIcon.classList.remove('qr--hidden');
             if (this.showLabel) this.domLabel.classList.remove('qr--hidden');
@@ -116,7 +124,7 @@ export class QuickReply {
                 if (this.hasContext) {
                     root.classList.add('qr--hasCtx');
                 }
-                root.title = this.title || this.message;
+                this.updateTooltip();
                 root.addEventListener('contextmenu', (evt) => {
                     log('contextmenu', this, this.hasContext);
                     if (this.hasContext) {
@@ -151,7 +159,8 @@ export class QuickReply {
                 const expander = document.createElement('div'); {
                     expander.classList.add('qr--button-expander');
                     expander.textContent = '⋮';
-                    expander.title = 'Open context menu';
+                    // The button may be marked, so its own tooltip is translated here.
+                    expander.title = translate('Open context menu');
                     expander.addEventListener('click', (evt) => {
                         evt.stopPropagation();
                         evt.preventDefault();
@@ -515,6 +524,9 @@ export class QuickReply {
                                 const lbl = document.createElement('div'); {
                                     lbl.classList.add('qr--label');
                                     lbl.textContent = qr.label;
+                                    // A ready-made button's label still translates.
+                                    const isReadyMade = QUICK_REPLY_TEMPLATES.some(template => template.replies.some(reply => reply.label === qr.label && reply.title === qr.title));
+                                    if (!isReadyMade) lbl.setAttribute('data-i18n-ignore', '');
                                     item.append(lbl);
                                 }
                                 const id = document.createElement('div'); {
@@ -524,6 +536,7 @@ export class QuickReply {
                                 }
                                 const mes = document.createElement('div'); {
                                     mes.classList.add('qr--message');
+                                    mes.setAttribute('data-i18n-ignore', '');
                                     mes.textContent = qr.message;
                                     item.append(mes);
                                 }
@@ -954,7 +967,7 @@ export class QuickReply {
             const tpl = dom.querySelector('#qr--ctxItem');
             const linkList = dom.querySelector('#qr--ctxEditor');
             const fillQrSetSelect = (/**@type {HTMLSelectElement}*/select, /**@type {QuickReplyContextLink}*/ link) => {
-                const placeholder = { name: 'Select a QR set' };
+                const placeholder = { name: uiText('Select a QR set') };
                 [placeholder, ...getUniqueQuickReplySetsByName(QuickReplySet.list).toSorted((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))].forEach(qrs => {
                     const opt = document.createElement('option'); {
                         opt.value = qrs.name;

@@ -1,5 +1,7 @@
 // Shared by the browser and bundled server: no host, filesystem or DOM access.
 import { POST_MAX_CHARS, REPLY_MAX_CHARS, reconcileInteractions } from './core.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 
 const isRecord = value => value !== null && typeof value === 'object'
     && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
@@ -49,16 +51,16 @@ function imageUrl(value) {
 /** Bad envelopes fail closed; usable old rows are repaired without changing their source. */
 export function normalizeFeed(raw) {
     if (!isRecord(raw) || !Array.isArray(own(raw, 'posts')) || !Array.isArray(own(raw, 'interactions'))) {
-        throw new Error('The saved data is not a Meower timeline.');
+        throw new Error(uiText('The saved data is not a Meower timeline.'));
     }
     const version = own(raw, 'version');
     if (version !== undefined && version !== 1) {
         throw new Error(typeof version === 'number' && version > 1
-            ? 'The saved timeline is from a newer version of Meower.' : 'The saved timeline is damaged.');
+            ? uiText('The saved timeline is from a newer version of Meower.') : uiText('The saved timeline is damaged.'));
     }
     const epoch = own(raw, 'epoch');
     if (epoch !== undefined && (typeof epoch !== 'string' || epoch.length > 120)) {
-        throw new Error('The saved timeline has a damaged reset marker.');
+        throw new Error(uiText('The saved timeline has a damaged reset marker.'));
     }
 
     const posts = [];
@@ -139,7 +141,7 @@ function same(a, b) {
 }
 
 function conflict(path) {
-    throw new Error(`${path.join('.')} changed on another device. Your local changes have been kept.`);
+    throw new Error(formatLocaleSlots(uiText('${0} changed on another device. Your local changes have been kept.'), path.join('.')));
 }
 
 function mergeValue(base, local, remote, path) {
@@ -215,11 +217,11 @@ export function mergeStore(base, local, remote, { discardableInteractions = {} }
         for (const feed of Object.values(store.feeds)) {
             if (!isRecord(feed) || feed.version !== 1 || !Array.isArray(feed.posts) || !Array.isArray(feed.interactions)
                 || (own(feed, 'epoch') !== undefined && (typeof feed.epoch !== 'string' || feed.epoch.length > 120))) {
-                throw new Error('The saved timeline is damaged or from a newer version of Meower.');
+                throw new Error(uiText('The saved timeline is damaged or from a newer version of Meower.'));
             }
         }
         if (own(store, 'account') !== undefined && own(remote, 'account') !== undefined && store.account !== remote.account) {
-            throw new Error('The signed-in account changed. This draft belongs to the previous account.');
+            throw new Error(uiText('The signed-in account changed. This draft belongs to the previous account.'));
         }
     }
 

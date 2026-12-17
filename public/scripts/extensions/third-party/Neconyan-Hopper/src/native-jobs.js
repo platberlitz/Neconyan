@@ -1,3 +1,5 @@
+import { uiText } from '../../../../ui-text.js';
+
 // The page submits and observes. Only the server performs generation and commits activity.
 export function createMeowerJobClient({ request, listJobs, observeJob, cancelJob, account, uuid, pendingStorage, prepareInput = input => input }) {
     return async function run(kind, input, { signal, manual = false, onSnapshot = async () => {} } = {}) {
@@ -7,8 +9,8 @@ export function createMeowerJobClient({ request, listJobs, observeJob, cancelJob
         const retained = pendingStorage.getItem(storageKey);
         let pending;
         if (retained) {
-            try { pending = JSON.parse(retained); } catch { throw new Error('The pending Meower operation needs recovery.'); }
-            if (!pending || typeof pending !== 'object' || (!pending.jobId && typeof pending.submissionKey !== 'string')) throw new Error('The pending Meower operation needs recovery.');
+            try { pending = JSON.parse(retained); } catch { throw new Error(uiText('The pending Meower operation needs recovery.')); }
+            if (!pending || typeof pending !== 'object' || (!pending.jobId && typeof pending.submissionKey !== 'string')) throw new Error(uiText('The pending Meower operation needs recovery.'));
         }
         const jobs = await listJobs({ account });
         signal?.throwIfAborted();
@@ -16,7 +18,7 @@ export function createMeowerJobClient({ request, listJobs, observeJob, cancelJob
             && (kind !== 'profile' || job.intent?.plan?.input?.mode === input.mode && (input.mode !== 'character' || job.intent.plan.input.accountKey === input.accountKey));
         let job = pending?.jobId ? jobs.find(job => job.id === pending.jobId && matches(job))
             : !pending && jobs.find(job => matches(job) && ['queued', 'running', 'waiting'].includes(job.state));
-        if (pending?.jobId && !job) throw new Error('The accepted Meower job is no longer available. It will not be repeated.');
+        if (pending?.jobId && !job) throw new Error(uiText('The accepted Meower job is no longer available. It will not be repeated.'));
         // Only a visible user action can create a replacement. Artifacts and final
         // eligibility are checked by the server under its Jobs acceptance lock.
         if (manual && job && ['failed', 'cancelled'].includes(job.state) && job.recoverability !== 'unknown-outcome') {
@@ -43,7 +45,7 @@ export function createMeowerJobClient({ request, listJobs, observeJob, cancelJob
         const cancel = () => {
             if (signal?.reason === 'user-stop') {
                 cancellation ??= cancelJob(job.id, { account }).catch(cause => {
-                    throw Object.assign(new Error('Stop could not be saved. The server may still be working; reopen Meower to try Stop again.', { cause }), { code: 'MEOWER_STOP_FAILED' });
+                    throw Object.assign(new Error(uiText('Stop could not be saved. The server may still be working; reopen Meower to try Stop again.'), { cause }), { code: 'MEOWER_STOP_FAILED' });
                 });
                 // The observation promise reports this failure, including acceptance after Stop.
                 void cancellation.catch(() => {});
@@ -57,8 +59,10 @@ export function createMeowerJobClient({ request, listJobs, observeJob, cancelJob
                     onDone: async finished => {
                         if (finished.state !== 'completed') {
                             const review = finished.recoverability === 'unknown-outcome' || finished.state === 'interrupted'
-                                ? ' Review it in Jobs before retrying.' : '';
-                            reject(Object.assign(new Error((finished.error?.message || `Meower work ${finished.state}.`) + review), {
+                                ? uiText('Review it in Jobs before retrying.') : '';
+                            const error = new Error((finished.error?.message || `Meower work ${finished.state}.`) + (review && ` ${review}`));
+                            if (review) error.messageParts = [error.message.slice(0, -review.length - 1), review];
+                            reject(Object.assign(error, {
                                 jobId: job.id, state: finished.state, recoverability: finished.recoverability,
                                 resume: finished.resume, recoveryStep: finished.recoveryStep, recoverySteps: finished.recoverySteps,
                                 code: finished.error?.code, status: finished.error?.status,
