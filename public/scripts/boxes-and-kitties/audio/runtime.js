@@ -67,7 +67,6 @@ function ramp(context, param, value, ms) {
     }
 }
 
-/** One sound system per session. Music waits for the first tap and stays silent when a file is missing. */
 export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {}) {
     const { root, signal } = state;
     const fromAccount = state.look?.values?.audio;
@@ -106,7 +105,6 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
     let cues = null;
     let cuesReady = null;
     let custom = null;
-    // Effects load after the first tap.
     const loadCues = () => (cuesReady ||= import('./cues.js').then(mod => {
         if (disposed) return null;
         cues = mod.createCuePlayer({ context: () => context, bus: () => sfxBus, signal });
@@ -508,6 +506,7 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
             listener(api.snapshot());
             return () => listeners.delete(listener);
         },
+        voice: () => import('./voice.js').then(mod => mod.mountVoice(state, api, () => context && { context, bus: voiceBus, duck: duckBus })),
         view(name) {
             if (disposed) return;
             adoptAccount();
@@ -519,6 +518,7 @@ export function createAudio(state, loadStyles = () => Promise.resolve(), nav = {
                 turnCount = 0;
             }
             chooseMusic();
+            if (/^(table|ending)$/.test(screen)) api.voice().catch(noop);
             if (screen === 'hall') void import('../components/optional-prompt.js').then(mod => mod.mountOptionalPrompt({ state, audio: api, loadStyles, nav })).catch(noop);
         },
         cue(type, data = {}) {

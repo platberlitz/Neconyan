@@ -2093,6 +2093,28 @@ async function initializeTtsExtension() {
     document.body.appendChild(audioElement);
 }
 
+let modeKokoro = null;
+
+// A private Kokoro voice for other modes (Boxes & Kitties). It never reads or
+// writes the chat TTS settings, provider or playback queue.
+function privateKokoro() {
+    modeKokoro ||= import('./kokoro.js').then(module => new module.KokoroTtsProvider()).catch(error => {
+        modeKokoro = null;
+        throw error;
+    });
+    return modeKokoro;
+}
+
+async function synthesiseKokoro(text, voiceName, { signal } = {}) {
+    const provider = await privateKokoro();
+    const blobs = [];
+    for await (const response of provider.generateTts(String(text || ''), voiceName)) {
+        if (signal?.aborted) break;
+        blobs.push(await response.blob());
+    }
+    return blobs;
+}
+
 function registerTtsCapability() {
     unregisterTtsCapability?.();
     unregisterTtsCapability = registerExtensionCapability('tts', Object.freeze({
@@ -2102,6 +2124,8 @@ function registerTtsCapability() {
         beginPlayback,
         stopPlayback: resetTtsPlayback,
         isPlaying: () => !audioElement.paused || isTtsProcessing(),
+        synthesise: synthesiseKokoro,
+        kokoroVoices: async () => [...(await privateKokoro()).voices],
     }));
 }
 

@@ -112,6 +112,18 @@ describe('Boxes & Kitties budgets', () => {
         expect(staticImports(path.join(modeRoot, 'index.js')).filter(file => file.includes(`${path.sep}audio${path.sep}`))).toEqual([]);
     });
 
+    test('keeps the lazy voice module under 18 KiB and out of the sound runtime graph', () => {
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
+        const added = [...graphFiles(path.join('audio', 'voice.js'))]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(added).toBeLessThanOrEqual(18 * KIB);
+        const runtime = fs.readFileSync(path.join(modeRoot, 'audio', 'runtime.js'), 'utf8');
+        expect(runtime).toMatch(/import\('\.\/voice\.js'\)/);
+        expect(loaded.has(path.join(modeRoot, 'audio', 'voice.js'))).toBe(false);
+        expect([...graphFiles(path.join('views', 'table.js'))].some(file => file.includes('voice'))).toBe(false);
+    });
+
     test('keeps what the lazy Workshop Audio tab adds under 36 KiB', () => {
         const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
         const added = [...graphFiles(path.join('views', 'workshop-audio.js')), path.join(modeRoot, 'views', 'workshop-audio-ai.js')]

@@ -81,7 +81,7 @@ export function renderWorkshopAudio({ campaignId = '', api, say = () => {}, chan
 
     function renderTabs() {
         clear(tabs);
-        const list = [['library', 'Library'], ['account', 'All campaigns'], campaignId && ['campaign', 'This campaign'], ['ai', 'Make with AI']].filter(Boolean);
+        const list = [['library', 'Library'], ['account', 'All campaigns'], campaignId && ['campaign', 'This campaign'], ['ai', 'Make with AI'], ['voices', 'Voices']].filter(Boolean);
         for (const [id, label] of list) {
             tabs.append(h('button', {
                 type: 'button',
@@ -300,7 +300,7 @@ export function renderWorkshopAudio({ campaignId = '', api, say = () => {}, chan
         const mine = ++token;
         player.stop();
         try {
-            const nodes = tab === 'library' ? libraryView() : tab === 'ai' ? await aiView() : open ? slotView() : slotsView();
+            const nodes = tab === 'library' ? libraryView() : tab === 'ai' ? await aiView() : tab === 'voices' ? await (await import('./workshop-voices.js')).renderWorkshopVoices({ campaignId, api, say }) : open ? slotView() : slotsView();
             if (mine !== token) return;
             clear(body);
             body.append(...[].concat(nodes).filter(Boolean));

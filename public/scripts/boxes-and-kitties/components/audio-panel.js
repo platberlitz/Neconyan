@@ -92,10 +92,13 @@ export function renderAudioControls({ audio, host, openPacks, compact = false } 
         onclick: () => openPacks(),
     }) : null;
 
+    const voices = h('div');
+    audio.voice?.().then(voice => voices.replaceChildren(voice.controls()), () => {});
     const element = h('div', { class: compact ? 'bk-sound-controls bk-sound-compact' : 'bk-sound-controls', dataset: { bkSoundControls: 'true' } }, [
         h('div', { class: 'bk-sound-row' }, [muteButton, testButton]),
         h('div', { class: 'bk-sound-levels', role: 'group', 'aria-label': 'Volume' }, sliders.map(item => item.field)),
         h('div', { class: 'bk-sound-switches', role: 'group', 'aria-label': 'What plays' }, switches.map(item => item.field)),
+        voices,
         h('section', { class: 'bk-sound-now', 'aria-label': 'Now playing' }, [
             sectionTitle('Now playing'),
             nowTitle,

@@ -254,3 +254,9 @@ body.reduced-motion #bk-root .bk-studio-flag-knob::after { transition: none; }
 #bk-root .bk-working-dock { flex: 0 0 auto; min-width: 0; }
 #bk-root .bk-working-dock[hidden] { display: none; }
 #bk-root .bk-working[data-bk-compact='true'] .bk-working-face { width: 2rem; height: 2rem; }
+#bk-root .bk-voice-rows { display: grid; gap: 0.5rem; }
+#bk-root .bk-voice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
+#bk-root .bk-voice-name { grid-column: 1 / -1; font-weight: 600; }
+@media (min-width: 1001px) {
+  #bk-root .bk-voice-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; }
+}
