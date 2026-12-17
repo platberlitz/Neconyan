@@ -7784,15 +7784,11 @@ export function initWorldInfo() {
         assignLorebookToChat({ shiftKey: true, altKey: false });
     });
 
-    $('#group-chat-lorebook-dropdown').on('change', async function () {
-        const target = $(this.selectedOptions).attr('id');
-        $(this).prop('selectedIndex', 0);
+    $('#renameGroupButton').on('click', async function () {
+        await /** @type {any} */ (globalThis.NeconyanShell)?.renameOpenGroup?.();
+    });
 
-        if (target === 'renameGroupButton') {
-            await /** @type {any} */ (globalThis.NeconyanShell)?.renameOpenGroup?.();
-            return;
-        }
-
+    $('#group_chat_lorebook_link').on('click', async function () {
         await assignLorebookToChat({ shiftKey: true, altKey: false });
     });
 

@@ -124,7 +124,7 @@
     background: transparent;
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(.chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) {
+#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) {
     width: max-content;
     min-width: 0;
     max-width: 100%;
@@ -145,7 +145,7 @@
     transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(.chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) > span {
+#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) > span {
     font-family: var(--mainFontFamily);
     font-size: calc(var(--mainFontSize) * 0.82);
     font-style: normal;
@@ -160,14 +160,14 @@
     color: inherit;
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-utility-actions > :is(.chat_lorebook_button, .open_media_overrides) {
+#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, .open_media_overrides) {
     border-radius: 10px;
     background: var(--neco-raised, var(--SmartThemeBlurTintColor));
     border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
     color: var(--neco-ink, var(--SmartThemeBodyColor));
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-utility-actions > :is(.chat_lorebook_button, .open_media_overrides):not(.disabled):not([disabled]):is(:hover, :focus-visible) {
+#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, .open_media_overrides):not(.disabled):not([disabled]):is(:hover, :focus-visible) {
     border-color: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 50%, var(--neco-border, transparent));
     background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 12%, var(--neco-raised, transparent));
 }
@@ -210,11 +210,6 @@
 #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-side-actions #rm_group_scenario:hover {
     border-color: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 50%, var(--neco-border, transparent));
     background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 12%, var(--neco-raised, transparent));
-}
-
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block #group-chat-lorebook-dropdown {
-    min-width: 120px;
-    max-width: 220px;
 }
 
 /* ---- Group editor member panels (Current Members & Add Members) ---- */
@@ -1969,11 +1964,6 @@ dialog.popup:has(.group_speaker_memory) .popup-controls .popup-button-cancel {
         justify-content: flex-start;
     }
 
-    #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block #group-chat-lorebook-dropdown {
-        max-width: none;
-        width: 100%;
-    }
-
     #right-nav-panel #rm_group_chats_block #rm_group_members .group_member > .group_member_icon {
         gap: 4px;
     }
@@ -1995,7 +1985,7 @@ dialog.popup:has(.group_speaker_memory) .popup-controls .popup-button-cancel {
 
 /* ---- Reduced motion guards ---- */
 @media (prefers-reduced-motion: reduce) {
-    #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(.chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) {
+    #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) {
         transition: none;
     }
 
@@ -2025,7 +2015,7 @@ dialog.popup:has(.group_speaker_memory) .popup-controls .popup-button-cancel {
     }
 }
 
-body.reduced-motion #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(.chat_lorebook_button, #group_open_media_overrides, #rm_group_delete),
+body.reduced-motion #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete),
 body.reduced-motion #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-side-actions #group_favorite_button,
 body.reduced-motion #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-side-actions #rm_group_scenario,
 body.reduced-motion #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block #rm_group_quick_create,

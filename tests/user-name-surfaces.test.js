@@ -74,7 +74,7 @@ const BUILT_IN_SELECTS = [
     'ica--appendAgentsExecutionMode', 'neco-lore-delimiter-scope', 'neco-lore-delimiter-style',
     'neco-lore-delimiter-level', 'neco-lore-delimiter-source', 'tag_view_create_folder', 'openai_reasoning_tag_style',
     'world_info_character_strategy', 'world_info_sort_order', 'avatar_style', 'stscript_autocomplete_style', 'google_font_preset',
-    'google_font_heading_preset', 'google_font_chat_preset', 'google_font_mono_preset', 'group-chat-lorebook-dropdown',
+    'google_font_heading_preset', 'google_font_chat_preset', 'google_font_mono_preset',
 ];
 
 /** The same declaration slicer as tests/user-text-render.e2e.js: a top-level function or class, from its first line to the first '}' at column 0. */

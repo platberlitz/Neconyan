@@ -6,6 +6,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const groupChatsSource = readFileSync(path.join(repoRoot, 'public', 'scripts', 'group-chats.js'), 'utf8').replace(/\r\n/g, '\n');
 const indexHtml = readFileSync(path.join(repoRoot, 'public', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 const groupsCss = readFileSync(path.join(repoRoot, 'public', 'css', 'neconyan-groups.css'), 'utf8').replace(/\r\n/g, '\n');
+const worldInfoSource = readFileSync(path.join(repoRoot, 'public', 'scripts', 'world-info.js'), 'utf8').replace(/\r\n/g, '\n');
 const enLocale = JSON.parse(readFileSync(path.join(repoRoot, 'public', 'locales', 'neconyan', 'en.json'), 'utf8'));
 
 function extractUtilityActionsBlock(html) {
@@ -35,8 +36,8 @@ describe('group editor action buttons', () => {
 
     test('edit-only buttons are toggled by class, never by an inline display', () => {
         expect(body).toContain('$(\'#rm_group_submit\').toggleClass(\'displayNone\', Boolean(openGroupId));');
-        expect(body).toContain('$(\'#rm_group_delete, #rm_group_scenario, #group_open_media_overrides\').css(\'display\', \'\').toggleClass(\'displayNone\', !openGroupId);');
-        for (const id of ['rm_group_submit', 'rm_group_delete', 'rm_group_scenario', 'group_open_media_overrides']) {
+        expect(body).toContain('$(\'#rm_group_delete, #rm_group_scenario, #group_open_media_overrides, #renameGroupButton, #group_chat_lorebook_link\').css(\'display\', \'\').toggleClass(\'displayNone\', !openGroupId);');
+        for (const id of ['rm_group_submit', 'rm_group_delete', 'rm_group_scenario', 'group_open_media_overrides', 'renameGroupButton', 'group_chat_lorebook_link']) {
             expect(body).not.toMatch(new RegExp(`\\$\\('#${id}'\\)\\.(show|hide)\\(`));
         }
     });
@@ -55,6 +56,29 @@ describe('group editor action buttons', () => {
         for (const key of ['Chat Lore', 'Ext. Media', 'Delete']) {
             expect(enLocale[key]).toBe(key);
         }
+    });
+
+    test('Rename and Link lorebook are labelled buttons, not options in a More... select', () => {
+        const block = extractUtilityActionsBlock(indexHtml);
+        expect(block).toContain('<button type="button" id="renameGroupButton" class="menu_button fa-solid fa-pen"');
+        expect(block).toContain('<span data-i18n="Rename">Rename</span>');
+        expect(block).toContain('<button type="button" id="group_chat_lorebook_link" class="menu_button fa-solid fa-link"');
+        expect(block).toContain('<span data-i18n="Link lorebook">Link lorebook</span>');
+        expect(block.indexOf('id="renameGroupButton"')).toBeLessThan(block.indexOf('id="group_chat_lorebook_link"'));
+        expect(block.indexOf('id="group_chat_lorebook_link"')).toBeLessThan(block.indexOf('chat_lorebook_button'));
+        expect(indexHtml).not.toContain('group-chat-lorebook-dropdown');
+        expect(indexHtml).not.toContain('<option id="renameGroupButton"');
+
+        // The two click handlers keep what the select's two options did.
+        expect(worldInfoSource).not.toContain('group-chat-lorebook-dropdown');
+        const rename = worldInfoSource.slice(worldInfoSource.indexOf('$(\'#renameGroupButton\').on(\'click\''));
+        expect(rename.slice(0, rename.indexOf('\n    });'))).toContain('renameOpenGroup?.()');
+        const link = worldInfoSource.slice(worldInfoSource.indexOf('$(\'#group_chat_lorebook_link\').on(\'click\''));
+        expect(link.slice(0, link.indexOf('\n    });'))).toContain('assignLorebookToChat({ shiftKey: true, altKey: false })');
+
+        const buttonRule = getCssRuleBody(groupsCss, '.sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) {');
+        expect(buttonRule).toContain('min-height: var(--sb-mobile-touch-target, 44px);');
+        expect(buttonRule).toContain('white-space: nowrap;');
     });
 
     test('group edit header wraps long titles onto new lines without clipping or wrapping controls', () => {
@@ -80,13 +104,13 @@ describe('group editor action buttons', () => {
         expect(containerRule).toContain('background: transparent;');
         expect(containerRule).toContain('flex-wrap: wrap;');
 
-        const buttonRule = getCssRuleBody(groupsCss, '#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(.chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) {');
+        const buttonRule = getCssRuleBody(groupsCss, '#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) {');
         expect(buttonRule).toContain('width: max-content;');
         expect(buttonRule).toContain('max-width: 100%;');
         expect(buttonRule).toContain('min-height: var(--sb-mobile-touch-target, 44px);');
         expect(buttonRule).toContain('white-space: nowrap;');
 
-        const labelRule = getCssRuleBody(groupsCss, '#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(.chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) > span {');
+        const labelRule = getCssRuleBody(groupsCss, '#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) > span {');
         expect(labelRule).toContain('white-space: nowrap;');
 
         const shellDeleteRule = getCssRuleBody(groupsCss, ':root[data-sb-theme]:not([data-sb-theme="calico"]) #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > #rm_group_delete {');

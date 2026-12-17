@@ -4300,7 +4300,7 @@ function select_group_chats(groupId, skipAnimation) {
     // Toggle a class instead of .show()/.hide(): jQuery's .show() can write an inline
     // `display: block` that overrides the editor's flex centring and pins the icons to the top.
     $('#rm_group_submit').toggleClass('displayNone', Boolean(openGroupId));
-    $('#rm_group_delete, #rm_group_scenario, #group_open_media_overrides').css('display', '').toggleClass('displayNone', !openGroupId);
+    $('#rm_group_delete, #rm_group_scenario, #group_open_media_overrides, #renameGroupButton, #group_chat_lorebook_link').css('display', '').toggleClass('displayNone', !openGroupId);
     if (openGroupId) {
         $('#sb_group_cancel').show().find('span').text(t`Back to groups`);
         $('#sb_group_cancel').attr('aria-label', t`Back to groups`);

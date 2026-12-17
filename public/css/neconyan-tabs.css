@@ -5787,12 +5787,10 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
     margin-block: 0;
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #group-metadata-controls > .flex-container.wide100p,
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #group-metadata-controls > label[for="group-chat-lorebook-dropdown"] {
+#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #group-metadata-controls > .flex-container.wide100p {
     margin: 0;
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #group-chat-lorebook-dropdown,
 #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chat_name,
 #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #groupTagInput {
     min-height: 40px;
@@ -5910,7 +5908,7 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
 
 #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-name-row {
     display: grid;
-    grid-template-columns: minmax(120px, 190px) auto minmax(0, 1fr) minmax(150px, 220px) minmax(150px, 220px);
+    grid-template-columns: minmax(120px, 190px) auto minmax(0, 1fr) minmax(150px, 220px);
     align-items: center;
     gap: 8px;
     width: 100%;
@@ -6051,25 +6049,8 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
     background: color-mix(in srgb, var(--active) 14%, transparent) !important;
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-name-row label {
-    grid-column: 4;
-    grid-row: 1;
-    display: block;
-    width: 100%;
-    height: 40px;
-    margin: 0;
-    min-width: 0;
-}
-
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-name-row #group-chat-lorebook-dropdown {
-    width: 100%;
-    min-width: 0;
-    height: 40px;
-    margin: 0;
-}
-
 #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #group_tags_div {
-    grid-column: 5;
+    grid-column: 4;
     grid-row: 1;
     min-width: 0;
     width: 100%;
@@ -6085,7 +6066,7 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
 
 /* After the shared placement rules on purpose: same specificity, so these must come later to win. */
 #right-nav-panel[data-menu-type="group_edit"] .sb-group-editor-name-row {
-    grid-template-columns: auto minmax(0, 1fr) minmax(150px, 220px) minmax(150px, 220px);
+    grid-template-columns: auto minmax(0, 1fr) minmax(150px, 220px);
 }
 
 #right-nav-panel[data-menu-type="group_edit"] .sb-group-editor-action-cluster {
@@ -6096,16 +6077,12 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
     grid-column: 2;
 }
 
-#right-nav-panel[data-menu-type="group_edit"] .sb-group-editor-name-row label {
+#right-nav-panel[data-menu-type="group_edit"] #group_tags_div {
     grid-column: 3;
 }
 
-#right-nav-panel[data-menu-type="group_edit"] #group_tags_div {
-    grid-column: 4;
-}
-
 /* Sized by the editor, not the window: a pinned or narrow panel puts the actions beside the
-   avatar and gives More... and the tags full rows under both. */
+   avatar and gives the tags a full row under both. */
 @media (min-width: 769px) and (pointer: fine) {
     @container (max-width: 700px) {
         #right-nav-panel[data-menu-type] :is(.sb-group-editor-primary, .sb-group-editor-name-row) {
@@ -6116,7 +6093,7 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
             display: none;
         }
 
-        #right-nav-panel[data-menu-type] .sb-group-editor-name-row > :is(input, label, div),
+        #right-nav-panel[data-menu-type] .sb-group-editor-name-row > :is(input, div),
         #right-nav-panel[data-menu-type] :is(#group_tags_div, #groupTagList) {
             grid-column: 1 / -1;
             grid-row: auto;
@@ -6145,7 +6122,6 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
     #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_top_bar > div:first-child,
     #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-primary,
     #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-action-cluster,
-    #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-name-row label,
     #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #group_tags_div,
     #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) .sb-group-editor-name-row::after {
         grid-column: 1 / -1;
@@ -6223,7 +6199,6 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
 
     #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #groupTagInput,
     #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #group_tags_div .tags_view,
-    #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #group-chat-lorebook-dropdown,
     #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chat_name {
         min-height: var(--sb-mobile-touch-target, 44px);
         height: var(--sb-mobile-touch-target, 44px);
