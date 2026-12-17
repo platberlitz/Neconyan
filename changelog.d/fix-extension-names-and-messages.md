@@ -1,1 +1,0 @@
-In a translated Neconyan, your quick replies, voices, colours and other names in the bundled extensions now stay as you typed them. Counts in **BotSearcher**, **Meower** and **Dialogue Colours** are worded more clearly. The questions before deleting or replacing a **Quick Reply** set now show the set's name exactly as written.
