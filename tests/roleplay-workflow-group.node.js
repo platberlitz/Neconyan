@@ -366,6 +366,15 @@ test('members marked away in the saved scene are not picked for a server group r
         /not distinct enabled members/);
 });
 
+test('a bare \'all\' does not call the whole group, but \'all of you\' calls every present member', async t => {
+    const speakers = options => prepared(t, options).request.group.speakers.map(speaker => speaker.avatar);
+    assert.deepEqual(speakers({ text: 'all good, thanks' }), ['Nova.png']);
+    assert.deepEqual(speakers({ text: 'What do all of you think?' }), ['Nova.png', 'Other.png']);
+    assert.deepEqual(speakers({ text: 'What do all of you think?', scene: records => {
+        records[0].chat_metadata = { group_scene: { away: ['Other.png'], location: '', whisper_to: [] } };
+    } }), ['Nova.png']);
+});
+
 test('a whispered server group turn is answered by the members it is for, privately', async t => {
     const f = prepared(t, { text: 'Psst, a word in private.', scene: records => {
         records[0].chat_metadata = { group_scene: { away: [], location: '', whisper_to: ['Nova.png'] } };

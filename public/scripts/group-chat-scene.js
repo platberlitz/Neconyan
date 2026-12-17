@@ -73,7 +73,20 @@ export function buildOwnLinesReminder(speakerName, otherNames, userName = '') {
     return ` Never write dialogue, actions or thoughts for ${others.join(', ')}; end the reply when it is someone else's turn.`;
 }
 
+const WHOLE_GROUP_ADDRESS = /(^|[^\p{L}\p{N}_])(?:everyone|everybody|you\s+all|y['’]?all|all\s+of\s+you)([^\p{L}\p{N}_]|$)/iu;
+
+/**
+ * Whether a message speaks to the whole group ('everyone', 'all of you'), so every present member answers.
+ * A bare 'all' ('all good, thanks') does not count.
+ * @param {string} text Message text
+ * @returns {boolean}
+ */
+export function isAddressedToEntireGroup(text) {
+    return WHOLE_GROUP_ADDRESS.test(String(text || ''));
+}
+
 export const GROUP_DIRECTOR_STRATEGY = 4;
+
 export const GROUP_DIRECTOR_TIMEOUT_DEFAULT_SECONDS = 30;
 export const GROUP_DIRECTOR_TIMEOUT_MIN_SECONDS = 1;
 export const GROUP_DIRECTOR_TIMEOUT_MAX_SECONDS = 300;

@@ -132,6 +132,7 @@ import {
     GROUP_DIRECTOR_MAX_SPEAKERS,
     GROUP_DIRECTOR_RESPONSE_TOKENS,
     GROUP_DIRECTOR_STRATEGY,
+    isAddressedToEntireGroup,
     isHearReplyTargetEnabled,
     isKeepOwnLinesEnabled,
     parseDirectorResponse,
@@ -834,10 +835,6 @@ function findDirectlyAddressedMember(group, text) {
     }
 
     return -1;
-}
-
-function isAddressedToEntireGroup(text) {
-    return /(^|[^\p{L}\p{N}_])(?:everyone|everybody|you\s+all|y['’]?all|all\s+of\s+you)([^\p{L}\p{N}_]|$)/iu.test(String(text || ''));
 }
 
 

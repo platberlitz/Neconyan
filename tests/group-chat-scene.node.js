@@ -14,6 +14,7 @@ import {
     getGroupDirectorTimeoutSeconds,
     getGroupTalkBurstCount,
     getOtherMemberNames,
+    isAddressedToEntireGroup,
     isHearReplyTargetEnabled,
     isKeepOwnLinesEnabled,
     parseDirectorResponse,
@@ -82,6 +83,15 @@ test('group generation wires the own-lines stops, reminder and setting', () => {
     assert.match(groupChats, /\$\('#rm_group_keep_own_lines'\)\.on\('input', onGroupKeepOwnLinesClick\)/);
     assert.match(html, /<input id="rm_group_keep_own_lines" type="checkbox" checked \/>/);
     assert.match(server, /keep_own_lines: body\.keep_own_lines !== false/);
+});
+
+test('only a call to the whole group makes every member answer', () => {
+    for (const text of ['Everyone, sit down.', 'what do you all think', 'Y\'all ready?', 'All of you, listen.', 'Hi everybody']) {
+        assert.equal(isAddressedToEntireGroup(text), true, text);
+    }
+    for (const text of ['all good, thanks', 'That is all.', 'Overall fine', 'allright then', '', null]) {
+        assert.equal(isAddressedToEntireGroup(text), false, String(text));
+    }
 });
 
 test('director card summaries keep the first sentence, without markup', () => {

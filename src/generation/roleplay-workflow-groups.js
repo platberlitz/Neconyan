@@ -3,6 +3,7 @@ import { characterMatchesName, getCharacterChatName, getCharacterNames } from '.
 import { assertRoleplaySourceLocked, readRoleplayEntityLocked } from './roleplay-source.js';
 import { savedGroupAwayMembers, savedGroupReplyAudience, savedGroupReplyTarget } from './roleplay-group-scene.js';
 import { groupScenePrompt, readGroupScene } from '../../public/scripts/group-chat-visibility.js';
+import { isAddressedToEntireGroup } from '../../public/scripts/group-chat-scene.js';
 
 const invalid = message => { throw roleplayError('ROLEPLAY_WORKFLOW_INVALID', message, 409); };
 const MAX_SPEAKERS = 64;
@@ -77,7 +78,7 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
         const last = saved.records.at(-1);
         const freshUser = last?.is_user === true && effect === 'append';
         const text = typeof last?.mes === 'string' ? last.mes : '';
-        const wholeGroup = freshUser && /(^|[^\p{L}\p{N}_])(?:everyone|everybody|you\s+all|y['’]?all|all)([^\p{L}\p{N}_]|$)/iu.test(text);
+        const wholeGroup = freshUser && isAddressedToEntireGroup(text);
         let selected;
         if (forcedAvatars !== undefined) {
             if (!Array.isArray(forcedAvatars) || !forcedAvatars.length || forcedAvatars.length > MAX_SPEAKERS
