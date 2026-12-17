@@ -1,0 +1,1 @@
+**Quick Reply**, **Regex**, **Text to Speech**, **BotSearcher**, **Meower**, **Dialogue Colours** and other bundled extensions now appear translated in all 17 languages. Ready-made quick replies are added in your language.

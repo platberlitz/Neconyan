@@ -434,7 +434,7 @@ describe('empty holes and Dialogue Colors localization', () => {
             ],
             [
                 'Cleaned 3 messages (2 swipes).',
-                '3 mesaj temizlendi (2 kaydırma).',
+                '3 mesajdan renk işaretleri kaldırıldı (2 alternatif yanıt).',
             ],
             [
                 'Click this toast to undo.',
@@ -486,7 +486,7 @@ describe('empty holes and Dialogue Colors localization', () => {
         const german = loadShippedDictionary('de-de');
         expect(localizeString('Recolored 3 messages.', german)).toBe('3 Nachrichten umgefärbt.');
         expect(localizeString('Restored 3 stored color tables. Skipped 2 keys that now exist.', german)).toBe('3 gespeicherte Farbtabellen wiederhergestellt. 2 Schlüssel übersprungen, die jetzt existieren.');
-        expect(localizeString('Deleted 3 selected characters. Kept 2 pinned characters.', german)).toBe('3 ausgewählte Charaktere gelöscht. 2 angepinnte Charaktere behalten.');
+        expect(localizeString('Deleted 3 selected characters. Kept 2 pinned characters.', german)).toBe('3 ausgewählte Charaktere gelöscht. 2 angeheftete Charaktere behalten.');
         expect(localizeString('Verified DOM colors: applied 3 corrections, queued 2 suggestions for review.', german)).toBe('DOM-Farben überprüft: 3 Korrekturen angewendet, 2 Vorschläge zur Überprüfung eingereiht.');
         expect(localizeString('Click this toast to undo.', german)).toBe('Zum Rückgängigmachen auf diese Meldung klicken.');
     });
