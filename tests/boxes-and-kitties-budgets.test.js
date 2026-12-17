@@ -12,12 +12,14 @@ const layoutsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-box
 const studioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css');
 const effectsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-effects.css');
 const battleStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-battle.css');
+const audioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-audio.css');
 const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
 const panelsStylesheet = fs.readFileSync(panelsStylesheetPath, 'utf8');
 const layoutsStylesheet = fs.readFileSync(layoutsStylesheetPath, 'utf8');
 const studioStylesheet = fs.readFileSync(studioStylesheetPath, 'utf8');
 const effectsStylesheet = fs.readFileSync(effectsStylesheetPath, 'utf8');
 const battleStylesheet = fs.readFileSync(battleStylesheetPath, 'utf8');
+const audioStylesheet = fs.readFileSync(audioStylesheetPath, 'utf8');
 const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties.css', source: stylesheet, ast: parse(stylesheet, { source: 'neconyan-boxes-and-kitties.css' }) },
     { name: 'neconyan-boxes-and-kitties-panels.css', source: panelsStylesheet, ast: parse(panelsStylesheet, { source: 'neconyan-boxes-and-kitties-panels.css' }) },
@@ -25,7 +27,9 @@ const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties-studio.css', source: studioStylesheet, ast: parse(studioStylesheet, { source: 'neconyan-boxes-and-kitties-studio.css' }) },
     { name: 'neconyan-boxes-and-kitties-effects.css', source: effectsStylesheet, ast: parse(effectsStylesheet, { source: 'neconyan-boxes-and-kitties-effects.css' }) },
     { name: 'neconyan-boxes-and-kitties-battle.css', source: battleStylesheet, ast: parse(battleStylesheet, { source: 'neconyan-boxes-and-kitties-battle.css' }) },
+    { name: 'neconyan-boxes-and-kitties-audio.css', source: audioStylesheet, ast: parse(audioStylesheet, { source: 'neconyan-boxes-and-kitties-audio.css' }) },
 ];
+const audioCoreRoot = path.join(repoRoot, 'public', 'audio', 'boxes-and-kitties', 'core');
 const KIB = 1024;
 
 function walk(directory) {
@@ -68,31 +72,49 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(28 * KIB);
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40 * KIB);
         expect(Buffer.byteLength(battleStylesheet)).toBeLessThanOrEqual(28 * KIB);
+        expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14 * KIB);
     });
 
-    test('keeps the entry module and the Hall under 60 KiB', () => {
-        expect(graphBytes('index.js')).toBeLessThanOrEqual(60 * KIB);
+    test('keeps the entry module and the Hall under 60.5 KiB', () => {
+        expect(graphBytes('index.js')).toBeLessThanOrEqual(60.5 * KIB);
     });
 
-    test('keeps the table view and its components under 160 KiB', () => {
+    test('keeps the table view and its components under 161 KiB', () => {
         expect(graphBytes(path.join('views', 'table.js')) + fs.statSync(path.join(modeRoot, 'views', 'act-break.js')).size)
-            .toBeLessThanOrEqual(160 * KIB);
+            .toBeLessThanOrEqual(161 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 976 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,096 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(976 * KIB);
+        expect(total).toBeLessThanOrEqual(1096 * KIB);
+    });
+
+    test('keeps the lazy sound runtime and its imports under 26 KiB', () => {
+        const runtime = graphBytes(path.join('audio', 'runtime.js'));
+        expect(runtime).toBeLessThanOrEqual(26 * KIB);
+        const entry = fs.readFileSync(path.join(modeRoot, 'index.js'), 'utf8');
+        expect(entry).toMatch(/import\('\.\/audio\/runtime\.js'\)/);
+        expect(staticImports(path.join(modeRoot, 'index.js')).filter(file => file.includes(`${path.sep}audio${path.sep}`))).toEqual([]);
+    });
+
+    test('keeps the bundled sounds to MP3 files within 2.5 MiB', () => {
+        const files = walk(audioCoreRoot);
+        const sounds = files.filter(file => file.endsWith('.mp3'));
+        expect(sounds.length).toBeGreaterThan(0);
+        expect(files.filter(file => !/\.(?:mp3|md)$/.test(file))).toEqual([]);
+        const total = sounds.reduce((sum, file) => sum + fs.statSync(file).size, 0);
+        expect(total).toBeLessThanOrEqual(2.5 * KIB * KIB);
     });
 
     test('loads only from the mode, never at startup', () => {

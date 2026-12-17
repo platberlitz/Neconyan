@@ -119,6 +119,7 @@ export function createApi({ signal } = {}) {
     }
 
     return Object.freeze({
+        call: (method, path, body) => request(method, path, body),
         overview: () => request('GET', '/overview'),
         rules: () => request('GET', '/rules'),
         settings: () => request('GET', '/settings'),

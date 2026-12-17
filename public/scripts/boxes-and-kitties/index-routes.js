@@ -224,8 +224,9 @@ export function renderStudioRoute(ctx, state, from) {
             focus: from.focus || '',
             actions: {
                 back: () => void (from.campaignId ? ctx.openCampaign(state, from.campaignId) : ctx.showHall(state)),
-                artPacks: () => void ctx.showArtPacks(state, { studio: true, campaignId: from.campaignId || '' }),
+                artPacks: focus => void ctx.showArtPacks(state, { studio: true, campaignId: from.campaignId || '', highlightChapter: typeof focus === 'string' ? focus : '' }),
                 assetStudio: () => void ctx.showAssetStudio(state, { studio: true, campaignId: from.campaignId || '' }),
+                audio: () => state.audioReady,
                 confirm: ctx.confirmDialog,
             },
         });
@@ -268,10 +269,12 @@ export function renderArtPacksRoute(ctx, state, from = {}) {
             initial,
             api: state.api,
             highlightChapter: from.highlightChapter || '',
-            actions: { back: () => backTo(ctx, state, from) },
+            actions: { back: () => backTo(ctx, state, from), loadStyles: () => soundStyles(state) },
         }));
     });
 }
+
+const soundStyles = state => state.audioReady?.then(audio => audio?.loadStyles());
 
 export function renderAssetStudioRoute(ctx, state, from = {}) {
     from = { ...from, setupEl: keepSetup(state, from) };
@@ -288,7 +291,7 @@ export function renderAssetStudioRoute(ctx, state, from = {}) {
             initialTab: from.tab || '',
             initial,
             api: state.api,
-            actions: { back: () => backTo(ctx, state, from) },
+            actions: { back: () => backTo(ctx, state, from), loadStyles: () => soundStyles(state) },
         }), { campaignId: from.campaignId || '' });
     });
 }

@@ -204,7 +204,8 @@ describe('Boxes & Kitties boundaries', () => {
                 .filter(file => fs.statSync(file).isFile()),
         ].filter(file => fs.existsSync(file));
         expect(sheets.map(file => path.basename(file))).toContain('neconyan-boxes-and-kitties-battle.css');
-        expect(sheets).toHaveLength(6);
+        expect(sheets.map(file => path.basename(file))).toContain('neconyan-boxes-and-kitties-audio.css');
+        expect(sheets).toHaveLength(7);
         expect(content.some(file => file.includes(`${path.sep}scenarios${path.sep}`))).toBe(true);
         expect(content.some(file => file.includes(`${path.sep}genres${path.sep}`))).toBe(true);
         const hits = files.filter(file => banned.test(fs.readFileSync(file, 'utf8')) || banned.test(path.basename(file)));

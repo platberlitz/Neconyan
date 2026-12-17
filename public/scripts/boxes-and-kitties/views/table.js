@@ -121,6 +121,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onclick: event => { toggleMenu(false); onclick(event); },
     });
     const mp = fn => import('../components/models-profiles.js').then(fn);
+    const snd = f => actions.audio?.()?.then?.(a => a && f(a));
+    const cue = (t, d) => void snd(a => a.cue(t, d));
     const say = t => { announcer.textContent = t; };
     const saveOnceItem = mi('Save once', 'fa-floppy-disk', 'bk-menu-save-once', async e => {
         if (!actions.saveCampaign || !view.save?.canSave) return;
@@ -138,6 +140,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         !sealed ? mi('Models & profiles', 'fa-sliders', 'bk-menu-models', () => mp(m => m.openModelsProfiles({ api, onSaved: () => composer?.resetChecks(), say, returnFocus: menuButton }))) : null,
         !sealed ? mi('Create scene art', 'fa-image', '', () => mp(m => m.openSceneArtDialog({ api, campaignId: view.id, say, returnFocus: menuButton }))) : null,
         actions.artPacks ? mi('Art Packs', 'fa-images', 'bk-art-open', () => actions.artPacks(view.art?.sceneBgChapter || '')) : null,
+        actions.audio ? mi('Sound', 'fa-music', 'bk-sound-open', () => snd(a => a.openPanel(menuButton, { openPacks: () => actions.artPacks?.('credits') }))) : null,
         mi('Story log', 'fa-book', 'bk-relog-menu-open', () => openStoryLog(menuButton)),
         saveOnceItem,
         loadSaveItem,
@@ -162,6 +165,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onclick: () => toggleMenu(),
     });
 
+    const muteButton = actions.audio ? button('Mute sound', { variant: 'menu', iconName: 'fa-volume-high', className: 'bk-icon-btn bk-mute' }) : null;
+    if (muteButton) snd(a => a.bindMute(muteButton));
     const topbar = h('header', { class: 'bk-topbar' }, [
         button('Back', { variant: 'menu', iconName: 'fa-arrow-left', className: 'bk-icon-btn bk-back', 'aria-label': 'Back to the Hall', onclick: () => actions.back() }),
         h('div', { class: 'bk-topbar-titles' }, [topTitle, topMeta]),
@@ -169,6 +174,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         artBadge,
         safeLookButton,
         tierBadge,
+        muteButton,
         h('div', { class: 'bk-menu-wrap' }, [menuButton, menu]),
     ]);
 
@@ -272,7 +278,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         })
         : null;
     choicesWatch?.observe(choicesBox);
-    function showBeat(beat, kind) {
+    function showBeat(beat, kind, turn) {
+        if (turn) cue(beat?.tag === 'aside' ? 'aside' : 'page', { direction: turn });
         activeBeat = beat || null;
         activePageKind = kind || 'beat';
         activeBeatExpression = beat?.role === 'gm' && beat.expression ? beat.expression : '';
@@ -402,6 +409,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             node.dataset.bkState = chosen ? 'chosen' : 'locked';
             node.disabled = true;
         }
+        cue('choose');
         const sentSeq = view.state.seq;
         const body = { seq: sentSeq, choiceId: choice.id };
         if (said.spoken) body.say = said.spoken;
@@ -415,6 +423,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         composer?.sent();
         if (said.spoken && view.state.seq > sentSeq) renderChoices();
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
+            if (result.battle?.result) cue('battle-end', result.battle);
             if (result.battle?.report) announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
             return;
         }
@@ -661,7 +670,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             names: namesFor(view),
             pendingRuling,
             rolledShown,
-            setRolledShown: n => { rolledShown = n; },
+            setRolledShown: n => {
+                if (pendingRuling && n !== rolledShown) cue(Number.isInteger(pendingRuling.roll) ? 'roll' : 'callout', pendingRuling);
+                rolledShown = n;
+            },
             clearPending: () => { pendingRuling = null; },
             battleView,
             isOpeningWaiting: isOpeningWaiting(),
@@ -744,6 +756,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (sayFocused) choicesBox.querySelector('#bk-say-input')?.focus({ preventScroll: true });
         else if (freeFocused) choicesBox.querySelector('#bk-free-action-input')?.focus({ preventScroll: true });
         if (setKey !== lastSetKey) {
+            if (lastSetKey) cue('choices');
             lastSetKey = setKey;
             confirmId = '';
             const active = document.activeElement;
@@ -1071,6 +1084,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderedStateKey = stateKey;
         renderNotice();
         if (sameState) return;
+        cue('view', view);
         if (!isStoryWaiting(view)) {
             liveStory?.clear();
             liveQueue.length = 0;

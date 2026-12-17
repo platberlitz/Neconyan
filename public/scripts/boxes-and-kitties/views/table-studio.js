@@ -425,6 +425,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     const tropeGuardHost = h('div', { class: 'bk-studio-trope-guard-host' });
     const personaVoiceHost = h('div', { class: 'bk-studio-persona-voice-host' });
     const artPacksHost = h('div', { class: 'bk-studio-art-packs-host' });
+    const soundHost = h('div', { class: 'bk-studio-sound-host', dataset: { bkStudioSound: 'true' } });
+    let soundDrawn = false;
     const decisionHost = h('div', { class: 'bk-studio-decision-host' }, [decisionPicker.element]);
 
     const STUDIO_TABS = [
@@ -434,8 +436,9 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         { id: 'stage-type', label: 'Stage & text' },
         { id: 'choices-widgets', label: 'Choices & widgets' },
         { id: 'looks', label: 'Saved looks' },
-    ];
-    let activeTab = focus === 'storyteller' ? 'table' : (focus === 'story' ? 'notes' : 'layout');
+        actions.audio ? { id: 'sound', label: 'Sound' } : null,
+    ].filter(Boolean);
+    let activeTab = focus === 'storyteller' ? 'table' : (focus === 'story' ? 'notes' : (focus === 'sound' && actions.audio ? 'sound' : 'layout'));
     const studioPanels = {
         layout: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'layout' } }, [
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
@@ -505,6 +508,12 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             looks,
             lookEditor.element,
         ]),
+        sound: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'sound' } }, [
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'sound' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Sound')]),
+                soundHost,
+            ]),
+        ]),
     };
     const studioTabButtons = STUDIO_TABS.map(tabDef => h('button', {
         type: 'button',
@@ -521,6 +530,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         activeTab = id;
         for (const btn of studioTabButtons) btn.setAttribute('aria-selected', String(btn.dataset.bkStudioTab === id));
         for (const [key, panel] of Object.entries(studioPanels)) panel.hidden = key !== id;
+        if (id === 'sound' && !soundDrawn && actions.audio) {
+            soundDrawn = true;
+            void Promise.resolve(actions.audio()).then(async audio => {
+                if (!audio) return;
+                await audio.loadStyles();
+                audio.renderControls(soundHost, { openPacks: () => actions.artPacks?.('credits') });
+            }).catch(() => { soundDrawn = false; });
+        }
         if (id === 'choices-widgets' && previewMode !== 'choices') {
             previewMode = 'choices';
             if (previewBox.childElementCount) drawPreview();

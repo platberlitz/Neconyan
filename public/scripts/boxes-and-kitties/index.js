@@ -7,7 +7,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
-const STYLESHEET_VERSION = '20261217-bk-mine-surprise-casebook';
+const STYLESHEET_VERSION = '20261217-bk-audio-wave-a';
 const BASE_STYLESHEETS = Object.freeze([
     ['bk-stylesheet', `css/neconyan-boxes-and-kitties.css?v=${STYLESHEET_VERSION}`],
     ['bk-panels-stylesheet', `css/neconyan-boxes-and-kitties-panels.css?v=${STYLESHEET_VERSION}`],
@@ -16,6 +16,7 @@ const BASE_STYLESHEETS = Object.freeze([
 ]);
 const STUDIO_STYLESHEET_HREF = `css/neconyan-boxes-and-kitties-studio.css?v=${STYLESHEET_VERSION}`;
 const BATTLE_STYLESHEET_HREF = `css/neconyan-boxes-and-kitties-battle.css?v=${STYLESHEET_VERSION}`;
+const AUDIO_STYLESHEET_HREF = `css/neconyan-boxes-and-kitties-audio.css?v=${STYLESHEET_VERSION}`;
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -307,6 +308,15 @@ function createSession(activeProof) {
         applyPerfState(mod.describePerf());
         state.cleanup.push(mod.subscribePerfChanges(applyPerfState, { signal }));
     }).catch(() => {});
+    state.audioReady = import('./audio/runtime.js').then(mod => {
+        if (session !== state || signal.aborted) return null;
+        state.audio = mod.createAudio(state, () => ensureLazyStyles(AUDIO_STYLESHEET_HREF, 'bk-audio-stylesheet'), {
+            packs: focus => void showArtPacks(state, { highlightChapter: focus || '' }),
+        });
+        state.cleanup.push(() => state.audio.dispose());
+        state.audio.view(state.current?.view);
+        return state.audio;
+    }).catch(() => null);
 
     state.cleanup.push(registerBackgroundMemoryHandler({
         release() {
@@ -352,6 +362,7 @@ function show(state, name, element, current = {}) {
     clear(state.root);
     state.root.append(element);
     state.root.scrollTop = 0;
+    state.audio?.view(name);
     if (hadFocus && name !== 'table') {
         const headingNode = element.querySelector('h1, h2');
         if (headingNode instanceof HTMLElement) {
@@ -484,6 +495,7 @@ async function showTable(state, view, gen = state.generation) {
         artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
         assetStudio: slot => void showAssetStudio(state, { campaignId: view.id, slot: typeof slot === 'string' ? slot : '' }),
         ensureBattleStyles,
+        audio: () => state.audioReady,
     };
     for (const key in actions) {
         const run = actions[key];

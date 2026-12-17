@@ -109,6 +109,7 @@ export function createStoryPages({
         onclick: () => goToChoices(),
     });
 
+    let lastPage = 0;
     const pager = createPager({
         label: 'Story pages',
         className: 'bk-story-pager',
@@ -119,7 +120,8 @@ export function createStoryPages({
                 const slide = choicesBox?.closest('.bk-page--choices');
                 if (slide) slide.scrollTop = 0;
             }
-            onBeatChange?.(item?.beat ?? null, item?.kind ?? 'beat');
+            onBeatChange?.(item?.beat ?? null, item?.kind ?? 'beat', index - lastPage);
+            lastPage = index;
         },
     });
 
