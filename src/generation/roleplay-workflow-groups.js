@@ -3,7 +3,9 @@ import { characterMatchesName, getCharacterChatName, getCharacterNames } from '.
 import { assertRoleplaySourceLocked, readRoleplayEntityLocked } from './roleplay-source.js';
 import { savedGroupAwayMembers, savedGroupReplyAudience, savedGroupReplyTarget } from './roleplay-group-scene.js';
 import { groupScenePrompt, readGroupScene } from '../../public/scripts/group-chat-visibility.js';
-import { isAddressedToEntireGroup } from '../../public/scripts/group-chat-scene.js';
+import { buildGroupSpeakerStops, buildOwnLinesReminder, getOtherMemberNames,
+    isAddressedToEntireGroup, isKeepOwnLinesEnabled } from '../../public/scripts/group-chat-scene.js';
+import { getGroupMemberRole } from '../../public/scripts/group-chat-roles.js';
 
 const invalid = message => { throw roleplayError('ROLEPLAY_WORKFLOW_INVALID', message, 409); };
 const MAX_SPEAKERS = 64;
@@ -31,6 +33,21 @@ function mentions(name, text) {
 function contextPrompt(name, targetName = '') {
     const targetText = targetName ? ` The immediate call or message is directed at ${name} by ${targetName}; ${name} should answer ${targetName}.` : '';
     return `[Group context: write only as ${name}. Pay attention to who addressed whom in the recent chat. If the user calls for ${name}, answer the user. If another character calls for ${name}, answer that character. Characters may also talk to each other naturally when the context calls for it.${targetText}]`;
+}
+
+/**
+ * The saved group context for one speaker, with the Keep own lines sentence that names the user once their persona is known.
+ * @param {{ contextPrompt?: string, ownLines?: string[], name?: string }} speaker Captured speaker
+ * @param {string} userName The user's persona name
+ * @returns {string}
+ */
+export function groupSpeakerContextPrompt(speaker, userName) {
+    const prompt = typeof speaker?.contextPrompt === 'string' ? speaker.contextPrompt : '';
+    if (!Array.isArray(speaker?.ownLines) || !speaker.ownLines.length) return prompt;
+    const reminder = buildOwnLinesReminder(speaker.name, speaker.ownLines, userName);
+    const end = prompt.indexOf(']\n') >= 0 ? prompt.indexOf(']\n') : prompt.length - 1;
+    if (!reminder || prompt[end] !== ']') return prompt;
+    return `${prompt.slice(0, end)}${reminder}${prompt.slice(end)}`;
 }
 
 function memberName(lease, cards, avatar) {
@@ -140,8 +157,13 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
             ? last?.is_user ? 'the user' : last?.name || 'another character' : '';
         const sceneLine = groupSceneLine(lease, metadata, group.members, cards);
         const whisperNames = whisper.map(avatar => memberName(lease, cards, avatar));
+        // Keep own lines names every member, as the page does, and leaves the Narrator's lines alone.
+        const memberNames = isKeepOwnLinesEnabled(group) ? group.members.map(avatar => memberName(lease, cards, avatar)) : [];
         const speakers = selected.map((avatar, index) => {
             const name = cards.get(avatar).name;
+            const narrator = getGroupMemberRole(group, { avatar, data: cards.get(avatar).card.data }) === 'narrator';
+            const ownLines = memberNames.length && !narrator ? getOtherMemberNames(memberNames, name) : [];
+            const stops = ownLines.length ? buildGroupSpeakerStops(group, memberNames, name) : [];
             const modelOverride = group.member_models?.[avatar] ?? '';
             if (typeof modelOverride !== 'string' || modelOverride.length > 256) invalid('A saved group model override is invalid.');
             // Only the first speaker can answer a line they missed; each later one answers the reply before them.
@@ -149,7 +171,8 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
                 ? savedGroupReplyTarget(saved.records, avatar) : null;
             return { avatar, name, modelOverride: modelOverride.trim(), contextPrompt: [contextPrompt(name, targetName), sceneLine].filter(Boolean).join('\n'),
                 audience: savedGroupReplyAudience(metadata, group.members, avatar),
-                ...(whisperNames.length ? { whisper: whisperNames } : {}), ...(hears !== null ? { hears } : {}) };
+                ...(whisperNames.length ? { whisper: whisperNames } : {}), ...(hears !== null ? { hears } : {}),
+                ...(ownLines.length ? { ownLines, stops } : {}) };
         });
         const value = { version: 1, groupId: source.groupId, sourceHash: roleplayHash(source),
             generationId, speakers, strategy: Number(group.activation_strategy ?? 0) };

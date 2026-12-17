@@ -73,6 +73,21 @@ export function buildOwnLinesReminder(speakerName, otherNames, userName = '') {
     return ` Never write dialogue, actions or thoughts for ${others.join(', ')}; end the reply when it is someone else's turn.`;
 }
 
+/**
+ * Stop strings for one group speaker: the other members' `\nName:` lines after the existing stops, when Keep own lines is on.
+ * Shared by the page and the server so both cut a reply at the same names.
+ * @param {object} group Group record
+ * @param {string[]} memberNames Member names
+ * @param {string} speakerName Current speaker
+ * @param {string[]} [existing] Stop strings already chosen
+ * @param {number} [limit] Provider stop limit
+ * @returns {string[]}
+ */
+export function buildGroupSpeakerStops(group, memberNames, speakerName, existing = [], limit = 0) {
+    if (!isKeepOwnLinesEnabled(group)) return Array.isArray(existing) ? existing : [];
+    return appendGroupSpeakerStops(existing, getOtherMemberNames(memberNames, speakerName), limit);
+}
+
 const WHOLE_GROUP_ADDRESS = /(^|[^\p{L}\p{N}_])(?:everyone|everybody|you\s+all|y['’]?all|all\s+of\s+you)([^\p{L}\p{N}_]|$)/iu;
 
 /**

@@ -375,6 +375,37 @@ test('a bare \'all\' does not call the whole group, but \'all of you\' calls eve
     } }), ['Nova.png']);
 });
 
+test('server group replies keep each speaker to their own lines with the instruction and Chat Completion stops', async t => {
+    const f = prepared(t);
+    assert.deepEqual(f.request.group.speakers.map(speaker => [speaker.name, speaker.ownLines, speaker.stops]), [
+        ['Nova', ['Other'], ['\nOther:']], ['Other', ['Nova'], ['\nNova:']],
+    ]);
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    assert.deepEqual(getJob(f.dirs, childOf(f, 0)).intent.request.ephemeralStops, ['\nOther:']);
+    const count = { value: 0 };
+    await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.', check: options => {
+        assert.match(promptOf(options), /write only as Nova\. [^\]]* Never write dialogue, actions or thoughts for Other, User; end the reply when it is someone else's turn\.\]/);
+        assert.deepEqual(options.ephemeralStops, ['\nOther:']);
+    } }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    await f.completeCandidate(1, { avatar: 'Other.png', name: 'Other', modelOverride: 'fixture-override', reply: 'Other replies.', check: options => {
+        assert.match(promptOf(options), /Never write dialogue, actions or thoughts for Nova, User;/);
+        assert.deepEqual(options.ephemeralStops, ['\nNova:']);
+    } }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
+
+    const off = prepared(t, { groupSettings: { keep_own_lines: false } });
+    assert.ok(off.request.group.speakers.every(speaker => !speaker.ownLines && !speaker.stops));
+    updateJob(off.dirs, off.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(off.context())).waiting, true);
+    assert.equal(getJob(off.dirs, childOf(off, 0)).intent.request.ephemeralStops, undefined);
+    await off.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.', check: options => {
+        assert.doesNotMatch(promptOf(options), /Never write dialogue/);
+        assert.deepEqual(options.ephemeralStops, []);
+    } }, { value: 0 });
+});
+
 test('a whispered server group turn is answered by the members it is for, privately', async t => {
     const f = prepared(t, { text: 'Psst, a word in private.', scene: records => {
         records[0].chat_metadata = { group_scene: { away: [], location: '', whisper_to: ['Nova.png'] } };

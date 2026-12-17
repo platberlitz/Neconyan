@@ -9,6 +9,7 @@ import {
     GROUP_DIRECTOR_TIMEOUT_MS,
     appendGroupSpeakerStops,
     buildDirectorPrompt,
+    buildGroupSpeakerStops,
     buildOwnLinesReminder,
     getGroupDirectorTimeoutMs,
     getGroupDirectorTimeoutSeconds,
@@ -83,6 +84,15 @@ test('group generation wires the own-lines stops, reminder and setting', () => {
     assert.match(groupChats, /\$\('#rm_group_keep_own_lines'\)\.on\('input', onGroupKeepOwnLinesClick\)/);
     assert.match(html, /<input id="rm_group_keep_own_lines" type="checkbox" checked \/>/);
     assert.match(server, /keep_own_lines: body\.keep_own_lines !== false/);
+});
+
+test('speaker stops follow keep own lines and are shared by the page and the server', () => {
+    assert.deepEqual(buildGroupSpeakerStops({}, ['Mira', 'Kit', 'Nova'], 'Mira', ['END'], 3), ['END', '\nKit:', '\nNova:']);
+    assert.deepEqual(buildGroupSpeakerStops({ keep_own_lines: false }, ['Mira', 'Kit'], 'Mira', ['END']), ['END']);
+    const groupChats = readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
+    const workflow = readFileSync(new URL('../src/generation/roleplay-workflow-groups.js', import.meta.url), 'utf8');
+    assert.match(groupChats, /buildGroupSpeakerStops\(group, getGroupNames\(\), name2, existing, limit\)/);
+    assert.match(workflow, /buildGroupSpeakerStops\(group, memberNames, name\)/);
 });
 
 test('only a call to the whole group makes every member answer', () => {

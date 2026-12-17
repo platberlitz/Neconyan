@@ -122,8 +122,8 @@ import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
 import { chat_completion_sources, oai_settings } from './openai.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import {
-    appendGroupSpeakerStops,
     buildDirectorPrompt,
+    buildGroupSpeakerStops,
     buildOwnLinesReminder,
     getGroupDirectorTimeoutMs,
     getGroupDirectorTimeoutSeconds,
@@ -809,10 +809,10 @@ export function shouldTrimGroupMarkdownNames() {
  */
 export function getGroupSpeakerStopStrings(existing, limit, type) {
     const group = getSelectedGroupRecord();
-    if (!group || isGroupEnsembleActive() || isGroupNarratorActive() || !isKeepOwnLinesEnabled(group) || ['quiet', 'impersonate'].includes(type)) {
+    if (!group || isGroupEnsembleActive() || isGroupNarratorActive() || ['quiet', 'impersonate'].includes(type)) {
         return existing;
     }
-    return appendGroupSpeakerStops(existing, getOtherMemberNames(getGroupNames(), name2), limit);
+    return buildGroupSpeakerStops(group, getGroupNames(), name2, existing, limit);
 }
 
 function findDirectlyAddressedMember(group, text) {
