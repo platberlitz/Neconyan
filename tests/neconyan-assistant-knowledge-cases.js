@@ -995,4 +995,7 @@ export const refreshedKnowledgeCases = [
     ['How do I upload my own battle music to Boxes & Kitties?', 'bk.audio-library', 'Upload music (up to 20 MB)'],
     ['How do I replace a sound effect for just one Boxes & Kitties campaign?', 'bk.audio-library', 'This campaign (open the Workshop from a campaign)'],
     ['How do I make music with ElevenLabs or Stable Audio for Boxes & Kitties?', 'bk.audio-library', 'Save key keeps the key on the server'],
+    ['Can Boxes & Kitties read the story aloud with text to speech?', 'bk.voices', 'Tap to speak (the default once a service is ready)'],
+    ['How do I give Bella a different voice in Boxes & Kitties?', 'bk.voices', 'Who speaks with which voice gives Beau, Bella, Mecha-Kris'],
+    ['How do I turn on Auto-speak for Boxes & Kitties voices?', 'bk.voices', 'Off, Tap to speak'],
 ];
