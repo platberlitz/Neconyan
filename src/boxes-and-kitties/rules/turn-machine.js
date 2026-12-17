@@ -37,6 +37,7 @@ import {
     startEncounter,
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
+import { personaModeOf } from '../narrative-policy.js';
 
 export { applyPreview };
 
@@ -531,6 +532,7 @@ export function turnJob(state, game) {
         narration: templateNarration(state),
         source: 'template',
         writeForPlayer: Boolean(state.table?.writeForPlayer),
+        personaMode: personaModeOf(state.table),
         nextTurn: state.turn + (state.current?.battleTurns ?? 1),
         nextPhase,
         journal: [],
@@ -748,6 +750,7 @@ export function epilogueJob(state, game) {
             narration: templateNarration(state),
             source: 'template',
             writeForPlayer: Boolean(state.table?.writeForPlayer),
+            personaMode: personaModeOf(state.table),
             nextTurn: state.turn,
             nextPhase: 'ending',
             journal: [],

@@ -30,6 +30,7 @@ import {
     isStoryPatchValid,
     isToneDefaultsPatchValid,
 } from '../boxes-and-kitties/prompts/story-controls.js';
+import { PERSONA_MODES } from '../boxes-and-kitties/narrative-policy.js';
 import {
     TROPE_GUARD_LIMITS,
     TROPE_GUARD_MODES,
@@ -182,6 +183,7 @@ const settingsPatch = closed({
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     artInstructions: { check: isString(ART_INSTRUCTIONS_MAX_CHARS), code: 'bad_art_instructions' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
+    personaMode: { check: value => PERSONA_MODES.includes(value), code: 'bad_persona_mode' },
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
     toneInstructionDefaults: { check: value => isToneDefaultsPatchValid(value), code: 'bad_tone_defaults' },
     tropeGuard: { check: (value, key) => { tropeGuardShape(value, key); return true; }, code: 'bad_trope_guard' },
@@ -303,6 +305,7 @@ const BEGIN_FIELDS = {
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
     customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
+    personaMode: { check: value => PERSONA_MODES.includes(value), code: 'bad_persona_mode' },
     prose: { check: nested(proseShape), code: 'bad_prose' },
     story: { check: value => isStoryPatchValid(value), code: 'bad_story' },
     tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
@@ -466,6 +469,7 @@ export const SCHEMAS = Object.freeze({
         art: { check: isAssetChoice },
         customPrompt: { check: value => value === null || isString(CUSTOM_PROMPT_MAX_CHARS)(value), code: 'bad_custom_prompt' },
         writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
+        personaMode: { check: value => PERSONA_MODES.includes(value), code: 'bad_persona_mode' },
         prose: { check: nested(proseShape), code: 'bad_prose' },
         story: { check: value => isStoryPatchValid(value), code: 'bad_story' },
         tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },

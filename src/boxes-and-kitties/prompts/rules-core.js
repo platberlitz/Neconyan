@@ -101,8 +101,14 @@ export function intensityLine(intensity) {
 export const PERSONA_VOICE_LINE =
     'Persona voice is on. You may write short spoken lines and small reactions for the player character, each on its own line as @say pc (expression): "words". At most two such lines a turn, each under 25 words. They are colour only: they never choose, attempt, promise or refuse anything, never change the chosen action, the roll or the RULING, and never replace the words inside <player_spoken_dialogue>.';
 
-export function personaVoiceLine(on = false) {
-    return on ? PERSONA_VOICE_LINE : '';
+// Write for me: Full character. The Persona acts, talks and thinks between choices.
+export const PERSONA_FULL_LINE =
+    'Write for me is Full character. Write the player character as a co-protagonist: their spoken lines on their own lines as @say pc (expression): "words", their movement, reactions and inner thought inside @narrate:. They answer people, banter and act within the chosen action until the next choice. They never choose, attempt or refuse the next consequential action, never invent a roll, a success, an attack result, a cost, an item changing hands, a party change or a move to a new place, never change the chosen action, the roll or the RULING, and never replace the words inside <player_spoken_dialogue>.';
+
+/** @param {boolean|'off'|'brief'|'full'} mode */
+export function personaVoiceLine(mode = false) {
+    if (mode === 'full') return PERSONA_FULL_LINE;
+    return mode && mode !== 'off' ? PERSONA_VOICE_LINE : '';
 }
 
 export function rulesCoreFor(version = RULES_PROMPT_VERSION, kind = 'full') {

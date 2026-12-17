@@ -9,7 +9,7 @@ import { decisionPickerField } from '../components/decision-picker.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls, normaliseProseUi } from '../components/prose-controls.js';
-import { createStoryControls, normaliseStoryUi } from '../components/story-controls.js';
+import { createStoryControls, normaliseStoryUi, personaModeField, personaModeOf } from '../components/story-controls.js';
 import { createTropeGuardControls, normaliseTropeGuardUi } from '../components/trope-guard-controls.js';
 import { createPager } from '../components/pager.js';
 import { createSetupAdvance } from '../components/setup-advance.js';
@@ -104,7 +104,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         name: '',
         accepted: false,
         gmInStory: false,
-        writeForPlayer: Boolean(settings?.writeForPlayer),
+        personaMode: personaModeOf(settings),
         useArtPacks: initialArtPacks,
         matchGmOutfitToGenre: initialMatchOutfit,
         openingArt: false,
@@ -386,7 +386,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 ? 'Game Master: chosen by the surprise'
                 : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
             draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
-            draft.writeForPlayer ? h('li', { text: 'Persona voice: on. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
+            draft.personaMode === 'brief' ? h('li', { text: 'Write for me: Brief reactions. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
+            draft.personaMode === 'full' ? h('li', { text: 'Write for me: Full character. The Game Master writes your dialogue, actions and thoughts until your next choice (choices and rules stay locked).' }) : null,
             draft.openingArt ? h('li', { text: 'Draw the first scene: queued in the background with Quick Image Gen.' }) : null,
             draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds and character sprites as you play (up to 4 images).' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
@@ -576,26 +577,15 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         h('p', { class: 'bk-quiet bk-gm-story-note', text: 'They walk beside you and can lend a hand a few times. They get hurt, and they can die. They know only what you know.' }),
     ]);
 
-    const writeForPlayerInput = h('input', {
-        type: 'checkbox',
-        id: 'bk-setup-write-for-player',
-        class: 'bk-accept-box',
-        checked: draft.writeForPlayer,
-        onchange: event => {
-            draft.writeForPlayer = Boolean(event.target.checked);
+    const writeForPlayerField = personaModeField({
+        id: 'bk-setup-persona-mode',
+        mode: draft.personaMode,
+        note: 'Rolls and rules stay locked. You can switch this in Table Studio later.',
+        onPick: next => {
+            draft.personaMode = next;
             refreshTerms();
         },
     });
-    const writeForPlayerField = h('div', { class: 'bk-setup-persona-voice' }, [
-        h('label', { class: 'bk-accept', for: 'bk-setup-write-for-player' }, [
-            writeForPlayerInput,
-            h('span', { text: 'Game Master writes for your persona' }),
-        ]),
-        h('p', {
-            class: 'bk-quiet bk-setup-persona-note',
-            text: 'Off by default. Lets the Game Master write short spoken lines and small reactions for your character while rolls and rules stay locked. You can switch this in Table Studio later.',
-        }),
-    ]);
 
     begin.addEventListener('click', async () => {
         if (begin.disabled || !card) return;
@@ -621,7 +611,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
-            writeForPlayer: Boolean(draft.writeForPlayer),
+            writeForPlayer: draft.personaMode !== 'off',
+            personaMode: draft.personaMode,
             useArtPacks: Boolean(draft.useArtPacks),
             matchGmOutfitToGenre: Boolean(draft.matchGmOutfitToGenre),
             ...(draft.openingArt ? { openingArt: { background: true, gm: !/^(house|bundled)$/.test(picker.current()?.kind) } } : {}),

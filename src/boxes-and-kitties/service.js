@@ -224,6 +224,7 @@ import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
 import { campaignSeed } from './store/secret.js';
 import { describeChangesSince } from './store/events.js';
 import { createInitialState, eventsPath } from './store/state.js';
+import { personaModeOf } from './narrative-policy.js';
 import { normaliseProseSettings, PROSE_DEFAULTS } from './prompts/banned-names.js';
 import { AUDIO_SETTINGS_DEFAULTS, isAudioSettingsPatch, normaliseAudioSettings } from './audio/settings.js';
 import {
@@ -3000,8 +3001,10 @@ function tableCommand(state, game, body, loaded = null) {
     if (body.customPrompt !== undefined) {
         table.customPrompt = body.customPrompt === null ? '' : normaliseCustomPrompt(body.customPrompt, CUSTOM_PROMPT_MAX_CHARS);
     }
-    if (body.writeForPlayer !== undefined) {
-        table.writeForPlayer = Boolean(body.writeForPlayer);
+    if (body.personaMode !== undefined || body.writeForPlayer !== undefined) {
+        // writeForPlayer is the older on/off switch: on means Brief reactions.
+        table.personaMode = personaModeOf(body.personaMode !== undefined ? body : { writeForPlayer: body.writeForPlayer });
+        table.writeForPlayer = table.personaMode !== 'off';
     }
     if (body.prose !== undefined) {
         table.prose = normaliseProseSettings(body.prose, table.prose);
@@ -3580,9 +3583,10 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             body.customPrompt !== undefined ? body.customPrompt : accountCustomPrompt,
             CUSTOM_PROMPT_MAX_CHARS,
         );
-        const writeForPlayer = body.writeForPlayer !== undefined
-            ? Boolean(body.writeForPlayer)
-            : Boolean(accountSettingsValues.writeForPlayer);
+        const personaMode = body.personaMode !== undefined || body.writeForPlayer !== undefined
+            ? personaModeOf(body.personaMode !== undefined ? body : { writeForPlayer: body.writeForPlayer })
+            : personaModeOf(accountSettingsValues);
+        const writeForPlayer = personaMode !== 'off';
         const prose = normaliseProseSettings(body.prose, accountSettingsValues.prose);
         const savedToneDefaults = normaliseToneInstructionDefaults(accountSettingsValues.toneInstructionDefaults);
         const storyBase = body.story?.toneInstructions !== undefined
@@ -3652,6 +3656,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             lengthId,
             customPrompt,
             writeForPlayer,
+            personaMode,
             prose,
             story,
             tropeGuard,
@@ -4876,7 +4881,8 @@ function settingsView(settings) {
             decisionFallbacks: normaliseDecisionFallbacks(values.decisionFallbacks, values.decision),
             customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
             artInstructions: normaliseCustomPrompt(values.artInstructions, ART_INSTRUCTIONS_MAX_CHARS),
-            writeForPlayer: values.writeForPlayer === true,
+            writeForPlayer: personaModeOf(values) !== 'off',
+            personaMode: personaModeOf(values),
             prose: normaliseProseSettings(values.prose),
             toneInstructionDefaults: normaliseToneInstructionDefaults(values.toneInstructionDefaults),
             tropeGuard: normaliseTropeGuardSettings(values.tropeGuard),
@@ -5004,8 +5010,9 @@ export async function putSettings(accountRoot, body) {
     if (patch.artInstructions !== undefined) {
         patch.artInstructions = normaliseCustomPrompt(patch.artInstructions, ART_INSTRUCTIONS_MAX_CHARS);
     }
-    if (patch.writeForPlayer !== undefined) {
-        patch.writeForPlayer = Boolean(patch.writeForPlayer);
+    if (patch.personaMode !== undefined || patch.writeForPlayer !== undefined) {
+        patch.personaMode = personaModeOf(patch.personaMode !== undefined ? patch : { writeForPlayer: patch.writeForPlayer });
+        patch.writeForPlayer = patch.personaMode !== 'off';
     }
     if (patch.useArtPacks !== undefined) {
         patch.useArtPacks = Boolean(patch.useArtPacks);

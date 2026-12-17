@@ -7,6 +7,8 @@ import { compilePrompt } from '../prompts/compiler.js';
 import { enforceHouseVoiceOnLines, houseVoiceMood, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration } from '../prompts/narration-format.js';
 import { findPersonaOverreachLines } from '../narration-verify.js';
+import { narrativePolicy, policyInstruction, shortfallErrors, shortfallOf } from '../narrative-policy.js';
+import { castShown, missingMains } from '../scene-cast.js';
 import { extractStagePropFromNarration } from '../stage-prop-html.js';
 import { repairHintFor, verifyNarration } from '../verify.js';
 
@@ -42,6 +44,35 @@ export function templateLines(text) {
         .map(part => ({ tag: 'narrate', text: part }));
 }
 
+const POLICY_KINDS = Object.freeze({ narration: 'turn', opening: 'opening', 'battle-narration': 'battle', epilogue: 'epilogue' });
+
+/** The narrative policy for one call of a narrator module. */
+export function policyForCall(promptModuleId, ctx = {}) {
+    return narrativePolicy({
+        kind: POLICY_KINDS[promptModuleId] ?? 'turn',
+        story: ctx.story ?? null,
+        personaMode: ctx.personaMode ?? (ctx.writeForPlayer ? 'brief' : 'off'),
+        piece: ctx.storyPiece ?? null,
+    });
+}
+
+// A missing main is a soft miss judged by castMissing, never a hard failure.
+function softenCast(result) {
+    if (result.ok || !result.errors.includes('missing-main-character')) return result;
+    const errors = result.errors.filter(error => error !== 'missing-main-character');
+    return { ...result, ok: errors.length === 0, errors };
+}
+
+function castMissing(lines, ctx, kind) {
+    const aliases = ctx.speakerAliases ?? {};
+    if (kind === 'opening') {
+        const cast = ctx.openingCast ?? [];
+        const { seen } = castShown(lines, cast, { aliases });
+        return cast.filter(member => !seen.includes(member.id));
+    }
+    return kind === 'turn' ? missingMains(lines, ctx.sceneCast, { kind, aliases }) : [];
+}
+
 function planNote(plan) {
     const beats = Array.isArray(plan?.beats) ? plan.beats : [];
     if (!beats.length) return '';
@@ -58,8 +89,12 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
         sourceTemplateVersion: 1,
         role: 'narrator',
         maxTokens,
+        policy(ctx = {}) {
+            return policyForCall(promptModuleId, ctx);
+        },
         buildMessages(ctx) {
             const note = planNote(ctx.plan);
+            const policy = policyForCall(promptModuleId, ctx);
             return compilePrompt({
                 moduleId: promptModuleId,
                 campaign: ctx.campaign,
@@ -75,6 +110,7 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 callout: ctx.callout ?? null,
                 lastWords: Boolean(ctx.lastWords),
                 writeForPlayer: Boolean(ctx.writeForPlayer),
+                personaMode: policy.personaMode,
                 style: ctx.style ?? '',
                 prose: ctx.prose ?? null,
                 story: ctx.story ?? null,
@@ -84,7 +120,7 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 tropeGuardText: ctx.tropeGuardText ?? '',
                 limits: ctx.limits ?? null,
                 orchestration: ctx.orchestration ?? 'swift',
-                task: [typeof task === 'function' ? task(ctx) : task, note].filter(Boolean).join('\n\n'),
+                task: [typeof task === 'function' ? task(ctx, policy) : task, policyInstruction(policy), note].filter(Boolean).join('\n\n'),
                 prefill: NARRATE_PREFILL,
                 budget: ctx.budget,
                 prefixMode: ctx.prefixMode,
@@ -98,6 +134,7 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
             const proseRaw = extracted.text;
             const full = TAG_START.test(proseRaw) ? proseRaw : `${NARRATE_PREFILL} ${proseRaw}`;
             const voiceOpts = narrationOptionsForGm(ctx.gm);
+            const policy = policyForCall(promptModuleId, ctx);
             const parsed = parseNarration(full, {
                 speakers: ctx.speakers ?? {},
                 names: ctx.names ?? {},
@@ -110,6 +147,10 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 writeForPlayer: Boolean(ctx.writeForPlayer),
                 spoken: ctx.spoken ?? '',
                 newSpeakers: ctx.newSpeakers === true,
+                maxChars: policy.maxChars,
+                maxLines: policy.maxLines,
+                playerLinesPerTurn: policy.playerLineLimit || NARRATION_LIMITS.playerLinesPerTurn,
+                playerLineChars: policy.playerLineChars,
             });
             if (!parsed.ok) throw new StepParseError(['no-narrate']);
             const lines = enforceHouseVoiceOnLines(parsed.lines, ctx.gm, {
@@ -125,25 +166,43 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
             };
         },
         validate(parsed, ctx = {}) {
-            const result = verifyNarration(parsed, ctx);
+            const policy = policyForCall(promptModuleId, ctx);
+            const checkCtx = { ...ctx, maxChars: policy.maxChars };
+            let result = softenCast(verifyNarration(parsed, checkCtx));
+            let value = parsed;
+            let advisories = result.advisories;
             if (!result.ok && result.errors.length === 1 && result.errors[0] === 'persona-overreach') {
-                const stripped = stripOverreachingPlayerLines(parsed, ctx);
-                if (stripped) {
-                    const recheck = verifyNarration(stripped, ctx);
-                    if (recheck.ok) {
-                        return {
-                            ok: true,
-                            value: stripped,
-                            errors: [],
-                            advisories: [...new Set([...recheck.advisories, 'persona-overreach-stripped'])],
-                        };
-                    }
+                const stripped = stripOverreachingPlayerLines(parsed, checkCtx);
+                const recheck = stripped ? softenCast(verifyNarration(stripped, checkCtx)) : null;
+                if (recheck?.ok) {
+                    result = recheck;
+                    value = stripped;
+                    advisories = [...new Set([...recheck.advisories, 'persona-overreach-stripped'])];
                 }
             }
-            return { ok: result.ok, value: parsed, errors: result.errors, advisories: result.advisories };
+            if (!result.ok) return { ok: false, value: parsed, errors: result.errors, advisories: result.advisories };
+            // A draft short of the chosen length or dialogue floor, or one that leaves out a
+            // main who is due, is still a valid story: it earns one targeted repair, then
+            // stands with a visible shortfall note and the miss on record.
+            const shortfall = shortfallOf(value.lines, policy);
+            const missing = ctx.death ? [] : castMissing(value.lines, ctx, policy.kind);
+            if (shortfall || missing.length) {
+                return {
+                    ok: false,
+                    soft: true,
+                    value,
+                    errors: [...shortfallErrors(shortfall), ...(missing.length ? ['missing-main-character'] : [])],
+                    advisories,
+                    shortfall,
+                    missing: missing.map(member => member.name),
+                };
+            }
+            return { ok: true, value, errors: [], advisories };
         },
-        repairHint(errors) {
-            return repairHintFor(errors);
+        repairHint(errors, verdict = null) {
+            const names = verdict?.missing ?? [];
+            const hint = repairHintFor(errors);
+            return names.length ? `${hint}\nMain characters to bring in by name, each with a spoken line or a clear action: ${names.join(', ')}.` : hint;
         },
         fallback(ctx) {
             const template = ctx.template ?? {};

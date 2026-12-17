@@ -5,6 +5,7 @@ import { normaliseProseSettings } from '../prompts/banned-names.js';
 import { normaliseStorySettings } from '../prompts/story-controls.js';
 import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
 import { normaliseAutoArtSettings } from '../art/qig.js';
+import { personaModeOf } from '../narrative-policy.js';
 import { crashPoint } from './crash-points.js';
 import { readLog, truncateTorn } from './events.js';
 import { readJson, writeJsonAtomic } from './files.js';
@@ -30,7 +31,7 @@ export function dispositionWord(value) {
  * The state a campaign starts with. It is logged whole inside campaign.begun,
  * so every later state can be rebuilt from the log alone.
  */
-export function createInitialState({ sheet, world, tierId, lengthId, customPrompt = '', writeForPlayer = false, prose = null, tropeGuard = null, story = null, useArtPacks = true, matchGmOutfitToGenre = true, autoArt = null }) {
+export function createInitialState({ sheet, world, tierId, lengthId, customPrompt = '', writeForPlayer = false, personaMode = null, prose = null, tropeGuard = null, story = null, useArtPacks = true, matchGmOutfitToGenre = true, autoArt = null }) {
     const tier = TIERS[tierId];
     const length = LENGTHS[lengthId];
     if (!tier || !length) {
@@ -101,7 +102,8 @@ export function createInitialState({ sheet, world, tierId, lengthId, customPromp
             gmOutfitChoice: null,
             autoArt: normaliseAutoArtSettings(autoArt),
             customPrompt: typeof customPrompt === 'string' ? customPrompt : '',
-            writeForPlayer: Boolean(writeForPlayer),
+            writeForPlayer: personaModeOf({ personaMode, writeForPlayer }) !== 'off',
+            personaMode: personaModeOf({ personaMode, writeForPlayer }),
             prose: normaliseProseSettings(prose),
             tropeGuard: normaliseTropeGuardSettings(tropeGuard),
             story: normaliseStorySettings(story),

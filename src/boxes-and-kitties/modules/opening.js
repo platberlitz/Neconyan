@@ -1,15 +1,19 @@
 // Narrates the opening scene of a campaign before the first choice.
 
 import { STAGE_PROP_INSTRUCTION } from '../prompts/stage-prop.js';
+import { lengthPhrase } from '../narrative-policy.js';
 import { narrativeModule } from './narrative.js';
 
-function task(ctx) {
+function task(ctx, policy) {
+    const full = policy?.personaMode === 'full';
     return [
         'Open the story. Set the scene, show where the player character stands and why they are here.',
         'Make it vivid and concrete: ground it in the premise, this act and its goal, the setting, the people present and the player character, in the Game Master voice.',
-        'Two or three short paragraphs, about 100 to 180 words. End just before the first decision.',
+        policy?.custom
+            ? `Short paragraphs, ${lengthPhrase(policy)} in total. End just before the first decision.`
+            : 'Two or three short paragraphs, about 100 to 180 words. End just before the first decision.',
         'Write every line with a tag: @narrate: for story text (never quote the player character speaking inside @narrate:), @say speakerId (expression): for a present character, @aside: for one remark in your own Game Master voice, and @aside speakerId (expression): for an optional quiet aside from a present character (example: @aside npc-bren (guarded): Keep your lantern low.).',
-        ctx?.writeForPlayer ? 'Player character speech MUST use @say pc (expression): (at most two short lines, colour only).' : 'Do not write spoken dialogue for the player character.',
+        full ? '' : ctx?.writeForPlayer ? 'Player character speech MUST use @say pc (expression): (at most two short lines, colour only).' : 'Do not write spoken dialogue for the player character.',
         STAGE_PROP_INSTRUCTION,
     ].filter(Boolean).join('\n');
 }

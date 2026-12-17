@@ -5,6 +5,8 @@ import { battleStats, changeParty, emptyParty, joinParty } from '../rules/party.
 import { intentKey } from '../rules/stakes.js';
 import { ACT_HP_FACTOR, MAX_INJURIES } from '../rules/tables/battle-v1.js';
 import { normaliseStorySettings } from '../prompts/story-controls.js';
+import { personaModeOf } from '../narrative-policy.js';
+import { nextParticipation } from '../scene-cast.js';
 import { applyRegisterEvent, emptyCampaignRegister, REGISTER_EVENT_TYPES } from '../rules/register.js';
 import { isEventType } from './event-types.js';
 import { StoreError } from './paths.js';
@@ -50,6 +52,13 @@ function ensureShape(state) {
     state.castPriority ??= null;
     state.castSeen ??= {};
     return state;
+}
+
+// Who of the chosen mains took part, kept only once a narrated scene reports it,
+// so a second missed turn in a row can earn a targeted repair.
+function noteParticipation(state, data, turn) {
+    if (!data.participation || typeof data.participation !== 'object') return;
+    state.castParticipation = nextParticipation(state.castParticipation ?? {}, data.participation, turn);
 }
 
 function addOnce(list, value) {
@@ -134,6 +143,8 @@ const HANDLERS = {
         if (Array.isArray(data.loreHits) && data.loreHits.length) state.opening.loreHits = clone(data.loreHits);
         if (Array.isArray(data.webSources) && data.webSources.length) state.opening.webSources = clone(data.webSources);
         if (data.tropeGuard && typeof data.tropeGuard === 'object') state.opening.tropeGuard = clone(data.tropeGuard);
+        if (data.shortfall && typeof data.shortfall === 'object') state.opening.shortfall = clone(data.shortfall);
+        noteParticipation(state, data, 0);
         return state;
     },
     'choices.offered'(state, data) {
@@ -313,6 +324,9 @@ const HANDLERS = {
             narration: String(data.narration ?? ''),
             narrationSource: data.source ?? 'template',
             writeForPlayer: data.writeForPlayer !== undefined ? Boolean(data.writeForPlayer) : Boolean(state.table?.writeForPlayer),
+            personaMode: personaModeOf(data.personaMode !== undefined || data.writeForPlayer !== undefined ? data : state.table),
+            ...(data.shortfall && typeof data.shortfall === 'object' ? { shortfall: clone(data.shortfall) } : {}),
+            ...(data.participation && typeof data.participation === 'object' ? { participation: clone(data.participation) } : {}),
             ...(Array.isArray(data.lines) ? { lines: clone(data.lines) } : {}),
             ...(data.prop && typeof data.prop === 'object' ? { prop: clone(data.prop) } : {}),
             ...(Array.isArray(data.loreHits) && data.loreHits.length ? { loreHits: clone(data.loreHits) } : {}),
@@ -336,6 +350,7 @@ const HANDLERS = {
         state.turn = data.nextTurn ?? data.turn + 1;
         state.phase = data.nextPhase ?? 'awaiting-choice';
         state.pending = null;
+        noteParticipation(state, data, data.turn ?? state.turn - 1);
         if (Array.isArray(data.featuredGuests) && data.featuredGuests.length) {
             state.castSeen ??= {};
             for (const guestId of data.featuredGuests) {

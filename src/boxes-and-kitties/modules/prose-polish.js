@@ -12,6 +12,7 @@ import { normaliseProseSettings, PROSE_DEFAULTS } from '../prompts/banned-names.
 import { storyEditorBlock } from '../prompts/story-controls.js';
 import { enforceHouseVoiceOnLines, gmAppearanceDirective, houseVoiceMood, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
 import { NARRATION_LIMITS, parseNarration, plainNarration, renderLines } from '../prompts/narration-format.js';
+import { parseLimitsFor } from '../narrative-policy.js';
 import { runBkModelStep } from '../run-step.js';
 import { verifyNarration } from '../narration-verify.js';
 import { NARRATE_PREFILL, StepParseError, stripOverreachingPlayerLines } from './narrative.js';
@@ -280,6 +281,7 @@ function parsePolished(rawText, ctx, epilogue) {
         newSpeakers: ctx.newSpeakers === true,
         writeForPlayer: Boolean(ctx.writeForPlayer),
         spoken: ctx.spoken ?? '',
+        ...parseLimitsFor(ctx),
     });
     if (!ctx.writeForPlayer) {
         const stripped = stripOverreachingPlayerLines(parsed, ctx);

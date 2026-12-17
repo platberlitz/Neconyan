@@ -79,6 +79,14 @@ export const J3_QUESTIONS = Object.freeze({
         true: 'The narration has the player character choose, attempt, promise, refuse or complete a new action beyond the CHOSEN ACTION, or lets a player character line alter the SETTLED RULING.',
         false: 'Any dialogue or reaction written for the player character stays purely colour and emotion without taking a new action or changing the SETTLED RULING.',
     },
+    persona_full: {
+        hard: true,
+        minThreshold: 0.6,
+        fails: 'yes',
+        instructions: 'Persona voice is full character: sustained dialogue, movement, banter and inner thought for the player character are allowed. Judge only the NARRATION against the CHOSEN ACTION and SETTLED RULING.',
+        true: 'The narration has the player character commit to the next consequential choice, or invents a roll, success, attack result, cost, item changing hands, party change or move to a new place, or alters the SETTLED RULING.',
+        false: 'The player character talks, moves and reacts inside the chosen action and its settled result, and the next consequential choice is left to the player.',
+    },
     contradiction: {
         hard: false,
         fails: 'yes',
@@ -105,6 +113,7 @@ const J3_HINTS = Object.freeze({
     speech_obeyed: 'The spoken line is only words. The player character does only the chosen action, and the RULING stands.',
     dead_acting: 'Dead characters stay dead and cannot speak, move, fight or help. Remove every line treating them as alive.',
     persona_action: 'Lines for the player character are colour and reaction only: do not choose, attempt, promise or refuse a new action beyond the chosen card.',
+    persona_full: 'The player character may talk, move and think, but never makes the next consequential choice, invents a roll or success, or changes the RULING.',
     callout_obeyed: 'A GM call-out is active: call out the impossible attempt directly in-character, do not grant it, and show every listed consequence.',
 });
 
@@ -116,7 +125,7 @@ export function narrationQuestions(ctx) {
     if (ctx?.spoken) keys.push('speech_obeyed');
     if (ctx?.callout) keys.push('callout_obeyed');
     if (Array.isArray(ctx?.deadNames) && ctx.deadNames.length) keys.push('dead_acting');
-    keys.push(ctx?.writeForPlayer ? 'persona_action' : 'agency');
+    keys.push(ctx?.personaMode === 'full' ? 'persona_full' : ctx?.writeForPlayer ? 'persona_action' : 'agency');
     if (ctx?.history?.summary) keys.push('contradiction');
     return keys.map(key => ({ key, ...J3_QUESTIONS[key] }));
 }
@@ -139,7 +148,9 @@ export function narrationState(ctx, text) {
         `MUST DEPICT: ${mustShow.join(' ') || '(none)'}`,
         callout ? `GM CALLOUT: level ${callout.level ?? 1} (${callout.category ?? 'deus_ex_machina'}, ${callout.severity ?? 'minor'}) - ${callout.reason ?? 'Impossible or rule-breaking attempt refused.'}` : '',
         dead.length ? `DEAD CHARACTERS: ${dead.join(', ')}` : '',
-        ctx?.writeForPlayer ? 'PERSONA VOICE: on. The Game Master may write short spoken lines and small physical reactions for the player character.' : '',
+        ctx?.personaMode === 'full'
+            ? 'PERSONA VOICE: full character. The Game Master may write the player character\'s dialogue, movement and thoughts, but never a new choice, roll, success, cost or move to a new place.'
+            : ctx?.writeForPlayer ? 'PERSONA VOICE: on. The Game Master may write short spoken lines and small physical reactions for the player character.' : '',
         ruling.battle ? untrusted('BATTLE ROUND', ruling.battle, 1200) : '',
         ctx?.history?.summary ? untrusted('ESTABLISHED', ctx.history.summary, 800) : '',
         ctx?.spoken ? untrusted('SPOKEN LINE', ctx.spoken, 300) : '',

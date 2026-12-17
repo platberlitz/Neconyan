@@ -374,7 +374,19 @@ function check(module, text, ctx) {
         return { ok: false, errors: Array.isArray(error?.errors) ? error.errors : ['malformed'] };
     }
     const verdict = module.validate(parsed, ctx);
-    return verdict.ok ? { ok: true, value: verdict.value ?? parsed, advisories: verdict.advisories ?? [] } : { ok: false, errors: verdict.errors ?? ['invalid'] };
+    if (verdict.ok) return { ok: true, value: verdict.value ?? parsed, advisories: verdict.advisories ?? [] };
+    if (verdict.soft) return { ok: false, soft: true, value: verdict.value ?? parsed, advisories: verdict.advisories ?? [], errors: verdict.errors ?? [], shortfall: verdict.shortfall ?? null, missing: verdict.missing ?? [] };
+    return { ok: false, errors: verdict.errors ?? ['invalid'] };
+}
+
+// A soft verdict is valid prose that only misses the chosen length, the
+// exchange count or a main who is due. The closer of two such drafts is kept,
+// and a draft that brings every due main in beats one that does not.
+function fullerSoft(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    const score = s => (s.shortfall ? s.shortfall.exchanges * 1000 + s.shortfall.words : 1e9) - (s.missing?.length ?? 0) * 1e12;
+    return score(b) > score(a) ? b : a;
 }
 
 // The failed reply as the model wrote it, with the requested prefix added
@@ -651,6 +663,27 @@ export async function runBkModelStep(jobContext, {
     const allErrors = [];
     const attempts = [];
     let lastSkipReason = '';
+    // Valid prose that is only short of the chosen length gets one targeted
+    // repair; if that does not land, the fuller draft is kept with its
+    // shortfall instead of falling back to a template.
+    let soft = null;
+    const keepSoft = () => save({
+        value: soft.value,
+        source: soft.source,
+        model: soft.model,
+        errors: soft.errors,
+        advisories: [...new Set([...(soft.advisories ?? []), ...soft.errors])],
+        shortfall: soft.shortfall,
+        route: {
+            role: resolved.role,
+            attempt: soft.attemptNum,
+            totalAttempts,
+            usedFallback: soft.usedFallback,
+            label: soft.candidate.label,
+            profileId: soft.candidate.profileId,
+            attempts: [...attempts, { attempt: soft.attemptNum, label: soft.candidate.label, profileId: soft.candidate.profileId, ok: true }],
+        },
+    });
 
     for (let i = 0; i < totalAttempts; i += 1) {
         if (jobContext.signal?.aborted || jobContext.checkFence?.()) throw makeAbortError();
@@ -755,11 +788,13 @@ export async function runBkModelStep(jobContext, {
                 });
             }
             candidateErrors = verdict.errors;
-            lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
+            if (verdict.soft) soft = { ...verdict, model: first.model, source: 'model', attemptNum, candidate, usedFallback };
+            else lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
         }
 
         onStreamReset?.('retry');
 
+        if (!allowRetry && soft) return keepSoft();
         if (!allowRetry) {
             allErrors.push(...candidateErrors);
             attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: candidateErrors[0] || 'invalid' });
@@ -777,7 +812,7 @@ export async function runBkModelStep(jobContext, {
         const repairMessages = [
             ...withoutPrefill(built.messages),
             ...(first.text ? [{ role: 'assistant', content: withReplyPrefix(first.text, built.prefill).slice(0, 4000) }] : []),
-            { role: 'user', content: module.repairHint(candidateErrors) },
+            { role: 'user', content: module.repairHint(candidateErrors, soft) },
             ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
         ];
         let second;
@@ -800,6 +835,7 @@ export async function runBkModelStep(jobContext, {
                 attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: 'provider_outcome_unknown' });
                 break;
             }
+            if (soft) return keepSoft();
             const reason = isTimeoutError(error) ? 'timeout' : 'provider';
             lastDetail = thrownDetail(error) || lastDetail;
             allErrors.push(...candidateErrors, reason);
@@ -852,18 +888,21 @@ export async function runBkModelStep(jobContext, {
                 });
             }
             candidateErrors = [...new Set([...candidateErrors, ...verdict.errors])];
-            lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
+            if (verdict.soft) soft = fullerSoft(soft, { ...verdict, model: second.model, source: 'repair', attemptNum, candidate, usedFallback });
+            else lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
         } else {
             lastDetail = second.detail || lastDetail;
             if (second.failureReason === 'context_too_small') candidateErrors = [...new Set([...candidateErrors, 'context_too_small'])];
         }
 
+        if (soft) return keepSoft();
         onStreamReset?.('retry');
         allErrors.push(...candidateErrors);
         attempts.push({ attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: false, reason: candidateErrors[0] || 'invalid' });
         lastSkipReason = candidateErrors[0] || 'invalid';
     }
 
+    if (soft) return keepSoft();
     onStreamReset?.('fallback');
 
     const dedupErrors = [...new Set(allErrors)];

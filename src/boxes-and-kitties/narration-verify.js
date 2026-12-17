@@ -4,6 +4,7 @@
 // targeted repair call; a second failure falls back cleanly to the template.
 
 import { NARRATION_LIMITS, parseNarration } from './prompts/narration-format.js';
+import { parseLimitsFor } from './narrative-policy.js';
 import { findBannedNameHits } from './prompts/banned-names.js';
 import { avatarMetaTalk, avatarRescues } from './rules/gm-avatar.js';
 
@@ -393,7 +394,7 @@ export function verifyNarration(parsedOrText, ctx = {}) {
 
     if (!parsed?.ok) errors.push('no-narrate');
     if (text.length < NARRATION_LIMITS.minChars) errors.push('too-short');
-    if (text.length > NARRATION_LIMITS.maxChars * 1.25) errors.push('too-long');
+    if (text.length > (ctx?.maxChars ?? parseLimitsFor(ctx).maxChars) * 1.25) errors.push('too-long');
     if (hasThinkingLeak(inspectRaw) || hasThinkingLeak(text)) errors.push('thinking-leak');
     if (hasJsonLeak(inspectRaw) || hasJsonLeak(text)) errors.push('json-leak');
     if (PROMPT_ECHO.test(text) || PROMPT_ECHO_CAPS.test(text) || PROMPT_ECHO.test(inspectRaw)) errors.push('prompt-echo');
@@ -444,7 +445,9 @@ export function verifyNarrationText(rawText, ctx = {}) {
 const HINTS = Object.freeze({
     'no-narrate': 'Start every paragraph with a line tag. At least one line must begin with @narrate:.',
     'too-short': 'Write two to four short paragraphs, not a single sentence.',
-    'too-long': 'Keep it under about 250 words.',
+    'too-long': 'Keep it to the length the task asks for.',
+    'short-turn': 'The reply is shorter than the chosen turn length. Write the whole turn again at the length the task asks for by playing out more of the scene, not by padding it.',
+    'few-exchanges': 'Give the present characters more spoken back-and-forth: each @say line answered by a different speaker, until the exchange count in the task is met.',
     'thinking-leak': 'Output only the story narration. Remove all thinking tags, reasoning blocks and planning notes.',
     'json-leak': 'Output only @narrate:, @say and @aside lines. Never output JSON or fenced code blocks.',
     'prompt-echo': 'Write only the story. Leave out headings, tags and any words from the instructions.',
@@ -458,7 +461,7 @@ const HINTS = Object.freeze({
     'speech-obeyed': 'The player\'s spoken line is words only, never a performed action or settled outcome. Narrate only the chosen card and the settled ruling.',
     'persona-overreach': 'Lines for the player character (@say pc) are colour and brief reaction only: never choose, attempt, promise, refuse or change the settled action or ruling.',
     'persona-speech-in-narration': 'Never quote the player character speaking inside @narrate: lines (for example "You say, ..."). Put player character speech on its own @say pc (expression): line when permitted, or leave it out.',
-    'missing-main-character': 'Bring every person named in MUST SHOW into the opening scene by name.',
+    'missing-main-character': 'Bring every main character named in MUST SHOW into the scene by name, each with a spoken line or a clear action of their own.',
     'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',
 });
 

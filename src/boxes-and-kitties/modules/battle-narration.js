@@ -113,13 +113,13 @@ export function casualtySayCount(text, silencedIds) {
     return count;
 }
 
-function task(ctx) {
+function task(ctx, policy) {
     const lines = [
         'Narrate this battle round from the battle_round_outcome block: every action in its ORDER, then every MUST SHOW item, plainly.',
         'One or two short paragraphs, 60 to 120 words. Use names, not numbers. Stop when the round is over.',
         'A fighter marked DOWNED or DEAD in the roster says nothing and does not get up. Nobody comes back.',
         FORMAT,
-        ctx?.writeForPlayer ? '@say pc (expression): an optional short line for the player character while standing (at most two, colour only)' : '',
+        ctx?.writeForPlayer && policy?.personaMode !== 'full' ? '@say pc (expression): an optional short line for the player character while standing (at most two, colour only)' : '',
     ].filter(Boolean);
     if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the player\'s impossible or rule-breaking battle stunt directly in-character, refuse it, and depict every consequence and enemy action in <battle_round_outcome>.');
     if (ctx.death) lines.splice(1, 0, 'The player character dies in this round. Show it plainly; nobody comes to save them.');

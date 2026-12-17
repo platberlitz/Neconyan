@@ -24,7 +24,7 @@ import {
 // - Book pages default with speaker bubbles (GM, NPC, Player), Choices page, Q2 digit-key gating
 // - Story Log / Re-read modal sheet, Classic scroll toggle, Cinematic Stage preset label
 // - Live working card + 'Use the house template' skip-narration keeping the settled roll
-// - Mid-campaign 'Game Master writes for your persona' toggle (Setup + Table Studio + Chronicle colophon)
+// - Mid-campaign Write for me (Off / Brief reactions / Full character) (Setup + Table Studio + Chronicle colophon)
 // - Accent contrast (Calico default, Mint Glass pale, Plum Wine dark)
 
 test.describe.configure({ mode: 'serial' });
@@ -94,11 +94,11 @@ for (const device of ['phone', 'desktop']) {
             await screenshot(page, info, `${device}-pages-setup-step1`);
 
             await goToSetupStep(page, 'gm', phone);
-            const setupToggle = page.locator('#bk-setup-write-for-player');
+            const setupToggle = page.locator('#bk-setup-persona-mode');
             await expect(setupToggle).toBeVisible();
-            await expect(setupToggle).not.toBeChecked();
-            await press(page, setupToggle, phone);
-            await expect(setupToggle).toBeChecked();
+            await expect(setupToggle).toHaveValue('off');
+            await setupToggle.selectOption('brief');
+            await expect(setupToggle).toHaveValue('brief');
             await screenshot(page, info, `${device}-pages-setup-step2`);
 
             await goToSetupStep(page, 'character', phone);
@@ -115,7 +115,7 @@ for (const device of ['phone', 'desktop']) {
             }
 
             await goToSetupStep(page, 'terms', phone);
-            await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('Persona voice: on');
+            await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('Write for me: Brief reactions.');
             await press(page, page.locator('#bk-setup-accept'), phone);
             await press(page, page.locator(`${ROOT} .bk-begin`), phone);
             await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
@@ -189,12 +189,12 @@ for (const device of ['phone', 'desktop']) {
 
             // Toggle writeForPlayer OFF mid-campaign so Chronicle records 'mixed' (Q1).
             await openStudioTab(page, 'table', phone);
-            const studioToggle = page.locator('#bk-studio-write-for-player');
-            await expect(studioToggle).toBeChecked();
+            const studioToggle = page.locator('#bk-studio-persona-mode');
+            await expect(studioToggle).toHaveValue('brief');
             const tableSave = page.waitForResponse(r => r.url().includes('/table') && r.request().method() === 'PUT');
-            await press(page, studioToggle, phone);
+            await studioToggle.selectOption('off');
             await tableSave;
-            await expect(studioToggle).not.toBeChecked();
+            await expect(studioToggle).toHaveValue('off');
             await screenshot(page, info, `${device}-pages-studio-table`);
 
             // Switch reading flow to Classic scroll and inspect Table.

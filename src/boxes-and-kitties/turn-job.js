@@ -41,6 +41,8 @@ import { checkNarration, narrationHint, reviewChoices } from './decision-sites.j
 import { sealChoices } from './rules/fallback-choices.js';
 import { checkedRegisterEvents, implicitIntroductions } from './rules/register.js';
 import { isCustomWorld } from './genres.js';
+import { shortfallOf } from './narrative-policy.js';
+import { participationFor } from './scene-cast.js';
 
 /** Names the Register must not take again, and the battle tier for foe numbers. */
 function registerRules(loaded, state) {
@@ -97,6 +99,20 @@ function narratable(state, data) {
     const current = state.current;
     if (!current || current.battle || !current.choiceId) return false;
     return current.turn === data.turn;
+}
+
+/** What the shown story still lacks against the chosen turn length, measured on the final lines. */
+function shortfallField(module, ctx, artifact, lines) {
+    if (artifact.source === 'fallback' || typeof module.policy !== 'function') return {};
+    const shortfall = shortfallOf(lines, module.policy(ctx));
+    return shortfall ? { shortfall } : {};
+}
+
+/** Which chosen mains the shown scene brought in, and who was away and why. */
+function participationField(ctx, artifact, lines) {
+    if (artifact.source === 'fallback' || ctx.death) return {};
+    const participation = participationFor(ctx.sceneCast, lines, { aliases: ctx.speakerAliases ?? {} });
+    return participation ? { participation } : {};
 }
 
 function report(artifact) {
@@ -455,19 +471,22 @@ async function draftNarrativeBlock(stepCtx, options, {
 
     const bothFallback = firstPart.source === 'fallback' && secondPart.source === 'fallback';
     if (!bothFallback) {
+        const policy = baseModule.policy?.(ctx);
         const combined = combinePieceLines(firstPart.value, secondPart.value, {
             asidesPerTurn: ctx?.prose?.asidesPerTurn,
             characterAsidesPerTurn: ctx?.prose?.characterAsidesPerTurn,
+            ...(policy ? { maxChars: policy.maxChars, playerLinesPerTurn: policy.playerLineLimit || undefined } : {}),
         });
         const verdict = baseModule.validate(combined, ctx);
-        if (verdict.ok) {
+        if (verdict.ok || verdict.soft) {
             const partial = partialPiece(firstPart, secondPart, pieceModules);
             const drafted = {
                 value: verdict.value ?? combined,
                 source: combinePieceSources(firstPart.source, secondPart.source),
                 model: secondPart.model ?? firstPart.model ?? null,
                 errors: [...(firstPart.errors ?? []), ...(secondPart.errors ?? [])],
-                advisories: [...(firstPart.advisories ?? []), ...(secondPart.advisories ?? []), ...(verdict.advisories ?? [])],
+                advisories: [...(firstPart.advisories ?? []), ...(secondPart.advisories ?? []), ...(verdict.advisories ?? []), ...(verdict.soft ? verdict.errors : [])],
+                ...(verdict.shortfall ? { shortfall: verdict.shortfall } : {}),
                 ...(secondPart.route || firstPart.route ? { route: secondPart.route ?? firstPart.route } : {}),
                 ...(partial ? { partial } : {}),
             };
@@ -706,18 +725,16 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
     finishStoryStream(streamState, diff.lines, ctx, { prop: diff.prop ?? null });
     const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
     const featuredGuests = [];
-    if (ctx.guests?.featured?.length) {
+    if (ctx.guests?.focused?.length) {
         const plainLower = String(diff.narration ?? '').toLowerCase();
         const spokenIds = new Set((diff.lines ?? []).filter(l => (l.tag === 'say' || l.tag === 'aside') && l.speaker).map(l => l.speaker));
-        for (const guest of ctx.guests.featured) {
+        for (const guest of ctx.guests.focused) {
             const firstToken = String(guest.name ?? '').toLowerCase().split(/\s+/)[0] || '';
             if (spokenIds.has(guest.id) || (firstToken.length >= 2 && plainLower.includes(firstToken))) {
                 featuredGuests.push(guest.id);
             }
         }
-        if (!featuredGuests.length && ctx.guests.focused?.length) {
-            featuredGuests.push(ctx.guests.focused[0].id);
-        }
+        if (!featuredGuests.length) featuredGuests.push(ctx.guests.focused[0].id);
     }
     const told = {
         ...data,
@@ -726,6 +743,8 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         ...(diff.prop ? { prop: diff.prop } : {}),
         source: SOURCE_NAMES[artifact.source],
         verify: report(artifact),
+        ...shortfallField(narrationModule, ctx, artifact, diff.lines),
+        ...participationField(ctx, artifact, diff.lines),
         journal,
         ...(featuredGuests.length ? { featuredGuests } : {}),
         ...(artifact.tropeGuard ? { tropeGuard: artifact.tropeGuard } : {}),
@@ -923,6 +942,8 @@ async function narrateOpening(jobContext, options, state, data) {
         ...(diff.prop ? { prop: diff.prop } : {}),
         source: SOURCE_NAMES[artifact.source],
         verify: report(artifact),
+        ...shortfallField(openingModule, ctx, artifact, diff.lines),
+        ...participationField(ctx, artifact, diff.lines),
         ...(artifact.tropeGuard ? { tropeGuard: artifact.tropeGuard } : {}),
         ...(attached.loreHits.length ? { loreHits: attached.loreHits } : {}),
         ...(attached.webSources.length ? { webSources: attached.webSources } : {}),

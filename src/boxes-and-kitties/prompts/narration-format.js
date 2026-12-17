@@ -245,6 +245,9 @@ export function parseNarration(text, options = {}) {
         writeForPlayer = false,
         spoken = '',
         newSpeakers = false,
+        playerLinesPerTurn = NARRATION_LIMITS.playerLinesPerTurn,
+        playerLineChars = NARRATION_LIMITS.playerLineChars,
+        maxLines = Infinity,
     } = options;
     const hostSpeakers = new Set(Array.isArray(hostSpeakerIds) ? hostSpeakerIds : []);
     const flags = [];
@@ -266,13 +269,13 @@ export function parseNarration(text, options = {}) {
             flags.push('pc-say');
             return;
         }
-        const trimmedBody = clean(rawBody).slice(0, NARRATION_LIMITS.playerLineChars);
+        const trimmedBody = clean(rawBody).slice(0, playerLineChars);
         if (!trimmedBody) return;
         if (spoken && isPlayerSpokenEcho(trimmedBody, spoken)) {
             flags.push('pc-echo');
             return;
         }
-        if (playerLines >= NARRATION_LIMITS.playerLinesPerTurn) {
+        if (playerLines >= playerLinesPerTurn) {
             flags.push('pc-over-limit');
             return;
         }
@@ -468,6 +471,10 @@ export function parseNarration(text, options = {}) {
     const fitted = [];
     const ceiling = Math.round(maxChars * 1.25);
     for (const line of kept) {
+        if (fitted.length >= maxLines) {
+            flags.push('too-many-lines');
+            break;
+        }
         if (total + line.text.length <= maxChars) {
             fitted.push(line);
             total += line.text.length;

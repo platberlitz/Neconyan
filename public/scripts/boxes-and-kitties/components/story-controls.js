@@ -4,8 +4,70 @@ const FOCUS_IDS = ['none', 'everydayMagic', 'quiet', 'keepsakes', 'bargains', 'f
 const SWITCH_IDS = ['friction', 'warningSigns', 'callbacks'];
 const TONE_IDS = ['comedy', 'angst', 'romance', 'fluff', 'melodrama', 'dryWit', 'grit', 'whimsy', 'darkHumour'];
 
+const LENGTHS = [['concise', 'Concise', 100], ['standard', 'Standard', null], ['long', 'Long', 500], ['extended', 'Extended', 800], ['custom', 'Custom']];
+const DEPTHS = [['standard', 'Standard', 0], ['rich', 'Rich', 12], ['extended', 'Extended', 20], ['custom', 'Custom']];
+
 function clean(text, max) {
     return String(text ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function whole(value, min, max) {
+    const n = Number(value);
+    return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
+export function turnLengthText(targetWords, minExchanges) {
+    const floor = minExchanges * 20;
+    const words = targetWords ? Math.max(targetWords, floor) : floor;
+    return [
+        words ? `About ${words} words.` : 'The Game Master sets the length of each turn.',
+        targetWords && floor > targetWords ? 'Raised to fit the exchanges.' : '',
+        minExchanges ? `At least ${minExchanges} exchanges means ${minExchanges * 2} spoken lines.` : '',
+    ].filter(Boolean).join(' ');
+}
+
+const PERSONA_MODES = [
+    ['off', 'Off', 'Off: I write my own lines.'],
+    ['brief', 'Brief reactions', 'Brief reactions: a short reply or gesture.'],
+    ['full', 'Full character', 'Full character: write my dialogue, actions and thoughts until my next choice.'],
+];
+
+export function personaModeOf(source) {
+    if (PERSONA_MODES.some(m => m[0] === source?.personaMode)) return source.personaMode;
+    return source?.writeForPlayer === true ? 'brief' : 'off';
+}
+
+export function personaModeField({ id, mode = 'off', disabled = false, note = '', onPick }) {
+    let current = mode;
+    const help = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note' });
+    const show = () => { help.textContent = [PERSONA_MODES.find(m => m[0] === select.value)?.[2], note].filter(Boolean).join(' '); };
+    const select = h('select', {
+        id,
+        class: 'bk-select bk-story-select',
+        disabled,
+        dataset: { bkPersonaMode: 'true' },
+        onchange: async () => {
+            const next = select.value;
+            show();
+            select.disabled = true;
+            try {
+                await onPick?.(next);
+                current = next;
+            } catch {
+                select.value = current;
+                show();
+            } finally {
+                select.disabled = disabled;
+            }
+        },
+    }, PERSONA_MODES.map(m => h('option', { value: m[0], text: m[1] })));
+    select.value = current;
+    show();
+    return h('div', { class: 'bk-studio-field bk-story-focus-field bk-setup-persona-voice' }, [
+        h('label', { class: 'bk-studio-label', for: id, text: 'Write for me' }),
+        select,
+        help,
+    ]);
 }
 
 export function normaliseStoryUi(input, defaults = null) {
@@ -35,6 +97,8 @@ export function normaliseStoryUi(input, defaults = null) {
         tones,
         toneInstructions,
         note: clean(src.note, 160),
+        targetWords: whole(src.targetWords, 80, 1600),
+        minExchanges: whole(src.minExchanges, 0, 30) ?? 0,
     };
 }
 
@@ -73,6 +137,7 @@ export function createStoryControls({
     let value = normaliseStoryUi(initial, mode === 'setup' ? savedDefaults : null);
     let selectedTone = value.tones[0] || tones[0]?.id || 'comedy';
     let busy = false;
+    let queue = Promise.resolve();
 
     const status = h('p', { class: 'bk-quiet bk-studio-note bk-story-status', role: 'status', 'aria-live': 'polite' });
 
@@ -91,17 +156,21 @@ export function createStoryControls({
         syncUi();
         onChange?.(cloneStory(value));
         if (!isCampaign || typeof onSaveCampaign !== 'function') return;
-        lock(true);
-        status.textContent = 'Saving...';
-        try {
-            const msg = await onSaveCampaign(wireStory(value));
-            status.textContent = msg || notice;
-        } catch (error) {
-            restore(prev);
-            status.textContent = error?.message || 'Story settings could not be saved.';
-        } finally {
-            lock(false);
-        }
+        // A pick made while another save is in flight waits for it rather than being lost.
+        queue = queue.then(async () => {
+            lock(true);
+            status.textContent = 'Saving...';
+            try {
+                const msg = await onSaveCampaign(wireStory(value));
+                status.textContent = msg || notice;
+            } catch (error) {
+                restore(prev);
+                status.textContent = error?.message || 'Story settings could not be saved.';
+            } finally {
+                lock(false);
+            }
+        });
+        return queue;
     }
 
     function restore(prev) {
@@ -148,11 +217,71 @@ export function createStoryControls({
         dataset: { bkStoryFocus: 'true' },
         disabled: readOnly,
         onchange: event => {
-            if (busy || readOnly) return;
+            if (readOnly) return;
             void persistCampaign({ ...value, focus: event.target.value });
         },
     }, focuses.map(f => h('option', { value: f.id, text: f.label })));
     const focusSummary = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note' });
+
+    function pace(key, label, presets, customLabel, min, max, unset) {
+        const preset = v => (presets.find(p => p[2] === v) || presets[presets.length - 1])[0];
+        const read = () => whole(Math.round(number.value), min, max);
+        const number = h('input', {
+            type: 'number',
+            id: `${idPrefix}-${key}-custom`,
+            class: 'bk-input bk-story-note-input',
+            min: String(min),
+            max: String(max),
+            inputmode: 'numeric',
+            dataset: { bkStoryPace: `${key}-custom` },
+            disabled: readOnly,
+            oninput: () => {
+                const n = read();
+                if (n !== null) paceNote.textContent = turnLengthText(key === 'targetWords' ? n : value.targetWords, key === 'minExchanges' ? n : value.minExchanges);
+            },
+            onchange: () => {
+                const n = read();
+                if (n !== null) void persistCampaign({ ...value, [key]: n });
+            },
+        });
+        const custom = h('div', { class: 'bk-studio-field bk-story-focus-field', hidden: true }, [
+            h('label', { class: 'bk-studio-label', for: `${idPrefix}-${key}-custom`, text: customLabel }),
+            number,
+        ]);
+        const select = h('select', {
+            id: `${idPrefix}-${key}`,
+            class: 'bk-select bk-story-select',
+            dataset: { bkStoryPace: key },
+            disabled: readOnly,
+            onchange: event => {
+                const picked = presets.find(p => p[0] === event.target.value);
+                if (picked && picked.length > 2) {
+                    void persistCampaign({ ...value, [key]: picked[2] });
+                    return;
+                }
+                custom.hidden = false;
+                if (!number.value) number.value = String(value[key] || unset);
+                number.focus();
+            },
+        }, presets.map(p => h('option', { value: p[0], text: p[1] })));
+        return {
+            node: h('div', { class: 'bk-studio-field bk-story-focus-field' }, [
+                h('label', { class: 'bk-studio-label', for: `${idPrefix}-${key}`, text: label }),
+                select,
+                custom,
+            ]),
+            sync() {
+                const id = preset(value[key]);
+                select.value = id;
+                custom.hidden = id !== 'custom';
+                if (document.activeElement !== number) number.value = value[key] ? String(value[key]) : '';
+            },
+        };
+    }
+
+    const lengthControl = pace('targetWords', 'Turn length', LENGTHS, 'Words per turn', 80, 1600, 300);
+    const depthControl = pace('minExchanges', 'Dialogue depth', DEPTHS, 'Exchanges per turn', 1, 30, 8);
+    const paceNote = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note', dataset: { bkStoryPaceNote: 'true' } });
 
     const switchBoxes = switches.map(sw => {
         const input = h('input', {
@@ -379,6 +508,9 @@ export function createStoryControls({
         }
         focusSelect.value = value.focus;
         focusSummary.textContent = focusById[value.focus]?.summary || '';
+        lengthControl.sync();
+        depthControl.sync();
+        paceNote.textContent = turnLengthText(value.targetWords, value.minExchanges);
         for (const item of switchBoxes) item.input.checked = Boolean(value.switches[item.id]);
         for (const item of toneButtons) {
             const idx = value.tones.indexOf(item.id);
@@ -398,6 +530,8 @@ export function createStoryControls({
         status,
     ] : [
         readOnly ? h('p', { class: 'bk-quiet bk-studio-note', text: 'This campaign is sealed in the archive. Story settings can no longer be changed.' }) : null,
+        h('div', { class: 'bk-story-modes-grid' }, [lengthControl.node, depthControl.node]),
+        paceNote,
         h('div', { class: 'bk-story-modes-grid' }, [nsfwControl.node, goonerControl.node]),
         h('div', { class: 'bk-studio-field bk-story-focus-field' }, [
             h('label', { class: 'bk-studio-label', for: `${idPrefix}-focus`, text: 'Scene focus' }),

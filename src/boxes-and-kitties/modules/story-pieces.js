@@ -4,6 +4,7 @@
 // by the exact same Layer A, J3, Polish, and Trope Guard pipeline.
 
 import { NARRATION_LIMITS } from '../prompts/narration-format.js';
+import { lengthPhrase } from '../narrative-policy.js';
 import { narrativeModule, stripOverreachingPlayerLines } from './narrative.js';
 import { formatTaggedLines } from './prose-polish.js';
 import { casualtySayCount, depicts, dropForeignNumbers, revives } from './battle-narration.js';
@@ -34,12 +35,22 @@ function priorPieceBlock(priorLines) {
     ].join('\n');
 }
 
-function reactionTask(ctx) {
+// A chosen turn length replaces the piece's standard size; Full character
+// persona lines come from the shared policy instruction instead of a brief cap.
+function size(policy, standard, rest) {
+    return policy?.custom ? `Write ${lengthPhrase(policy)} for this part. ${rest}` : `${standard} ${rest}`;
+}
+
+function pcLine(ctx, policy, text) {
+    return ctx?.writeForPlayer && policy?.personaMode !== 'full' ? text : '';
+}
+
+function reactionTask(ctx, policy) {
     const lines = [
         'Write Part 1 of 2 (Reaction): show what the player character just did and the immediate result stated in the RULING.',
-        'One or two short paragraphs, about 60 to 100 words. Land the immediate physical consequence cleanly and stop before the room settles.',
+        size(policy, 'One or two short paragraphs, about 60 to 100 words.', 'Land the immediate physical consequence cleanly and stop before the room settles.'),
         TURN_FORMAT,
-        ctx?.writeForPlayer ? '@say pc (expression): an optional short reaction for the player character (at most one, colour only, never choosing an action)' : '',
+        pcLine(ctx, policy, '@say pc (expression): an optional short reaction for the player character (at most one, colour only, never choosing an action)'),
     ].filter(Boolean);
     if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the player\'s impossible or rule-breaking attempt directly in-character, refuse it, and depict every consequence in MUST SHOW.');
     if (ctx.critical) lines.splice(1, 0, 'This is a critical failure. Make the immediate blow land hard on the page.');
@@ -47,42 +58,42 @@ function reactionTask(ctx) {
     return lines.join('\n');
 }
 
-function continuationTask(ctx) {
+function continuationTask(ctx, policy) {
     const lines = [
         'Write Part 2 of 2 (Continuation): carry the scene forward from Part 1, show how the people present react or how the room shifts, and stop at the moment the next decision is needed.',
-        'One or two short paragraphs, about 60 to 100 words. Do not repeat Part 1 or contradict any settled fact in the RULING.',
+        size(policy, 'One or two short paragraphs, about 60 to 100 words.', 'Do not repeat Part 1 or contradict any settled fact in the RULING.'),
         priorPieceBlock(ctx.priorPiece),
         TURN_FORMAT,
-        ctx?.writeForPlayer ? '@say pc (expression): an optional short spoken line for the player character (at most one, colour only)' : '',
+        pcLine(ctx, policy, '@say pc (expression): an optional short spoken line for the player character (at most one, colour only)'),
     ].filter(Boolean);
     return lines.join('\n');
 }
 
-function openingArrivalTask(ctx) {
+function openingArrivalTask(ctx, policy) {
     return [
         'Write Part 1 of 2 (Arrival): open the story with where the player character stands right now and the immediate sensory setting.',
-        'One or two short paragraphs, about 50 to 90 words. Ground it in the premise and setting in the Game Master voice.',
+        size(policy, 'One or two short paragraphs, about 50 to 90 words.', 'Ground it in the premise and setting in the Game Master voice.'),
         TURN_FORMAT,
-        ctx?.writeForPlayer ? '@say pc (expression): at most one short line for the player character (colour only).' : '',
+        pcLine(ctx, policy, '@say pc (expression): at most one short line for the player character (colour only).'),
     ].filter(Boolean).join('\n');
 }
 
-function openingSceneTask(ctx) {
+function openingSceneTask(ctx, policy) {
     return [
         'Write Part 2 of 2 (Scene hook): continue directly from Part 1, introduce the people present and the live tension, and end just before the first decision.',
-        'One or two short paragraphs, about 50 to 90 words. Do not repeat Part 1.',
+        size(policy, 'One or two short paragraphs, about 50 to 90 words.', 'Do not repeat Part 1.'),
         priorPieceBlock(ctx.priorPiece),
         TURN_FORMAT,
-        ctx?.writeForPlayer ? '@say pc (expression): at most one short line for the player character (colour only).' : '',
+        pcLine(ctx, policy, '@say pc (expression): at most one short line for the player character (colour only).'),
     ].filter(Boolean).join('\n');
 }
 
-function battleImpactTask(ctx) {
+function battleImpactTask(ctx, policy) {
     const lines = [
         'Write Part 1 of 2 (Impact): narrate every action in ORDER and depict every MUST SHOW item plainly from the battle_round_outcome block.',
         'One short paragraph, about 40 to 70 words. Use names, not numbers. Fighters marked DOWNED or DEAD stay silent and stay down.',
         BATTLE_FORMAT,
-        ctx?.writeForPlayer ? '@say pc (expression): optional short line while standing (at most one, colour only)' : '',
+        pcLine(ctx, policy, '@say pc (expression): optional short line while standing (at most one, colour only)'),
     ].filter(Boolean);
     if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the impossible battle stunt in-character, refuse it, and depict every consequence and enemy action.');
     if (ctx.death) lines.splice(1, 0, 'The player character dies in this round. Show it plainly; nobody comes to save them.');
@@ -135,7 +146,7 @@ function wrapPieceModule(base, { isBattle = false, piece = null } = {}) {
         },
         validate(parsed, ctx = {}) {
             let current = parsed;
-            const pieceCtx = { ...ctx, minChars: 24, openingCast: [] };
+            const pieceCtx = { ...ctx, minChars: 24, openingCast: [], maxChars: base.policy?.(ctx)?.maxChars };
             let result = verifyNarration(current, pieceCtx);
             const extraAdvisories = [];
             if (!result.ok && result.errors.length === 1 && result.errors[0] === 'persona-overreach') {
@@ -225,6 +236,7 @@ export function combinePieceLines(part1, part2, {
     asidesPerTurn = NARRATION_LIMITS.asidesPerTurn,
     characterAsidesPerTurn = NARRATION_LIMITS.characterAsidesPerTurn,
     maxChars = NARRATION_LIMITS.maxChars,
+    playerLinesPerTurn = NARRATION_LIMITS.playerLinesPerTurn,
 } = {}) {
     const first = Array.isArray(part1?.lines) ? part1.lines : [];
     const second = Array.isArray(part2?.lines) ? part2.lines : [];
@@ -248,7 +260,7 @@ export function combinePieceLines(part1, part2, {
             characterAsides += 1;
         }
         if (line.tag === 'player') {
-            if (playerLines >= NARRATION_LIMITS.playerLinesPerTurn) return;
+            if (playerLines >= playerLinesPerTurn) return;
             playerLines += 1;
         }
         if (chars + text.length > maxChars && merged.length > 0) return;

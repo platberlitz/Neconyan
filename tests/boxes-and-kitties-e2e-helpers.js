@@ -163,9 +163,9 @@ export async function beginCampaign(page, { phone = false, name = 'Wren Ashdown'
             await expect(card).toHaveAttribute('aria-checked', 'true');
         }
         if (writeForPlayer !== null) {
-            const box = page.locator('#bk-setup-write-for-player');
-            const checked = await box.isChecked();
-            if (checked !== Boolean(writeForPlayer)) await press(page, box, phone);
+            // true keeps the old meaning (Brief reactions); a mode string picks that mode.
+            const mode = typeof writeForPlayer === 'string' ? writeForPlayer : (writeForPlayer ? 'brief' : 'off');
+            await page.locator('#bk-setup-persona-mode').selectOption(mode);
         }
     }
     await goToSetupStep(page, 'character', phone);

@@ -1,5 +1,8 @@
 // Unified Story & Prose Controls: NSFW Mode, Gooner Mode, Scene Focuses,
-// standalone craft switches, and 9 editable tones (up to 2 active).
+// standalone craft switches, 9 editable tones (up to 2 active), turn length
+// and the dialogue floor.
+
+import { TURN_LENGTH_LIMITS, validMinExchanges, validTargetWords } from '../narrative-policy.js';
 
 const MAX_ACTIVE_TONES = 2;
 const MAX_TONE_INSTRUCTION_CHARS = 320;
@@ -9,6 +12,9 @@ export const STORY_LIMITS = Object.freeze({
     maxActiveTones: MAX_ACTIVE_TONES,
     toneInstructionChars: MAX_TONE_INSTRUCTION_CHARS,
     toneNoteChars: MAX_TONE_NOTE_CHARS,
+    minTargetWords: TURN_LENGTH_LIMITS.minWords,
+    maxTargetWords: TURN_LENGTH_LIMITS.maxWords,
+    maxExchanges: TURN_LENGTH_LIMITS.maxExchanges,
 });
 
 export const SCENE_FOCUSES = Object.freeze([
@@ -154,6 +160,8 @@ const ALLOWED_STORY_KEYS = new Set([
     'tones',
     'toneInstructions',
     'note',
+    'targetWords',
+    'minExchanges',
 ]);
 
 export const STORY_DEFAULTS = Object.freeze({
@@ -168,6 +176,8 @@ export const STORY_DEFAULTS = Object.freeze({
     tones: Object.freeze([]),
     toneInstructions: Object.freeze({}),
     note: '',
+    targetWords: null,
+    minExchanges: 0,
 });
 
 function isPlainObject(value) {
@@ -264,6 +274,8 @@ export function normaliseStorySettings(input, base = STORY_DEFAULTS) {
         tones,
         toneInstructions,
         note: cleanStoryText(noteSource, MAX_TONE_NOTE_CHARS),
+        targetWords: validTargetWords(src.targetWords !== undefined ? src.targetWords : prior.targetWords),
+        minExchanges: validMinExchanges(src.minExchanges !== undefined ? src.minExchanges : prior.minExchanges),
     };
 }
 
@@ -345,6 +357,8 @@ export function isStoryPatchValid(value) {
     if (value.note !== undefined && (typeof value.note !== 'string' || value.note.length > MAX_TONE_NOTE_CHARS)) {
         return false;
     }
+    if (value.targetWords !== undefined && value.targetWords !== null && validTargetWords(value.targetWords) === null) return false;
+    if (value.minExchanges !== undefined && value.minExchanges !== validMinExchanges(value.minExchanges)) return false;
     return true;
 }
 

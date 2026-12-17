@@ -17,6 +17,7 @@ function lazySlot(key, load, make) {
     return slot;
 }
 const renderTropeCardSlot = (report, { showCard = true } = {}) => (report && showCard !== false ? lazySlot('tg', () => import('../components/trope-guard-card.js'), m => m.renderTropeGuardCard(report, { showCard })) : null);
+const shortNote = s => s && h('p', { class: 'bk-quiet bk-shortfall', text: `Shorter than asked: ${s.words} of ${s.targetWords} words, ${s.exchanges} of ${s.minExchanges} exchanges.` });
 const pageCitations = sources => (Array.isArray(sources) && sources.length ? lazySlot('cite', () => import('./story-scroll.js'), m => m.webCitations(sources)) : null);
 import {
     beatsForLines,
@@ -236,7 +237,7 @@ export function createStoryPages({
             const newest = latestTurn(view);
             if (newest) {
                 const beats = paginateIfNeeded(beatsForTurn(newest, view));
-                const suffix = [pageCitations(newest.webSources), renderTropeCardSlot(newest.tropeGuard, { showCard: showTropeCard })];
+                const suffix = [shortNote(newest.shortfall), pageCitations(newest.webSources), renderTropeCardSlot(newest.tropeGuard, { showCard: showTropeCard })];
                 const ds = { turn: String(newest.n) };
                 if (!beats.length) {
                     pages.push({ kind: 'beat', label: `Turn ${newest.n}`, node: h('div', { class: 'bk-page-inner bk-entry', dataset: ds, 'data-i18n-ignore': 'true' }, [tray(newest, names), ...suffix].filter(Boolean)) });
@@ -249,7 +250,7 @@ export function createStoryPages({
                 const unanswered = view.frozen?.worldMode === 'custom' && state.opening?.source === 'template' && view.storyteller?.notice?.step === 'opening';
                 const openingBeats = unanswered ? [] : paginateIfNeeded(beatsForOpening(view));
                 if (unanswered) pages.push({ kind: 'beat', label: 'Opening', node: h('div', { class: 'bk-page-inner bk-opening bk-unanswered' }, [h('p', {}, [h('b', { text: view.world?.title || view.title || '' })]), h('p', { text: view.world?.pitch || '' }), h('p', { class: 'bk-quiet', text: 'The storyteller did not answer.' })]) });
-                pushBeats('bk-opening', openingBeats, { suffix: [pageCitations(state.opening?.webSources), renderTropeCardSlot(state.opening?.tropeGuard, { showCard: showTropeCard })] });
+                pushBeats('bk-opening', openingBeats, { suffix: [shortNote(state.opening?.shortfall), pageCitations(state.opening?.webSources), renderTropeCardSlot(state.opening?.tropeGuard, { showCard: showTropeCard })] });
                 baseKey = `opening:${pageLimit}`;
                 contentKey = `${baseKey}:${state.opening?.source || ''}:${state.phase}:sealed:${openingBeats.length}`;
             }

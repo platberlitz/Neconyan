@@ -175,16 +175,17 @@ function rollLine(ruling) {
 }
 
 // L2b: the player's own words, after the RULING and MUST SHOW blocks (spec 9.4).
-function spokenBlock(spoken, ruling, persona, { last = false, writeForPlayer = false } = {}) {
+function spokenBlock(spoken, ruling, persona, { last = false, writeForPlayer = false, personaMode = null } = {}) {
     const words = String(spoken ?? '').trim();
     if (!words) return '';
     const name = clean(persona?.name, 60) || 'The hero';
     const safeName = name.replace(/["<>&]/g, '');
     const action = clean(ruling?.action ?? '', 200);
     const skill = clean(ruling?.skillLabel ?? '', 40);
-    const closing = writeForPlayer
-        ? `The words above were said aloud by ${safeName} and are already shown to the player. Write how the scene answers them. Do not repeat or reword them. You may add at most one further short line for ${safeName} as @say pc.`
-        : `The words above were said aloud by ${safeName} and are already shown to the player. Write how the scene answers them. Do not repeat them and do not write new words for ${safeName}.`;
+    const heard = `The words above were said aloud by ${safeName} and are already shown to the player. Write how the scene answers them.`;
+    let closing = `${heard} Do not repeat them and do not write new words for ${safeName}.`;
+    if (personaMode === 'full') closing = `${heard} Do not repeat or reword them. Keep ${safeName} in the conversation with new @say pc lines that follow from them.`;
+    else if (writeForPlayer) closing = `${heard} Do not repeat or reword them. You may add at most one further short line for ${safeName} as @say pc.`;
     const lines = [
         `<chosen_action>${skill ? `${action} (${skill})` : action}</chosen_action>`,
         `<authoritative_roll>${rollLine(ruling)}</authoritative_roll>`,
@@ -343,6 +344,7 @@ export function compilePrompt(input) {
         callout = null,
         lastWords = false,
         writeForPlayer = false,
+        personaMode = null,
         style = '',
         prose = null,
         story = null,
@@ -369,10 +371,10 @@ export function compilePrompt(input) {
     const rules = [
         rulesCoreFor(version, table.rules),
         intensityLine(campaign?.frozen?.content?.intensity),
-        table.rules === 'full' ? personaVoiceLine(Boolean(writeForPlayer)) : '',
+        table.rules === 'full' ? personaVoiceLine(personaMode ?? Boolean(writeForPlayer)) : '',
     ].filter(Boolean).join('\n');
     const truth = truthBlocks(ruling, table.truth);
-    const spokenText = table.spoken ? spokenBlock(spoken, ruling, persona, { last: lastWords, writeForPlayer: Boolean(writeForPlayer) }) : '';
+    const spokenText = table.spoken ? spokenBlock(spoken, ruling, persona, { last: lastWords, writeForPlayer: Boolean(writeForPlayer), personaMode }) : '';
     const freeActionText = freeAction ? freeActionBlock(freeAction) : '';
     const calloutText = callout ? calloutBlock(callout, gm) : '';
     const voice = table.voice ? voiceBlock(gm, campaign?.frozen?.genre ?? campaign?.frozen?.genreId ?? null, style, prefixMode) : null;
@@ -429,7 +431,7 @@ export function compilePrompt(input) {
         const playerText = playerBlock(persona, table.player, { trimmed: playerTrimmed });
         const historyParts = storyBlocks(history, historySlice, { summaryTokens, recentDropped, countTokens });
         const craftText = styleTier !== 'off'
-            ? proseCraftBlock({ tier: styleTier, voice: gm?.voiceSheet ?? PLAIN_VOICE, writeForPlayer: Boolean(writeForPlayer) })
+            ? proseCraftBlock({ tier: styleTier, voice: gm?.voiceSheet ?? PLAIN_VOICE, writeForPlayer: Boolean(writeForPlayer), personaMode })
             : '';
         const storyDirText = storyTier === 'full'
             ? storyTextFull

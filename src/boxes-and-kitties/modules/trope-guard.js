@@ -9,6 +9,7 @@ import {
     parseTropeGuardVerdict,
 } from '../../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { parseNarration, renderLines } from '../prompts/narration-format.js';
+import { parseLimitsFor } from '../narrative-policy.js';
 import { stripOverreachingPlayerLines } from './narrative.js';
 import { verifyNarration } from '../narration-verify.js';
 import { storyEditorBlock } from '../prompts/story-controls.js';
@@ -192,6 +193,7 @@ export const tropeRewriteModule = {
             newSpeakers: ctx?.newSpeakers === true,
             writeForPlayer: Boolean(ctx?.writeForPlayer),
             spoken: ctx?.spoken ?? '',
+            ...parseLimitsFor(ctx),
         });
         if (!parsed.lines.length) throw new Error('Trope rewrite produced no tagged lines.');
         const stripped = !ctx?.writeForPlayer ? stripOverreachingPlayerLines(parsed, ctx) : null;

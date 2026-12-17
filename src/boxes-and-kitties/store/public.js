@@ -4,6 +4,7 @@ import { normaliseProseSettings } from '../prompts/banned-names.js';
 import { cloneStorySettings } from '../prompts/story-controls.js';
 import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
 import { normaliseAutoArtSettings } from '../art/qig.js';
+import { personaModeOf } from '../narrative-policy.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
@@ -202,8 +203,10 @@ function publicTurn(turn) {
         narration: text(turn.narration),
         narrationSource: turn.narrationSource ?? null,
         writeForPlayer: turn.writeForPlayer === true,
+        personaMode: personaModeOf(turn),
         lines: publicLines(turn.lines),
     };
+    if (turn.shortfall && typeof turn.shortfall === 'object') view.shortfall = clone(turn.shortfall);
     const freeAction = publicFreeAction(turn.freeAction);
     if (freeAction) view.freeAction = freeAction;
     const callout = publicCallout(turn.callout);
@@ -530,6 +533,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 ...(publicLoreHits(state.opening.loreHits).length ? { loreHits: publicLoreHits(state.opening.loreHits) } : {}),
                 ...(publicWebSources(state.opening.webSources).length ? { webSources: publicWebSources(state.opening.webSources) } : {}),
                 ...(publicTropeGuard(state.opening.tropeGuard) ? { tropeGuard: publicTropeGuard(state.opening.tropeGuard) } : {}),
+                ...(state.opening.shortfall && typeof state.opening.shortfall === 'object' ? { shortfall: clone(state.opening.shortfall) } : {}),
             } : null,
             turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(publicTurn),
             pending: state.pending ? { jobId: state.pending.jobId ?? null, kind: state.pending.kind ?? null } : null,
@@ -556,6 +560,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 autoArt: normaliseAutoArtSettings(state.table?.autoArt),
                 customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
                 writeForPlayer: state.table?.writeForPlayer === true,
+                personaMode: personaModeOf(state.table),
                 prose: normaliseProseSettings(state.table?.prose),
                 tropeGuard: normaliseTropeGuardSettings(state.table?.tropeGuard),
                 story: cloneStorySettings(state.table?.story),

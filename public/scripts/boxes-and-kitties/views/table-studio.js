@@ -10,7 +10,7 @@ import { decisionPickerField } from '../components/decision-picker.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls } from '../components/prose-controls.js';
-import { createStoryControls } from '../components/story-controls.js';
+import { createStoryControls, personaModeField, personaModeOf } from '../components/story-controls.js';
 import { createTropeGuardControls } from '../components/trope-guard-controls.js';
 import { createLookEditor } from '../components/look-editor.js';
 import { createDialogueColoursPanel } from '../components/dialogue-colours.js';
@@ -545,6 +545,19 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
     setStudioTab(activeTab);
 
+    // Phones hide the preview while a textarea has focus; on blur, keep a tapped Save in place.
+    let controlsTop = null;
+    const holdControls = () => {
+        const top = controls.getBoundingClientRect().top;
+        if (controlsTop !== null && top > controlsTop) controls.scrollTop += top - controlsTop;
+        controlsTop = top;
+    };
+    const controls = h('div', {
+        class: 'bk-studio-controls',
+        onfocusin: () => queueMicrotask(holdControls),
+        onfocusout: () => queueMicrotask(holdControls),
+    }, [status, studioTabBar, ...Object.values(studioPanels)]);
+
     const element = h('section', { class: 'bk-studio', 'aria-labelledby': 'bk-studio-title' }, [
         h('header', { class: 'bk-studio-top' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-studio-back', onclick: () => leave() }),
@@ -560,11 +573,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         ]),
         h('div', { class: 'bk-studio-body' }, [
             h('div', { class: 'bk-studio-preview-holder' }, [previewBox]),
-            h('div', { class: 'bk-studio-controls' }, [
-                status,
-                studioTabBar,
-                ...Object.values(studioPanels),
-            ]),
+            controls,
         ]),
         fileInput,
     ]);
@@ -1406,18 +1415,24 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         return said;
     }
 
-    function saveDefaultWriteForPlayer(next) {
-        return savePref({ writeForPlayer: Boolean(next) }, next ? 'Default persona voice turned on for new campaigns.' : 'Default persona voice turned off.');
+    const PERSONA_SAID = {
+        off: 'Game Master will no longer write lines for your persona.',
+        brief: 'Game Master can write short persona lines from the next turn.',
+        full: 'Game Master writes your persona as a full character from the next turn.',
+    };
+
+    function saveDefaultPersonaMode(next) {
+        return savePref({ personaMode: next, writeForPlayer: next !== 'off' }, `Default Write for me saved for new campaigns: ${next === 'full' ? 'Full character' : next === 'brief' ? 'Brief reactions' : 'Off'}.`);
     }
 
-    async function saveCampaignWriteForPlayer(next) {
-        if (!campaignId || !api.putTable) return saveDefaultWriteForPlayer(next);
-        const enabled = Boolean(next);
+    async function saveCampaignPersonaMode(next) {
+        if (!campaignId || !api.putTable) return saveDefaultPersonaMode(next);
         try {
-            await putCampaignTable({ writeForPlayer: enabled });
-            say(enabled ? 'Game Master can write short persona lines from the next turn.' : 'Game Master will no longer write lines for your persona.');
+            await putCampaignTable({ personaMode: next, writeForPlayer: next !== 'off' });
+            say(PERSONA_SAID[next]);
         } catch (error) {
             if (error?.name !== 'AbortError') say(error?.message || 'That setting could not be saved.');
+            throw error;
         }
     }
 
@@ -1428,42 +1443,21 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
 
     function mountPersonaVoice(savedSettings) {
         const { isCampaign, isSealed } = scope();
-        let current = isCampaign
-            ? Boolean(activeCampaign.state?.table?.writeForPlayer)
-            : Boolean(savedSettings?.values?.writeForPlayer ?? look.get().values?.writeForPlayer);
-        const toggle = h('input', {
-            type: 'checkbox',
-            id: 'bk-studio-write-for-player',
-            class: 'bk-accept-box',
-            checked: current,
-            disabled: isSealed,
-            onchange: async event => {
-                const next = Boolean(event.target.checked);
-                toggle.disabled = true;
-                try {
-                    await (isCampaign ? saveCampaignWriteForPlayer(next) : saveDefaultWriteForPlayer(next));
-                    current = next;
-                } catch {
-                    toggle.checked = current;
-                } finally {
-                    toggle.disabled = isSealed;
-                }
-            },
-        });
+        const mode = personaModeOf(isCampaign
+            ? activeCampaign.state?.table
+            : (savedSettings?.values ?? look.get().values));
         const noteText = isSealed
             ? 'This campaign is sealed in the archive. Persona voice can no longer be changed.'
             : (isCampaign
                 ? 'Applies from the next turn and is noted in the Chronicle. Rolls and game rules stay locked.'
-                : 'Default for new campaigns (off by default). Lets the Game Master write short spoken lines and small reactions for your character.');
-        personaVoiceHost.replaceChildren(
-            h('div', { class: 'bk-studio-field bk-studio-persona-voice' }, [
-                h('label', { class: 'bk-accept', for: 'bk-studio-write-for-player' }, [
-                    toggle,
-                    h('span', { text: 'Game Master writes for your persona' }),
-                ]),
-                h('p', { class: 'bk-quiet bk-studio-note', text: noteText }),
-            ]),
-        );
+                : 'Default for new campaigns (off by default). Rolls and game rules stay locked.');
+        personaVoiceHost.replaceChildren(personaModeField({
+            id: 'bk-studio-persona-mode',
+            mode,
+            disabled: isSealed,
+            note: noteText,
+            onPick: next => (isCampaign ? saveCampaignPersonaMode(next) : saveDefaultPersonaMode(next)),
+        }));
     }
 
     async function saveDefaultUseArtPacks(next) {

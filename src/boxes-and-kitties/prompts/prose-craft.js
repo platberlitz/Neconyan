@@ -51,7 +51,10 @@ function personLine(voice) {
         : 'Narrate in the second person ("you"), grounded in what is present and observable.';
 }
 
-function agencyLine(writeForPlayer) {
+function agencyLine(writeForPlayer, personaMode) {
+    if (personaMode === 'full') {
+        return 'Write the player character as a co-protagonist: their speech MUST use @say pc (expression):, their actions and inner thought go in @narrate:; NEVER quote the player character speaking inside @narrate:, and never invent a roll, a success, a cost or a new attempt for them, commit them to the next choice, or contradict what they chose or spoke.';
+    }
     return writeForPlayer
         ? 'Player character speech MUST use @say pc (expression): (at most two brief lines, colour only); NEVER quote the player character speaking inside @narrate: or attribute their words to the Game Master, and never decide their actions, invent new attempts, or contradict what they chose or spoke.'
         : 'Leave the player character\'s dialogue, decisions, unchosen actions, and inner monologue to the player; NEVER quote the player character speaking inside @narrate: or attribute their words to the Game Master, and narrate only what they chose and how the scene answers it.';
@@ -61,7 +64,7 @@ function agencyLine(writeForPlayer) {
  * Standard prose craft block (compact or full).
  * Always stays subordinate to the settled # RULING and Rules of the table.
  */
-export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer = false } = {}) {
+export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer = false, personaMode = null } = {}) {
     if (tier === 'off') return '';
 
     if (tier === 'compact') {
@@ -69,7 +72,7 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
             '# Prose craft',
             `- ${personLine(voice)} Write every beat using the requested tags (@narrate:, @say speakerId (expression):, @aside:, @aside speakerId (expression):, @epitaph:).`,
             '- The settled RULING or battle outcome is absolute fact. Show its exact result and costs on the page without softening failures, undoing harm, or inventing rolls.',
-            `- ${agencyLine(writeForPlayer)}`,
+            `- ${agencyLine(writeForPlayer, personaMode)}`,
             '- Start at the exact endpoint of the previous beat. Carry prior events forward through consequences rather than recapping.',
             '- Run NPCs independently with their own motives, limits, knowledge, and distinct speech rhythms. Never echo or parrot a previous line.',
             '- Write concrete cause and effect with literal body movement, active setting details, and clear sensory cues. No editorial moralising and no sitcom banter.',
@@ -82,7 +85,7 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
         '## Direction and continuity',
         `- ${personLine(voice)} Write every beat in the requested tagged format (@narrate:, @say speakerId (expression):, @aside:, @aside speakerId (expression):, @epitaph:).`,
         '- The settled RULING or battle outcome is authoritative truth. Depict every required outcome, cost, injury, and failure plainly; never soften setbacks or invent numbers.',
-        `- ${agencyLine(writeForPlayer)}`,
+        `- ${agencyLine(writeForPlayer, personaMode)}`,
         '- Preserve chronology, physical states, positions, distances, injuries, possessions, knowledge, and consequences. Leave unspecified details open until the scene establishes them.',
         '- Begin at the exact endpoint of the previous beat with the next perceivable turn. Carry prior events forward through their effects rather than retelling them.',
         '- Give decisions, interactions, and consequences the most space. Compress routine travel; linger when attention, atmosphere, or tension matters.',

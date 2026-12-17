@@ -90,18 +90,18 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(60.5 * KIB);
     });
 
-    test('keeps the table view and its components under 161 KiB', () => {
+    test('keeps the table view and its components under 161.5 KiB', () => {
         expect(graphBytes(path.join('views', 'table.js')) + fs.statSync(path.join(modeRoot, 'views', 'act-break.js')).size)
-            .toBeLessThanOrEqual(161 * KIB);
+            .toBeLessThanOrEqual(161.5 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 1,131 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,136 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1131 * KIB);
+        expect(total).toBeLessThanOrEqual(1136 * KIB);
     });
 
     test('keeps the lazy story request follower under 3.25 KiB and out of every eager graph', () => {

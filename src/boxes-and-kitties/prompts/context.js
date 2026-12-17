@@ -11,6 +11,8 @@ import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-g
 import { plainNarration } from './narration-format.js';
 import { selectPromptGuests } from '../store/cast.js';
 import { isCustomWorld } from '../genres.js';
+import { personaModeOf } from '../narrative-policy.js';
+import { resolveSceneCast } from '../scene-cast.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 const RECENT_TURNS = 2;
@@ -206,7 +208,7 @@ function avatarText(state, world) {
     ].join('\n');
 }
 
-function sceneText(state, world, pcName = '') {
+function sceneText(state, world, pcName = '', mains = []) {
     const cast = castById(world);
     const lines = [];
     if (state?.scene?.location) lines.push(`Location: ${locationName(world, state.scene.location)}`);
@@ -218,6 +220,7 @@ function sceneText(state, world, pcName = '') {
             return `${person?.name ?? humanise(id)} (speaker id ${id}${person?.role ? `, ${person.role}` : ''})`;
         });
     lines.push(present.length ? `Present: ${present.join('; ')}` : 'Present: nobody else');
+    if (mains.length) lines.push(`Main characters with you: ${mains.map(main => `${main.name} (speaker id ${main.id})`).join('; ')}`);
     if (pcName) lines.push(`Player character: ${pcName} (speaker id pc)`);
     const facts = (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean);
     if (facts.length) lines.push(`Known so far: ${facts.slice(-6).join(' ')}`);
@@ -363,19 +366,20 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
     const resolvedPersona = personaFor(state, world, persona);
     const tropeGuard = tropeGuardFor(state);
     const pcName = resolvedPersona?.name || state?.sheet?.name || '';
-    const sceneLine = sceneText(state, world, pcName);
+    const sceneCast = resolveSceneCast({ state, cast });
+    const sceneLine = sceneText(state, world, pcName, sceneCast.required);
     const recent = recentTurns(state, { ...names, pc: pcName || 'You' });
     const recentText = recent.map(entry => (typeof entry === 'string' ? entry : `${entry.text} ${entry.spoken || ''}`)).join('\n');
     const guests = cast?.members?.length
         ? selectPromptGuests(cast, state, { sceneText: sceneLine, recentText })
         : null;
-    if (guests?.featured?.length) {
-        for (const guest of guests.featured) {
-            if (!speakers[guest.id]) {
-                speakers[guest.id] = { alive: true };
-                names[guest.id] = guest.name;
-            }
+    const mainAliases = {};
+    for (const guest of [...sceneCast.required, ...(guests?.focused ?? [])]) {
+        if (!speakers[guest.id]) {
+            speakers[guest.id] = { alive: true };
+            names[guest.id] = guest.name;
         }
+        if (guest.partyId && guest.partyId !== guest.id) mainAliases[guest.partyId] = guest.id;
     }
     const avatarInfo = avatarSpeech(state);
     const personaAliases = personaAliasesFor(pcName, speakers, names, avatarInfo.speakerAliases);
@@ -397,13 +401,15 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         tropeGuard,
         tropeGuardText: tropeGuardAvoidanceBlock(tropeGuard, pcName),
         allowNames: allowNamesFor(state, world, resolvedPersona, cast),
-        writeForPlayer: state?.table?.writeForPlayer === true,
+        writeForPlayer: personaModeOf(state?.table) !== 'off',
+        personaMode: personaModeOf(state?.table),
         newSpeakers: isCustomWorld(campaign?.frozen),
         speakers,
         names,
         deadNames: deadNamesFor(state, world),
         ...avatarInfo,
-        speakerAliases: { ...personaAliases, ...(avatarInfo.speakerAliases ?? {}) },
+        speakerAliases: { ...mainAliases, ...personaAliases, ...(avatarInfo.speakerAliases ?? {}) },
+        sceneCast,
         history: {
             summary: state?.summary?.text ?? '',
             recent,
@@ -437,7 +443,7 @@ export function turnContext(loaded, ruling, template) {
             roll: Number.isFinite(ruling?.roll) ? ruling.roll : null,
             target: Number.isFinite(ruling?.target) ? ruling.target : null,
             skillLabel: SKILLS[ruling?.skill]?.label ?? null,
-            mustShow: mustShowFor(state, world),
+            mustShow: [...mustShowFor(state, world), death ? '' : mainsLine(base.sceneCast)].filter(Boolean),
             sheet: sheetSummary(state),
         },
         spoken: state?.current?.spoken ?? '',
@@ -561,6 +567,21 @@ function rosterFor(actors, speakerIds, pcName) {
  * everyone who travels with the player, then invited guests, at least two.
  * @returns {{id: string, name: string}[]}
  */
+function andList(names) {
+    return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
+}
+
+/** The MUST SHOW line that keeps every chosen main in an ordinary turn. */
+function mainsLine(sceneCast) {
+    const required = sceneCast?.required ?? [];
+    if (!required.length) return '';
+    const due = required.filter(main => sceneCast.due.includes(main.id)).map(main => main.name);
+    return [
+        `Every main character takes part this turn with a spoken line or a clear action of their own: ${andList(required.map(main => main.name))}.`,
+        due.length ? `${andList(due)} sat out the last turn, so give them a real moment now.` : '',
+    ].filter(Boolean).join(' ');
+}
+
 export function openingCastFor(campaign, cast) {
     if (!isCustomWorld(campaign?.frozen)) return [];
     const members = (cast?.members ?? []).filter(member => member?.id && String(member.name ?? '').trim());
@@ -574,8 +595,11 @@ export function openingContext(loaded, template) {
     const base = baseContext(loaded);
     const pub = loaded.world?.public ?? {};
     const openingCast = openingCastFor(loaded.campaign, loaded.cast);
+    for (const main of base.sceneCast.required) {
+        if (!openingCast.some(member => member.id === main.id)) openingCast.push({ id: main.id, name: main.name });
+    }
     const names = openingCast.map(member => member.name);
-    const present = names.length ? `In this opening scene, by name: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}.` : '';
+    const present = names.length ? `In this opening scene, by name: ${andList(names)}.` : '';
     return {
         ...base,
         kind: 'opening',

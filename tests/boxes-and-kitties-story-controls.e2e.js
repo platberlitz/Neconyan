@@ -215,6 +215,49 @@ for (const device of ['phone', 'desktop']) {
                 await expect(swInput).toBeChecked();
             }
 
+            // Turn length + Dialogue depth: 20 exchanges means 40 spoken lines and lifts a shorter word target.
+            const lengthSelect = studioStory.locator('[data-bk-story-pace="targetWords"]');
+            const depthSelect = studioStory.locator('[data-bk-story-pace="minExchanges"]');
+            const paceNote = studioStory.locator('[data-bk-story-pace-note]');
+            await expect(lengthSelect).toHaveValue('standard');
+            await expect(depthSelect).toHaveValue('standard');
+            await expect(paceNote).toHaveText('The Game Master sets the length of each turn.');
+            const lengthSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
+            await lengthSelect.selectOption('long');
+            expect((await lengthSave).postDataJSON().story).toMatchObject({ targetWords: 500, minExchanges: 0 });
+            const depthSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
+            await depthSelect.selectOption('extended');
+            expect((await depthSave).postDataJSON().story).toMatchObject({ targetWords: 500, minExchanges: 20 });
+            await expect(paceNote).toHaveText('About 500 words. At least 20 exchanges means 40 spoken lines.');
+            await lengthSelect.selectOption('custom');
+            const customWords = studioStory.locator('[data-bk-story-pace="targetWords-custom"]');
+            await expect(customWords).toBeVisible();
+            const customSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
+            await customWords.fill('300');
+            await customWords.blur();
+            expect((await customSave).postDataJSON().story).toMatchObject({ targetWords: 300, minExchanges: 20 });
+            await expect(paceNote).toHaveText('About 400 words. Raised to fit the exchanges. At least 20 exchanges means 40 spoken lines.');
+            await expect(lengthSelect).toHaveValue('custom');
+            await settle(page);
+            await lengthSelect.scrollIntoViewIfNeeded();
+            await saveShot(page, `${device}-story-turn-length`);
+
+            // Write for me: Off / Brief reactions / Full character save to the campaign table.
+            await openStudioTab(page, 'table', phone);
+            const personaSelect = page.locator(`${ROOT} #bk-studio-persona-mode`);
+            await expect(personaSelect).toBeVisible();
+            for (const mode of ['full', 'brief', 'off']) {
+                const modeSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
+                await personaSelect.selectOption(mode);
+                expect((await modeSave).postDataJSON()).toMatchObject({ personaMode: mode, writeForPlayer: mode !== 'off' });
+                await expect(personaSelect).toHaveValue(mode);
+                await settle(page);
+                await personaSelect.scrollIntoViewIfNeeded();
+                await saveShot(page, `${device}-write-for-me-${mode}`);
+            }
+            await openStudioTab(page, 'notes', phone);
+            await expect(studioStory).toBeVisible();
+
             // Layout + touch targets + screenshot of Story & prose panel open.
             await settle(page);
             expect(await layoutProblems(page, { phone })).toEqual([]);
