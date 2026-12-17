@@ -54,6 +54,36 @@ function invokeExpressRouter(router, method, url, reqOverrides = {}) {
     });
 }
 
+test('only uniquely named Scenario Note pictures get a fresh, private browser cache entry', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-scenario-cache-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const user = { directories: { userImages: path.join(root, 'images'), avatars: path.join(root, 'avatars') } };
+    const readImage = async (relative, directory = 'userImages') => {
+        const filename = path.join(user.directories[directory], relative);
+        fs.mkdirSync(path.dirname(filename), { recursive: true });
+        fs.writeFileSync(filename, png);
+        const prefix = directory === 'userImages' ? '/user/images/' : '/User%20Avatars/';
+        const response = await invokeExpressRouter(usersRouter, 'GET', prefix + relative, { user, headers: { 'user-agent': 'Firefox/150.0' } });
+        assert.equal(response.status, 200);
+        return response.headers;
+    };
+
+    for (const relative of [
+        'persona-notes/persona-note-1797478735987-x5ql1jxu.png',
+        'persona-notes/6fca2870-c98c-42a3-8277-75165b3ae41b.webp',
+        `Scratchpad/scratchpad-${'a'.repeat(64)}.jpg`,
+    ]) {
+        const headers = await readImage(relative);
+        assert.match(headers.get('cache-control'), /private/);
+        assert.match(headers.get('cache-control'), /max-age=[1-9]\d*/);
+        assert.match(headers.get('vary'), /Cookie/i);
+        assert.match(headers.get('vary'), /Authorization/i);
+    }
+    // Firefox still needs to see edits made at the same address.
+    assert.match((await readImage('persona-notes/portrait.png')).get('cache-control'), /no-store/);
+    assert.match((await readImage('portrait.png', 'avatars')).get('cache-control'), /no-store/);
+});
+
 test('FN-HIGH-1: symlinked files inside extensions are blocked in static serving, manifest discovery, and git install/update/switch, while linked extension roots and dangling links are handled safely', async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-fn-high-1-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
