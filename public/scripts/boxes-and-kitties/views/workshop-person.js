@@ -1,15 +1,10 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
-import { avatar, errText, fileInput, keepFocus, patchTable, readImage, readiness, sourceOf } from './asset-studio.js';
+import { avatar, errText, fileInput, fitFace, frameFace, keepFocus, patchTable, readImage, readiness, sourceOf } from './asset-studio.js';
 
 const ACTIVE = new Set(['queued', 'running', 'saving']);
 const OUTFITS = { 'pack-genre': 'Downloaded genre outfit', saved: 'Saved genre outfit', manual: 'Manual GM art' };
 const faceLabel = face => ({ 'combat-ready': 'Combat ready', 'combat-struck': 'Combat struck' })[face] || face[0].toUpperCase() + face.slice(1);
-// The head box fills fill% of a square frame, its top at top%.
-const frameFace = (pic, box, x, fill, top) => {
-    const w = fill * pic.naturalWidth / (box.headH / 100 * pic.naturalHeight);
-    if (w) pic.style.cssText = `height:auto;width:${w}%;left:${50 - x / 100 * w}%;top:${top - fill * box.headTop / box.headH}%`;
-};
 const faceSlot = (base, face) => (base === 'pc' || base === 'gm' ? `${base}:${face}` : face === 'neutral' ? base : `${base}:${face}`);
 
 export function renderPerson({ person, roster, campaignId, api, say, back, refresh, artPacks }) {
@@ -106,7 +101,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         const box = { headTop: 3, headH: 16, ...headOf(f) };
         const pic = h('img', { alt: '', decoding: 'async' });
         const view = h('span', { class: 'bk-ws-headbox-view', 'aria-hidden': 'true' }, [pic]);
-        const paint = () => frameFace(pic, box, x, 100, 0);
+        const paint = () => frameFace(pic, { top: box.headTop / 100, h: box.headH / 100, cx: x / 100 }, 100, 0);
         pic.addEventListener('load', paint);
         if (url) setImageSource(pic, url);
         const slider = (key, label, min, max) => {
@@ -153,8 +148,8 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     function tile(f) {
         const state = stateOf(f);
         const url = urlOf(f);
-        const img = h('img', { alt: '', loading: 'lazy', decoding: 'async', onload: () => frameFace(img, { headTop: 3, headH: 16, ...headOf(p.faces?.[f]) }, p.faces?.[f]?.x ?? 50, 55, 12) });
-        if (url) setImageSource(img, url);
+        const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' });
+        if (url) fitFace(img, url, { x: p.faces?.[f]?.x, ...headOf(p.faces?.[f]) }, 55, 12);
         const pic = h('span', { class: 'bk-ws-face-pic', 'aria-hidden': 'true' }, [url ? img : icon('fa-image')]);
         return h('button', {
             type: 'button',

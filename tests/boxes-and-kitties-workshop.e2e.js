@@ -111,7 +111,7 @@ for (const device of ['phone', 'desktop']) {
         expect(await smallControls(page)).toEqual([]);
         // Every row picture (Persona, Game Masters, characters) paints at thumbnail size.
         await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#bk-root .bk-ws-group .bk-ws-thumb img')]
-            .filter(img => !(img.complete && img.naturalWidth > 0 && Math.round(img.getBoundingClientRect().width) === 44))
+            .filter(img => !(img.complete && img.naturalWidth > 0 && Math.round(img.parentElement.getBoundingClientRect().width) === 44))
             .map(img => img.getAttribute('src'))), { timeout: 20000 }).toEqual([]);
         expect(await page.locator(`${ROOT} .bk-ws-group[data-bk-group="characters"] .bk-ws-thumb img`).count()).toBeGreaterThan(0);
         await shot(page, `workshop-list-${device}`);

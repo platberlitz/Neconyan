@@ -1,5 +1,7 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, clear, h, heading, icon, sectionTitle } from '../ui.js';
+import { readImageBounds } from '../components/bust-fit.js';
+import { coreHeadFor, estimateHeadBox } from '../shared/stage-fit.js';
 
 const GROUPS = { party: 'Party', cast: 'Supporting cast', foes: 'Foes', personas: 'My Personas', gms: 'Game Masters', characters: 'Characters', 'saved-foes': 'Saved foes' };
 const TAGS = { persona: 'Persona', gm: 'Game Master', 'gm-party': 'Game Master, Party', party: 'Party', cast: 'Supporting cast', foe: 'Foe', character: 'Character' };
@@ -18,12 +20,34 @@ export function sourceOf(p) {
     return p.defaults ? 'Core' : p.thumb ? 'Portrait' : '';
 }
 
+// The head ({top, h, cx} shares) fills fill% of the frame, its top at top%.
+export function frameFace(img, head, fill, top) {
+    const r = img.naturalHeight / img.naturalWidth;
+    const w = Math.max(fill / (head.h * r), 100, 100 / r);
+    if (!w) return;
+    const at = (v, lo) => Math.min(0, Math.max(lo, v));
+    img.style.cssText = `position:absolute;max-width:none;height:auto;width:${w}%;left:${at(50 - head.cx * w, 100 - w)}%;top:${at(top - head.top * r * w, 100 - w * r)}%`;
+}
+
+// Saved box, bundled GM head or a standing cutout's scanned head; busts keep the cover crop.
+export function fitFace(img, url, saved, fill, top) {
+    img.addEventListener('load', () => {
+        let head = saved?.headH ? { top: (saved.headTop || 0) / 100, h: saved.headH / 100, cx: (saved.x ?? 50) / 100 } : coreHeadFor(url);
+        const scan = head ? null : readImageBounds(img, url);
+        const b = scan?.bounds;
+        head ||= b && (b.maxY - b.minY) * scan.nh > 1.8 * (b.maxX - b.minX) * scan.nw ? estimateHeadBox(scan.rows, scan.nw, scan.nh) : null;
+        img.dataset.bkFaceFit = head ? 'head' : 'cover';
+        if (head) frameFace(img, head, fill, top);
+    });
+    setImageSource(img, url);
+}
+
 export function avatar(p, className) {
     const box = h('span', { class: className, 'aria-hidden': 'true' });
     const url = p.faces?.neutral?.url || p.defaults?.neutral || p.thumb;
     if (url) {
         const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' });
-        setImageSource(img, url);
+        fitFace(img, url, p.faces?.neutral, 64, 12);
         box.append(img);
     } else {
         box.textContent = String(p.name || '?').split(/\s+/).map(word => word[0] || '').join('').slice(0, 2).toUpperCase();
