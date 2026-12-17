@@ -40,6 +40,8 @@ declare global {
         talk_burst?: number;
         ensemble_replies?: boolean;
         member_roles?: Record<string, 'character' | 'narrator'>;
+        /** Chattiness per member avatar in this group, 0 to 1; overrides the card's talkativeness. */
+        member_talkativeness?: Record<string, number>;
         allow_self_responses?: boolean;
         avatar_url?: string;
         hideMutedSprites?: boolean;

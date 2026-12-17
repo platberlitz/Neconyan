@@ -152,6 +152,7 @@ import { closeGroupMemberCard, getOpenGroupMemberCardAvatar, initGroupMemberCard
 import { initGroupHeardEditor, refreshGroupHeardBadges } from './group-chat-heard-editor.js';
 import { importPresenceRecords } from './group-chat-heard-tools.js';
 import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js';
+import { getMemberChattiness, setMemberChattinessOverride } from './group-chat-options.js';
 import { renameGroupMemberFields, renameGroupSceneRecords } from './group-member-rename.js';
 import { appendComposerSendAdditions } from './composer-send-hooks.js';
 import { claimChatOpenRequest, endChatOpensFor } from './chat-open-requests.js';
@@ -2971,7 +2972,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             activatedMembers = activateImpersonate(enabledMembers);
         } else if (activationStrategy === group_activation_strategy.NATURAL || activationStrategy === group_activation_strategy.DIRECTOR) {
             useSceneDirector = activationStrategy === group_activation_strategy.DIRECTOR;
-            activatedMembers = activateNaturalOrder(enabledMembers, activationText, lastMessage, group.allow_self_responses, isUserInput);
+            activatedMembers = activateNaturalOrder(enabledMembers, activationText, lastMessage, group.allow_self_responses, isUserInput, group);
         } else if (activationStrategy === group_activation_strategy.LIST && activeGroupTalkBurst && !isUserInput) {
             activatedMembers = activateListOrder([pickNextListSpeaker(enabledMembers, lastMessage?.original_avatar || '')]);
         } else if (activationStrategy === group_activation_strategy.LIST) {
@@ -3494,9 +3495,10 @@ function activatePooledOrder(members, lastMessage, isUserInput) {
  * @param {ChatMessage} lastMessage Last message in the chat
  * @param {boolean} allowSelfResponses If the group allows self-responses
  * @param {boolean} isUserInput If the generation was triggered by user input
+ * @param {Group} [group] Group whose chattiness overrides apply
  * @returns {number[]} Array of character ids
  */
-function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, isUserInput) {
+function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, isUserInput, group = null) {
     let activatedMembers = [];
 
     // prevents the same character from speaking twice
@@ -3536,9 +3538,7 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
         }
 
         const rollValue = Math.random();
-        const talkativeness = isNaN(character.talkativeness)
-            ? talkativeness_default
-            : Number(character.talkativeness);
+        const talkativeness = getMemberChattiness(group, member, character, talkativeness_default);
         if (talkativeness >= rollValue) {
             activatedMembers.push(member);
         }
@@ -3713,6 +3713,7 @@ async function modifyGroupMember(groupId, groupMember, isDelete) {
             membersArray.splice(membersArray.indexOf(id), 1);
             if (thisGroup) {
                 setGroupMemberModel(thisGroup, id, '');
+                setMemberChattinessOverride(thisGroup, id, null);
             }
         }
     } else {

@@ -14,7 +14,7 @@ function renameKey(map, from, to) {
  * @param {object} group Group record
  * @param {string} from Old avatar file name
  * @param {string} to New avatar file name
- * @returns {{ members?: string[], disabled_members?: string[], member_roles?: object, member_models?: object }}
+ * @returns {{ members?: string[], disabled_members?: string[], member_roles?: object, member_models?: object, member_talkativeness?: object }}
  */
 export function renameGroupMemberFields(group, from, to) {
     const changes = {};
@@ -22,7 +22,7 @@ export function renameGroupMemberFields(group, from, to) {
         const renamed = renameList(group?.[key], from, to);
         if (renamed !== group?.[key]) changes[key] = renamed;
     }
-    for (const key of ['member_roles', 'member_models']) {
+    for (const key of ['member_roles', 'member_models', 'member_talkativeness']) {
         const renamed = renameKey(group?.[key], from, to);
         if (renamed !== group?.[key]) changes[key] = renamed;
     }
