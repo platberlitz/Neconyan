@@ -21,6 +21,7 @@ import { getContentOfType } from './endpoints/content-manager.js';
 import { serverDirectory } from './server-directory.js';
 import { filterValidIpPatterns, getIpFromRequest } from './express-common.js';
 import { extensionsEnabledFeatureGuard } from './endpoints/extensions.js';
+import { SCENARIO_AVATAR_FOLDER } from '../public/scripts/persona-appendix-avatar.js';
 
 export const KEY_PREFIX = 'user:';
 const AVATAR_PREFIX = 'avatar:';
@@ -1186,13 +1187,24 @@ function resolveContainedExtensionFile(extensionsBaseDir, relativeFilePath) {
     return resolveContainedStaticFile(extensionDir, innerRelativePath);
 }
 
+// The note editor, persona importer and Scratchpad each give a replacement
+// picture a new filename. Other uploads can be edited at the same address.
+function isGeneratedScenarioAvatar(relativePath) {
+    const { dir, name, ext } = path.parse(relativePath);
+    if (!/^\.(?:png|jpe?g|gif|webp)$/.test(ext)) return false;
+    if (dir === 'Scratchpad') return /^scratchpad-[a-f0-9]{64}$/.test(name);
+    if (dir !== SCENARIO_AVATAR_FOLDER) return false;
+    return /^persona-note-\d+-[a-z0-9]{1,8}$/.test(name)
+        || /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(name);
+}
+
 /**
  * Creates a route handler for serving files from a specific directory.
  * @param {(req: import('express').Request) => string} directoryFn A function that returns the directory path to serve files from
- * @param {{recoverInterruptedWrites?: boolean}} [options] Route options
+ * @param {{recoverInterruptedWrites?: boolean, cacheScenarioAvatars?: boolean}} [options] Route options
  * @returns {import('express').RequestHandler}
  */
-function createRouteHandler(directoryFn, { recoverInterruptedWrites = false } = {}) {
+function createRouteHandler(directoryFn, { recoverInterruptedWrites = false, cacheScenarioAvatars = false } = {}) {
     return async (req, res) => {
         try {
             const directory = directoryFn(req);
@@ -1214,7 +1226,12 @@ function createRouteHandler(directoryFn, { recoverInterruptedWrites = false } = 
 
             res.set('X-Content-Type-Options', 'nosniff');
             res.set('Content-Security-Policy', 'default-src \'none\'; media-src \'self\'; img-src \'self\'; style-src \'unsafe-inline\'; sandbox');
-            invalidateFirefoxCache(filePath, req, res);
+            if (cacheScenarioAvatars && isGeneratedScenarioAvatar(resolved.relativeFromRoot)) {
+                res.vary('Cookie, Authorization');
+                res.set('Cache-Control', 'private, max-age=86400, immutable');
+            } else {
+                invalidateFirefoxCache(filePath, req, res);
+            }
             return res.sendFile(resolved.relativeFromRoot, { root: resolved.rootRealPath });
         } catch (error) {
             return res.sendStatus(500);
@@ -1317,6 +1334,6 @@ router.use('/backgrounds/*', createRouteHandler(req => req.user.directories.back
 router.use('/characters/*', createRouteHandler(req => req.user.directories.characters, { recoverInterruptedWrites: true }));
 router.use('/User%20Avatars/*', createRouteHandler(req => req.user.directories.avatars));
 router.use('/assets/*', createRouteHandler(req => req.user.directories.assets));
-router.use('/user/images/*', createRouteHandler(req => req.user.directories.userImages));
+router.use('/user/images/*', createRouteHandler(req => req.user.directories.userImages, { cacheScenarioAvatars: true }));
 router.use('/user/files/*', createRouteHandler(req => req.user.directories.files));
 router.use('/scripts/extensions/third-party/*', extensionsEnabledFeatureGuard, createExtensionsRouteHandler(req => req.user.directories.extensions));

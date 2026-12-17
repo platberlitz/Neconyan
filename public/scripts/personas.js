@@ -1427,7 +1427,7 @@ async function showPersonaAppendixEditor(appendixId = '') {
     remove.className = 'menu_button';
     remove.textContent = t`Remove avatar`;
     const refreshAvatar = () => {
-        preview.src = stagedAvatar || getUserAvatar(avatarId);
+        setImageSource(preview, stagedAvatar || getUserAvatar(avatarId));
         remove.hidden = !stagedAvatar;
         choose.disabled = loadingAvatar;
         remove.disabled = loadingAvatar;
