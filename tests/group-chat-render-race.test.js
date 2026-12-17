@@ -153,7 +153,7 @@ for (const switchDuringSave of [false, true]) {
         const events = [];
         const runtime = vm.createContext({
             groups: [{ id: 'A', chat_id: 'A' }, { id: 'B', chat_id: 'B' }], selected_group: 'A',
-            selectedGroupSpeakerAvatar: 'Nova.png', chat: [], roleplayAccountStamp,
+            getSelectedGroupSpeakerChid: () => 0, characters: [{ avatar: 'Nova.png' }], chat: [], roleplayAccountStamp,
             getCurrentUserHandle: () => owner, getChatGeneration: () => generation,
             getGroupEnabledMembers: () => ['Nova.png'], buildGroupGreetingMessage: () => ({ mes: 'A greeting' }),
             saveGroupChat: async () => { reached(); await gate; return true; }, printMessages: print,

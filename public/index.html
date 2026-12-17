@@ -9781,51 +9781,79 @@
         </div>
         <div id="form_sheld">
             <div id="sb-bottom-chat-bar"></div>
-            <div id="group_scene_strip" class="displayNone">
+            <div id="group_scene_strip" class="displayNone" role="region" aria-label="Scene" data-i18n="[aria-label]Scene">
                 <div id="group_scene_header">
-                    <button id="group_scene_toggle" type="button" class="menu_button" aria-expanded="false" aria-controls="group_scene_panel">
-                        <i class="fa-solid fa-clapperboard" aria-hidden="true"></i><span id="group_scene_summary" data-i18n="Scene">Scene</span><i class="fa-solid fa-angle-down" aria-hidden="true"></i>
+                    <button id="group_scene_toggle" type="button" class="menu_button" aria-expanded="false" aria-controls="group_scene_panel" title="Close the scene" data-i18n="[title]Close the scene">
+                        <i class="fa-solid fa-clapperboard" aria-hidden="true"></i><span id="group_scene_summary" data-i18n="Scene">Scene</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </button>
-                    <select id="group_scene_whisper" aria-label="Message audience" data-i18n="[aria-label]Message audience"><option value="" data-i18n="To everyone">To everyone</option></select>
                 </div>
                 <div id="group_scene_panel" class="displayNone">
-                    <input id="group_scene_location" class="text_pole" maxlength="300" type="text" placeholder="Location: where is this scene?" aria-label="Location" data-i18n="[placeholder]Location: where is this scene?;[aria-label]Location">
-                    <div id="group_scene_members" aria-label="Who is in the scene" data-i18n="[aria-label]Who is in the scene"></div>
-                    <small id="group_scene_director_status" class="displayNone" aria-live="polite"></small>
-                    <small data-i18n="Tap a member to mark them away. They miss what's said meanwhile, and shared memory stays out when it could give it away.">Tap a member to mark them away. They miss what's said meanwhile, and shared memory stays out when it could give it away.</small>
-                    <label id="group_scene_start_row" for="group_scene_start">
-                        <span id="group_scene_start_text">
-                            <span data-i18n="Remember from message">Remember from message</span>
-                            <small id="group_scene_start_hint" data-i18n="Members forget every earlier message.">Members forget every earlier message.</small>
-                        </span>
-                        <input id="group_scene_start" class="text_pole" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-describedby="group_scene_start_hint">
+                    <label class="group_scene_field" for="group_scene_location">
+                        <span data-i18n="Where">Where</span>
+                        <input id="group_scene_location" class="text_pole" maxlength="300" type="text" placeholder="Location: where is this scene?" aria-label="Location" data-i18n="[placeholder]Location: where is this scene?;[aria-label]Location">
                     </label>
+                    <div class="group_scene_field">
+                        <span id="group_scene_whisper_label" data-i18n="Whisper to">Whisper to</span>
+                        <div id="group_scene_whisper_chips" class="group_scene_chip_row" role="group" aria-labelledby="group_scene_whisper_label"></div>
+                        <select id="group_scene_whisper" class="group_scene_native_select" tabindex="-1" aria-label="Message audience" data-i18n="[aria-label]Message audience"><option value="" data-i18n="To everyone">To everyone</option></select>
+                    </div>
+                    <div class="group_scene_field">
+                        <span id="group_scene_members_label"><span data-i18n="Who is here">Who is here</span> <em data-i18n="· tap to mark away">· tap to mark away</em></span>
+                        <div class="group_scene_chip_row">
+                            <button id="group_scene_all_here" type="button" class="menu_button group_scene_chip" aria-pressed="true" data-i18n="All here">All here</button>
+                            <div id="group_scene_members" role="group" aria-labelledby="group_scene_members_label"></div>
+                        </div>
+                    </div>
+                    <div class="group_scene_footer">
+                        <button type="button" id="group_add_greeting" class="menu_button menu_button_icon" title="Add a greeting from the member you picked" data-i18n="[title]Add a greeting from the member you picked">
+                            <i class="fa-solid fa-hand-sparkles" aria-hidden="true"></i>
+                            <span data-i18n="Add greeting">Add greeting</span>
+                        </button>
+                        <button type="button" id="group_speaker_hide" class="menu_button menu_button_icon" title="Hide the group bar (a 'Show group bar' row brings it back)" data-i18n="[title]Hide the group bar (a 'Show group bar' row brings it back)">
+                            <i class="fa-solid fa-eye-slash" aria-hidden="true"></i>
+                            <span data-i18n="Hide bar">Hide bar</span>
+                        </button>
+                    </div>
+                    <details id="group_scene_fine_tuning">
+                        <summary data-i18n="Fine-tuning">Fine-tuning</summary>
+                        <small id="group_scene_director_status" class="displayNone" aria-live="polite"></small>
+                        <small data-i18n="Tap a member to mark them away. They miss what's said meanwhile, and shared memory stays out when it could give it away.">Tap a member to mark them away. They miss what's said meanwhile, and shared memory stays out when it could give it away.</small>
+                        <label id="group_scene_start_row" for="group_scene_start">
+                            <span id="group_scene_start_text">
+                                <span data-i18n="Remember from message">Remember from message</span>
+                                <small id="group_scene_start_hint" data-i18n="Members forget every earlier message.">Members forget every earlier message.</small>
+                            </span>
+                            <input id="group_scene_start" class="text_pole" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-describedby="group_scene_start_hint">
+                        </label>
+                    </details>
                 </div>
             </div>
+            <div id="group_speaker_hidden_row" class="displayNone">
+                <span data-i18n="Group bar hidden">Group bar hidden</span>
+                <button type="button" id="group_speaker_show" class="menu_button" data-i18n="Show group bar">Show group bar</button>
+            </div>
             <div id="group_speaker_controls" class="group_speaker_controls displayNone">
-                <div id="group_typing_indicator" class="group_typing_indicator displayNone" aria-live="polite"></div>
-                <div class="group_speaker_list"></div>
-                <div id="group_next_up" class="displayNone" aria-live="polite"></div>
-                <button type="button" id="group_add_greeting" class="menu_button menu_button_icon" title="Add New Greeting" data-i18n="[title]Add New Greeting">
-                    <i class="fa-solid fa-hand-sparkles"></i>
-                    <span data-i18n="Add New Greeting">Add New Greeting</span>
-                </button>
-                <button type="button" id="group_let_them_talk" class="menu_button menu_button_icon" title="Let the characters talk among themselves" data-i18n="[title]Let the characters talk among themselves" aria-pressed="false">
-                    <i class="fa-solid fa-comments"></i>
-                    <span data-i18n="Let them talk">Let them talk</span>
-                </button>
-                <button type="button" id="group_speaker_now" class="menu_button menu_button_icon" title="Make selected character speak now" data-i18n="[title]Make selected character speak now">
-                    <i class="fa-solid fa-comment-dots"></i>
-                    <span data-i18n="Speak Now">Speak Now</span>
-                </button>
-                <button type="button" id="group_scene_open" class="menu_button menu_button_icon" title="Scene: location, who is here, whispers and the Scene Director" data-i18n="[title]Scene: location, who is here, whispers and the Scene Director" aria-pressed="false" aria-controls="group_scene_strip">
-                    <i class="fa-solid fa-clapperboard"></i>
-                    <span data-i18n="Scene">Scene</span>
-                </button>
-                <button type="button" id="group_speaker_hide" class="menu_button menu_button_icon" title="Hide this bar (restore it from the wand menu)" data-i18n="[title]Hide this bar (restore it from the wand menu)">
-                    <i class="fa-solid fa-eye-slash"></i>
-                    <span data-i18n="Hide Bar">Hide Bar</span>
-                </button>
+                <div id="group_manual_prompt" class="displayNone" role="status">
+                    <span data-i18n="Your message is in. Tap who should answer, or">Your message is in. Tap who should answer, or</span>
+                    <button type="button" id="group_pick_for_me" class="menu_button menu_button_primary" data-i18n="Pick for me">Pick for me</button>
+                </div>
+                <div class="group_stage_row">
+                    <button type="button" id="group_scene_open" class="menu_button group_stage_button" aria-keyshortcuts="Alt+W" aria-expanded="false" aria-controls="group_scene_strip">
+                        <i class="fa-solid fa-clapperboard group_stage_icon" aria-hidden="true"></i>
+                        <span class="group_stage_text">
+                            <span id="group_typing_indicator" class="group_typing_indicator displayNone"></span>
+                            <b id="group_next_up" aria-live="polite"></b>
+                            <small id="group_stage_scene" data-i18n-ignore></small>
+                        </span>
+                        <span class="group_stage_label"><i class="fa-solid fa-clapperboard" aria-hidden="true"></i><span data-i18n="Scene">Scene</span></span>
+                        <i class="fa-solid fa-chevron-up group_stage_chevron" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" id="group_let_them_talk" class="menu_button menu_button_icon" title="Let the characters talk among themselves" data-i18n="[title]Let the characters talk among themselves" aria-keyshortcuts="Alt+L" aria-pressed="false">
+                        <i class="fa-solid fa-comments" aria-hidden="true"></i>
+                        <span data-i18n="Let them talk">Let them talk</span>
+                    </button>
+                </div>
+                <div class="group_speaker_list" role="toolbar" aria-keyshortcuts="Alt+C" aria-label="Cast" data-i18n="[aria-label]scoped.cast.title"></div>
             </div>
             <div id="dialogue_del_mes">
                 <button type="button" id="dialogue_del_mes_ok" data-i18n="Delete" class="menu_button">Delete</button>

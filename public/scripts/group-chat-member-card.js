@@ -85,7 +85,7 @@ function placeCard(card) {
     }
     card.addClass('is-popover');
     if (card[0].parentElement !== bar) bar.prepend(card[0]);
-    const width = card[0].offsetWidth || 344;
+    const width = card[0].offsetWidth || 380;
     const barWidth = bar.clientWidth;
     const anchor = anchorElement?.isConnected ? anchorElement : null;
     const centre = anchor ? anchor.offsetLeft + (anchor.offsetWidth / 2) : width / 2;

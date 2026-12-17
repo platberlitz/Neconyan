@@ -804,7 +804,7 @@ export async function initMovingUI() {
 const sendTextArea = document.querySelector('#send_textarea');
 const chatBlock = document.getElementById('chat');
 const isFirefox = navigator.userAgent.toLowerCase().indexOf('firefox') > -1;
-const MESSAGE_SWIPE_IGNORED_SELECTOR = '#group_speaker_controls, #group_scene_strip';
+const MESSAGE_SWIPE_IGNORED_SELECTOR = '#group_speaker_controls, #group_scene_strip, #group_member_card, #group_speaker_hidden_row';
 
 function revealSendTextAreaEnd({ force = false } = {}) {
     // WebKit can leave the newly typed line below the viewport until a later paint.

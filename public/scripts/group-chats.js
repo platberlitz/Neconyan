@@ -143,9 +143,12 @@ import {
 import { buildEnsemblePrompt, createEnsembleMessages } from './group-chat-ensemble.js';
 import { messageAutomaticGenerationSuppressed } from './generation-outcome.js';
 import { addGroupHearer, beginGroupPromptScope, canGroupMemberSee, changeGroupHearers, filterGroupPromptMessages, groupHeardCount, groupMessageAudience, groupSceneCardMembers, groupScenePrompt, groupSceneTurnNeedsPage, groupWhisperPrompt, readGroupScene, readGroupSceneRules } from './group-chat-visibility.js';
-import { initGroupSceneControls, renderGroupScene } from './group-chat-scene-ui.js';
+import { initGroupSceneControls, renderGroupScene, toggleGroupAway, toggleGroupScene, toggleGroupWhisper } from './group-chat-scene-ui.js';
 import { getGroupSpeakerPool } from './group-chat-speakers.js';
-import { initGroupSpeakerMenu } from './group-chat-speaker-menu.js';
+import { initGroupSpeakerMenu, openGroupSpeakerMenu, toggleGroupMemberMute } from './group-chat-speaker-menu.js';
+import { pruneSpeakerQueue, queuePosition, toggleQueuedSpeaker } from './group-chat-queue.js';
+import { describeGroupStage } from './group-chat-stage.js';
+import { closeGroupMemberCard, getOpenGroupMemberCardAvatar, initGroupMemberCard, openGroupMemberCard, refreshGroupMemberCard, speakingOrdinal } from './group-chat-member-card.js';
 import { initGroupHeardEditor, refreshGroupHeardBadges } from './group-chat-heard-editor.js';
 import { importPresenceRecords } from './group-chat-heard-tools.js';
 import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js';
@@ -387,17 +390,23 @@ async function runWithGroupMemberModelOverride(group, avatarId, callback) {
 }
 
 const GROUP_SPEAKER_CONTROLS_HIDDEN_KEY = 'GroupSpeakerControlsHidden';
-let selectedGroupSpeakerAvatar = '';
+/** Members the user picked to answer next, in order. Not saved: it clears on send and on chat change. */
+let groupSpeakerQueue = [];
 let groupSpeakerControlsInitialized = false;
 let activeGroupTypingName = '';
 let groupSpeakerAvatarRenderKey = '';
+/** A short notice on the stage line, such as 'Pip is muted', after a reply was refused. */
+let groupStageNotice = null;
+let groupStageNoticeTimer = 0;
+/** Manual order: the user's message went in and nobody was picked to answer it. */
+let groupAwaitingPick = false;
 
 function getCharacterIdByAvatar(avatarId) {
     return characters.findIndex(character => character.avatar === avatarId);
 }
 
 function getSelectedGroupSpeakerAvatar() {
-    return selectedGroupSpeakerAvatar;
+    return groupSpeakerQueue[0] || '';
 }
 
 function getGroupEnabledMembers(group) {
@@ -605,7 +614,7 @@ export function getGroupPreviewSpeakerChid() {
     if (!group) return -1;
     const members = getGroupEnabledMembers(group);
     const whispers = (getGroupMessageAudience()?.whisper_to || []).filter(avatar => members.includes(avatar));
-    const avatar = whispers[0] || (members.includes(selectedGroupSpeakerAvatar) ? selectedGroupSpeakerAvatar : members[0]);
+    const avatar = whispers[0] || groupSpeakerQueue.find(member => members.includes(member)) || members[0];
     return avatar ? getCharacterIdByAvatar(avatar) : -1;
 }
 
@@ -622,17 +631,14 @@ export function beginGroupPreviewScope(chid) {
     return beginGroupPromptScope([avatar], chat, { ...getGroupMemoryRules(group), ...(replyTarget ? { replyTarget } : {}) });
 }
 
+/** The queued members who can still speak, as character ids in queue order. Drops muted, away and removed members from the queue. */
+function getQueuedGroupSpeakerChids(group) {
+    groupSpeakerQueue = pruneSpeakerQueue(groupSpeakerQueue, getGroupEnabledMembers(group));
+    return groupSpeakerQueue.map(avatar => getCharacterIdByAvatar(avatar)).filter(chid => chid !== -1);
+}
+
 function getSelectedGroupSpeakerChid(group) {
-    if (!selectedGroupSpeakerAvatar) {
-        return -1;
-    }
-
-    if (!getGroupEnabledMembers(group).includes(selectedGroupSpeakerAvatar)) {
-        selectedGroupSpeakerAvatar = '';
-        return -1;
-    }
-
-    return getCharacterIdByAvatar(selectedGroupSpeakerAvatar);
+    return getQueuedGroupSpeakerChids(group)[0] ?? -1;
 }
 
 /**
@@ -739,7 +745,7 @@ async function emitGroupGreetingMessageEvents(messageId, isCurrent) {
 }
 
 function addFreshGroupGreeting(group) {
-    const greeting = getGroupGreetingMember(group, selectedGroupSpeakerAvatar);
+    const greeting = getGroupGreetingMember(group, getSelectedGroupSpeakerAvatar());
     if (!greeting) {
         return -1;
     }
@@ -750,20 +756,15 @@ function addFreshGroupGreeting(group) {
 }
 
 async function addSelectedGroupGreeting() {
-    if (!selected_group || !selectedGroupSpeakerAvatar) {
-        toastr.warning(t`Pick a group member first.`);
-        return;
-    }
-
     const group = groups.find(x => x.id === selected_group);
-    if (!getGroupEnabledMembers(group).includes(selectedGroupSpeakerAvatar)) {
-        selectedGroupSpeakerAvatar = '';
+    const chid = group ? getSelectedGroupSpeakerChid(group) : -1;
+    if (!selected_group || chid === -1) {
         updateGroupSpeakerControls();
         toastr.warning(t`Pick a group member first.`);
         return;
     }
 
-    const message = buildGroupGreetingMessage(selectedGroupSpeakerAvatar);
+    const message = buildGroupGreetingMessage(characters[chid].avatar);
     if (!message) {
         toastr.warning(t`Selected group member has no greeting.`);
         return;
@@ -846,8 +847,243 @@ function getMessageSpeakerName(message) {
 }
 
 function clearSelectedGroupSpeaker() {
-    selectedGroupSpeakerAvatar = '';
-    $('#group_speaker_controls .group_speaker_avatar').removeClass('selected');
+    if (!groupSpeakerQueue.length) {
+        return;
+    }
+    groupSpeakerQueue = [];
+    updateGroupNextUp();
+    refreshGroupMemberCard();
+}
+
+const GROUP_PHONE_QUERY = '(max-width: 768px)';
+const GROUP_STAGE_NOTICE_MS = 6000;
+
+function isGroupPhoneLayout() {
+    return typeof window.matchMedia === 'function' && window.matchMedia(GROUP_PHONE_QUERY).matches;
+}
+
+function getGroupMemberName(avatarId) {
+    return characters[getCharacterIdByAvatar(avatarId)]?.name || '';
+}
+
+/**
+ * Why a member cannot speak right now.
+ * @returns {''|'muted'|'away'}
+ */
+function getGroupMemberBlock(group, avatarId) {
+    if (!group || !avatarId) return '';
+    if (group.disabled_members?.includes(avatarId)) return 'muted';
+    if (group.id === selected_group && readGroupScene(chat_metadata, group.members).away.includes(avatarId)) return 'away';
+    return '';
+}
+
+/** Says on the stage line and in a toast why a picked member did not answer. */
+function showGroupStageNotice(name, reason) {
+    groupStageNotice = { name, reason, until: Date.now() + GROUP_STAGE_NOTICE_MS };
+    clearTimeout(groupStageNoticeTimer);
+    groupStageNoticeTimer = setTimeout(() => {
+        groupStageNotice = null;
+        updateGroupNextUp();
+    }, GROUP_STAGE_NOTICE_MS);
+    toastr.warning(reason === 'away' ? t`${name} is away. Bring them back to let them speak.` : t`${name} is muted. Unmute to let them speak.`);
+    updateGroupNextUp();
+}
+
+/**
+ * Reports the first forced speaker who is muted or away.
+ * @param {object} group
+ * @param {number[]} chids
+ * @returns {boolean} true when one was reported
+ */
+function reportBlockedGroupSpeakers(group, chids) {
+    for (const chid of chids) {
+        const reason = getGroupMemberBlock(group, characters[chid]?.avatar);
+        if (reason) {
+            showGroupStageNotice(characters[chid].name, reason);
+            return true;
+        }
+    }
+    return false;
+}
+
+function getGroupMemberChattinessPercent(group, character) {
+    const raw = group?.member_talkativeness?.[character?.avatar];
+    const override = raw === undefined || raw === null || raw === '' ? NaN : Number(raw);
+    const value = Number.isFinite(override)
+        ? override
+        : (isNaN(character?.talkativeness) ? talkativeness_default : Number(character.talkativeness));
+    return Math.round(Math.min(1, Math.max(0, Number(value) || 0)) * 100);
+}
+
+function getGroupMemberCardModel(avatarId) {
+    const group = getSelectedGroupRecord();
+    const chid = getCharacterIdByAvatar(avatarId);
+    if (!group || chid === -1 || !group.members?.includes(avatarId)) {
+        return null;
+    }
+
+    const character = characters[chid];
+    const scene = readGroupScene(chat_metadata, group.members);
+    const queue = pruneSpeakerQueue(groupSpeakerQueue, getGroupEnabledMembers(group));
+    return {
+        avatar: avatarId,
+        name: character.name,
+        thumb: getThumbnailUrlForViewport('avatar', avatarId),
+        muted: Boolean(group.disabled_members?.includes(avatarId)),
+        away: scene.away.includes(avatarId),
+        narrator: getGroupMemberRole(group, character) === 'narrator',
+        queuePosition: queuePosition(queue, avatarId),
+        queueNames: queue.map(getGroupMemberName).filter(Boolean),
+        chattiness: getGroupMemberChattinessPercent(group, character),
+        whispered: scene.whisper_to.includes(avatarId),
+    };
+}
+
+/** Adds a member to the end of the queue, or takes them out. */
+function toggleGroupSpeakerQueue(avatarId) {
+    const group = getSelectedGroupRecord();
+    const reason = getGroupMemberBlock(group, avatarId);
+    if (reason && !queuePosition(groupSpeakerQueue, avatarId)) {
+        showGroupStageNotice(getGroupMemberName(avatarId), reason);
+        return;
+    }
+    groupSpeakerQueue = toggleQueuedSpeaker(groupSpeakerQueue, avatarId);
+    groupAwaitingPick = false;
+    updateGroupNextUp();
+    refreshGroupMemberCard();
+}
+
+/**
+ * Makes a member answer now. When they are in a queue of two or more, the whole queue answers in order.
+ * @param {string} avatarId
+ * @param {{ single?: boolean }} [options] single: this member only
+ */
+function speakGroupMemberNow(avatarId, { single = false } = {}) {
+    const group = getSelectedGroupRecord();
+    const chid = getCharacterIdByAvatar(avatarId);
+    if (!group || chid === -1) {
+        return;
+    }
+
+    const reason = getGroupMemberBlock(group, avatarId);
+    if (reason) {
+        showGroupStageNotice(characters[chid].name, reason);
+        return;
+    }
+
+    const queue = pruneSpeakerQueue(groupSpeakerQueue, getGroupEnabledMembers(group));
+    groupAwaitingPick = false;
+    if (!single && queue.length > 1 && queue.includes(avatarId)) {
+        const chids = queue.map(getCharacterIdByAvatar).filter(id => id !== -1);
+        groupSpeakerQueue = [];
+        updateGroupNextUp();
+        return Generate('normal', { force_chids: chids });
+    }
+
+    groupSpeakerQueue = groupSpeakerQueue.filter(item => item !== avatarId);
+    updateGroupNextUp();
+    return Generate('normal', { force_chid: chid });
+}
+
+/** Tapping a face lines the member up and opens their card; tapping it again takes them out and closes it. */
+function pickGroupSpeakerFace(avatarId, anchor) {
+    const group = getSelectedGroupRecord();
+    if (!group || !avatarId) {
+        return;
+    }
+
+    const blocked = Boolean(getGroupMemberBlock(group, avatarId));
+    const queued = queuePosition(groupSpeakerQueue, avatarId) > 0;
+    if (getOpenGroupMemberCardAvatar() === avatarId) {
+        if (!blocked && queued) {
+            groupSpeakerQueue = toggleQueuedSpeaker(groupSpeakerQueue, avatarId);
+        }
+        closeGroupMemberCard();
+    } else {
+        if (!blocked && !queued) {
+            groupSpeakerQueue = toggleQueuedSpeaker(groupSpeakerQueue, avatarId);
+        }
+        openGroupMemberCard(avatarId, anchor);
+    }
+    updateGroupNextUp();
+    refreshGroupMemberCard();
+}
+
+function toggleGroupMemberCardFor(avatarId, anchor) {
+    if (getOpenGroupMemberCardAvatar() === avatarId) {
+        closeGroupMemberCard();
+    } else {
+        openGroupMemberCard(avatarId, anchor);
+    }
+    updateGroupNextUp();
+}
+
+/** The cast rail is one Tab stop: arrow keys move between faces. */
+function focusGroupSpeakerFace(face) {
+    if (!face) return;
+    $('#group_speaker_controls .group_speaker_avatar').attr('tabindex', '-1');
+    face.setAttribute('tabindex', '0');
+    face.focus();
+    face.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
+
+/**
+ * Brings each face up to date: queued, predicted next, speaking, muted, away, narrator and card open.
+ * @param {object|null} group
+ * @param {string[]} nextRing Avatars the reply order will pick
+ * @param {string} reason Scene Director note for the title
+ */
+function syncGroupSpeakerFaces(group, nextRing = [], reason = '') {
+    const faces = $('#group_speaker_controls .group_speaker_avatar');
+    if (!faces.length) {
+        return;
+    }
+
+    const away = group?.id === selected_group ? readGroupScene(chat_metadata, group.members).away : [];
+    const openAvatar = getOpenGroupMemberCardAvatar();
+    faces.each(function () {
+        const avatar = String(this.getAttribute('data-avatar') || '');
+        const character = characters[getCharacterIdByAvatar(avatar)];
+        const name = character?.name || avatar;
+        const muted = Boolean(group?.disabled_members?.includes(avatar));
+        const isAway = away.includes(avatar);
+        const narrator = Boolean(group && character) && getGroupMemberRole(group, character) === 'narrator';
+        const position = queuePosition(groupSpeakerQueue, avatar);
+        const isNext = !position && nextRing.includes(avatar);
+        const speaking = Boolean(activeGroupTypingName) && name === activeGroupTypingName;
+        this.classList.toggle('is-muted', muted);
+        this.classList.toggle('is-away', isAway && !muted);
+        this.classList.toggle('is-narrator', narrator);
+        this.classList.toggle('is-queued', position > 0);
+        this.classList.toggle('selected', position === 1);
+        this.classList.toggle('is-next-up', isNext);
+        this.classList.toggle('is-speaking', speaking);
+        this.classList.toggle('is-card-open', avatar === openAvatar);
+        const face = $(this);
+        face.attr('data-queue', position ? String(position) : null);
+        face.find('.group_speaker_order').attr('data-label', position ? String(position) : null);
+        face.find('.group_speaker_state')
+            .toggleClass('fa-comment-slash', muted)
+            .toggleClass('fa-moon', isAway && !muted);
+        face.find('.group_speaker_tag').attr('data-label', (muted ? t`Muted` : isAway ? t`Away` : isNext ? t`next` : narrator ? t`Narrator` : '') || null);
+        const label = [
+            name,
+            narrator ? t`Narrator / GM` : '',
+            muted ? t`muted` : '',
+            isAway ? t`away` : '',
+            position === 1 ? t`speaks next` : '',
+            position ? t`${speakingOrdinal(position)} in queue` : '',
+            isNext ? t`up next` : '',
+        ].filter(Boolean).join(', ');
+        face.attr({
+            'aria-label': label,
+            'aria-pressed': String(position > 0),
+            title: isNext ? `${t`Next up: ${name}`}${reason ? ` · ${reason}` : ''}` : position === 1 ? t`Next up: ${name}` : `${name}: speak next / now`,
+        });
+    });
+    if (!faces.filter('[tabindex="0"]').length) {
+        faces.first().attr('tabindex', '0');
+    }
 }
 
 function limitGroupSpeakersForControl(activatedMembers, forceSingleSpeaker) {
@@ -868,6 +1104,14 @@ function setGroupDirectorChoosingIndicator(active) {
     indicator.text(active ? t`Choosing who speaks next...` : '');
     indicator.toggleClass('displayNone', !active);
     $('#group_speaker_controls').toggleClass('is-typing', Boolean(active));
+    syncGroupSpeakingFace();
+}
+
+function syncGroupSpeakingFace() {
+    $('#group_speaker_controls .group_speaker_avatar').each(function () {
+        const name = getGroupMemberName(String(this.getAttribute('data-avatar') || ''));
+        this.classList.toggle('is-speaking', Boolean(activeGroupTypingName) && name === activeGroupTypingName);
+    });
 }
 
 function setGroupTypingIndicator(characterName = '', directorNote = '') {
@@ -882,6 +1126,7 @@ function setGroupTypingIndicator(characterName = '', directorNote = '') {
     indicator.text(activeGroupTypingName ? `${activeGroupTypingName} is typing...${note}` : '');
     indicator.toggleClass('displayNone', !activeGroupTypingName);
     $('#group_speaker_controls').toggleClass('is-typing', Boolean(activeGroupTypingName));
+    syncGroupSpeakingFace();
 }
 
 function isGroupSpeakerControlsHidden() {
@@ -901,53 +1146,57 @@ function updateGroupSpeakerControls() {
     }
 
     const group = selected_group ? groups.find(x => x.id === selected_group) : null;
-    const members = getGroupEnabledMembers(group);
-    const isAvailable = Boolean(group) && members.length > 0;
+    // Every member gets a face, muted and away ones too, so they can be brought back from the bar.
+    const roster = Array.isArray(group?.members) ? group.members.filter(avatarId => getCharacterIdByAvatar(avatarId) !== -1) : [];
+    const isAvailable = Boolean(group) && roster.length > 0;
     const isHidden = isGroupSpeakerControlsHidden();
     container.toggleClass('displayNone', !isAvailable || isHidden);
+    $('#group_speaker_hidden_row').toggleClass('displayNone', !isAvailable || !isHidden);
     // The wand entry is injected later than this runs, so gate it with a body class instead of a direct toggle.
     // Keyed on the hidden flag alone: the way back must exist whenever the bar is hidden.
     document.body.classList.toggle('groupSpeakerControlsHidden', isHidden);
+    if (!isAvailable || isHidden) {
+        closeGroupMemberCard();
+    }
     if (!isAvailable) {
-        clearSelectedGroupSpeaker();
+        groupSpeakerQueue = [];
+        groupAwaitingPick = false;
         setGroupTypingIndicator('');
         groupSpeakerAvatarRenderKey = '';
+        container.find('.group_speaker_list').empty();
         updateGroupNextUp();
         return;
     }
 
+    // A queued member who was muted, sent away or removed leaves the queue.
+    groupSpeakerQueue = pruneSpeakerQueue(groupSpeakerQueue, getGroupEnabledMembers(group));
     const avatarRenderKey = JSON.stringify({
         groupId: group.id,
-        members,
+        members: roster,
+        names: roster.map(getGroupMemberName),
     });
     if (avatarRenderKey !== groupSpeakerAvatarRenderKey) {
         groupSpeakerAvatarRenderKey = avatarRenderKey;
         const avatarList = container.find('.group_speaker_list').empty();
-        for (const avatarId of members) {
-            const character = characters.find(x => x.avatar === avatarId);
-            if (!character) {
-                continue;
-            }
-
-            const item = $('<button type="button" class="group_speaker_avatar" data-i18n-ignore></button>');
-            item.attr('title', `${character.name}: speak next / now`);
+        for (const avatarId of roster) {
+            const item = $('<button type="button" class="group_speaker_avatar" data-i18n-ignore tabindex="-1" aria-pressed="false"></button>');
             item.attr('data-avatar', avatarId);
-            item.toggleClass('selected', avatarId === selectedGroupSpeakerAvatar);
             item.append($('<img alt="">').attr({
                 src: getThumbnailUrlForViewport('avatar', avatarId),
                 loading: 'lazy',
                 decoding: 'async',
             }));
-            item.append($('<span data-i18n-ignore></span>').text(character.name));
+            item.append('<i class="group_speaker_role fa-solid fa-book-open" aria-hidden="true"></i>');
+            item.append('<b class="group_speaker_order" aria-hidden="true"></b>');
+            item.append('<i class="group_speaker_state fa-solid" aria-hidden="true"></i>');
+            item.append($('<span data-i18n-ignore></span>').text(getGroupMemberName(avatarId)));
+            item.append('<small class="group_speaker_tag" aria-hidden="true"></small>');
             avatarList.append(item);
         }
     }
 
-    container.find('.group_speaker_avatar').each(function () {
-        const avatarId = String($(this).data('avatar') || '');
-        $(this).toggleClass('selected', avatarId === selectedGroupSpeakerAvatar);
-    });
     updateGroupNextUp();
+    refreshGroupMemberCard();
 }
 
 function syncGroupTalkButton() {
@@ -961,6 +1210,7 @@ function syncGroupTalkButton() {
     button.attr('title', running ? t`Stop the characters talking` : t`Let the characters talk among themselves`);
     button.find('i').toggleClass('fa-comments', !running).toggleClass('fa-circle-stop', running);
     button.find('span').text(running ? t`Stop` : t`Let them talk`);
+    updateGroupNextUp();
 }
 
 /**
@@ -1025,6 +1275,7 @@ export async function letGroupMembersTalk() {
                 break;
             }
             burst.remaining -= added.length;
+            updateGroupNextUp();
         }
     } catch (error) {
         if (!burst.cancelled) {
@@ -1050,39 +1301,110 @@ function initGroupSpeakerControls() {
     }
 
     groupSpeakerControlsInitialized = true;
-    const container = $('#group_speaker_controls');
-    container.on('click', '.group_speaker_avatar', async function (event) {
-        const avatarId = String($(this).data('avatar') || '');
-        const alreadySelected = selectedGroupSpeakerAvatar === avatarId;
-        selectedGroupSpeakerAvatar = alreadySelected ? '' : avatarId;
-        updateGroupSpeakerControls();
-
-        if (event.shiftKey && selected_group) {
-            const chid = getCharacterIdByAvatar(avatarId);
-            if (chid !== -1) {
-                Generate('normal', { force_chid: chid });
-            }
-        }
+    initGroupMemberCard({
+        getModel: getGroupMemberCardModel,
+        speakNow: avatarId => speakGroupMemberNow(avatarId),
+        toggleNext: avatarId => toggleGroupSpeakerQueue(avatarId),
+        whisper: avatarId => toggleGroupWhisper(avatarId),
+        away: avatarId => toggleGroupAway(avatarId),
+        mute: avatarId => toggleGroupMemberMute(avatarId),
+        more: avatarId => openGroupSpeakerMenu(avatarId),
+        onChange: () => updateGroupNextUp(),
     });
 
-    container.on('click', '#group_speaker_now', async function () {
-        if (!selected_group || !selectedGroupSpeakerAvatar) {
-            toastr.warning(t`Pick a group member first.`);
+    const container = $('#group_speaker_controls');
+    container.on('click', '.group_speaker_avatar', function (event) {
+        const avatarId = String(this.getAttribute('data-avatar') || '');
+        $('#group_speaker_controls .group_speaker_avatar').attr('tabindex', '-1');
+        this.setAttribute('tabindex', '0');
+        if (event.shiftKey && selected_group) {
+            speakGroupMemberNow(avatarId, { single: true });
             return;
         }
-
-        const chid = getCharacterIdByAvatar(selectedGroupSpeakerAvatar);
-        if (chid !== -1) {
-            Generate('normal', { force_chid: chid });
-        }
+        pickGroupSpeakerFace(avatarId, this);
     });
 
-    container.on('click', '#group_add_greeting', addSelectedGroupGreeting);
+    container.on('keydown', '.group_speaker_avatar', function (event) {
+        const faces = container.find('.group_speaker_avatar').toArray();
+        const index = faces.indexOf(this);
+        const avatarId = String(this.getAttribute('data-avatar') || '');
+        let target = null;
+        switch (event.key) {
+            case 'ArrowRight':
+                target = faces[(index + 1) % faces.length];
+                break;
+            case 'ArrowLeft':
+                target = faces[(index - 1 + faces.length) % faces.length];
+                break;
+            case 'Home':
+                target = faces[0];
+                break;
+            case 'End':
+                target = faces[faces.length - 1];
+                break;
+            case 'Enter':
+                if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+                event.preventDefault();
+                toggleGroupSpeakerQueue(avatarId);
+                return;
+            case ' ':
+                event.preventDefault();
+                toggleGroupMemberCardFor(avatarId, this);
+                return;
+            case 'Escape':
+                if (getOpenGroupMemberCardAvatar()) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    closeGroupMemberCard();
+                }
+                return;
+            default:
+                return;
+        }
+        event.preventDefault();
+        focusGroupSpeakerFace(target);
+    });
+    // Space activates a button on keyup; the card already opened on keydown.
+    container.on('keyup', '.group_speaker_avatar', event => {
+        if (event.key === ' ') event.preventDefault();
+    });
+
+    container.on('click', '#group_pick_for_me', () => {
+        const members = getGroupEnabledMembers(getSelectedGroupRecord());
+        if (!members.length) {
+            toastr.warning(t`Unmute someone first.`);
+            return;
+        }
+        speakGroupMemberNow(members[Math.floor(Math.random() * members.length)], { single: true });
+    });
+
+    $(document).on('click', '#group_add_greeting', addSelectedGroupGreeting);
     container.on('click', '#group_let_them_talk', letGroupMembersTalk);
-    container.on('click', '#group_speaker_hide', () => setGroupSpeakerControlsHidden(true));
+    $(document).on('click', '#group_speaker_hide', () => {
+        toggleGroupScene(false);
+        setGroupSpeakerControlsHidden(true);
+        $('#group_speaker_show').trigger('focus');
+    });
+    $(document).on('click', '#group_speaker_show', () => {
+        setGroupSpeakerControlsHidden(false);
+        $('#group_scene_open').trigger('focus');
+    });
     $(document).on('click', '#wand_group_speaker_controls', () => setGroupSpeakerControlsHidden(false));
     eventSource.on(event_types.MESSAGE_RECEIVED, () => updateGroupNextUp());
     eventSource.on(event_types.MESSAGE_SENT, () => updateGroupNextUp());
+    eventSource.on(event_types.GENERATION_STARTED, (type, _options, dryRun) => {
+        if (dryRun || type === 'quiet' || !groupAwaitingPick) return;
+        groupAwaitingPick = false;
+        updateGroupNextUp();
+    });
+    eventSource.on(event_types.CHAT_CHANGED, () => {
+        groupSpeakerQueue = [];
+        groupAwaitingPick = false;
+        groupStageNotice = null;
+        closeGroupMemberCard();
+        updateGroupNextUp();
+    });
+    window.matchMedia?.(GROUP_PHONE_QUERY).addEventListener?.('change', () => updateGroupNextUp());
 }
 
 let groupDirectorPreview = null;
@@ -1127,57 +1449,77 @@ function describeGroupDirectorStatus(preview, picked, group = null) {
 function updateGroupNextUp(directed = null) {
     const group = groups.find(item => item.id === selected_group);
     if (directed) groupDirectorPreview = { groupId: selected_group, chatId: getCurrentChatId(), ...directed };
-    const avatarButtons = $('#group_speaker_controls .group_speaker_avatar');
     const nextUp = $('#group_next_up');
+    const stageScene = $('#group_stage_scene');
+    const stageButton = $('#group_scene_open');
     const directorStatus = $('#group_scene_director_status');
     if (!group) {
-        nextUp.removeAttr('data-i18n-ignore').text('').addClass('displayNone');
+        nextUp.removeAttr('data-i18n-ignore').text('');
+        stageScene.text('');
+        stageButton.removeAttr('aria-label').removeAttr('title');
+        $('#group_manual_prompt').addClass('displayNone');
         directorStatus.removeAttr('data-i18n-ignore').text('').addClass('displayNone');
-        avatarButtons.removeClass('is-next-up');
+        syncGroupSpeakerFaces(null);
         return;
     }
-    const names = avatars => avatars.map(avatar => characters[getCharacterIdByAvatar(avatar)]?.name).filter(Boolean).join(', ');
+    const nameList = avatars => avatars.map(avatar => characters[getCharacterIdByAvatar(avatar)]?.name).filter(Boolean);
     const members = getGroupEnabledMembers(group);
+    const scene = readGroupScene(chat_metadata, group.members);
     const whispers = getGroupMessageAudience()?.whisper_to || [];
     const strategy = getGroupActivationStrategy(group);
     const currentPreview = groupDirectorPreview?.groupId === selected_group && groupDirectorPreview.chatId === getCurrentChatId() ? groupDirectorPreview : null;
     const isDirector = strategy === group_activation_strategy.DIRECTOR;
     const directedAvatars = isDirector && currentPreview && !currentPreview.fallback
         ? currentPreview.chids.map(chid => characters[chid]?.avatar).filter(Boolean) : [];
-    const picked = names(directedAvatars);
-    let text = '';
-    let next = [];
+    const picked = nameList(directedAvatars).join(', ');
+    const queue = groupSpeakerQueue.filter(avatar => members.includes(avatar));
+    let predicted = [];
     let reason = '';
-    if (whispers.length) {
-        next = whispers;
-        text = t`Whisper to ${names(whispers)}`;
-    } else if (selectedGroupSpeakerAvatar && members.includes(selectedGroupSpeakerAvatar)) {
-        next = [selectedGroupSpeakerAvatar];
-        text = t`Next up: ${names(next)}`;
-    } else if (strategy === group_activation_strategy.LIST) {
-        next = members.slice(0, 1);
-        text = t`Next up: ${names(next)}`;
+    if (strategy === group_activation_strategy.LIST) {
+        predicted = members.slice(0, 1);
     } else if (strategy === group_activation_strategy.POOLED) {
-        next = getGroupSpeakerPool(members, chat);
-        text = t`Next from: ${names(next)}`;
+        predicted = getGroupSpeakerPool(members, chat);
     } else if (isDirector && currentPreview && !currentPreview.fallback) {
-        next = directedAvatars;
+        predicted = directedAvatars;
         reason = currentPreview.reason || '';
-        text = `${picked ? t`Director picked: ${picked}` : t`Waiting for you`}${reason ? ` · ${reason}` : ''}`;
     }
-    nextUp[0]?.toggleAttribute('data-i18n-ignore', Boolean(names(next)));
-    nextUp.text(text).toggleClass('displayNone', !text);
+    const strategyName = {
+        [group_activation_strategy.NATURAL]: 'natural',
+        [group_activation_strategy.LIST]: 'list',
+        [group_activation_strategy.MANUAL]: 'manual',
+        [group_activation_strategy.POOLED]: 'pooled',
+        [group_activation_strategy.DIRECTOR]: 'director',
+    }[strategy] || 'natural';
+    const notice = groupStageNotice && groupStageNotice.until > Date.now() ? groupStageNotice : null;
+    const awaitingPick = groupAwaitingPick && !queue.length && strategy === group_activation_strategy.MANUAL;
+    const stage = describeGroupStage({
+        blocked: notice,
+        talking: activeGroupTalkBurst && !activeGroupTalkBurst.cancelled ? activeGroupTalkBurst.remaining : null,
+        awaitingPick,
+        whisper: nameList(whispers),
+        queue: nameList(queue),
+        strategy: strategyName,
+        predicted: nameList(predicted),
+        directorWaiting: isDirector && Boolean(currentPreview) && !currentPreview.fallback && !picked,
+        directorReason: reason,
+        location: scene.location,
+        present: group.members.filter(avatar => !scene.away.includes(avatar)).length,
+        total: group.members.length,
+    }, t);
+    const phone = isGroupPhoneLayout();
+    const usesNames = Boolean(notice || whispers.length || queue.length || predicted.length);
+    nextUp[0]?.toggleAttribute('data-i18n-ignore', usesNames);
+    nextUp.text(phone ? stage.short : stage.long);
+    stageScene.text(phone ? stage.sceneShort : stage.sceneLong);
+    stageButton.attr({ 'aria-label': stage.sentence, title: stage.sentence });
+    $('#group_speaker_controls').attr('data-stage-tone', stage.tone);
+    $('#group_manual_prompt').toggleClass('displayNone', !awaitingPick);
     // The scene panel says what the director did last, so its work is visible without reading the console.
     directorStatus[0]?.toggleAttribute('data-i18n-ignore', isDirector && (Boolean(picked) || currentPreview?.fallback === 'timeout'));
     directorStatus.text(isDirector ? describeGroupDirectorStatus(currentPreview, picked, group) : '').toggleClass('displayNone', !isDirector);
-    // Ring the avatars instead of spending a row of the composer on the preview.
-    avatarButtons.each(function () {
-        const avatar = String($(this).data('avatar') || '');
-        const name = characters[getCharacterIdByAvatar(avatar)]?.name || avatar;
-        const isNext = next.includes(avatar);
-        $(this).toggleClass('is-next-up', isNext)
-            .attr('title', isNext ? `${t`Next up: ${name}`}${reason ? ` · ${reason}` : ''}` : `${name}: speak next / now`);
-    });
+    // Ring the predicted speaker instead of spending a row of the composer on the preview.
+    const nextRing = queue.length ? [] : whispers.length ? whispers : predicted;
+    syncGroupSpeakerFaces(group, nextRing, reason);
 }
 
 export const group_activation_strategy = {
@@ -2591,7 +2933,10 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         }
         let activatedMembers = [];
 
-        const selectedSpeakerChid = getSelectedGroupSpeakerChid(group);
+        const queuedSpeakerChids = getQueuedGroupSpeakerChids(group);
+        const forcedChids = Array.isArray(params?.force_chids) ? params.force_chids
+            : typeof params?.force_chid == 'number' ? [params.force_chid] : null;
+        let usedSpeakerQueue = false;
         const addressedMemberChid = activeGroupTalkBurst && !isUserInput ? -1 : findDirectlyAddressedMember(group, activationText);
         const isWholeGroupAddress = isAddressedToEntireGroup(activationText);
         let useSceneDirector = false;
@@ -2604,8 +2949,9 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             activatedMembers = [params.force_chid];
         } else if (!['quiet', 'swipe', 'continue', 'impersonate'].includes(type) && addressedMemberChid !== -1) {
             activatedMembers = [addressedMemberChid];
-        } else if (!['quiet', 'swipe', 'continue', 'impersonate'].includes(type) && selectedSpeakerChid !== -1) {
-            activatedMembers = [selectedSpeakerChid];
+        } else if (!['quiet', 'swipe', 'continue', 'impersonate'].includes(type) && queuedSpeakerChids.length) {
+            activatedMembers = queuedSpeakerChids;
+            usedSpeakerQueue = true;
         } else if (!['quiet', 'swipe', 'continue', 'impersonate'].includes(type) && isWholeGroupAddress && isUserInput) {
             activatedMembers = enabledMembers.map(avatar => getCharacterIdByAvatar(avatar)).filter(chid => chid !== -1);
         } else if (type === 'quiet') {
@@ -2636,7 +2982,8 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             activatedMembers = shuffle(enabledMembers).slice(0, 1).map(x => characters.findIndex(y => y.avatar === x)).filter(x => x !== -1);
         }
 
-        const canUseMultiSpeakerTurn = (params && Array.isArray(params.force_chids)) || (isWholeGroupAddress && isUserInput);
+        const canUseMultiSpeakerTurn = (params && Array.isArray(params.force_chids)) || (isWholeGroupAddress && isUserInput)
+            || (usedSpeakerQueue && activatedMembers.length > 1);
         const shouldForceSingleSpeaker = !canUseMultiSpeakerTurn && !['quiet', 'swipe', 'continue', 'impersonate'].includes(type);
         activatedMembers = limitGroupSpeakersForControl(activatedMembers, shouldForceSingleSpeaker);
         const shouldRenderUserMessage = Boolean(userInput) && !byAutoMode && !['quiet', 'swipe', 'continue', 'impersonate'].includes(type);
@@ -2682,10 +3029,19 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             }
         }
 
+        const unavailableMembers = activatedMembers.filter(chid => !enabledMembers.includes(characters[chid]?.avatar));
         activatedMembers = activatedMembers.filter(chid => enabledMembers.includes(characters[chid]?.avatar));
+        // A member picked by hand who is muted or away says so instead of failing silently.
+        const reportedBlocked = Boolean(forcedChids) && unavailableMembers.length > 0
+            && reportBlockedGroupSpeakers(group, unavailableMembers);
         if (activatedMembers.length === 0) {
-            if (type === 'swipe' || type === 'continue') {
+            if ((type === 'swipe' || type === 'continue') && !reportedBlocked) {
                 toastr.warning(t`The speaker is muted, away or no longer in the group.`);
+            }
+            if (activationStrategy === group_activation_strategy.MANUAL && isUserInput && didRenderUserMessage && !forcedChids) {
+                // Manual order waits for a pick; the bar asks who answers instead of doing nothing.
+                groupAwaitingPick = true;
+                updateGroupNextUp();
             }
             return Promise.resolve();
         }
@@ -2750,7 +3106,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
                 }
             }
             if (!sceneRefused) {
-                if (selectedSpeakerChid !== -1 && !(params && typeof params.force_chid == 'number')) {
+                if (queuedSpeakerChids.length && !forcedChids) {
                     clearSelectedGroupSpeaker();
                 }
                 return Promise.resolve(textResult);
@@ -2825,7 +3181,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             setGroupTypingIndicator('');
         }
 
-        if (selectedSpeakerChid !== -1 && !(params && typeof params.force_chid == 'number')) {
+        if (queuedSpeakerChids.length && !forcedChids) {
             clearSelectedGroupSpeaker();
         }
     } catch (error) {
