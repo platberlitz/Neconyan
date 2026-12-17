@@ -103,14 +103,14 @@ test('the persona list is read-only, sorted and serves portraits through Boxes &
     assert.deepEqual(listed.personas.map(persona => persona.id), ['ash.png', 'wren.png']);
     assert.equal(listed.recentId, null);
     assert.equal(listed.maxNotes, MAX_NOTES);
-    assert.equal(listed.caps.note, PERSONA_CAPS.note);
+    assert.equal(listed.caps.note, undefined, 'Scenario Notes have no length cap');
     const wren = listed.personas[1];
     assert.equal(wren.name, 'Wren Hollow');
     assert.equal(wren.title, 'Keeper of Maps');
     assert.equal(wren.hasLorebook, true);
     assert.ok(wren.descriptionPreview.length <= PERSONA_CAPS.preview);
     assert.deepEqual(wren.notes.map(note => [note.id, note.hasAvatar]), [['blade', false], ['masked', true], ['smith', true], ['long', false]]);
-    assert.ok(wren.notes.find(note => note.id === 'long').length > PERSONA_CAPS.note);
+    assert.equal(wren.notes.find(note => note.id === 'long').length, LONG_NOTE.length);
     const text = JSON.stringify(listed);
     assert.doesNotMatch(text, /\/thumbnail\?type=/);
     assert.doesNotMatch(text, /data:image/);
@@ -275,7 +275,7 @@ test('markdown persona descriptions never leak into the opening, while still rea
     assert.equal(loaded.state.opening.source, 'model');
 });
 
-test('note limits are enforced and long notes are cut at a sentence', async t => {
+test('note limits are enforced and long notes are kept whole', async t => {
     const { accountRoot, root } = await setup(t);
     await rejects(beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png', noteIds: ['blade', 'masked', 'smith', 'long'] } }), 400, 'too_many_notes');
     await rejects(beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png', noteIds: ['missing'] } }), 409, 'note_missing');
@@ -283,9 +283,9 @@ test('note limits are enforced and long notes are cut at a sentence', async t =>
     const begun = await beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png', noteIds: ['long'] } });
     const persona = readPersona(campaignDir(root, begun.body.campaignId));
     const note = persona.notes[0];
-    assert.equal(note.truncated, true);
-    assert.ok(note.description.length <= PERSONA_CAPS.note);
-    assert.match(note.description, /\.$/);
+    assert.equal(note.truncated, undefined);
+    assert.equal(note.description, LONG_NOTE);
+    assert.match(note.description, /The end\.$/);
 });
 
 test('campaign note presets are saved, listed and removed', async t => {

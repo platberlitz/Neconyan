@@ -5,8 +5,7 @@ import { reasonClause } from '../components/storyteller.js';
 
 const NEW_ID = 'new';
 const FROZEN_COPY = 'This is a copy for this campaign. Changing the persona later will not change this story.';
-const CUT_COPY = 'Only the first part of this note will be used';
-const DEFAULT_CAPS = Object.freeze({ note: 1500, campaignNotes: 1200 });
+const DEFAULT_CAPS = Object.freeze({ campaignNotes: 1200 });
 const PRESET_NAME_MAX = 60;
 
 function phoneLayout() {
@@ -182,7 +181,6 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 h('span', { class: 'bk-persona-note-body' }, [
                     h('strong', { class: 'bk-persona-note-name', 'data-i18n-ignore': 'true', text: note.name }),
                     note.preview ? h('span', { class: 'bk-quiet bk-persona-note-preview', 'data-i18n-ignore': 'true', text: note.preview }) : null,
-                    Number(note.length) > caps.note ? h('span', { class: 'bk-note-cut', text: CUT_COPY }) : null,
                 ]),
             ]);
         });

@@ -186,7 +186,6 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root .bk-persona-note-body { display: grid; gap: 0.125rem; min-width: 0; }
 #bk-root .bk-persona-note-name { overflow-wrap: anywhere; }
 #bk-root .bk-persona-note-preview { font-size: 0.8125rem; line-height: 1.4; overflow-wrap: anywhere; }
-#bk-root .bk-note-cut { font-size: 0.75rem; font-weight: 700; }
 #bk-root .bk-persona-frozen { padding-inline-start: 0.625rem; border-inline-start: 3px solid var(--bk-accent-line); }
 #bk-root .bk-campaign-notes { min-height: 6rem; resize: vertical; }
 #bk-root .bk-notes-count { justify-self: end; font-size: 0.75rem; }

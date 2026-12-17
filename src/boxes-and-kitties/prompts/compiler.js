@@ -1,8 +1,9 @@
 // The layered prompt compiler (plan 9.8). Pure: the same input always gives
 // the same messages. Layers, in trust order:
 //   L0 rules core, L1 call contract, L2 mechanical truth, L2b spoken line,
-//   L3 world, L3b player card, L4 untrusted evidence, L5 voice, L6 recap.
-// L0, L1, L2 and L6 are never trimmed; when they alone exceed the budget the
+//   L3 world, L3b player card, L3n Scenario Notes, L4 untrusted evidence,
+//   L5 voice, L6 recap.
+// L0, L1, L2, L3n and L6 are never trimmed; when they alone exceed the budget the
 // compiler refuses rather than sending a prompt without the truth.
 
 import { GENRES } from '../genres.js';
@@ -110,6 +111,16 @@ function playerBlock(persona, slice, { trimmed = false } = {}) {
     }
     if (persona.pronouns) lines.push(`Pronouns: ${clean(persona.pronouns, 40)}`);
     return block('# The player character', lines.join('\n'));
+}
+
+/** Every attached Scenario Note, whole: the player chose them, so no step cuts or trims them. */
+function scenarioNotesBlock(persona, slice) {
+    if (!slice || slice === 'name' || !Array.isArray(persona?.notes)) return '';
+    const notes = persona.notes
+        .map(note => ({ name: clean(note?.name, 80) || 'Scenario Note', text: clean(note?.text ?? note?.description, Infinity) }))
+        .filter(note => note.text);
+    if (!notes.length) return '';
+    return block('# Scenario Notes', notes.map(note => dataBlock('scenario-note', note.text, { name: note.name })).join('\n'));
 }
 
 function voiceBlock(gm, genreId, style, prefixMode) {
@@ -382,6 +393,7 @@ export function compilePrompt(input) {
     const historySlice = table.world === 'full' ? 'full' : table.world === 'narration' ? 'narration' : table.world === 'digest+scene' ? 'scene' : null;
     const allEvidence = evidenceEntries(evidence, table.evidence);
     const taskText = block('# Your task', task);
+    const notesText = scenarioNotesBlock(persona, table.player);
 
     const trimmed = [];
     let evidenceKept = [...allEvidence];
@@ -439,6 +451,7 @@ export function compilePrompt(input) {
             ...(!sharedL5 ? l5Blocks : []),
             { id: 'L3', text: worldText },
             { id: 'L3b', text: playerText },
+            { id: 'L3n', text: notesText },
             ...(sharedL5 ? l5Blocks : []),
         ].filter(part => part.text);
         const userBlocks = [

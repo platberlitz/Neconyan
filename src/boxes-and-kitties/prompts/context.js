@@ -127,6 +127,7 @@ export function personaFor(state, world, persona = null) {
         role: ARCHETYPES[sheet.archetype]?.label ?? world?.public?.playerRole ?? '',
         pronouns: persona?.pronouns ?? '',
         description: personaText(persona) || sheet.look || '',
+        notes: (persona?.notes ?? []).map(note => ({ name: note?.name ?? '', text: note?.description ?? note?.text ?? '' })).filter(note => note.text),
     };
 }
 

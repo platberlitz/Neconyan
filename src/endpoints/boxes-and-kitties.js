@@ -339,6 +339,7 @@ const SURPRISE_FIELDS = {
             gmInStory: { check: isBoolean, code: 'bad_surprise' },
             castSelection: { check: nested(castSelectionRefShape), code: 'bad_cast_selection' },
             lore: { check: nested(loreShape), code: 'bad_lore' },
+            persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
         })),
         code: 'bad_surprise',
     },

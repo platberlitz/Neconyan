@@ -131,10 +131,12 @@ export function surpriseOptions(options = {}, gmIds = []) {
     if (setup && typeof setup === 'object') {
         const books = Array.isArray(setup.lore?.books) ? setup.lore.books.filter(book => typeof book === 'string' && book).slice(0, 6) : [];
         const cast = setup.castSelection;
+        const persona = setup.persona;
         picked.setup = {
             gmInStory: setup.gmInStory === true,
             ...(cast?.id ? { castSelection: { id: cast.id, revision: cast.revision, manifestHash: cast.manifestHash } } : {}),
             ...(books.length ? { lore: { books, pathfinder: setup.lore.pathfinder !== false } } : {}),
+            ...(typeof persona?.id === 'string' && persona.id ? { persona: { id: persona.id, noteIds: Array.isArray(persona.noteIds) ? persona.noteIds.slice(0, 3) : [] } } : {}),
         };
     }
     return picked;

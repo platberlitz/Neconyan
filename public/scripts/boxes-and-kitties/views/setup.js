@@ -199,6 +199,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 gmInStory: draft.gmInStory,
                 castSelection: draft.castSelection?.count ? { id: draft.castSelection.id, revision: draft.castSelection.revision, manifestHash: draft.castSelection.manifestHash } : undefined,
                 lore: draft.loreBooks.length ? { books: draft.loreBooks, pathfinder: draft.lorePathfinder } : undefined,
+                persona: personaPicker.current() ? { id: personaPicker.current().id, noteIds: personaPicker.current().noteIds } : undefined,
             }),
         },
     });

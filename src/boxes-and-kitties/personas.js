@@ -20,8 +20,6 @@ export const PERSONA_SOURCE = 'roleplay-persona';
 export const MAX_NOTES = 3;
 export const PERSONA_CAPS = Object.freeze({
     description: 3000,
-    note: 1500,
-    notes: 3000,
     campaignNotes: 1200,
     preview: 200,
     card: 600,
@@ -259,14 +257,12 @@ export async function snapshotPersona(directories, { personaId, noteIds = [], ca
     const title = plain(source.descriptor.title, PERSONA_CAPS.title);
     const rawDescription = String(source.descriptor.description || '');
     const description = cleanText(rawDescription, PERSONA_CAPS.description);
-    let budget = PERSONA_CAPS.notes;
-    const frozenNotes = notes.map(note => {
-        const raw = String(note.description || '');
-        const cap = Math.max(0, Math.min(PERSONA_CAPS.note, budget));
-        const text = cap > 0 ? cleanText(raw, cap) : '';
-        budget -= text.length;
-        return { id: note.id, name: plain(note.name, 80) || 'Scenario Note', description: text, truncated: text.length < raw.trim().length, hasPortrait: Boolean(normalizeScenarioAvatar(note.avatar)) };
-    });
+    const frozenNotes = notes.map(note => ({
+        id: note.id,
+        name: plain(note.name, 80) || 'Scenario Note',
+        description: cleanText(note.description, Infinity),
+        hasPortrait: Boolean(normalizeScenarioAvatar(note.avatar)),
+    }));
     const notesText = cleanText(campaignNotes, PERSONA_CAPS.campaignNotes);
     const promptLike = Math.max(promptLikeScore(rawDescription), ...notes.map(note => promptLikeScore(String(note.description || ''))), promptLikeScore(String(campaignNotes || '')));
     const assets = [];

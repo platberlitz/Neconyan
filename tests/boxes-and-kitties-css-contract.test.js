@@ -465,7 +465,7 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
     });
 
     test('draws the persona picker and the sheet portrait for the class check', () => {
-        for (const name of ['bk-persona-option', 'bk-persona-portrait', 'bk-persona-note', 'bk-note-cut', 'bk-campaign-notes', 'bk-preset', 'bk-suggest-go', 'bk-sheet-portrait', 'bk-sheet-persona']) {
+        for (const name of ['bk-persona-option', 'bk-persona-portrait', 'bk-persona-note', 'bk-campaign-notes', 'bk-preset', 'bk-suggest-go', 'bk-sheet-portrait', 'bk-sheet-persona']) {
             expect({ name, drawn: drawn.classes.has(name) }).toEqual({ name, drawn: true });
         }
     });

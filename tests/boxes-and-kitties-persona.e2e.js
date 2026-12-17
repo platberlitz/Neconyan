@@ -131,9 +131,9 @@ for (const device of ['phone', 'desktop']) {
         expect(near(await centrePixel(page, `${ROOT} .bk-persona-portrait`), RED)).toBe(true);
         await expect.poll(() => picker.locator('img.bk-persona-thumb').evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0))).toBe(true);
 
-        // A note longer than the cap says that only its start is used.
-        await expect(detail.locator('label.bk-persona-note:has(#bk-persona-note-long) .bk-note-cut')).toHaveText('Only the first part of this note will be used');
-        await expect(detail.locator('label.bk-persona-note:has(#bk-persona-note-blade) .bk-note-cut')).toHaveCount(0);
+        // Every note is used whole, so even a long one carries no cut warning.
+        await expect(detail.locator('label.bk-persona-note:has(#bk-persona-note-long)')).toBeVisible();
+        await expect(detail.locator('.bk-note-cut')).toHaveCount(0);
 
         // Ticking notes: the first ticked note with a portrait, in persona order, gives the face.
         await press(page, detail.locator('label.bk-persona-note:has(#bk-persona-note-blade)'), phone);

@@ -1221,7 +1221,7 @@ function resolveEvidenceFor(root, loaded, world) {
                 directories,
                 loreConfig,
                 scanText,
-                personaDescription: persona?.card?.identity ?? '',
+                personaDescription: [persona?.card?.text || persona?.description, ...(persona?.notes ?? []).map(note => note?.description)].filter(Boolean).join('\n'),
                 decision,
                 signal,
             });
@@ -1232,9 +1232,9 @@ function resolveEvidenceFor(root, loaded, world) {
         if (webSearchMode !== 'off') {
             const currentTurn = state?.turns?.at(-1) ?? null;
             const privateTexts = [
-                persona?.card?.identity,
-                persona?.card?.voice,
-                ...(persona?.notes ?? []).map(note => note?.text),
+                persona?.card?.text,
+                persona?.description,
+                ...(persona?.notes ?? []).map(note => note?.description),
                 ...(persona?.notes ?? []).map(note => note?.name),
                 persona?.campaignNotes,
             ].filter(Boolean);
@@ -1965,8 +1965,17 @@ async function surpriseBrief(job, directories) {
     const books = options.setup?.lore?.books ?? [];
     if (books.length && directories) {
         const { entries } = await loadLorebookEntries(directories, books);
-        const text = entries.map(entry => sanitiseText(entry.content ?? '', { max: 400, stripInstructions: true })).filter(Boolean).join('\n');
-        if (text) brief.lore = sanitiseText(text, { max: 1500 });
+        const text = entries.slice(0, 12).map(entry => sanitiseText(entry.content ?? '', { max: 1500, stripInstructions: true })).filter(Boolean).join('\n');
+        if (text) brief.lore = text;
+    }
+    const persona = options.setup?.persona;
+    if (persona?.id && directories?.root) {
+        try {
+            const { persona: snapshot } = await snapshotPersona(directories, { personaId: persona.id, noteIds: persona.noteIds ?? [] }, now());
+            brief.notes = snapshot.notes.map(note => ({ name: note.name, text: note.description })).filter(note => note.text);
+        } catch {
+            brief.notes = [];
+        }
     }
     return brief;
 }
@@ -2951,7 +2960,7 @@ export async function suggestCharacter(accountRoot, directories, body) {
         title: detail.title,
         pronouns: '',
         description: sanitiseText(detail.description, { max: PERSONA_CAPS.description, stripInstructions: true }),
-        notes: notes.map(note => ({ id: note.id, name: note.name, description: sanitiseText(note.description, { max: PERSONA_CAPS.note, stripInstructions: true }) })),
+        notes: notes.map(note => ({ id: note.id, name: note.name, description: sanitiseText(note.description, { max: Infinity, stripInstructions: true }) })),
     };
     const { narrator, reason: narratorReason, detail: narratorDetail } = await resolveNarrator(root, 'preparation');
     const prose = normaliseProseSettings(readSettings(root).values?.prose);
