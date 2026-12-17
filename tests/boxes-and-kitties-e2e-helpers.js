@@ -118,7 +118,7 @@ export async function goToChoicesPage(page, phone) {
     if (!hasChoicesPage) return;
     const onChoices = await page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count();
     if (!onChoices) {
-        const jump = page.locator(`${ROOT} .bk-pager-jump`);
+        const jump = page.locator(`${ROOT} .bk-to-choices-btn`);
         if (await jump.isVisible().catch(() => false)) {
             await press(page, jump, phone);
         } else {
