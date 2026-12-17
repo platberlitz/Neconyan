@@ -125,7 +125,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
     }
 
     function renderTabs() {
-        const tabs = [['sprites', 'Sprites', 'fa-user-astronaut'], campaignId && ['backgrounds', 'Backgrounds', 'fa-panorama'], ['packs', 'Art Packs', 'fa-images']].filter(Boolean);
+        const tabs = [['sprites', 'Sprites', 'fa-user-astronaut'], campaignId && ['backgrounds', 'Backgrounds', 'fa-panorama'], ['packs', 'Packs', 'fa-images']].filter(Boolean);
         clear(tabRow);
         for (const [id, label, iconName] of tabs) {
             const active = tab === id;
@@ -211,7 +211,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
         try {
             if (tab === 'packs') {
                 const [{ renderArtPacks }, packs] = await Promise.all([import('./art-packs.js'), api.artPacks()]);
-                return put(renderArtPacks({ initial: packs, api, highlightChapter: chapter, actions: { back: () => select('sprites') } }));
+                return put(renderArtPacks({ initial: packs, api, highlightChapter: chapter, actions: { back: () => select('sprites'), loadStyles: actions.loadStyles } }));
             }
             if (tab === 'backgrounds') {
                 const { renderBackgrounds } = await import('./workshop-backgrounds.js');

@@ -1,4 +1,5 @@
 import { button, clear, h, heading, icon, sectionTitle } from '../ui.js';
+import { createDownloadAll } from '../components/download-all.js';
 
 function formatBytes(bytes) {
     const value = Number(bytes) || 0;
@@ -12,8 +13,42 @@ function groupFor(chapter) {
     return 'genres';
 }
 
+const AUDIO_PATH = '/audio/packs/';
+
+function creditLine(track) {
+    return [track.author ? `By ${track.author}` : '', track.licenceTitle].filter(Boolean).join(' · ');
+}
+
+function renderCredits(credits) {
+    const tracks = Array.isArray(credits?.tracks) ? credits.tracks : [];
+    const licences = (credits?.licences || []).filter(item => item.count > 0);
+    const chapters = new Map();
+    for (const track of tracks) {
+        const key = track.chapterTitle || 'Bundled sounds';
+        if (!chapters.has(key)) chapters.set(key, []);
+        chapters.get(key).push(track);
+    }
+    return [
+        h('p', { class: 'bk-quiet bk-credits-intro', text: 'Every sound and music track here is free to use. CC0 tracks need no credit; CC BY 4.0 tracks are credited to their authors below.' }),
+        h('ul', { class: 'bk-credits-licences' }, licences.map(item => h('li', { class: 'bk-credits-licence', dataset: { bkLicence: item.id } }, [
+            h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer', text: item.title }),
+            h('span', { class: 'bk-quiet', text: ` · ${item.count} ${item.count === 1 ? 'track' : 'tracks'}` }),
+        ]))),
+        ...[...chapters].map(([title, list]) => h('details', { class: 'bk-credits-group', dataset: { bkCreditsGroup: list[0]?.chapter || 'core' } }, [
+            h('summary', { class: 'bk-credits-toggle', text: `${title} (${list.length})` }),
+            h('ul', { class: 'bk-credits-list' }, list.map(track => h('li', { class: 'bk-credit', dataset: { bkCredit: track.id, bkLicence: track.licence } }, [
+                h('strong', { class: 'bk-credit-title', text: track.title }),
+                h('span', { class: 'bk-quiet bk-credit-meta', text: creditLine(track) }),
+                track.sourceUrl ? h('a', { class: 'bk-credit-source', href: track.sourceUrl, target: '_blank', rel: 'noopener noreferrer', text: track.source || 'Source' }) : null,
+            ]))),
+        ])),
+    ];
+}
+
 export function renderArtPacks({ initial = null, api, highlightChapter = '', actions }) {
     let catalogue = initial;
+    let audioPacks = [];
+    let credits = null;
     const activeDownloads = new Set();
     let confirming = '';
     let busyDelete = '';
@@ -23,31 +58,66 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
     const recommendHost = h('div', { class: 'bk-art-recommend-host' });
     const coreList = h('div', { class: 'bk-art-grid' });
     const genreList = h('div', { class: 'bk-art-grid' });
+    const musicList = h('div', { class: 'bk-art-grid bk-audio-grid', dataset: { bkAudioGroup: 'music' } });
+    const sfxList = h('div', { class: 'bk-art-grid bk-audio-grid', dataset: { bkAudioGroup: 'sfx' } });
+    const creditsBody = h('div', { class: 'bk-credits-body' }, [h('p', { class: 'bk-quiet', text: 'Loading credits...' })]);
+    const creditsSection = h('section', { class: 'bk-credits', id: 'bk-credits', 'aria-labelledby': 'bk-credits-title', dataset: { bkCredits: 'true' } }, [
+        h('h2', { class: 'bk-heading bk-credits-heading', id: 'bk-credits-title', text: 'Credits and licences' }),
+        creditsBody,
+    ]);
+    const downloadAll = createDownloadAll({ api, onChange: () => void refresh().catch(() => {}) });
 
     const element = h('section', { class: 'bk-art-packs', 'aria-labelledby': 'bk-art-packs-title' }, [
         h('header', { class: 'bk-page-head bk-art-head' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
             h('div', { class: 'bk-art-titles' }, [
-                heading('Art Packs', 1, 'bk-heading'),
+                heading('Packs', 1, 'bk-heading'),
                 summaryText,
             ]),
         ]),
+        downloadAll.element,
         status,
         recommendHost,
         sectionTitle('Table and Game Masters'),
         coreList,
         sectionTitle('Genre chapters'),
         genreList,
+        sectionTitle('Music'),
+        musicList,
+        sectionTitle('Sound effects'),
+        sfxList,
+        creditsSection,
     ]);
     element.querySelector('h1')?.setAttribute('id', 'bk-art-packs-title');
+    void actions.loadStyles?.();
 
     function setStatus(message) {
         status.textContent = message || '';
     }
 
+    async function loadAudio() {
+        const [optional, list] = await Promise.all([
+            api.call('GET', '/assets/optional'),
+            api.call('GET', '/audio/credits'),
+        ]);
+        audioPacks = (optional?.packs || []).filter(pack => pack.type === 'audio');
+        credits = list;
+    }
+
     async function refresh() {
-        catalogue = await api.artPacks();
+        const [art] = await Promise.all([api.artPacks(), loadAudio()]);
+        catalogue = art;
         render();
+    }
+
+    function packApi(chapter) {
+        if (chapter.type !== 'audio') {
+            return { download: () => api.downloadArtPack(chapter.id), remove: () => api.deleteArtPack(chapter.id) };
+        }
+        return {
+            download: () => api.call('POST', `${AUDIO_PATH}${chapter.id}/download`, {}),
+            remove: () => api.call('DELETE', `${AUDIO_PATH}${chapter.id}`),
+        };
     }
 
     async function download(chapter) {
@@ -57,13 +127,13 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
         setStatus(`Downloading ${chapter.title}...`);
         render();
         try {
-            await api.downloadArtPack(chapter.id);
+            await packApi(chapter).download();
             await refresh();
+            void downloadAll.refresh();
             setStatus(`${chapter.title} is installed.`);
             actions.onChange?.(catalogue);
         } catch (error) {
             setStatus(error?.message || `Could not download ${chapter.title}. Try again.`);
-            render();
         } finally {
             activeDownloads.delete(chapter.id);
             render();
@@ -75,7 +145,7 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
         if (confirming !== chapter.id) {
             confirming = chapter.id;
             render();
-            element.querySelector(`[data-bk-art-remove="${chapter.id}"]`)?.focus();
+            element.querySelector(`[data-bk-pack-remove="${chapter.id}"]`)?.focus();
             return;
         }
         busyDelete = chapter.id;
@@ -83,13 +153,13 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
         setStatus(`Removing ${chapter.title}...`);
         render();
         try {
-            await api.deleteArtPack(chapter.id);
+            await packApi(chapter).remove();
             await refresh();
+            void downloadAll.refresh();
             setStatus(`${chapter.title} was removed.`);
             actions.onChange?.(catalogue);
         } catch (error) {
             setStatus(error?.message || `Could not remove ${chapter.title}. Try again.`);
-            render();
         } finally {
             busyDelete = '';
             render();
@@ -97,6 +167,7 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
     }
 
     function chapterCard(chapter, { highlighted = false } = {}) {
+        const audio = chapter.type === 'audio';
         const downloading = activeDownloads.has(chapter.id);
         const removing = busyDelete === chapter.id;
         const zipBytes = Number(chapter.bytes ?? chapter.zipBytes ?? 0);
@@ -104,37 +175,44 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
         const sizeLabel = chapter.installed
             ? `${formatBytes(diskBytes)} on disk`
             : `${formatBytes(zipBytes)} download`;
-        const meta = [`${chapter.assetCount} illustrations`, sizeLabel].join(' · ');
+        const unit = audio ? (chapter.id.startsWith('audio-music-') ? 'tracks' : 'sounds') : 'illustrations';
+        const meta = [`${chapter.assetCount} ${unit}`, chapter.available === false ? 'Not published yet' : sizeLabel].join(' · ');
+        const kind = audio ? 'audio' : 'art';
 
-        const controls = chapter.installed
-            ? [
+        let controls;
+        if (chapter.installed) {
+            controls = [
                 h('span', { class: 'bk-badge bk-art-installed' }, [icon('fa-circle-check'), h('span', { text: 'Installed' })]),
                 button(confirming === chapter.id ? 'Remove pack?' : 'Remove', {
                     iconName: 'fa-trash-can',
-                    className: 'bk-art-remove',
+                    className: `bk-art-remove bk-${kind}-remove`,
                     disabled: removing || downloading,
-                    'data-bk-art-remove': chapter.id,
+                    [`data-bk-${kind}-remove`]: chapter.id,
+                    'data-bk-pack-remove': chapter.id,
                     'data-bk-confirming': confirming === chapter.id ? 'true' : null,
                     onclick: () => void remove(chapter),
                 }),
-            ]
-            : [
+            ];
+        } else {
+            controls = [
                 button(downloading ? 'Downloading...' : 'Download', {
                     variant: 'primary',
                     iconName: downloading ? 'fa-spinner' : 'fa-download',
-                    className: 'bk-art-download',
-                    disabled: downloading,
-                    'data-bk-art-download': chapter.id,
+                    className: audio ? 'bk-audio-download' : 'bk-art-download',
+                    disabled: downloading || chapter.available === false,
+                    [`data-bk-${kind}-download`]: chapter.id,
                     onclick: () => void download(chapter),
                 }),
             ];
+        }
 
         return h('article', {
-            class: 'bk-art-card',
+            class: audio ? 'bk-art-card bk-audio-card' : 'bk-art-card',
             dataset: {
-                bkArtChapter: chapter.id,
+                [audio ? 'bkAudioChapter' : 'bkArtChapter']: chapter.id,
                 bkInstalled: chapter.installed ? 'true' : 'false',
                 bkHighlighted: highlighted ? 'true' : 'false',
+                bkAvailable: chapter.available === false ? 'false' : 'true',
             },
         }, [
             h('div', { class: 'bk-art-card-body' }, [
@@ -150,20 +228,23 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
         clear(recommendHost);
         clear(coreList);
         clear(genreList);
+        clear(musicList);
+        clear(sfxList);
         const chapters = Array.isArray(catalogue?.packs)
             ? catalogue.packs
             : (Array.isArray(catalogue?.chapters) ? catalogue.chapters : []);
-        const installedCount = Number(catalogue?.installedCount || 0);
-        const installedBytes = Number(catalogue?.installedBytes || 0);
+        const all = [...chapters, ...audioPacks];
+        const installedCount = all.filter(item => item.installed).length;
+        const installedBytes = all.reduce((sum, item) => sum + (item.installed ? Number(item.installedBytes || item.bytes || 0) : 0), 0);
         const versionStr = catalogue?.version || catalogue?.artVersion || '';
         const version = versionStr ? `Pack set v${versionStr}` : '';
         summaryText.textContent = [
-            `${installedCount} of ${chapters.length} installed`,
-            installedBytes ? `${formatBytes(installedBytes)} on disk` : 'Core art bundled',
+            `${installedCount} of ${all.length} installed`,
+            installedBytes ? `${formatBytes(installedBytes)} on disk` : 'Core art and sounds bundled',
             version,
         ].filter(Boolean).join(' · ');
 
-        if (highlightChapter) {
+        if (highlightChapter && highlightChapter !== 'credits') {
             const match = chapters.find(item => item.id === highlightChapter);
             if (match && !match.installed) {
                 const downloading = activeDownloads.has(match.id);
@@ -190,8 +271,25 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
             if (groupFor(chapter) === 'core') coreList.append(card);
             else genreList.append(card);
         }
+        for (const pack of audioPacks) {
+            const card = chapterCard(pack, { highlighted: pack.id === highlightChapter });
+            (pack.id.startsWith('audio-music-') ? musicList : sfxList).append(card);
+        }
+        if (!audioPacks.length) musicList.append(h('p', { class: 'bk-quiet', text: 'Loading music packs...' }));
+        if (credits) creditsBody.replaceChildren(...renderCredits(credits));
     }
 
     render();
+    void loadAudio().then(() => {
+        render();
+        if (highlightChapter === 'credits') {
+            const group = creditsSection.querySelector('.bk-credits-group');
+            if (group) group.open = true;
+            creditsSection.scrollIntoView?.({ block: 'start' });
+        }
+    }).catch(error => {
+        musicList.replaceChildren(h('p', { class: 'bk-quiet', text: error?.message || 'Could not load sound packs.' }));
+        creditsBody.replaceChildren(h('p', { class: 'bk-quiet', text: 'Could not load credits.' }));
+    });
     return element;
 }
