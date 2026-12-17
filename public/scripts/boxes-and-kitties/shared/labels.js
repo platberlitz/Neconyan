@@ -110,8 +110,7 @@ export function riskPips(risk) {
     return RISK_PIPS[risk] ?? 1;
 }
 
-// Outcome and status words come from the server's ids, so they never become exact interface keys that would collide with
-// the scoped dice words; they get scoped keys of their own when the mode is translated.
+// Server outcome ids get scoped keys, never exact interface keys.
 export function outcomeWord(outcome) {
     const text = String(outcome || '').toLowerCase();
     return text.charAt(0).toUpperCase() + text.slice(1);

@@ -213,6 +213,7 @@ import gmVoiceModule from './modules/gm-voice.js';
 import surpriseModule from './modules/surprise.js';
 import pcCardModule from './modules/pc-card.js';
 import pcSuggestModule from './modules/pc-suggest.js';
+import setupFieldModule from './modules/setup-field.js';
 import { MAX_NOTES, PERSONA_CAPS, listPersonas, notePortrait, personaDetail, snapshotPersona } from './personas.js';
 import {
     MAX_NOTE_PRESETS,
@@ -2900,6 +2901,50 @@ export async function suggestCharacter(accountRoot, directories, body) {
         source: step.source === 'fallback' ? 'code' : 'model',
         ...(step.source === 'fallback' ? stepFailure(step, narratorReason, narratorDetail) : {}),
     };
+}
+
+// Mine Generate: the browser's current connection only, proven by the
+// account and settings revision it acknowledged before sending.
+async function activeNarrator(directories, active, handle) {
+    if (active.account !== handle) throw new StoreError(409, 'account_changed', 'You signed in to another account. Reload Boxes & Kitties and try again.');
+    if (narratorOverride) return { ...narratorOverride, routes: null };
+    const settings = accountSettings(directories);
+    if (!connectionConfigured(settings, { kind: 'active' })) throw new StoreError(409, 'no_connection', 'Connect a model first: Generate uses your current connection.');
+    const modules = await generationModules();
+    if (modules.version.getSettingsRevision(settings) !== active.settingsRevision) {
+        throw new StoreError(409, 'active_settings_ack_stale', 'Your connection settings changed on another device. Try again.');
+    }
+    try {
+        const binding = captureNarrator(modules, directories, { kind: 'active' }, settings);
+        return { binding, generate: modules.service.runChatProfile, directories, limits: connectionLimits(modules.profiles, directories, binding, settings), routes: null };
+    } catch (error) {
+        throw new StoreError(502, 'no_connection', failureDetail(error) || 'The current connection is not ready.');
+    }
+}
+
+export async function generateSetupField(accountRoot, directories, body, handle, { signal = null } = {}) {
+    const root = await ready(accountRoot);
+    if (!directories?.root) throw new StoreError(409, 'no_connection', 'Connect a model first: Generate uses your current connection.');
+    const narrator = await activeNarrator(directories, body.active, handle);
+    const ctx = {
+        field: body.field,
+        values: body.values ?? {},
+        options: body.options ?? [],
+        prose: normaliseProseSettings(readSettings(root).values?.prose),
+        limits: narrator.limits ?? null,
+    };
+    const step = await runBkModelStep(await directStepContext(root, narrator, { signal }), {
+        module: setupFieldModule,
+        ctx,
+        binding: narrator.binding ?? null,
+        generate: narrator.generate ?? null,
+        namespace: `bk-setup-field:${createHash('sha256').update(canonicalJson({ ...ctx, nonce: newId() })).digest('hex').slice(0, 16)}`,
+    });
+    if (step.source !== 'model' || typeof step.value !== 'string') {
+        const detail = step.detail || failureDetail(step.errors?.join(', ')) || 'the model did not reply';
+        throw new StoreError(/no reply within/.test(detail) ? 504 : 502, 'generate_failed', detail);
+    }
+    return { field: body.field, value: step.value, source: 'model' };
 }
 
 export async function listNotes(accountRoot) {

@@ -1,6 +1,4 @@
-// The spoken-line format guard (spec 2.4.1, 8.19). The browser and the server
-// run this same pure module, so a line the field accepts is a line the server
-// accepts. The guard only reads the text: it never changes a roll (INV-19).
+// Spoken-line guard shared with the server; it only reads the text.
 
 export const SPEECH_MAX_CHARS = 280;
 

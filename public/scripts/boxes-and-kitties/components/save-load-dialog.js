@@ -1,8 +1,4 @@
-/**
- * Negative-default confirmation dialogs for Boxes & Kitties' one-time Save,
- * unlimited Load (live or archived), and full-Hall adventure parking.
- * Loaded lazily so the workspace startup bundle stays lean.
- */
+// Save, Load and parking dialogs, loaded lazily.
 
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
 import { h } from '../ui.js';
@@ -153,7 +149,7 @@ export async function confirmLoadSave({
     maxActive = 3,
     trigger = null,
 }) {
-    // The family's live run, not the row clicked, closes and frees its slot.
+    // The family's live run closes and frees its slot.
     const liveId = save?.liveId;
     let parkList = Array.isArray(activeCampaigns) ? activeCampaigns.filter(row => row?.id && row.id !== campaignId && row.id !== liveId) : [];
     let needsPark = Boolean((!liveId || save.liveParked) && parkList.length >= maxActive);
@@ -224,7 +220,7 @@ export async function confirmLoadSave({
             const result = await api.loadCampaignFromSave(campaignId, payload);
             return { loaded: true, id: result.id, result };
         } catch (error) {
-            if (error?.code === 'choose_park' && Array.isArray(error?.body?.active) && error.body.active.length > 0 && attempt === 0) {
+            if (attempt === 0 && error?.code === 'choose_park' && error.body?.active?.length) {
                 parkList = error.body.active;
                 needsPark = true;
                 continue;
@@ -283,7 +279,7 @@ export async function confirmActivateParked({
             });
             return { activated: true, result };
         } catch (error) {
-            if (error?.code === 'choose_park' && Array.isArray(error?.body?.active) && error.body.active.length > 0 && attempt === 0) {
+            if (attempt === 0 && error?.code === 'choose_park' && error.body?.active?.length) {
                 parkList = error.body.active;
                 needsPark = true;
                 continue;

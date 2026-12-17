@@ -843,7 +843,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const renderPartyPips = () => callSide('renderPartyPips');
     const renderNotice = () => callSide('renderNotice');
 
-    // Section 8.20: while a battle runs, the lazy battle view takes the plate, the sheet and the deck.
+    // A running battle takes the plate, sheet and deck.
     function loadBattleView() {
         battleLoading ??= Promise.all([
             import('./battle.js'),

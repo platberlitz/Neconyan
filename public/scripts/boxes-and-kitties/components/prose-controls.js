@@ -1,4 +1,3 @@
-/* Prose craft, Proofreader, Dialogue Humaniser, and Banned Names controls. */
 import { button, h, icon } from '../ui.js';
 
 function parseList(text, { splitComma = true, maxItems = 100, maxChars = 40 } = {}) {

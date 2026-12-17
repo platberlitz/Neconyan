@@ -44,6 +44,7 @@ const ROLE_MODULE_MAP = Object.freeze({
     surprise: 'preparation',
     'gm-voice': 'preparation',
     'pc-suggest': 'preparation',
+    'setup-field': 'preparation',
     'pc-card': 'preparation',
     'power-draft': 'preparation',
     'trope-check': 'tropeGuardRoute',

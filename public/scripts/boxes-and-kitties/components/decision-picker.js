@@ -1,8 +1,7 @@
-// Easy Decisions (Jev) model picker shared by Setup and Table Studio.
-// Surfaces all 37 curated Decision presets grouped by provider, one-tap quick
-// picks with live connection readiness, and optional threshold + backups.
+// Easy Decisions (Jev) picker shared by Setup and Table Studio.
 
 import { h, icon } from '../ui.js';
+import { settingsFailure } from './settings-patch.js';
 
 const QUICK_PICKS = Object.freeze([
     { value: 'off', label: 'Off', hint: 'Code checks only' },
@@ -131,9 +130,6 @@ function fillDecisionSelect(select, current, presets, status, { includeOff = tru
     select.replaceChildren(...children);
 }
 
-/**
- * Reusable Decision (Jev) picker for Setup and Table Studio.
- */
 export function decisionPickerField({
     api,
     read,
@@ -238,13 +234,7 @@ export function decisionPickerField({
             adopt(saved);
             say(message);
         } catch (error) {
-            if (error?.name === 'AbortError') return;
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                adopt(error.data.settings);
-                say('Your settings changed on another device. Showing the latest.');
-            } else {
-                say(error?.message || 'That setting could not be saved.');
-            }
+            settingsFailure(error, adopt, say);
         } finally {
             saving = false;
             draw();

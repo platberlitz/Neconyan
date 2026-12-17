@@ -54,9 +54,7 @@ export function sectionTitle(text) {
     return h('div', { class: 'bk-section-title', role: 'heading', 'aria-level': '3', text });
 }
 
-// Table Studio (section 8.16.10). Writes the drawn look onto #bk-root as fixed
-// words and returns the CSS custom properties for <style id="bk-ui-vars">.
-// `values` are already checked and capped, so nothing here reads free text.
+// Table Studio look onto #bk-root; values are already checked.
 const STAGE_HEIGHTS = {
     desktop: { short: 'min(30vh, 300px)', standard: 'min(46vh, 420px)', tall: 'min(60vh, 560px)' },
     phone: { short: 'clamp(140px, 22dvh, 190px)', standard: 'clamp(180px, 28dvh, 240px)', tall: 'clamp(220px, 36dvh, 310px)' },

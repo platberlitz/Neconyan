@@ -11,6 +11,7 @@ import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1
 import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
 import { failureDetail, redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
+import { SETUP_FIELD_KEYS } from '../boxes-and-kitties/modules/setup-field.js';
 import {
     DIRECTOR_STYLES,
     GROUNDED_MODES,
@@ -469,6 +470,15 @@ export const SCHEMAS = Object.freeze({
         personaId: { required: true, check: PERSONA_ID, code: 'bad_persona' },
         noteIds: { check: NOTE_IDS, code: 'too_many_notes' },
     }),
+    generateField: closed({
+        field: { required: true, check: value => SETUP_FIELD_KEYS.includes(value), code: 'bad_field' },
+        active: { required: true, check: nested(closed({
+            account: { required: true, check: value => typeof value === 'string' && value.length > 0 && value.length <= 256 },
+            settingsRevision: { required: true, check: value => Number.isSafeInteger(value) && value >= 0 },
+        })), code: 'invalid_acknowledgement' },
+        values: { required: true, check: nested(closed(Object.fromEntries(SETUP_FIELD_KEYS.map(key => [key, { check: isString(2000) }])))), code: 'bad_values' },
+        options: { check: isStringList(40, 40), code: 'bad_options' },
+    }),
     note: closed({
         name: { required: true, check: isString(60), code: 'bad_note' },
         text: { required: true, check: isString(1200), code: 'bad_note' },
@@ -856,6 +866,18 @@ router.get('/personas', route(QUERIES.none, async (request, response) => {
 router.post('/personas/suggest', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.suggest(request.body);
     response.json(await bk.suggestCharacter(accountRoot(request), request.user.directories, body));
+}));
+
+// Mine Generate: drafts one field with the current connection; nothing is saved.
+router.post('/setup/generate-field', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.generateField(request.body);
+    const controller = new AbortController();
+    response.on('close', () => {
+        if (!response.writableEnded) controller.abort();
+    });
+    response.json(await bk.generateSetupField(accountRoot(request), request.user.directories, body, request.user.profile?.handle, {
+        signal: controller.signal,
+    }));
 }));
 
 router.get('/personas/:persona', route(QUERIES.none, async (request, response) => {
@@ -1377,6 +1399,7 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /avatar-thumbnail/:avatar',
     'GET /personas',
     'POST /personas/suggest',
+    'POST /setup/generate-field',
     'GET /personas/:persona',
     'GET /persona-thumbnail/:persona',
     'GET /persona-note-portrait/:persona/:note',

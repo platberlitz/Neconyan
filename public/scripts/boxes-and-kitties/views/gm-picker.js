@@ -55,10 +55,6 @@ function characterRow(character, onAdapt) {
     ]);
 }
 
-/**
- * The Game Master picker on the New game page: the house GMs, the player's
- * adapted characters and any character card. Every GM runs the same rules.
- */
 export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPacks = true, matchGmOutfitToGenre = true, genre = '' }) {
     const house = Array.isArray(gms?.house) ? gms.house : [];
     let custom = Array.isArray(gms?.custom) ? gms.custom : [];

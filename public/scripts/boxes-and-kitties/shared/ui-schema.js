@@ -352,7 +352,7 @@ function diffValues(base, values) {
     return out;
 }
 
-// Checks a `ui` block: unknown values refused, numbers clamped, legacy presets mapped, no-op overrides dropped.
+// Checks a `ui` block: unknown refused, numbers clamped, legacy mapped.
 function checkDialoguePalette(raw) {
     if (raw === undefined || raw === null) return null;
     if (!isPlainObject(raw)) throw badValue('dialoguePalette', 'Dialogue palette must be an object.');
@@ -491,8 +491,7 @@ export function resetGroup(ui, group = null, device = null) {
     return { ...checked, overrides, phoneOverrides };
 }
 
-// Never throws: a stored or device copy that fails the check falls back to the
-// default look.
+// Never throws: a bad copy falls back to the default look.
 export function safeUi(value) {
     try {
         return normalizeUiProfile(value);
@@ -534,7 +533,7 @@ export function checkUiProfileFile(value) {
     }
 }
 
-// Device performance caps (section 8.16.9). Applied when drawing, never saved.
+// Device performance caps, never saved.
 const DICE_ORDER = ['instant', 'crisp-stamp', 'animated-die'];
 const ORNAMENT_ORDER = ['off', 'light', 'full'];
 const SHADOW_ORDER = ['flat', 'soft', 'deep'];

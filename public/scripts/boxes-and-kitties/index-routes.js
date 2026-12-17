@@ -45,14 +45,18 @@ export async function runSaveCampaignAction(ctx, state, view, trigger) {
             act: view.state?.act ?? 1,
             trigger,
         });
-        if (outcome.error) {
-            console.error('Boxes & Kitties save:', outcome.error);
-            await callGenericPopup(ctx.messageFor(outcome.error), POPUP_TYPE.TEXT, '', { okButton: 'OK' });
-        }
-        return outcome;
+        return await failed(ctx, 'save', outcome);
     } finally {
         ctx.setBusy(state, false);
     }
+}
+
+async function failed(ctx, label, outcome) {
+    if (outcome.error) {
+        console.error(`Boxes & Kitties ${label}:`, outcome.error);
+        await callGenericPopup(ctx.messageFor(outcome.error), POPUP_TYPE.TEXT, '', { okButton: 'OK' });
+    }
+    return outcome;
 }
 
 export async function runLoadSaveAction(ctx, state, info, trigger) {
@@ -85,11 +89,7 @@ export async function runLoadSaveAction(ctx, state, info, trigger) {
             await ctx.openCampaign(state, outcome.id);
             return outcome;
         }
-        if (outcome.error) {
-            console.error('Boxes & Kitties load save:', outcome.error);
-            await callGenericPopup(ctx.messageFor(outcome.error), POPUP_TYPE.TEXT, '', { okButton: 'OK' });
-        }
-        return outcome;
+        return await failed(ctx, 'load save', outcome);
     } finally {
         ctx.setBusy(state, false);
     }
@@ -118,11 +118,7 @@ export async function runActivateCampaignAction(ctx, state, campaign, trigger) {
             await ctx.openCampaign(state, campaign.id);
             return outcome;
         }
-        if (outcome.error) {
-            console.error('Boxes & Kitties activate:', outcome.error);
-            await callGenericPopup(ctx.messageFor(outcome.error), POPUP_TYPE.TEXT, '', { okButton: 'OK' });
-        }
-        return outcome;
+        return await failed(ctx, 'activate', outcome);
     } finally {
         ctx.setBusy(state, false);
     }
@@ -153,6 +149,7 @@ export function renderSetupRoute(ctx, state, overview) {
             storyteller: settings,
             kittyless: ctx.isKittyless(),
             api: state.api,
+            activeProof: state.activeProof,
             signal: state.signal,
             initialUseArtPacks: state.setupUseArtPacks,
             onUseArtPacksChange: value => { state.setupUseArtPacks = Boolean(value); },

@@ -93,12 +93,8 @@ function problemText(error) {
     return error?.message || 'The scenario could not be saved. Try again.';
 }
 
-/**
- * The Scenario Editor. Bundled scenarios never reach it: Customise copies them
- * into the player's own scenarios first. Saving sends the whole scenario; the
- * server sanitises and caps every field again.
- */
-export function renderScenarioEditor({ scenario = null, genres = [], rules = null, api, signal = null, onSaved, onCancel }) {
+// Bundled scenarios are copied before editing; the server caps every field again.
+export function renderScenarioEditor({ scenario = null, genres = [], rules = null, api, activeProof = null, signal = null, onSaved, onCancel }) {
     const editing = Boolean(scenario?.id);
     const usable = genres.filter(genre => genre?.id);
     const startGenre = usable.some(genre => genre.id === scenario?.genre) ? scenario.genre : (usable[0]?.id || '');
@@ -177,6 +173,65 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
     refreshSecondary();
     refreshIntensity();
 
+    const fields = [[title, 'Title'], [pitch, 'Pitch'], [genre, 'Genre'], [secondary, 'Second genre'], [length, 'Length'], [tier, 'Recommended difficulty'], [intensity, 'Content level'], ...premise.map(item => [item.field, item.label]), [notes, 'Author notes'], [places, 'Places'], [people, 'People']];
+    const genNote = h('p', { id: fieldId('gen'), class: 'bk-quiet bk-scn-gen-note', text: 'Generate uses your current connection.' });
+    const row = (...items) => h('div', { class: 'bk-scn-gen-actions' }, items);
+    function generator([field, label]) {
+        const { control, element } = field;
+        const key = control.dataset.bkScnField;
+        const pick = control.tagName === 'SELECT';
+        const host = h('div', { class: 'bk-scn-gen', role: 'group', 'aria-label': `Generated ${label}`, hidden: true });
+        const go = button('Generate', { iconName: 'fa-wand-magic-sparkles', className: 'bk-scn-gen-btn', 'aria-describedby': genNote.id, dataset: { bkGenerateField: key } });
+        const caption = go.lastChild;
+        let stop = null;
+        const show = (...nodes) => {
+            host.replaceChildren(...nodes);
+            host.hidden = !nodes.length;
+        };
+        const idle = () => {
+            stop = null;
+            caption.textContent = 'Generate';
+            go.setAttribute('aria-label', ['Generate', label].join(' '));
+        };
+        async function run() {
+            if (stop) return stop.abort();
+            const controller = stop = new AbortController();
+            signal?.addEventListener('abort', () => controller.abort(), { once: true });
+            caption.textContent = 'Stop';
+            go.setAttribute('aria-label', `Stop generating ${label}`);
+            show(h('p', { class: 'bk-quiet', role: 'status', text: 'Generating.' }));
+            try {
+                const options = pick ? [...control.options].map(option => option.value) : undefined;
+                const { value } = await api.generateField({ field: key, active: await activeProof(), values: Object.fromEntries(fields.map(([item]) => [item.control.dataset.bkScnField, item.control.value])), options }, controller.signal);
+                const box = h(pick ? 'p' : 'textarea', { class: pick ? 'bk-scn-gen-pick' : 'text_pole bk-input bk-scn-textarea', rows: pick ? null : '3', 'aria-label': 'Generated suggestion', 'data-bk-scn-suggestion': key });
+                box[pick ? 'textContent' : 'value'] = pick ? [...control.options].find(option => option.value === value)?.text : value;
+                show(h('span', { class: 'bk-field-label', text: 'Generated suggestion' }), box, row(
+                    button('Use suggestion', { iconName: 'fa-check', onclick: () => {
+                        control.value = pick ? value : box.value;
+                        control.dispatchEvent(new Event(pick ? 'change' : 'input'));
+                        show();
+                        control.focus();
+                    } }),
+                    button('Discard', { iconName: 'fa-xmark', onclick: () => show() }),
+                ));
+            } catch (failure) {
+                show(...(controller.signal.aborted ? [] : [
+                    h('p', { class: 'bk-error', role: 'alert', text: failure?.message || 'Generate failed. Try again.' }),
+                    row(button('Retry', { iconName: 'fa-rotate-right', onclick: run }), button('Dismiss', { iconName: 'fa-xmark', onclick: () => show() })),
+                ]));
+            } finally {
+                idle();
+            }
+        }
+        go.addEventListener('click', run);
+        go.disabled = control.disabled;
+        idle();
+        element.prepend(h('div', { class: 'bk-scn-heading' }, [element.querySelector('label'), go]));
+        element.append(host);
+    }
+    const canGenerate = Boolean(api?.generateField && activeProof);
+    if (canGenerate) fields.forEach(generator);
+
     function collect() {
         const placeLines = places.control.value.split('\n').map(line => line.trim()).filter(Boolean).slice(0, SEED_PLACES).map(line => line.slice(0, 48));
         const cast = parsePeople(people.control.value);
@@ -244,6 +299,7 @@ export function renderScenarioEditor({ scenario = null, genres = [], rules = nul
     editorRoot = h('div', { class: 'bk-scn-editor', 'aria-label': editing ? 'Edit scenario' : 'Make your own scenario', role: 'form' }, [
         heading(editing ? 'Edit scenario' : 'Make your own scenario', 2, 'bk-heading bk-scn-editor-title'),
         scenario?.basedOn ? h('p', { class: 'bk-quiet bk-scn-based', text: 'This is your copy. The bundled scenario stays as it was.' }) : null,
+        canGenerate ? genNote : null,
         title.element,
         pitch.element,
         sectionTitle('Genre and pacing'),

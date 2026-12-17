@@ -19,7 +19,6 @@ export function dispositionLabel(value) {
     return DISPOSITION_LABELS[value] || DISPOSITION_LABELS.neutral;
 }
 
-// People in the scene right now, for the sheet's 'People here' widget.
 let liveTranslate = null;
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     import('../../i18n.js').then((mod) => {
@@ -54,8 +53,7 @@ export function peopleHere(view) {
     ]);
 }
 
-// The in-world clock: the day and the light. Drawn only once the story has
-// said what time it is or a day has passed.
+// Drawn once the story names the time or a day passes.
 export function worldClock(view) {
     if (!trackerViews(view).clock) return null;
     const day = Math.max(1, Number(view?.state?.time?.day) || 1);

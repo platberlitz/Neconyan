@@ -15,18 +15,23 @@ export function wedgePath(index, count) {
     return `M20 20 L${x1.toFixed(2)} ${y1.toFixed(2)} A18 18 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
 }
 
-export function clock(label, value, kind) {
-    const max = Math.max(1, Number(value?.max) || 1);
-    const now = Math.max(0, Math.min(max, Number(value?.now) || 0));
+export function wedges(max, cls) {
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('viewBox', '0 0 40 40');
     svg.setAttribute('aria-hidden', 'true');
     for (let index = 0; index < max; index += 1) {
         const path = document.createElementNS(SVG, 'path');
         path.setAttribute('d', wedgePath(index, max));
-        path.setAttribute('class', index < now ? 'bk-wedge-on' : 'bk-wedge-off');
+        path.setAttribute('class', cls(index));
         svg.append(path);
     }
+    return svg;
+}
+
+export function clock(label, value, kind) {
+    const max = Math.max(1, Number(value?.max) || 1);
+    const now = Math.max(0, Math.min(max, Number(value?.now) || 0));
+    const svg = wedges(max, index => index < now ? 'bk-wedge-on' : 'bk-wedge-off');
     const line = clockLine(label, { now, max });
     return h('div', { class: 'bk-clock', dataset: { bkClock: kind }, role: 'img', 'aria-label': line }, [
         svg,

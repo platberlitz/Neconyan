@@ -456,3 +456,11 @@ body.bk-open #bk-models-popup .bk-mp-actions { display: flex; justify-content: f
   #bk-root[data-bk-layout='casebook-column'][data-bk-flow='pages'] :is(.bk-story, .bk-story-pager, .bk-pages) { display: flex; flex: 1 1 0; min-height: 0; }
   #bk-root[data-bk-layout='casebook-column'][data-bk-flow='pages'] :is(.bk-story, .bk-story-pager) { flex-direction: column; }
 }
+/* Mine Generate */
+#bk-root .bk-scn-heading, #bk-root .bk-scn-gen-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+#bk-root .bk-scn-gen-actions { justify-content: flex-start; }
+#bk-root .bk-scn-gen { display: grid; gap: 0.5rem; padding: 0.625rem; border-radius: 10px; background: color-mix(in oklch, var(--neco-ginger) 8%, var(--neco-raised)); }
+#bk-root .bk-scn-gen p { margin: 0; }
+@media (min-width: 1001px) {
+  #bk-root .bk-scn-gen-btn { min-height: 2rem; padding: 0.25rem 0.625rem; font-size: 0.8125rem; }
+}

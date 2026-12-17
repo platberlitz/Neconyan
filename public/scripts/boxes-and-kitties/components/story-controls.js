@@ -1,5 +1,3 @@
-// Unified Story & prose controls for Setup Step 4 and Table Studio.
-
 import { button, h, icon } from '../ui.js';
 
 const FOCUS_IDS = ['none', 'everydayMagic', 'quiet', 'keepsakes', 'bargains', 'farce'];

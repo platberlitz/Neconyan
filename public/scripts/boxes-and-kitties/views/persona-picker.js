@@ -19,20 +19,13 @@ function thumbnail(persona) {
     return phoneLayout() ? `${url}${url.includes('?') ? '&' : '?'}preset=mobile` : url;
 }
 
-/**
- * The portrait a campaign would use: the first ticked note, in the persona's
- * own order, that carries a portrait; otherwise the persona's avatar.
- */
+// The first ticked note with a portrait, else the persona's avatar.
 export function previewPortrait(persona, noteIds) {
     const ticked = new Set(noteIds || []);
     const note = (persona?.notes || []).find(item => ticked.has(item.id) && item.portraitUrl);
     return note ? { from: 'note', url: note.portraitUrl } : { from: 'persona', url: thumbnail(persona) };
 }
 
-/**
- * 'Who are you playing?': a new adventurer, or one of the account's personas
- * with up to three of its Scenario Notes and notes for this campaign only.
- */
 export function createPersonaPicker({ personas = null, notes = null, api = null, onChange, onSuggest }) {
     const list = Array.isArray(personas?.personas) ? personas.personas : [];
     const caps = { ...DEFAULT_CAPS, ...(personas?.caps || {}) };

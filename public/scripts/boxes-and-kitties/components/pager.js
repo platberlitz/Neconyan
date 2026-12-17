@@ -13,7 +13,7 @@ function isEditableTarget(target) {
     return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
 }
 
-/** Shared scroll-snap pager for the Table, Battle, Setup and Chronicle. */
+/** Shared scroll-snap pager. */
 export function createPager({
     label = 'Pages',
     items = [],
@@ -160,7 +160,7 @@ export function createPager({
         if (!width) return;
         const nextIndex = Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / width)));
         if (nextIndex === active) return;
-        // Only a swipe (not a tap) turns the page: WebKit re-snaps the track after layout changes.
+        // Only a swipe turns the page: WebKit re-snaps after layout changes.
         if (Date.now() - touched > 1500) return void go(active, { instant: true, silent: true });
         active = nextIndex;
         syncUi(true);

@@ -15,8 +15,7 @@ export class BkRequestError extends Error {
 
 let tokenPromise = null;
 
-// The session token is stable: asking for it again returns the same one, so the
-// host's copy stays valid.
+// The session token is stable, so the host's copy stays valid.
 function csrfToken(refresh = false) {
     if (refresh || !tokenPromise) {
         tokenPromise = fetch('/csrf-token', { cache: 'no-store', credentials: 'same-origin' })
@@ -91,12 +90,12 @@ function queryString(params = {}) {
 }
 
 export function createApi({ signal } = {}) {
-    async function send(method, path, body, refresh = false, base = BASE) {
+    async function send(method, path, body, refresh = false, base = BASE, stop = signal) {
         const token = await csrfToken(refresh);
         const init = {
             method,
             headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
-            signal,
+            signal: stop,
             cache: 'no-store',
             credentials: 'same-origin',
         };
@@ -104,9 +103,9 @@ export function createApi({ signal } = {}) {
         return fetch(`${base}${path}`, init);
     }
 
-    async function request(method, path, body, base = BASE) {
-        let response = await send(method, path, body, false, base);
-        if (await invalidToken(response)) response = await send(method, path, body, true, base);
+    async function request(method, path, body, base = BASE, stop) {
+        let response = await send(method, path, body, false, base, stop);
+        if (await invalidToken(response)) response = await send(method, path, body, true, base, stop);
         let data = null;
         try {
             data = await response.json();
@@ -189,6 +188,7 @@ export function createApi({ signal } = {}) {
         personas: () => request('GET', '/personas'),
         persona: id => request('GET', personaPath(id)),
         suggestCharacter: body => request('POST', '/personas/suggest', body),
+        generateField: (body, stop) => request('POST', '/setup/generate-field', body, BASE, stop),
         notes: () => request('GET', '/notes'),
         createNote: body => request('POST', '/notes', body),
         deleteNote: id => request('DELETE', notePath(id)),

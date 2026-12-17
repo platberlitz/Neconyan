@@ -1,10 +1,4 @@
-/**
- * Smooth, non-intrusive auto-scroll for Setup and Scenario creation.
- * Only advances on explicit user activations (`origin: 'activate'`) for
- * not-yet-completed choices, cancels immediately on any user touch, wheel,
- * pointer or navigation key, honours reduced motion, and never scrolls the
- * document window outside `#bk-root`.
- */
+// Auto-scroll on explicit activations only; any user input cancels it.
 
 const USER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 

@@ -13,7 +13,7 @@ export async function confirmAndRemoveCampaign({ api, campaign, trigger = null }
     const baseCopy = isArchived
         ? 'This permanently removes the archived Chronicle and any artwork made just for this campaign. This cannot be undone.'
         : 'This stops any active job and permanently removes the campaign along with any artwork made just for it. This cannot be undone.';
-    // The server sends the whole family this removes; name every part of it.
+    // Name every part the server removes.
     const others = Number(save.chronicles) - (isArchived ? 1 : 0);
     const scope = [
         save.liveId && save.liveId !== id && `the ${save.liveParked ? 'waiting' : 'current'} run at turn ${save.liveTurn ?? 0}`,

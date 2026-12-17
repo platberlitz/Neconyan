@@ -1,7 +1,6 @@
 import { h } from '../ui.js';
 import { actorToken } from './actor.js';
 
-// Section 8.20.2: face-first party busts in one horizontal rail; scrolls sideways only when long.
 export function partyStrip(battle, {
     names = {},
     kittyless = false,

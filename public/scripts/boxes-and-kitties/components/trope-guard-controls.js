@@ -31,10 +31,6 @@ export function normaliseTropeGuardUi(value) {
     };
 }
 
-/**
- * Trope Guard settings editor shared by Setup Step 4 and Table Studio.
- * Uses Neconyan's exact 14 TROPE_GUARD_PRESETS and copy conventions.
- */
 export function createTropeGuardControls({
     value = TROPE_GUARD_UI_DEFAULTS,
     readOnly = false,

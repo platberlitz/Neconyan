@@ -117,6 +117,7 @@ describe('compilePrompt layers', () => {
             surprise: ['L0', 'L5d', 'L1', 'L6'],
             'pc-card': ['L0', 'L3b', 'L1', 'L6'],
             'pc-suggest': ['L0', 'L5d', 'L3b', 'L1', 'L6'],
+            'setup-field': ['L0', 'L5d', 'L1', 'L6'],
             'power-draft': ['L0', 'L5d', 'L3b', 'L4', 'L1', 'L6'],
             'battle-narration': ['L0', 'L5a', 'L5b', 'L5d', 'L3', 'L3b', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
         };

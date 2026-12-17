@@ -22,7 +22,7 @@ function leftText(value) {
     return left === 1 ? '1 left' : `${left} left`;
 }
 
-// One field, one line. Enter only closes it: a plaque tap is what sends the line.
+// Enter only closes the field; a plaque tap sends the line.
 export function speechField({ value, onDone, onCancel, onState }) {
     const input = h('input', {
         type: 'text',
@@ -83,7 +83,6 @@ export function speechField({ value, onDone, onCancel, onState }) {
     return { input, result, parts: [row, help, reason, actions] };
 }
 
-/* Spoken line draft for one table (unsaved until a choice is sent). */
 export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = null }) {
     let draft = '';
     let typed = null;
@@ -111,8 +110,7 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
         askAbout(value);
     }
 
-    // A gentle word from the Game Master on the ready line. It never blocks the line,
-    // the roll or the effects; a slow or failed check just leaves no note.
+    // A Game Master note on the ready line; it never blocks anything.
     function askAbout(value) {
         const ticket = ++asked;
         if (!value || typeof check !== 'function') return;
@@ -128,7 +126,7 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
             .catch(() => {});
     }
 
-    // Slots the note in place, so a person typing in the bar keeps their focus.
+    // Slots the note in place so typing keeps focus.
     function showNudge() {
         const host = root?.querySelector('.bk-say-chip') ?? (barAlways() ? root?.querySelector('.bk-say-bar') : null);
         if (!host) return;

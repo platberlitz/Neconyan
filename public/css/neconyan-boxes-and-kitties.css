@@ -120,7 +120,7 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root .bk-scn-select { cursor: pointer; }
 #bk-root .bk-scn-field-foot { display: flex; justify-content: space-between; gap: 0.75rem; color: var(--bk-ink-quiet); font-size: 0.8125rem; }
 #bk-root .bk-scn-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#bk-root :is(.bk-scn-world-note, .bk-scn-based, .bk-scn-saved) { margin: 0; font-size: 0.875rem; }
+#bk-root :is(.bk-scn-world-note, .bk-scn-based, .bk-scn-saved, .bk-scn-gen-note) { margin: 0; font-size: 0.875rem; }
 #bk-root .bk-setup-rules { display: grid; gap: 1.25rem; }
 #bk-root .bk-field { display: grid; gap: 0.375rem; }
 #bk-root .bk-field-label { color: var(--bk-ink-quiet); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }

@@ -1,4 +1,4 @@
-/* Lightweight battle-shared label maps kept separate from shared/labels.js to keep battle.js lean. */
+/* Battle label maps, apart from labels.js to keep battle.js lean. */
 
 const titleCase = v => String(v || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 

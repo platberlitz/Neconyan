@@ -176,7 +176,6 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         return (view?.stock || []).filter(option => !taken.has(option.name) && option.name !== card.name);
     }
 
-    // A reply for a scenario the player has left is dropped.
     async function change(patch, done, fail) {
         if (!view || view.status !== 'ready' || busy) return;
         const mine = token;
@@ -339,7 +338,6 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         void restore(mine);
     }
 
-    // Back on a known scenario: its latest sheet, once any compile still running ends.
     async function restore(mine) {
         const { card } = current();
         const id = card?.source === 'surprise' ? card.draftId : drafts.get(card?.id);

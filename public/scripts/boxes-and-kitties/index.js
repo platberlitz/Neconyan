@@ -206,7 +206,7 @@ function quickPerf() {
     return { choice: 'auto', resolved };
 }
 
-function createSession() {
+function createSession(activeProof) {
     const controller = new AbortController();
     const { signal } = controller;
     const api = createApi({ signal });
@@ -252,6 +252,7 @@ function createSession() {
         controller,
         signal,
         api,
+        activeProof,
         root,
         sheld,
         table: null,
@@ -504,20 +505,27 @@ async function showTable(state, view, gen = state.generation) {
     setUiVars(view.frozen?.genre || '');
 }
 
+function campaignLook(state, id) {
+    return [state.api.campaignLook(id).catch(() => null), state.api.campaignColours(id, { limit: 128 }).catch(() => null)];
+}
+
+function adoptCampaignLook(state, id, campLook, campColours, view) {
+    state.look.campaignId = id;
+    state.look.campaignUi = campLook?.ui ? state.look.schema?.safeUi(campLook.ui) ?? campLook.ui : null;
+    state.look.campaignColours = campColours ? { campaignId: id, revision: campColours.revision ?? 0, entries: campColours.entries ?? {} } : null;
+    state.look.speakers = state.look.runtime?.extractSpeakersFromView(view) ?? null;
+    drawLook(state);
+}
+
 function openCampaign(state, id) {
     return load(state, async isCurrent => {
         try {
             const [view, campLook, campColours] = await Promise.all([
                 state.api.campaign(id),
-                state.api.campaignLook(id).catch(() => null),
-                state.api.campaignColours(id, { limit: 128 }).catch(() => null),
+                ...campaignLook(state, id),
             ]);
             if (!isCurrent()) return;
-            state.look.campaignId = id;
-            state.look.campaignUi = campLook?.ui ? state.look.schema?.safeUi(campLook.ui) ?? campLook.ui : null;
-            state.look.campaignColours = campColours ? { campaignId: id, revision: campColours.revision ?? 0, entries: campColours.entries ?? {} } : null;
-            state.look.speakers = state.look.runtime?.extractSpeakersFromView(view) ?? null;
-            drawLook(state);
+            adoptCampaignLook(state, id, campLook, campColours, view);
             await showTable(state, view);
         } catch (error) {
             if (error?.code === 'campaign_sealed' && isCurrent()) {
@@ -550,15 +558,10 @@ function openChronicle(state, id, known = null) {
         const [{ renderChronicle }, result, campLook, campColours] = await Promise.all([
             import('./views/chronicle.js'),
             known ? Promise.resolve(known) : state.api.chronicle(id),
-            state.api.campaignLook(id).catch(() => null),
-            state.api.campaignColours(id, { limit: 128 }).catch(() => null),
+            ...campaignLook(state, id),
         ]);
         if (!isCurrent()) return;
-        state.look.campaignId = id;
-        state.look.campaignUi = campLook?.ui ? state.look.schema?.safeUi(campLook.ui) ?? campLook.ui : null;
-        state.look.campaignColours = campColours ? { campaignId: id, revision: campColours.revision ?? 0, entries: campColours.entries ?? {} } : null;
-        state.look.speakers = state.look.runtime?.extractSpeakersFromView(result) ?? null;
-        drawLook(state);
+        adoptCampaignLook(state, id, campLook, campColours, result);
         show(state, 'chronicle', renderChronicle({
             result,
             campaignId: id,
@@ -598,7 +601,7 @@ export async function open(options = {}) {
         if (options.route) await route(session, options.route);
         return true;
     }
-    const state = createSession();
+    const state = createSession(options.activeProof);
     session = state;
     globalThis.NeconyanBoxesAndKitties = Object.freeze({ isBusy: () => Boolean(session?.busy) });
 

@@ -1,4 +1,4 @@
-// DOM-free bubble theme and comic speech cue classifier, shared by views and tests.
+// DOM-free bubble tone classifier.
 
 export const BUBBLE_THEMES = Object.freeze([
     'storybook',
@@ -31,7 +31,7 @@ export function normalizeAutoComic(value) {
 
 export const normalizeAutoComicMode = normalizeAutoComic;
 
-// Owner decision v5-q4-comic-cues: ON by default in Comic/Manga; opt-in ('on') elsewhere.
+// Comic cues: on in Comic/Manga, opt-in elsewhere.
 export function isAutoComicEnabled(input = {}) {
     const theme = normalizeBubbleTheme(input?.theme ?? input?.bubble?.theme);
     const mode = normalizeAutoComicMode(input?.autoComic ?? input?.bubble?.autoComic);

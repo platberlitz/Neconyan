@@ -1,4 +1,4 @@
-/** Head-fit placement for stage sprites and Table Studio: pure maths, no DOM. */
+/** Head-fit maths, no DOM. */
 
 const round = n => Math.round(n * 10) / 10;
 const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
@@ -47,7 +47,7 @@ export function dockReference(layout, phone, stageH) {
     return stageH;
 }
 
-/** Head box from opaque rows; the neck walk must agree with half the upper body width. */
+/** Head box from opaque rows. */
 export function estimateHeadBox(rows, naturalWidth = 1, naturalHeight = 1) {
     const list = Array.isArray(rows) ? rows : [];
     const top = list.findIndex(Boolean);
@@ -83,7 +83,7 @@ export function manualHeadBox(focus) {
 
 const FULL = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
 
-/** The one guarded fit (G1-G7); opaque art or no head box gives a standee card. `own`: the stage is its own column, so G1 and G7 hold the shoulders. */
+/** The guarded fit; opaque art or no head box gives a standee. `own`: the stage is its own column. */
 export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false }) {
     const maxW = own ? (duo ? 0.52 : 0.96) : phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
     const room = Math.max(1, (Number.isFinite(dockRef) ? dockRef : stageH) - anchorTop);

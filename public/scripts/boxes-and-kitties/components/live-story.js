@@ -1,5 +1,3 @@
-/* Live story streaming into real VN bubbles and live stage actors. */
-
 import { h } from '../ui.js';
 import { classifyBubbleToneDetail } from '../shared/bubble-tone.js';
 import { speakerOf } from '../shared/beats.js';

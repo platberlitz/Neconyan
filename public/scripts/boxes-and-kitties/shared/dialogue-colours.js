@@ -1,4 +1,4 @@
-// Dialogue colours: palette, assignment and contrast checks. Pure and deterministic, no DOM.
+// Dialogue colours: pure, no DOM.
 
 export const DIALOGUE_MODES = Object.freeze(['off', 'names', 'speech', 'both']);
 export const DIALOGUE_THEME_MODES = Object.freeze(['auto', 'light', 'dark']);
@@ -381,7 +381,7 @@ export function checkColourChangeList(changes) {
     return { ok: true, changes: clean };
 }
 
-// Contrast-checked colours for speakers; stored picks stay untouched, so theme flips never drift.
+// Stored picks stay untouched, so theme flips never drift.
 export function resolveSpeakerColours(speakersOrOptions, maybeOptions = {}) {
     const isSingleObject = speakersOrOptions && !Array.isArray(speakersOrOptions) && typeof speakersOrOptions === 'object';
     const rawSpeakers = isSingleObject ? (speakersOrOptions.speakers ?? []) : (speakersOrOptions ?? []);
@@ -428,7 +428,7 @@ export function resolveSpeakerColours(speakersOrOptions, maybeOptions = {}) {
         usedBases.push(narratorBase);
     }
 
-    // Reserve locked/kept manual colours first so automatic slots never collide with them.
+    // Manual colours first, so automatic ones never collide.
     for (const sp of speakers) {
         const key = typeof sp === 'string' ? sp : sp?.key;
         if (!isValidSpeakerKey(key)) continue;

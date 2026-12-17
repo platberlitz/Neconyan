@@ -166,7 +166,7 @@ export function setPerfChoice(choice, { storage, win = globalThis.window } = {})
             if (next === 'auto') store.removeItem(PERF_STORAGE_KEY);
             else store.setItem(PERF_STORAGE_KEY, next);
         } catch {
-            // Storage may be unavailable in private browsing.
+            // Private browsing.
         }
     }
     const state = describePerf({ storage: store, win, choice: next });
@@ -206,7 +206,7 @@ export function subscribePerfChanges(listener, { doc = globalThis.document, win 
         const unsubLowMem = subscribeLowMemoryState(() => emit());
         if (typeof unsubLowMem === 'function') cleanups.push(unsubLowMem);
     } catch {
-        // Low-memory listener is optional in non-browser harnesses.
+        // Optional.
     }
 
     if (typeof win?.addEventListener === 'function') {
@@ -240,7 +240,7 @@ export function subscribePerfChanges(listener, { doc = globalThis.document, win 
             try {
                 cleanups.pop()();
             } catch {
-                // Ignore cleanup errors on torn-down documents.
+                // Torn down.
             }
         }
     };

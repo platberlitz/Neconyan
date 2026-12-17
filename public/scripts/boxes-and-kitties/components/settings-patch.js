@@ -11,3 +11,10 @@ export async function putSettingsPatch(api, saved, patch) {
         return api.putSettings(fresh.revision ?? 0, patch);
     }
 }
+
+export function settingsFailure(error, adopt, say) {
+    if (error?.name === 'AbortError') return;
+    if (error?.code !== 'settings_conflict' || !error.data?.settings) return say(error?.message || 'That setting could not be saved.');
+    adopt(error.data.settings);
+    say('Your settings changed on another device. Showing the latest.');
+}

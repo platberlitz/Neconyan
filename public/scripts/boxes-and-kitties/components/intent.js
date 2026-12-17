@@ -1,7 +1,6 @@
 import { h, icon } from '../ui.js';
 import { harmWord, intentIcon, intentSentence, intentWord } from '../shared/battle-labels.js';
 
-// Section 8.20.1: glyph, target and, where the tier sends it, the harm band in a word.
 // A number shows only when the server sent one.
 export function intentBadge(intent, names = {}, { frame = 'fight' } = {}) {
     if (!intent) return null;

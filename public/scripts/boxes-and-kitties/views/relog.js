@@ -3,10 +3,6 @@ import { tray } from '../components/tray.js';
 import { beatsForOpening, beatsForTurn } from '../shared/beats.js';
 import { compactBeat, webCitations } from './story-scroll.js';
 
-/**
- * Lazy-loaded Story Log / Re-read sheet. Opens a modal dialog over the table
- * so players in Book pages mode can re-read the opening and earlier turns at any time.
- */
 export function openRelog({ view, names, kittyless = false, trigger = null, root = null, older = null } = {}) {
     const host = root || document.getElementById('bk-root') || document.body;
     const existing = host.querySelector('dialog.bk-relog');

@@ -1,4 +1,3 @@
-/* Shared actor portrait resolver. */
 import { personaPortraitOf, personaSpriteArtOf, safePortraitUrl, spriteFor } from './gm-face.js';
 
 const CAT_RE = /(?:^|\/)(?:gm|ally|enemy|villain|cast|npcs?|pc|custom)-[a-z0-9-]+\.(?:png|webp|jpe?g)(?:$|[?#])/i;

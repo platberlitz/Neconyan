@@ -1,5 +1,4 @@
-// Shared safe stage-object schema constants and plain-text helpers (plan §2.4).
-// Pure and dependency-free: imported by both server sanitisation and browser rendering.
+// Stage-object schema shared by server and browser; pure.
 
 export const STAGE_PROP_SCHEMA = 'bk.prop/1';
 

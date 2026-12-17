@@ -167,6 +167,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /scenarios',
         'POST /scenarios/:id/copy',
         'POST /scenarios/import',
+        'POST /setup/generate-field',
         'POST /ui-profiles',
         'POST /ui-profiles/:id/copy',
         'POST /ui-profiles/import',

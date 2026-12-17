@@ -1,5 +1,3 @@
-/* Game Master expression mapping derived from the public view. */
-
 export const GM_EXPRESSIONS = Object.freeze([
     'neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked',
     'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning',
@@ -88,7 +86,7 @@ export function personaPortraitOf(view) {
     return safePortraitUrl(view?.persona?.portraitUrl || view?.state?.persona?.portraitUrl || view?.frozen?.persona?.portraitUrl);
 }
 
-/** Persona sprite art: `pc:<expr>`, then `pc:neutral`, then any `pc:*`. */
+/** Persona sprite: `pc:<expr>`, `pc:neutral`, then any. */
 export function personaSpriteArtOf(view, expression = 'neutral') {
     const expr = String(expression ?? '').trim().toLowerCase() || 'neutral';
     const actorSprites = view?.art?.actorSprites;

@@ -1,7 +1,6 @@
 import { button, h, sectionTitle } from '../ui.js';
 import { roleLabel, stanceLabel } from '../shared/labels.js';
 
-// Section 14.11: up to three members fight beside the player, up to three wait at camp.
 export const PARTY_ACTIVE_MAX = 3;
 
 function memberLine(member) {
@@ -27,7 +26,6 @@ function memberRow(member, extra = null) {
     ]);
 }
 
-// The side panel: who fights beside you and who waits at camp.
 export function partyPanel(party) {
     const active = party?.active || [];
     const reserve = party?.reserve || [];
@@ -49,7 +47,6 @@ export function partyPanel(party) {
     ]);
 }
 
-// The act break picker: each member is either fighting or at camp.
 export function partyPicker(party, { onParty }) {
     const members = [...(party?.active || []), ...(party?.reserve || [])];
     if (!members.length) return null;

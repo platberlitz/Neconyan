@@ -126,7 +126,6 @@ function page(title, className, children) {
     ]);
 }
 
-// Section 14.17: Powers, Battles and The Fallen (Parted Ways beneath), read-only.
 function battlePages(chronicle) {
     const powers = Array.isArray(chronicle.powers) ? chronicle.powers : [];
     const battles = Array.isArray(chronicle.battles) ? chronicle.battles : [];

@@ -1,7 +1,7 @@
-// The Storyteller model picker, per-role profile routing, and calm fallback notices.
-// Nothing here ever sees a key: the server sends only a provider and model label.
+// Storyteller picker and fallback notices; it never sees a key.
 
 import { button, h, icon } from '../ui.js';
+import { settingsFailure } from './settings-patch.js';
 
 const REASONS = Object.freeze({
     no_connection: 'No model is connected, so the house template told this part.',
@@ -108,7 +108,6 @@ export function reasonText(reason, detail = '') {
     return why ? `${LEADS[reason] || LEADS.model_error} (${why}), so the house template told this part.` : REASONS[reason] || REASONS.model_error;
 }
 
-// The reason as a clause, for notices that name their own subject.
 export function reasonClause(reason, detail = '') {
     const clause = CLAUSES[reason] || CLAUSES.model_error;
     return detail ? `${clause} (${String(detail).slice(0, 200)})` : clause;
@@ -186,9 +185,7 @@ function uniqueFallbacks(list, excludeValues) {
     return out;
 }
 
-// One select that saves at once, plus a collapsed disclosure for specialist
-// roles (Roll and action checks, Scene planning, Proofreader, Dialogue humaniser,
-// Scenario prep, Trope Guard) and bounded fallback connections.
+// One select that saves at once, plus specialist roles and fallbacks.
 export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-storyteller' }) {
     const select = h('select', { id, class: 'text_pole bk-input bk-storyteller-select', dataset: { bkStoryteller: 'select' } });
     const hint = h('p', { class: 'bk-quiet bk-storyteller-hint' });
@@ -313,13 +310,7 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
             adopt(saved);
             say(message);
         } catch (error) {
-            if (error?.name === 'AbortError') return;
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                adopt(error.data.settings);
-                say('Your settings changed on another device. Showing the latest.');
-            } else {
-                say(error?.message || 'That setting could not be saved.');
-            }
+            settingsFailure(error, adopt, say);
         } finally {
             saving = false;
             draw();
@@ -394,7 +385,6 @@ function concurrencyHint(value) {
     return 'Runs independent turn and setup steps side by side when the model allows it.';
 }
 
-// Parallel vs single-slot concurrency profile for multi-step turns and world setup.
 export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-concurrency' }) {
     const select = h('select', { id, class: 'text_pole bk-input bk-concurrency-select', dataset: { bkConcurrency: 'select' } });
     const hint = h('p', { class: 'bk-quiet bk-storyteller-hint' });
@@ -422,13 +412,7 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
             adopt(saved);
             say('Step concurrency saved.');
         } catch (error) {
-            if (error?.name === 'AbortError') return;
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                adopt(error.data.settings);
-                say('Your settings changed on another device. Showing the latest.');
-            } else {
-                say(error?.message || 'That setting could not be saved.');
-            }
+            settingsFailure(error, adopt, say);
         } finally {
             select.disabled = false;
             draw();
@@ -439,7 +423,7 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
     return { element, draw, focus: () => select.focus({ preventScroll: false }) };
 }
 
-// A calm, non-blocking note under the story. `notice` is { step, reason } or null.
+// `notice` is { step, reason } or null.
 export function storytellerNotice(notice, { onSettings, onRetry, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');

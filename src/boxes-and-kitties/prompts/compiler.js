@@ -43,6 +43,7 @@ export const LAYER_TABLE = Object.freeze({
     surprise: { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'pc-card': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     'pc-suggest': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
+    'setup-field': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'power-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false, story: null },
     'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'name', evidence: null, voice: true, prose: true, bans: true, spoken: true, story: 'battle' },
     'free-action-adjudicate': { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'name', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },

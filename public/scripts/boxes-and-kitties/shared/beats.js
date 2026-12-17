@@ -1,5 +1,3 @@
-/* Speaker and page-beat helpers shared by Table, Battle, Re-read Log and Chronicle. */
-
 import {
     expressionFor,
     gmName,

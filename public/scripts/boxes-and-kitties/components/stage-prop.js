@@ -1,7 +1,4 @@
-/* Safe HTML and CSS stage prop renderer (Boxes & Kitties V5 §2.4).
- * Uses an isolated DOMPurify(window) instance and recreates only five
- * text-only elements via createElement/createTextNode. Never touches
- * innerHTML, srcdoc, or cssText. Fails closed to plain text. */
+/* Safe stage props: text-only nodes, never innerHTML; fails closed to plain text. */
 
 import {
     STAGE_PROP_LIMITS,

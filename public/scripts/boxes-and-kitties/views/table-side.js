@@ -1,5 +1,3 @@
-/* Lazy side-rail & secondary stage controller for the table view. */
-
 import { setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { gmName, personaSpriteOf } from '../shared/gm-face.js';

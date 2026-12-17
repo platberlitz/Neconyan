@@ -1,7 +1,7 @@
 import { h } from '../ui.js';
 import { STANCE_CHOICES } from '../shared/core-labels.js';
 
-// Section 14.11.5: a stance is picked between rounds and travels with the next move.
+// A stance travels with the next move.
 export function stancePicker(actor, picked, onStance) {
     const current = picked || actor.stance || 'balanced';
     return h('div', { class: 'bk-stances', role: 'group', 'aria-label': `${actor.name}'s stance` }, STANCE_CHOICES.map(choice => h('button', {
@@ -14,7 +14,6 @@ export function stancePicker(actor, picked, onStance) {
     }, [h('span', { text: choice.label })])));
 }
 
-// A labelled bar with its numbers, drawn like the campaign sheet's vitals.
 export function vitalBar(label, now, max, kind, { numbers = true } = {}) {
     const top = Math.max(1, Number(max) || 1);
     const value = Math.max(0, Math.min(top, Number(now) || 0));

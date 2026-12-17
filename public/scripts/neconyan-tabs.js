@@ -698,12 +698,21 @@ function loadBoxesAndKitties() {
     });
     return boxesAndKittiesModule;
 }
+async function activeGenerationProof() {
+    const host = await import('../script.js');
+    try {
+        return host.getActiveGenerationAcknowledgement();
+    } catch (error) {
+        if (await host.saveSettings(0, { returnResult: true })) return host.getActiveGenerationAcknowledgement();
+        throw error;
+    }
+}
 globalThis.NeconyanModeLifecycle ||= {};
 globalThis.NeconyanModeLifecycle['boxes-and-kitties'] = Object.freeze({
     async open(options = {}) {
         const module = await loadBoxesAndKitties();
         boxesAndKittiesChatId = String(getCurrentChatId() || '');
-        return module.open(options);
+        return module.open({ ...options, activeProof: activeGenerationProof });
     },
     async close() {
         return boxesAndKittiesModule ? (await boxesAndKittiesModule).close() : true;

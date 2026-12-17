@@ -1,4 +1,3 @@
-/* Calm live working indicator for model calls and background jobs. */
 import { setImageSource } from '../../loaded-images.js';
 import { isCatArtUrl } from '../shared/beats.js';
 import { spriteFor } from '../shared/gm-face.js';

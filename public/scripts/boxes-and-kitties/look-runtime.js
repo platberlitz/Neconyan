@@ -51,7 +51,7 @@ function writeDeviceLook(ui) {
         if (ui) localStorage.setItem(UI_DEVICE_STORAGE_KEY, JSON.stringify({ ui }));
         else localStorage.removeItem(UI_DEVICE_STORAGE_KEY);
     } catch {
-        /* Private windows can refuse storage; the look still draws for this visit. */
+        /* Private windows can refuse storage. */
     }
 }
 

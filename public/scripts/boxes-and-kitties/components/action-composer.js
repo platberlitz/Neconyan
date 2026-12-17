@@ -108,7 +108,6 @@ function freeActionField({ value, multiline = false, disabled = false, onSubmit,
     return { input, parts: multiline ? [row, help, reason, actions] : [row, actions, reason] };
 }
 
-// Free-action composer: a phone pill opening a keyboard-safe sheet, or a wide-screen inline bar.
 export function createActionComposer({ root, speech, onSubmit, onChange }) {
     let draft = '';
     let open = false;
@@ -273,7 +272,6 @@ export function createActionComposer({ root, speech, onSubmit, onChange }) {
     }
 
     return {
-        /** Inline desktop composer bar (never rendered on phones). */
         barControl({ disabled = false } = {}) {
             if (phone()) return null;
             if (!barAlways() && !open) return null;
@@ -325,7 +323,7 @@ export function createActionComposer({ root, speech, onSubmit, onChange }) {
 export function createTableComposer({ root, api, getView, onSubmitFreeAction, onChange }) {
     let composer = null;
     let checksOn = null;
-    // J13: with a Decision role, a drafted line gets a gentle nudge. It never stops the line.
+    // A Decision nudge never stops the line.
     async function checkSpeech(spoken) {
         checksOn ??= Promise.resolve(api.settings?.())
             .then(settings => (settings?.values?.decision?.source ?? 'off') !== 'off')

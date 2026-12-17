@@ -95,11 +95,7 @@ const PREVIEW_GMS = Object.freeze([
     },
 ]);
 
-/**
- * Live miniatures of the nine layouts, drawn on a 730x600 desktop stage or a
- * 393x852 phone. Sprites are `[head centre x, head top, head height]`, the
- * first one speaking; parts are `[class, x, y, width, height, sprites]`.
- */
+// Layout miniatures: sprites [x, top, height], parts [class, x, y, w, h, sprites].
 const MINI_SIZE = { desktop: [730, 600], phone: [393, 852] };
 const MINI = {
     'phantom-stage': [[[[150, 120, 215]], [['box', 252, 400, 460, 182], ['tag', 240, 378, 170, 36], ['roll', 600, 374, 100, 28]]],
@@ -1408,9 +1404,13 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         }
     }
 
-    function mountPersonaVoice(savedSettings) {
+    function scope() {
         const isCampaign = Boolean(activeCampaign && campaignId);
-        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        return { isCampaign, isSealed: isCampaign && activeCampaign.state?.status !== 'active' };
+    }
+
+    function mountPersonaVoice(savedSettings) {
+        const { isCampaign, isSealed } = scope();
         let current = isCampaign
             ? Boolean(activeCampaign.state?.table?.writeForPlayer)
             : Boolean(savedSettings?.values?.writeForPlayer ?? look.get().values?.writeForPlayer);
@@ -1475,8 +1475,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function mountArtPacks(savedSettings) {
-        const isCampaign = Boolean(activeCampaign && campaignId);
-        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const { isCampaign, isSealed } = scope();
         let current = isCampaign
             ? (activeCampaign.state?.table?.useArtPacks !== false)
             : ((savedSettings?.values?.useArtPacks ?? look.get().values?.useArtPacks) !== false);
@@ -1529,8 +1528,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function mountStoryPanel(savedSettings) {
-        const isCampaign = Boolean(activeCampaign && campaignId);
-        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const { isCampaign, isSealed } = scope();
         const panel = createStoryControls({
             catalog: rulesMeta?.story ?? null,
             initial: isCampaign ? activeCampaign.state?.table?.story : null,
@@ -1562,8 +1560,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function mountProsePanel(savedSettings) {
-        const isCampaign = Boolean(activeCampaign && campaignId);
-        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const { isCampaign, isSealed } = scope();
         const globalProse = savedSettings?.values?.prose ?? look.get().values?.prose;
         const campaignProse = activeCampaign?.state?.table?.prose;
         const effectiveGlobalPolish = globalProse?.polishMode;
@@ -1605,8 +1602,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function mountTropeGuardPanel(savedSettings) {
-        const isCampaign = Boolean(activeCampaign && campaignId);
-        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const { isCampaign, isSealed } = scope();
         const initial = isCampaign
             ? activeCampaign.state?.table?.tropeGuard
             : (savedSettings?.values?.tropeGuard ?? look.get().values?.tropeGuard);
@@ -1620,8 +1616,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function mountPromptPanel(savedSettings) {
-        const isCampaign = Boolean(activeCampaign && campaignId);
-        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const { isCampaign, isSealed } = scope();
         const globalPrompt = String(savedSettings?.values?.customPrompt ?? look.get().values?.customPrompt ?? '');
         const campaignPrompt = String(activeCampaign?.state?.table?.customPrompt ?? '');
         const initialValue = isCampaign

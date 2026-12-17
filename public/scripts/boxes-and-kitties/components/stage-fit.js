@@ -13,7 +13,6 @@ function clearFit(slot) {
 const shown = el => Boolean(el && !el.hidden && el.getClientRects().length);
 const ready = img => Boolean(img.complete && img.naturalWidth);
 
-/** The 'Frame the face' box saved for this art, if any. */
 function savedHead(art, src) {
     for (const [key, value] of Object.entries(art?.actorSprites || {})) {
         if (typeof value !== 'string' || !value || !src || !(value === src || src.endsWith(value))) continue;
@@ -23,7 +22,7 @@ function savedHead(art, src) {
     return null;
 }
 
-/** One head box per character per outfit, so a new face never rescales it. */
+/** One head box per character and outfit. */
 function figureOf(slot, img, url, art) {
     const info = readImageBounds(img, url);
     const core = coreHeadFor(url);
@@ -40,7 +39,7 @@ function figureOf(slot, img, url, art) {
     return { info, ...figure };
 }
 
-/** Head-fits each stage figure; new art stays hidden until its fit is written. */
+/** New art stays hidden until its fit is written. */
 export function createStageFit({ stage, slots = [], getArt = () => null }) {
     if (!stage) return Object.freeze({ refit() {}, destroy() {} });
     let frame = 0;

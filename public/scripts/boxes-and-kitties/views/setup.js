@@ -20,7 +20,7 @@ const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
 const ARCHETYPE_ORDER = ['bruiser', 'scout', 'scholar', 'face', 'tinkerer', 'survivor', 'trickster', 'guardian'];
 const INTENSITY_ORDER = ['mild', 'dark', 'grim'];
-// Plan 5.8: tracker views the player can switch off. They change what is drawn, never the rules.
+// Tracker views the player can hide; never the rules.
 const TRACKER_VIEWS = Object.freeze([
     { id: 'journal', label: 'Journal' },
     { id: 'clues', label: 'Clues' },
@@ -82,7 +82,7 @@ const WEB_SEARCH_MODES = Object.freeze([
 
 const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
@@ -922,6 +922,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             genres,
             rules,
             api,
+            activeProof,
             signal,
             onCancel: closeEditor,
             onSaved: async detail => {

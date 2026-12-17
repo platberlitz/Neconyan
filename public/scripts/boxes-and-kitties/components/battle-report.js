@@ -23,13 +23,11 @@ function lineText(action) {
     const what = `${action.name}: ${action.verb}${action.targetName ? ` on ${action.targetName}` : ''}.`;
     const roll = action.roll === null || action.roll === undefined ? '' : `Roll ${action.roll} vs ${action.target}.`;
     const detail = action.detail ? `${action.detail.charAt(0).toUpperCase()}${action.detail.slice(1)}${/[.!?]$/.test(action.detail) ? '' : '.'}` : '';
-    return { what, roll, detail };
+    return { what, roll, detail, outcome: outcomeOf(action.outcome), isCallout: action.verb === 'GM Call-out' || Boolean(action.callout) };
 }
 
 function actionItem(action) {
-    const outcome = outcomeOf(action.outcome);
-    const { what, roll, detail } = lineText(action);
-    const isCallout = action.verb === 'GM Call-out' || Boolean(action.callout);
+    const { what, roll, detail, outcome, isCallout } = lineText(action);
     const dataset = { bkSide: action.side || 'foe', bkOutcome: outcome.key };
     if (isCallout) dataset.bkCallout = 'true';
     return h('li', { class: 'bk-report-line', dataset }, [
@@ -54,7 +52,7 @@ function sideLine(actions, side, label) {
     ]);
 }
 
-// Section 8.20.1: the round in tally voice, shown before the prose. MUST SHOW items always stay in view.
+// The round in tally voice, before the prose.
 export function battleReport(report, { short = false, callout = null } = {}) {
     if (!report || !report.actions?.length) return null;
     const activeCallout = callout || report.callout || null;
@@ -122,9 +120,7 @@ export function reportBeats(report, { short = false, callout = null } = {}) {
         }
     } else {
         for (const action of report.actions) {
-            const outcome = outcomeOf(action.outcome);
-            const { what, roll, detail } = lineText(action);
-            const isCallout = action.verb === 'GM Call-out' || Boolean(action.callout);
+            const { what, roll, detail, outcome, isCallout } = lineText(action);
             beats.push({
                 kind: 'report', tag: 'report', role: isCallout ? 'gm' : ((action.side || 'foe') === 'party' ? 'party' : 'npc'),
                 speakerId: isCallout ? 'gm' : (action.actorId || action.side || 'foe'), speakerName: isCallout ? 'GM Call-out' : (action.name || 'Fighter'),

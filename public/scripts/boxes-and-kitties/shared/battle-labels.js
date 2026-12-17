@@ -1,4 +1,4 @@
-// Words and glyphs for the battle view (spec 8.20). Shared files stay free of the DOM.
+// Battle words and glyphs; no DOM.
 
 export const INTENT_ICONS = Object.freeze({
     attack: 'fa-crosshairs', heavy: 'fa-burst', area: 'fa-burst', guard: 'fa-shield-halved',

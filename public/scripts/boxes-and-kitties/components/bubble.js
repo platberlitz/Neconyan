@@ -9,7 +9,7 @@ import {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-// Pure fixed SVG shapes for comic cues (currentColor, no innerHTML).
+// Fixed SVG comic cues, no innerHTML.
 const CUE_SHAPES = Object.freeze({
     exclaim: ['0 0 28 24', [
         ['polygon', { points: '14,1 17,7 25,4 21,11 27,15 20,17 22,23 14,19 7,23 9,17 1,15 8,11 4,4 11,7', 'stroke-width': '1.8' }],
@@ -105,7 +105,6 @@ function fallbackSpeakerKey(beat, role, speakerId) {
     return `npc:${speakerId || 'npc'}`;
 }
 
-/** One dialogue or narration bubble with nameplate, cue and portrait. */
 export function renderBubble(beat, options = {}) {
     const { kittyless = false, compact = false } = options;
     const tag = beat?.tag || 'narrate';
