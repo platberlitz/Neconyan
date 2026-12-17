@@ -214,7 +214,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             clear(host).append(
                 h('div', { class: 'bk-as-status-head' }, [h('strong', { text: 'Outfit' }), h('span', { class: 'bk-badge', text: OUTFITS[app.source] || 'Classic outfit' })]),
                 h('label', { class: 'bk-as-check' }, [check, h('span', { text: 'Match GM outfit to genre' })]),
-                app.needsChapterDownload ? h('p', { class: 'bk-ws-quiet', text: 'Classic outfit shown until this genre art pack is downloaded.' }) : null,
+                app.needsChapterDownload ? h('p', { class: 'bk-ws-quiet', text: 'Classic outfit shown until this genre art pack is downloaded.' }) : '',
                 row,
             );
         };
