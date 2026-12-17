@@ -102,6 +102,19 @@ export function isAddressedToEntireGroup(text) {
 
 export const GROUP_DIRECTOR_STRATEGY = 4;
 
+/**
+ * A group's activation strategy. Groups saved without one use Scene Director, the default for new groups;
+ * a saved strategy, including 0 (Natural order), is kept.
+ * @param {object|null|undefined} group Group record
+ * @returns {number}
+ */
+export function getGroupActivationStrategy(group) {
+    const value = group?.activation_strategy;
+    if (value === undefined || value === null || value === '') return GROUP_DIRECTOR_STRATEGY;
+    const strategy = Number(value);
+    return Number.isInteger(strategy) && strategy >= 0 ? strategy : GROUP_DIRECTOR_STRATEGY;
+}
+
 export const GROUP_DIRECTOR_TIMEOUT_DEFAULT_SECONDS = 30;
 export const GROUP_DIRECTOR_TIMEOUT_MIN_SECONDS = 1;
 export const GROUP_DIRECTOR_TIMEOUT_MAX_SECONDS = 300;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
+    GROUP_DIRECTOR_STRATEGY,
     GROUP_DIRECTOR_TIMEOUT_DEFAULT_SECONDS,
     GROUP_DIRECTOR_TIMEOUT_MAX_SECONDS,
     GROUP_DIRECTOR_TIMEOUT_MIN_SECONDS,
@@ -11,6 +12,7 @@ import {
     buildDirectorPrompt,
     buildGroupSpeakerStops,
     buildOwnLinesReminder,
+    getGroupActivationStrategy,
     getGroupDirectorTimeoutMs,
     getGroupDirectorTimeoutSeconds,
     getGroupTalkBurstCount,
@@ -102,6 +104,19 @@ test('only a call to the whole group makes every member answer', () => {
     for (const text of ['all good, thanks', 'That is all.', 'Overall fine', 'allright then', '', null]) {
         assert.equal(isAddressedToEntireGroup(text), false, String(text));
     }
+});
+
+test('a group saved without a reply order uses Scene Director, and a saved Natural order stays', () => {
+    assert.equal(getGroupActivationStrategy({}), GROUP_DIRECTOR_STRATEGY);
+    assert.equal(getGroupActivationStrategy(null), GROUP_DIRECTOR_STRATEGY);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: null }), GROUP_DIRECTOR_STRATEGY);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: 'junk' }), GROUP_DIRECTOR_STRATEGY);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: 0 }), 0);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: '0' }), 0);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: 1 }), 1);
+    const groupChats = readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(groupChats, /activation_strategy \?\? group_activation_strategy\.NATURAL/);
+    assert.match(groupChats, /const activationStrategy = getGroupActivationStrategy\(group\);/);
 });
 
 test('director card summaries keep the first sentence, without markup', () => {

@@ -1918,6 +1918,7 @@ function groupWrapperHarness({
         getSelectedGroupSpeakerChid: () => 0,
         findDirectlyAddressedMember: () => -1,
         isAddressedToEntireGroup: () => false,
+        getGroupActivationStrategy: group => Number(group.activation_strategy),
         limitGroupSpeakersForControl: members => members,
         getBiasStrings: () => ({ messageBias: '' }),
         sendMessageAsUser,

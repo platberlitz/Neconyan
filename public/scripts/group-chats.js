@@ -125,6 +125,7 @@ import {
     buildDirectorPrompt,
     buildGroupSpeakerStops,
     buildOwnLinesReminder,
+    getGroupActivationStrategy,
     getGroupDirectorTimeoutMs,
     getGroupDirectorTimeoutSeconds,
     getGroupTalkBurstCount,
@@ -1137,7 +1138,7 @@ function updateGroupNextUp(directed = null) {
     const names = avatars => avatars.map(avatar => characters[getCharacterIdByAvatar(avatar)]?.name).filter(Boolean).join(', ');
     const members = getGroupEnabledMembers(group);
     const whispers = getGroupMessageAudience()?.whisper_to || [];
-    const strategy = Number(group.activation_strategy);
+    const strategy = getGroupActivationStrategy(group);
     const currentPreview = groupDirectorPreview?.groupId === selected_group && groupDirectorPreview.chatId === getCurrentChatId() ? groupDirectorPreview : null;
     const isDirector = strategy === group_activation_strategy.DIRECTOR;
     const directedAvatars = isDirector && currentPreview && !currentPreview.fallback
@@ -2579,7 +2580,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             }
         }
 
-        const activationStrategy = Number(group.activation_strategy ?? group_activation_strategy.NATURAL);
+        const activationStrategy = getGroupActivationStrategy(group);
         const whisperTargets = getGroupMessageAudience()?.whisper_to || [];
         const enabledMembers = getGroupEnabledMembers(group).filter(avatar => !whisperTargets.length || whisperTargets.includes(avatar));
         if ((whisperTargets.length && !enabledMembers.length)
@@ -3894,9 +3895,7 @@ function select_group_chats(groupId, skipAnimation) {
     newGroupMembers = [];
     const group = openGroupId && groups.find((x) => x.id == openGroupId);
     const groupName = group?.name ?? '';
-    const replyStrategy = group
-        ? Number(group.activation_strategy ?? group_activation_strategy.NATURAL)
-        : group_activation_strategy.DIRECTOR;
+    const replyStrategy = group ? getGroupActivationStrategy(group) : group_activation_strategy.DIRECTOR;
     const generationMode = Number(group?.generation_mode ?? group_generation_mode.SWAP);
 
     setMenuType(group ? 'group_edit' : 'group_create');
@@ -4305,7 +4304,7 @@ async function createGroup() {
     let allowSelfResponses = !!$('#rm_group_allow_self_responses').prop('checked');
     const keepOwnLines = $('#rm_group_keep_own_lines').prop('checked') !== false;
     const hearReplyTarget = $('#rm_group_hear_reply_target').prop('checked') !== false;
-    let activationStrategy = Number($('#rm_group_activation_strategy').find(':selected').val()) ?? group_activation_strategy.NATURAL;
+    const activationStrategy = getGroupActivationStrategy({ activation_strategy: $('#rm_group_activation_strategy').find(':selected').val() });
     let generationMode = Number($('#rm_group_generation_mode').find(':selected').val()) ?? group_generation_mode.SWAP;
     const directorProfile = String($('#rm_group_director_profile').val() || '');
     const directorTimeout = getGroupDirectorTimeoutSeconds({ director_timeout: $('#rm_group_director_timeout').val() });

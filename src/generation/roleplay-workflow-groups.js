@@ -3,7 +3,7 @@ import { characterMatchesName, getCharacterChatName, getCharacterNames } from '.
 import { assertRoleplaySourceLocked, readRoleplayEntityLocked } from './roleplay-source.js';
 import { savedGroupAwayMembers, savedGroupReplyAudience, savedGroupReplyTarget } from './roleplay-group-scene.js';
 import { groupScenePrompt, readGroupScene } from '../../public/scripts/group-chat-visibility.js';
-import { buildGroupSpeakerStops, buildOwnLinesReminder, getOtherMemberNames,
+import { buildGroupSpeakerStops, buildOwnLinesReminder, getGroupActivationStrategy, getOtherMemberNames,
     isAddressedToEntireGroup, isKeepOwnLinesEnabled } from '../../public/scripts/group-chat-scene.js';
 import { getGroupMemberRole } from '../../public/scripts/group-chat-roles.js';
 
@@ -118,7 +118,7 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
                 if (!enabled.includes(selectedSpeakerAvatar)) invalid('The selected group speaker is disabled or missing.');
                 selected = [selectedSpeakerAvatar];
             } else {
-                const strategy = Number(group.activation_strategy ?? 0);
+                const strategy = getGroupActivationStrategy(group);
                 if (strategy === 1) selected = [enabled[0]];
                 else if (strategy === 3) {
                     const spoken = [];
@@ -175,7 +175,7 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
                 ...(ownLines.length ? { ownLines, stops } : {}) };
         });
         const value = { version: 1, groupId: source.groupId, sourceHash: roleplayHash(source),
-            generationId, speakers, strategy: Number(group.activation_strategy ?? 0) };
+            generationId, speakers, strategy: getGroupActivationStrategy(group) };
         return { ...value, hash: roleplayHash(value) };
     });
 }
