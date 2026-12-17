@@ -24,6 +24,8 @@ export async function changeGroupScene(patch) {
     updateChatMetadata({ group_scene: readGroupScene({ group_scene: { ...current.scene, ...patch } }, current.group.members) });
     renderGroupScene();
     updateGroupSpeakerControls();
+    // Sprites leave and return with the members who step away.
+    document.dispatchEvent(new CustomEvent('neconyan:group-scene-changed'));
     await saveMetadata();
 }
 

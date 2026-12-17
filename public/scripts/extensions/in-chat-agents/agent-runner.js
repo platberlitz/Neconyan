@@ -205,6 +205,8 @@ let generationStartLastAssistantRevision = '';
 let generationStartedAt = 0;
 let lastMainGenerationEndedAt = 0;
 let currentMainGenerationType = 'normal';
+// The type Generate was called with: regenerate and swipe both normalise to 'normal'.
+let currentMainGenerationRequestType = 'normal';
 let postProcessingGenerationRunId = 0;
 let swipeNavigationPending = false;
 const activeAgentRequestAbortControllers = new Set();
@@ -249,15 +251,37 @@ function shouldDeferAgentRegularBackup() {
     return Boolean(isGenerationInProgress || internalPromptTransformDepth > 0 || isMainGenerationStillActive());
 }
 
-function getLatestUserMessageText() {
+function getLatestUserMessage() {
     for (let index = chat.length - 1; index >= 0; index--) {
         const message = chat[index];
         if (message?.is_user) {
-            return String(message.mes ?? '');
+            return message;
         }
     }
 
-    return '';
+    return null;
+}
+
+// A group answers one user message with several replies (each member, then any
+// 'Let them talk' burst), so a keyword Companion fires on the first of them only.
+// user message -> Map<agent id, generation run that fired it>
+const groupCompanionKeywordRuns = new WeakMap();
+
+function isGroupCompanionKeywordRepeat(agent, generationType, userMessage) {
+    if (generationType !== 'normal' || currentMainGenerationRequestType !== 'normal' || !userMessage) return false;
+    const runId = groupCompanionKeywordRuns.get(userMessage)?.get(agent.id);
+    return runId !== undefined && runId !== postProcessingGenerationRunId;
+}
+
+function rememberGroupCompanionKeywordRuns(snapshot) {
+    const userMessage = getLatestUserMessage();
+    if (!getContext()?.groupId || snapshot?.generationType !== 'normal' || currentMainGenerationRequestType !== 'normal' || !userMessage) return;
+    for (const agent of getSnapshotAgents(snapshot)) {
+        if (!isCompanionAgent(agent) || !agent.conditions?.triggerKeywords?.length) continue;
+        const runs = groupCompanionKeywordRuns.get(userMessage) ?? new Map();
+        if (!runs.has(agent.id)) runs.set(agent.id, postProcessingGenerationRunId);
+        groupCompanionKeywordRuns.set(userMessage, runs);
+    }
 }
 
 function isRegexLiteral(value = '') {
@@ -2295,14 +2319,21 @@ function shouldActivate(agent, generationType) {
     }
 
     if (conditions.triggerKeywords?.length > 0) {
-        const triggerMessage = isCompanionAgent(agent)
-            ? getLatestUserMessageText()
+        const companion = isCompanionAgent(agent);
+        const inGroup = Boolean(getContext()?.groupId);
+        // In a group the last message is usually the previous member's reply.
+        const userMessage = companion || inGroup ? getLatestUserMessage() : null;
+        const triggerMessage = companion || inGroup
+            ? String(userMessage?.mes ?? '')
             : String(chat[chat.length - 1]?.mes ?? '');
         const lowerMessage = triggerMessage.toLowerCase();
-        const hasKeyword = conditions.triggerKeywords.some(keyword => isCompanionAgent(agent)
+        const hasKeyword = conditions.triggerKeywords.some(keyword => companion
             ? companionTriggerMatches(keyword, triggerMessage)
             : lowerMessage.includes(String(keyword ?? '').toLowerCase()));
         if (!hasKeyword) {
+            return false;
+        }
+        if (companion && inGroup && isGroupCompanionKeywordRepeat(agent, generationType, userMessage)) {
             return false;
         }
     }
@@ -5091,6 +5122,7 @@ function onGenerationStarted(generationType, options, dryRun) {
     releaseToolAgentRegistrations();
 
     currentMainGenerationType = normalizeGenerationType(generationType);
+    currentMainGenerationRequestType = String(generationType ?? '').trim().toLowerCase() || 'normal';
     isNativeRoleplayGeneration = Boolean(options?.nativeRoleplay);
     resetChatBackupSequence();
     isGenerationInProgress = true;
@@ -5170,6 +5202,7 @@ function onGenerationEnded(_chatLength, generationContext) {
         return;
     }
     pendingGenerationSnapshot ??= buildActivationSnapshot(currentMainGenerationType);
+    rememberGroupCompanionKeywordRuns(pendingGenerationSnapshot);
     isGenerationInProgress = false;
     lastMainGenerationEndedAt = Date.now();
     generationStopRequested = false;
@@ -5274,6 +5307,7 @@ async function onGenerationAfterCommands(generationType, options, dryRun) {
     if (!dryRun) {
         pendingGenerationSnapshot = activationSnapshot;
         getGenerationRecord(getAgentGenerationContext(), true).snapshot = activationSnapshot;
+        rememberGroupCompanionKeywordRuns(activationSnapshot);
     }
 
     const activeAgents = getSnapshotAgents(activationSnapshot);

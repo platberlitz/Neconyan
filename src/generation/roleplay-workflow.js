@@ -183,6 +183,8 @@ function childRequest(job, turn = 0, history = [], lineage = null, decision = nu
         ...(request.stream !== undefined ? { stream: request.stream } : {}),
         characterName: worldInfo.speakerNames.character, worldInfo, messages: [],
         ...(speaker?.modelOverride ? { modelOverride: speaker.modelOverride } : {}),
+        // Chat Completion stops at the other members' lines, as the page does; Text Completion keeps its own name stops.
+        ...(speaker?.stops?.length && (!request.binding.backend || request.binding.backend === 'chat') ? { ephemeralStops: speaker.stops } : {}),
         workflowCandidate: candidate };
 }
 

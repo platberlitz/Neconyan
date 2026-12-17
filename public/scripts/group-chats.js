@@ -122,9 +122,10 @@ import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
 import { chat_completion_sources, oai_settings } from './openai.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import {
-    appendGroupSpeakerStops,
     buildDirectorPrompt,
+    buildGroupSpeakerStops,
     buildOwnLinesReminder,
+    getGroupActivationStrategy,
     getGroupDirectorTimeoutMs,
     getGroupDirectorTimeoutSeconds,
     getGroupTalkBurstCount,
@@ -132,6 +133,7 @@ import {
     GROUP_DIRECTOR_MAX_SPEAKERS,
     GROUP_DIRECTOR_RESPONSE_TOKENS,
     GROUP_DIRECTOR_STRATEGY,
+    isAddressedToEntireGroup,
     isHearReplyTargetEnabled,
     isKeepOwnLinesEnabled,
     parseDirectorResponse,
@@ -150,6 +152,7 @@ import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js
 import { renameGroupMemberFields, renameGroupSceneRecords } from './group-member-rename.js';
 import { appendComposerSendAdditions } from './composer-send-hooks.js';
 import { claimChatOpenRequest, endChatOpensFor } from './chat-open-requests.js';
+import { waitForAgentWorkIdle } from './extensions/in-chat-agents/agent-work-state.js';
 
 export {
     selected_group,
@@ -808,10 +811,10 @@ export function shouldTrimGroupMarkdownNames() {
  */
 export function getGroupSpeakerStopStrings(existing, limit, type) {
     const group = getSelectedGroupRecord();
-    if (!group || isGroupEnsembleActive() || isGroupNarratorActive() || !isKeepOwnLinesEnabled(group) || ['quiet', 'impersonate'].includes(type)) {
+    if (!group || isGroupEnsembleActive() || isGroupNarratorActive() || ['quiet', 'impersonate'].includes(type)) {
         return existing;
     }
-    return appendGroupSpeakerStops(existing, getOtherMemberNames(getGroupNames(), name2), limit);
+    return buildGroupSpeakerStops(group, getGroupNames(), name2, existing, limit);
 }
 
 function findDirectlyAddressedMember(group, text) {
@@ -834,10 +837,6 @@ function findDirectlyAddressedMember(group, text) {
     }
 
     return -1;
-}
-
-function isAddressedToEntireGroup(text) {
-    return /(^|[^\p{L}\p{N}_])(?:everyone|everybody|you\s+all|y['’]?all|all\s+of\s+you)([^\p{L}\p{N}_]|$)/iu.test(String(text || ''));
 }
 
 
@@ -1140,7 +1139,7 @@ function updateGroupNextUp(directed = null) {
     const names = avatars => avatars.map(avatar => characters[getCharacterIdByAvatar(avatar)]?.name).filter(Boolean).join(', ');
     const members = getGroupEnabledMembers(group);
     const whispers = getGroupMessageAudience()?.whisper_to || [];
-    const strategy = Number(group.activation_strategy);
+    const strategy = getGroupActivationStrategy(group);
     const currentPreview = groupDirectorPreview?.groupId === selected_group && groupDirectorPreview.chatId === getCurrentChatId() ? groupDirectorPreview : null;
     const isDirector = strategy === group_activation_strategy.DIRECTOR;
     const directedAvatars = isDirector && currentPreview && !currentPreview.fallback
@@ -2582,7 +2581,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             }
         }
 
-        const activationStrategy = Number(group.activation_strategy ?? group_activation_strategy.NATURAL);
+        const activationStrategy = getGroupActivationStrategy(group);
         const whisperTargets = getGroupMessageAudience()?.whisper_to || [];
         const enabledMembers = getGroupEnabledMembers(group).filter(avatar => !whisperTargets.length || whisperTargets.includes(avatar));
         if ((whisperTargets.length && !enabledMembers.length)
@@ -2866,8 +2865,12 @@ async function generateGroupEnsemble(group, chids, params) {
     } finally {
         activeGroupEnsemble = null;
         // Keep completed output even when an after-reply Agent or cancellation interrupts the call.
-        if (selected_group === scope.groupId && getCurrentChatId() === scope.chatId && getChatGeneration() === scope.generation) {
-            const index = chat.findIndex((message, i) => i >= before && !message.is_user && !message.is_system && message.extra?.gen_id === group_generation_id);
+        const current = () => selected_group === scope.groupId && getCurrentChatId() === scope.chatId && getChatGeneration() === scope.generation;
+        const findReply = () => chat.findIndex((message, i) => i >= before && !message.is_user && !message.is_system && message.extra?.gen_id === group_generation_id);
+        // After-reply Agents read the whole reply, so let them finish before it becomes passages.
+        if (current() && chat[findReply()]?.mes) await waitForAgentWorkIdle({ isCancelled: () => !current() });
+        if (current()) {
+            const index = findReply();
             if (index !== -1 && chat[index].mes) {
                 const messages = createEnsembleMessages(chat[index], scope.members, avatar => getThumbnailUrl('avatar', avatar), system_avatar);
                 chat.splice(index, 1, ...messages);
@@ -3897,9 +3900,7 @@ function select_group_chats(groupId, skipAnimation) {
     newGroupMembers = [];
     const group = openGroupId && groups.find((x) => x.id == openGroupId);
     const groupName = group?.name ?? '';
-    const replyStrategy = group
-        ? Number(group.activation_strategy ?? group_activation_strategy.NATURAL)
-        : group_activation_strategy.DIRECTOR;
+    const replyStrategy = group ? getGroupActivationStrategy(group) : group_activation_strategy.DIRECTOR;
     const generationMode = Number(group?.generation_mode ?? group_generation_mode.SWAP);
 
     setMenuType(group ? 'group_edit' : 'group_create');
@@ -4308,7 +4309,7 @@ async function createGroup() {
     let allowSelfResponses = !!$('#rm_group_allow_self_responses').prop('checked');
     const keepOwnLines = $('#rm_group_keep_own_lines').prop('checked') !== false;
     const hearReplyTarget = $('#rm_group_hear_reply_target').prop('checked') !== false;
-    let activationStrategy = Number($('#rm_group_activation_strategy').find(':selected').val()) ?? group_activation_strategy.NATURAL;
+    const activationStrategy = getGroupActivationStrategy({ activation_strategy: $('#rm_group_activation_strategy').find(':selected').val() });
     let generationMode = Number($('#rm_group_generation_mode').find(':selected').val()) ?? group_generation_mode.SWAP;
     const directorProfile = String($('#rm_group_director_profile').val() || '');
     const directorTimeout = getGroupDirectorTimeoutSeconds({ director_timeout: $('#rm_group_director_timeout').val() });

@@ -807,6 +807,7 @@ describe('owned host generation flow', () => {
             getSelectedGroupSpeakerChid: () => -1,
             findDirectlyAddressedMember: jest.fn(() => -1),
             isAddressedToEntireGroup: () => false,
+            getGroupActivationStrategy: () => 0,
             limitGroupSpeakersForControl: members => members,
             buildContextAwareGroupPrompt: () => '',
             usesGroupSceneVisibility: () => false, getGroupScenePrompt: () => '', runWithGroupScene: (_avatars, task) => task(),

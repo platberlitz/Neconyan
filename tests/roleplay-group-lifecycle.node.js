@@ -50,6 +50,26 @@ test('a group create is recorded and a replay returns the same group', async t =
     assert.equal(conflict.body.code, 'ROLEPLAY_INTENT_CONFLICT');
 });
 
+test('a group create keeps muted sprites, member models and the saved reply order', async t => {
+    const f = fixture(t, true, 'group-create-settings');
+    const post = await groupServer(t, f);
+    const saved = async (key, body) => {
+        const result = await post('/create', { name: 'Crew', members: ['Nova.png', 'Other.png'], chats: [], chat_id: '',
+            roleplay: { operationKey: key }, ...body });
+        assert.equal(result.status, 200, JSON.stringify(result.body));
+        return JSON.parse(fs.readFileSync(path.join(f.scope.directories.groups, `${result.body.id}.json`), 'utf8'));
+    };
+    const group = await saved('create-settings', { hideMutedSprites: true, activation_strategy: 0,
+        member_models: { 'Other.png': 'fixture-override', 'Stranger.png': 'leaked', 'Nova.png': 7 } });
+    assert.equal(group.hideMutedSprites, true);
+    assert.deepEqual(group.member_models, { 'Other.png': 'fixture-override' });
+    assert.equal(group.activation_strategy, 0, 'an explicit Natural order stays Natural');
+    const plain = await saved('create-defaults', {});
+    assert.equal(plain.hideMutedSprites, false);
+    assert.deepEqual(plain.member_models, {});
+    assert.equal(plain.activation_strategy, 4, 'a group saved without a reply order uses Scene Director');
+});
+
 test('a protected group delete retires the group and its tracked chats and replays by key', async t => {
     const f = fixture(t, true, 'group-delete');
     const post = await groupServer(t, f);

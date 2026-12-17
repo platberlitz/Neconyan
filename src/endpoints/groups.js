@@ -5,7 +5,7 @@ import path from 'node:path';
 import express from 'express';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
-import { getGroupDirectorTimeoutSeconds } from '../../public/scripts/group-chat-scene.js';
+import { getGroupActivationStrategy, getGroupDirectorTimeoutSeconds } from '../../public/scripts/group-chat-scene.js';
 
 import { color, getConfigValue, tryParse } from '../util.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
@@ -269,8 +269,10 @@ router.post('/create', (request, response) => {
             keep_own_lines: body.keep_own_lines !== false,
             hear_reply_target: body.hear_reply_target !== false,
             ensemble_replies: body.ensemble_replies === true,
+            hideMutedSprites: body.hideMutedSprites === true,
             member_roles: Object.fromEntries(Object.entries(body.member_roles || {}).filter(([avatar, role]) => (body.members || []).includes(avatar) && ['character', 'narrator'].includes(role))),
-            activation_strategy: body.activation_strategy ?? 4,
+            member_models: Object.fromEntries(Object.entries(body.member_models || {}).filter(([avatar, model]) => (body.members || []).includes(avatar) && typeof model === 'string' && model.length <= 256)),
+            activation_strategy: getGroupActivationStrategy(body),
             director_profile: typeof body.director_profile === 'string' ? body.director_profile : '',
             director_timeout: getGroupDirectorTimeoutSeconds(body),
             talk_burst: Math.min(8, Math.max(1, Math.round(Number(body.talk_burst)) || 3)),
