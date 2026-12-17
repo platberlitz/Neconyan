@@ -65,6 +65,9 @@ test('a group create keeps muted sprites, member models and the saved reply orde
     assert.equal(group.hideMutedSprites, true);
     assert.deepEqual(group.member_models, { 'Other.png': 'fixture-override' });
     assert.deepEqual(group.member_talkativeness, { 'Other.png': 0.7 }, 'only current members with a 0 to 1 chattiness are kept');
+    assert.equal(group.list_rotate, false, 'list rotation stays off unless the page asks for it');
+    assert.equal((await saved('create-rotate', { list_rotate: true })).list_rotate, true);
+    assert.equal((await saved('create-rotate-text', { list_rotate: 'yes' })).list_rotate, false);
     assert.equal(group.activation_strategy, 0, 'an explicit Natural order stays Natural');
     const plain = await saved('create-defaults', {});
     assert.equal(plain.hideMutedSprites, false);

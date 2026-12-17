@@ -4,8 +4,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fixture, png } from './roleplay-transactions-fixture.js';
 import {
+    findLastGroupSpeaker,
+    getListRotateNextAvatar,
     getMemberChattiness,
     getMemberChattinessOverride,
+    isListRotateEnabled,
     sanitizeMemberChattiness,
     setMemberChattinessOverride,
 } from '../public/scripts/group-chat-options.js';
@@ -65,4 +68,46 @@ test('server Natural order rolls against the group chattiness, as the page does'
     // Nova's card has no value (0.5) and Other's card says 0, so a 0.6 roll picks nobody and the first member answers.
     assert.deepEqual(naturalGroup(t), ['Nova.png']);
     assert.deepEqual(naturalGroup(t, { member_talkativeness: { 'Other.png': 1 } }), ['Other.png']);
+});
+
+test('List order carries on from the last speaker only when the group asks for it', () => {
+    const members = ['a.png', 'b.png', 'c.png'];
+    const chat = [
+        { is_user: true, mes: 'Hi' },
+        { original_avatar: 'a.png', mes: 'A' },
+        { original_avatar: 'b.png', mes: 'B' },
+        { is_system: true, original_avatar: 'c.png', mes: 'hidden' },
+        { is_user: true, mes: 'And you?' },
+    ];
+    assert.equal(findLastGroupSpeaker(chat, members), 'b.png');
+    assert.equal(isListRotateEnabled({ members }), false, 'a group saved before the option stays off');
+    assert.equal(getListRotateNextAvatar({ members }, members, chat), 'a.png');
+    const rotating = { members, list_rotate: true };
+    assert.equal(getListRotateNextAvatar(rotating, members, chat), 'c.png');
+    assert.equal(getListRotateNextAvatar(rotating, members, [...chat, { original_avatar: 'c.png', mes: 'C' }]), 'a.png', 'wraps round');
+    // A muted or away member is stepped over without losing the place.
+    assert.equal(getListRotateNextAvatar(rotating, ['a.png', 'b.png'], chat), 'a.png');
+    assert.equal(getListRotateNextAvatar(rotating, ['b.png', 'c.png'], [{ original_avatar: 'a.png' }]), 'b.png');
+    assert.equal(getListRotateNextAvatar(rotating, members, [{ is_user: true }]), 'a.png', 'nobody has spoken yet');
+    assert.equal(getListRotateNextAvatar(rotating, members, [{ original_avatar: 'gone.png' }]), 'a.png');
+    assert.equal(getListRotateNextAvatar(rotating, ['b.png'], [{ original_avatar: 'b.png' }]), 'b.png', 'a lone member answers again');
+    assert.equal(getListRotateNextAvatar(rotating, [], chat), '');
+});
+
+function listGroup(t, groupSettings = {}) {
+    const f = fixture(t, true);
+    const dirs = f.scope.directories;
+    fs.writeFileSync(path.join(dirs.characters, 'Other.png'), writeCard(png, JSON.stringify({ name: 'Other', data: { name: 'Other' } })));
+    fs.writeFileSync(path.join(dirs.groups, 'group.json'), JSON.stringify({ id: 'group', members: ['Nova.png', 'Other.png'],
+        disabled_members: [], chats: ['Source'], activation_strategy: 1, ...groupSettings }));
+    fs.writeFileSync(f.filename, [{ chat_metadata: {} }, { is_user: true, name: 'User', mes: 'Hello there.' },
+        { name: 'Nova', original_avatar: 'Nova.png', mes: 'Hi.' }, { is_user: true, name: 'User', mes: 'How are things?' }]
+        .map(record => JSON.stringify(record)).join('\n'));
+    return captureRoleplayGroupSpeakers(f.scope, f.scope, f.source(), { effect: 'append', generationId: 1 })
+        .speakers.map(speaker => speaker.avatar);
+}
+
+test('server List order carries on from the last speaker when the group asks for it, as the page does', t => {
+    assert.deepEqual(listGroup(t), ['Nova.png']);
+    assert.deepEqual(listGroup(t, { list_rotate: true }), ['Other.png']);
 });

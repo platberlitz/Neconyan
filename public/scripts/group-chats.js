@@ -152,7 +152,7 @@ import { closeGroupMemberCard, getOpenGroupMemberCardAvatar, initGroupMemberCard
 import { initGroupHeardEditor, refreshGroupHeardBadges } from './group-chat-heard-editor.js';
 import { importPresenceRecords } from './group-chat-heard-tools.js';
 import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js';
-import { getMemberChattiness, setMemberChattinessOverride } from './group-chat-options.js';
+import { getListRotateNextAvatar, getMemberChattiness, isListRotateEnabled, setMemberChattinessOverride } from './group-chat-options.js';
 import { renameGroupMemberFields, renameGroupSceneRecords } from './group-member-rename.js';
 import { appendComposerSendAdditions } from './composer-send-hooks.js';
 import { claimChatOpenRequest, endChatOpensFor } from './chat-open-requests.js';
@@ -2975,6 +2975,8 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             activatedMembers = activateNaturalOrder(enabledMembers, activationText, lastMessage, group.allow_self_responses, isUserInput, group);
         } else if (activationStrategy === group_activation_strategy.LIST && activeGroupTalkBurst && !isUserInput) {
             activatedMembers = activateListOrder([pickNextListSpeaker(enabledMembers, lastMessage?.original_avatar || '')]);
+        } else if (activationStrategy === group_activation_strategy.LIST && isListRotateEnabled(group)) {
+            activatedMembers = activateListOrder([getListRotateNextAvatar(group, enabledMembers, chat)]);
         } else if (activationStrategy === group_activation_strategy.LIST) {
             activatedMembers = activateListOrder(enabledMembers);
         } else if (activationStrategy === group_activation_strategy.POOLED) {
@@ -3785,6 +3787,7 @@ async function reorderGroupMember(groupId, groupMember, direction) {
 async function onGroupActivationStrategyInput(e) {
     const strategy = Number(e.target.value);
     const group = openGroupId && groups.find((x) => x.id == openGroupId);
+    syncGroupListRotateBlock(strategy);
     syncGroupDirectorProfileBlock(
         strategy,
         group ? group.director_profile : $('#rm_group_director_profile').val(),
@@ -3794,6 +3797,18 @@ async function onGroupActivationStrategyInput(e) {
         group.activation_strategy = strategy;
         await editGroup(openGroupId, false, false);
     }
+}
+
+async function onGroupListRotateInput() {
+    const group = openGroupId && groups.find((x) => x.id == openGroupId);
+    if (group) {
+        group.list_rotate = Boolean($(this).prop('checked'));
+        await editGroup(openGroupId, false, false);
+    }
+}
+
+function syncGroupListRotateBlock(strategy) {
+    $('#rm_group_list_rotate_block').toggleClass('displayNone', Number(strategy) !== group_activation_strategy.LIST);
 }
 
 async function onGroupDirectorProfileInput(e) {
@@ -4268,6 +4283,9 @@ function select_group_chats(groupId, skipAnimation) {
     $('#rm_group_activation_strategy').val(replyStrategy);
     $(`#rm_group_activation_strategy option[value="${replyStrategy}"]`).prop('selected', true);
     syncGroupDirectorProfileBlock(replyStrategy, group?.director_profile, group?.director_timeout);
+    syncGroupListRotateBlock(replyStrategy);
+    // New groups carry List order on from the last speaker; groups saved before the option keep today's order.
+    $('#rm_group_list_rotate').prop('checked', group ? isListRotateEnabled(group) : true);
     $('#rm_group_talk_burst').val(Math.min(8, Math.max(1, Math.round(Number(group?.talk_burst)) || 3)));
     $('#rm_group_generation_mode').val(generationMode);
     $(`#rm_group_generation_mode option[value="${generationMode}"]`).prop('selected', true);
@@ -4671,6 +4689,7 @@ async function createGroup() {
     const directorProfile = String($('#rm_group_director_profile').val() || '');
     const directorTimeout = getGroupDirectorTimeoutSeconds({ director_timeout: $('#rm_group_director_timeout').val() });
     const talkBurst = getGroupTalkBurstCount({ talk_burst: $('#rm_group_talk_burst').val() });
+    const listRotate = $('#rm_group_list_rotate').prop('checked') !== false;
     const members = newGroupMembers.filter(onlyUnique);
     if (members.length === 0) {
         $('#rm_group_submit').prop('disabled', true);
@@ -4706,6 +4725,7 @@ async function createGroup() {
         director_profile: directorProfile,
         director_timeout: directorTimeout,
         talk_burst: talkBurst,
+        list_rotate: listRotate,
         generation_mode: generationMode,
         disabled_members: [],
         [GROUP_MEMBER_MODELS_KEY]: {},
@@ -5214,6 +5234,7 @@ jQuery(() => {
     $('#rm_group_director_profile').on('change', onGroupDirectorProfileInput);
     $('#rm_group_director_timeout').on('change', onGroupDirectorTimeoutInput);
     $('#rm_group_talk_burst').on('change', onGroupTalkBurstInput);
+    $('#rm_group_list_rotate').on('input', onGroupListRotateInput);
     $('#rm_group_generation_mode').on('change', onGroupGenerationModeInput);
     $('#rm_group_generation_mode_join_prefix').on('input', onGroupGenerationModeTemplateInput);
     $('#rm_group_generation_mode_join_suffix').on('input', onGroupGenerationModeTemplateInput);

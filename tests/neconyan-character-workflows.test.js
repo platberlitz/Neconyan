@@ -656,6 +656,7 @@ describe('Neconyan save behaviour', () => {
             ensureGroupEditorLayout() {}, setMenuType() {}, getGroupAvatar() {}, applyTagsOnGroupSelect() {},
             printGroupCandidates() {}, printGroupMembers() {}, toggleHiddenControls() {}, isValidImageUrl() {},
             isExternalMediaAllowed() {}, updateFavButtonState() {}, updateGroupSpeakerControls() {},
+            syncGroupListRotateBlock() {}, isListRotateEnabled: group => group?.list_rotate === true,
             isHearReplyTargetEnabled: group => group?.hear_reply_target !== false,
             getGroupActivationStrategy: group => Number(group?.activation_strategy ?? 4),
             CSS: { supports: () => true }, eventSource: { emit() {} }, t: strings => strings.join(''),

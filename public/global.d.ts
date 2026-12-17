@@ -38,6 +38,8 @@ declare global {
         director_timeout?: number;
         keep_own_lines?: boolean;
         talk_burst?: number;
+        /** List order carries on from the last speaker on a plain send. Missing means off. */
+        list_rotate?: boolean;
         ensemble_replies?: boolean;
         member_roles?: Record<string, 'character' | 'narrator'>;
         /** Chattiness per member avatar in this group, 0 to 1; overrides the card's talkativeness. */

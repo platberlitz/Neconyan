@@ -278,6 +278,7 @@ router.post('/create', (request, response) => {
             director_profile: typeof body.director_profile === 'string' ? body.director_profile : '',
             director_timeout: getGroupDirectorTimeoutSeconds(body),
             talk_burst: Math.min(8, Math.max(1, Math.round(Number(body.talk_burst)) || 3)),
+            list_rotate: body.list_rotate === true,
             generation_mode: body.generation_mode ?? 0,
             disabled_members: body.disabled_members ?? [],
             fav: body.fav,

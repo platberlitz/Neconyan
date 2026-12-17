@@ -6,7 +6,7 @@ import { groupScenePrompt, readGroupScene } from '../../public/scripts/group-cha
 import { buildGroupSpeakerStops, buildOwnLinesReminder, getGroupActivationStrategy, getOtherMemberNames,
     isAddressedToEntireGroup, isKeepOwnLinesEnabled } from '../../public/scripts/group-chat-scene.js';
 import { getGroupMemberRole } from '../../public/scripts/group-chat-roles.js';
-import { getMemberChattiness } from '../../public/scripts/group-chat-options.js';
+import { getListRotateNextAvatar, getMemberChattiness } from '../../public/scripts/group-chat-options.js';
 
 const invalid = message => { throw roleplayError('ROLEPLAY_WORKFLOW_INVALID', message, 409); };
 const MAX_SPEAKERS = 64;
@@ -120,7 +120,8 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
                 selected = [selectedSpeakerAvatar];
             } else {
                 const strategy = getGroupActivationStrategy(group);
-                if (strategy === 1) selected = [enabled[0]];
+                // List order starts at the first member, or carries on from the last speaker when the group says so.
+                if (strategy === 1) selected = [getListRotateNextAvatar(group, enabled, saved.records.slice(1))];
                 else if (strategy === 3) {
                     const spoken = [];
                     for (const message of saved.records.slice(1).reverse()) {

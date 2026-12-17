@@ -72,3 +72,54 @@ export function sanitizeMemberChattiness(value, members) {
         .filter(([avatar, chattiness]) => list.includes(avatar) && typeof chattiness === 'number'
             && Number.isFinite(chattiness) && chattiness >= 0 && chattiness <= 1));
 }
+
+/**
+ * Whether a plain send in List order carries on from the last speaker. Groups saved before this option stay off;
+ * new groups are created with it on.
+ * @param {object} group Group record
+ * @returns {boolean}
+ */
+export function isListRotateEnabled(group) {
+    return group?.list_rotate === true;
+}
+
+/**
+ * The newest member reply in a chat, skipping the user's lines and system lines.
+ * @param {object[]} messages Chat messages, oldest first, without the file header
+ * @param {string[]} members Member avatar file names
+ * @returns {string} Avatar file name, or '' when no member has spoken
+ */
+export function findLastGroupSpeaker(messages, members) {
+    const list = Array.isArray(members) ? members : [];
+    const history = Array.isArray(messages) ? messages : [];
+    for (let index = history.length - 1; index >= 0; index--) {
+        const message = history[index];
+        if (!message || message.is_user || message.is_system) continue;
+        if (message.original_avatar && list.includes(message.original_avatar)) return message.original_avatar;
+    }
+    return '';
+}
+
+/**
+ * Who answers a plain send in List order. With carry-on switched off this is always the first available member.
+ * With it on, it is the next available member in roster order after whoever spoke last; muted and away members are
+ * stepped over without losing the place.
+ * @param {object} group Group record (reads `members` and `list_rotate`)
+ * @param {string[]} members Members who can answer now, in roster order
+ * @param {object[]} chat Chat messages, oldest first, without the file header
+ * @returns {string} Avatar file name, or '' when nobody can answer
+ */
+export function getListRotateNextAvatar(group, members, chat) {
+    const available = Array.isArray(members) ? members.filter(Boolean) : [];
+    if (!available.length) return '';
+    if (!isListRotateEnabled(group)) return available[0];
+    const roster = Array.isArray(group?.members) && group.members.length ? group.members : available;
+    const last = findLastGroupSpeaker(chat, roster);
+    const index = roster.indexOf(last);
+    if (index === -1) return available[0];
+    for (let step = 1; step <= roster.length; step++) {
+        const candidate = roster[(index + step) % roster.length];
+        if (available.includes(candidate)) return candidate;
+    }
+    return available[0];
+}

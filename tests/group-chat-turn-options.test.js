@@ -1,9 +1,9 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { getMemberChattiness } from '../public/scripts/group-chat-options.js';
+import { getListRotateNextAvatar, getMemberChattiness, isListRotateEnabled } from '../public/scripts/group-chat-options.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const groupsSource = readFileSync(path.join(repoRoot, 'public', 'scripts', 'group-chats.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -50,5 +50,53 @@ describe('per-group chattiness in Natural order', () => {
         expect(groupsSource).toContain('activateNaturalOrder(enabledMembers, activationText, lastMessage, group.allow_self_responses, isUserInput, group);');
         expect(groupsSource).toContain('const talkativeness = getMemberChattiness(group, member, character, talkativeness_default);');
         expect(groupsSource).toContain('setMemberChattinessOverride(thisGroup, id, null);');
+    });
+});
+
+describe('List order carries on from the last speaker', () => {
+    test('a plain send in List order uses the shared rotation helper only when the group has it on', () => {
+        const list = groupsSource.slice(groupsSource.indexOf('} else if (activationStrategy === group_activation_strategy.LIST && activeGroupTalkBurst && !isUserInput) {'));
+        const branches = list.slice(0, list.indexOf('} else if (activationStrategy === group_activation_strategy.POOLED)'));
+        expect(branches).toContain(`} else if (activationStrategy === group_activation_strategy.LIST && isListRotateEnabled(group)) {
+            activatedMembers = activateListOrder([getListRotateNextAvatar(group, enabledMembers, chat)]);
+        } else if (activationStrategy === group_activation_strategy.LIST) {
+            activatedMembers = activateListOrder(enabledMembers);`);
+    });
+
+    async function createWith(checked) {
+        const request = jest.fn(async () => ({ ok: true, json: async () => ({ id: 'new-group' }) }));
+        const context = vm.createContext({
+            $: selector => {
+                const control = {
+                    val: () => selector === '#rm_group_chat_name' ? 'New group' : '0',
+                    prop: () => selector === '#rm_group_list_rotate' ? checked : false,
+                    attr: () => '', find: () => control,
+                };
+                return control;
+            },
+            newGroupMembers: ['mira.png'], characters: [{ avatar: 'mira.png', name: 'Mira' }], onlyUnique: () => true,
+            findGroupByMembers: () => null, isValidImageUrl: () => false, default_avatar: 'default.png',
+            getGroupDirectorTimeoutSeconds: () => 30, getGroupTalkBurstCount: () => 3,
+            getGroupActivationStrategy: group => Number(group?.activation_strategy ?? 4),
+            group_activation_strategy: { NATURAL: 0 }, group_generation_mode: { SWAP: 0 }, hideMutedSprites: false,
+            GROUP_MEMBER_MODELS_KEY: 'member_models', fav_grp_checked: false, getRequestHeaders: () => ({}), fetch: request,
+            createTagMapFromList() {}, getCharacters: async () => {}, select_rm_info() {},
+            uuidv4: () => 'key', sendRoleplayLifecycle: (_url, body, _key, send) => send(JSON.stringify(body)),
+        });
+        loadFunctions(context, ['createGroup']);
+        await context.createGroup();
+        return JSON.parse(request.mock.calls[0][1].body);
+    }
+
+    test('a new group is created with carry-on on, unless the box was cleared', async () => {
+        expect((await createWith(true)).list_rotate).toBe(true);
+        expect((await createWith(false)).list_rotate).toBe(false);
+    });
+
+    test('the editor ticks the box for a new group and reads the saved value for an existing one', () => {
+        expect(groupsSource).toContain('$(\'#rm_group_list_rotate\').prop(\'checked\', group ? isListRotateEnabled(group) : true);');
+        expect(isListRotateEnabled({})).toBe(false);
+        expect(isListRotateEnabled({ list_rotate: true })).toBe(true);
+        expect(getListRotateNextAvatar({ members: ['a', 'b'], list_rotate: true }, ['a', 'b'], [{ original_avatar: 'a' }])).toBe('b');
     });
 });
