@@ -188,3 +188,14 @@ export function el(tag, className, text) {
     }
     return node;
 }
+
+/**
+ * Marks an element whose own text is a name or other outside words, so the page never translates it.
+ * @template {Element} T
+ * @param {T} node
+ * @returns {T}
+ */
+export function asWritten(node) {
+    node.setAttribute('data-i18n-ignore', '');
+    return node;
+}

@@ -114,6 +114,8 @@ function collectHtmlString(value) {
 const codeOnlyCalls = new Set(['querySelector', 'querySelectorAll', 'closest', 'matches', 'getElementById', 'getElementsByClassName', 'addEventListener',
     'removeEventListener', 'dispatchEvent', 'getItem', 'setItem', 'removeItem', 'getAttribute', 'hasAttribute', 'removeAttribute', 'toggleAttribute',
     'fetch', 'includes', 'startsWith', 'endsWith', 'indexOf', 'split', 'replace', 'replaceAll', 'match', 'test', 'require', 'import', 'postMessage', 'Error', 'TypeError', 'RangeError', 'SyntaxError', 'CustomEvent', 'Event', 'RegExp', 'Symbol', 'getContext']);
+// These are code-only as string methods; a helper of the same name takes captions.
+const methodOnlyCalls = new Set(['replace', 'match', 'test', 'split', 'matches']);
 const codeOnlyKeys = new Set(['id', 'key', 'fallbackKey', 'type', 'name', 'value', 'class', 'className', 'icon', 'selector', 'event', 'role', 'mode', 'source', 'tag', 'url', 'path', 'method', 'kind', 'action', 'shellKey', 'tabId', 'prompt', 'content', 'template', 'system', 'instruction']);
 // Reference text written for the model, not for the page.
 const modelOnlyFiles = /neconyan-assistant-knowledge(?:[\\/]|\.js$)/;
@@ -176,6 +178,8 @@ function isRegexStyleValue(source, node, grand) {
 function walkAst(node, source, quiet = false, parent = null, grand = null) {
     if (!node || typeof node !== 'object') return;
     const styleValue = isRegexStyleValue(source, node, grand);
+    // What a callback does is ordinary code, also when the call that takes it is code-only.
+    if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') quiet = false;
     collectUiText(node);
     if (!quiet && node.type === 'Literal' && sentenceText(node.value)) addCaption(node.value);
     if (!quiet && node.type === 'BinaryExpression' && sentenceText(literalText(node))) addCaption(literalText(node));
@@ -208,7 +212,8 @@ function walkAst(node, source, quiet = false, parent = null, grand = null) {
     if (node.type === 'CallExpression' && ['setAttribute', 'attr'].includes(node.callee.property?.name) && captionAttributes.includes(literalText(node.arguments[0]))) addCaption(literalText(node.arguments[1]));
     if (node.type === 'CallExpression' && ['text', 'setTooltip'].includes(node.callee.property?.name) && node.arguments.length === 1) addCaption(literalText(node.arguments[0]));
     // Header names are protocol values, not captions, so any call on an object named headers is code-only.
-    const codeOnly = ((node.type === 'CallExpression' || node.type === 'NewExpression') && codeOnlyCalls.has(calleeName(node.callee)))
+    const codeOnly = ((node.type === 'CallExpression' || node.type === 'NewExpression') && codeOnlyCalls.has(calleeName(node.callee))
+            && !(node.callee.type === 'Identifier' && methodOnlyCalls.has(node.callee.name)))
         || (node.type === 'CallExpression' && /^headers$/i.test(node.callee.object?.property?.name ?? node.callee.object?.name ?? ''))
         || (node.type === 'CallExpression' && node.callee.object?.name === 'console')
         || (node.type === 'BinaryExpression' && ['===', '!==', '==', '!=', 'in', 'instanceof'].includes(node.operator))

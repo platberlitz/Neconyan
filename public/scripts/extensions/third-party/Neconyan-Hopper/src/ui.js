@@ -2,6 +2,9 @@
 // never as markup - which is also why nothing in this file assigns innerHTML.
 
 import { foldSearchText } from '../../../../util/fuzzy-search.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { shownError } from '../../../../shown-error.js';
+import { uiText } from '../../../../ui-text.js';
 import {
     BODY_CLASS,
     KIND_AMBIENT,
@@ -222,8 +225,17 @@ function button(label, className, onClick, { iconName = '', title = '', ariaLabe
     return node;
 }
 
-function toast(message, type = 'info') {
-    globalThis.toastr?.[type]?.(String(message), 'Meower', { escapeHtml: true });
+/** `written`: the sentence is finished and holds names, so the page leaves it alone. */
+function toast(message, type = 'info', { written = false } = {}) {
+    const $toast = globalThis.toastr?.[type]?.(String(message), 'Meower', { escapeHtml: true });
+    if (written) {
+        $toast?.find?.('.toast-message').attr('data-i18n-ignore', '');
+    }
+}
+
+/** An error's own words in the page's language, or the app's sentence when it has none. */
+function errorText(error, fallback) {
+    return error?.message ? shownError(error) : fallback;
 }
 
 function setStatus(message, type = 'info') {
@@ -231,10 +243,10 @@ function setStatus(message, type = 'info') {
     state.statusType = type;
 }
 
-function report(message, type = 'info') {
+function report(message, type = 'info', options = {}) {
     setStatus(message, type);
     patchStatus();
-    toast(message, type);
+    toast(message, type, options);
 }
 
 function saveDraft() {
@@ -259,7 +271,7 @@ function saveDraft() {
         return true;
     } catch (error) {
         unsavedDrafts.set(key, value);
-        state.draftError = `Your draft could not be saved on this device. Keep this tab open. ${error.message ?? ''}`;
+        state.draftError = hostTag()`Your draft could not be saved on this device. Keep this tab open. ${errorText(error, '')}`;
         patchStatus();
         return false;
     }
@@ -289,7 +301,7 @@ function loadDraft(session) {
             state.draftError = 'Your draft is still only in this tab. Retry saving before closing the browser.';
         }
     } catch (error) {
-        state.draftError = `Your saved draft could not be read. ${error.message ?? ''}`;
+        state.draftError = hostTag()`Your saved draft could not be read. ${errorText(error, '')}`;
     }
 }
 
@@ -365,7 +377,7 @@ async function discardDraft() {
     }
     const confirmed = await globalThis.SillyTavern.getContext().Popup.show.confirm(
         'Discard every version of this draft?',
-        'Export recovery first if you want to keep any text. All saved post and reply draft versions for this timeline and persona in this browser will be discarded, including text kept only in this tab. This cannot be undone. Other open tabs can still save their own drafts.',
+        uiText('Export recovery first if you want to keep any text. All saved post and reply draft versions for this timeline and persona in this browser will be discarded, including text kept only in this tab. This cannot be undone. Other open tabs can still save their own drafts.'),
     );
     if (!confirmed || state.body !== body || state.draftOwner !== owner || mutationTask || state.busy || state.imagePending) {
         return false;
@@ -391,7 +403,7 @@ async function discardRecovery() {
     }
     const confirmed = await globalThis.SillyTavern.getContext().Popup.show.confirm(
         'Discard pending changes and reload?',
-        'Export recovery first if you want to keep your changes. This discards this browser\'s pending timeline and settings changes for the signed-in account, across all timelines and tabs, then reloads the saved version. Drafts stay. This cannot be undone. Other open tabs can still save their own changes.',
+        uiText('Export recovery first if you want to keep your changes. This discards this browser\'s pending timeline and settings changes for the signed-in account, across all timelines and tabs, then reloads the saved version. Drafts stay. This cannot be undone. Other open tabs can still save their own changes.'),
     );
     if (!confirmed || state.body !== body || state.opening || state.busy || mutationTask || sessionTask) {
         return false;
@@ -485,7 +497,7 @@ function retrySaveButton() {
             }
         } catch (error) {
             if (state.session?.id === sessionId) {
-                report(error.message || 'Changes could not be saved.', 'error');
+                report(errorText(error, 'Changes could not be saved.'), 'error');
             }
         }
         patchStatus();
@@ -572,7 +584,7 @@ function personaAccount() {
 }
 
 function nameFor(key, snapshot) {
-    return accountFor(key)?.name ?? snapshot?.name ?? 'Unknown';
+    return accountFor(key)?.name ?? snapshot?.name ?? translate('Unknown');
 }
 
 function handleFor(key, snapshot) {
@@ -702,8 +714,8 @@ export function pageItems(items, limit, target = null) {
     return page;
 }
 
-function moreButton(key, total, shown, step, label = 'Show more') {
-    return total > shown ? button(`${label} (${total - shown} more)`, 'sbtw-btn sbtw-btn-quiet sbtw-more', (event) => {
+function moreButton(key, total, shown, step, label = uiText('Show more (${0})')) {
+    return total > shown ? button(formatLocaleSlots(translate(label), total - shown), 'sbtw-btn sbtw-btn-quiet sbtw-more', (event) => {
         const neighbour = event.currentTarget.previousElementSibling ?? event.currentTarget.nextElementSibling;
         const anchor = neighbour?.matches('[data-post-id], [data-reply-id], [data-repost-id]') ? anchorSelector(neighbour) : '';
         listLimits.set(key, (listLimits.get(key) ?? step) + step);
@@ -874,7 +886,7 @@ function persist() {
         api.saveFeedDebounced(state.feed, 1200, state.session.id);
         return true;
     } catch (error) {
-        report(error.message || 'Changes could not be saved.', 'error');
+        report(errorText(error, 'Changes could not be saved.'), 'error');
         return false;
     }
 }
@@ -896,10 +908,10 @@ function avatarNode(account, size = 'md') {
 
 /** An avatar you can tap to open that account's profile, where the name is not the only way there. */
 function avatarButton(account, size, key) {
-    const name = account?.name ?? 'Unknown';
+    const label = formatLocaleSlots(translate('${0}\'s profile'), account?.name ?? translate('Unknown'));
     return el('button', {
         className: 'sbtw-avatar-button',
-        attrs: { type: 'button', title: `${name}'s profile`, 'aria-label': `${name}'s profile`, 'data-focus-key': `avatar:${key}` },
+        attrs: { type: 'button', title: label, 'aria-label': label, 'data-focus-key': `avatar:${key}` },
         on: { click: () => showProfile(key) },
     }, [avatarNode(account, size)]);
 }
@@ -965,6 +977,7 @@ function pollNode(post) {
     if (!post.poll) {
         return null;
     }
+    const hostT = hostTag();
     const votes = interactionsFor(post.id).filter(item => item.type === 'vote');
     const mine = myInteraction(post.id, 'vote');
     const total = votes.length;
@@ -980,7 +993,12 @@ function pollNode(post) {
             attrs: {
                 type: 'button',
                 'aria-pressed': String(selected),
-                'aria-label': `${option.text}, ${plural(count, 'vote')}${total ? `, ${share}%` : ''}${selected ? ', your vote; activate to withdraw' : ', activate to vote'}`,
+                'aria-label': [
+                    option.text,
+                    hostT`Votes: ${count}`,
+                    total ? `${share}%` : '',
+                    selected ? translate('Your vote. Activate to withdraw it.') : translate('Activate to vote.'),
+                ].filter(Boolean).join(' · '),
                 title: selected ? 'Withdraw your vote' : null,
                 'data-focus-key': `poll:${post.id}:${index}`,
                 disabled: personaAccount() && !mutationTask ? null : 'disabled',
@@ -997,7 +1015,7 @@ function pollNode(post) {
     return el('div', { className: 'sbtw-poll' }, [
         post.poll.question ? el('div', { className: 'sbtw-poll-question', text: post.poll.question, attrs: { 'data-i18n-ignore': '' } }) : null,
         ...rows,
-        el('div', { className: 'sbtw-poll-total', text: total === 1 ? '1 vote' : `${total} votes` }),
+        el('div', { className: 'sbtw-poll-total', text: total === 1 ? translate('1 vote', 'scoped.hopper.votes_one') : formatLocaleSlots(translate('${0} votes', 'scoped.hopper.votes_many'), total) }),
     ]);
 }
 
@@ -1125,13 +1143,14 @@ function actionButton(ownerId, me, iconName, count, active, onClick, label, who 
         button.append(el('span', { className: 'sbtw-action-count', text: String(count) }));
         return button;
     }
+    const hostT = hostTag();
     // The count is its own button: tap it to see who did this, without toggling your own like.
     const key = `${ownerId}:${who}`;
     const open = state.engagementFor === key;
     const countButton = el('button', {
         className: `sbtw-action-count sbtw-action-who${open ? ' sbtw-action-who-on' : ''}`,
         text: String(count),
-        attrs: { type: 'button', title: who === 'like' ? 'See who liked this' : 'See who reposted this', 'aria-label': `${count} ${who === 'like' ? 'likes' : 'reposts'}, see who`, 'aria-expanded': String(open), 'data-focus-key': `engagement:${ownerId}:${who}` },
+        attrs: { type: 'button', title: who === 'like' ? 'See who liked this' : 'See who reposted this', 'aria-label': who === 'like' ? hostT`Likes: ${count}. See who` : hostT`Reposts: ${count}. See who`, 'aria-expanded': String(open), 'data-focus-key': `engagement:${ownerId}:${who}` },
         on: { click: () => { state.engagementFor = open ? null : key; render(); } },
     });
     return el('span', { className: 'sbtw-action-group' }, [button, countButton]);
@@ -1214,7 +1233,9 @@ function replyNode(reply) {
             parent
                 ? el('div', {
                     className: 'sbtw-replying',
-                    text: `${reply.type === 'repost' ? 'Quoting' : 'Replying to'} @${handleFor(parent.actorKey, parent.actorSnapshot)}`,
+                    text: reply.type === 'repost'
+                        ? hostT`Quoting @${handleFor(parent.actorKey, parent.actorSnapshot)}`
+                        : hostT`Replying to @${handleFor(parent.actorKey, parent.actorSnapshot)}`,
                 })
                 : null,
             el('div', { className: 'sbtw-body', attrs: { 'data-i18n-ignore': '' } }, [bodyNode(reply.content)]),
@@ -1255,7 +1276,7 @@ function repliesNode(postId, ownerId, interactions) {
         : state.revealTarget?.postId === postId ? state.revealTarget.interactionId : null;
     const shown = pageItems(replies, listLimits.get(key) ?? REPLY_LIMIT, replies.find(item => item.id === targetId));
     return el('div', { className: 'sbtw-replies' }, [
-        moreButton(key, replies.length, shown.length, REPLY_LIMIT, 'Show earlier replies'),
+        moreButton(key, replies.length, shown.length, REPLY_LIMIT, uiText('Show earlier replies (${0})')),
         ...shown.sort((a, b) => a.createdAt - b.createdAt).map(replyNode),
     ]);
 }
@@ -1272,7 +1293,7 @@ function repostedReplyNode({ post, reply, repost }) {
         repost.content ? messageSleeper(actor ?? repost.actorSnapshot) : null,
         el('div', { className: 'sbtw-repost-context' }, [
             icon('fa-retweet'),
-            el('span', { text: `${nameFor(repost.actorKey, repost.actorSnapshot)} reposted a reply${repost.content ? ' with a comment' : ''}` }),
+            el('span', { text: formatLocaleSlots(repost.content ? translate('${0} reposted a reply with a comment') : translate('${0} reposted a reply'), nameFor(repost.actorKey, repost.actorSnapshot)) }),
         ]),
         repost.content ? el('div', { className: 'sbtw-post-row' }, [
             avatarButton(actor ?? repost.actorSnapshot ?? null, 'md', repost.actorKey),
@@ -1316,7 +1337,7 @@ function postNode(post, repost = null, { compact = false } = {}) {
         messageSleeper(account ?? post.authorSnapshot),
         repost ? el('div', { className: 'sbtw-repost-context' }, [
             icon('fa-retweet'),
-            el('span', { text: `${nameFor(repost.actorKey, repost.actorSnapshot)} reposted` }),
+            el('span', { text: formatLocaleSlots(translate('${0} reposted'), nameFor(repost.actorKey, repost.actorSnapshot)) }),
         ]) : null,
         el('div', { className: 'sbtw-post-row' }, [
             avatarButton(account ?? post.authorSnapshot ?? null, compact ? 'sm' : 'md', post.authorKey),
@@ -1364,7 +1385,7 @@ function quoteNode(post, repost) {
         messageSleeper(actor ?? repost.actorSnapshot),
         el('div', { className: 'sbtw-repost-context' }, [
             icon('fa-retweet'),
-            el('span', { text: `${nameFor(repost.actorKey, repost.actorSnapshot)} reposted with a comment` }),
+            el('span', { text: formatLocaleSlots(translate('${0} reposted with a comment'), nameFor(repost.actorKey, repost.actorSnapshot)) }),
         ]),
         el('div', { className: 'sbtw-post-row' }, [
             avatarButton(actor ?? repost.actorSnapshot ?? null, 'md', repost.actorKey),
@@ -1447,7 +1468,7 @@ function replyComposer(post) {
         addReply(post, text, target.parentInteractionId);
     }, { focusKey: `send-reply:${key}`, disabled: Boolean(mutationTask) });
     return el('div', { className: 'sbtw-reply-composer' }, [
-        parent ? el('div', { className: 'sbtw-replying', text: `Replying to @${parentHandle}` }) : null,
+        parent ? el('div', { className: 'sbtw-replying', text: hostT`Replying to @${parentHandle}` }) : null,
         field,
         el('div', { className: 'sbtw-composer-bar' }, [send]),
     ]);
@@ -1592,7 +1613,7 @@ function composerBar(canPost, postField = null) {
                 return;
             }
             console.error('[Meower] image upload failed', error);
-            report(error.message || 'The image could not be uploaded.', 'error');
+            report(errorText(error, 'The image could not be uploaded.'), 'error');
         } finally {
             if (mine === uploadToken && state.draft === targetDraft) {
                 state.imagePending = false;
@@ -1776,7 +1797,7 @@ function timelineView() {
         state.timelineSearch = search.value;
         const query = search.value.trim();
         const { entries, total } = visibleTimelineEntries(query);
-        resultStatus.textContent = query ? `${total} ${total === 1 ? 'result' : 'results'}` : '';
+        resultStatus.textContent = query ? hostTag()`Results: ${total}` : '';
         if (entries.length) {
             const list = el('div', { className: 'sbtw-list' }, entries.map(entry => entry.reply ? repostedReplyNode(entry) : postNode(entry.post, entry.repost)));
             const more = moreButton(`timeline:${state.tab}:${query}`, total, entries.length, FEED_LIMIT);
@@ -1839,7 +1860,7 @@ function timelineView() {
                 on: { click: () => { if (state.busy || mutationTask) { return; } state.tab = 'main'; state.timelineSearch = trend.topic; state.revealTarget = null; void refresh({ topic: trend.topic, manual: true }); } },
             }, [
                 el('span', { className: 'sbtw-trend-topic', text: trend.topic, attrs: { 'data-i18n-ignore': '' } }),
-                el('span', { className: 'sbtw-trend-count', text: hostT`${formatCount(trend.posts)} posts` }),
+                el('span', { className: 'sbtw-trend-count', text: trend.posts === 1 ? translate('1 post', 'scoped.hopper.posts_one') : formatLocaleSlots(translate('${0} posts', 'scoped.hopper.posts_many'), formatCount(trend.posts)) }),
             ]))
             : [el('span', { className: 'sbtw-hint', text: 'Trending topics appear after the next Refresh.' })]);
     }
@@ -1884,6 +1905,10 @@ function profileView() {
 
     const follows = state.session?.follows ?? {};
     const followerCount = Object.values(follows).filter(list => list.includes(account.key)).length;
+    const followCounts = [
+        formatLocaleSlots(translate('${0} following', 'scoped.hopper.following_count'), (follows[account.key] ?? []).length),
+        followerCount === 1 ? translate('1 follower', 'scoped.hopper.followers_one') : formatLocaleSlots(translate('${0} followers', 'scoped.hopper.followers_many'), followerCount),
+    ].join('  ·  ');
     // Strangers are people the model invented with profiles of their own, so they can be followed too.
     const canFollow = me && account.key !== me.key;
 
@@ -1895,7 +1920,7 @@ function profileView() {
                 el('div', { className: 'sbtw-handle', text: `@${account.handle}`, attrs: { 'data-i18n-ignore': '' } }),
                 account.bio ? el('div', { className: 'sbtw-bio', text: account.bio, attrs: { 'data-i18n-ignore': '' } }) : null,
                 account.location ? el('div', { className: 'sbtw-location', attrs: { 'data-i18n-ignore': '' } }, [icon('fa-location-dot'), el('span', { text: account.location })]) : null,
-                el('div', { className: 'sbtw-counts', text: `${(follows[account.key] ?? []).length} following  ·  ${plural(followerCount, 'follower')}` }),
+                el('div', { className: 'sbtw-counts', text: followCounts }),
             ]),
             el('div', { className: 'sbtw-profile-actions' }, [
                 canFollow
@@ -1944,7 +1969,8 @@ function forgetStrangers() {
         });
         render();
         toast(cleared
-            ? `${cleared === 1 ? 'One stranger' : `${cleared} strangers`} forgotten. The next refresh brings new ones.`
+            ? formatLocaleSlots(translate('${0} forgotten. The next refresh brings new ones.'),
+                cleared === 1 ? translate('One stranger') : formatLocaleSlots(translate('${0} strangers'), cleared))
             : 'No strangers to forget yet.', cleared ? 'success' : 'info');
     } catch (error) {
         console.error('[Meower] strangers could not be cleared', error);
@@ -1996,7 +2022,7 @@ async function writePersonaProfile() {
         if (!isLive(epoch) || state.session?.id !== sessionId) {
             return;
         }
-        report(`Profile written: ${profile.name} @${profile.handle}`, 'success');
+        report(hostTag()`Profile written: ${profile.name} @${profile.handle}`, 'success', { written: true });
     } catch (error) {
         if (!isLive(epoch) || state.session?.id !== sessionId) {
             return;
@@ -2006,7 +2032,7 @@ async function writePersonaProfile() {
             return;
         }
         console.error('[Meower] persona profile generation failed', error);
-        report(error?.message || 'The profile could not be written.', 'error');
+        report(errorText(error, 'The profile could not be written.'), 'error');
     } finally {
         if (isLive(epoch) && state.session?.id === sessionId) {
             state.busy = false;
@@ -2040,7 +2066,7 @@ async function rewriteAllProfiles() {
         if (!isLive(epoch)) {
             return;
         }
-        report(written === 1 ? 'New profile written.' : `${written} new profiles written.`, 'success');
+        report(written === 1 ? 'New profile written.' : formatLocaleSlots(translate('${0} new profiles written.'), written), 'success');
     } catch (error) {
         if (!isLive(epoch)) {
             return;
@@ -2050,7 +2076,7 @@ async function rewriteAllProfiles() {
             return;
         }
         console.error('[Meower] profile rewrite failed', error);
-        report(saved ? 'The profiles were saved, but the account list could not be refreshed. Try reopening Meower.' : error?.message || 'The profiles could not be written.', 'error');
+        report(saved ? 'The profiles were saved, but the account list could not be refreshed. Try reopening Meower.' : errorText(error, 'The profiles could not be written.'), 'error');
     } finally {
         if (isLive(epoch)) {
             state.busy = false;
@@ -2084,7 +2110,7 @@ async function rewriteProfile(accountKey) {
         if (!isLive(epoch)) {
             return;
         }
-        report(`New profile: ${profile.name} @${profile.handle}`, 'success');
+        report(hostTag()`New profile: ${profile.name} @${profile.handle}`, 'success', { written: true });
     } catch (error) {
         if (!isLive(epoch)) {
             return;
@@ -2094,7 +2120,7 @@ async function rewriteProfile(accountKey) {
             return;
         }
         console.error('[Meower] profile rewrite failed', error);
-        report(saved ? 'The profile was saved, but the account list could not be refreshed. Try reopening Meower.' : error?.message || 'The profile could not be written.', 'error');
+        report(saved ? 'The profile was saved, but the account list could not be refreshed. Try reopening Meower.' : errorText(error, 'The profile could not be written.'), 'error');
     } finally {
         if (isLive(epoch)) {
             state.busy = false;
@@ -2138,7 +2164,7 @@ function section(title, items, emptyText, draw) {
             }
         } },
     }, [
-        el('summary', { text: `${title} (${items.length})`, attrs: { 'data-focus-key': `section:${key}` } }),
+        el('summary', { text: `${translate(title)} (${items.length})`, attrs: { 'data-focus-key': `section:${key}` } }),
         content,
     ]);
     if (open) {
@@ -2162,11 +2188,6 @@ function notificationGroups() {
 }
 
 /** Posts and replies wearing a new-dot right now: the same mark, counted for the Home badge. */
-/** "1 follower", not "1 followers". */
-function plural(count, one, many = `${one}s`) {
-    return `${count} ${count === 1 ? one : many}`;
-}
-
 function unseenTimeline() {
     if (!state.feed) {
         return 0;
@@ -2187,15 +2208,12 @@ function badgeNode(count) {
 
 const NOTIFICATION_TABS = [['likes', 'Likes'], ['replies', 'Replies'], ['posts', 'Posts']];
 const NOTIFICATION_VERB = {
-    like: 'liked your post',
-    repost: 'reposted you',
-    vote: 'voted in your poll',
-    reply: 'replied to you',
-    'comment-reply': 'replied to your comment',
-    'comment-like': 'liked your comment',
-    'comment-repost': 'reposted your comment',
-    mention: 'mentioned you',
-    post: 'posted',
+    like: uiText('liked your post'),
+    vote: uiText('voted in your poll'),
+    reply: uiText('replied to you'),
+    'comment-reply': uiText('replied to your comment'),
+    'comment-like': uiText('liked your comment'),
+    'comment-repost': uiText('reposted your comment'),
 };
 const NOTIFICATION_EMPTY = {
     likes: 'No likes, reposts or poll votes on your posts or replies yet.',
@@ -2231,11 +2249,12 @@ function notificationsView() {
             attrs: {
                 type: 'button',
                 'aria-pressed': String(state.notifTab === value),
-                'aria-label': `${label}, ${groups[value].length} total${fresh ? `, ${fresh} new` : ''}`,
+                'aria-label': formatLocaleSlots(fresh ? translate('${0}: ${1} in total, ${2} new') : translate('${0}: ${1} in total'),
+                    translate(label), groups[value].length, fresh),
                 'data-focus-key': `notification-tab:${value}`,
             },
             on: { click: () => { state.notifTab = value; render(); } },
-        }, [el('span', { text: `${label} ${groups[value].length}` }), fresh ? badgeNode(fresh) : null]);
+        }, [el('span', { text: `${translate(label)} ${groups[value].length}` }), fresh ? badgeNode(fresh) : null]);
     }));
 
     const all = groups[state.notifTab] ?? groups.likes;
@@ -2274,7 +2293,10 @@ function notificationsView() {
                     isNew(item) ? el('span', { className: 'sbtw-unread', text: 'Unread' }) : null,
                     el('span', { className: 'sbtw-time', text: dateFormat.format(new Date(item.createdAt)) }),
                 ]),
-                el('div', { text: NOTIFICATION_VERB[item.kind] ?? 'reacted' }),
+                el('div', { text: item.kind === 'repost' ? translate('reposted you', 'scoped.hopper.reposted_you')
+                    : item.kind === 'mention' ? translate('mentioned you', 'scoped.hopper.mentioned_you')
+                        : item.kind === 'post' ? translate('posted', 'scoped.hopper.posted')
+                            : NOTIFICATION_VERB[item.kind] ?? translate('reacted', 'scoped.hopper.reacted') }),
                 el('div', { className: 'sbtw-notification-preview', text: preview.length > 240 ? `${preview.slice(0, 240)}...` : preview, attrs: excerpt ? { 'data-i18n-ignore': '' } : {} }),
             ]),
         ]);
@@ -2335,11 +2357,11 @@ function numberInput(value, min, max, onChange) {
     return input;
 }
 
-function checkbox(label, checked, onChange, visual = null) {
+function checkbox(label, checked, onChange, visual = null, labelAttrs = {}) {
     const box = el('input', { attrs: { type: 'checkbox', checked: checked ? 'checked' : null, 'data-focus-key': `check:${label}` } });
     box.checked = checked;
     box.addEventListener('change', () => onChange(box.checked));
-    return el('label', { className: 'sbtw-check' }, [box, visual, el('span', { text: label })]);
+    return el('label', { className: 'sbtw-check' }, [box, visual, el('span', { text: label, attrs: labelAttrs })]);
 }
 
 // Settings re-render after every save, so a group the reader opened has to stay open.
@@ -2498,6 +2520,7 @@ function settingsView() {
                 setInvited(checked ? [...invited, character.avatar] : invited.filter(item => item !== character.avatar));
             },
             avatarNode({ kind: KIND_CHARACTER, entityId: character.avatar, name }, 'sm'),
+            { 'data-i18n-ignore': '' },
         );
         row.classList.add('sbtw-invite');
         row.querySelector('input').dataset.focusKey = `invite:${character.avatar}`;
@@ -2511,7 +2534,7 @@ function settingsView() {
         setInvited([...previous, ...inviteRows.map(row => row.dataset.avatar)]);
         const added = api.getSession(session.id).invited.length - previous.length;
         if (added > 0) {
-            undoToast(`Invited ${added} more ${added === 1 ? 'character' : 'characters'}.`, () => setInvited(previous));
+            undoToast(hostTag()`Characters invited: ${added}.`, () => setInvited(previous));
         }
     }, { title: 'Invite every available character, including those hidden by search' });
     const clearInvites = button('Clear invites', 'sbtw-btn sbtw-btn-quiet', () => setInvited([]), { title: 'Uninvite everyone' });
@@ -2542,7 +2565,7 @@ function settingsView() {
         inviteEmpty.textContent = query ? 'No characters match this search.' : 'No characters are available.';
         const invited = new Set((api.getSession(session.id) ?? session).invited);
         const invitedCount = invited.size;
-        inviteCount.textContent = query ? `${visible} of ${inviteRows.length}` : `${invitedCount} invited`;
+        inviteCount.textContent = query ? hostTag()`Showing ${visible} of ${inviteRows.length}` : hostTag()`Invited: ${invitedCount}`;
         addAllInvites.disabled = inviteRows.every(row => invited.has(row.dataset.avatar));
         clearInvites.disabled = !invitedCount;
     };
@@ -2593,7 +2616,7 @@ function settingsView() {
                     selected.delete(note.id);
                 }
                 saveSession({ scenarioNoteIds: [...selected] });
-            })),
+            }, null, /^Scenario Note \d+$/.test(note.name) ? {} : { 'data-i18n-ignore': '' })),
             el('span', { className: 'sbtw-hint', text: 'Equipped only for this timeline; your host persona settings are not changed.' }),
         ]) : null,
 
@@ -2610,7 +2633,7 @@ function settingsView() {
             el('span', { className: 'sbtw-hint', text: 'Only invited characters take part in a refresh.' }),
         ]),
         checkbox('Let strangers join in', session.ambient, value => saveSession({ ambient: value })),
-        el('p', { className: 'sbtw-hint', text: `Random passers-by the model invents, not part of the cast. They mostly reply and like, get a profile, and come back later.${session.strangers.length ? ` ${session.strangers.length} so far.` : ''}` }),
+        el('p', { className: 'sbtw-hint', text: hostTag()`Random passers-by the model invents, not part of the cast. They mostly reply and like, get a profile, and come back later.${session.strangers.length ? ` ${formatLocaleSlots(translate('${0} so far.', 'scoped.hopper.strangers_so_far'), session.strangers.length)}` : ''}` }),
 
         settingsGroup('Your profile', 'Name, handle, bio and location on this timeline.', () => [
         el('div', { className: 'sbtw-composer-bar' }, [
@@ -2682,7 +2705,7 @@ function settingsView() {
         ...(effortSelect && settings.reasoningEffort && !api.reasoningChoiceSupported(reasoning, settings.reasoningEffort)
             ? [el('p', { className: 'sbtw-hint', text: 'Your saved effort is unavailable for this model. Choose another level or use the connection setting.' })] : []),
         field('Reply budget (tokens)', numberInput(settings.maxTokens, 256, 1000000, value => save({ maxTokens: value })),
-            'The most one reply may run to. Thinking models (Kimi, GLM, DeepSeek, Qwen...) spend part of it on their reasoning, and a budget that runs out mid-reply leaves a broken reply - so it is generous. Lower it only if your provider refuses the request.'),
+            uiText('The most one reply may run to. Thinking models (Kimi, GLM, DeepSeek, Qwen...) spend part of it on their reasoning, and a budget that runs out mid-reply leaves a broken reply - so it is generous. Lower it only if your provider refuses the request.')),
 
         el('h4', { text: 'How much each refresh makes' }),
         field('Accounts per refresh', activeMode),
@@ -2780,7 +2803,7 @@ function navButton(label, iconName, view, { badge = 0 } = {}) {
     return el('button', {
         className: `sbtw-nav-item${state.view === view ? ' sbtw-nav-on' : ''}`,
         // Mobile hides the label span, so the name must live on the button too.
-        attrs: { type: 'button', 'aria-label': badge ? `${label}, ${badge} new` : label, 'aria-current': state.view === view ? 'page' : null, 'data-focus-key': `nav:${view}` },
+        attrs: { type: 'button', 'aria-label': badge ? formatLocaleSlots(translate('${0}, ${1} new'), translate(label), badge) : label, 'aria-current': state.view === view ? 'page' : null, 'data-focus-key': `nav:${view}` },
         on: {
             click: () => {
                 state.view = view;
@@ -2859,7 +2882,7 @@ function switchSession(sessionId, options = {}) {
                 return false;
             }
             console.error('[Meower] timeline switch failed', error);
-            toast(String(error?.message ?? 'That timeline could not be opened.'), 'error');
+            toast(errorText(error, 'That timeline could not be opened.'), 'error');
             return false;
         } finally {
             pendingPersonaSwitch = '';
@@ -2896,14 +2919,14 @@ function createTimeline() {
             }
             state.view = 'settings';
             render();
-            toast(`New timeline "${state.session ? sessionDisplayName(state.session) : translate('Timeline', 'scoped.hopper.timeline_default')}" - invite characters, then refresh.`, 'info');
+            toast(hostTag()`New timeline "${state.session ? sessionDisplayName(state.session) : translate('Timeline', 'scoped.hopper.timeline_default')}" - invite characters, then refresh.`, 'info', { written: true });
             return true;
         } catch (error) {
             if (transition !== transitionEpoch) {
                 return false;
             }
             console.error('[Meower] timeline creation failed', error);
-            toast(String(error?.message ?? 'A new timeline could not be created.'), 'error');
+            toast(errorText(error, 'A new timeline could not be created.'), 'error');
             return false;
         } finally {
             if (sessionTask === task) {
@@ -2923,7 +2946,7 @@ async function deleteTimeline() {
     const session = state.session;
     const context = globalThis.SillyTavern.getContext();
     const confirmed = await context.Popup.show.confirm(
-        `Delete "${sessionDisplayName(session)}"?`,
+        hostTag()`Delete "${sessionDisplayName(session)}"?`,
         'Its posts, replies, reactions, follows and persona profile go for good. Other timelines and character profiles stay.',
     );
     if (!confirmed || state.session?.id !== session.id || state.session?.personaId !== session.personaId || state.busy || mutationTask || sessionTask) {
@@ -2942,14 +2965,14 @@ async function deleteTimeline() {
             if (transition !== transitionEpoch || !opened) {
                 return false;
             }
-            toast(`Deleted "${sessionDisplayName(session)}".`, 'success');
+            toast(hostTag()`Deleted "${sessionDisplayName(session)}".`, 'success', { written: true });
             return true;
         } catch (error) {
             if (transition !== transitionEpoch) {
                 return false;
             }
             console.error('[Meower] timeline delete failed', error);
-            toast(String(error?.message ?? 'The timeline could not be deleted.'), 'error');
+            toast(errorText(error, 'The timeline could not be deleted.'), 'error');
             await openFeedNow();
             return false;
         } finally {
@@ -3063,7 +3086,7 @@ function render() {
             ...(state.session && !state.opening ? [sessionBar()] : []),
             el('h3', { text: state.opening ? 'Opening Meower...' : failure?.kind === 'feed' ? 'The saved timeline could not be read' : failure?.kind === 'save' ? 'Latest changes could not be saved' : 'The timeline could not be opened' }),
             ...(failure ? [
-                el('p', { className: 'sbtw-hint', text: String(failure.error?.message ?? 'Try again.') }),
+                el('p', { className: 'sbtw-hint', text: errorText(failure.error, 'Try again.') }),
                 el('div', { className: 'sbtw-button-row' }, [
                     button('Try again', 'sbtw-btn sbtw-btn-primary', () => reopenFeed(), { disabled: Boolean(mutationTask) }),
                     state.session && ['feed', 'save'].includes(failure.kind)
@@ -3092,7 +3115,7 @@ function render() {
         : state.view === 'profile' ? `${sessionKey}:profile:${state.profileKey ?? ''}` : `${sessionKey}:${state.view}`;
     const main = el('main', {
         className: 'sbtw-main',
-        attrs: { 'data-scroll-key': scrollKey, 'data-focus-key': `view:${state.view}`, tabindex: '-1', 'aria-label': state.view === 'profile' ? `${nameFor(state.profileKey)}'s profile` : ({ timeline: 'Home timeline', notifications: 'Notifications', settings: 'Meower settings' })[state.view] },
+        attrs: { 'data-scroll-key': scrollKey, 'data-focus-key': `view:${state.view}`, tabindex: '-1', 'aria-label': state.view === 'profile' ? formatLocaleSlots(translate('${0}\'s profile'), nameFor(state.profileKey)) : ({ timeline: 'Home timeline', notifications: 'Notifications', settings: 'Meower settings' })[state.view] },
     }, [sessionBar(), (views[state.view] ?? timelineView)()]);
     const me = personaAccount();
     const nav = el('nav', { className: 'sbtw-nav', attrs: { 'aria-label': 'Timeline sections' } }, [
@@ -3621,9 +3644,9 @@ async function refresh({ topic = '', manual = false } = {}) {
             console.warn('[Meower] refresh warnings', result.warnings);
         }
         if (!result.posts.length && !result.interactions.length) {
-            report(`The model returned nothing usable this time.${result.warnings.length ? ` ${result.warnings.length} note(s) in the console.` : ''}`, 'warning');
+            report(hostTag()`The model returned nothing usable this time.${result.warnings.length ? ` ${formatLocaleSlots(translate('${0} note(s) in the console.'), result.warnings.length)}` : ''}`, 'warning');
         } else {
-            report(summarizeRefresh(result, { accounts: state.accounts, topic }), 'success');
+            report(summarizeRefresh(result, { accounts: state.accounts, topic, translate }), 'success', { written: true });
         }
     } catch (error) {
         if (!isLive(epoch)) {
@@ -3639,12 +3662,12 @@ async function refresh({ topic = '', manual = false } = {}) {
                 return;
             }
             report(landed.posts || landed.reactions
-                ? `Refresh stopped. ${plural(landed.posts, 'post')} and ${plural(landed.reactions, 'reaction')} that had landed stay.`
+                ? hostTag()`Refresh stopped. Posts kept: ${landed.posts} · Reactions kept: ${landed.reactions}.`
                 : 'Refresh stopped.', 'info');
             return;
         }
         console.error('[Meower] refresh failed', error);
-        report(error.message || 'The refresh did not finish. Try again.', 'error');
+        report(errorText(error, 'The refresh did not finish. Try again.'), 'error');
     } finally {
         if (runs === refreshRuns && isLive(epoch)) {
             state.busy = false;
@@ -3682,7 +3705,7 @@ async function resetTimeline() {
                 Object.assign(feed, empty);
             }
             const message = feed
-                ? `Timeline reset: ${plural(cleared.posts, 'post')} and ${plural(cleared.reactions, 'reaction')} cleared. Drafts, profiles, follows and settings kept.`
+                ? hostTag()`Timeline reset. Posts cleared: ${cleared.posts} · Reactions cleared: ${cleared.reactions}. Drafts, profiles, follows and settings kept.`
                 : 'Timeline reset. Drafts, profiles, follows and settings kept.';
             if (state.body === body && state.session?.id === sessionId && state.feed === feed) {
                 state.feed = empty;
@@ -3704,15 +3727,15 @@ async function resetTimeline() {
                     report(message, 'success');
                 }
             } else {
-                toast(`Reset '${sessionDisplayName(session)}'. Drafts, profiles, follows and settings kept.`, 'success');
+                toast(hostTag()`Reset '${sessionDisplayName(session)}'. Drafts, profiles, follows and settings kept.`, 'success', { written: true });
             }
             return true;
         } catch (error) {
             console.error('[Meower] resetting the saved feed failed', error);
             if (state.body === body && state.session?.id === sessionId) {
-                report(error.message || 'The saved timeline could not be reset.', 'error');
+                report(errorText(error, 'The saved timeline could not be reset.'), 'error');
             } else {
-                toast(`Could not reset '${sessionDisplayName(session)}': ${error.message ?? 'save failed'}`, 'error');
+                toast(hostTag()`Could not reset '${sessionDisplayName(session)}': ${errorText(error, 'save failed')}`, 'error', { written: true });
             }
             return false;
         }
@@ -3909,7 +3932,7 @@ export function openFeed() {
     }
     return openFeedNow().catch(error => {
         console.error('[Meower] opening the timeline failed', error);
-        toast(error.message || 'Meower could not be opened.', 'error');
+        toast(errorText(error, 'Meower could not be opened.'), 'error');
         return false;
     });
 }

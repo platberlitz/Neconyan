@@ -33,6 +33,8 @@ import {
 } from './apply.js';
 import { getContext, loadHost } from './host.js';
 import { formatLocaleSlots } from '../../../../localization-format.js';
+import { t, translate } from '../../../../i18n.js';
+import { shownError } from '../../../../shown-error.js';
 import {
     CUSTOM_THEME_LIMITS,
     createCustomThemeExport,
@@ -129,8 +131,14 @@ function el(tag, attrs = {}, children = []) {
     return node;
 }
 
-function toast(type, message) {
-    globalThis.toastr?.[type]?.(message);
+function toast(type, message, { names = false } = {}) {
+    const notice = globalThis.toastr?.[type]?.(message);
+    if (names) notice?.find?.('.toast-message').attr('data-i18n-ignore', '');
+}
+
+/** The reason is a whole sentence of its own, so it loses its full stop inside another one. */
+function hostReason(host) {
+    return shownError(host.reason).replace(/[.。।]$/u, '');
 }
 
 function optionRow(label, control, help = '') {
@@ -221,7 +229,7 @@ function groupedSelect(id, groups, value, onChange, { focusKey } = {}) {
         }
         const optgroup = el('optgroup', { label: group.label });
         for (const option of group.options) {
-            optgroup.append(el('option', { value: option.value, text: option.label }));
+            optgroup.append(el('option', { value: option.value, text: option.label, 'data-i18n-ignore': group.names ? '' : null }));
         }
         node.append(optgroup);
     }
@@ -432,6 +440,7 @@ function themeGroups(settings, { includeInherit = false } = {}) {
     }
     groups.push({
         label: 'Custom',
+        names: true,
         options: Object.values(settings.customThemes)
             .map(theme => ({ value: theme.slug, label: theme.name ?? theme.slug })),
     });
@@ -474,27 +483,28 @@ function formatNames(items) {
 /** Converts apply-engine results into persistent, human-readable UI feedback. */
 export function summarizeApplyResult(result) {
     if (!result?.ok) {
-        return { tone: 'error', text: result?.reason ?? 'Could not update tracker themes.' };
+        return { tone: 'error', text: result?.reason ? shownError(result.reason) : 'Could not update tracker themes.' };
     }
     const parts = [];
     if (result.applied) {
-        parts.push(`${result.applied} themed`);
+        parts.push(t`Themed: ${result.applied}`);
     }
     if (result.reverted) {
-        parts.push(`${result.reverted} restored`);
+        parts.push(t`Restored: ${result.reverted}`);
     }
     if (result.unchanged) {
-        parts.push(`${result.unchanged} already current`);
+        parts.push(t`Already current: ${result.unchanged}`);
     }
     if (result.blocked?.length) {
-        parts.push(`skipped edited trackers: ${formatNames(result.blocked)}`);
+        parts.push(t`Skipped edited trackers: ${formatNames(result.blocked)}`);
     }
     if (result.failed?.length) {
-        parts.push(`failed: ${formatNames(result.failed)}`);
+        parts.push(t`Could not be updated: ${formatNames(result.failed)}`);
     }
     return {
         tone: result.failed?.length ? 'error' : result.blocked?.length ? 'warning' : 'success',
-        text: parts.length ? `${parts.join('. ')}.` : 'No installed trackers needed changes.',
+        text: parts.length ? parts.join(' · ') : 'No installed trackers needed changes.',
+        names: Boolean(result.blocked?.length || result.failed?.length),
     };
 }
 
@@ -506,7 +516,7 @@ export function summarizeRefreshResult(result) {
         if (repainted > 0) {
             return {
                 tone: 'warning',
-                text: `Refreshed ${repainted} matching tracker ${repainted === 1 ? 'card' : 'cards'}; ${failed || 1} could not be refreshed.`,
+                text: t`Tracker cards refreshed: ${repainted}. Could not be refreshed: ${failed || 1}.`,
             };
         }
         return { tone: 'error', text: result?.reason ?? 'Could not refresh tracker cards.' };
@@ -516,7 +526,7 @@ export function summarizeRefreshResult(result) {
     }
     return {
         tone: 'success',
-        text: `Refreshed ${repainted} matching tracker ${repainted === 1 ? 'card' : 'cards'}.`,
+        text: t`Tracker cards refreshed: ${repainted}.`,
     };
 }
 
@@ -543,7 +553,7 @@ function setResult(result, { notify = false } = {}) {
     renderResult();
     if (notify && result?.tone !== 'progress' && result?.tone !== 'neutral') {
         const type = result.tone === 'error' ? 'error' : result.tone === 'warning' ? 'warning' : 'success';
-        toast(type, result.text);
+        toast(type, result.text, { names: result.names });
     }
 }
 
@@ -566,7 +576,7 @@ async function runOperation(label, operation) {
     refreshHandle = null;
     renderGeneration++;
     uiState.busy = true;
-    setResult({ tone: 'progress', text: `${label}...` });
+    setResult({ tone: 'progress', text: `${translate(label)}...` });
     updateBusyState();
     try {
         return await operation();
@@ -680,11 +690,11 @@ function renderOverview(settings, host, agents, reports) {
     }
 
     const dependencyText = host.ok
-        ? `${agents.length} compatible installed ${agents.length === 1 ? 'agent' : 'agents'} found.`
-        : `${host.reason}. Previews remain available, but themes cannot be applied.`;
+        ? t`Compatible installed agents: ${agents.length}.`
+        : t`${hostReason(host)}. Previews remain available, but themes cannot be applied.`;
     const attention = reports.filter(report => !['pristine', 'stock'].includes(report.status));
     const summaryText = host.ok
-        ? `${dependencyText} ${Object.keys(settings.overrides).length} tracker override(s). ${attention.length} need attention.`
+        ? `${dependencyText} ${t`Trackers with their own theme: ${Object.keys(settings.overrides).length}. Need attention: ${attention.length}.`}`
         : dependencyText;
 
     content.append(el('div', {
@@ -840,7 +850,7 @@ function renderBrowseFilters(settings, entries, families, filters) {
         }, {
             className: `menu_button rat-chip${pressed ? ' menu_button_primary' : ''}`,
             focusKey: `mode-${filter.id}`,
-            ariaLabel: `${filter.label}, ${count} ${count === 1 ? 'theme' : 'themes'}`,
+            ariaLabel: `${translate(filter.label)}. ${t`Themes: ${count}`}`,
         });
         chip.setAttribute('aria-pressed', String(pressed));
         chip.append(
@@ -856,7 +866,7 @@ function renderBrowseFilters(settings, entries, families, filters) {
         { value: 'all', label: `All families (${familyTotal})` },
         ...families.map(item => ({
             value: item.id,
-            label: `${item.label} (${familyTotals.get(item.id) ?? 0})`,
+            label: `${translate(item.label)} (${familyTotals.get(item.id) ?? 0})`,
         })),
     ], uiState.family, (value) => {
         uiState.family = value;
@@ -1071,7 +1081,7 @@ function renderBrowse(settings) {
         el('p', {
             class: 'rat-gallery-count',
             'aria-live': 'polite',
-            text: `${ordered.length} of ${entries.length} themes`,
+            text: t`${ordered.length} of ${entries.length} themes`,
         }),
     ]);
     if (hasActiveFilters(uiState)) {
@@ -1389,7 +1399,7 @@ function renderScope(settings, host, agents) {
         content.append(el('div', {
             class: 'rat-callout',
             'data-tone': 'warning',
-            text: `${host.reason}. Tracker overrides are unavailable.`,
+            text: t`${hostReason(host)}. Tracker overrides are unavailable.`,
         }));
         return;
     }
@@ -1445,13 +1455,16 @@ function renderScope(settings, host, agents) {
         const agentList = el('ul', { class: 'rat-agent-list' });
         for (const report of reports) {
             agentList.append(el('li', {}, [
-                el('span', { text: report.agentName || report.agentId }),
+                el('span', {
+                    text: report.agentName || report.agentId,
+                    'data-i18n-ignore': report.agentName === TEMPLATE_LABELS[templateId] ? null : '',
+                }),
                 statusBadge(report.status),
             ]));
         }
         const agentDetail = templateAgents.length > 1
             ? el('details', { class: 'rat-agent-details' }, [
-                el('summary', { text: `${templateAgents.length} installed agents` }),
+                el('summary', { text: t`${templateAgents.length} installed agents` }),
                 agentList,
             ])
             : agentList;
@@ -1505,8 +1518,8 @@ function renderScope(settings, host, agents) {
                     el('h4', { id: titleId, text: label }),
                     el('p', {
                         text: templateAgents.length === 1
-                            ? '1 installed agent'
-                            : `${templateAgents.length} installed agents`,
+                            ? t`1 installed agent`
+                            : t`${templateAgents.length} installed agents`,
                     }),
                 ]),
                 statusBadge(worst),
@@ -1563,29 +1576,29 @@ function importThemes() {
             if (!plan.accepted.length) {
                 const reason = plan.rejected[0]
                     ? `${plan.rejected[0].slug}: ${plan.rejected[0].reason}`
-                    : 'No supported themes were present.';
-                setResult({ tone: 'warning', text: `No themes were imported. ${reason}` }, { notify: true });
+                    : t`No supported themes were present.`;
+                setResult({ tone: 'warning', text: t`No themes were imported. ${reason}`, names: Boolean(plan.rejected[0]) }, { notify: true });
                 return null;
             }
 
             const describe = (slugs) => {
                 const names = slugs.slice(0, 8).map(slug => plan.themes[slug]?.name ?? slug);
-                if (slugs.length > names.length) names.push(`and ${slugs.length - names.length} more`);
-                return names.join(', ');
+                const list = names.join(', ');
+                return slugs.length > names.length ? t`${list} and ${slugs.length - names.length} more` : list;
             };
             const rejected = plan.rejected.slice(0, 4)
                 .map(item => `${item.slug}: ${item.reason}`)
                 .join(' ');
             const summary = [
-                `Ready to import ${plan.accepted.length}: ${describe(plan.accepted)}.`,
+                t`Ready to import: ${plan.accepted.length} (${describe(plan.accepted)}).`,
                 plan.overwritten.length
-                    ? `This will replace ${plan.overwritten.length} existing theme(s): ${describe(plan.overwritten)}.`
+                    ? t`Existing themes to replace: ${plan.overwritten.length} (${describe(plan.overwritten)}).`
                     : '',
                 plan.rejected.length
-                    ? `${plan.rejected.length} rejected. ${rejected}${plan.rejected.length > 4 ? ' More were rejected.' : ''}`
+                    ? `${t`Rejected: ${plan.rejected.length}.`} ${rejected}${plan.rejected.length > 4 ? ` ${t`More were rejected.`}` : ''}`
                     : '',
             ].filter(Boolean).join(' ');
-            const confirmed = await confirmAction('Import custom themes?', summary, 'Import themes');
+            const confirmed = await confirmAction(t`Import custom themes?`, summary, translate('Import themes', 'scoped.regex_themes.import_themes'));
             if (!confirmed) {
                 setResult({ tone: 'neutral', text: 'No custom themes were imported.' });
                 return null;
@@ -1594,9 +1607,11 @@ function importThemes() {
             const after = updateSettings({ customThemes: plan.themes });
             setResult({
                 tone: plan.rejected.length ? 'warning' : 'success',
-                text: `Imported ${plan.accepted.length} custom theme(s)`
-                    + `${plan.overwritten.length ? `; replaced ${plan.overwritten.length}` : ''}`
-                    + `${plan.rejected.length ? `; rejected ${plan.rejected.length}` : ''}.`,
+                text: [
+                    t`Imported themes: ${plan.accepted.length}`,
+                    plan.overwritten.length ? t`Replaced themes: ${plan.overwritten.length}` : '',
+                    plan.rejected.length ? t`Rejected themes: ${plan.rejected.length}` : '',
+                ].filter(Boolean).join(' · '),
             }, { notify: true });
             return after;
         });
@@ -1615,8 +1630,8 @@ function removeCustomTheme(slug) {
         const confirmed = await confirmAction(
             'Remove custom theme?',
             inUse
-                ? `${theme.name ?? slug} is currently selected. Removing it will change those selections to the original style.`
-                : `Remove ${theme.name ?? slug} from this browser?`,
+                ? t`${theme.name ?? slug} is currently selected. Removing it will change those selections to the original style.`
+                : t`Remove ${theme.name ?? slug} from this browser?`,
             'Remove theme',
         );
         if (!confirmed) {
@@ -1626,7 +1641,7 @@ function removeCustomTheme(slug) {
         const customThemes = { ...settings.customThemes };
         delete customThemes[slug];
         updateSettings({ customThemes });
-        setResult({ tone: 'success', text: `Removed ${theme.name ?? slug}.` });
+        setResult({ tone: 'success', text: t`Removed ${theme.name ?? slug}.` });
         return true;
     });
 }
@@ -1662,10 +1677,10 @@ function renderMaintenance(settings, host, agents) {
     if (customThemes.length) {
         for (const theme of customThemes) {
             customList.append(el('div', { class: 'rat-custom-row' }, [
-                el('span', { text: theme.name ?? theme.slug }),
+                el('span', { text: theme.name ?? theme.slug, 'data-i18n-ignore': '' }),
                 button('Remove', () => removeCustomTheme(theme.slug), {
                     focusKey: `remove-custom-${theme.slug}`,
-                    ariaLabel: `Remove custom theme ${theme.name ?? theme.slug}`,
+                    ariaLabel: t`Remove custom theme ${theme.name ?? theme.slug}`,
                 }),
             ]));
         }

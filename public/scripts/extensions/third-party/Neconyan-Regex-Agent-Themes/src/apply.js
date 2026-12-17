@@ -16,6 +16,7 @@ import { getStock } from './stock.js';
 import { getTheme } from './themes/index.js';
 import { getSettings, resolveThemeSlug, updateSettings } from './settings.js';
 import { loadHost, repaintMessagesForAgents } from './host.js';
+import { uiText } from '../../../../ui-text.js';
 
 let writeTail = Promise.resolve();
 
@@ -206,7 +207,7 @@ async function applyToAgentUnlocked(agent, {
     if (unavailable.length > 0) {
         return {
             ok: false,
-            reason: 'required tracker scripts are missing or changed upstream',
+            reason: uiText('required tracker scripts are missing or changed upstream'),
             blocked: unavailable.map(entry => ({ ...entry })),
         };
     }
@@ -218,7 +219,7 @@ async function applyToAgentUnlocked(agent, {
     if (!force && blocked.length > 0) {
         return {
             ok: false,
-            reason: 'changed outside this extension',
+            reason: uiText('changed outside this extension'),
             blocked: blocked.map(entry => ({ ...entry })),
         };
     }
@@ -345,7 +346,7 @@ async function revertAgentUnlocked(agent, {
     if (plan.blocked.length > 0) {
         return {
             ok: false,
-            reason: 'changed after this extension applied',
+            reason: uiText('changed after this extension applied'),
             blocked: plan.blocked,
         };
     }

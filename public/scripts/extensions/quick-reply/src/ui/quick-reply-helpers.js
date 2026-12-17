@@ -1,5 +1,5 @@
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../../popup.js';
-import { translate } from '../../../../i18n.js';
+import { t, translate } from '../../../../i18n.js';
 import { formatLocaleSlots } from '../../../../localization-format.js';
 import {
     DEFAULT_CUSTOM_SET_NAME,
@@ -117,7 +117,7 @@ export function createQuickReplyBuilderDom({ setNames = [], defaultSetName = DEF
     const names = [...setNames];
     const hasNewSet = names.some(name => name.toLowerCase() === newSetName.toLowerCase());
     if (!hasNewSet) {
-        const option = /** @type {HTMLOptionElement} */ (el('option', { text: `${newSetName} (new set)` }));
+        const option = /** @type {HTMLOptionElement} */ (el('option', { text: t`${newSetName} (new set)` }));
         option.value = newSetName;
         setSelect.append(option);
     }
@@ -146,6 +146,7 @@ export function createQuickReplyBuilderDom({ setNames = [], defaultSetName = DEF
         for (const option of modeFieldset.querySelectorAll('.qr--builder-mode')) {
             option.classList.toggle('qr--isSelected', /** @type {HTMLInputElement} */ (option.querySelector('input')).checked);
         }
+        previewButton.toggleAttribute('data-i18n-ignore', Boolean(labelInput.value.trim()));
         previewButton.textContent = labelInput.value.trim() || 'Your button';
         previewButton.classList.toggle('qr--isPlaceholder', !labelInput.value.trim());
     };
@@ -227,7 +228,7 @@ export function createQuickReplyTemplatePickerDom({ onAdd }) {
 
         const addButton = el('button', {
             className: 'menu_button menu_button_primary qr--template-add',
-            attrs: { type: 'button', 'aria-label': `Add the ${template.name} set` },
+            attrs: { type: 'button', 'aria-label': t`Add the ${template.name} set` },
         });
         addButton.append(el('i', { className: 'fa-solid fa-plus', attrs: { 'aria-hidden': 'true' } }), el('span', { text: 'Add set' }));
         addButton.addEventListener('click', async () => {
@@ -238,7 +239,7 @@ export function createQuickReplyTemplatePickerDom({ onAdd }) {
                 result = await onAdd(template);
             } catch (error) {
                 console.error('[Quick Reply] Could not add a ready-made set', error);
-                toastr.error(`Could not add '${template.name}'. Try again.`);
+                toastr.error(t`Could not add '${template.name}'. Try again.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
                 result = false;
             }
             if (result === false) {
@@ -251,7 +252,7 @@ export function createQuickReplyTemplatePickerDom({ onAdd }) {
         head.append(addButton);
         card.append(head);
 
-        const replies = el('ul', { className: 'qr--template-replies', attrs: { 'aria-label': `Buttons in ${template.name}` } });
+        const replies = el('ul', { className: 'qr--template-replies', attrs: { 'aria-label': t`Buttons in ${template.name}` } });
         for (const reply of template.replies) {
             const item = el('li', { className: 'qr--template-reply', attrs: { title: reply.title } });
             item.append(el('i', { className: `fa-solid ${reply.icon}`, attrs: { 'aria-hidden': 'true' } }), el('span', { text: reply.label }));

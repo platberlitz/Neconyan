@@ -360,7 +360,7 @@ export function buildColoredPromptPreview() {
     const narrator = getNarratorVisual(settings, applyThemeReadabilityAndBrightness);
     if (!entries.length && !narrator) return '<span style="opacity:0.5">(no characters)</span>';
     return [
-        ...entries.map(v => `<span style="color:${getEntryEffectiveColor(v)}">${escapeHtml(v.name)}</span>`),
+        ...entries.map(v => `<span style="color:${getEntryEffectiveColor(v)}" data-i18n-ignore>${escapeHtml(v.name)}</span>`),
         ...(narrator ? [`<span style="color:${narrator.color}">Narration</span>`] : []),
     ].join(', ');
 }

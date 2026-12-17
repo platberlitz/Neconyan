@@ -6,6 +6,7 @@ import { MAX_REGISTRY_IDENTITY_LENGTH, applyGroupProfile, isReservedCharacterIde
 import { createRestoreSnapshot, showUndoToast } from './history.js';
 import { applyLiveColorChangesFromSnapshot, captureEffectiveColorSnapshot, commit, repaintDomAfterCharacterDataChange } from './live-colors.js';
 import { callLLMWithProfile } from './llm.js';
+import { keepNames, t, translate, viewingModeName } from './localize.js';
 import { injectPrompt } from './prompts.js';
 import { createPerceptualConflictReport } from './perceptual-conflicts.js';
 import { NARRATOR_VISUAL_ID, getNarratorVisual, setNarratorStyle } from './narrator-style.js';
@@ -86,17 +87,15 @@ export function getKeptKeys(keys = Object.keys(characterColors)) {
     return list.filter(key => isKeptCharacter(key));
 }
 
-export function buildKeepAwareRemovalMessage(actionLabel, removedCount, keptCount, itemLabel = 'character') {
-    const removedText = `${actionLabel} ${removedCount} ${itemLabel}${removedCount !== 1 ? 's' : ''}`;
-    if (!keptCount) return `${removedText}.`;
-    return `${removedText}, kept ${keptCount} pinned character${keptCount !== 1 ? 's' : ''}.`;
+export function buildKeepAwareRemovalMessage(removedText, keptCount) {
+    return keptCount ? `${removedText} ${t`Pinned characters kept: ${keptCount}.`}` : removedText;
 }
 
 export function pruneExpandedCharacterRows() {
     setExpandedCharacterRows(new Set([...expandedCharacterRows].filter(key => characterColors[key])));
 }
 
-export function removeCharacterKeys(keys, { actionLabel, itemLabel = 'character', emptyMessage, blockedMessage, onComplete } = {}) {
+export function removeCharacterKeys(keys, { describeRemoved = count => t`Characters removed: ${count}.`, emptyMessage, blockedMessage, onComplete } = {}) {
     const candidates = [...new Set((Array.isArray(keys) ? keys : [keys]).map(key => String(key ?? '').trim().toLowerCase()).filter(Boolean))]
         .filter(key => characterColors[key]);
     if (!candidates.length) {
@@ -122,7 +121,7 @@ export function removeCharacterKeys(keys, { actionLabel, itemLabel = 'character'
     commit();
     repaintDomAfterCharacterDataChange(0);
     if (typeof onComplete === 'function') onComplete({ removedKeys, keptKeys });
-    showUndoToast(buildKeepAwareRemovalMessage(actionLabel || 'Removed', removedKeys.length, keptKeys.length, itemLabel), restore);
+    showUndoToast(buildKeepAwareRemovalMessage(describeRemoved(removedKeys.length), keptKeys.length), restore);
     return { removed: removedKeys.length, kept: keptKeys.length, skipped: keptKeys, removedKeys };
 }
 
@@ -237,7 +236,7 @@ function getConflictSurfaceColor() {
 
 export function getPerceptualConflictReport(options = {}) {
     const narrator = getNarratorVisual(settings, applyThemeReadabilityAndBrightness);
-    const conflictVisuals = narrator ? [narrator] : [];
+    const conflictVisuals = narrator ? [{ ...narrator, label: translate('Narration') }] : [];
     const entries = getIncludedCharacterEntries().sort(([left], [right]) => compareCodePoints(left, right));
     for (const [key, value] of entries) {
         const entry = value && typeof value === 'object' ? value : {};
@@ -289,10 +288,10 @@ export function getPerceptualConflictReport(options = {}) {
             };
             const gradientOverlap = conflict.samples.left.position !== 0 || conflict.samples.right.position !== 0;
             conflict.reasons = [
-                `${conflict.level === 'strong' ? 'Very small' : 'Small'} perceptual distance (Delta E ${conflict.deltaE}).`,
+                t`${conflict.level === 'strong' ? translate('Very small') : translate('Small')} perceptual distance (Delta E ${conflict.deltaE}).`,
                 gradientOverlap
-                    ? `Closest gradient samples occur near ${Math.round(conflict.samples.left.position)}% and ${Math.round(conflict.samples.right.position)}%.`
-                    : 'Primary colors are perceptually close.',
+                    ? t`Closest gradient samples occur near ${Math.round(conflict.samples.left.position)}% and ${Math.round(conflict.samples.right.position)}%.`
+                    : t`Primary colors are perceptually close.`,
             ];
         });
         const readabilityIssues = [];
@@ -313,9 +312,9 @@ export function getPerceptualConflictReport(options = {}) {
                     left: { ...readability.sample },
                     right: { offset: 0, position: 0, color: readability.surface },
                 },
-                narration: `${readability.label} does not meet normal-text contrast under ${mode.mode === 'none' ? 'normal color vision' : `${mode.mode} simulation`} (${readability.minimumRatio}:1).`,
+                narration: t`${readability.label} does not meet normal-text contrast (${readability.minimumRatio}:1). Viewing mode: ${mode.mode === 'none' ? translate('Normal color vision') : t`${viewingModeName(mode.mode)} simulation`}.`,
                 readability: { left: readability, right: null },
-                reasons: [`Minimum text contrast is ${readability.minimumRatio}:1; normal text requires 4.5:1.`],
+                reasons: [t`Minimum text contrast is ${readability.minimumRatio}:1; normal text requires 4.5:1.`],
             });
         }
         mode.readabilityIssues = readabilityIssues;
@@ -630,7 +629,7 @@ export function saveColorPreset() {
     if (!persistPresets(presets)) return;
     nameInput.value = '';
     refreshPresetDropdown();
-    toast.success(`Preset "${escapeHtml(name)}" saved`);
+    keepNames(toast.success(t`Preset "${escapeHtml(name)}" saved`));
 }
 
 export function loadColorPreset() {
@@ -667,7 +666,7 @@ export function loadColorPreset() {
     }
     if (changed) applyLiveColorChangesFromSnapshot(snapshot, changedKeys);
     commit({ history: changed });
-    toast.success(`Preset "${escapeHtml(name)}" loaded`);
+    keepNames(toast.success(t`Preset "${escapeHtml(name)}" loaded`));
 }
 
 export function deleteColorPreset(reviewedName = '') {
@@ -682,7 +681,7 @@ export function deleteColorPreset(reviewedName = '') {
     delete presets[name];
     if (!persistPresets(presets)) return;
     refreshPresetDropdown();
-    toast.success(`Preset "${escapeHtml(name)}" deleted`);
+    keepNames(toast.success(t`Preset "${escapeHtml(name)}" deleted`));
 }
 
 // Phase 5C: Custom palettes
@@ -702,6 +701,7 @@ export function refreshPresetDropdown() {
         const option = document.createElement('option');
         option.value = name;
         option.textContent = name;
+        option.setAttribute('data-i18n-ignore', '');
         select.appendChild(option);
     }
     if (previousValue && names.includes(previousValue)) select.value = previousValue;
@@ -1010,7 +1010,7 @@ export async function generateCustomPaletteFromWords(inputName = '', inputNotes 
     }
     const notes = String(inputNotes || inlineInputs.notes || '');
     if (existingName && !shouldOverwritePalette()) {
-        toast.warning(`Custom palette "${escapeHtml(name)}" exists. Enable "Allow replacing an existing palette" to replace it.`);
+        keepNames(toast.warning(t`Custom palette "${escapeHtml(name)}" exists. Enable "Allow replacing an existing palette" to replace it.`));
         return;
     }
     const originalPalette = existingName ? JSON.stringify(customs[existingName]) : null;
@@ -1033,7 +1033,7 @@ export async function generateCustomPaletteFromWords(inputName = '', inputNotes 
     if ((!existingName && latestResolution.existingName)
         || (existingName && (!latestResolution.existingName
             || JSON.stringify(latestCustoms[latestResolution.existingName]) !== originalPalette))) {
-        toast.warning(`Custom palette "${escapeHtml(name)}" changed while it was being generated. Review it and try again.`);
+        keepNames(toast.warning(t`Custom palette "${escapeHtml(name)}" changed while it was being generated. Review it and try again.`));
         return;
     }
     const targetName = latestResolution.existingName || latestResolution.name;
@@ -1041,8 +1041,9 @@ export async function generateCustomPaletteFromWords(inputName = '', inputNotes 
     saveCustomPalettes(latestCustoms);
     setCustomPaletteMetaEntry(targetName, { source, notes: notes.trim(), createdAt: Date.now() });
     refreshPaletteDropdown();
-    const label = source === 'llm' ? 'LLM-enhanced' : (source === 'hybrid-fallback' ? 'local fallback' : 'local');
-    toast.success(`Custom palette "${escapeHtml(targetName)}" saved (${label})`);
+    const label = source === 'llm' ? translate('LLM-enhanced')
+        : (source === 'hybrid-fallback' ? translate('local fallback', 'scoped.dialogue_colors.palette_fallback') : translate('local', 'scoped.dialogue_colors.palette_local'));
+    keepNames(toast.success(t`Custom palette "${escapeHtml(targetName)}" saved (${label})`));
 }
 
 export function saveCustomPalette() {
@@ -1056,14 +1057,14 @@ export function saveCustomPalette() {
     const colors = [...new Set(Object.values(characterColors).map(c => normalizeHexColor(getEntryEffectiveColor(c), null)).filter(Boolean))];
     if (!colors.length) { toast.warning('No characters to save palette from'); return; }
     if (existingName && !shouldOverwritePalette()) {
-        toast.warning(`Custom palette "${escapeHtml(name)}" exists. Enable "Allow replacing an existing palette" to replace it.`);
+        keepNames(toast.warning(t`Custom palette "${escapeHtml(name)}" exists. Enable "Allow replacing an existing palette" to replace it.`));
         return;
     }
     customs[name] = colors;
     saveCustomPalettes(customs);
     setCustomPaletteMetaEntry(name, { source: 'heuristic', notes: '', createdAt: Date.now() });
     refreshPaletteDropdown();
-    toast.success(`Custom palette "${escapeHtml(name)}" saved`);
+    keepNames(toast.success(t`Custom palette "${escapeHtml(name)}" saved`));
 }
 
 export function deleteCustomPalette(reviewedName = '') {
@@ -1080,7 +1081,7 @@ export function deleteCustomPalette(reviewedName = '') {
     invalidateThemeCache();
     refreshPaletteDropdown();
     injectPrompt();
-    toast.success(`Custom palette "${escapeHtml(paletteName)}" deleted`);
+    keepNames(toast.success(t`Custom palette "${escapeHtml(paletteName)}" deleted`));
 }
 
 // Phase 5D: Color harmony suggestions
@@ -1106,6 +1107,7 @@ export function refreshPaletteDropdown() {
             const option = document.createElement('option');
             option.value = `custom:${name}`;
             option.textContent = name;
+            option.setAttribute('data-i18n-ignore', '');
             customGroup.appendChild(option);
         }
         select.appendChild(customGroup);
@@ -1146,10 +1148,10 @@ export function showHarmonyPopup(key, anchorEl) {
     popup.className = 'dc-harmony-popup';
     popup.setAttribute('role', 'dialog');
     popup.setAttribute('aria-modal', 'false');
-    popup.setAttribute('aria-label', `Color harmony suggestions for ${char.name}`);
+    popup.setAttribute('aria-label', t`Color harmony suggestions for ${char.name}`);
     popup.style.left = '0px';
     popup.style.top = '0px';
-    popup.innerHTML = suggestions.map(s => `<button type="button" class="dc-harmony-swatch" data-color="${s.color}" aria-label="Use ${s.label} color ${s.color}" title="${s.label}: ${s.color}" style="--dc-harmony-color:${s.color};"><span>${s.label}</span></button>`).join('');
+    popup.innerHTML = suggestions.map(s => `<button type="button" class="dc-harmony-swatch" data-color="${s.color}" aria-label="${escapeHtml(t`Use ${translate(s.label)} color ${s.color}`)}" title="${escapeHtml(`${translate(s.label)}: ${s.color}`)}" style="--dc-harmony-color:${s.color};"><span>${s.label}</span></button>`).join('');
     const popupHost = anchorEl.closest('#dc-ext') || document.body;
     popupHost.appendChild(popup);
     let closed = false;

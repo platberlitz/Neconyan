@@ -3,6 +3,7 @@ import { getPreviewString } from './index.js';
 import { saveTtsProviderSettings } from './index.js';
 export { SystemTtsProvider };
 import { t } from '../../i18n.js';
+import { uiText } from '../../ui-text.js';
 
 /**
  * Chunkify
@@ -187,6 +188,7 @@ class SystemTtsProvider {
                         voice_id: SystemTtsProvider.BROWSER_DEFAULT_VOICE_ID,
                         preview_url: false,
                         lang: navigator.language || 'en-US',
+                        translatable: true,
                     };
                     resolve([defaultVoice]);
                 } else {
@@ -201,7 +203,7 @@ class SystemTtsProvider {
 
     previewTtsVoice(voiceId) {
         if (!('speechSynthesis' in window)) {
-            throw new Error('Speech synthesis API is not supported');
+            throw new Error(uiText('Speech synthesis API is not supported'));
         }
 
         let voice = null;
@@ -270,7 +272,7 @@ class SystemTtsProvider {
 
     async generateTts(text, voiceId) {
         if (!('speechSynthesis' in window)) {
-            throw 'Speech synthesis API is not supported';
+            throw uiText('Speech synthesis API is not supported');
         }
 
         const silence = await fetch('/sounds/silence.mp3');

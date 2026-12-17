@@ -84,7 +84,7 @@ class SpeechT5TtsProvider {
             $('#speecht5_tts_speaker').append($('<option>', {
                 value: speaker.voice_id,
                 text: speaker.name,
-            }));
+            }).attr('data-i18n-ignore', ''));
         }
 
         $('#speecht5_tts_speaker').val(this.settings.speaker);
@@ -111,7 +111,7 @@ class SpeechT5TtsProvider {
             $('#speecht5_tts_speaker').append($('<option>', {
                 value: speaker.voice_id,
                 text: speaker.name,
-            }));
+            }).attr('data-i18n-ignore', ''));
             $('#speecht5_tts_speaker').val(speaker.name);
             this.onSettingsChange();
         });

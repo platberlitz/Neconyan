@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { SETTINGS_KEY } from '../src/core.js';
 import { checkMeowerReceipts } from './job-receipts.js';
-import { MAX_STORE_BYTES, HOST_STORE_NAME, HOST_PLUGIN_MARKER, encodedLimit, migrateLegacy, parseBytes, sizeOf, storeFrom } from '../src/storage-format.js';
+import { MAX_STORE_BYTES, HOST_STORE_NAME, HOST_PLUGIN_MARKER, STORE_TOO_LARGE, encodedLimit, migrateLegacy, parseBytes, sizeOf, storeFrom } from '../src/storage-format.js';
 import { withRoleplayAccount } from '../../../../../../src/roleplay-store.js';
 import { fsyncDirectorySync } from '../../../../../../src/util.js';
 
@@ -107,7 +107,7 @@ function markServerStorage(directory) {
 }
 
 function saveStore(directory, store, previous) {
-    const bytes = `${sizeOf(store, MAX_STORE_BYTES - 1, 'The Meower store (128 MiB limit)')}\n`;
+    const bytes = `${sizeOf(store, MAX_STORE_BYTES - 1, STORE_TOO_LARGE)}\n`;
     const current = path.join(directory, 'store.json');
     let pending;
     let backup;
@@ -175,7 +175,7 @@ async function writeLocked(directories, account, stamp, produce) {
             const store = storeFrom({ ...draft.store, revision: current.store.revision + 1 }, { strict: true }).store;
             const envelope = { ...store, account, jobReceipts: draft.receipts };
             const { unused } = checkMeowerReceipts(draft.receipts);
-            sizeOf(envelope, MAX_STORE_BYTES - 1 - unused, 'The Meower store including reserved job receipts');
+            sizeOf(envelope, MAX_STORE_BYTES - 1 - unused, 'The Meower store including reserved job receipts is too large to save safely.');
             markServerStorage(directories.files);
             // Persist the imported revision first so even the first committed save has a private backup.
             if (current.previous === null) current.previous = saveStore(directory, current.store, null);

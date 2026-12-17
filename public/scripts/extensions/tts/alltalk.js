@@ -480,6 +480,7 @@ class AllTalkTtsProvider {
                 for (let voice of this.rvcVoices) {
                     const option = document.createElement('option');
                     option.value = voice.voice_id;
+                    if (voice.voice_id !== 'Disabled') option.setAttribute('data-i18n-ignore', '');
                     option.textContent = voice.name;
                     if (voice.voice_id === this.settings.rvc_character_voice) {
                         option.selected = true;
@@ -498,6 +499,7 @@ class AllTalkTtsProvider {
                 for (let voice of this.rvcVoices) {
                     const option = document.createElement('option');
                     option.value = voice.voice_id;
+                    if (voice.voice_id !== 'Disabled') option.setAttribute('data-i18n-ignore', '');
                     option.textContent = voice.name;
                     if (voice.voice_id === this.settings.rvc_narrator_voice) {
                         option.selected = true;
@@ -530,6 +532,7 @@ class AllTalkTtsProvider {
             this.settings.modelsAvailable.forEach(model => {
                 const option = document.createElement('option');
                 option.value = model.name;
+                option.setAttribute('data-i18n-ignore', '');
                 option.textContent = model.name; // Use model name directly
                 option.selected = model.name === this.settings.currentModel;
                 modelSelect.appendChild(option);
@@ -587,6 +590,7 @@ class AllTalkTtsProvider {
             for (let voice of this.voices) {
                 const option = document.createElement('option');
                 option.value = voice.voice_id;
+                option.setAttribute('data-i18n-ignore', '');
                 option.textContent = voice.name;
                 narratorVoiceSelect.appendChild(option);
             }

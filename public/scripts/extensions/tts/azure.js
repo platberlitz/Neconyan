@@ -1,5 +1,7 @@
 import { event_types, eventSource, getRequestHeaders } from '../../../script.js';
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
+import { formatLocaleSlots } from '../../localization-format.js';
+import { uiText } from '../../ui-text.js';
 import { getPreviewString, saveTtsProviderSettings } from './index.js';
 export { AzureTtsProvider };
 
@@ -116,7 +118,7 @@ class AzureTtsProvider {
             voice => voice.name == voiceName,
         )[0];
         if (!match) {
-            throw `TTS Voice name ${voiceName} not found`;
+            throw formatLocaleSlots(uiText('TTS Voice name ${0} not found'), String(voiceName));
         }
         return match;
     }
@@ -181,11 +183,11 @@ class AzureTtsProvider {
 
     async fetchTtsGeneration(text, voiceId) {
         if (!secret_state[SECRET_KEYS.AZURE_TTS]) {
-            throw new Error('Azure TTS API Key not set');
+            throw new Error(uiText('Azure TTS API Key not set'));
         }
 
         if (!this.settings.region) {
-            throw new Error('Azure TTS region not set');
+            throw new Error(uiText('Azure TTS region not set'));
         }
 
         const response = await fetch('/api/azure/generate', {

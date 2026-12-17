@@ -12,6 +12,7 @@ export class MenuHeader extends MenuItem {
                 this.root = item;
                 item.classList.add('list-group-item');
                 item.classList.add('ctx-header');
+                item.setAttribute('data-i18n-ignore', '');
                 item.append(this.label);
             }
         }

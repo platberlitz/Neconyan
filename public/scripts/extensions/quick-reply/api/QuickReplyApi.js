@@ -3,8 +3,12 @@ import { QuickReplyContextLink } from '../src/QuickReplyContextLink.js';
 import { QuickReplySet } from '../src/QuickReplySet.js';
 import { QuickReplySettings } from '../src/QuickReplySettings.js';
 import { SettingsUi } from '../src/ui/SettingsUi.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
+import { uiText } from '../../../ui-text.js';
 import { onlyUnique } from '../../../utils.js';
 import { getUniqueQuickReplySetLinksBySetName, getUniqueQuickReplySetsByName, removeQuickReplySetLinksByName } from '../src/quick-reply-set-list.js';
+
+const setNotFoundError = name => new Error(formatLocaleSlots(uiText('No quick reply set with name "${0}" found.'), String(name)));
 
 export class QuickReplyApi {
     /** @type {QuickReplySettings} */ settings;
@@ -94,7 +98,7 @@ export class QuickReplyApi {
     toggleGlobalSet(name, isVisible = true) {
         const set = this.getSetByName(name);
         if (!set) {
-            throw new Error(`No quick reply set with name "${name}" found.`);
+            throw setNotFoundError(name);
         }
         if (this.settings.config.hasSet(set)) {
             this.settings.config.removeSet(set);
@@ -112,7 +116,7 @@ export class QuickReplyApi {
     addGlobalSet(name, isVisible = true) {
         const set = this.getSetByName(name);
         if (!set) {
-            throw new Error(`No quick reply set with name "${name}" found.`);
+            throw setNotFoundError(name);
         }
         this.settings.config.addSet(set, isVisible);
     }
@@ -125,7 +129,7 @@ export class QuickReplyApi {
     removeGlobalSet(name) {
         const set = this.getSetByName(name);
         if (!set) {
-            throw new Error(`No quick reply set with name "${name}" found.`);
+            throw setNotFoundError(name);
         }
         this.settings.config.removeSet(set);
     }
@@ -141,7 +145,7 @@ export class QuickReplyApi {
         if (!this.settings.chatConfig) return;
         const set = this.getSetByName(name);
         if (!set) {
-            throw new Error(`No quick reply set with name "${name}" found.`);
+            throw setNotFoundError(name);
         }
         if (this.settings.chatConfig.hasSet(set)) {
             this.settings.chatConfig.removeSet(set);
@@ -160,7 +164,7 @@ export class QuickReplyApi {
         if (!this.settings.chatConfig) return;
         const set = this.getSetByName(name);
         if (!set) {
-            throw new Error(`No quick reply set with name "${name}" found.`);
+            throw setNotFoundError(name);
         }
         this.settings.chatConfig.addSet(set, isVisible);
     }
@@ -174,7 +178,7 @@ export class QuickReplyApi {
         if (!this.settings.chatConfig) return;
         const set = this.getSetByName(name);
         if (!set) {
-            throw new Error(`No quick reply set with name "${name}" found.`);
+            throw setNotFoundError(name);
         }
         this.settings.chatConfig.removeSet(set);
     }
@@ -218,7 +222,7 @@ export class QuickReplyApi {
     } = {}) {
         const set = this.getSetByName(setName);
         if (!set) {
-            throw new Error(`No quick reply set with named "${setName}" found.`);
+            throw new Error(formatLocaleSlots(uiText('No quick reply set with named "${0}" found.'), String(setName)));
         }
         const qr = set.addQuickReply();
         qr.label = label ?? '';
@@ -329,7 +333,7 @@ export class QuickReplyApi {
             throw new Error(`No quick reply with label "${label}" in set "${setName}" found.`);
         }
         if (!set) {
-            throw new Error(`No quick reply set with name "${contextSetName}" found.`);
+            throw setNotFoundError(contextSetName);
         }
         const cl = new QuickReplyContextLink();
         cl.set = set;
@@ -351,7 +355,7 @@ export class QuickReplyApi {
             throw new Error(`No quick reply with label "${label}" in set "${setName}" found.`);
         }
         if (!set) {
-            throw new Error(`No quick reply set with name "${contextSetName}" found.`);
+            throw setNotFoundError(contextSetName);
         }
         qr.removeContextLink(set.name);
     }
@@ -424,7 +428,7 @@ export class QuickReplyApi {
     } = {}) {
         const set = this.getSetByName(name);
         if (!set) {
-            throw new Error(`No quick reply set with name "${name}" found.`);
+            throw setNotFoundError(name);
         }
         set.disableSend = disableSend ?? false;
         set.placeBeforeInput = placeBeforeInput ?? false;
@@ -442,7 +446,7 @@ export class QuickReplyApi {
     async deleteSet(name) {
         const set  = this.getSetByName(name);
         if (!set) {
-            throw new Error(`No quick reply set with name "${name}" found.`);
+            throw setNotFoundError(name);
         }
         const deleted = await set.delete();
         if (!deleted) {
@@ -494,7 +498,7 @@ export class QuickReplyApi {
     listQuickReplies(setName) {
         const set = this.getSetByName(setName);
         if (!set) {
-            throw new Error(`No quick reply set with name "${name}" found.`);
+            throw setNotFoundError(name);
         }
         return set.qrList.map(it => it.label);
     }

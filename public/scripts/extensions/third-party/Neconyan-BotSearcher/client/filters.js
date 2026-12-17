@@ -10,7 +10,8 @@
  * for them to be wrong.
  */
 
-import { el, setText } from './render.js';
+import { asWritten, el, setText } from './render.js';
+import { hostT } from './copy.js';
 import { FILTER_LIMITS, FILTER_TYPES } from '../shared/schema.js';
 
 const MAX_FILTERS = 16;
@@ -341,13 +342,13 @@ function renderChips(field, onChange) {
     for (const tag of field.tags) {
         const chip = el('span', 'sbbs-filter-chip');
         chip.setAttribute('role', 'listitem');
-        setText(chip, tag);
+        chip.append(asWritten(el('span', undefined, tag)));
 
         const remove = el('button', 'sbbs-filter-chip-remove');
         remove.type = 'button';
         // The tag itself is in the name, so screen-reader users are not left
         // with a list of identical "Remove" buttons.
-        remove.setAttribute('aria-label', `Remove tag ${tag}`);
+        remove.setAttribute('aria-label', hostT`Remove tag ${tag}`);
         setText(remove, '×');
         remove.addEventListener('click', () => {
             const index = [...field.tags].indexOf(tag);

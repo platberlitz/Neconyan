@@ -1,4 +1,6 @@
 import { getRequestHeaders, substituteParams } from '../../../script.js';
+import { formatLocaleSlots } from '../../localization-format.js';
+import { uiText } from '../../ui-text.js';
 import { getPreviewString, saveTtsProviderSettings, sanitizeId } from './index.js';
 
 export { OpenAITtsProvider };
@@ -181,12 +183,13 @@ class OpenAITtsProvider {
     }
 
     populateCharacterInstructions() {
-        const currentCharacters = $('.tts_voicemap_block_char span').map((i, el) => $(el).text()).get();
+        // Only names are marked; the default row's label is the app's own and may be translated.
+        const currentCharacters = $('.tts_voicemap_block_char span[data-i18n-ignore]').map((i, el) => $(el).text()).get();
 
         $('#openai-character-instructions').empty();
 
         for (const char of currentCharacters) {
-            if (char === 'SillyTavern System' || char === '[Default Voice]') continue;
+            if (char === 'SillyTavern System') continue;
 
             const sanitizedName = sanitizeId(char);
             const savedInstructions = this.settings.characterInstructions?.[char] || '';
@@ -198,6 +201,7 @@ class OpenAITtsProvider {
             instructionBlock.appendChild(textArea);
             instructionBlock.className = 'character-instructions';
             label.setAttribute('for', `openai_char_${sanitizedName}`);
+            label.setAttribute('data-i18n-ignore', '');
             label.innerText = `${char}:`;
             textArea.id = `openai_char_${sanitizedName}`;
             textArea.placeholder = 'e.g., "Speak cheerfully and energetically"';
@@ -235,7 +239,7 @@ class OpenAITtsProvider {
         const voice = OpenAITtsProvider.voices.find(voice => voice.voice_id === voiceName || voice.name === voiceName);
 
         if (!voice) {
-            throw `TTS Voice not found: ${voiceName}`;
+            throw formatLocaleSlots(uiText('TTS Voice not found: ${0}'), String(voiceName));
         }
 
         return voice;

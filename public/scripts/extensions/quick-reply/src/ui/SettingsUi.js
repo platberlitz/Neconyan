@@ -1,11 +1,15 @@
 import { Popup } from '../../../../popup.js';
-import { getSortableDelay } from '../../../../utils.js';
+import { t } from '../../../../i18n.js';
+import { shownError } from '../../../../shown-error.js';
+import { escapeHtml, getSortableDelay } from '../../../../utils.js';
 import { log, warn } from '../shared.js';
 import { QuickReply } from '../QuickReply.js';
 import { QuickReplySet } from '../QuickReplySet.js';
 import { getUniqueQuickReplySetsByName, removeQuickReplySetLinksByName } from '../quick-reply-set-list.js';
 import { QuickReplySettings } from '../QuickReplySettings.js';
 import { buildQuickReplyMessage, DEFAULT_CUSTOM_SET_NAME, getUniqueQuickReplySetName } from '../quick-reply-templates.js';
+
+const getReplaceSetQuestion = name => `${t`A Quick Reply Set named "${escapeHtml(name)}" already exists.`}<br>${t`Do you want to overwrite the existing Quick Reply Set?`}<br>${t`The existing set will be deleted. This cannot be undone.`}`;
 
 export class SettingsUi {
     /** @type {QuickReplySettings} */ settings;
@@ -311,7 +315,7 @@ export class SettingsUi {
     }
 
     async deleteQrSet() {
-        const confirmed = await Popup.show.confirm('Delete Quick Reply Set', `Are you sure you want to delete the Quick Reply Set "${this.currentQrSet.name}"?<br>This cannot be undone.`);
+        const confirmed = await Popup.show.confirm('Delete Quick Reply Set', `${t`Are you sure you want to delete the Quick Reply Set "${escapeHtml(this.currentQrSet.name)}"?`}<br>${t`This cannot be undone.`}`);
         if (confirmed) {
             if (await this.doDeleteQrSet(this.currentQrSet)) {
                 this.rerender();
@@ -340,7 +344,7 @@ export class SettingsUi {
         if (newName && newName.length > 0) {
             const existingSet = QuickReplySet.get(newName);
             if (existingSet) {
-                toastr.error(`A Quick Reply Set named "${newName}" already exists.`);
+                toastr.error(t`A Quick Reply Set named "${newName}" already exists.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
                 return;
             }
             const oldName = this.currentQrSet.name;
@@ -387,7 +391,7 @@ export class SettingsUi {
         if (name && name.length > 0) {
             const oldQrs = QuickReplySet.get(name);
             if (oldQrs) {
-                const replace = await Popup.show.confirm('Replace existing Quick Reply Set', `A Quick Reply Set named "${name}" already exists.<br>Do you want to overwrite the existing Quick Reply Set?<br>The existing set will be deleted. This cannot be undone.`);
+                const replace = await Popup.show.confirm('Replace existing Quick Reply Set', getReplaceSetQuestion(name));
                 if (replace) {
                     const idx = QuickReplySet.list.indexOf(oldQrs);
                     await this.doDeleteQrSet(oldQrs);
@@ -513,7 +517,7 @@ export class SettingsUi {
         await qrs.save();
         this.ensureShownOnBar(qrs);
         this.showSetInEditor(qrs);
-        toastr.success(`Added '${qrs.name}'. Its buttons are now above the message box.`);
+        toastr.success(t`Added '${qrs.name}'. Its buttons are now above the message box.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
         return qrs;
     }
 
@@ -540,11 +544,11 @@ export class SettingsUi {
     async addBuiltQuickReply({ label, mode, text, setName }) {
         let qrs = QuickReplySet.get(setName);
         if (qrs?.disableSend && mode !== 'send') {
-            toastr.warning(`'${qrs.name}' only puts text in the message box, so it cannot run this kind of button. Pick another set, or turn that set option off.`);
+            toastr.warning(t`'${qrs.name}' only puts text in the message box, so it cannot run this kind of button. Pick another set, or turn that set option off.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
             return false;
         }
         if (qrs?.injectInput && mode !== 'send') {
-            toastr.warning(`'${qrs.name}' adds what you typed to every button, which would break this kind of button. Pick another set, or turn that set option off.`);
+            toastr.warning(t`'${qrs.name}' adds what you typed to every button, which would break this kind of button. Pick another set, or turn that set option off.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
             return false;
         }
         const isNewSet = !qrs;
@@ -559,7 +563,7 @@ export class SettingsUi {
         await qrs.save();
         this.ensureShownOnBar(qrs);
         this.showSetInEditor(qrs);
-        toastr.success(`Added '${label}' to '${qrs.name}'.`);
+        toastr.success(t`Added '${label}' to '${qrs.name}'.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
         return true;
     }
 
@@ -574,7 +578,7 @@ export class SettingsUi {
             const text = await file.text();
             const props = JSON.parse(text);
             if (!Number.isInteger(props.version) || typeof props.name != 'string') {
-                toastr.error(`The file "${file.name}" does not appear to be a valid quick reply set.`);
+                toastr.error(t`The file "${file.name}" does not appear to be a valid quick reply set.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
                 warn(`The file "${file.name}" does not appear to be a valid quick reply set.`);
             } else {
                 /**@type {QuickReplySet}*/
@@ -583,7 +587,7 @@ export class SettingsUi {
                 qrs.init();
                 const oldQrs = QuickReplySet.get(props.name);
                 if (oldQrs) {
-                    const replace = await Popup.show.confirm('Replace existing Quick Reply Set', `A Quick Reply Set named "${props.name}" already exists.<br>Do you want to overwrite the existing Quick Reply Set?<br>The existing set will be deleted. This cannot be undone.`);
+                    const replace = await Popup.show.confirm('Replace existing Quick Reply Set', getReplaceSetQuestion(props.name));
                     if (replace) {
                         const idx = QuickReplySet.list.indexOf(oldQrs);
                         await this.doDeleteQrSet(oldQrs);
@@ -623,7 +627,7 @@ export class SettingsUi {
             }
         } catch (ex) {
             warn(ex);
-            toastr.error(`Could not import "${file.name}":\n\n${ex.message}`);
+            toastr.error(t`Could not import "${file.name}":\n\n${shownError(ex)}`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
         }
     }
 
@@ -643,7 +647,7 @@ export class SettingsUi {
         if (newName && newName.length > 0) {
             const existingSet = QuickReplySet.get(newName);
             if (existingSet) {
-                toastr.error(`A Quick Reply Set named "${newName}" already exists.`);
+                toastr.error(t`A Quick Reply Set named "${newName}" already exists.`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
                 return;
             }
             const newQrSet = QuickReplySet.from(this.currentQrSet.toJSON());

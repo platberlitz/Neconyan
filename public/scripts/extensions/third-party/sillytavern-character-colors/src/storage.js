@@ -7,6 +7,7 @@ import { isDangerousRegistryIdentity, isReservedCharacterIdentity, migrateLegacy
 import { createHistorySnapshot, parseHistorySnapshot, saveHistory, showUndoToast } from './history.js';
 import { analyzeJsonSource, inspectJsonValue } from './import-codec.js';
 import { applyLiveColorChangesFromSnapshot, captureEffectiveColorSnapshot, commit, flushColorStateSave } from './live-colors.js';
+import { t, translate } from './localize.js';
 import { normalizeNarratorStyle, setNarratorStyle } from './narrator-style.js';
 import { COLOR_THEMES, CUSTOM_PALETTE_KEY, CUSTOM_PALETTE_META_KEY, applyThemeReadabilityAndBrightness, buildCharacterEntry, deriveBaseColorFromEffectiveColor, getBaseColor, getCardCharacterNames, getPersonaName, getRepairedBaseLightnessWindow, invalidateThemeCache, normalizeCustomPalettes, syncAllEffectiveColors } from './palettes.js';
 import { injectPrompt } from './prompts.js';
@@ -2118,10 +2119,10 @@ export function getLegacyStorageKey() {
 
 export function getStorageLabelForKey(key) {
     const value = String(key || '');
-    if (value === 'dc_global') return 'Global shared colors';
-    if (value.startsWith('dc_chat_')) return `Chat colors (${value.slice('dc_chat_'.length)})`;
-    if (value.startsWith('dc_char_')) return `Card colors (${value.slice('dc_char_'.length)})`;
-    return `Stored colors (${value || 'unknown'})`;
+    if (value === 'dc_global') return t`Global shared colors`;
+    if (value.startsWith('dc_chat_')) return t`Chat colors (${value.slice('dc_chat_'.length)})`;
+    if (value.startsWith('dc_char_')) return t`Card colors (${value.slice('dc_char_'.length)})`;
+    return t`Stored colors (${value || translate('unknown')})`;
 }
 
 export function normalizeColorDataEntry(source) {
@@ -3835,8 +3836,8 @@ async function switchColorStorageScopeInternal(
             characterCount: descriptor.characterCount,
             descriptor,
             message: descriptor.exists
-                ? `${descriptor.label} is active with ${descriptor.characterCount} character${descriptor.characterCount === 1 ? '' : 's'}.`
-                : `${descriptor.label} is active with an empty color table.`,
+                ? t`${descriptor.label} is active. Characters: ${descriptor.characterCount}.`
+                : t`${descriptor.label} is active with an empty color table.`,
             refresh: { characterState: true, history: true, theme: true, ui: true, prompt: true, render: true, fonts: true },
             rollbackTransaction: transaction,
             appliedRecord,
@@ -4443,15 +4444,16 @@ function buildImportPreview(colors, profiles, importedSettings, customGradientPr
 
 function validateImportedCatalogIdentities(source, maximum, label) {
     const identities = new Map();
+    label = translate(label);
     for (const rawName of Object.keys(source || {})) {
         if (isDangerousRegistryIdentity(rawName)) {
-            return importError('reserved_identity', `Reserved ${label} name "${rawName}" is not allowed.`);
+            return importError('reserved_identity', t`Reserved ${label} name "${rawName}" is not allowed.`);
         }
         const identity = normalizeRegistryIdentity(rawName, maximum);
-        if (!identity) return importError('invalid_identity', `${label} name "${rawName}" is invalid.`);
+        if (!identity) return importError('invalid_identity', t`${label} name "${rawName}" is invalid.`);
         const existing = identities.get(identity);
         if (existing !== undefined) {
-            return importError('identity_collision', `${label} names "${existing}" and "${rawName}" normalize to the same identity.`);
+            return importError('identity_collision', t`${label} names "${existing}" and "${rawName}" normalize to the same identity.`);
         }
         identities.set(identity, rawName);
     }

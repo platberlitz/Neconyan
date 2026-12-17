@@ -5,6 +5,13 @@ await jest.unstable_mockModule('../public/script.js', () => ({
     substituteParams: value => value,
 }));
 
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    getCurrentLocale: () => 'en',
+    localizeMessage: text => text,
+    t: (strings, ...values) => strings.reduce((text, part, index) => text + values[index - 1] + part),
+    translate: text => text,
+}));
+
 await jest.unstable_mockModule('../public/scripts/popup.js', () => ({
     Popup: { show: { confirm: jest.fn(), input: jest.fn() } },
     POPUP_RESULT: { AFFIRMATIVE: 1 },
@@ -33,6 +40,12 @@ await jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommandPar
 
 await jest.unstable_mockModule('../public/scripts/utils.js', () => ({
     debounceAsync: fn => fn,
+    escapeHtml: str => String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;'),
     getSortableDelay: jest.fn(() => 0),
 }));
 
@@ -44,6 +57,7 @@ await jest.unstable_mockModule('../public/scripts/extensions/quick-reply/src/Qui
     QuickReplySettings: class QuickReplySettings {},
 }));
 
+const { Popup } = await import('../public/scripts/popup.js');
 const { SettingsUi } = await import('../public/scripts/extensions/quick-reply/src/ui/SettingsUi.js');
 const { QuickReplySet } = await import('../public/scripts/extensions/quick-reply/src/QuickReplySet.js');
 
@@ -125,6 +139,34 @@ describe('Quick Reply settings deletion', () => {
         expect(settings.chatConfig.setList).toEqual([createLink('Memory Sharding'), createLink('Chat Other')]);
         expect(settings.charConfig.setList).toEqual([createLink('Memory Sharding'), createLink('Character Other')]);
         expect(settings.save).not.toHaveBeenCalled();
+    });
+});
+
+describe('Quick Reply set names in questions', () => {
+    const name = '<img src="x"> & \'Co\'';
+    const escapedName = '&lt;img src=&quot;x&quot;&gt; &amp; &#39;Co&#39;';
+
+    test('escapes the name before asking to delete or replace a set', async () => {
+        const qrs = { name };
+        QuickReplySet.list.push(qrs);
+        Popup.show.confirm.mockReset().mockResolvedValue(false);
+        Popup.show.input.mockReset().mockResolvedValue(name);
+        try {
+            const ui = new SettingsUi({});
+            ui.currentQrSet = qrs;
+            await ui.deleteQrSet();
+            await ui.addQrSet();
+
+            const questions = Popup.show.confirm.mock.calls.map(call => call[1]);
+            expect(questions).toHaveLength(2);
+            for (const question of questions) {
+                expect(question).toContain(`"${escapedName}"`);
+                expect(question).not.toContain('<img');
+            }
+            expect(qrs.name).toBe(name);
+        } finally {
+            QuickReplySet.list.splice(QuickReplySet.list.indexOf(qrs), 1);
+        }
     });
 });
 

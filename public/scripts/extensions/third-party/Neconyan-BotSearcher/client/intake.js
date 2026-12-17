@@ -17,8 +17,9 @@
  * than implying that a card with an empty findings list is safe to run.
  */
 
-import { el, setLinkSafe, setText } from './render.js';
+import { asWritten, el, setLinkSafe, setText } from './render.js';
 import { formatLocaleSlots } from '../../../../localization-format.js';
+import { uiText } from '../../../../ui-text.js';
 import {
     cleanBytes,
     commitPreparedCardImport,
@@ -37,11 +38,12 @@ import { JANNY_BROWSER_SOURCES, botbooruAccountControl, jannyBrowserControl, sau
 import {
     additionalImportContents,
     bulkImportSummary,
+    cardName,
     cleanKeeps,
     cleanPlan,
     duplicateMessage,
-    formatCount,
     formatNumber,
+    hostT,
     importErrorMessage,
     INTAKE_COPY,
     intakeCompletionMessage,
@@ -51,18 +53,19 @@ import {
     intakeSections,
     intakeScanWarning,
     tokenFootprint,
+    translate,
     undoErrorMessage,
 } from './copy.js';
 
 /** Fields compared against an installed copy, in the order they are listed. */
 const COMPARED_FIELDS = Object.freeze([
-    ['description', 'description', 'description'],
-    ['personality', 'personality', 'personality'],
-    ['scenario', 'scenario', 'scenario'],
-    ['firstMessage', 'first_mes', 'first message'],
-    ['messageExample', 'mes_example', 'example messages'],
-    ['systemPrompt', 'system_prompt', 'system prompt'],
-    ['postHistoryInstructions', 'post_history_instructions', 'post-history instructions'],
+    ['description', 'description', 'Description'],
+    ['personality', 'personality', 'Personality'],
+    ['scenario', 'scenario', 'Scenario'],
+    ['firstMessage', 'first_mes', 'First message'],
+    ['messageExample', 'mes_example', 'Example messages'],
+    ['systemPrompt', 'system_prompt', 'System prompt'],
+    ['postHistoryInstructions', 'post_history_instructions', 'Post-history instructions'],
 ]);
 
 function context() {
@@ -171,7 +174,7 @@ export async function showIntake(container, request, onBack, options = {}) {
 
     // ---- identity ----
     const name = inside.name || request.card?.name || prepared.file.name;
-    body.append(el('h3', 'sbbs-intake-name', name));
+    body.append(asWritten(el('h3', 'sbbs-intake-name', name)));
 
     const identity = intakeIdentity(inside);
     if (identity) {
@@ -182,7 +185,8 @@ export async function showIntake(container, request, onBack, options = {}) {
     if (origin.length > 0) {
         const list = el('dl', 'sbbs-intake-origin');
         for (const row of origin) {
-            list.append(el('dt', undefined, row.label), el('dd', undefined, row.value));
+            // Each value is an outside word or a finished sentence.
+            list.append(el('dt', undefined, row.label), asWritten(el('dd', undefined, row.value)));
         }
         body.append(list);
     }
@@ -281,7 +285,7 @@ async function stage(request, signal, onStep, retained) {
  */
 async function importDirect(container, status, prepared, inside, request, onBack, screen, options) {
     const name = inside.name || request.card?.name || prepared.file.name;
-    container.append(el('h3', 'sbbs-intake-name', name));
+    container.append(asWritten(el('h3', 'sbbs-intake-name', name)));
     setText(status, 'Importing...');
 
     const bar = el('div', 'sbbs-detail-actions');
@@ -563,7 +567,7 @@ function nativeRecovery(request, error) {
         recovery.append(el(
             'p',
             undefined,
-            'Setting up JannyAI browser import under Extensions > BotSearcher lets the server fetch cards Cloudflare blocks.',
+            uiText('Setting up JannyAI browser import under Extensions > BotSearcher lets the server fetch cards Cloudflare blocks.'),
         ));
     }
     return recovery;
@@ -576,7 +580,7 @@ function originLine(request, inside) {
         rows.push({ label: 'Source', value: request.source.label });
     }
     if (request.file) {
-        rows.push({ label: 'Source', value: `Local file (${request.file.name})` });
+        rows.push({ label: 'Source', value: formatLocaleSlots(translate('Local file (${0})'), request.file.name) });
     }
     if (typeof request.card?.pageUrl === 'string' && request.card.pageUrl !== '') {
         rows.push({ label: 'Original address', value: request.card.pageUrl });
@@ -591,7 +595,7 @@ function originLine(request, inside) {
         rows.push({
             label: 'Creator in the card',
             value: reported && reported !== inside.creator
-                ? `${inside.creator} (the listing says ${reported})`
+                ? formatLocaleSlots(translate('${0} (the listing says ${1})'), inside.creator, reported)
                 : inside.creator,
         });
     }
@@ -682,12 +686,12 @@ function differencesFrom(installed, inside) {
 
     const entries = Array.isArray(data.character_book?.entries) ? data.character_book.entries.length : 0;
     if (typeof inside.lorebookEntries === 'number' && inside.lorebookEntries !== entries) {
-        differences.push('lorebook');
+        differences.push('Lorebook');
     }
 
     const greetings = Array.isArray(data.alternate_greetings) ? data.alternate_greetings.length : 0;
     if (typeof inside.alternateGreetings === 'number' && inside.alternateGreetings !== greetings) {
-        differences.push('set of alternate greetings');
+        differences.push('Alternate greetings');
     }
 
     return differences;
@@ -915,7 +919,7 @@ function actionBar(container, prepared, inside, found, duplicate, onBack, screen
             const label = el('label', undefined, INTAKE_COPY.installedCopy);
             label.htmlFor = matchSelect.id;
             for (const match of matches) {
-                const option = el('option', undefined, `${match.name} (${match.avatar})`);
+                const option = asWritten(el('option', undefined, `${match.name} (${match.avatar})`));
                 option.value = match.avatar;
                 matchSelect.append(option);
             }
@@ -1025,9 +1029,9 @@ function actionBar(container, prepared, inside, found, duplicate, onBack, screen
     } else if (removals.length === 0) {
         explanation.append(el('p', undefined, 'Clean import has nothing to remove from this card.'));
     } else {
-        explanation.append(el('p', undefined, `Clean import removes ${removals.join(', ')}.`));
+        explanation.append(el('p', undefined, hostT`Clean import removes: ${removals.join(' · ')}.`));
         if (keeps.length > 0) {
-            explanation.append(el('p', undefined, `It keeps ${keeps.join(', ')}.`));
+            explanation.append(el('p', undefined, hostT`It keeps: ${keeps.join(' · ')}.`));
         }
     }
     bar.append(explanation);
@@ -1096,7 +1100,6 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
     };
     const back = backButton(leaveOrStop);
     const bottomBack = backButton(leaveOrStop, 'sbbs-intake-back');
-    const translate = context().translate ?? (text => text);
     const batchTitle = el('h2', 'sbbs-intake-title', formatLocaleSlots(entries.length === 1
         ? translate('Import ${0} card', 'scoped.botsearcher.import_card_one')
         : translate('Import ${0} cards', 'scoped.botsearcher.import_cards'), formatNumber(entries.length)));
@@ -1110,7 +1113,8 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
     const list = el('ol', 'sbbs-bulk-list');
     const rows = entries.map(({ item, source }) => {
         const node = el('li', 'sbbs-bulk-row');
-        node.append(el('span', 'sbbs-bulk-name', item?.name || 'Untitled'));
+        const name = el('span', 'sbbs-bulk-name', cardName(item));
+        node.append(item?.name ? asWritten(name) : name);
         if (source?.label) {
             node.append(el('span', 'sbbs-bulk-source', source.label));
         }
@@ -1118,7 +1122,7 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
         outcome.setAttribute('role', 'status');
         const reviewButton = el('button', 'menu_button sbbs-bulk-review-card', INTAKE_COPY.batchReview);
         reviewButton.type = 'button';
-        reviewButton.setAttribute('aria-label', `${INTAKE_COPY.batchReview}: ${item?.name || 'Untitled'}`);
+        reviewButton.setAttribute('aria-label', `${translate(INTAKE_COPY.batchReview)}: ${cardName(item)}`);
         node.append(outcome, reviewButton);
         list.append(node);
         const row = { item, source, node, outcome, reviewButton, state: 'waiting', prepared: null, receipt: null };
@@ -1249,7 +1253,7 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
                 row.prepared = { file: staged.prepared.file, kind: staged.prepared.kind };
                 if (staged.found) {
                     row.state = staged.found.unknown ? 'unknown' : 'installed';
-                    setText(row.outcome, `${duplicateMessage(staged.found)} Not imported.`);
+                    setText(row.outcome, formatLocaleSlots(translate('${0} Not imported.'), duplicateMessage(staged.found)));
                 } else if (staged.inside.scan?.complete !== true) {
                     row.state = 'review';
                     setText(row.outcome, INTAKE_COPY.batchInspectionUnknown);
@@ -1323,7 +1327,7 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
                 row.receipt = null;
                 removed++;
                 if (screen.current()) {
-                    setText(row.outcome, 'Removed again');
+                    setText(row.outcome, translate('Removed again', 'scoped.botsearcher.removed_again'));
                 }
             } catch (error) {
                 if (signal.aborted) {
@@ -1333,13 +1337,13 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
                     row.receipt.canUndo = false;
                 }
                 if (screen.current()) {
-                    setText(row.outcome, `Still in your collection: ${undoErrorMessage(error)}`);
+                    setText(row.outcome, hostT`Still in your collection: ${undoErrorMessage(error)}`);
                 }
             }
         }
         removing = false;
         if (screen.current()) {
-            setText(status, `Removed ${removed} of ${formatCount(targets.length, 'imported card')}.`);
+            setText(status, hostT`Imported cards removed: ${removed} of ${targets.length}.`);
             updateControls();
             if (undo.hidden) {
                 back.focus();
@@ -1367,7 +1371,7 @@ async function stageWithRetry(request, signal, onStep, prepared) {
                 throw error;
             }
             const seconds = Math.min(wait, 120);
-            onStep(`Waiting ${formatCount(Math.ceil(seconds), 'second')} for the server's download limit...`);
+            onStep(hostT`Waiting for the server's download limit (${Math.ceil(seconds)} s)...`);
             await sleep(seconds * 1000, signal);
             onStep('Fetching...');
         }

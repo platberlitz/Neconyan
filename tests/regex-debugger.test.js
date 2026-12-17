@@ -59,7 +59,7 @@ describe('regex debugger escaping and selector safety', () => {
         await jest.unstable_mockModule('../public/scripts/utils.js', mockNames(utilNames, { ...primitives, escapeHtml, regexFromString }));
         await jest.unstable_mockModule('../public/scripts/extensions.js', mockNames(['extension_settings', 'getContext', 'renderExtensionTemplateAsync', 'saveMetadataDebounced', 'writeExtensionField'], { extension_settings: { regex: [] } }));
         await jest.unstable_mockModule('../public/scripts/popup.js', mockNames(['POPUP_RESULT', 'POPUP_TYPE', 'Popup', 'callGenericPopup'], { POPUP_RESULT: {}, POPUP_TYPE: {}, Popup: class {} }));
-        await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings.join(''), translate: text => text }));
+        await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings.join(''), translate: text => text, getCurrentLocale: () => 'en', localizeMessage: text => text }));
         await jest.unstable_mockModule('../public/scripts/group-chats.js', mockNames(['groups', 'saveGroupChat', 'selected_group'], { groups: [], selected_group: null }));
         await jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommandParser.js', () => ({ SlashCommandParser: { addCommandObject: jest.fn() } }));
         await jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommand.js', () => ({ SlashCommand: { fromProps: jest.fn() } }));

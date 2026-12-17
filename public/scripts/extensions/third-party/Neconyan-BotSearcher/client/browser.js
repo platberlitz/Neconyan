@@ -19,7 +19,8 @@ import {
     postRouted,
     thumbSrc,
 } from './api.js';
-import { el, setText, setImgSafe } from './render.js';
+import { asWritten, el, setText, setImgSafe } from './render.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
 import {
     getSettings, updateSettings, isSourceEnabled, rememberQuery, simpleModeActive, skipsReview,
     saveNamedSearch, removeNamedSearch, subscribeSettings, MAX_NAMED_SEARCH_NAME,
@@ -30,10 +31,11 @@ import { showDetail } from './detail.js';
 import { showBulkImport, showIntake } from './intake.js';
 import {
     availabilityCopy,
+    cardName,
     directRoutingNotice,
     emptyResultMessage,
-    formatCount,
     formatResultCount,
+    hostT,
     jannyCloudflareHint,
     jannyCloudflareHintTitle,
     listOnlyQueryNote,
@@ -42,6 +44,8 @@ import {
     searchUnavailableMessage,
     sortLabel,
     sourceStatLine,
+    tokenCount,
+    translate,
     unreachableReason,
     urlImportDisabledMessage,
     urlImportReadyMessage,
@@ -85,7 +89,9 @@ function mergedSourceEntry(usable) {
         id: ALL_SOURCES,
         // Lands mid-sentence ("Searching all sources...") and must not claim
         // more than the fan-out cap actually sends.
-        label: usable.length > MAX_FANOUT ? `the first ${MAX_FANOUT} sources` : 'all sources',
+        label: usable.length > MAX_FANOUT
+            ? formatLocaleSlots(translate('the first ${0} sources', 'scoped.botsearcher.first_sources'), MAX_FANOUT)
+            : translate('all sources', 'scoped.botsearcher.all_sources'),
         merged: members,
         clientHosts: [...new Set(members.flatMap((entry) => entry.clientHosts ?? []))],
         capabilities: {
@@ -617,7 +623,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
         // A source the server has in cooldown is still selectable, so say which
         // one it is rather than letting it look identical to a working one.
         setText(option, source.state === 'down'
-            ? `${source.label ?? source.id} (unavailable)`
+            ? formatLocaleSlots(translate('${0} (unavailable)', 'scoped.botsearcher.source_unavailable'), source.label ?? source.id)
             : (source.label ?? source.id));
         dom.source.append(option);
     }
@@ -763,7 +769,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
                 (state.mergedSorts ?? getSettings().sortBySource)[source.id] ?? source.capabilities?.sorts?.[0]])),
             sfwOnly: dom.sfw.checked, hideAi: dom.hideAi.checked,
         });
-        setText(dom.namedStatus, saved ? NAMED_SEARCH_COPY.saved : `${NAMED_SEARCH_COPY.invalid} ${NAMED_SEARCH_COPY.full}`);
+        setText(dom.namedStatus, saved ? NAMED_SEARCH_COPY.saved : `${translate(NAMED_SEARCH_COPY.invalid)} ${translate(NAMED_SEARCH_COPY.full)}`);
     });
     dom.namedRemove.addEventListener('click', () => {
         if (removeNamedSearch(dom.namedList.value)) {
@@ -810,14 +816,14 @@ function wireBrowser(popup, health, options, hooks = {}) {
         dom.namedControls.hidden = !value.saveNamedSearches;
         if (!value.saveNamedSearches) {
             dom.namedName.value = '';
-            setText(dom.namedStatus, NAMED_SEARCH_COPY.disabled);
-        } else if (dom.namedStatus.textContent === NAMED_SEARCH_COPY.disabled) {
+            setText(dom.namedStatus, translate(NAMED_SEARCH_COPY.disabled));
+        } else if (dom.namedStatus.textContent === translate(NAMED_SEARCH_COPY.disabled)) {
             setText(dom.namedStatus, '');
         }
         const selected = dom.namedList.value;
         dom.namedList.replaceChildren();
         for (const entry of value.namedSearches) {
-            const option = el('option', undefined, entry.name);
+            const option = asWritten(el('option', undefined, entry.name));
             option.value = entry.name;
             dom.namedList.append(option);
         }
@@ -1055,7 +1061,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
         if (!canFilter) {
             notes.push(mergedSources().length > 0
                 ? 'Some of these sources do not provide a reliable SFW filter.'
-                : `${state.source.label} does not provide a reliable SFW filter.`);
+                : formatLocaleSlots(translate('${0} does not provide a reliable SFW filter.'), state.source.label));
         } else if (dom.sfw.checked && mergedSources().length > 0
             && state.source.capabilities?.sfwComplete !== true) {
             notes.push('SFW only is enforced where a source provides a reliable filter; other sources may still include sensitive content.');
@@ -1143,14 +1149,15 @@ function wireBrowser(popup, health, options, hooks = {}) {
         for (const [key, record] of state.shortlist) {
             const row = el('li', 'sbbs-shortlist-item');
             row.dataset.shortlistKey = key;
-            row.append(el('span', undefined, `${record.item.name || 'Untitled'} (${record.source.label})`));
+            const name = el('span', undefined, `${cardName(record.item)} (${record.source.label})`);
+            row.append(record.item.name ? asWritten(name) : name);
             const review = el('button', 'menu_button sbbs-shortlist-review', 'Review');
             review.type = 'button';
-            review.setAttribute('aria-label', `Review ${record.item.name || 'Untitled'}`);
+            review.setAttribute('aria-label', hostT`Review ${cardName(record.item)}`);
             review.addEventListener('click', () => openIntake({ card: record.item, source: record.source }, 'grid'));
             const remove = el('button', 'menu_button sbbs-shortlist-remove', 'Remove');
             remove.type = 'button';
-            remove.setAttribute('aria-label', `Remove ${record.item.name || 'Untitled'} from shortlist`);
+            remove.setAttribute('aria-label', hostT`Remove ${cardName(record.item)} from shortlist`);
             remove.addEventListener('click', () => {
                 state.shortlist.delete(key);
                 updateShortlist();
@@ -1553,7 +1560,9 @@ function wireBrowser(popup, health, options, hooks = {}) {
             if (stream.error || stream.cursor) {
                 const button = el('button', 'menu_button sbbs-retry-source', stream.busy
                     ? `Loading ${stream.source.label}...`
-                    : `${stream.error ? 'Retry' : 'Load more from'} ${stream.source.label}`);
+                    : stream.error
+                        ? formatLocaleSlots(translate('Retry ${0}', 'scoped.botsearcher.retry_source'), stream.source.label)
+                        : hostT`Load more from ${stream.source.label}`);
                 button.type = 'button';
                 button.dataset.source = stream.source.id;
                 button.disabled = stream.busy || state.loading;
@@ -1703,7 +1712,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
      */
     function showSourceFailure(dead, reason, append = false) {
         dom.more.hidden = true;
-        setText(dom.state, `${unreachableReason(dead.label, reason)} It is still in the list.`);
+        setText(dom.state, formatLocaleSlots(translate('${0} It is still in the list.'), unreachableReason(dead.label, reason)));
 
         // Rebuilt each time rather than accumulating one per failed attempt.
         dom.reload.replaceChildren();
@@ -1715,7 +1724,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
         reload.addEventListener('click', async () => {
             const generation = state.requestGeneration;
             reload.disabled = true;
-            setText(reload, `Reloading ${dead.label}...`);
+            setText(reload, hostT`Reloading ${dead.label}...`);
             try {
                 await post('/retry', { source: dead.id });
                 invalidateAvailability();
@@ -1762,7 +1771,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
             records.set(open, { item, source });
             const shortlist = el('button', 'menu_button sbbs-shortlist-toggle', 'Shortlist');
             shortlist.type = 'button';
-            shortlist.setAttribute('aria-label', `Shortlist ${item.name || 'Untitled'}`);
+            shortlist.setAttribute('aria-label', hostT`Shortlist ${cardName(item)}`);
             shortlist.addEventListener('click', () => {
                 if (!records.has(open) || state.disposed) {
                     return;
@@ -1972,17 +1981,26 @@ function buildCard(item, source, settings, showSource = false, sourceDirect = fa
     }
 
     const meta = el('div', 'sbbs-card-meta');
-    meta.append(el('div', 'sbbs-card-name', item.name || 'Untitled'));
+    const name = el('div', 'sbbs-card-name', cardName(item));
+    if (item.name) {
+        asWritten(name).title = item.name;
+        // The picture shows the name on hover too. It holds no captions of the app, so the mark on it hides none.
+        asWritten(figure).title = item.name;
+    }
+    meta.append(name);
 
     const sub = [];
     if (item.stats?.tokens) {
-        sub.push(formatCount(item.stats.tokens, 'token'));
+        sub.push(tokenCount(item.stats.tokens));
     }
     if (item.creator) {
         sub.push(item.creator);
     }
     const descriptionIds = [];
     const subline = el('div', 'sbbs-card-sub', sub.join(' · '));
+    if (item.creator) {
+        asWritten(subline);
+    }
     subline.id = `sbbs_card_description_${++nextCardDescriptionId}`;
     meta.append(subline);
     if (item.stats?.tokens) {
@@ -1992,7 +2010,7 @@ function buildCard(item, source, settings, showSource = false, sourceDirect = fa
     // The source's own one-line summary. Already fetched and normalized, and the
     // single most useful thing for telling two similarly-named cards apart.
     if (typeof item.tagline === 'string' && item.tagline.trim() !== '') {
-        const tagline = el('div', 'sbbs-card-tagline', item.tagline.trim());
+        const tagline = asWritten(el('div', 'sbbs-card-tagline', item.tagline.trim()));
         tagline.id = `sbbs_card_description_${++nextCardDescriptionId}`;
         meta.append(tagline);
         descriptionIds.push(tagline.id);
@@ -2018,16 +2036,15 @@ function buildCard(item, source, settings, showSource = false, sourceDirect = fa
     meta.append(footer);
 
     open.append(figure, meta);
-    open.title = item.name || '';
 
     // One accessible name covers the whole card, so the tagline and stats are
     // not read out twice.
-    const parts = [item.name || 'Untitled'];
+    const parts = [cardName(item)];
     if (item.creator) {
-        parts.push(`by ${item.creator}`);
+        parts.push(formatLocaleSlots(translate('by ${0}', 'scoped.botsearcher.by_creator'), item.creator));
     }
     if (showSource && source.label) {
-        parts.push(`on ${source.label}`);
+        parts.push(formatLocaleSlots(translate('on ${0}', 'scoped.botsearcher.on_source'), source.label));
     }
     parts.push(rating.accessible);
     open.setAttribute('aria-label', parts.join(', '));
@@ -2058,12 +2075,12 @@ function buildCardTags(item, source, card, allowFilter) {
         if (!canFilter) {
             // Still worth showing; just not clickable, because on this source
             // clicking could not do anything.
-            row.append(el('span', 'sbbs-card-tag', tag));
+            row.append(asWritten(el('span', 'sbbs-card-tag', tag)));
             continue;
         }
-        const button = el('button', 'sbbs-card-tag sbbs-card-tag-button', tag);
+        const button = asWritten(el('button', 'sbbs-card-tag sbbs-card-tag-button', tag));
         button.type = 'button';
-        button.setAttribute('aria-label', `Filter by tag ${tag}`);
+        button.setAttribute('aria-label', hostT`Filter by tag ${tag}`);
         row.append(button);
         handles.push({ button, tag });
     }
@@ -2087,12 +2104,12 @@ function popularityOf(item, sourceId) {
 
 function ratingOf(item) {
     if (item?.contentRating === 'sfw') {
-        return { value: 'sfw', label: 'SFW', accessible: 'rated SFW' };
+        return { value: 'sfw', label: 'SFW', accessible: translate('Rated SFW', 'scoped.botsearcher.rated_sfw') };
     }
     if (item?.contentRating === 'sensitive') {
-        return { value: 'sensitive', label: 'Sensitive', accessible: 'sensitive content' };
+        return { value: 'sensitive', label: 'Sensitive', accessible: translate('Sensitive content') };
     }
-    return { value: 'unknown', label: 'Unrated', accessible: 'content rating not reported' };
+    return { value: 'unknown', label: 'Unrated', accessible: translate('Content rating not reported') };
 }
 
 /** First character of a name, for the no-image tile. */

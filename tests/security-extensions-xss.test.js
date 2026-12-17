@@ -147,6 +147,7 @@ describe('TTS VoiceMapEntry.addUI', () => {
             encodeURIComponent,
             $,
             updateVoiceMap,
+            translate: text => text,
             DEFAULT_VOICE_MARKER: '[Default Voice]',
             DISABLED_VOICE_MARKER: 'disabled',
         });

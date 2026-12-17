@@ -11,6 +11,7 @@ import {
     buildMeterScript, buildReplaceString, ownedScriptId,
 } from './render/index.js';
 import { OWNED_SCRIPT_PREFIX } from './constants.js';
+import { uiText } from '../../../../ui-text.js';
 import './display-theme-identity.js';
 
 /** True for scripts this extension appended rather than themed in place. */
@@ -176,7 +177,7 @@ export function planRevertAgentScripts(templateId, currentScripts, ledgerEntry, 
                 removed.push(script.id);
             } else {
                 scripts.push({ ...script });
-                blocked.push({ scriptId: script.id, scriptName: script.scriptName, reason: 'changed after apply' });
+                blocked.push({ scriptId: script.id, scriptName: script.scriptName, reason: uiText('changed after apply') });
             }
             continue;
         }
@@ -210,14 +211,14 @@ export function planRevertAgentScripts(templateId, currentScripts, ledgerEntry, 
             restored.push(script.id);
         } else {
             scripts.push({ ...script });
-            blocked.push({ scriptId: script.id, scriptName: script.scriptName, reason: 'changed after apply' });
+            blocked.push({ scriptId: script.id, scriptName: script.scriptName, reason: uiText('changed after apply') });
         }
     }
 
     if (ledgerEntry) {
         for (const scriptId of Object.keys(ledgerScripts)) {
             if (!seen.has(scriptId) && !added.has(scriptId)) {
-                blocked.push({ scriptId, scriptName: scriptId, reason: 'missing after apply' });
+                blocked.push({ scriptId, scriptName: scriptId, reason: uiText('missing after apply') });
             }
         }
     }

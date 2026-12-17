@@ -1,3 +1,5 @@
+import { t } from '../../../../i18n.js';
+import { shownError } from '../../../../shown-error.js';
 import { applyTagsToStoryString, stripTagsFromStoryString } from './story-string.js';
 import { getPresetKey, getSettings, save } from './settings.js';
 
@@ -313,7 +315,7 @@ export async function saveAsPreset(name, rules) {
             name: String(serverName || trimmed),
         };
     } catch (error) {
-        const detail = error?.message ? ` ${error.message}` : '';
-        return { ok: false, error: `Could not save the context preset.${detail}` };
+        const detail = error?.message ? ` ${shownError(error)}` : '';
+        return { ok: false, error: t`Could not save the context preset.${detail}` };
     }
 }

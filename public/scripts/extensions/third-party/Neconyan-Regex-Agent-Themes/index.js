@@ -11,6 +11,7 @@ import { registerCommands, unregisterCommands } from './src/commands.js';
 import { getSettings, pruneLedger } from './src/settings.js';
 import { reconcile } from './src/apply.js';
 import { getContext, waitForAgents } from './src/host.js';
+import { t } from '../../../i18n.js';
 
 let booted = false;
 let refresh = () => {};
@@ -63,14 +64,14 @@ async function reconcileOnce(epoch, signal) {
     if (result.needsAttention.length > 0) {
         const names = result.needsAttention.map(item => item.agentName).join(', ');
         globalThis.toastr?.warning?.(
-            `Regex Agent Themes: skipped ${result.needsAttention.length} tracker(s) that were edited outside the extension (${names}).`,
-        );
+            t`Regex Agent Themes: skipped ${result.needsAttention.length} tracker(s) that were edited outside the extension (${names}).`,
+        )?.find?.('.toast-message').attr('data-i18n-ignore', '');
     }
     if (result.failed.length > 0) {
         const names = result.failed.map(item => item.agentName).join(', ');
         globalThis.toastr?.error?.(
-            `Regex Agent Themes: could not update ${result.failed.length} tracker(s) (${names}).`,
-        );
+            t`Regex Agent Themes: could not update ${result.failed.length} tracker(s) (${names}).`,
+        )?.find?.('.toast-message').attr('data-i18n-ignore', '');
     }
     refresh();
 }
