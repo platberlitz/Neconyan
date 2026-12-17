@@ -500,6 +500,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return Boolean(s?.status === 'active' && s.phase === 'awaiting-choice' && !(s.turns?.length) && s.opening?.source === 'template' && !target?.storyteller?.openingPending && n?.step === 'opening' && n.reason !== 'offline_mode' && n.reason !== 'no_connection');
     }
 
+    const isHeld = () => view.state?.phase === 'paused-error' && view.storyteller?.notice?.retry === true;
+
     async function retryOpening() {
         if (!canRetryOpening()) return;
         const result = await intent(() => api.retryOpening(view.id));
@@ -813,8 +815,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 getTab: () => tab,
                 getBattleView: () => battleView,
                 isDestroyed: () => destroyed,
-                canRetryOpening,
-                onRetryOpening: retryOpening,
+                canRetryOpening: () => isHeld() || canRetryOpening(),
+                onRetryOpening: () => (isHeld() ? resume() : retryOpening()),
                 onShowSheet: showSheet,
                 onSetTab: setTab,
                 onRefetch: refetch,
@@ -961,6 +963,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         applyActorSlot(secondaryActorSlot, secondaryActorImg, b, focus[1]);
         const crest = a?.monogram && !a.portraitUrl && !['gm', 'player'].includes(a.role) ? a : null;
         stageCrest.hidden = !crest;
+        if (crest) secondaryActorSlot.hidden = true;
         if (crest && stageCrest.dataset.bkActorId !== crest.actorId) {
             stageCrest.dataset.bkActorId = crest.actorId;
             stageCrest.replaceChildren(h('b', { text: crest.monogram }), h('span', { text: crest.name }));
