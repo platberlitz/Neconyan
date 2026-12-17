@@ -915,6 +915,7 @@ async function postSetupTasks(result) {
     await import('./operations/raw-generation.js');
     await import('./operations/time-machine.js');
     await import('./labs/jobs.js');
+    await import('./boxes-and-kitties/generation-handler.js');
     const { recoverWaitingRoleplayWorkflow } = await import('./generation/roleplay-workflow.js');
     const { recoverWaitingRoleplayVectors } = await import('./generation/roleplay-vectors.js');
     const [{ startJobsRunner }, { getUserDirectories, getAllUserHandles }, { recoverJobApproval }] = await Promise.all([

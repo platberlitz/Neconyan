@@ -6,6 +6,7 @@ import express from 'express';
 import { observeResponseDisconnect } from '../resumable-generations.js';
 
 import * as bk from '../boxes-and-kitties/service.js';
+import * as generations from '../boxes-and-kitties/generation-jobs.js';
 import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
@@ -762,6 +763,7 @@ const QUERIES = Object.freeze({
     audioUpload: ['kind', 'name'],
     audioAssignments: ['campaign'],
     voices: ['campaign'],
+    generations: ['campaignId', 'draftId', 'live'],
 });
 
 function checkQuery(request, allowed) {
@@ -805,6 +807,7 @@ function sendError(response, error) {
     if (error.save !== undefined) body.save = error.save;
     if (error.job !== undefined) body.job = error.job;
     if (error.disk !== undefined) body.disk = error.disk;
+    if (error.generation !== undefined) body.generation = error.generation;
     if (!response.headersSent) response.status(status).json(body);
 }
 
@@ -830,6 +833,95 @@ function playRoute(schema, command) {
         sendResult(response, await command(accountRoot(request), request.params.id, body));
     });
 }
+
+const TARGET_ID = /^[A-Za-z0-9_-]{1,96}$/;
+
+function generationContext(request) {
+    const root = accountRoot(request);
+    return { root, directories: request.user.directories, owner: generations.generationOwner(root, request.user.profile?.handle) };
+}
+
+function targetId(value) {
+    return typeof value === 'string' && TARGET_ID.test(value) ? value : null;
+}
+
+// Long commands get a durable ticket. A repeated X-BK-Submission returns the
+// first ticket instead of running the work twice, and the answer carries the
+// ticket so a tab that loses this response can still follow the work.
+async function sendGeneration(request, response, { kind, body = null, target = {}, keepResult = false }, run) {
+    const context = generationContext(request);
+    const outcome = await generations.runGeneration({
+        ...context,
+        kind,
+        target,
+        keepResult,
+        submission: request.get('X-BK-Submission') ?? null,
+        request: { kind, id: request.params?.id ?? null, body },
+    }, () => run(context.root));
+    if (outcome.replay) {
+        response.status(202).json({ replay: true, generation: outcome.ticket });
+        return;
+    }
+    const { status, body: result } = outcome.result;
+    const plain = result && typeof result === 'object' && !Array.isArray(result);
+    response.status(status).json(plain ? { ...result, generation: outcome.ticket } : result);
+}
+
+function generationRoute(kind, schema, command, { target = 'campaignId' } = {}) {
+    return route(QUERIES.none, async (request, response) => {
+        const body = schema(request.body);
+        const id = request.params.id;
+        await sendGeneration(request, response, { kind, body, target: target ? { [target]: targetId(id) } : {} },
+            root => command(root, id, body));
+    });
+}
+
+// A short model call (a suggestion, one field) runs as its own job. With
+// X-BK-Async the request returns its ticket at once and the answer waits on it.
+function auxRoute(kind, schema, call) {
+    return route(QUERIES.none, async (request, response) => {
+        const body = schema(request.body);
+        const detached = request.get('X-BK-Async') === '1';
+        await sendGeneration(request, response, { kind: 'aux', body: { kind, body }, keepResult: true }, async root => {
+            const run = signal => call(request, root, body, signal);
+            if (detached) {
+                bk.startAuxGeneration(root, run);
+                return { status: 202, body: {} };
+            }
+            return { status: 200, body: await bk.runAuxGeneration(root, run) };
+        });
+    });
+}
+
+router.get('/generations', route(QUERIES.generations, async (request, response) => {
+    const { campaignId, draftId, live } = request.query;
+    if (live !== undefined && live !== '1' && live !== '0') throw new RequestError(400, 'bad_live', 'Use live=1 or live=0.');
+    response.json({
+        generations: generations.listGenerations({
+            ...generationContext(request),
+            campaignId: campaignId === undefined ? null : targetId(campaignId) ?? '-',
+            draftId: draftId === undefined ? null : targetId(draftId) ?? '-',
+            live: live === '1',
+        }),
+    });
+}));
+
+router.get('/generations/:id', route(QUERIES.none, async (request, response) => {
+    response.json({ generation: generations.readGeneration({ ...generationContext(request), id: request.params.id }) });
+}));
+
+router.post('/generations/:id/stop', route(QUERIES.none, async (request, response) => {
+    SCHEMAS.empty(request.body);
+    response.json({ generation: await generations.stopGeneration({ ...generationContext(request), id: request.params.id }) });
+}));
+
+router.post('/generations/:id/retry', route(QUERIES.none, async (request, response) => {
+    SCHEMAS.empty(request.body);
+    const { ticket, result } = await generations.retryGeneration({ ...generationContext(request), id: request.params.id });
+    const status = Number.isInteger(result?.status) ? result.status : 202;
+    const body = result?.body && typeof result.body === 'object' && !Array.isArray(result.body) ? result.body : {};
+    response.status(status).json({ ...body, generation: ticket });
+}));
 
 router.get('/overview', route(QUERIES.none, async (request, response) => {
     response.json(await bk.overview(accountRoot(request)));
@@ -1256,8 +1348,7 @@ router.get('/gms', route(QUERIES.none, async (request, response) => {
 
 router.post('/gms', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.adaptGm(request.body);
-    const root = accountRoot(request);
-    sendResult(response, await bk.adaptGm(root, body, request.user.directories));
+    await sendGeneration(request, response, { kind: 'gm', body }, root => bk.adaptGm(root, body, request.user.directories));
 }));
 
 router.get('/gms/:gmId', route(QUERIES.none, async (request, response) => {
@@ -1292,22 +1383,13 @@ router.get('/personas', route(QUERIES.none, async (request, response) => {
     response.json(await bk.listPersonasFor(accountRoot(request), request.user.directories));
 }));
 
-router.post('/personas/suggest', route(QUERIES.none, async (request, response) => {
-    const body = SCHEMAS.suggest(request.body);
-    response.json(await bk.suggestCharacter(accountRoot(request), request.user.directories, body));
-}));
+router.post('/personas/suggest', auxRoute('suggest', SCHEMAS.suggest,
+    (request, root, body) => bk.suggestCharacter(root, request.user.directories, body)));
 
 // Mine Generate: drafts one field with the current connection; nothing is saved.
-router.post('/setup/generate-field', route(QUERIES.none, async (request, response) => {
-    const body = SCHEMAS.generateField(request.body);
-    const controller = new AbortController();
-    response.on('close', () => {
-        if (!response.writableEnded) controller.abort();
-    });
-    response.json(await bk.generateSetupField(accountRoot(request), request.user.directories, body, request.user.profile?.handle, {
-        signal: controller.signal,
-    }));
-}));
+// A closed tab no longer cancels it: the answer waits on its ticket instead.
+router.post('/setup/generate-field', auxRoute('field', SCHEMAS.generateField,
+    (request, root, body, signal) => bk.generateSetupField(root, request.user.directories, body, request.user.profile?.handle, { signal })));
 
 router.get('/personas/:persona', route(QUERIES.none, async (request, response) => {
     const { persona } = request.params;
@@ -1357,7 +1439,7 @@ router.delete('/notes/:id', route(QUERIES.none, async (request, response) => {
 
 router.post('/begin', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.begin(request.body);
-    sendResult(response, await bk.beginCampaign(accountRoot(request), body));
+    await sendGeneration(request, response, { kind: 'begin', body }, root => bk.beginCampaign(root, body));
 }));
 
 router.get('/scenarios', route(QUERIES.none, async (request, response) => {
@@ -1413,7 +1495,7 @@ router.post('/drafts', route(QUERIES.none, async (request, response) => {
     if ((body.scenarioId !== undefined || body.surprise !== undefined) && Object.keys(body).length > 1) {
         throw new RequestError(400, 'bad_request', 'A scenario or surprise draft starts from that alone.');
     }
-    sendResult(response, await bk.createDraft(accountRoot(request), body));
+    await sendGeneration(request, response, { kind: 'world', body }, root => bk.createDraft(root, body));
 }));
 
 router.get('/drafts/:id', route(QUERIES.none, async (request, response) => {
@@ -1429,12 +1511,12 @@ router.delete('/drafts/:id', route(QUERIES.none, async (request, response) => {
     response.json(await bk.deleteDraft(accountRoot(request), request.params.id));
 }));
 
-router.post('/drafts/:id/world', playRoute(SCHEMAS.draftWorld, bk.requestWorld));
+router.post('/drafts/:id/world', generationRoute('world', SCHEMAS.draftWorld, bk.requestWorld, { target: 'draftId' }));
 
-router.post('/drafts/:id/begin', playRoute(SCHEMAS.beginDraft, bk.beginDraft));
+router.post('/drafts/:id/begin', generationRoute('begin', SCHEMAS.beginDraft, bk.beginDraft, { target: null }));
 
-router.post('/drafts/:id/surprise', playRoute(SCHEMAS.surprise, bk.rerollSurprise));
-router.post('/drafts/:id/powers/compile', playRoute(SCHEMAS.powersCompile, bk.compilePowers));
+router.post('/drafts/:id/surprise', generationRoute('surprise', SCHEMAS.surprise, bk.rerollSurprise, { target: 'draftId' }));
+router.post('/drafts/:id/powers/compile', generationRoute('powers', SCHEMAS.powersCompile, bk.compilePowers, { target: 'draftId' }));
 router.get('/drafts/:id/powers', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getPowers(accountRoot(request), request.params.id));
 }));
@@ -1582,7 +1664,7 @@ router.post('/campaigns/:id/remove', route(QUERIES.none, async (request, respons
     response.json(await bk.removeCampaign(accountRoot(request), request.params.id, body));
 }));
 
-router.post('/campaigns/:id/choose', playRoute(SCHEMAS.choose, bk.choose));
+router.post('/campaigns/:id/choose', generationRoute('turn', SCHEMAS.choose, bk.choose));
 
 router.get('/campaigns/:id/battle', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getBattle(accountRoot(request), request.params.id));
@@ -1590,13 +1672,18 @@ router.get('/campaigns/:id/battle', route(QUERIES.none, async (request, response
 
 router.post('/campaigns/:id/party', playRoute(SCHEMAS.party, bk.setParty));
 
-router.post('/campaigns/:id/say-check', playRoute(SCHEMAS.sayCheck, bk.sayCheck));
+router.post('/campaigns/:id/say-check', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.sayCheck(request.body);
+    const id = request.params.id;
+    await sendGeneration(request, response, { kind: 'check', body, target: { campaignId: targetId(id) }, keepResult: true },
+        root => bk.sayCheck(root, id, body));
+}));
 
-router.post('/campaigns/:id/reroll', playRoute(SCHEMAS.reroll, bk.reroll));
-router.post('/campaigns/:id/advance', playRoute(SCHEMAS.advance, bk.advance));
-router.post('/campaigns/:id/forfeit', playRoute(SCHEMAS.forfeit, bk.forfeit));
-router.post('/campaigns/:id/resume', playRoute(SCHEMAS.resume, bk.resume));
-router.post('/campaigns/:id/retry-opening', playRoute(SCHEMAS.empty, bk.retryOpening));
+router.post('/campaigns/:id/reroll', generationRoute('turn', SCHEMAS.reroll, bk.reroll));
+router.post('/campaigns/:id/advance', generationRoute('turn', SCHEMAS.advance, bk.advance));
+router.post('/campaigns/:id/forfeit', generationRoute('turn', SCHEMAS.forfeit, bk.forfeit));
+router.post('/campaigns/:id/resume', generationRoute('turn', SCHEMAS.resume, bk.resume));
+router.post('/campaigns/:id/retry-opening', generationRoute('opening', SCHEMAS.empty, bk.retryOpening));
 router.post('/campaigns/:id/skip-narration', playRoute(SCHEMAS.empty, bk.skipNarration));
 router.put('/campaigns/:id/table', playRoute(SCHEMAS.table, bk.setTable));
 
@@ -1822,6 +1909,10 @@ router.put('/campaigns/:id/audio', route(QUERIES.none, async (request, response)
 // Every route a body can reach. The API test compares this with the router itself.
 export const ROUTE_TABLE = Object.freeze([
     'GET /overview',
+    'GET /generations',
+    'GET /generations/:id',
+    'POST /generations/:id/stop',
+    'POST /generations/:id/retry',
     'GET /rules',
     'GET /settings',
     'PUT /settings',

@@ -5,6 +5,7 @@ import { operationError, withOperation } from './store.js';
 import { accountResetOperationKey, accountResetResult } from './account-reset-proof.js';
 import { clearVoiceCache } from '../boxes-and-kitties/audio/voice-cache.js';
 import { forgetSpotify } from '../boxes-and-kitties/audio/spotify.js';
+import { interruptAccountGenerations } from '../boxes-and-kitties/generation-jobs.js';
 
 const authorisedRequests = new WeakSet();
 
@@ -28,6 +29,11 @@ export function runAccountReset(context, plan, { afterAccountReset = () => {} } 
     });
     const base = { owner: context.owner, directories: context.directories };
     const operationKey = accountResetOperationKey(value);
+    try {
+        interruptAccountGenerations(context.directories?.root, context.directories, 'account_reset');
+    } catch (error) {
+        console.warn('[account-reset] Could not stop Boxes & Kitties story requests:', error?.code ?? error?.message);
+    }
     resetRoleplayAccount(base, plan.account, 'reset', { operationKey, contentHash: plan.contentHash });
     try {
         clearVoiceCache(context.directories?.root);

@@ -42,10 +42,20 @@ const MAX_SETTLED_JOBS = 200;
 export function createJobRunner({
     execute,
     onFailure = null,
+    observe = null,
     stallTimeoutMs = DEFAULT_JOB_STALL_TIMEOUT_MS,
     attemptTimeoutMs = DEFAULT_ATTEMPT_TIMEOUT_MS,
 } = {}) {
     if (typeof execute !== 'function') throw new TypeError('A job runner needs an execute function.');
+    // Observers mirror job state into durable records; they never steer the job.
+    const notify = job => {
+        if (typeof observe !== 'function') return;
+        try {
+            observe(job);
+        } catch {
+            // A broken observer must not stop the story.
+        }
+    };
     const jobs = new Map();
     const byKey = new Map();
     const byCampaign = new Map(); // campaignKey -> Set<jobId>
@@ -75,7 +85,7 @@ export function createJobRunner({
         if (set.size === 0) byCampaign.delete(job.campaignKey);
     }
 
-    function settle(job, status, error = null) {
+    function settle(job, status, error = null, { quiet = false } = {}) {
         clearTimers(job);
         job.status = status;
         job.error = error;
@@ -87,6 +97,7 @@ export function createJobRunner({
             settled.push(job.id);
             pruneSettled();
         }
+        if (!quiet) notify(job);
         job._resolveSettled?.();
         job._resolveSettled = null;
     }
@@ -151,6 +162,7 @@ export function createJobRunner({
         }
         armIdleTimer(job);
         armDeadlineTimer(job);
+        notify(job);
         const task = Promise.resolve()
             .then(() => execute(job))
             .then(() => settle(job, job.abandoned ? 'aborted' : 'done'))
@@ -164,7 +176,9 @@ export function createJobRunner({
                     settle(job, 'aborted', error);
                     return;
                 }
-                settle(job, 'failed', error);
+                // Observers hear of the failure once the failure handler has
+                // run, so an automatic retry it starts can take over the job.
+                settle(job, 'failed', error, { quiet: true });
                 if (onFailure && !job.abandoned && !(job.campaignKey && fenced.has(job.campaignKey))) {
                     try {
                         await onFailure(job, error);
@@ -172,6 +186,7 @@ export function createJobRunner({
                         job.failureError = failure;
                     }
                 }
+                notify(job);
             })
             .finally(() => {
                 clearTimers(job);
@@ -245,6 +260,7 @@ export function createJobRunner({
                 if (!byCampaign.has(campaignKey)) byCampaign.set(campaignKey, new Set());
                 byCampaign.get(campaignKey).add(job.id);
             }
+            notify(job);
             setImmediate(() => run(job));
             return job;
         },
@@ -402,6 +418,9 @@ export function createJobRunner({
             const id = byKey.get(key);
             return id && this.isLive(id) ? jobs.get(id) : null;
         },
+        liveForRoot(root) {
+            return [...jobs.values()].filter(job => job.root === root && (job.status === 'queued' || job.status === 'running'));
+        },
         async idle() {
             for (let round = 0; round < 1000; round++) {
                 const queued = [...jobs.values()].some(job => job.status === 'queued' && !job.abandoned);
@@ -419,7 +438,10 @@ export function createJobRunner({
                 if (!job.controller.signal.aborted) {
                     job.controller.abort(makeAbortError('reset', 'reset'));
                 }
-                if (job.status === 'queued' || job.status === 'running') job.status = 'crashed';
+                if (job.status === 'queued' || job.status === 'running') {
+                    job.status = 'crashed';
+                    notify(job);
+                }
                 job._resolveSettled?.();
                 job._resolveSettled = null;
             }

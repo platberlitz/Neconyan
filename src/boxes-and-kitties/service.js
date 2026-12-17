@@ -89,6 +89,14 @@ import {
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
 import {
+    configureGenerationJobs,
+    fenceAccount,
+    interruptAccountGenerations,
+    observeRunnerJob,
+    setGenerationOutcome,
+    testing as generationTesting,
+} from './generation-jobs.js';
+import {
     checkpointInputHash,
     clearCheckpoint,
     patchCheckpoint,
@@ -351,6 +359,7 @@ const jobFaults = new Map();
 const processedReports = new WeakSet();
 const accountDirectories = new Map();
 const NARRATION_PASSES = 3;
+const ACCOUNT_DRAIN_MS = 5000;
 // J15 answers asked while the player thinks, one battle round per campaign.
 const tacticJobs = new Map();
 const NO_OVERRIDE = Symbol('no-override');
@@ -359,7 +368,7 @@ let generationOverride = null;
 let decisionOverride = NO_OVERRIDE;
 let spriteListerOverride = null;
 
-const runner = createJobRunner({ execute: executeJob, onFailure: handleJobFailure });
+const runner = createJobRunner({ execute: executeJob, onFailure: handleJobFailure, observe: observeRunnerJob });
 
 const artQueue = createCampaignArtQueue({
     withCampaignLock: (root, id, fn) => withLock(campaignLockKey(root, id), fn),
@@ -787,6 +796,13 @@ const OPENING_REASONS = new Map([
     ['offline_mode', 'offline'],
 ]);
 
+// How each opening ruling reads on its generation ticket.
+const OPENING_OUTCOMES = Object.freeze({
+    committed: { state: 'completed', reason: 'committed', retryable: false },
+    stale_input: { state: 'conflict', reason: 'stale_input', retryable: true },
+    superseded: { state: 'cancelled', reason: 'superseded', retryable: false },
+});
+
 function noteOpeningStage(job, stage) {
     job.openingStages = [...(job.openingStages ?? []), stage].slice(-12);
 }
@@ -804,6 +820,7 @@ function noteOpeningDecision(root, id, job, { reason, seqBefore = null, seqAfter
         reason,
         at: now(),
     });
+    setGenerationOutcome(job, OPENING_OUTCOMES[reason] ?? { state: 'failed', reason, retryable: true });
     while (openingDecisions.size > MAX_OPENING_DECISIONS) openingDecisions.delete(openingDecisions.keys().next().value);
 }
 
@@ -1147,6 +1164,7 @@ const KNOWN_STORYTELLER_REASONS = new Set([
     'opening_conflict',
     'timeout',
     'skipped',
+    'stopped',
     'checks_failed',
 ]);
 
@@ -1284,6 +1302,7 @@ function holdForRetry(root, id, loaded, world, game, notice) {
     const state = commitEvents(root, id, loaded.state, events, { at: game.at, campaign: loaded.campaign });
     clearCheckpoint(root, id);
     noteStoryteller(root, id, { ...notice, retry: true });
+    setGenerationOutcome(runner.liveFor(streamKey(root, id)), { state: notice.reason === 'stopped' ? 'cancelled' : 'failed', reason: notice.reason, retryable: true });
     publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
     return true;
 }
@@ -1420,6 +1439,10 @@ function patchOwnedCheckpoint(root, id, jobId, patch) {
 async function executeJob(job) {
     if (job.kind === 'opening') return executeOpening(job);
     if (job.kind === 'pc-card') return executePlayerCard(job);
+    if (job.kind === 'aux') {
+        job.generationResult = await job.run(job.signal);
+        return;
+    }
     if (job.kind === 'gm-adapt') return executeGmAdapt(job);
     if (job.kind === 'worldgen') return executeWorldgen(job);
     if (job.kind === 'scenario-surprise') return executeSurprise(job);
@@ -2297,7 +2320,7 @@ function crashNotice(error) {
 
 async function handleJobFailure(job, error) {
     // The code-made card stays when its optional refinement fails.
-    if (job.kind === 'pc-card') return;
+    if (job.kind === 'pc-card' || job.kind === 'aux') return;
     if (job.kind === 'opening') {
         // The opening is saved; only the optional card refinement failed.
         if (job.openingCommitted) return;
@@ -2803,6 +2826,119 @@ export async function skipNarration(accountRoot, id) {
         const view = viewOf(root, id, loaded, world);
         return { status: 200, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
     });
+}
+
+// Stop from a durable ticket. The opening keeps its template with Retry and
+// Skip; a turn whose ruling is already sealed waits for Retry instead of
+// replaying a paid call by itself; other work simply stops.
+async function stopGenerationWork(accountRoot, ticket) {
+    const id = ticket.campaignId;
+    if (!id) {
+        const job = ticket.jobId ? runner.get(ticket.jobId) : null;
+        if (job && runner.isLive(job.id)) runner.abort(job.key, 'stopped');
+        return null;
+    }
+    const root = await ready(accountRoot);
+    const stopped = { state: 'cancelled', reason: 'stopped', retryable: true };
+    const held = await withLock(campaignLockKey(root, id), () => {
+        if (!fs.existsSync(campaignDir(root, id))) return { state: 'cancelled', reason: 'stopped', retryable: false };
+        const loaded = loadCampaign(root, id);
+        const { state } = loaded;
+        const world = readWorld(loaded.dir);
+        if (isOpeningPending(root, id, state)) {
+            const job = runner.liveFor(openingJobKey(root, id));
+            if (job) {
+                job.openingDone = true;
+                noteOpeningDecision(root, id, job, { reason: 'superseded', seqBefore: state.seq, seqAfter: state.seq });
+                setGenerationOutcome(job, stopped);
+                runner.abort(job.key, 'stopped');
+            }
+            clearCheckpoint(root, id);
+            clearProgress(root, id);
+            noteStoryteller(root, id, { step: 'opening', reason: 'stopped' });
+            publish(root, id, { type: 'state', view: viewOf(root, id, loaded, world) });
+            return stopped;
+        }
+        if (state.status === 'active' && needsJob(state) && !state.current?.battleClose) {
+            const job = runner.liveFor(streamKey(root, id));
+            setGenerationOutcome(job, stopped);
+            if (job) runner.abort(job.key, 'stopped');
+            clearProgress(root, id);
+            const game = gameFor(loaded, world);
+            const events = tm.storytellerFailed(state, game, 'stopped').events;
+            const next = commitEvents(root, id, state, events, { at: game.at, campaign: loaded.campaign });
+            clearCheckpoint(root, id);
+            noteStoryteller(root, id, { step: 'turn', reason: 'stopped', retry: true });
+            publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state: next }, world) });
+            return stopped;
+        }
+        return needsJob(state) ? 'skip' : null;
+    });
+    if (held !== 'skip') return held;
+    // An ending or a battle's close has no paused state to wait in: it
+    // settles with its plain written words.
+    await skipNarration(accountRoot, id);
+    return { state: 'cancelled', reason: 'skipped', retryable: false };
+}
+
+async function retryGenerationWork(accountRoot, ticket) {
+    const id = ticket.campaignId;
+    if ((ticket.kind === 'opening' || ticket.kind === 'begin') && id) {
+        const root = await ready(accountRoot);
+        if (fs.existsSync(campaignDir(root, id)) && isInitialTemplateOpening(loadCampaign(root, id).state)) {
+            return retryOpening(accountRoot, id);
+        }
+    }
+    if (id) {
+        const root = await ready(accountRoot);
+        const { state } = loadCampaign(root, id);
+        if (state.phase === 'paused-error') return resume(accountRoot, id, { seq: state.seq });
+    }
+    throw new StoreError(409, 'not_retryable', 'There is nothing left to try again here.');
+}
+
+function findLiveGenerationJob(accountRoot, { kind, campaignId, draftId }) {
+    const root = rootFor(accountRoot);
+    if (campaignId) return runner.liveFor(streamKey(root, campaignId)) ?? runner.liveFor(openingJobKey(root, campaignId));
+    if (draftId) {
+        const keys = kind === 'powers'
+            ? [powersJobKey(root, draftId), draftJobKey(root, draftId)]
+            : [draftJobKey(root, draftId), powersJobKey(root, draftId)];
+        for (const key of keys) {
+            const job = runner.liveFor(key);
+            if (job) return job;
+        }
+    }
+    return null;
+}
+
+configureGenerationJobs({
+    findLiveJob: findLiveGenerationJob,
+    stop: stopGenerationWork,
+    retry: retryGenerationWork,
+    abortAccount: (accountRoot, reason) => runner.abortRoot(rootFor(accountRoot), reason),
+});
+
+let auxSequence = 0;
+
+/**
+ * Runs a short model call (a suggestion, a field, a check) as a runner job so
+ * it finishes, and its ticket keeps the answer, even when the tab goes away.
+ */
+export function startAuxGeneration(accountRoot, run) {
+    const root = rootFor(accountRoot);
+    auxSequence += 1;
+    const job = runner.accept({ key: `${root}:aux:${auxSequence}`, kind: 'aux', root, run });
+    if (!job) throw new StoreError(409, 'account_busy', 'This account is busy. Try again in a moment.');
+    return job;
+}
+
+export async function runAuxGeneration(accountRoot, run) {
+    const job = startAuxGeneration(accountRoot, run);
+    await job._settled;
+    if (job.status === 'done') return job.generationResult;
+    if (job.status === 'failed' && job.error) throw job.error;
+    throw new StoreError(409, 'generation_stopped', 'That request was stopped.');
 }
 
 // Wears a freshly generated GM genre outfit at the table. Callers hold the
@@ -6196,6 +6332,25 @@ export async function getCampaignCastPortrait(accountRoot, id, guestId) {
 }
 
 /**
+ * Before an import replaces this account's files: refuse new generations,
+ * stop the running ones and mark their tickets interrupted. Returns the
+ * release for the admission fence.
+ */
+export async function beforeAccountImport(accountRoot, directories = null) {
+    const release = fenceAccount(accountRoot);
+    try {
+        const root = rootFor(accountRoot);
+        interruptAccountGenerations(accountRoot, directories ?? accountDirectories.get(root) ?? { root: accountRoot }, 'account_import');
+        const draining = [...runner.liveForRoot(root)].map(job => job._settled).filter(Boolean);
+        await Promise.race([Promise.allSettled(draining), new Promise(resolve => setTimeout(resolve, ACCOUNT_DRAIN_MS).unref?.())]);
+    } catch (error) {
+        release();
+        throw error;
+    }
+    return release;
+}
+
+/**
  * A complete-account import replaced this account's Boxes & Kitties files:
  * stops work started on the old files and forgets their recovery, so the next
  * request recovers the imported ones once.
@@ -6281,6 +6436,7 @@ export const testing = Object.freeze({
     // Forgets in-memory jobs and recovery, as a restarted server would.
     restart() {
         runner.reset();
+        generationTesting.reset();
         runner.setStallTimeoutMs(null);
         runner.setAttemptTimeoutMs(null);
         resetRecoveryMemo();

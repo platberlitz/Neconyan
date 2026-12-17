@@ -15,6 +15,7 @@ const REASONS = Object.freeze({
     offline_mode: 'Offline preview is on. Sample table: built-in text, no model.',
     opening_fallback: 'The opening fell back to the house template.',
     opening_conflict: 'The campaign changed while the opening was written, so the house template stays for now.',
+    stopped: 'You stopped the storyteller, so the house template stays for now.',
 });
 
 const CLAUSES = Object.freeze({
@@ -29,6 +30,7 @@ const CLAUSES = Object.freeze({
     offline_mode: 'offline preview is on',
     opening_fallback: 'the opening fell back to the house template',
     opening_conflict: 'the campaign changed while the opening was written',
+    stopped: 'you stopped the storyteller',
 });
 
 const LEADS = Object.freeze({
@@ -38,6 +40,7 @@ const LEADS = Object.freeze({
     timeout: 'The model took too long',
     context_too_small: 'The model context window was too small',
     checks_failed: 'The reply did not follow the table rules twice',
+    stopped: 'You stopped the storyteller',
 });
 
 const STEPS = Object.freeze({

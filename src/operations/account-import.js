@@ -92,7 +92,9 @@ export async function captureAccountImport(base, account, input, { defaults } = 
 }
 
 export async function runAccountImport(context, plan, dependencies = {}) {
+    let release = null;
     try {
+        release = await prepareImportedFeatures(context, plan);
         if (plan.managedImageBundleVersion !== 1) for (const file of plan.files) assertOrdinaryImportPath(file.relative);
         // Older imports which have not begun publication can also use the bounded-memory path.
         // Keep their accepted plan untouched; the record remembers which publication format to resume.
@@ -104,15 +106,31 @@ export async function runAccountImport(context, plan, dependencies = {}) {
         const pending = withOperation(context, ({ value }) => value.importReady);
         if (!pending && [400, 409].includes(error.status)) error.operationRefused = true;
         throw error;
+    } finally {
+        release?.();
     }
+}
+
+function touchesImportedFeatures(context, plan) {
+    const root = context.directories?.root;
+    const touched = [...(plan.files ?? []), ...(plan.removals ?? [])].some(file => String(file?.relative ?? '').startsWith('boxes-and-kitties/'));
+    return root && touched ? root : null;
+}
+
+// Boxes & Kitties story requests for this account stop, and new ones wait,
+// before the imported files replace the ones they were writing.
+async function prepareImportedFeatures(context, plan) {
+    const root = touchesImportedFeatures(context, plan);
+    if (!root) return null;
+    const { beforeAccountImport } = await import('../boxes-and-kitties/service.js');
+    return beforeAccountImport(root, context.directories);
 }
 
 // Boxes & Kitties recovers each account once per process; replaced files
 // must be recovered again before they are served.
 async function refreshImportedFeatures(context, plan) {
-    const root = context.directories?.root;
-    const touched = [...(plan.files ?? []), ...(plan.removals ?? [])].some(file => String(file?.relative ?? '').startsWith('boxes-and-kitties/'));
-    if (!root || !touched) return;
+    const root = touchesImportedFeatures(context, plan);
+    if (!root) return;
     const { afterAccountImport } = await import('../boxes-and-kitties/service.js');
     afterAccountImport(root);
 }
