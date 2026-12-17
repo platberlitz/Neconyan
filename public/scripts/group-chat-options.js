@@ -123,3 +123,59 @@ export function getListRotateNextAvatar(group, members, chat) {
     }
     return available[0];
 }
+
+/** Longest group greeting or scenario the server keeps on create. */
+export const GROUP_OPENING_TEXT_LIMIT = 100000;
+
+/**
+ * How a new chat in this group opens: 'group' posts the group's own greeting, 'member' (the default, and what groups
+ * saved before the option do) posts the first available member's card greeting.
+ * @param {object} group Group record
+ * @returns {'group'|'member'}
+ */
+export function getGroupGreetingMode(group) {
+    return group?.greeting_mode === 'group' ? 'group' : 'member';
+}
+
+/**
+ * The group's own greeting when it opens new chats with one; '' means use a member's greeting.
+ * @param {object} group Group record
+ * @returns {string}
+ */
+export function getGroupGreetingText(group) {
+    return getGroupGreetingMode(group) === 'group' && typeof group?.greeting === 'string' ? group.greeting.trim() : '';
+}
+
+/**
+ * The scenario for a group chat: the chat's own override, then the group's scenario, then the card's.
+ * Blank or whitespace-only values are skipped.
+ * @param {unknown} chatScenario `chat_metadata.scenario`
+ * @param {unknown} groupScenario `group.scenario`
+ * @param {unknown} cardScenario The speaking card's scenario
+ * @returns {string}
+ */
+export function resolveGroupScenario(chatScenario, groupScenario, cardScenario) {
+    for (const value of [chatScenario, groupScenario, cardScenario]) {
+        if (typeof value === 'string' && value.trim()) return value;
+    }
+    return '';
+}
+
+/**
+ * The group's own scenario, or '' when it has none.
+ * @param {object} group Group record
+ * @returns {string}
+ */
+export function getGroupScenario(group) {
+    return typeof group?.scenario === 'string' && group.scenario.trim() ? group.scenario : '';
+}
+
+/**
+ * Greeting and scenario fields for a group the server is about to create.
+ * @param {object} body Submitted group
+ * @returns {{greeting: string, greeting_mode: 'group'|'member', scenario: string}}
+ */
+export function sanitizeGroupOpening(body) {
+    const text = value => typeof value === 'string' && value.length <= GROUP_OPENING_TEXT_LIMIT ? value : '';
+    return { greeting: text(body?.greeting), greeting_mode: getGroupGreetingMode(body), scenario: text(body?.scenario) };
+}

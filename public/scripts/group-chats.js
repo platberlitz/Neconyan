@@ -153,7 +153,16 @@ import { closeGroupMemberCard, getOpenGroupMemberCardAvatar, initGroupMemberCard
 import { initGroupHeardEditor, refreshGroupHeardBadges } from './group-chat-heard-editor.js';
 import { importPresenceRecords } from './group-chat-heard-tools.js';
 import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js';
-import { getListRotateNextAvatar, getMemberChattiness, getMemberChattinessOverride, isListRotateEnabled, setMemberChattinessOverride } from './group-chat-options.js';
+import {
+    getGroupGreetingMode,
+    getGroupGreetingText,
+    getGroupScenario,
+    getListRotateNextAvatar,
+    getMemberChattiness,
+    getMemberChattinessOverride,
+    isListRotateEnabled,
+    setMemberChattinessOverride,
+} from './group-chat-options.js';
 import { renameGroupMemberFields, renameGroupSceneRecords } from './group-member-rename.js';
 import { appendComposerSendAdditions } from './composer-send-hooks.js';
 import { claimChatOpenRequest, endChatOpensFor } from './chat-open-requests.js';
@@ -746,7 +755,57 @@ async function emitGroupGreetingMessageEvents(messageId, isCurrent) {
     await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, messageId, 'first_message');
 }
 
+/**
+ * The group's own greeting as the first message of a new chat. A Narrator / GM member posts it when the group has one
+ * available; otherwise it is a narrator line like /sys writes.
+ * @param {Group} group Group record
+ * @returns {ChatMessage|null} Null when the group opens with a member's card greeting
+ */
+function buildGroupOwnGreetingMessage(group) {
+    const text = getGroupGreetingText(group);
+    if (!text) {
+        return null;
+    }
+
+    const audience = getGroupMessageAudience();
+    const extra = audience ? { group_scene: audience } : {};
+    const narratorAvatar = getGroupEnabledMembers(group)
+        .find(avatar => getGroupMemberRole(group, characters[getCharacterIdByAvatar(avatar)]) === 'narrator');
+    if (narratorAvatar) {
+        const chid = getCharacterIdByAvatar(narratorAvatar);
+        const character = characters[chid];
+        const chatName = getCharacterChatName(character);
+        return {
+            name: chatName,
+            is_user: false,
+            is_system: false,
+            force_avatar: getThumbnailUrl('avatar', character.avatar),
+            original_avatar: character.avatar,
+            send_date: getMessageTimeStamp(),
+            mes: substituteGroupGreetingMacros(getRegexedString(text, regex_placement.AI_OUTPUT), chid, chatName),
+            extra,
+        };
+    }
+
+    return {
+        name: String(chat_metadata.narrator_name || 'System'),
+        is_user: false,
+        is_system: false,
+        force_avatar: system_avatar,
+        send_date: getMessageTimeStamp(),
+        mes: substituteParams(text, { name2Override: String(group.name || '') }),
+        extra: { ...extra, type: system_message_types.NARRATOR },
+    };
+}
+
 function addFreshGroupGreeting(group) {
+    const ownGreeting = buildGroupOwnGreetingMessage(group);
+    if (ownGreeting) {
+        const messageId = chat.length;
+        chat.push(ownGreeting);
+        return messageId;
+    }
+
     const greeting = getGroupGreetingMember(group, getSelectedGroupSpeakerAvatar());
     if (!greeting) {
         return -1;
@@ -2256,7 +2315,8 @@ export function getGroupCharacterCardsLazy(groupId, characterId) {
         return values.filter(x => x.length).join('\n');
     }
 
-    const scenarioOverride = String(chat_metadata.scenario || '');
+    // A chat's own scenario wins, then the group's, then the members' joined cards.
+    const scenarioOverride = String(chat_metadata.scenario?.trim() ? chat_metadata.scenario : getGroupScenario(group));
     const mesExamplesOverride = String(chat_metadata.mes_example || '');
 
     return createLazyFields({
@@ -3874,6 +3934,33 @@ function syncGroupListRotateBlock(strategy) {
     $('#rm_group_list_rotate_block').toggleClass('displayNone', Number(strategy) !== group_activation_strategy.LIST);
 }
 
+function syncGroupGreetingMode(mode) {
+    const value = mode === 'group' ? 'group' : 'member';
+    $('#rm_group_greeting_mode [data-greeting-mode]').each(function () {
+        $(this).attr('aria-pressed', String($(this).attr('data-greeting-mode') === value));
+    });
+    $('#rm_group_greeting').toggleClass('displayNone', value !== 'group');
+    $('#rm_group_greeting_member_hint').toggleClass('displayNone', value === 'group');
+}
+
+async function onGroupGreetingModeClick() {
+    const mode = $(this).attr('data-greeting-mode') === 'group' ? 'group' : 'member';
+    syncGroupGreetingMode(mode);
+    const group = openGroupId && groups.find((x) => x.id == openGroupId);
+    if (group && getGroupGreetingMode(group) !== mode) {
+        group.greeting_mode = mode;
+        await editGroup(openGroupId, false, false);
+    }
+}
+
+async function onGroupOpeningTextInput() {
+    const group = openGroupId && groups.find((x) => x.id == openGroupId);
+    if (group) {
+        group[this.id === 'rm_group_greeting' ? 'greeting' : 'scenario'] = String($(this).val());
+        await editGroup(openGroupId, false, false);
+    }
+}
+
 async function onGroupDirectorProfileInput(e) {
     const group = openGroupId && groups.find((x) => x.id == openGroupId);
     if (group) {
@@ -4467,6 +4554,9 @@ function select_group_chats(groupId, skipAnimation) {
     $(`#rm_group_activation_strategy option[value="${replyStrategy}"]`).prop('selected', true);
     syncGroupDirectorProfileBlock(replyStrategy, group?.director_profile, group?.director_timeout);
     syncGroupListRotateBlock(replyStrategy);
+    syncGroupGreetingMode(getGroupGreetingMode(group));
+    $('#rm_group_greeting').val(typeof group?.greeting === 'string' ? group.greeting : '');
+    $('#rm_group_scenario_text').val(typeof group?.scenario === 'string' ? group.scenario : '');
     // New groups carry List order on from the last speaker; groups saved before the option keep today's order.
     $('#rm_group_list_rotate').prop('checked', group ? isListRotateEnabled(group) : true);
     $('#rm_group_talk_burst').val(Math.min(8, Math.max(1, Math.round(Number(group?.talk_burst)) || 3)));
@@ -4898,6 +4988,7 @@ async function createGroup() {
     const directorTimeout = getGroupDirectorTimeoutSeconds({ director_timeout: $('#rm_group_director_timeout').val() });
     const talkBurst = getGroupTalkBurstCount({ talk_burst: $('#rm_group_talk_burst').val() });
     const listRotate = $('#rm_group_list_rotate').prop('checked') !== false;
+    const greetingMode = $('#rm_group_greeting_mode [data-greeting-mode="group"]').attr('aria-pressed') === 'true' ? 'group' : 'member';
     const members = newGroupMembers.filter(onlyUnique);
     if (members.length === 0) {
         $('#rm_group_submit').prop('disabled', true);
@@ -4934,6 +5025,9 @@ async function createGroup() {
         director_timeout: directorTimeout,
         talk_burst: talkBurst,
         list_rotate: listRotate,
+        greeting_mode: greetingMode,
+        greeting: String($('#rm_group_greeting').val() ?? ''),
+        scenario: String($('#rm_group_scenario_text').val() ?? ''),
         generation_mode: generationMode,
         disabled_members: [],
         [GROUP_MEMBER_MODELS_KEY]: {},
@@ -5444,6 +5538,8 @@ jQuery(() => {
     $('#rm_group_director_timeout').on('change', onGroupDirectorTimeoutInput);
     $('#rm_group_talk_burst').on('change', onGroupTalkBurstInput);
     $('#rm_group_list_rotate').on('input', onGroupListRotateInput);
+    $('#rm_group_greeting_mode').on('click', '[data-greeting-mode]', onGroupGreetingModeClick);
+    $('#rm_group_greeting, #rm_group_scenario_text').on('input', onGroupOpeningTextInput);
     $('#rm_group_generation_mode').on('change', onGroupGenerationModeInput);
     $('#rm_group_generation_mode_join_prefix').on('input', onGroupGenerationModeTemplateInput);
     $('#rm_group_generation_mode_join_suffix').on('input', onGroupGenerationModeTemplateInput);

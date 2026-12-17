@@ -313,6 +313,66 @@
     border-color: color-mix(in srgb, var(--color-danger, var(--sb-color-danger)) 55%, var(--neco-border, transparent));
 }
 
+#right-nav-panel #rm_group_chats_block .sb-group-opening {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+
+#right-nav-panel #rm_group_chats_block .sb-group-field {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--neco-muted, var(--SmartThemeEmColor));
+}
+
+#right-nav-panel #rm_group_chats_block .sb-group-opening textarea {
+    --neconyan-control-radius: 8px;
+    width: 100%;
+    min-height: 88px;
+    margin: 0;
+    resize: vertical;
+    font-weight: 400;
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+}
+
+#right-nav-panel #rm_group_chats_block .sb-group-segmented {
+    display: flex;
+    max-width: 100%;
+    border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
+    border-radius: 10px;
+    background: var(--neco-canvas, var(--SmartThemeBlurTintColor));
+    overflow: hidden;
+}
+
+#right-nav-panel #rm_group_chats_block .sb-group-segmented > button {
+    --neconyan-control-radius: 0;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+#right-nav-panel #rm_group_chats_block .sb-group-segmented > button + button {
+    border-inline-start: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
+}
+
+#right-nav-panel #rm_group_chats_block .sb-group-segmented > button[aria-pressed="true"] {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+}
+
 @media screen and (min-width: 769px) {
     #right-nav-panel #rm_group_chats_block #rm_group_members .sb-cast-row :is(.sb-cast-mute, .sb-cast-reset, .sb-cast-actions > .menu_button, .sb-cast-segmented > button, .group_member_model_input) {
         min-height: 36px;
@@ -326,6 +386,9 @@
 
     #right-nav-panel #rm_group_chats_block #rm_group_members .sb-cast-row .sb-cast-chattiness {
         min-height: 28px;
+    }
+    #right-nav-panel #rm_group_chats_block .sb-group-segmented > button {
+        min-height: 36px;
     }
 }
 

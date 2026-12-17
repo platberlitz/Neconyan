@@ -68,6 +68,11 @@ test('a group create keeps muted sprites, member models and the saved reply orde
     assert.equal(group.list_rotate, false, 'list rotation stays off unless the page asks for it');
     assert.equal((await saved('create-rotate', { list_rotate: true })).list_rotate, true);
     assert.equal((await saved('create-rotate-text', { list_rotate: 'yes' })).list_rotate, false);
+    assert.deepEqual([group.greeting, group.greeting_mode, group.scenario], ['', 'member', ''], 'a group opens as before unless told otherwise');
+    const opening = await saved('create-opening', { greeting: 'The storm rolls in.', greeting_mode: 'group', scenario: 'A harbour tavern.' });
+    assert.deepEqual([opening.greeting, opening.greeting_mode, opening.scenario], ['The storm rolls in.', 'group', 'A harbour tavern.']);
+    const junk = await saved('create-opening-junk', { greeting: { text: 'x' }, greeting_mode: 'everyone', scenario: ['x'] });
+    assert.deepEqual([junk.greeting, junk.greeting_mode, junk.scenario], ['', 'member', '']);
     assert.equal(group.activation_strategy, 0, 'an explicit Natural order stays Natural');
     const plain = await saved('create-defaults', {});
     assert.equal(plain.hideMutedSprites, false);

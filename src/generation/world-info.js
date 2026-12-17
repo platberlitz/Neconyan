@@ -35,6 +35,7 @@ import { activeRoleplayAuthorNote, isWorldInfoAuthorNoteActive, selectRoleplayPr
 import { evaluateCharacterPurrks } from '../purrks.js';
 import { blankUnheardGroupRecords, groupViewerMissedLines } from './roleplay-group-scene.js';
 import { groupSceneCardMembers } from '../../public/scripts/group-chat-visibility.js';
+import { getGroupScenario, resolveGroupScenario } from '../../public/scripts/group-chat-options.js';
 import { getCharacterChatName } from '../character-names.js';
 import { getCastNames } from '../../public/scripts/character-cast.js';
 
@@ -549,7 +550,8 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
                 alternateGreetings: character.data?.data?.alternate_greetings ?? character.data?.alternate_greetings ?? [] },
             promptSettings: Object.fromEntries(['instruct', 'context', 'sysprompt', 'collapse_newlines', 'strip_examples', 'token_padding', 'user_prompt_bias']
                 .filter(key => settings.power_user?.[key] !== undefined).map(key => [key, structuredClone(settings.power_user[key])])),
-            groupPrompt: group?.generation_mode ? { mode: group.generation_mode, prefix: group.generation_mode_join_prefix ?? '',
+            groupPrompt: group?.generation_mode ? { mode: group.generation_mode, ...(getGroupScenario(group) ? { scenario: getGroupScenario(group) } : {}),
+                prefix: group.generation_mode_join_prefix ?? '',
                 suffix: group.generation_mode_join_suffix ?? '', members: members.filter(member => cardMembers.includes(member.avatar)).map(member => {
                     const memberPurrks = evaluateCharacterPurrks(member.card.data ?? member.card, {
                         chatMetadata: saved.records[0].chat_metadata,
@@ -636,7 +638,8 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
                 personaDescription: persona.description,
                 characterDepthPrompt: depthPrompt,
                 creatorNotes: character.data?.data?.creator_notes ?? character.data?.creator_notes ?? '',
-                scenario: saved.records[0].chat_metadata?.scenario || character.data?.data?.scenario || character.data?.scenario || '',
+                scenario: resolveGroupScenario(saved.records[0].chat_metadata?.scenario, getGroupScenario(group),
+                    character.data?.data?.scenario || character.data?.scenario || ''),
                 characterTags, inject,
             } };
         if (!Number.isSafeInteger(maxContext) || maxContext < 1 || Buffer.byteLength(JSON.stringify(snapshot)) > 2 * 1024 * 1024) {

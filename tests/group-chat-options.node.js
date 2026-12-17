@@ -5,10 +5,15 @@ import test from 'node:test';
 import { fixture, png } from './roleplay-transactions-fixture.js';
 import {
     findLastGroupSpeaker,
+    getGroupGreetingMode,
+    getGroupGreetingText,
+    getGroupScenario,
     getListRotateNextAvatar,
     getMemberChattiness,
     getMemberChattinessOverride,
     isListRotateEnabled,
+    resolveGroupScenario,
+    sanitizeGroupOpening,
     sanitizeMemberChattiness,
     setMemberChattinessOverride,
 } from '../public/scripts/group-chat-options.js';
@@ -110,4 +115,31 @@ function listGroup(t, groupSettings = {}) {
 test('server List order carries on from the last speaker when the group asks for it, as the page does', t => {
     assert.deepEqual(listGroup(t), ['Nova.png']);
     assert.deepEqual(listGroup(t, { list_rotate: true }), ['Other.png']);
+});
+
+test('a group opens with its own greeting only when it chooses to and has one', () => {
+    assert.equal(getGroupGreetingMode({}), 'member', 'groups saved before the option keep member greetings');
+    assert.equal(getGroupGreetingMode({ greeting_mode: 'group' }), 'group');
+    assert.equal(getGroupGreetingMode({ greeting_mode: 'other' }), 'member');
+    assert.equal(getGroupGreetingText({ greeting_mode: 'group', greeting: '  The storm rolls in.  ' }), 'The storm rolls in.');
+    assert.equal(getGroupGreetingText({ greeting_mode: 'member', greeting: 'Unused' }), '');
+    assert.equal(getGroupGreetingText({ greeting_mode: 'group', greeting: '   ' }), '');
+    assert.equal(getGroupGreetingText({ greeting_mode: 'group', greeting: 7 }), '');
+});
+
+test('the scenario comes from the chat, then the group, then the card', () => {
+    assert.equal(resolveGroupScenario('Chat', 'Group', 'Card'), 'Chat');
+    assert.equal(resolveGroupScenario('  ', 'Group', 'Card'), 'Group');
+    assert.equal(resolveGroupScenario(undefined, '', 'Card'), 'Card');
+    assert.equal(resolveGroupScenario(undefined, null, undefined), '');
+    assert.equal(getGroupScenario({ scenario: ' ' }), '');
+    assert.equal(getGroupScenario({ scenario: 'Harbour' }), 'Harbour');
+    assert.equal(getGroupScenario(null), '');
+});
+
+test('the server keeps only text greetings and scenarios and a known greeting mode', () => {
+    assert.deepEqual(sanitizeGroupOpening({ greeting: 'Hi', greeting_mode: 'group', scenario: 'Port' }), { greeting: 'Hi', greeting_mode: 'group', scenario: 'Port' });
+    assert.deepEqual(sanitizeGroupOpening({ greeting: ['x'], greeting_mode: 'loud', scenario: 4 }), { greeting: '', greeting_mode: 'member', scenario: '' });
+    assert.deepEqual(sanitizeGroupOpening({ greeting: 'x'.repeat(100001) }).greeting, '');
+    assert.deepEqual(sanitizeGroupOpening(undefined), { greeting: '', greeting_mode: 'member', scenario: '' });
 });

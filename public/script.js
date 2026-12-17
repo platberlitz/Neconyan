@@ -93,6 +93,7 @@ import {
     charSetAuxWorlds,
 } from './scripts/world-info.js';
 import { buildWorldInfoScanChat, substituteWorldInfoGreeting } from './scripts/world-info-scan-chat.js';
+import { getGroupScenario, resolveGroupScenario } from './scripts/group-chat-options.js';
 
 import {
     groups,
@@ -8899,7 +8900,9 @@ export function getCharacterCardFieldsLazy({ chid = undefined, messages = chat }
         scenario: () => {
             if (groupCardsLazy) return groupCardsLazy.scenario;
             if (!character) return '';
-            const scenarioText = chat_metadata.scenario || character.scenario || '';
+            // In a group, the group's scenario sits between the chat's own and the card's.
+            const group = selected_group ? groups.find(item => item.id === selected_group) : null;
+            const scenarioText = resolveGroupScenario(chat_metadata.scenario, getGroupScenario(group), character.scenario);
             return baseChatReplace(scenarioText.trim());
         },
         mesExamples: () => {

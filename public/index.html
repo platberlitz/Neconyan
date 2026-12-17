@@ -7834,6 +7834,22 @@
                                                 </label>
                                             </div>
                                 </div>
+                                <div id="rm_group_opening" class="sb-group-opening">
+                                    <div class="sb-group-field">
+                                        <span id="rm_group_greeting_mode_label" data-i18n="Open new chats with">Open new chats with</span>
+                                        <div id="rm_group_greeting_mode" class="sb-group-segmented" role="group" aria-labelledby="rm_group_greeting_mode_label">
+                                            <button type="button" data-greeting-mode="group" aria-pressed="false"><span data-i18n="Group greeting">Group greeting</span></button>
+                                            <button type="button" data-greeting-mode="member" aria-pressed="true"><span data-i18n="A member's greeting">A member's greeting</span></button>
+                                        </div>
+                                    </div>
+                                    <textarea id="rm_group_greeting" class="text_pole displayNone" rows="4" aria-label="Group greeting" data-i18n="[aria-label]Group greeting"></textarea>
+                                    <p id="rm_group_greeting_member_hint" class="sb-cast-hint" data-i18n="Uses the first member whose card has a greeting.">Uses the first member whose card has a greeting.</p>
+                                    <label class="sb-group-field" for="rm_group_scenario_text">
+                                        <span data-i18n="Group scenario">Group scenario</span>
+                                        <textarea id="rm_group_scenario_text" class="text_pole" rows="4"></textarea>
+                                    </label>
+                                    <p class="sb-cast-hint" data-i18n="Kept for every chat in this group unless a chat sets its own.">Kept for every chat in this group unless a chat sets its own.</p>
+                                </div>
                             </div>
                         </div>
                         <div class="inline-drawer wide100p flexFlowColumn">

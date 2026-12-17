@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { getListRotateNextAvatar, getMemberChattiness, isListRotateEnabled } from '../public/scripts/group-chat-options.js';
+import { getGroupGreetingText, getListRotateNextAvatar, getMemberChattiness, isListRotateEnabled } from '../public/scripts/group-chat-options.js';
+import { getGroupMemberRole } from '../public/scripts/group-chat-roles.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const groupsSource = readFileSync(path.join(repoRoot, 'public', 'scripts', 'group-chats.js'), 'utf8').replace(/\r\n/g, '\n');
+const scriptSource = readFileSync(path.join(repoRoot, 'public', 'script.js'), 'utf8').replace(/\r\n/g, '\n');
 
 function loadFunctions(context, names) {
     for (const name of names) {
@@ -89,7 +91,11 @@ describe('List order carries on from the last speaker', () => {
     }
 
     test('a new group is created with carry-on on, unless the box was cleared', async () => {
-        expect((await createWith(true)).list_rotate).toBe(true);
+        const created = await createWith(true);
+        expect(created.list_rotate).toBe(true);
+        expect(created.greeting_mode).toBe('member');
+        expect(typeof created.greeting).toBe('string');
+        expect(typeof created.scenario).toBe('string');
         expect((await createWith(false)).list_rotate).toBe(false);
     });
 
@@ -98,5 +104,70 @@ describe('List order carries on from the last speaker', () => {
         expect(isListRotateEnabled({})).toBe(false);
         expect(isListRotateEnabled({ list_rotate: true })).toBe(true);
         expect(getListRotateNextAvatar({ members: ['a', 'b'], list_rotate: true }, ['a', 'b'], [{ original_avatar: 'a' }])).toBe('b');
+    });
+});
+
+describe('group greeting and group scenario', () => {
+    function greetingContext(group, characters) {
+        const context = vm.createContext({
+            chat: [], characters, chat_metadata: {}, system_avatar: 'img/five.png', system_message_types: { NARRATOR: 'narrator' },
+            regex_placement: { AI_OUTPUT: 2 }, getRegexedString: text => text, getGroupGreetingText, getGroupMemberRole,
+            getGroupMessageAudience: () => ({ present: group.members, whisper_to: [] }),
+            getGroupEnabledMembers: item => item.members.filter(avatar => !item.disabled_members?.includes(avatar)),
+            getCharacterIdByAvatar: avatar => characters.findIndex(character => character.avatar === avatar),
+            getCharacterChatName: character => character.name, getThumbnailUrl: (_type, avatar) => `thumb/${avatar}`,
+            getMessageTimeStamp: () => 'now', selectedGroupSpeakerAvatar: '',
+            substituteGroupGreetingMacros: (text, _chid, name) => text.replaceAll('{{char}}', name),
+            substituteParams: (text, { name2Override }) => text.replaceAll('{{char}}', name2Override),
+            getGroupGreetingMember: () => ({ avatar: characters[0].avatar, message: { name: characters[0].name, mes: 'Card greeting' } }),
+        });
+        loadFunctions(context, ['buildGroupOwnGreetingMessage', 'addFreshGroupGreeting']);
+        return context;
+    }
+
+    test('a Narrator / GM member posts the group greeting when the group has one', () => {
+        const characters = [{ avatar: 'kit.png', name: 'Kit' }, { avatar: 'gm.png', name: 'Gamemaster' }];
+        const group = { name: 'Crew', members: ['kit.png', 'gm.png'], member_roles: { 'gm.png': 'narrator' },
+            greeting_mode: 'group', greeting: 'I am {{char}}. The storm rolls in.' };
+        const context = greetingContext(group, characters);
+        expect(context.addFreshGroupGreeting(group)).toBe(0);
+        expect(context.chat[0]).toMatchObject({ name: 'Gamemaster', original_avatar: 'gm.png', force_avatar: 'thumb/gm.png',
+            is_user: false, is_system: false, mes: 'I am Gamemaster. The storm rolls in.' });
+        expect(context.chat[0].extra.group_scene.present).toEqual(['kit.png', 'gm.png']);
+    });
+
+    test('without a narrator the greeting is a narrator line; a member greeting stays the default', () => {
+        const characters = [{ avatar: 'kit.png', name: 'Kit' }];
+        const group = { name: 'Crew', members: ['kit.png'], greeting_mode: 'group', greeting: 'Welcome to {{char}}.' };
+        const context = greetingContext(group, characters);
+        context.addFreshGroupGreeting(group);
+        expect(context.chat[0]).toMatchObject({ name: 'System', force_avatar: 'img/five.png', is_system: false,
+            mes: 'Welcome to Crew.', extra: { type: 'narrator' } });
+        expect(context.chat[0].original_avatar).toBeUndefined();
+
+        const memberGroup = { name: 'Crew', members: ['kit.png'], greeting: 'Unused while a member greets' };
+        const memberContext = greetingContext(memberGroup, characters);
+        memberContext.addFreshGroupGreeting(memberGroup);
+        expect(memberContext.chat[0].mes).toBe('Card greeting');
+        const blank = { ...group, greeting: '   ' };
+        const blankContext = greetingContext(blank, characters);
+        blankContext.addFreshGroupGreeting(blank);
+        expect(blankContext.chat[0].mes).toBe('Card greeting');
+    });
+
+    test('the page reads the chat scenario, then the group scenario, then the cards', () => {
+        expect(groupsSource).toContain('const scenarioOverride = String(chat_metadata.scenario?.trim() ? chat_metadata.scenario : getGroupScenario(group));');
+        expect(groupsSource).toContain('scenario: () => baseChatReplace(scenarioOverride?.trim()) || collectField(\'Scenario\', c => c.scenario),');
+        expect(scriptSource).toContain('const scenarioText = resolveGroupScenario(chat_metadata.scenario, getGroupScenario(group), character.scenario);');
+    });
+
+    test('the editor offers the two ways to open a chat and a group scenario', () => {
+        const indexHtml = readFileSync(path.join(repoRoot, 'public', 'index.html'), 'utf8');
+        expect(indexHtml).toContain('<span id="rm_group_greeting_mode_label" data-i18n="Open new chats with">Open new chats with</span>');
+        expect(indexHtml).toContain('<button type="button" data-greeting-mode="group" aria-pressed="false"><span data-i18n="Group greeting">Group greeting</span></button>');
+        expect(indexHtml).toContain('<button type="button" data-greeting-mode="member" aria-pressed="true"><span data-i18n="A member\'s greeting">A member\'s greeting</span></button>');
+        expect(indexHtml).toContain('<textarea id="rm_group_greeting" class="text_pole displayNone" rows="4" aria-label="Group greeting"');
+        expect(indexHtml).toContain('<span data-i18n="Group scenario">Group scenario</span>');
+        expect(indexHtml).toContain('data-i18n="Kept for every chat in this group unless a chat sets its own.">Kept for every chat in this group unless a chat sets its own.</p>');
     });
 });

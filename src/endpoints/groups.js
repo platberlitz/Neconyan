@@ -6,7 +6,7 @@ import express from 'express';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { getGroupActivationStrategy, getGroupDirectorTimeoutSeconds } from '../../public/scripts/group-chat-scene.js';
-import { sanitizeMemberChattiness } from '../../public/scripts/group-chat-options.js';
+import { sanitizeGroupOpening, sanitizeMemberChattiness } from '../../public/scripts/group-chat-options.js';
 
 import { color, getConfigValue, tryParse } from '../util.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
@@ -279,6 +279,7 @@ router.post('/create', (request, response) => {
             director_timeout: getGroupDirectorTimeoutSeconds(body),
             talk_burst: Math.min(8, Math.max(1, Math.round(Number(body.talk_burst)) || 3)),
             list_rotate: body.list_rotate === true,
+            ...sanitizeGroupOpening(body),
             generation_mode: body.generation_mode ?? 0,
             disabled_members: body.disabled_members ?? [],
             fav: body.fav,
