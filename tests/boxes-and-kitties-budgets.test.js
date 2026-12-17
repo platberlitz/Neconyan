@@ -99,9 +99,20 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 1,125 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,130 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1125 * KIB);
+        expect(total).toBeLessThanOrEqual(1130 * KIB);
+    });
+
+    test('keeps the lazy story request follower under 3.25 KiB and out of every eager graph', () => {
+        const follower = path.join(modeRoot, 'generation-follow.js');
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        const added = [...graphFiles('generation-follow.js')]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(added).toBeLessThanOrEqual(3.25 * KIB);
+        expect(loaded.has(follower)).toBe(false);
+        expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
     });
 
     test('keeps the lazy sound runtime and its imports under 26 KiB', () => {

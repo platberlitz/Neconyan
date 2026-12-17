@@ -14,6 +14,7 @@ export function followCampaign(api, id, handlers = {}) {
     let lastCursor = 0;
     let lastSeq = -1;
     let gen = 0;
+    let waiting = false;
 
     const noteCursor = e => {
         const n = Number(e?.lastEventId);
@@ -22,6 +23,7 @@ export function followCampaign(api, id, handlers = {}) {
     const deliver = (view, g = gen) => {
         if (closed || g !== gen || !view?.state || view.state.seq < lastSeq) return;
         lastSeq = view.state.seq;
+        waiting = isWaiting(view);
         onProgress?.(view.storyteller?.progress || null);
         onView?.(view);
         if (view.state.status === 'archived') onSealed?.(view);
@@ -81,11 +83,24 @@ export function followCampaign(api, id, handlers = {}) {
         });
     }
 
+    // A phone tab can come back with a silent stream: start a fresh one and read now.
+    const offWake = onWake(() => {
+        if (closed) return;
+        source?.close();
+        clearTimeout(reconnectTimer);
+        clearTimeout(timer);
+        source = null;
+        reconnectTimer = timer = attempt = 0;
+        if (waiting) onProgress?.({ phase: 'calling', label: 'Reconnecting to the story...' });
+        listen();
+        poll();
+    });
     listen();
     return Object.freeze({
         poke() { schedule(); },
         close() {
             closed = true;
+            offWake();
             source?.close();
             source = null;
             if (timer) clearTimeout(timer);
@@ -100,4 +115,12 @@ export function isWaiting(view) {
     const phase = view?.state?.phase;
     return phase === 'narrating' || phase === 'rerolling' || view?.state?.status === 'ending'
         || Boolean(view?.storyteller?.openingPending);
+}
+
+// Calls back when a frozen, backgrounded or offline tab comes back.
+export function onWake(callback) {
+    const wake = () => document.visibilityState === 'visible' && callback();
+    const names = ['visibilitychange', 'pageshow', 'online'];
+    for (const name of names) globalThis.addEventListener?.(name, wake);
+    return () => names.forEach(name => globalThis.removeEventListener?.(name, wake));
 }

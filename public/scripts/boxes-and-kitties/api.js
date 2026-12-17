@@ -90,13 +90,13 @@ function queryString(params = {}) {
 }
 
 export function createApi({ signal } = {}) {
-    async function send(method, path, body, refresh = false, base = BASE, stop = signal) {
+    async function send(method, path, body, refresh = false, base = BASE, stop = signal, extra = {}) {
         const token = await csrfToken(refresh);
         const file = body instanceof Blob;
         const type = file ? (/^audio\//.test(body.type) ? body.type : 'application/octet-stream') : 'application/json';
         const init = {
             method,
-            headers: { 'Content-Type': type, 'X-CSRF-Token': token },
+            headers: { 'Content-Type': type, 'X-CSRF-Token': token, ...extra },
             signal: stop,
             cache: 'no-store',
             credentials: 'same-origin',
@@ -105,9 +105,9 @@ export function createApi({ signal } = {}) {
         return fetch(`${base}${path}`, init);
     }
 
-    async function request(method, path, body, base = BASE, stop) {
-        let response = await send(method, path, body, false, base, stop);
-        if (await invalidToken(response)) response = await send(method, path, body, true, base, stop);
+    async function request(method, path, body, base = BASE, stop, extra) {
+        let response = await send(method, path, body, false, base, stop, extra);
+        if (await invalidToken(response)) response = await send(method, path, body, true, base, stop, extra);
         let data = null;
         try {
             data = await response.json();
@@ -120,8 +120,12 @@ export function createApi({ signal } = {}) {
         return data;
     }
 
-    return Object.freeze({
-        call: (method, path, body) => request(method, path, body),
+    // Long story requests go through the lazy follower, which resends a dropped
+    // request with the same key and watches the server's job.
+    const long = (path, body, aux, stop = signal) => import('./generation-follow.js').then(m => m.submit(api, path, body, aux, stop));
+
+    const api = Object.freeze({
+        call: (method, path, body, stop, extra) => request(method, path, body, BASE, stop, extra),
         overview: () => request('GET', '/overview'),
         rules: () => request('GET', '/rules'),
         settings: () => request('GET', '/settings'),
@@ -140,7 +144,7 @@ export function createApi({ signal } = {}) {
         putCampaignLook: (id, ui) => request('PUT', campaignPath(id, '/look'), { ui }),
         campaignColours: (id, params = {}) => request('GET', campaignPath(id, `/colours${queryString(params)}`)),
         putCampaignColours: (id, body) => request('PUT', campaignPath(id, '/colours'), body),
-        begin: body => request('POST', '/begin', body),
+        begin: body => long('/begin', body),
         genres: () => request('GET', '/genres'),
         scenarios: () => request('GET', '/scenarios'),
         scenario: id => request('GET', scenarioPath(id)),
@@ -150,26 +154,26 @@ export function createApi({ signal } = {}) {
         copyScenario: id => request('POST', scenarioPath(id, '/copy')),
         importScenario: scenario => request('POST', '/scenarios/import', scenario),
         scenarioExportUrl: id => `${BASE}${scenarioPath(id, '/export')}`,
-        createDraft: body => request('POST', '/drafts', body),
+        createDraft: body => long('/drafts', body),
         draft: id => request('GET', draftPath(id)),
-        requestWorld: (id, body) => request('POST', draftPath(id, '/world'), body),
-        beginDraft: (id, body) => request('POST', draftPath(id, '/begin'), body),
-        rerollSurprise: (id, body) => request('POST', draftPath(id, '/surprise'), body),
-        compilePowers: (id, body) => request('POST', draftPath(id, '/powers/compile'), body),
+        requestWorld: (id, body) => long(draftPath(id, '/world'), body),
+        beginDraft: (id, body) => long(draftPath(id, '/begin'), body),
+        rerollSurprise: (id, body) => long(draftPath(id, '/surprise'), body),
+        compilePowers: (id, body) => long(draftPath(id, '/powers/compile'), body),
         powers: id => request('GET', draftPath(id, '/powers')),
         putPowers: (id, body) => request('PUT', draftPath(id, '/powers'), body),
         campaign: id => request('GET', campaignPath(id)),
         putTable: (id, body) => request('PUT', campaignPath(id, '/table'), body),
         turns: (id, limit = 20, before = 0) => request('GET', campaignPath(id, `/turns?limit=${Number(limit) || 20}${before ? `&before=${before}` : ''}`)),
-        choose: (id, body) => request('POST', campaignPath(id, '/choose'), body),
+        choose: (id, body) => long(campaignPath(id, '/choose'), body),
         sayCheck: (id, body) => request('POST', campaignPath(id, '/say-check'), body),
-        reroll: (id, body) => request('POST', campaignPath(id, '/reroll'), body),
-        advance: (id, body) => request('POST', campaignPath(id, '/advance'), body),
+        reroll: (id, body) => long(campaignPath(id, '/reroll'), body),
+        advance: (id, body) => long(campaignPath(id, '/advance'), body),
         party: (id, body) => request('POST', campaignPath(id, '/party'), body),
         battle: id => request('GET', campaignPath(id, '/battle')),
-        forfeit: (id, body) => request('POST', campaignPath(id, '/forfeit'), body),
-        resume: (id, body) => request('POST', campaignPath(id, '/resume'), body),
-        retryOpening: id => request('POST', campaignPath(id, '/retry-opening'), {}),
+        forfeit: (id, body) => long(campaignPath(id, '/forfeit'), body),
+        resume: (id, body) => long(campaignPath(id, '/resume'), body),
+        retryOpening: id => long(campaignPath(id, '/retry-opening'), {}),
         skipNarration: id => request('POST', campaignPath(id, '/skip-narration'), {}),
         removeCampaign: (id, body) => request('DELETE', campaignPath(id), body),
         campaignSave: id => request('GET', campaignPath(id, '/save')),
@@ -187,11 +191,11 @@ export function createApi({ signal } = {}) {
         avatarThumbnailUrl: avatar => `${BASE}/avatar-thumbnail/${encodeURIComponent(String(avatar || ''))}?preset=mobile`,
         gms: () => request('GET', '/gms'),
         gm: id => request('GET', `/gms/${encodeURIComponent(String(id))}`),
-        adaptGm: avatar => request('POST', '/gms', { avatar: String(avatar) }),
+        adaptGm: avatar => long('/gms', { avatar: String(avatar) }),
         personas: () => request('GET', '/personas'),
         persona: id => request('GET', personaPath(id)),
-        suggestCharacter: body => request('POST', '/personas/suggest', body),
-        generateField: (body, stop) => request('POST', '/setup/generate-field', body, BASE, stop),
+        suggestCharacter: body => long('/personas/suggest', body, true),
+        generateField: (body, stop) => long('/setup/generate-field', body, true, stop),
         notes: () => request('GET', '/notes'),
         createNote: body => request('POST', '/notes', body),
         deleteNote: id => request('DELETE', notePath(id)),
@@ -227,4 +231,5 @@ export function createApi({ signal } = {}) {
         exportUrl: (id, format) => `${BASE}${archivePath(id, `/export?format=${format === 'text' ? 'text' : 'json'}`)}`,
         streamUrl: (id, after = null) => `${BASE}${campaignPath(id, '/stream')}${Number.isInteger(after) && after > 0 ? `?after=${after}` : ''}`,
     });
+    return api;
 }

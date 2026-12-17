@@ -5,7 +5,6 @@ import { createWorkingCard } from '../components/working.js';
 
 const TEXT_MAX = 600;
 const POLL_MS = 400;
-const POLL_LIMIT = 150;
 
 // Shown before the server has answered; the server's budget wins once known.
 const BUDGETS = Object.freeze({
@@ -251,14 +250,15 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         list.hidden = cards.length === 0;
     }
 
-    async function waitForSheet(id, mine) {
-        for (let tries = 0; tries < POLL_LIMIT; tries += 1) {
-            await new Promise(resolve => setTimeout(resolve, POLL_MS));
+    async function waitForSheet(id, mine, ticket) {
+        for (;;) {
+            if (ticket) await (await import('../generation-follow.js')).followGeneration(api, ticket);
+            else await new Promise(resolve => setTimeout(resolve, POLL_MS));
+            ticket = null;
             if (mine !== token) return null;
-            const next = await api.powers(id);
-            if (next?.status !== 'compiling') return next;
+            const next = await api.powers(id).catch(() => null);
+            if (next && next.status !== 'compiling') return next;
         }
-        throw new Error('Your powers are taking a while. Try again in a moment.');
     }
 
     // The first look drafts a sheet with a connected model.
@@ -297,7 +297,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
             const sent = await api.compilePowers(id, body);
             if (mine !== token) return;
             view = sent?.powers || null;
-            const done = await waitForSheet(id, mine);
+            const done = await waitForSheet(id, mine, sent?.generation);
             if (mine !== token) return;
             view = done;
             const notes = (done?.cards || []).reduce((total, card) => total + (card.clampNotes?.length || 0), 0);
@@ -364,7 +364,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         reset,
         // False while a requested sheet is still compiling.
         settle: async () => {
-            for (let i = 0; busy && i < 200; i += 1) await new Promise(done => setTimeout(done, 300));
+            while (busy) await new Promise(done => setTimeout(done, 300));
             return !busy && view?.status !== 'compiling';
         },
         setTier,

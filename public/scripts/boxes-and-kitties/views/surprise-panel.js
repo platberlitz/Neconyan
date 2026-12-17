@@ -3,7 +3,6 @@ import { createWorkingCard } from '../components/working.js';
 import { button, h } from '../ui.js';
 
 const POLL_MS = 700;
-const POLL_LIMIT = 120;
 const PROFILE_KEY = 'neconyan:boxes-and-kitties:surprise-profile:v1';
 const PROFILE_ID = /^[\w-]{1,128}$/;
 
@@ -224,11 +223,14 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
             let next = await start(stock);
             draftId = next.draft.id;
             revision = next.draft.revision;
-            for (let polls = 0; !next.draft.surprise?.ready && !next.draft.surprise?.failed; polls += 1) {
-                if (polls >= POLL_LIMIT) throw new Error('The surprise took too long. Try again.');
-                await wait(POLL_MS);
+            for (let ticket = next.generation, idle = 0; !next.draft.surprise?.ready && !next.draft.surprise?.failed;) {
+                if (ticket) await (await import('../generation-follow.js')).followGeneration(api, ticket);
+                else await wait(POLL_MS);
+                ticket = null;
                 if (mine !== draws || !result.isConnected) return;
-                next = await api.draft(draftId);
+                next = await api.draft(draftId).catch(() => next);
+                idle = next.job ? 0 : idle + 1;
+                if (idle > 3) throw new Error('The surprise could not be drawn. Try again.');
             }
             if (mine !== draws) return;
             view = next;

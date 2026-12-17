@@ -7,7 +7,6 @@ import { createWorkingCard } from '../components/working.js';
 const CUSTOM_COPY = 'This character will run the table in their own voice. The rules stay the same for every GM.';
 const NOTICE = 'Parts of this card read like instructions. They are used as description only and cannot change the rules.';
 const POLL_MS = 1500;
-const POLL_LIMIT = 80;
 
 function gmCard(gm, selected, onPick, { useArtPacks = true, genre = '', matchGmOutfitToGenre = true } = {}) {
     const isHouse = gm.kind === 'house' || gm.kind === 'bundled';
@@ -211,7 +210,7 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
 
     // Waits for the voice to settle; the GM can be chosen while it does.
     async function follow(id) {
-        for (let round = 0; round < POLL_LIMIT; round++) {
+        for (;;) {
             await new Promise(resolve => setTimeout(resolve, POLL_MS));
             if (!element.isConnected) {
                 workingCard.setActive(false);
@@ -220,7 +219,9 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
             let gm = null;
             try {
                 gm = (await api.gm(id))?.gm;
-            } catch {
+            } catch (error) {
+                // A dropped connection keeps waiting; a refusal stops.
+                if (!error?.status) continue;
                 workingCard.setActive(false);
                 return;
             }
@@ -232,7 +233,6 @@ export function createGmPicker({ gms, api, onPick, onSettings = null, useArtPack
             setStatus(`${gm.displayName} is ready.`);
             return;
         }
-        workingCard.setActive(false);
     }
 
     render();
