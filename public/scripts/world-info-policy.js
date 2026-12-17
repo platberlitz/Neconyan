@@ -8,6 +8,7 @@
 // all import it without mock churn.
 
 let keywordActivationPolicy = null;
+let retrievedEntryPolicy = null;
 
 export function setKeywordActivationPolicy(policy) {
     keywordActivationPolicy = typeof policy === 'function' ? policy : null;
@@ -34,4 +35,21 @@ export function composeKeywordActivationPolicies(...policies) {
  */
 export function isKeywordActivationSuppressed(entry, scanPolicy = null) {
     return composeKeywordActivationPolicies(keywordActivationPolicy, scanPolicy)(entry);
+}
+
+/**
+ * Pawthfinder reports which entries its retrieval already brings into this reply, so natural
+ * activation spends its slots on something else instead of repeating them.
+ * @param {((entry: object) => boolean)|null} policy
+ */
+export function setRetrievedEntryPolicy(policy) {
+    retrievedEntryPolicy = typeof policy === 'function' ? policy : null;
+}
+
+/**
+ * @param {object} entry
+ * @returns {boolean} Whether another retrieval already brings this entry into the reply.
+ */
+export function isEntryRetrievedElsewhere(entry) {
+    return typeof retrievedEntryPolicy === 'function' && retrievedEntryPolicy(entry) === true;
 }

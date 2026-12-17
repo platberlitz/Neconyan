@@ -52,8 +52,8 @@ import { getNaturalReplyHistory, isValidNaturalSnapshot, normalizeNaturalSetting
 function captureWorldInfoPolicy(settings, avatar, records, trigger) {
     const natural = normalizeNaturalSettings(settings.world_info_natural);
     const excludedEntries = getCardExcludedEntryKeys(normalizeCardEntryExclusions(settings.world_info?.cardEntryExclusions), avatar);
-    const { recentKeys, reuseKeys } = getNaturalReplyHistory(records, { trigger, settings: natural });
-    return { excludedEntries, natural: { settings: natural, recentKeys, reuseKeys } };
+    const { recentKeys, reuseKeys, reuseChoice } = getNaturalReplyHistory(records, { trigger, settings: natural });
+    return { excludedEntries, natural: { settings: natural, recentKeys, reuseKeys, ...(reuseChoice ? { reuseChoice } : {}) } };
 }
 
 /** Strictly checks a captured World Info policy before a scan trusts it. */
@@ -750,7 +750,13 @@ export function assertRoleplayWorldInfoCurrent(base, snapshot) {
     }
 }
 
-export async function prepareRoleplayWorldInfo(base, snapshot, { random = Math.random, onEntriesLoaded, onScan, macros, promptChat, chatLength, promptGlobal, promptInjections = [], vectorEntries = [], capturedNow = false, natural = false } = {}) {
+/**
+ * `natural` lets this scan introduce lore (a real reply), and `naturalChoose` asks the 'Let AI
+ * choose' model for it. `keywordPolicy` and `retrievedKeys` come from Pawthfinder's selection
+ * for the same reply (see scanWorldInfo).
+ */
+export async function prepareRoleplayWorldInfo(base, snapshot, { random = Math.random, onEntriesLoaded, onScan, macros, promptChat, chatLength, promptGlobal, promptInjections = [], vectorEntries = [], capturedNow = false, natural = false,
+    naturalChoose = null, keywordPolicy = null, retrievedKeys = [] } = {}) {
     if (Object.hasOwn(snapshot ?? {}, 'worldInfoPolicy') && !isValidWorldInfoPolicy(snapshot.worldInfoPolicy)) {
         throw roleplayError('ROLEPLAY_INVALID', 'The saved lorebook policy is invalid.', 409);
     }
@@ -838,8 +844,8 @@ export async function prepareRoleplayWorldInfo(base, snapshot, { random = Math.r
         settings: snapshot.settings, global: { ...global, inject: [...global.inject, ...promptInjections], characterFile: snapshot.characterFile,
             ...(external.length ? { external } : {}) },
         maxContext: snapshot.maxContext, countTokens: count, substitute, random, onScan, transform,
-        excludedEntries: policy?.excludedEntries ?? [],
-        natural: policy ? { ...policy.natural, run: natural === true } : null });
+        excludedEntries: policy?.excludedEntries ?? [], keywordPolicy, retrievedKeys,
+        natural: policy ? { ...policy.natural, run: natural === true, ...(typeof naturalChoose === 'function' ? { choose: naturalChoose } : {}) } : null });
     const cardContext = createWorldInfoCardContext({ characterFile: snapshot.characterFile,
         tags: snapshot.global.characterTags, excludedEntries: policy?.excludedEntries ?? [] });
     const outputText = [result.worldInfoBefore, result.worldInfoAfter,

@@ -38,6 +38,7 @@ import { createRoleplayTextPrompt } from './roleplay-text-prompt.js';
 import { inject_ids } from '../../public/scripts/constants.js';
 import { worldInfoActivationActions } from './world-info-hook-policy.js';
 import { runBoundPathfinderRetrieval } from './pathfinder-retrieval.js';
+import { chooseNaturalLoreForJob } from './world-info-natural.js';
 import { prepareRoleplayInputTranslation, translateIncomingRoleplayOutput } from './roleplay-translation.js';
 import { prepareRoleplayQuickReplies } from './roleplay-quick-replies.js';
 import { prepareRoleplayMacroCommit, roleplayMacroCommitHash } from './roleplay-macro-commit.js';
@@ -299,7 +300,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         // Natural lore that reached this finished reply counts towards its repeat wait.
         const naturalLore = request.worldInfo && readArtifact(directories, job.id, 'roleplay-world-info')?.natural;
         if (naturalLore && naturalLore.reason !== 'off' && Array.isArray(naturalLore.accepted)) {
-            reply.extra[NATURAL_REPLY_EXTRA_KEY] = createNaturalReplyLore(naturalLore.accepted);
+            reply.extra[NATURAL_REPLY_EXTRA_KEY] = createNaturalReplyLore(naturalLore.accepted, naturalLore.choice);
         }
         if (thinkingRecovery) reply.extra[THINKING_RECOVERY_RUN_EXTRA_KEY] = thinkingRecovery;
         // The paid main reply is complete from here on. A late Stop turns into
@@ -878,7 +879,9 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         if (worldInfo === undefined) {
             worldInfo = await prepareRoleplayWorldInfo(base, request.worldInfo, { ...worldInfoHooks, macros: acceptedMacros,
                 promptChat: preparedHistory?.promptChat, promptGlobal: preparedHistory?.global, promptInjections: scanContributions,
-                vectorEntries: vectors?.projection.worldInfo ?? [], natural: true });
+                vectorEntries: vectors?.projection.worldInfo ?? [], natural: true,
+                naturalChoose: chooser => chooseNaturalLoreForJob(context, request.worldInfo.worldInfoPolicy?.natural?.settings, chooser,
+                    worldInfoHooks?.naturalChoice) });
             preparedWorldInfoNow = true;
             writeArtifact(directories, job.id, 'roleplay-world-info', worldInfo);
         }

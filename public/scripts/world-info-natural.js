@@ -207,9 +207,10 @@ export function selectNaturalEntries({ pool, settings, random = Math.random, reu
         return { reason: 'reused', selected: fromKeys(reuseKeys), draws: 0 };
     }
     if (normalized.mode === 'ai') {
-        return Array.isArray(chosenKeys)
-            ? { reason: 'chosen', selected: fromKeys(chosenKeys), draws: 0 }
-            : { reason: 'ai_unavailable', selected: [], draws: 0 };
+        if (Array.isArray(chosenKeys)) {
+            return { reason: 'chosen', selected: fromKeys(chosenKeys), draws: 0 };
+        }
+        return { reason: candidates.length ? 'ai_unavailable' : 'empty_pool', selected: [], draws: 0 };
     }
     if (!candidates.length) {
         return { reason: 'empty_pool', selected: [], draws: 0 };
@@ -250,10 +251,27 @@ export function applyNaturalIntroduction(content, settings) {
 }
 
 /**
- * @param {Iterable<unknown>} identities `[book, uid]` tuples or identity keys.
- * @returns {{ version: 1, entries: [string, string][] }}
+ * A choice 'Let AI choose' made for one reply: the fingerprint of its inputs and the keys it
+ * picked (possibly none).
+ * @param {unknown} value
+ * @returns {value is { fingerprint: string, keys: string[] }}
  */
-export function createNaturalReplyLore(identities) {
+export function isValidNaturalChoice(value) {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value)
+        && Object.keys(value).sort().join() === 'fingerprint,keys'
+        && typeof value.fingerprint === 'string' && /^[a-f0-9]{14}$/.test(value.fingerprint)
+        && Array.isArray(value.keys) && value.keys.length <= NATURAL_LIMITS.maxEntries.max
+        && value.keys.every(key => typeof key === 'string' && parseWorldInfoEntryIdentityKey(key) !== null)
+        && new Set(value.keys).size === value.keys.length);
+}
+
+/**
+ * @param {Iterable<unknown>} identities `[book, uid]` tuples or identity keys.
+ * @param {unknown} [choice] The AI choice behind these entries, kept so a swipe with the same
+ *  inputs can reuse it.
+ * @returns {{ version: 1, entries: [string, string][], choice?: { fingerprint: string, keys: string[] } }}
+ */
+export function createNaturalReplyLore(identities, choice = null) {
     const entries = [];
     const seen = new Set();
     for (const item of identities ?? []) {
@@ -265,7 +283,20 @@ export function createNaturalReplyLore(identities) {
             entries.push(identity);
         }
     }
-    return { version: 1, entries };
+    return isValidNaturalChoice(choice)
+        ? { version: 1, entries, choice: { fingerprint: choice.fingerprint, keys: [...choice.keys] } }
+        : { version: 1, entries };
+}
+
+/**
+ * The AI choice recorded on a reply, or null.
+ * @param {object} message
+ */
+export function readNaturalReplyChoice(message) {
+    const value = message?.extra?.[NATURAL_REPLY_EXTRA_KEY];
+    return value && value.version === 1 && isValidNaturalChoice(value.choice)
+        ? { fingerprint: value.choice.fingerprint, keys: [...value.choice.keys] }
+        : null;
 }
 
 /**
@@ -302,20 +333,26 @@ function isAssistantReply(message) {
  * continuation of the last assistant message, that message is the one being replaced, so it
  * does not count. A continuation (or a swipe with reuse on) keeps exactly the entries that
  * reply recorded, including none, so it never draws new lore; a reply without a record
- * (natural activation was off) allows a fresh draw.
+ * (natural activation was off) allows a fresh draw. With 'Let AI choose', a swipe does not
+ * keep the entries outright: it offers the recorded choice, which the scan reuses only when
+ * the conversation, the candidates' text and the settings still match (`reuseChoice`).
  * @param {object[]} messages Chat messages, oldest first.
  * @param {{ trigger?: string, settings?: unknown }} [options]
- * @returns {{ recentKeys: string[], reuseKeys: string[]|null }}
+ * @returns {{ recentKeys: string[], reuseKeys: string[]|null, reuseChoice: { fingerprint: string, keys: string[] }|null }}
  */
 export function getNaturalReplyHistory(messages, { trigger = 'normal', settings } = {}) {
     const normalized = normalizeNaturalSettings(settings);
     const list = Array.isArray(messages) ? messages : [];
     let end = list.length;
     let reuseKeys = null;
+    let reuseChoice = null;
     if (['swipe', 'regenerate', 'continue'].includes(trigger) && isAssistantReply(list[end - 1])) {
-        if ((trigger === 'continue' || (trigger === 'swipe' && normalized.reuseOnSwipe))
-            && hasNaturalReplyLore(list[end - 1])) {
-            reuseKeys = readNaturalReplyLore(list[end - 1]);
+        const last = list[end - 1];
+        if (trigger === 'swipe' && normalized.reuseOnSwipe && normalized.mode === 'ai') {
+            reuseChoice = readNaturalReplyChoice(last);
+        } else if ((trigger === 'continue' || (trigger === 'swipe' && normalized.reuseOnSwipe))
+            && hasNaturalReplyLore(last)) {
+            reuseKeys = readNaturalReplyLore(last);
         }
         end--;
     }
@@ -330,7 +367,7 @@ export function getNaturalReplyHistory(messages, { trigger = 'normal', settings 
             recent.add(key);
         }
     }
-    return { recentKeys: [...recent], reuseKeys };
+    return { recentKeys: [...recent], reuseKeys, reuseChoice };
 }
 
 /**
@@ -341,12 +378,14 @@ export function isValidNaturalSnapshot(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return false;
     }
+    // Snapshots from before 'Let AI choose' carry no reuseChoice.
     const keys = Object.keys(value).sort().join(',');
-    if (keys !== 'recentKeys,reuseKeys,settings') {
+    if (keys !== 'recentKeys,reuseKeys,settings' && keys !== 'recentKeys,reuseChoice,reuseKeys,settings') {
         return false;
     }
     const validKeys = list => Array.isArray(list) && list.length <= 5000
         && list.every(key => typeof key === 'string' && parseWorldInfoEntryIdentityKey(key) !== null);
     return isValidNaturalSettings(value.settings) && validKeys(value.recentKeys)
-        && (value.reuseKeys === null || validKeys(value.reuseKeys));
+        && (value.reuseKeys === null || validKeys(value.reuseKeys))
+        && (!Object.hasOwn(value, 'reuseChoice') || isValidNaturalChoice(value.reuseChoice));
 }

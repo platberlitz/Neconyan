@@ -19,6 +19,7 @@ import { sanitizeHealthPrefs } from '../../public/scripts/neconyan-lorebook-heal
 import { parseSavedWorldInfo } from '../world-info-file.js';
 import { relinkNotebookLorebooksLocked } from '../notebooks/lorebook-links.js';
 import { notifyNotebookChanged } from '../notebooks/events.js';
+import { isValidNaturalChooserRequest, requestNaturalChoice, resolveNaturalModel } from '../generation/world-info-natural.js';
 
 const WORLD_INFO_EXTENSION = '.json';
 
@@ -456,3 +457,29 @@ router.post('/rename', authoringRoute((request, response, lease) => {
         return response.sendStatus(err.status || 500);
     }
 }));
+
+// 'Let AI choose' for natural activation: one bounded model call for a reply the browser is
+// preparing. Nothing is retried; when the browser must use its own connection (a Text
+// Completion profile or main connection) the answer says so instead of calling anything.
+router.post('/natural-select', async (request, response) => {
+    const { settings, request: chooserRequest } = request.body ?? {};
+    if (!isValidNaturalChooserRequest(chooserRequest)) {
+        return response.status(400).json({ error: 'The natural activation request is invalid.' });
+    }
+    const controller = new AbortController();
+    const abort = () => { if (!response.writableEnded) controller.abort(); };
+    response.on('close', abort);
+    try {
+        let model;
+        try {
+            model = resolveNaturalModel(request.user.directories, settings);
+        } catch (error) {
+            return response.json({ ok: false, reason: 'unavailable', message: String(error?.message ?? '') });
+        }
+        if (model.useExistingConnection) return response.json({ useExistingConnection: true });
+        const outcome = await requestNaturalChoice(request.user.directories, model, chooserRequest, { signal: controller.signal });
+        if (!controller.signal.aborted) response.json(outcome);
+    } finally {
+        response.off('close', abort);
+    }
+});

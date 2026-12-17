@@ -13,9 +13,11 @@ import {
     hasNaturalReplyLore,
     isNaturalActivationOn,
     isNaturalKeywordReplacementOn,
+    isValidNaturalChoice,
     isValidNaturalSettings,
     isValidNaturalSnapshot,
     normalizeNaturalSettings,
+    readNaturalReplyChoice,
     readNaturalReplyLore,
     selectNaturalEntries,
 } from '../public/scripts/world-info-natural.js';
@@ -188,6 +190,8 @@ describe('reused and chosen selections', () => {
         const settings = normalizeNaturalSettings({ mode: 'ai', maxEntries: 2 });
         expect(selectNaturalEntries({ pool: pool(3), settings, random: sequence() }))
             .toEqual({ reason: 'ai_unavailable', selected: [], draws: 0 });
+        expect(selectNaturalEntries({ pool: [], settings, random: sequence() }))
+            .toEqual({ reason: 'empty_pool', selected: [], draws: 0 });
         const chosen = selectNaturalEntries({ pool: pool(3), settings, random: sequence(), chosenKeys: ['["Book","1"]', '["Book","1"]', '["Book","0"]', '["Book","2"]'] });
         expect(chosen.reason).toBe('chosen');
         expect(chosen.selected.map(item => item.uid)).toEqual(['1', '0']);
@@ -228,9 +232,9 @@ describe('reply records and history', () => {
 
     test('the reply being regenerated or swiped does not count', () => {
         const chat = [reply(['["Book","1"]']), { is_user: true }, reply(['["Book","2"]'])];
-        expect(getNaturalReplyHistory(chat, { trigger: 'regenerate', settings: {} })).toEqual({ recentKeys: ['["Book","1"]'], reuseKeys: null });
+        expect(getNaturalReplyHistory(chat, { trigger: 'regenerate', settings: {} })).toEqual({ recentKeys: ['["Book","1"]'], reuseKeys: null, reuseChoice: null });
         expect(getNaturalReplyHistory(chat, { trigger: 'swipe', settings: { reuseOnSwipe: false } }))
-            .toEqual({ recentKeys: ['["Book","1"]'], reuseKeys: null });
+            .toEqual({ recentKeys: ['["Book","1"]'], reuseKeys: null, reuseChoice: null });
     });
 
     test('swipes with reuse and continuations keep exactly what the reply recorded', () => {
@@ -243,7 +247,28 @@ describe('reply records and history', () => {
 
     test('a swipe after a user message is an ordinary reply', () => {
         const chat = [reply(['["Book","1"]']), { is_user: true }];
-        expect(getNaturalReplyHistory(chat, { trigger: 'swipe', settings: {} })).toEqual({ recentKeys: ['["Book","1"]'], reuseKeys: null });
+        expect(getNaturalReplyHistory(chat, { trigger: 'swipe', settings: {} })).toEqual({ recentKeys: ['["Book","1"]'], reuseKeys: null, reuseChoice: null });
+    });
+
+    test('Let AI choose offers a swipe the recorded choice instead of the entries', () => {
+        const choice = { fingerprint: '0123456789abcd', keys: ['["Book","2"]'] };
+        const chosenReply = { is_user: false, mes: 'reply', extra: { [NATURAL_REPLY_EXTRA_KEY]: createNaturalReplyLore(['["Book","2"]'], choice) } };
+        const chat = [reply(['["Book","1"]']), { is_user: true }, chosenReply];
+        const ai = { mode: 'ai' };
+        expect(getNaturalReplyHistory(chat, { trigger: 'swipe', settings: ai })).toEqual({ recentKeys: ['["Book","1"]'], reuseKeys: null, reuseChoice: choice });
+        expect(getNaturalReplyHistory(chat, { trigger: 'swipe', settings: { ...ai, reuseOnSwipe: false } }).reuseChoice).toBeNull();
+        // A continuation still keeps exactly the recorded entries, and a reply without a choice offers none.
+        expect(getNaturalReplyHistory(chat, { trigger: 'continue', settings: ai }).reuseKeys).toEqual(['["Book","2"]']);
+        expect(getNaturalReplyHistory([reply(['["Book","2"]'])], { trigger: 'swipe', settings: ai })).toEqual({ recentKeys: [], reuseKeys: null, reuseChoice: null });
+    });
+
+    test('records keep a valid choice and drop a malformed one', () => {
+        const choice = { fingerprint: '0123456789abcd', keys: [] };
+        expect(createNaturalReplyLore([], choice)).toEqual({ version: 1, entries: [], choice });
+        expect(createNaturalReplyLore([], { fingerprint: 'nope', keys: [] })).toEqual({ version: 1, entries: [] });
+        expect(createNaturalReplyLore([], { ...choice, keys: ['Book.1'] })).toEqual({ version: 1, entries: [] });
+        expect(readNaturalReplyChoice({ extra: { [NATURAL_REPLY_EXTRA_KEY]: { version: 1, entries: [], choice: { ...choice, extra: 1 } } } })).toBeNull();
+        expect(isValidNaturalChoice({ fingerprint: '0123456789abcd', keys: ['["Book","1"]', '["Book","1"]'] })).toBe(false);
     });
 });
 
@@ -253,12 +278,15 @@ describe('snapshot validation', () => {
     test('accepts the exact shape', () => {
         expect(isValidNaturalSnapshot(valid)).toBe(true);
         expect(isValidNaturalSnapshot({ ...valid, reuseKeys: [] })).toBe(true);
+        expect(isValidNaturalSnapshot({ ...valid, reuseChoice: { fingerprint: '0123456789abcd', keys: ['["Book","1"]'] } })).toBe(true);
     });
 
     test('rejects extra keys, bad keys and bad settings', () => {
         expect(isValidNaturalSnapshot({ ...valid, extra: 1 })).toBe(false);
         expect(isValidNaturalSnapshot({ ...valid, recentKeys: ['Book.1'] })).toBe(false);
         expect(isValidNaturalSnapshot({ ...valid, reuseKeys: 'x' })).toBe(false);
+        expect(isValidNaturalSnapshot({ ...valid, reuseChoice: null })).toBe(false);
+        expect(isValidNaturalSnapshot({ ...valid, reuseChoice: { fingerprint: 'short', keys: [] } })).toBe(false);
         expect(isValidNaturalSnapshot({ ...valid, settings: { mode: 'random' } })).toBe(false);
         expect(isValidNaturalSnapshot(null)).toBe(false);
     });

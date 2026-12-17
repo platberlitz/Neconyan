@@ -12,7 +12,8 @@ function functionSource(name) {
     return match[1];
 }
 
-const { composeKeywordActivationPolicies, isKeywordActivationSuppressed, setKeywordActivationPolicy } = await import('../public/scripts/world-info-policy.js');
+const { composeKeywordActivationPolicies, isEntryRetrievedElsewhere, isKeywordActivationSuppressed, setKeywordActivationPolicy, setRetrievedEntryPolicy } = await import('../public/scripts/world-info-policy.js');
+const { resolveNaturalChoice } = await import('../public/scripts/world-info-natural-chooser.js');
 const { createWorldInfoCardContext, getWorldInfoScanRejection, worldInfoEntryIdentityKey } = await import('../public/scripts/world-info-eligibility.js');
 const {
     applyNaturalIntroduction, collectNaturalPool, createNaturalKeywordPolicy, normalizeNaturalSettings, selectNaturalEntries,
@@ -78,7 +79,9 @@ function installContext(entries, matchesWorldInfoEntry, { natural = normalizeNat
         eventSource: { emit: async () => {} },
         toastr: { warning: () => {} },
         isKeywordActivationSuppressed,
+        isEntryRetrievedElsewhere,
         composeKeywordActivationPolicies,
+        resolveNaturalChoice,
         getWorldInfoCardContext: () => createWorldInfoCardContext({ avatar: 'char.png', ...card }),
         getWorldInfoScanRejection,
         worldInfoEntryIdentityKey,
@@ -122,10 +125,12 @@ function naturalFixture() {
 describe('World Info keyword activation policy', () => {
     beforeEach(() => {
         setKeywordActivationPolicy(null);
+        setRetrievedEntryPolicy(null);
     });
 
     afterEach(() => {
         setKeywordActivationPolicy(null);
+        setRetrievedEntryPolicy(null);
     });
 
     test('activates keyword entries normally when no policy is registered', async () => {
@@ -265,5 +270,83 @@ describe('World Info keyword activation policy', () => {
         expect(result.worldInfoBefore).not.toContain('Town lore.');
         expect(result.worldInfoBefore).not.toContain('River lore.');
         expect(result.worldInfoBefore).toContain('Constant lore.');
+    });
+
+    describe('Let AI choose', () => {
+        const ai = (extra = {}) => normalizeNaturalSettings({ mode: 'ai', keywordMode: 'replace', maxEntries: 1, profileId: 'p', ...extra });
+
+        test('a chosen entry joins the reply and the choice is reported for recording', async () => {
+            const requests = [];
+            const result = await scan(naturalFixture(), null, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: null,
+                choose: async request => { requests.push(request); return { ok: true, keys: [request.candidates.find(item => item.title === 'harbour').key] }; } } } });
+            expect(requests).toHaveLength(1);
+            expect(requests[0].candidates.map(item => item.id)).toEqual(['c1', 'c2', 'c3', 'c4']);
+            expect(result.natural).toMatchObject({ reason: 'chosen', accepted: ['["Book A","4"]'], choice: { fingerprint: requests[0].fingerprint, keys: ['["Book A","4"]'] } });
+            expect(result.natural.failure).toBeUndefined();
+            expect(result.worldInfoBefore).toContain('Harbour lore.');
+            // Replaced keywords stay replaced when the choice succeeds.
+            expect(result.worldInfoBefore).not.toContain('Town lore.');
+        });
+
+        test('a failed choice lets the reply go ahead with the keywords natural activation replaced', async () => {
+            for (const outcome of [{ ok: false, reason: 'timeout' }, { ok: false, reason: 'cancelled' }, { ok: true, keys: ['["Elsewhere","1"]'] }]) {
+                let calls = 0;
+                const result = await scan(naturalFixture(), null, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: null,
+                    choose: async () => { calls++; return outcome; } } } });
+                expect(calls).toBe(1);
+                expect(result.natural).toMatchObject({ reason: 'ai_unavailable', accepted: [], keywordsRestored: true });
+                expect(result.natural.failure).toBe(outcome.ok ? 'invalid_reply' : outcome.reason);
+                expect(result.worldInfoBefore).toContain('Town lore.');
+                expect(result.worldInfoBefore).toContain('River lore.');
+            }
+            const thrown = await scan(naturalFixture(), null, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: null,
+                choose: async () => { throw new Error('network'); } } } });
+            expect(thrown.natural).toMatchObject({ failure: 'request_failed', keywordsRestored: true });
+            // Pawthfinder's own suppression still applies after natural activation gives the keywords back.
+            const pawthfinder = await scan(naturalFixture(), entry => entry.uid === 2, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: null,
+                choose: async () => ({ ok: false, reason: 'request_failed' }) } } });
+            expect(pawthfinder.worldInfoBefore).toContain('Town lore.');
+            expect(pawthfinder.worldInfoBefore).not.toContain('River lore.');
+        });
+
+        test('a swipe reuses a matching recorded choice without asking again', async () => {
+            let first;
+            const original = await scan(naturalFixture(), null, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: null,
+                choose: async request => { first = request; return { ok: true, keys: [request.candidates[0].key] }; } } } });
+            const choice = original.natural.choice;
+            let calls = 0;
+            const swipe = await scan(naturalFixture(), null, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: null, reuseChoice: choice,
+                choose: async () => { calls++; return { ok: true, keys: [] }; } } } });
+            expect(calls).toBe(0);
+            expect(swipe.natural).toMatchObject({ reason: 'chosen', accepted: choice.keys, choice });
+            // A different entry text is a different revision, so the recorded choice is not reused.
+            const edited = naturalFixture();
+            edited.find(entry => entry.uid === Number(JSON.parse(first.candidates[0].key)[1])).content = 'Rewritten lore.';
+            await scan(edited, null, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: null, reuseChoice: choice,
+                choose: async () => { calls++; return { ok: true, keys: [] }; } } } });
+            expect(calls).toBe(1);
+        });
+
+        test('entries Pawthfinder already retrieves are not offered again', async () => {
+            setRetrievedEntryPolicy(entry => entry.world === 'Book A' && entry.uid === 4);
+            let offered = [];
+            await scan(naturalFixture(), null, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: null,
+                choose: async request => { offered = request.candidates.map(item => item.key); return { ok: true, keys: [] }; } } } });
+            expect(offered).not.toContain('["Book A","4"]');
+            expect(offered.length).toBeGreaterThan(0);
+            const random = await scan(naturalFixture(), null, { natural: normalizeNaturalSettings({ mode: 'random', chance: 100, maxEntries: 3 }),
+                scanOptions: { natural: { recentKeys: [], reuseKeys: null, random: () => 0 } } });
+            expect(random.natural.selected).not.toContain('["Book A","4"]');
+        });
+
+        test('no request is made when nothing is eligible or a continuation reuses its entries', async () => {
+            let calls = 0;
+            const choose = async () => { calls++; return { ok: true, keys: [] }; };
+            const reused = await scan(naturalFixture(), null, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: ['["Book A","3"]'], choose } } });
+            expect(reused.natural).toMatchObject({ reason: 'reused', accepted: ['["Book A","3"]'] });
+            const empty = await scan(entryFixture().filter(entry => entry.constant), null, { natural: ai(), scanOptions: { natural: { recentKeys: [], reuseKeys: null, choose } } });
+            expect(empty.natural.reason).toBe('empty_pool');
+            expect(calls).toBe(0);
+        });
     });
 });

@@ -1,6 +1,6 @@
-/* Natural activation settings (Lorebooks, global activation settings) and the per-card
-   Excluded entries part of Link to Lorebook with its picker. Deferred: none of it is on
-   screen at startup. */
+/* Natural activation settings (Lorebooks, global activation settings), the per-card
+   Excluded entries part of Link to Lorebook with its picker, and the 'Choosing lore for this
+   reply...' toast. Deferred: none of it is on screen at startup. */
 
 #wiNaturalActivation {
     margin-top: 10px;
@@ -90,6 +90,10 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: 10px;
+}
+
+#wiNaturalActivation .wi-natural-ai > .wi-natural-intro {
+    grid-column: 1 / -1;
 }
 
 #wiNaturalActivation .wi-natural-model {
@@ -346,9 +350,32 @@ body.neconyan {
     --nn-card-exclusions-control-radius: var(--neconyan-control-radius, 14px);
 }
 
+/* 'Let AI choose' progress: the label and its Cancel button share one row and wrap as whole items. */
+body.neconyan #toast-container .neconyan-natural-choice-toast .toast-message {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+body.neconyan #toast-container .neconyan-natural-choice-toast .toast-message .neconyan-natural-choice-cancel {
+    flex: 0 0 auto;
+    min-height: 36px;
+    margin: 0;
+    padding: 4px 14px;
+    white-space: nowrap;
+}
+
+body.neconyan #toast-container .neconyan-natural-choice-toast .toast-message .neconyan-natural-choice-cancel:is(:hover, :focus-visible) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 14%, var(--neco-raised));
+    color: var(--neco-ink);
+}
+
 @media (max-width: 768px) {
     #wiNaturalActivation .wi-natural-mode,
-    .character_world_exclusions .character_world_exclusions_button {
+    .character_world_exclusions .character_world_exclusions_button,
+    body.neconyan #toast-container .neconyan-natural-choice-toast .toast-message .neconyan-natural-choice-cancel {
         min-height: 44px;
     }
 

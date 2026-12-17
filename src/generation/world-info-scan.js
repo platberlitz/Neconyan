@@ -3,6 +3,7 @@ import { applyWorldInfoTimedEffects, filterWorldInfoInclusionGroups, matchesWorl
 import { createWorldInfoCardContext, getWorldInfoScanRejection, worldInfoEntryIdentityKey } from '../../public/scripts/world-info-eligibility.js';
 import { applyNaturalIntroduction, collectNaturalPool, createNaturalKeywordPolicy, normalizeNaturalSettings,
     selectNaturalEntries } from '../../public/scripts/world-info-natural.js';
+import { resolveNaturalChoice } from '../../public/scripts/world-info-natural-chooser.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
 
 const INITIAL = 1;
@@ -31,11 +32,14 @@ export function worldInfoScanWindow(entries, settings = {}) {
 /**
  * Scan saved entries without browser globals. The caller must save the result before provider dispatch.
  * `excludedEntries` lists this card's own exclusions; `natural` carries the saved natural activation
- * settings and, when `natural.run` is true, the reply history that lets this scan introduce lore.
+ * settings and, when `natural.run` is true, the reply history that lets this scan introduce lore
+ * (`natural.choose` asks the 'Let AI choose' model). `keywordPolicy` vetoes keyword activation for
+ * other reasons (Pawthfinder's 'Suppress keyword activation'), and `retrievedKeys` lists entries
+ * Pawthfinder already brings into the reply, which natural activation does not offer again.
  */
 export async function scanWorldInfo({ entries, chat, chatLength = chat.length, metadata = {}, settings, global = {}, maxContext,
     countTokens, substitute = value => value, transform = value => value, random = Math.random, onScan = async () => {},
-    excludedEntries = [], natural = null }) {
+    excludedEntries = [], natural = null, keywordPolicy = null, retrievedKeys = [] }) {
     if (!Number.isSafeInteger(chatLength) || chatLength < chat.length) {
         throw roleplayError('ROLEPLAY_INVALID', 'The World Info chat length is invalid.', 409);
     }
@@ -46,7 +50,12 @@ export async function scanWorldInfo({ entries, chat, chatLength = chat.length, m
         tags: Array.isArray(global.characterTags) ? global.characterTags : [], excludedEntries });
     const naturalSettings = normalizeNaturalSettings(natural?.settings);
     const naturalRequest = natural?.run ? natural : null;
-    const keywordSuppressed = createNaturalKeywordPolicy(naturalSettings, cardContext);
+    const naturalPolicy = createNaturalKeywordPolicy(naturalSettings, cardContext);
+    const externalPolicy = typeof keywordPolicy === 'function' ? keywordPolicy : () => false;
+    // Set when 'Let AI choose' fails: the reply then keeps the keywords natural activation replaced.
+    let naturalKeywordsRestored = false;
+    const keywordSuppressed = entry => externalPolicy(entry) === true || (!naturalKeywordsRestored && naturalPolicy(entry));
+    const retrieved = new Set(Array.isArray(retrievedKeys) ? retrievedKeys : []);
     const naturalEntries = new Set();
     const naturalResult = { reason: naturalRequest ? 'not_run' : 'off', selected: [], accepted: [], draws: 0 };
     if (!sorted.length) return { worldInfoBefore: '', worldInfoAfter: '', EMEntries: [], WIDepthEntries: [],
@@ -119,6 +128,7 @@ export async function scanWorldInfo({ entries, chat, chatLength = chat.length, m
         const candidates = [];
         const naturalPass = Boolean(naturalRequest) && state === INITIAL && iterations === 1;
         const naturalOpen = [];
+        const naturalDeferred = [];
         for (const entry of sorted) {
             if (failed.has(entry) || activated.has(entry) || entry.disable == true
                 || Array.isArray(entry.triggers) && entry.triggers.length > 0 && !entry.triggers.includes(global.trigger)) continue;
@@ -141,15 +151,33 @@ export async function scanWorldInfo({ entries, chat, chatLength = chat.length, m
                 candidates.push(entry);
                 continue;
             }
-            if (naturalPass) naturalOpen.push(entry);
+            if (naturalPass) {
+                naturalOpen.push(entry);
+                if (Array.isArray(entry.key) && entry.key.length && externalPolicy(entry) !== true && naturalPolicy(entry)) naturalDeferred.push(entry);
+            }
         }
         if (naturalPass) {
-            const pool = collectNaturalPool(naturalOpen, { context: cardContext, recentKeys: naturalRequest.recentKeys });
+            const pool = collectNaturalPool(naturalOpen, { context: cardContext, recentKeys: naturalRequest.recentKeys,
+                isBlocked: entry => retrieved.has(worldInfoEntryIdentityKey(entry.world, entry.uid)) });
+            const ai = await resolveNaturalChoice({ pool, scanChat: chat, settings: naturalSettings, natural: naturalRequest });
             const selection = selectNaturalEntries({ pool, settings: naturalSettings, random: roll,
-                reuseKeys: naturalRequest.reuseKeys, chosenKeys: naturalRequest.chosenKeys });
+                reuseKeys: naturalRequest.reuseKeys, chosenKeys: ai.chosenKeys });
             naturalResult.reason = selection.reason;
             naturalResult.draws = selection.draws;
             naturalResult.selected = selection.selected.map(item => item.key);
+            if (ai.choice) naturalResult.choice = ai.choice;
+            if (ai.failure) {
+                naturalResult.failure = ai.failure;
+                if (naturalDeferred.length) {
+                    naturalKeywordsRestored = true;
+                    naturalResult.keywordsRestored = true;
+                    for (const entry of naturalDeferred) {
+                        if (matchesWorldInfoEntry(entry, scanText(entry, state), {
+                            substitute, caseSensitive: settings.world_info_case_sensitive, wholeWords: settings.world_info_match_whole_words,
+                        })) candidates.push(entry);
+                    }
+                }
+            }
             for (const item of selection.selected) {
                 naturalEntries.add(item.entry);
                 candidates.push(item.entry);

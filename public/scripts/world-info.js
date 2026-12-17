@@ -12,11 +12,12 @@ import { getTagKeyForEntity } from './tags.js';
 import { debounce_timeout } from './constants.js';
 import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
 export { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
-import { composeKeywordActivationPolicies, isKeywordActivationSuppressed } from './world-info-policy.js';
+import { composeKeywordActivationPolicies, isEntryRetrievedElsewhere, isKeywordActivationSuppressed } from './world-info-policy.js';
 import { createWorldInfoCardContext, getWorldInfoScanRejection, worldInfoEntryIdentityKey } from './world-info-eligibility.js';
 import { CARD_ENTRY_EXCLUSIONS_KEY, getCardExcludedEntryKeys, getEntryTitle, isEntryInExclusions, normalizeCardEntryExclusions, removeCardFromExclusions, removeEntryFromExclusions, renameCardInExclusions, updateEntryTitleInExclusions } from './world-info-card-exclusions.js';
 import { moveEntryInCardExclusions } from './world-info-natural-ui-core.js';
 import { applyNaturalIntroduction, collectNaturalPool, createNaturalKeywordPolicy, normalizeNaturalSettings, selectNaturalEntries } from './world-info-natural.js';
+import { resolveNaturalChoice } from './world-info-natural-chooser.js';
 import { hasEditableWorldInfoId } from './world-info-entry-id.js';
 import { splitWorldInfoKeywords, tokenizeWorldInfoKeywords } from './world-info-keywords.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
@@ -6113,8 +6114,9 @@ export async function getSortedEntries() {
  * @param {WIGlobalScanData} globalScanData Chat independent context to be scanned
  * @param {object} [options]
  * @param {object} [options.cardContext] Card filter context from `getWorldInfoCardContext`.
- * @param {{ settings?: object, recentKeys?: string[], reuseKeys?: string[]|null, chosenKeys?: string[]|null, random?: () => number }|null} [options.natural]
- *  Natural activation for a real reply scan. Left out for previews and helper scans.
+ * @param {{ settings?: object, recentKeys?: string[], reuseKeys?: string[]|null, reuseChoice?: object|null, chosenKeys?: string[]|null, random?: () => number, choose?: Function }|null} [options.natural]
+ *  Natural activation for a real reply scan. Left out for previews and helper scans. `choose` asks
+ *  the 'Let AI choose' model; when it fails, keywords that natural activation replaced count again.
  * @returns {Promise<WIActivated>} The world info activated.
  */
 //MARK: checkWorldInfo
@@ -6124,10 +6126,13 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     const cardContext = options?.cardContext ?? getWorldInfoCardContext();
     const naturalSettings = options?.natural?.settings ?? world_info_natural;
     const naturalRequest = !isDryRun && options?.natural ? options.natural : null;
-    const naturalKeywordPolicy = composeKeywordActivationPolicies(createNaturalKeywordPolicy(naturalSettings, cardContext));
+    const naturalPolicy = createNaturalKeywordPolicy(naturalSettings, cardContext);
+    // Set when 'Let AI choose' fails: the reply then keeps the keywords natural activation replaced.
+    let naturalKeywordsRestored = false;
+    const naturalKeywordPolicy = composeKeywordActivationPolicies(entry => !naturalKeywordsRestored && naturalPolicy(entry));
     /** @type {Set<object>} */
     const naturalEntries = new Set();
-    /** @type {{ reason: string, selected: string[], accepted: string[], draws: number }} */
+    /** @type {{ reason: string, selected: string[], accepted: string[], draws: number, choice?: object, failure?: string, keywordsRestored?: boolean }} */
     const naturalResult = { reason: naturalRequest ? 'not_run' : 'off', selected: [], accepted: [], draws: 0 };
 
     console.debug(`[WI] --- START WI SCAN (on ${chat.length} messages, trigger = ${globalScanData.trigger})${isDryRun ? ' (DRY RUN)' : ''} ---`);
@@ -6207,6 +6212,8 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         // Entries that could still be introduced naturally on the first real reply pass
         const naturalPass = Boolean(naturalRequest) && scanState === scan_state.INITIAL && count === 1;
         const naturalOpen = [];
+        // Keyword entries only natural activation held back, which get their keywords back on an AI failure
+        const naturalDeferred = [];
 
         for (const entry of sortedEntries) {
             // Logging preparation
@@ -6316,7 +6323,10 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             // decorated and externally activated entries are unaffected.
             if (isKeywordActivationSuppressed(entry, naturalKeywordPolicy)) {
                 log('keyword activation suppressed by policy');
-                if (naturalPass) naturalOpen.push(entry);
+                if (naturalPass) {
+                    naturalOpen.push(entry);
+                    if (!isKeywordActivationSuppressed(entry)) naturalDeferred.push(entry);
+                }
                 continue;
             }
 
@@ -6337,17 +6347,36 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         }
 
         if (naturalPass) {
-            const pool = collectNaturalPool(naturalOpen, { context: cardContext, recentKeys: naturalRequest.recentKeys });
+            // Entries Pawthfinder already retrieves for this reply are not offered again.
+            const pool = collectNaturalPool(naturalOpen, { context: cardContext, recentKeys: naturalRequest.recentKeys, isBlocked: isEntryRetrievedElsewhere });
+            const ai = await resolveNaturalChoice({ pool, scanChat: chat, settings: naturalSettings, natural: naturalRequest });
             const selection = selectNaturalEntries({
                 pool,
                 settings: naturalSettings,
                 random: naturalRequest.random ?? Math.random,
                 reuseKeys: naturalRequest.reuseKeys,
-                chosenKeys: naturalRequest.chosenKeys,
+                chosenKeys: ai.chosenKeys,
             });
             naturalResult.reason = selection.reason;
             naturalResult.draws = selection.draws;
             naturalResult.selected = selection.selected.map(item => item.key);
+            if (ai.choice) naturalResult.choice = ai.choice;
+            if (ai.failure) {
+                naturalResult.failure = ai.failure;
+                if (naturalDeferred.length) {
+                    naturalKeywordsRestored = true;
+                    naturalResult.keywordsRestored = true;
+                    for (const entry of naturalDeferred) {
+                        if (matchesWorldInfoEntry(entry, buffer.get(entry, scanState), {
+                            substitute: substituteParams,
+                            caseSensitive: world_info_case_sensitive,
+                            wholeWords: world_info_match_whole_words,
+                        })) {
+                            activatedNow.add(entry);
+                        }
+                    }
+                }
+            }
             for (const item of selection.selected) {
                 naturalEntries.add(item.entry);
                 activatedNow.add(item.entry);

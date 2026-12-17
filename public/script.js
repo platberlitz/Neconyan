@@ -11244,11 +11244,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             trigger: GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal',
         };
         const nativeGenerationContext = !dryRun && type !== 'quiet' ? getAgentGenerationContext() : null;
-        const naturalRequest = getNaturalWorldInfoRequest({ type, dryRun, depth, isImpersonate, isAuxiliaryGeneration, preserveLastMessage });
+        const naturalRequest = getNaturalWorldInfoRequest({ type, dryRun, depth, isImpersonate, isAuxiliaryGeneration, preserveLastMessage, signal });
         const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries, natural } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, storyRetryPrefix ? { ...globalScanData, expandPrompt } : globalScanData, nativeGenerationContext, naturalRequest ? { natural: naturalRequest } : {});
         if (!isCurrent()) return;
         if (naturalRequest) {
-            pendingNaturalReplyLore = { chatId: getCurrentChatId(), entries: natural?.accepted ?? [] };
+            pendingNaturalReplyLore = { chatId: getCurrentChatId(), entries: natural?.accepted ?? [], choice: natural?.choice ?? null };
         }
         setExtensionPrompt(inject_ids.QUIET_PROMPT, '', extension_prompt_types.IN_PROMPT, 0, true);
 
@@ -18771,15 +18771,89 @@ const NATURAL_REPLY_GENERATION_TYPES = new Set(['normal', 'continue', 'swipe', '
  * this generation must not draw natural lore (dry runs, tool-call
  * continuations, impersonation, auxiliary and quiet generations).
  */
-function getNaturalWorldInfoRequest({ type, dryRun, depth, isImpersonate, isAuxiliaryGeneration, preserveLastMessage }) {
+function getNaturalWorldInfoRequest({ type, dryRun, depth, isImpersonate, isAuxiliaryGeneration, preserveLastMessage, signal }) {
     const generationType = type || 'normal';
     if (dryRun || depth || isImpersonate || isAuxiliaryGeneration || !NATURAL_REPLY_GENERATION_TYPES.has(generationType)) return null;
     const settings = getWorldInfoNaturalSettings();
     if (!isNaturalActivationOn(settings)) return null;
     // A plain regenerate has already removed the reply it replaces.
     const trigger = generationType === 'regenerate' && !preserveLastMessage ? 'normal' : generationType;
-    const { recentKeys, reuseKeys } = getNaturalReplyHistory(chat, { trigger, settings });
-    return { settings, recentKeys, reuseKeys };
+    const { recentKeys, reuseKeys, reuseChoice } = getNaturalReplyHistory(chat, { trigger, settings });
+    return { settings, recentKeys, reuseKeys, reuseChoice, choose: request => chooseNaturalLore(request, settings, signal) };
+}
+
+const NATURAL_CHOICE_TOAST_DELAY_MS = 300;
+const naturalChoiceWarnedAt = new Map();
+
+/**
+ * 'Let AI choose' for one reply, with a 'Choosing lore for this reply...' toast and a Cancel
+ * button. A failure never stops the reply: it goes ahead without natural lore.
+ * @param {object} request From buildNaturalChooserRequest.
+ * @param {object} settings
+ * @param {AbortSignal|null} signal The reply's own signal (Stop).
+ */
+async function chooseNaturalLore(request, settings, signal) {
+    const controller = new AbortController();
+    const stop = () => controller.abort(signal?.reason);
+    signal?.addEventListener('abort', stop, { once: true });
+    if (signal?.aborted) stop();
+    let toast = null;
+    let cancelledByUser = false;
+    const showTimer = setTimeout(() => {
+        if (controller.signal.aborted) return;
+        const label = escapeHtml(t`Choosing lore for this reply...`);
+        const cancel = escapeHtml(t`Cancel`);
+        toast = toastr.info(`<span class="neconyan-natural-choice-label">${label}</span><button type="button" class="menu_button neconyan-natural-choice-cancel">${cancel}</button>`,
+            '', { timeOut: 0, extendedTimeOut: 0, escapeHtml: false, tapToDismiss: false, closeButton: false, toastClass: 'toast neconyan-natural-choice-toast' });
+        toast?.find?.('.neconyan-natural-choice-cancel').on('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelledByUser = true;
+            controller.abort(new DOMException('Cancelled', 'AbortError'));
+        });
+    }, NATURAL_CHOICE_TOAST_DELAY_MS);
+    try {
+        const { requestNaturalChoiceFromBrowser } = await import('./scripts/world-info-natural-client.js');
+        const outcome = await requestNaturalChoiceFromBrowser(request, {
+            settings, signal: controller.signal, getHeaders: getRequestHeaders, sendWithConnection: sendNaturalChoiceWithConnection,
+        });
+        if (!outcome.ok && !cancelledByUser && !signal?.aborted) warnNaturalChoiceFailure(outcome);
+        return outcome;
+    } finally {
+        clearTimeout(showTimer);
+        signal?.removeEventListener('abort', stop);
+        // The Cancel button keeps focus after a click, and toastr leaves a focused toast open.
+        if (toast) toastr.clear(toast, { force: true });
+    }
+}
+
+function warnNaturalChoiceFailure(outcome) {
+    const now = Date.now();
+    if (now - (naturalChoiceWarnedAt.get(outcome.reason) ?? 0) < 60000) return;
+    naturalChoiceWarnedAt.set(outcome.reason, now);
+    const message = outcome.reason === 'timeout'
+        ? t`Choosing lore took too long, so this reply goes ahead without it.`
+        : outcome.reason === 'unavailable' && outcome.message
+            ? outcome.message
+            : t`Lore could not be chosen for this reply, so it goes ahead without it.`;
+    toastr.warning(message, t`Natural activation`);
+}
+
+/**
+ * Sends a 'Let AI choose' request through the browser's own connection, for connections the
+ * server cannot call itself (Text Completion profiles and main connections).
+ */
+async function sendNaturalChoiceWithConnection(messages, { settings, signal, maxTokens }) {
+    if (settings?.modelSource === 'profile' && settings.profileId) {
+        const service = getContext().ConnectionManagerRequestService;
+        if (!service) throw Object.assign(new Error('Connection Manager is not available.'), { reason: 'unavailable' });
+        const result = await service.sendRequest(settings.profileId, messages, maxTokens, {
+            extractData: true, includePreset: false, stream: false, signal,
+        });
+        return typeof result === 'string' ? result : String(result?.content ?? '');
+    }
+    const result = await generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false, signal, cacheScope: 'auxiliary' });
+    return typeof result === 'string' ? result : String(result?.content ?? '');
 }
 
 /**
@@ -18793,7 +18867,7 @@ function initNaturalReplyLoreRecording() {
         if (!pending || pending.chatId !== getCurrentChatId()) return;
         const message = chat[Number(messageId)];
         if (!message || message.is_user || message.is_system) return;
-        const record = createNaturalReplyLore(pending.entries);
+        const record = createNaturalReplyLore(pending.entries, pending.choice);
         message.extra = message.extra && typeof message.extra === 'object' ? message.extra : {};
         message.extra[NATURAL_REPLY_EXTRA_KEY] = record;
         const swipeExtra = message.swipe_info?.[message.swipe_id]?.extra;
