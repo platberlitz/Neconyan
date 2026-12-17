@@ -13,6 +13,7 @@ const studioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxe
 const effectsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-effects.css');
 const battleStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-battle.css');
 const audioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-audio.css');
+const playStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-play.css');
 const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
 const panelsStylesheet = fs.readFileSync(panelsStylesheetPath, 'utf8');
 const layoutsStylesheet = fs.readFileSync(layoutsStylesheetPath, 'utf8');
@@ -20,6 +21,7 @@ const studioStylesheet = fs.readFileSync(studioStylesheetPath, 'utf8');
 const effectsStylesheet = fs.readFileSync(effectsStylesheetPath, 'utf8');
 const battleStylesheet = fs.readFileSync(battleStylesheetPath, 'utf8');
 const audioStylesheet = fs.readFileSync(audioStylesheetPath, 'utf8');
+const playStylesheet = fs.readFileSync(playStylesheetPath, 'utf8');
 const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties.css', source: stylesheet, ast: parse(stylesheet, { source: 'neconyan-boxes-and-kitties.css' }) },
     { name: 'neconyan-boxes-and-kitties-panels.css', source: panelsStylesheet, ast: parse(panelsStylesheet, { source: 'neconyan-boxes-and-kitties-panels.css' }) },
@@ -28,6 +30,7 @@ const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties-effects.css', source: effectsStylesheet, ast: parse(effectsStylesheet, { source: 'neconyan-boxes-and-kitties-effects.css' }) },
     { name: 'neconyan-boxes-and-kitties-battle.css', source: battleStylesheet, ast: parse(battleStylesheet, { source: 'neconyan-boxes-and-kitties-battle.css' }) },
     { name: 'neconyan-boxes-and-kitties-audio.css', source: audioStylesheet, ast: parse(audioStylesheet, { source: 'neconyan-boxes-and-kitties-audio.css' }) },
+    { name: 'neconyan-boxes-and-kitties-play.css', source: playStylesheet, ast: parse(playStylesheet, { source: 'neconyan-boxes-and-kitties-play.css' }) },
 ];
 const audioCoreRoot = path.join(repoRoot, 'public', 'audio', 'boxes-and-kitties', 'core');
 const KIB = 1024;
@@ -76,7 +79,7 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 22 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(28 * KIB);
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42 * KIB);
@@ -84,6 +87,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40 * KIB);
         expect(Buffer.byteLength(battleStylesheet)).toBeLessThanOrEqual(28 * KIB);
         expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14.5 * KIB);
+        expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(22 * KIB);
     });
 
     test('keeps the entry module and the Hall under 60.5 KiB', () => {

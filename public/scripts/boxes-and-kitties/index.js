@@ -14,9 +14,6 @@ const BASE_STYLESHEETS = Object.freeze([
     ['bk-layouts-stylesheet', `css/neconyan-boxes-and-kitties-layouts.css?v=${STYLESHEET_VERSION}`],
     ['bk-effects-stylesheet', `css/neconyan-boxes-and-kitties-effects.css?v=${STYLESHEET_VERSION}`],
 ]);
-const STUDIO_STYLESHEET_HREF = `css/neconyan-boxes-and-kitties-studio.css?v=${STYLESHEET_VERSION}`;
-const BATTLE_STYLESHEET_HREF = `css/neconyan-boxes-and-kitties-battle.css?v=${STYLESHEET_VERSION}`;
-const AUDIO_STYLESHEET_HREF = `css/neconyan-boxes-and-kitties-audio.css?v=${STYLESHEET_VERSION}`;
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -67,8 +64,9 @@ function ensureStyles() {
     return Promise.all(loads);
 }
 
-function ensureLazyStyles(href, id) {
-    const loading = loadSheet(href, id);
+function ensureLazyStyles(key) {
+    const id = `bk-${key}-stylesheet`;
+    const loading = loadSheet(`css/neconyan-boxes-and-kitties-${key}.css?v=${STYLESHEET_VERSION}`, id);
     const link = document.getElementById(id);
     const vars = document.getElementById('bk-ui-vars');
     if (link) {
@@ -81,8 +79,7 @@ function ensureLazyStyles(href, id) {
     return loading;
 }
 
-const ensureStudioStyles = () => ensureLazyStyles(STUDIO_STYLESHEET_HREF, 'bk-studio-stylesheet');
-const ensureBattleStyles = () => ensureLazyStyles(BATTLE_STYLESHEET_HREF, 'bk-battle-stylesheet');
+const ensureStudioStyles = () => ensureLazyStyles('studio');
 
 function setUiVars(genre) {
     if (session) session.genre = genre;
@@ -310,7 +307,7 @@ function createSession(activeProof) {
     }).catch(() => {});
     state.audioReady = import('./audio/runtime.js').then(mod => {
         if (session !== state || signal.aborted) return null;
-        state.audio = mod.createAudio(state, () => ensureLazyStyles(AUDIO_STYLESHEET_HREF, 'bk-audio-stylesheet'), {
+        state.audio = mod.createAudio(state, () => ensureLazyStyles('audio'), {
             packs: focus => void showArtPacks(state, { highlightChapter: focus || '' }),
         });
         state.cleanup.push(() => state.audio.dispose());
@@ -494,7 +491,8 @@ async function showTable(state, view, gen = state.generation) {
         safeLook: () => void lookControls(state).resetCustomCss(view.id),
         artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
         assetStudio: slot => void showAssetStudio(state, { campaignId: view.id, slot: typeof slot === 'string' ? slot : '' }),
-        ensureBattleStyles,
+        ensureBattleStyles: () => ensureLazyStyles('battle'),
+        ensurePlayStyles: () => ensureLazyStyles('play'),
         audio: () => state.audioReady,
     };
     for (const key in actions) {

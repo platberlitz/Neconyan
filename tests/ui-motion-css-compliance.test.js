@@ -120,6 +120,10 @@ const stylesheets = [
         url: new URL('../public/css/neconyan-boxes-and-kitties-audio.css', import.meta.url),
     },
     {
+        name: 'Boxes & Kitties Play',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-play.css', import.meta.url),
+    },
+    {
         name: 'Story Mode Workshop',
         url: new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/workshop.css', import.meta.url),
     },
