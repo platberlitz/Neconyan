@@ -79,7 +79,7 @@ describe('group editor action buttons', () => {
         const link = worldInfoSource.slice(worldInfoSource.indexOf('$(\'#group_chat_lorebook_link\').on(\'click\''));
         expect(link.slice(0, link.indexOf('\n    });'))).toContain('assignLorebookToChat({ shiftKey: true, altKey: false })');
 
-        const buttonRule = getCssRuleBody(groupsCss, '.sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) {');
+        const buttonRule = getCssRuleBody(groupsCss, '.sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #rm_group_delete) {');
         expect(buttonRule).toContain('min-height: var(--sb-mobile-touch-target, 44px);');
         expect(buttonRule).toContain('white-space: nowrap;');
     });
@@ -107,13 +107,13 @@ describe('group editor action buttons', () => {
         expect(containerRule).toContain('background: transparent;');
         expect(containerRule).toContain('flex-wrap: wrap;');
 
-        const buttonRule = getCssRuleBody(groupsCss, '#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) {');
+        const buttonRule = getCssRuleBody(groupsCss, '#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #rm_group_delete) {');
         expect(buttonRule).toContain('width: max-content;');
         expect(buttonRule).toContain('max-width: 100%;');
         expect(buttonRule).toContain('min-height: var(--sb-mobile-touch-target, 44px);');
         expect(buttonRule).toContain('white-space: nowrap;');
 
-        const labelRule = getCssRuleBody(groupsCss, '#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #group_open_media_overrides, #rm_group_delete) > span {');
+        const labelRule = getCssRuleBody(groupsCss, '#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > :is(#renameGroupButton, #group_chat_lorebook_link, .chat_lorebook_button, #rm_group_delete) > span {');
         expect(labelRule).toContain('white-space: nowrap;');
 
         const shellDeleteRule = getCssRuleBody(groupsCss, ':root[data-sb-theme]:not([data-sb-theme="calico"]) #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-editor-utility-actions > #rm_group_delete {');
