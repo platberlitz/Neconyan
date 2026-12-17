@@ -24084,5 +24084,10 @@
   "ext_regex_max_depth_desc": "当应用于提示词或显示时，仅影响深度不超过 N 级的消息。0 为最后一条消息，1 为倒数第二条消息，以此类推。系统提示词和辅助提示词不受影响。如果指定最大深度，其值不能小于最小深度。",
   "Execute on group member draft": "选定群聊发言者时执行",
   "Narrate by paragraphs (when streaming)": "按段朗读（流式生成时）",
-  "Ephemerality": "临时替换"
+  "Ephemerality": "临时替换",
+  "Icon": "图标",
+  "Snapshots": "快照",
+  "Add Custom Model": "添加自定义模型",
+  "Add Custom Voice": "添加自定义语音",
+  "None of the card sites could be reached.": "无法连接到任何角色卡站点。"
 }

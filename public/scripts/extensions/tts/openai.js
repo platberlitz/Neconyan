@@ -57,12 +57,12 @@ class OpenAITtsProvider {
         <div>
             <label for="openai-tts-model">Model:</label>
             <select id="openai-tts-model">
-                <optgroup label="Latest">
+                <optgroup label="Latest" data-i18n="[label]Latest">
                     <option value="tts-1">tts-1</option>
                     <option value="tts-1-hd">tts-1-hd</option>
                     <option value="gpt-4o-mini-tts">gpt-4o-mini-tts</option>
                 </optgroup>
-                <optgroup label="Snapshots">
+                <optgroup label="Snapshots" data-i18n="[label]Snapshots">
                     <option value="tts-1-1106">tts-1-1106</option>
                     <option value="tts-1-hd-1106">tts-1-hd-1106</option>
                 </optgroup>

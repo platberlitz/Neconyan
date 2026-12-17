@@ -26304,5 +26304,10 @@
   "Data Bank": "Ngân hàng dữ liệu",
   "ext_regex_min_depth_desc": "Khi áp dụng cho prompt hoặc phần hiển thị, chỉ ảnh hưởng đến các tin nhắn có độ sâu ít nhất N cấp. 0 = tin nhắn cuối cùng, 1 = tin nhắn áp chót, v.v. Không ảnh hưởng đến prompt hệ thống và các prompt tiện ích. Khi để trống ô này (hiển thị 'Vô hạn') hoặc nhập -1, quy tắc cũng áp dụng cho tin nhắn đang được viết tiếp khi chọn 'Tiếp tục'.",
   "ext_regex_max_depth_desc": "Khi áp dụng cho prompt hoặc phần hiển thị, chỉ ảnh hưởng đến các tin nhắn có độ sâu không quá N cấp. 0 = tin nhắn cuối cùng, 1 = tin nhắn áp chót, v.v. Không ảnh hưởng đến prompt hệ thống và các prompt tiện ích. Nếu đặt cả hai giới hạn, Độ sâu tối đa phải lớn hơn hoặc bằng Độ sâu tối thiểu thì regex mới được áp dụng.",
-  "Streaming": "Truyền theo luồng"
+  "Streaming": "Truyền theo luồng",
+  "Icon": "Biểu tượng",
+  "Snapshots": "Bản chụp nhanh",
+  "Add Custom Model": "Thêm mô hình tùy chỉnh",
+  "Add Custom Voice": "Thêm giọng tùy chỉnh",
+  "None of the card sites could be reached.": "Không thể kết nối tới bất kỳ trang thẻ nào."
 }

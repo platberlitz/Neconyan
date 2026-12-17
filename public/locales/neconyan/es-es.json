@@ -26145,5 +26145,10 @@
   "ext_regex_only_format_prompt_desc": "El contenido del archivo de historial de chat no cambiará, pero la regex se aplicará al prompt antes de enviarlo al LLM.",
   "Can be used to automatically activate Quick Replies": "Se puede utilizar para ejecutar automáticamente respuestas rápidas.",
   "ext_regex_min_depth_desc": "Cuando se aplica a prompts o a la visualización, solo afecta a los mensajes que estén al menos a N niveles de profundidad. 0 = último mensaje, 1 = penúltimo mensaje, etc. El prompt del sistema y los prompts de utilidad no se ven afectados. Si el campo está vacío, indica «Ilimitado» o vale -1, también afecta al mensaje que se continúa al pulsar Continuar.",
-  "ext_regex_max_depth_desc": "Cuando se aplica a prompts o a la visualización, solo afecta a los mensajes que no superen N niveles de profundidad. 0 = último mensaje, 1 = penúltimo mensaje, etc. El prompt del sistema y los prompts de utilidad no se ven afectados. Si se usan ambos límites, el máximo debe ser mayor o igual que el mínimo."
+  "ext_regex_max_depth_desc": "Cuando se aplica a prompts o a la visualización, solo afecta a los mensajes que no superen N niveles de profundidad. 0 = último mensaje, 1 = penúltimo mensaje, etc. El prompt del sistema y los prompts de utilidad no se ven afectados. Si se usan ambos límites, el máximo debe ser mayor o igual que el mínimo.",
+  "Icon": "Icono",
+  "Snapshots": "Instantáneas",
+  "Add Custom Model": "Añadir modelo personalizado",
+  "Add Custom Voice": "Añadir voz personalizada",
+  "None of the card sites could be reached.": "No se pudo conectar con ninguno de los sitios de tarjetas."
 }

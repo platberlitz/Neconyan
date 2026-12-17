@@ -272,7 +272,11 @@ export class Popup {
         this.okButton.textContent = typeof okButton === 'string' ? okButton : 'OK';
         this.okButton.dataset.i18n = this.okButton.textContent;
         this.cancelButton.textContent = typeof cancelButton === 'string' ? cancelButton : template.getAttribute('popup-button-cancel');
-        this.cancelButton.dataset.i18n = this.cancelButton.textContent;
+        if (typeof cancelButton === 'string') {
+            this.cancelButton.dataset.i18n = cancelButton;
+        } else {
+            delete this.cancelButton.dataset.i18n;
+        }
 
         /** @param {HTMLElement} control @param {string} text Sets the title attribute and translation, if text is provided  */
         function setTitleFromTooltip(control, text) {
@@ -464,8 +468,14 @@ export class Popup {
                 if (okButton === false) this.okButton.style.display = 'none';
                 if (cancelButton === false) this.cancelButton.style.display = 'none';
                 // Override default captions for confirm on OK->Yes, CANCEL->No
-                if (!okButton) this.okButton.textContent = template.getAttribute('popup-button-yes');
-                if (!cancelButton) this.cancelButton.textContent = template.getAttribute('popup-button-no');
+                if (!okButton) {
+                    this.okButton.textContent = template.getAttribute('popup-button-yes');
+                    delete this.okButton.dataset.i18n;
+                }
+                if (!cancelButton) {
+                    this.cancelButton.textContent = template.getAttribute('popup-button-no');
+                    delete this.cancelButton.dataset.i18n;
+                }
                 break;
             }
             case POPUP_TYPE.INPUT: {
@@ -474,7 +484,10 @@ export class Popup {
                 if (okButton === false) this.okButton.style.display = 'none';
                 if (cancelButton === false) this.cancelButton.style.display = 'none';
                 // Override default captions for input on OK->Save
-                if (!okButton) this.okButton.textContent = template.getAttribute('popup-button-save');
+                if (!okButton) {
+                    this.okButton.textContent = template.getAttribute('popup-button-save');
+                    delete this.okButton.dataset.i18n;
+                }
                 break;
             }
             case POPUP_TYPE.DISPLAY: {
@@ -500,7 +513,10 @@ export class Popup {
                 if (okButton === false) this.okButton.style.display = 'none';
                 if (cancelButton === false) this.cancelButton.style.display = 'none';
                 // Override default captions for crop on OK->Crop
-                if (!okButton) this.okButton.textContent = template.getAttribute('popup-button-crop');
+                if (!okButton) {
+                    this.okButton.textContent = template.getAttribute('popup-button-crop');
+                    delete this.okButton.dataset.i18n;
+                }
                 break;
             }
             default: {

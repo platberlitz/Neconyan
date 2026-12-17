@@ -383,7 +383,10 @@ export function janitorListErrorMessage(code) {
     }
 }
 
-export function searchErrorMessage(error, sourceLabel) {
+export function searchErrorMessage(error, sourceLabel, { merged = false } = {}) {
+    if (merged && error?.code !== 'rate_limited' && error?.code !== 'account_profile_required') {
+        return translate('None of the card sites could be reached.');
+    }
     if (sourceLabel === 'JanitorAI') {
         const message = janitorListErrorMessage(error?.code);
         if (message) return message;

@@ -1,10 +1,11 @@
+/* global globalThis */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from '@jest/globals';
 
 import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
-import { localizeString } from '../public/scripts/ui-localization.js';
+import { localizeControls, localizeString } from '../public/scripts/ui-localization.js';
 
 const localePath = name => fileURLToPath(new URL(`../public/locales/${name}`, import.meta.url));
 const readLocale = file => JSON.parse(fs.readFileSync(localePath(file), 'utf8'));
@@ -594,5 +595,95 @@ describe('M102a plural templates, Lorebook tooltip, and Pawthfinder diagnostics'
         expect(localizeString('Stored 3 snapshots; 2 failed.', loadShippedLocale('ru-ru').dictionary)).toBe('Сохранено снимков: 3; с ошибкой: 2.');
         expect(localizeString('Stored 3 snapshots; 2 failed.', loadShippedLocale('uk-ua').dictionary)).toBe('Збережено знімків: 3; не вдалося: 2.');
         expect(localizeString('Delete 3 selected agents?', loadShippedLocale('ar-sa').dictionary)).toBe('حذف الوكلاء المحددين (3)؟');
+    });
+});
+
+describe('non-ASCII broad-hole guards and identity template suppression', () => {
+    const loadShippedDictionary = language => {
+        const baseFile = `${language}.json`;
+        return assembleLocaleData({
+            base: fs.existsSync(localePath(baseFile)) ? readLocale(baseFile) : {},
+            supplement: readLocale(`neconyan/${language}.json`),
+            catalogue: readLocale('neconyan/en.json'),
+        }).dictionary;
+    };
+
+    test('broad 1-word patterns do not re-translate non-ASCII sentences or multi-word prose', () => {
+        const ja = loadShippedDictionary('ja-jp');
+        const ru = loadShippedDictionary('ru-ru');
+        const de = loadShippedDictionary('de-de');
+
+        expect(localizeString('Character Tavernには信頼できるSFWフィルターがありません。', ja))
+            .toBe('Character Tavernには信頼できるSFWフィルターがありません。');
+        expect(localizeString('Character 文字が非表示です。', ja))
+            .toBe('Character 文字が非表示です。');
+        expect(localizeString('Character уже является участником этой группы.', ru))
+            .toBe('Character уже является участником этой группы.');
+
+        for (const name of ['Nova', 'Élodie', 'O\'Brien-7']) {
+            expect(localizeString(`Character ${name}`, de)).toBe(de['Character ${0}'].replace('${0}', name));
+            expect(localizeString(`Character ${name}`, ja)).toBe(ja['Character ${0}'].replace('${0}', name));
+        }
+
+        expect(localizeString('Edit さくら', ja)).toBe(ja['Edit ${0}'].replace('${0}', 'さくら'));
+        expect(localizeString('Edit Алиса', ru)).toBe(ru['Edit ${0}'].replace('${0}', 'Алиса'));
+    });
+
+    test('identity templates stop fall-through without translating holes or performing redundant DOM writes', () => {
+        const nl = loadShippedDictionary('nl-nl');
+        const de = loadShippedDictionary('de-de');
+
+        expect(localizeString('Open 3, 3', nl)).toBe('Open 3, 3');
+
+        const prevNode = globalThis.Node;
+        const prevNodeFilter = globalThis.NodeFilter;
+        const prevDocument = globalThis.document;
+        let dataWrites = 0;
+        let rawText = 'Persona: Azure';
+
+        try {
+            globalThis.Node = { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8 };
+            globalThis.NodeFilter = {
+                SHOW_ELEMENT: 1,
+                SHOW_TEXT: 4,
+                FILTER_ACCEPT: 1,
+                FILTER_REJECT: 2,
+            };
+            const parentElement = {
+                nodeType: 1,
+                tagName: 'SPAN',
+                childNodes: [],
+                closest: () => null,
+                matches: () => false,
+                getAttribute: () => null,
+                querySelectorAll: () => [],
+            };
+            const textNode = {
+                nodeType: 3,
+                parentElement,
+                previousSibling: null,
+                get data() { return rawText; },
+                set data(value) {
+                    dataWrites += 1;
+                    rawText = value;
+                },
+            };
+            parentElement.childNodes.push(textNode);
+            globalThis.document = {
+                createTreeWalker: () => {
+                    let index = 0;
+                    const nodes = [textNode];
+                    return { nextNode: () => nodes[index++] ?? null };
+                },
+            };
+
+            localizeControls(parentElement, de);
+            expect(rawText).toBe('Persona: Azure');
+            expect(dataWrites).toBe(0);
+        } finally {
+            globalThis.Node = prevNode;
+            globalThis.NodeFilter = prevNodeFilter;
+            globalThis.document = prevDocument;
+        }
     });
 });

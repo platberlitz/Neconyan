@@ -249,6 +249,7 @@ function translateElement(element) {
         'title', 'placeholder', 'aria-label', 'aria-description', 'alt', 'label', 'value',
         'data-tooltip', 'data-empty-text', 'no_desc_text', 'no_items_text', 'no_favs', 'no_connection_text',
         'no_characters_text', 'missing_key_text', 'group_empty_text', 'external_piece_text',
+        'connected_text', 'key_saved_text',
     ];
     const isTranslatableAttribute = (attributeName) => {
         const name = String(attributeName || '').trim().toLowerCase();

@@ -26261,5 +26261,10 @@
   "ext_regex_min_depth_desc": "Bij toepassing op prompts of de weergave worden alleen berichten op een diepte van minstens N aangepast. 0 = het laatste bericht, 1 = het voorlaatste bericht, enz. De systeemprompt en hulpprompts worden niet aangepast. Bij een leeg veld, 'Onbeperkt' of -1 wordt ook het bericht aangepast dat je met Doorgaan verder laat schrijven.",
   "ext_regex_max_depth_desc": "Bij toepassing op prompts of de weergave worden alleen berichten op een diepte van hoogstens N aangepast. 0 = het laatste bericht, 1 = het voorlaatste bericht, enz. De systeemprompt en hulpprompts worden niet aangepast. Maximale diepte moet groter dan of gelijk aan Minimale diepte zijn om de regex toe te passen.",
   "ext_regex_only_format_prompt_desc": "De inhoud van het chatgeschiedenisbestand verandert niet, maar de regex wordt toegepast op de uitgaande prompt voordat deze naar het LLM wordt verstuurd.",
-  "ext_regex_replace_string_placeholder": "Gebruik {{match}} om de overeenkomende tekst uit 'Zoek Regex' op te nemen, $1, $2, enz. voor genummerde vanggroepen, of $<name> voor benoemde vanggroepen."
+  "ext_regex_replace_string_placeholder": "Gebruik {{match}} om de overeenkomende tekst uit 'Zoek Regex' op te nemen, $1, $2, enz. voor genummerde vanggroepen, of $<name> voor benoemde vanggroepen.",
+  "Icon": "Pictogram",
+  "Snapshots": "Momentopnamen",
+  "Add Custom Model": "Aangepast model toevoegen",
+  "Add Custom Voice": "Aangepaste stem toevoegen",
+  "None of the card sites could be reached.": "Geen van de kaartsites kon worden bereikt."
 }

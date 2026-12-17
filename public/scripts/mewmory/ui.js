@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261215-inline-link-accent-contrast';
+        style.href = 'css/mewmory.css?v=20261217-l10n-prompt-tags-themes';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

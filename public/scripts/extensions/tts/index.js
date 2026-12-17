@@ -200,7 +200,11 @@ export function registerTtsProvider(name, provider) {
     }
     ttsProviders[name] = provider;
     console.info(`Registered TTS provider: ${name}`);
-    $('#tts_provider').append($('<option />').val(name).text(name));
+    const opt = $('<option />').val(name).text(name);
+    if (name !== 'System') {
+        opt.attr('data-i18n-ignore', '');
+    }
+    $('#tts_provider').append(opt);
 
     // Load if it was previously selected
     if (extension_settings.tts.currentProvider === name) {
@@ -2022,7 +2026,11 @@ async function initializeTtsExtension() {
 
         $('#tts_voices').on('click', onTtsVoicesClick);
         for (const provider in ttsProviders) {
-            $('#tts_provider').append($('<option />').val(provider).text(provider));
+            const opt = $('<option />').val(provider).text(provider);
+            if (provider !== 'System') {
+                opt.attr('data-i18n-ignore', '');
+            }
+            $('#tts_provider').append(opt);
         }
         $('#tts_provider').on('change', onTtsProviderChange);
         $(document).on('click', '.mes_narrate', onNarrateOneMessage);
