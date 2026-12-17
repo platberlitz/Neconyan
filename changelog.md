@@ -119,6 +119,7 @@
 - **NanoGPT** now shows sampling controls for the selected model and provider. When the list is incomplete, you can still adjust **Temperature** and **Top P** where the model allows them, with a note that the provider may skip them.
 - Reopening a chat with only a greeting no longer saves it again or triggers **React to current roleplay**. On desktop, the first **Lorebook** entry tab opens with the editor so the controls stay put.
 - In a translated Neconyan, your quick replies, voices, colours and other names in the bundled extensions now stay as you typed them. Counts in **BotSearcher**, **Meower** and **Dialogue Colours** are worded more clearly. The questions before deleting or replacing a **Quick Reply** set now show the set's name exactly as written.
+- I fixed **Scenario Note** avatars reloading with every message in **Roleplay** and **Conversation**.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -264,6 +265,7 @@
 - PR #1260 (2026-12-16) `fix(markdown): skip unused showdown scans and calibrate redos guard`
 - PR #1261 (2026-12-17) `fix: leave saved greetings alone and stop the Lorebook editor jumping`
 - PR #1262 (2026-12-17) `fix(i18n): keep names as typed in the bundled extensions`
+- PR #1263 (2026-12-17) `fix(scenario-note): cache avatars between messages`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
