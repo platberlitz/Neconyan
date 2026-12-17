@@ -18,6 +18,8 @@ import { getRoleplaySourceId } from '../roleplay-save-chain.js';
 import { getTokenCountAsync } from '../tokenizers.js';
 import { isKnownLorebook } from '../lorebook-links.js';
 import { loadWorldInfo, selected_world_info, world_info, world_info_budget, world_info_budget_cap, world_info_case_sensitive, world_info_depth, world_info_match_whole_words, world_info_max_recursion_steps, world_info_recursive, world_names } from '../world-info.js';
+import * as worldInfoModule from '../world-info.js';
+import { getCardExcludedEntryKeys, normalizeCardEntryExclusions } from '../world-info-card-exclusions.js';
 import { currentLimits, readCurrentPreset } from './preset.js';
 import { checkCharacterCard } from './checks/card.js';
 import { checkLorebook } from './checks/lorebook.js';
@@ -1128,6 +1130,9 @@ export async function buildContext({ source, settings, pendingText = '', session
                 character: general
                     ? { filename: '', tags: [], tagsAvailable: false }
                     : { filename: String(primaryCharacter?.avatar ?? '').replace(/\.[^/.]+$/, ''), tags: [], tagsAvailable: false },
+                // This card's own exclusions and the keyword policy show in the trace; inspection never draws natural lore.
+                excludedEntries: general ? [] : getCardExcludedEntryKeys(normalizeCardEntryExclusions(world_info?.cardEntryExclusions), String(primaryCharacter?.avatar ?? '')),
+                natural: { settings: worldInfoModule.world_info_natural, run: false },
                 chatMetadata: source.kind === 'roleplay' ? chat_metadata : null,
                 chatLength: general ? 0 : chatMessages.length,
                 hasChatState: source.kind === 'roleplay',

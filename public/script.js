@@ -91,7 +91,10 @@ import {
     initWorldInfo,
     charUpdatePrimaryWorld,
     charSetAuxWorlds,
+    getWorldInfoNaturalSettings,
 } from './scripts/world-info.js';
+import { createNaturalReplyLore, getNaturalReplyHistory, isNaturalActivationOn, NATURAL_REPLY_EXTRA_KEY } from './scripts/world-info-natural.js';
+import { CARD_ENTRY_EXCLUSIONS_KEY, getCardEntryExclusions } from './scripts/world-info-card-exclusions.js';
 import { buildWorldInfoScanChat, substituteWorldInfoGreeting } from './scripts/world-info-scan-chat.js';
 import { getGroupScenario, resolveGroupScenario } from './scripts/group-chat-options.js';
 
@@ -686,6 +689,7 @@ export let chat = [];
  */
 export let swipeState = SWIPE_STATE.NONE;
 let chatSaveTimeout = null;
+let pendingNaturalReplyLore = null;
 let pendingChatSave = null;
 let debouncedChatSave = null;
 let chatSaveQueue = Promise.resolve();
@@ -10555,6 +10559,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     const onAbort = () => requestController?.abort(externalSignal.reason);
     const stopStream = () => activeStream?.onStopStreaming();
     if (!dryRun) {
+        if (!depth && !isAuxiliaryGeneration) pendingNaturalReplyLore = null;
         signal = requestController.signal;
         externalSignal?.addEventListener('abort', onAbort, { once: true });
         requestController.signal.addEventListener('abort', stopStream, { once: true });
@@ -11239,8 +11244,12 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             trigger: GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal',
         };
         const nativeGenerationContext = !dryRun && type !== 'quiet' ? getAgentGenerationContext() : null;
-        const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, storyRetryPrefix ? { ...globalScanData, expandPrompt } : globalScanData, nativeGenerationContext);
+        const naturalRequest = getNaturalWorldInfoRequest({ type, dryRun, depth, isImpersonate, isAuxiliaryGeneration, preserveLastMessage });
+        const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries, natural } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, storyRetryPrefix ? { ...globalScanData, expandPrompt } : globalScanData, nativeGenerationContext, naturalRequest ? { natural: naturalRequest } : {});
         if (!isCurrent()) return;
+        if (naturalRequest) {
+            pendingNaturalReplyLore = { chatId: getCurrentChatId(), entries: natural?.accepted ?? [] };
+        }
         setExtensionPrompt(inject_ids.QUIET_PROMPT, '', extension_prompt_types.IN_PROMPT, 0, true);
 
         // Add message example WI
@@ -18755,6 +18764,46 @@ function rememberManualChatRename({ avatarId, groupId, newFileName } = {}) {
     return false;
 }
 
+const NATURAL_REPLY_GENERATION_TYPES = new Set(['normal', 'continue', 'swipe', 'regenerate']);
+
+/**
+ * Builds the natural activation request for a real reply scan, or null when
+ * this generation must not draw natural lore (dry runs, tool-call
+ * continuations, impersonation, auxiliary and quiet generations).
+ */
+function getNaturalWorldInfoRequest({ type, dryRun, depth, isImpersonate, isAuxiliaryGeneration, preserveLastMessage }) {
+    const generationType = type || 'normal';
+    if (dryRun || depth || isImpersonate || isAuxiliaryGeneration || !NATURAL_REPLY_GENERATION_TYPES.has(generationType)) return null;
+    const settings = getWorldInfoNaturalSettings();
+    if (!isNaturalActivationOn(settings)) return null;
+    // A plain regenerate has already removed the reply it replaces.
+    const trigger = generationType === 'regenerate' && !preserveLastMessage ? 'normal' : generationType;
+    const { recentKeys, reuseKeys } = getNaturalReplyHistory(chat, { trigger, settings });
+    return { settings, recentKeys, reuseKeys };
+}
+
+/**
+ * Records the natural lore accepted for a reply once it has actually arrived.
+ * Stopped or failed replies never emit MESSAGE_RECEIVED, so they record nothing.
+ */
+function initNaturalReplyLoreRecording() {
+    eventSource.makeFirst(event_types.MESSAGE_RECEIVED, (messageId) => {
+        const pending = pendingNaturalReplyLore;
+        pendingNaturalReplyLore = null;
+        if (!pending || pending.chatId !== getCurrentChatId()) return;
+        const message = chat[Number(messageId)];
+        if (!message || message.is_user || message.is_system) return;
+        const record = createNaturalReplyLore(pending.entries);
+        message.extra = message.extra && typeof message.extra === 'object' ? message.extra : {};
+        message.extra[NATURAL_REPLY_EXTRA_KEY] = record;
+        const swipeExtra = message.swipe_info?.[message.swipe_id]?.extra;
+        if (swipeExtra && typeof swipeExtra === 'object') swipeExtra[NATURAL_REPLY_EXTRA_KEY] = structuredClone(record);
+    });
+    eventSource.on(event_types.GENERATION_STOPPED, () => {
+        pendingNaturalReplyLore = null;
+    });
+}
+
 function initChatAutoNaming() {
     const schedule = () => chatAutoNamer.schedule();
     const restart = () => {
@@ -20644,6 +20693,7 @@ async function openCharacterWorldPopup() {
     });
 
     let extrasPicker = null;
+    const stopExclusionCount = bindCharacterWorldExclusions(template, chid);
     const popup = new Popup(template, POPUP_TYPE.TEXT, '', {
         onOpen: function () {
             primarySelect.on('change', handlePrimaryWorldSelect);
@@ -20660,10 +20710,49 @@ async function openCharacterWorldPopup() {
         },
         onClose: function () {
             extrasPicker?.close();
+            stopExclusionCount?.();
         },
     });
 
     await popup.show();
+}
+
+/**
+ * The 'Excluded entries' part of the Link to Lorebook dialog: its count, and the button that
+ * opens the picker (world-info-natural-ui.js, loaded on first use).
+ * @param {JQuery<HTMLElement>} template
+ * @param {number|string|undefined} chid
+ * @returns {() => void} Stops following saved changes
+ */
+function bindCharacterWorldExclusions(template, chid) {
+    const section = template.find('.character_world_exclusions');
+    if (!section.length) return () => {};
+    const avatar = menu_type == 'create' ? '' : String(characters[chid]?.avatar ?? '');
+    const badge = section.find('.character_world_exclusion_count');
+    const button = section.find('.character_world_exclusions_button');
+    const update = () => {
+        const count = avatar ? getCardEntryExclusions(world_info?.[CARD_ENTRY_EXCLUSIONS_KEY], avatar).length : 0;
+        badge.text(String(count)).attr('data-count', String(count));
+    };
+    update();
+    section.find('.character_world_exclusions_create_hint').prop('hidden', Boolean(avatar));
+    button.prop('disabled', !avatar).toggleClass('disabled', !avatar);
+    button.on('click', async () => {
+        if (!avatar || button.prop('disabled')) return;
+        button.prop('disabled', true);
+        try {
+            const { openCardEntryExclusionPicker } = await import('./scripts/world-info-natural-ui.js');
+            await openCardEntryExclusionPicker({ chid });
+        } catch (error) {
+            console.error('Could not open the excluded entries picker', error);
+            toastr.error(t`Excluded entries could not be opened. Reload the page and try again.`);
+        } finally {
+            button.prop('disabled', false);
+            update();
+        }
+    });
+    globalThis.addEventListener('neconyan:card-exclusions-updated', update);
+    return () => globalThis.removeEventListener('neconyan:card-exclusions-updated', update);
 }
 
 function openAlternateGreetings() {
@@ -23325,6 +23414,7 @@ jQuery(async function () {
     });
 
     initChatAutoNaming();
+    initNaturalReplyLoreRecording();
     registerBackgroundMemoryHandler({ release: releaseBackgroundChatView });
 
     $('#chat_auto_label_current').on('click', async function (e) {

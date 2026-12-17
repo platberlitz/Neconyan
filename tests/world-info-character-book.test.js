@@ -206,6 +206,7 @@ describe('serializeWorldInfoEntry', () => {
             triggers: ['normal'],
             ignoreBudget: true,
             agentBlacklisted: true,
+            excludeNaturalActivation: true,
             characterFilter: {
                 isExclude: true,
                 names: ['alice.png'],
@@ -266,6 +267,7 @@ describe('serializeWorldInfoEntry', () => {
                 triggers: ['normal'],
                 ignore_budget: true,
                 agent_blacklisted: true,
+                exclude_natural_activation: true,
             },
         });
     });
@@ -357,6 +359,7 @@ describe('serializeWorldInfoEntry', () => {
             triggers: [],
             ignore_budget: false,
             agent_blacklisted: false,
+            exclude_natural_activation: false,
         });
     });
 });
@@ -452,6 +455,22 @@ describe('convertCharacterBook', () => {
         expect(restored.extensions).toEqual(card.extensions);
         expect(restored.entries[0]).toMatchObject({ uid: 0, extensions: card.entries[0].extensions });
         expect(restored.originalData.entries[0]).toMatchObject({ id: 91, foreign: 'original entry metadata' });
+    });
+
+    test('server card export keeps character filters and the natural activation exclusion', () => {
+        const characterFilter = { isExclude: true, names: ['Nova'], tags: ['t'] };
+        const card = context.convertWorldInfoToCharacterBook('Lore', {
+            3: { uid: 3, content: 'Filtered', characterFilter, excludeNaturalActivation: true },
+            4: { uid: 4, content: 'Plain' },
+        }, {});
+        expect(card.entries[0].character_filter).toEqual(characterFilter);
+        expect(card.entries[0].extensions.exclude_natural_activation).toBe(true);
+        expect(card.entries[1]).not.toHaveProperty('character_filter');
+        expect(card.entries[1].extensions.exclude_natural_activation).toBe(false);
+
+        const restored = context.convertCharacterBook(card);
+        expect(restored.entries[0]).toMatchObject({ characterFilter, excludeNaturalActivation: true });
+        expect(restored.entries[1].excludeNaturalActivation).toBe(false);
     });
 
     test('the existing two-argument native conversion still supplies empty extensions', () => {

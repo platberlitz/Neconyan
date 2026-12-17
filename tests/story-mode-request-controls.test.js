@@ -159,6 +159,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         getGuidanceScale: () => null, parseMesExamples: () => [],
         getWorldInfoPrompt: async () => ({ worldInfoString: '', worldInfoBefore: '', worldInfoAfter: '', worldInfoExamples: [], worldInfoDepth: [] }),
         buildWorldInfoScanChat: messages => messages,
+        getNaturalWorldInfoRequest: () => null, pendingNaturalReplyLore: null,
         getExtensionPrompt: async () => '', renderStoryString: () => '', doChatInject: async () => [],
         formatMessageHistoryItem: message => message.mes + '\n',
         getTokenCountAsync: jest.fn(async () => 0),

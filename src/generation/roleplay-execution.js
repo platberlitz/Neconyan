@@ -6,6 +6,7 @@ import { supportsChatImages, supportsChatTools, supportsChatSignatures, supports
 import { prepareRoleplayCapabilities } from './roleplay-capabilities.js';
 import { getChatImageTokenCost } from '../../public/scripts/chat-prompt-tokens.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
+import { createNaturalReplyLore, NATURAL_REPLY_EXTRA_KEY } from '../../public/scripts/world-info-natural.js';
 import { registerHandler } from '../jobs/runner.js';
 import { explicitRetryRecovery, getJob, setJobResume, updateJob } from '../jobs/store.js';
 import { followRoleplaySourceLocked, readRoleplayChatLocked, readRoleplayEntityLocked } from './roleplay-source.js';
@@ -295,6 +296,11 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         const display = inChatAgents ?? roleplayAgentDisplaySnapshot(context, { base, snapshot: request.worldInfo,
             generationType: request.worldInfo?.global.trigger, agentCache, savedOnly: !blocked });
         if (display) reply.extra.inChatAgents = display;
+        // Natural lore that reached this finished reply counts towards its repeat wait.
+        const naturalLore = request.worldInfo && readArtifact(directories, job.id, 'roleplay-world-info')?.natural;
+        if (naturalLore && naturalLore.reason !== 'off' && Array.isArray(naturalLore.accepted)) {
+            reply.extra[NATURAL_REPLY_EXTRA_KEY] = createNaturalReplyLore(naturalLore.accepted);
+        }
         if (thinkingRecovery) reply.extra[THINKING_RECOVERY_RUN_EXTRA_KEY] = thinkingRecovery;
         // The paid main reply is complete from here on. A late Stop turns into
         // a soft stop for optional postprocessing instead of cancelling text
@@ -872,7 +878,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         if (worldInfo === undefined) {
             worldInfo = await prepareRoleplayWorldInfo(base, request.worldInfo, { ...worldInfoHooks, macros: acceptedMacros,
                 promptChat: preparedHistory?.promptChat, promptGlobal: preparedHistory?.global, promptInjections: scanContributions,
-                vectorEntries: vectors?.projection.worldInfo ?? [] });
+                vectorEntries: vectors?.projection.worldInfo ?? [], natural: true });
             preparedWorldInfoNow = true;
             writeArtifact(directories, job.id, 'roleplay-world-info', worldInfo);
         }

@@ -64,5 +64,6 @@ export function convertCharacterBookEntry(entry, uid, index) {
         triggers: entry.extensions?.triggers || [],
         ignoreBudget: entry.extensions?.ignore_budget ?? false,
         agentBlacklisted: entry.extensions?.agent_blacklisted ?? entry.agentBlacklisted ?? false,
+        excludeNaturalActivation: entry.extensions?.exclude_natural_activation ?? entry.excludeNaturalActivation ?? false,
     };
 }

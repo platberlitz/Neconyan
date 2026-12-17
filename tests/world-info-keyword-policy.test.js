@@ -12,7 +12,12 @@ function functionSource(name) {
     return match[1];
 }
 
-const { isKeywordActivationSuppressed, setKeywordActivationPolicy } = await import('../public/scripts/world-info-policy.js');
+const { composeKeywordActivationPolicies, isKeywordActivationSuppressed, setKeywordActivationPolicy } = await import('../public/scripts/world-info-policy.js');
+const { createWorldInfoCardContext, getWorldInfoScanRejection, worldInfoEntryIdentityKey } = await import('../public/scripts/world-info-eligibility.js');
+const {
+    applyNaturalIntroduction, collectNaturalPool, createNaturalKeywordPolicy, normalizeNaturalSettings, selectNaturalEntries,
+    NATURAL_GENTLE_INTRODUCTION_NOTE,
+} = await import('../public/scripts/world-info-natural.js');
 
 function chatText() {
     return 'We enter the town and follow the river.';
@@ -26,7 +31,7 @@ function entryFixture() {
     ];
 }
 
-function installContext(entries, matchesWorldInfoEntry) {
+function installContext(entries, matchesWorldInfoEntry, { natural = normalizeNaturalSettings(), card = {}, probability = () => true } = {}) {
     const scan_state = { NONE: 0, INITIAL: 1, RECURSION: 2, MIN_ACTIVATIONS: 3 };
     class WorldInfoBuffer {
         constructor(chat) { this.chat = chat; this.recurseTexts = []; }
@@ -62,7 +67,7 @@ function installContext(entries, matchesWorldInfoEntry) {
         getSortedEntries: async () => entries,
         getTokenCountAsync: async text => text.length,
         filterByInclusionGroups: () => {},
-        passesWorldInfoProbability: () => true,
+        passesWorldInfoProbability: probability,
         matchesWorldInfoEntry,
         substituteParams: value => value,
         getRegexedString: content => content,
@@ -73,15 +78,45 @@ function installContext(entries, matchesWorldInfoEntry) {
         eventSource: { emit: async () => {} },
         toastr: { warning: () => {} },
         isKeywordActivationSuppressed,
+        composeKeywordActivationPolicies,
+        getWorldInfoCardContext: () => createWorldInfoCardContext({ avatar: 'char.png', ...card }),
+        getWorldInfoScanRejection,
+        worldInfoEntryIdentityKey,
+        world_info_natural: natural,
+        createNaturalKeywordPolicy,
+        collectNaturalPool,
+        selectNaturalEntries,
+        applyNaturalIntroduction,
     });
     vm.runInContext(functionSource('checkWorldInfo'), context);
     return context;
 }
 
-async function scan(entries, policy) {
+function matchKeywords(entry, text) {
+    return entry.key.some(keyword => text.includes(keyword));
+}
+
+async function scan(entries, policy, options = {}) {
     setKeywordActivationPolicy(policy ?? null);
-    const context = installContext(entries, (entry, text) => entry.key.some(keyword => text.includes(keyword)));
-    return context.checkWorldInfo([{ mes: chatText() }], 4096, false, { trigger: 0 });
+    const context = installContext(entries, matchKeywords, options);
+    return context.checkWorldInfo([{ mes: chatText() }], 4096, options.dryRun ?? false, { trigger: 0 }, options.scanOptions ?? {});
+}
+
+function sequence(...values) {
+    const queue = [...values];
+    return () => {
+        if (!queue.length) throw new Error('Unexpected random draw');
+        return queue.shift();
+    };
+}
+
+function naturalFixture() {
+    return [
+        ...entryFixture(),
+        { uid: 3, world: 'Book A', key: [], content: 'Keyless lore.', constant: false, position: 0, order: 100, probability: 100, decorators: [] },
+        { uid: 4, world: 'Book A', key: ['harbour'], content: 'Harbour lore.', constant: false, position: 0, order: 100, probability: 100, decorators: [] },
+        { uid: 5, world: 'Book A', key: ['vault'], content: 'Vault lore.', excludeNaturalActivation: true, constant: false, position: 0, order: 100, probability: 100, decorators: [] },
+    ];
 }
 
 describe('World Info keyword activation policy', () => {
@@ -115,5 +150,120 @@ describe('World Info keyword activation policy', () => {
         expect(result.worldInfoBefore).toContain('Town lore.');
         expect(result.worldInfoBefore).toContain('Constant lore.');
         expect(result.worldInfoBefore).toContain('River lore.');
+    });
+    test('random natural activation brings in one open entry with a gentle note', async () => {
+        const natural = normalizeNaturalSettings({ mode: 'random', chance: 15, maxEntries: 1 });
+        const random = sequence(0.1, 0.6);
+        const result = await scan(naturalFixture(), null, { natural, scanOptions: { natural: { recentKeys: [], reuseKeys: null, random } } });
+        expect(result.natural).toEqual({ reason: 'selected', selected: ['["Book A","4"]'], accepted: ['["Book A","4"]'], draws: 2 });
+        expect(result.worldInfoBefore).toContain(`${NATURAL_GENTLE_INTRODUCTION_NOTE}\nHarbour lore.`);
+        expect(result.worldInfoBefore).not.toContain('Keyless lore.');
+        expect(result.worldInfoBefore).not.toContain('Vault lore.');
+        expect(result.worldInfoBefore).toContain('Town lore.');
+    });
+
+    test('a missed chance roll draws once and adds nothing', async () => {
+        const natural = normalizeNaturalSettings({ mode: 'random', chance: 15 });
+        const result = await scan(naturalFixture(), null, { natural, scanOptions: { natural: { recentKeys: [], reuseKeys: null, random: sequence(0.5) } } });
+        expect(result.natural).toMatchObject({ reason: 'chance_missed', accepted: [], draws: 1 });
+        expect(result.worldInfoBefore).not.toContain('Harbour lore.');
+    });
+
+    test('0% never draws and 100% skips the chance draw', async () => {
+        const zero = await scan(naturalFixture(), null, {
+            natural: normalizeNaturalSettings({ mode: 'random', chance: 0 }),
+            scanOptions: { natural: { recentKeys: [], reuseKeys: null, random: sequence() } },
+        });
+        expect(zero.natural).toMatchObject({ reason: 'chance_zero', draws: 0 });
+        const full = await scan(naturalFixture(), null, {
+            natural: normalizeNaturalSettings({ mode: 'random', chance: 100, maxEntries: 2, gentleIntroduction: false }),
+            scanOptions: { natural: { recentKeys: [], reuseKeys: null, random: sequence(0, 0) } },
+        });
+        expect(full.natural).toMatchObject({ reason: 'selected', draws: 1 });
+        expect(full.natural.accepted).toEqual(['["Book A","3"]', '["Book A","4"]']);
+        expect(full.worldInfoBefore).toContain('Keyless lore.');
+        expect(full.worldInfoBefore).not.toContain(NATURAL_GENTLE_INTRODUCTION_NOTE);
+    });
+
+    test('recent entries and dry runs stay out of natural activation', async () => {
+        const natural = normalizeNaturalSettings({ mode: 'random', chance: 100 });
+        const recent = await scan(naturalFixture(), null, {
+            natural, scanOptions: { natural: { recentKeys: ['["Book A","3"]'], reuseKeys: null, random: sequence() } },
+        });
+        expect(recent.natural.accepted).toEqual(['["Book A","4"]']);
+        const dry = await scan(naturalFixture(), null, {
+            natural, dryRun: true, scanOptions: { natural: { recentKeys: [], reuseKeys: null, random: sequence() } },
+        });
+        expect(dry.natural).toMatchObject({ reason: 'off', selected: [], accepted: [], draws: 0 });
+        expect(dry.worldInfoBefore).not.toContain('Harbour lore.');
+    });
+
+    test('swipe reuse keeps the earlier selection without drawing', async () => {
+        const natural = normalizeNaturalSettings({ mode: 'random', chance: 15 });
+        const result = await scan(naturalFixture(), null, {
+            natural, scanOptions: { natural: { recentKeys: [], reuseKeys: ['["Book A","3"]'], random: sequence() } },
+        });
+        expect(result.natural).toMatchObject({ reason: 'reused', accepted: ['["Book A","3"]'], draws: 0 });
+    });
+
+    test('a natural entry rejected by probability is not replaced by another draw', async () => {
+        const natural = normalizeNaturalSettings({ mode: 'random', chance: 100 });
+        const result = await scan(naturalFixture(), null, {
+            natural,
+            probability: entry => entry.uid !== 3,
+            scanOptions: { natural: { recentKeys: [], reuseKeys: null, random: sequence(0) } },
+        });
+        expect(result.natural).toMatchObject({ reason: 'selected', selected: ['["Book A","3"]'], accepted: [], draws: 1 });
+        expect(result.worldInfoBefore).not.toContain('Harbour lore.');
+    });
+
+    test('keyword replacement composes with Pawthfinder and spares excluded entries', async () => {
+        const entries = naturalFixture();
+        entries[5].key = ['river'];
+        const natural = normalizeNaturalSettings({ mode: 'random', keywordMode: 'replace', chance: 0 });
+        const result = await scan(entries, null, { natural });
+        expect(result.worldInfoBefore).not.toContain('Town lore.');
+        expect(result.worldInfoBefore).not.toContain('River lore.');
+        expect(result.worldInfoBefore).toContain('Vault lore.');
+        expect(result.worldInfoBefore).toContain('Constant lore.');
+        const both = await scan(entries, entry => entry.uid === 5, { natural });
+        expect(both.worldInfoBefore).not.toContain('Vault lore.');
+        expect(both.worldInfoBefore).toContain('Constant lore.');
+    });
+
+    test('keyword replacement with natural activation off keeps keywords', async () => {
+        const natural = normalizeNaturalSettings({ mode: 'off', keywordMode: 'replace' });
+        const result = await scan(naturalFixture(), null, { natural });
+        expect(result.worldInfoBefore).toContain('Town lore.');
+        expect(result.worldInfoBefore).toContain('River lore.');
+    });
+
+    test('card exclusions veto keyword and constant entries', async () => {
+        const result = await scan(entryFixture(), null, { card: { excludedEntries: [['Book A', 0], ['Book A', '1']] } });
+        expect(result.worldInfoBefore).not.toContain('Town lore.');
+        expect(result.worldInfoBefore).not.toContain('Constant lore.');
+        expect(result.worldInfoBefore).toContain('River lore.');
+    });
+
+    test('tag filters treat a card with no tags as an empty tag list', async () => {
+        const entries = entryFixture();
+        entries[0].characterFilter = { names: [], tags: ['hero'], isExclude: false };
+        entries[2].characterFilter = { names: [], tags: ['hero'], isExclude: true };
+        const result = await scan(entries, null, { card: { tags: [] } });
+        expect(result.worldInfoBefore).not.toContain('Town lore.');
+        expect(result.worldInfoBefore).toContain('River lore.');
+        const tagged = await scan(entries, null, { card: { tags: ['hero'] } });
+        expect(tagged.worldInfoBefore).toContain('Town lore.');
+        expect(tagged.worldInfoBefore).not.toContain('River lore.');
+    });
+
+    test('name filters use the card file name', async () => {
+        const entries = entryFixture();
+        entries[0].characterFilter = { names: ['char'], tags: [], isExclude: true };
+        entries[2].characterFilter = { names: ['someone-else'], tags: [], isExclude: false };
+        const result = await scan(entries);
+        expect(result.worldInfoBefore).not.toContain('Town lore.');
+        expect(result.worldInfoBefore).not.toContain('River lore.');
+        expect(result.worldInfoBefore).toContain('Constant lore.');
     });
 });

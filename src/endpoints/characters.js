@@ -1892,8 +1892,13 @@ function convertWorldInfoToCharacterBook(name, entries, extensions = {}) {
                 triggers: entry.triggers ?? [],
                 ignore_budget: entry.ignoreBudget ?? false,
                 agent_blacklisted: entry.agentBlacklisted ?? false,
+                exclude_natural_activation: entry.excludeNaturalActivation ?? false,
             },
         };
+
+        if (entry.characterFilter !== undefined) {
+            originalEntry.character_filter = entry.characterFilter;
+        }
 
         result.entries.push(originalEntry);
     }

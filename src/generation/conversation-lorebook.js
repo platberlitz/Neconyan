@@ -2,6 +2,7 @@ import path from 'node:path';
 import { getCounter } from '../mewmory/tokens.js';
 import { readJsonShared } from '../mewmory/store.js';
 import { prepareWorldInfoEntries } from '../../public/scripts/world-info-scan-core.js';
+import { getCardExcludedEntryKeys, normalizeCardEntryExclusions } from '../../public/scripts/world-info-card-exclusions.js';
 import { formatPromptText } from '../../public/scripts/neconyan-conversation/shared-helpers.js';
 import { TRANSCRIPT_MESSAGE_LIMIT } from '../../public/scripts/neconyan-conversation/constants.js';
 import { readAvailableBooks, readWorldInfoScanSettings } from './world-info.js';
@@ -106,6 +107,29 @@ async function captureCharacterLorebooks({ directories, messages, userName, char
     }
 }
 
+/**
+ * The speaking card's tags and its own lorebook exclusions, so Conversation honours tag filters and the entries
+ * chosen in Link to Lorebook exactly as Roleplay does.
+ * @param {object} directories User directories
+ * @param {string} avatar Card file name
+ * @returns {{ tags: string[], excludedEntries: string[] }}
+ */
+export function readConversationCardScope(directories, avatar) {
+    const file = String(avatar || '');
+    if (!file) return { tags: [], excludedEntries: [] };
+    try {
+        const saved = readJsonShared(path.join(directories.root, 'settings.json'), {});
+        const tags = saved?.tag_map?.[file];
+        const worldInfo = { ...saved, ...saved?.world_info_settings }.world_info;
+        return {
+            tags: Array.isArray(tags) ? tags.filter(tag => typeof tag === 'string') : [],
+            excludedEntries: getCardExcludedEntryKeys(normalizeCardEntryExclusions(worldInfo?.cardEntryExclusions), file),
+        };
+    } catch {
+        return { tags: [], excludedEntries: [] };
+    }
+}
+
 async function scanBooks({ directories, books, type, messages, userName, character, avatar, maxContext, random }) {
     const charName = character.name || 'Character';
     const substitute = value => String(value).replace(/\{\{char\}\}/gi, charName).replace(/\{\{user\}\}/gi, userName);
@@ -114,6 +138,7 @@ async function scanBooks({ directories, books, type, messages, userName, charact
         return { uid, world: bookName, ...rest };
     }));
     const settings = readWorldInfoScanSettings(directories);
+    const card = readConversationCardScope(directories, avatar);
     const entries = prepareWorldInfoEntries({ [type]: lore }, Number(settings.world_info_character_strategy ?? 1));
     const lines = scanLines(messages, settings.world_info_include_names !== false);
     const limit = Number.isSafeInteger(maxContext) && maxContext > 0 ? maxContext : FALLBACK_CONTEXT;
@@ -127,7 +152,7 @@ async function scanBooks({ directories, books, type, messages, userName, charact
         global: {
             trigger: 'normal',
             characterFile: path.parse(String(avatar || '')).name,
-            characterTags: [],
+            characterTags: card.tags,
             inject: [],
             characterDescription: character.description || '',
             characterPersonality: character.personality || '',
@@ -144,6 +169,7 @@ async function scanBooks({ directories, books, type, messages, userName, charact
             return content;
         },
         random,
+        excludedEntries: card.excludedEntries,
     });
     return { text: collectText(result), contributors };
 }

@@ -1,0 +1,401 @@
+/* Natural activation settings (Lorebooks, global activation settings) and the per-card
+   Excluded entries part of Link to Lorebook with its picker. Deferred: none of it is on
+   screen at startup. */
+
+#wiNaturalActivation {
+    margin-top: 10px;
+}
+
+#wiNaturalActivation .wi-natural {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+#wiNaturalActivation .wi-natural-intro {
+    margin: 0;
+    color: var(--neco-muted, var(--SmartThemeBodyColor));
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+#wiNaturalActivation .wi-natural-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+}
+
+#wiNaturalActivation .wi-natural-field .text_pole {
+    width: 100%;
+    margin: 0;
+}
+
+#wiNaturalActivation .wi-natural-modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#wiNaturalActivation .wi-natural-mode {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    margin: 0;
+    padding: 6px 10px;
+    border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
+    border-radius: 10px;
+    background: var(--neco-surface, transparent);
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-align: center;
+    white-space: nowrap;
+    cursor: pointer;
+    flex: 1 1 0;
+    min-width: max-content;
+}
+
+#wiNaturalActivation .wi-natural-mode input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+#wiNaturalActivation .wi-natural-mode:hover {
+    border-color: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 60%, var(--neco-border, var(--SmartThemeBorderColor)));
+}
+
+#wiNaturalActivation .wi-natural-mode:has(input:checked) {
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 18%, var(--neco-surface, transparent));
+    font-weight: 700;
+}
+
+#wiNaturalActivation .wi-natural-mode:has(input:focus-visible) {
+    outline: 2px solid var(--neco-ginger, var(--SmartThemeQuoteColor));
+    outline-offset: 2px;
+}
+
+#wiNaturalActivation .wi-natural-ai {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 10px;
+}
+
+#wiNaturalActivation .wi-natural-model {
+    display: block;
+    min-height: 1.45em;
+    padding: 8px 10px;
+    border: 1px dashed var(--neco-border, var(--SmartThemeBorderColor));
+    border-radius: 6px;
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+#wiNaturalActivation .wi-natural-sliders {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+}
+
+#wiNaturalActivation .wi-natural-slider {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    padding: 12px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--SmartThemeBodyColor) 4%, transparent);
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor) 74%, transparent);
+}
+
+#wiNaturalActivation .wi-natural-unit {
+    margin-top: 4px;
+    color: var(--neco-muted, var(--SmartThemeBodyColor));
+    font-size: 11px;
+}
+
+#wiNaturalActivation .wi-natural-checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+}
+
+#wiNaturalActivation .wi-natural-checks .checkbox_label {
+    margin: 0;
+}
+
+.character_world_exclusions_heading {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.character_world_exclusion_count {
+    min-width: 1.9em;
+    padding: 1px 8px;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 55%, var(--neco-border, var(--SmartThemeBorderColor)));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 18%, var(--neco-surface, transparent));
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font-family: var(--mainFontFamily);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.character_world_exclusion_count[data-count='0'] {
+    border-color: var(--neco-border, var(--SmartThemeBorderColor));
+    background: transparent;
+    color: var(--neco-muted, var(--SmartThemeBodyColor));
+}
+
+.character_world_exclusions_create_hint[hidden] {
+    display: none;
+}
+
+.character_world_exclusions .character_world_exclusions_button {
+    margin: 0;
+}
+
+dialog.popup.nn-card-exclusions-dialog {
+    width: min(880px, 94vw);
+    height: min(86dvh, 820px);
+}
+
+dialog.popup.nn-card-exclusions-dialog .popup-body {
+    background: var(--neco-surface, var(--SmartThemeBlurTintColor));
+}
+
+dialog.popup.nn-card-exclusions-dialog .popup-controls .menu_button {
+    flex: 1 1 0;
+}
+
+.nn-card-exclusions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    text-align: left;
+}
+
+.nn-card-exclusions .nn-card-exclusions-title {
+    margin: 0;
+}
+
+.nn-card-exclusions .nn-card-exclusions-card {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.nn-card-exclusions :is(.nn-card-exclusions-note, .nn-card-exclusions-hint, .nn-card-exclusions-status, .nn-card-exclusions-empty) {
+    margin: 0;
+    color: var(--neco-muted, var(--SmartThemeBodyColor));
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.nn-card-exclusions .nn-card-exclusions-tools {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding-block: 6px;
+    background: var(--neco-surface, var(--SmartThemeBlurTintColor));
+}
+
+.nn-card-exclusions .nn-card-exclusions-tools .text_pole {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+
+.nn-card-exclusions .nn-card-exclusions-only {
+    margin: 0;
+    white-space: nowrap;
+}
+
+.nn-card-exclusions .nn-card-exclusions-suggested {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 40%, var(--neco-border, var(--SmartThemeBorderColor)));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 6%, var(--neco-surface, transparent));
+}
+
+.nn-card-exclusions .nn-card-exclusions-suggested h4 {
+    margin: 0;
+}
+
+.nn-card-exclusions .nn-card-exclusions-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.nn-card-exclusions .nn-card-exclusion-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 44px;
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
+    border-radius: 8px;
+    background: var(--neco-surface, transparent);
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    cursor: pointer;
+}
+
+.nn-card-exclusions .nn-card-exclusion-row:has(input:checked) {
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 10%, var(--neco-surface, transparent));
+}
+
+.nn-card-exclusions .nn-card-exclusion-row[data-status] {
+    border-style: dashed;
+}
+
+.nn-card-exclusions .nn-card-exclusion-row > input {
+    flex: 0 0 auto;
+    align-self: flex-start;
+    margin: 3px 0 0;
+}
+
+.nn-card-exclusions .nn-card-exclusion-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.nn-card-exclusions .nn-card-exclusion-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.nn-card-exclusions .nn-card-exclusion-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.nn-card-exclusions .nn-card-exclusion-flag {
+    padding: 0 7px;
+    border: 1px solid var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 22%, var(--neco-surface, transparent));
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.6;
+}
+
+.nn-card-exclusions :is(.nn-card-exclusion-book, .nn-card-exclusion-reason, .nn-card-exclusion-preview) {
+    color: var(--neco-muted, var(--SmartThemeBodyColor));
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.nn-card-exclusions .nn-card-exclusion-preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+}
+
+.nn-card-exclusions .nn-card-exclusion-note {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.nn-card-exclusions .nn-card-exclusions-more {
+    align-self: center;
+}
+
+/* After the display rules above, and one class heavier, so a hidden control stays hidden. */
+#wiNaturalActivation .wi-natural [hidden],
+.nn-card-exclusions.nn-card-exclusions [hidden] {
+    display: none;
+}
+
+body.neconyan {
+    --nn-card-exclusions-control-radius: var(--neconyan-control-radius, 14px);
+}
+
+@media (max-width: 768px) {
+    #wiNaturalActivation .wi-natural-mode,
+    .character_world_exclusions .character_world_exclusions_button {
+        min-height: 44px;
+    }
+
+    /* The paper theme rounds every .popup through this variable with !important. */
+    dialog.popup.nn-card-exclusions-dialog {
+        --neconyan-control-radius: 0;
+        --sb-popup-fills-screen: 1;
+        box-sizing: border-box;
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border-width: 0;
+        border-radius: 0;
+    }
+
+    dialog.popup.nn-card-exclusions-dialog > * {
+        --neconyan-control-radius: var(--nn-card-exclusions-control-radius, 14px);
+    }
+
+    dialog.popup.nn-card-exclusions-dialog .popup-body {
+        padding-block: max(12px, env(safe-area-inset-top)) max(12px, var(--sb-popup-safe-area-bottom, env(safe-area-inset-bottom)));
+        padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+    }
+
+    /* iPhones size every popup body to its content (popup-safari-fix.css), which would push the buttons off screen. */
+    dialog.popup.nn-card-exclusions-dialog :is(.popup-body, .popup-content) {
+        block-size: auto;
+        flex: 1 1 auto;
+        min-block-size: 0;
+        max-block-size: none;
+    }
+
+    dialog.popup.nn-card-exclusions-dialog .popup-controls .menu_button {
+        min-height: 44px;
+    }
+
+    .nn-card-exclusions .nn-card-exclusions-tools {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nn-card-exclusions .nn-card-exclusions-tools .text_pole,
+    .nn-card-exclusions .nn-card-exclusions-only,
+    .nn-card-exclusions .nn-card-exclusions-more {
+        min-height: 44px;
+    }
+}
