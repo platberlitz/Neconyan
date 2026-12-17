@@ -998,4 +998,9 @@ export const refreshedKnowledgeCases = [
     ['Can Boxes & Kitties read the story aloud with text to speech?', 'bk.voices', 'Tap to speak (the default once a service is ready)'],
     ['How do I give Bella a different voice in Boxes & Kitties?', 'bk.voices', 'Who speaks with which voice gives Beau, Bella, Mecha-Kris'],
     ['How do I turn on Auto-speak for Boxes & Kitties voices?', 'bk.voices', 'Off, Tap to speak'],
+    ['How do I connect Spotify to Boxes & Kitties?', 'bk.spotify', 'paste its Spotify Client ID and press Save Client ID'],
+    ['Can I use a Spotify playlist for battle music in Boxes & Kitties without Premium?', 'bk.spotify', 'Without Premium, or with no device, the default music plays'],
+    ['Why does Spotify say localhost is not allowed as a redirect address?', 'bk.spotify', 'Spotify refuses localhost, so use http://127.0.0.1:8000'],
+    ['How do I pick a Surprise Me connection profile in Boxes & Kitties?', 'bk.surprise-profile', 'The Surprise Me card has a Connection profile picker'],
+    ['My profile uses Single user message and Boxes & Kitties story building breaks', 'bk.surprise-profile', 'Boxes & Kitties runs this profile with Merge so story instructions stay intact'],
 ];

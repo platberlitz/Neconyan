@@ -262,4 +262,28 @@ export default [
         anchors: ['Voices', 'Off', 'Tap to speak', 'Auto-speak', 'Read this line aloud', 'Stop reading', 'Voice service', 'Who speaks with which voice', 'Automatic', 'Test voice', 'Clear voice cache', 'Save key', 'Remove key'],
         content: 'Boxes & Kitties can read the story aloud. Pick a Voice service in Workshop, Audio, Voices: ElevenLabs, OpenAI, your own OpenAI-style voice address, the System voice built into your device, or Kokoro (runs on this device through the TTS extension). Save key keeps a key on the server and never shows it again; Remove key deletes it. Who speaks with which voice gives Beau, Bella, Mecha-Kris, the Narrator, your Persona, party members and people you meet their own voice (Automatic picks a steady one), and Test voice plays a sample. Voices sits in the Sound menu and the Table Studio Sound tab: Off, Tap to speak (the default once a service is ready) or Auto-speak. With Tap to speak, the speaker button on a speech bubble, an aside, a battle report line or an epilogue reads it; tap again for Stop reading. Music dips while a voice speaks, and turning the page stops it. Lines read on the server are kept in a small cache; Clear voice cache empties it. Voice choices are in full-account backups; keys are not.',
     },
+    {
+        id: 'bk.spotify',
+        title: 'Boxes & Kitties: Spotify music by mood, Spotify Connect and the Spotify player',
+        keys: ['Boxes & Kitties Spotify', 'Spotify in Boxes & Kitties', 'Spotify Client ID', 'Connect Spotify', 'Spotify Premium', 'Spotify Connect', 'Spotify playlist for battle music', 'Spotify music by mood', 'Redirect URIs', 'Spotify Developer Dashboard', 'Open in Spotify', 'Play here instead', 'Disconnect Spotify', 'Spotify has no active device'],
+        sources: [
+            bk + 'views/workshop-spotify.js',
+            bk + 'audio/spotify.js',
+            bkServer + 'audio/spotify.js',
+        ],
+        anchors: ['Spotify Client ID', 'Save Client ID', 'Redirect URIs', 'http://127.0.0.1:8000', 'Connect Spotify', 'Paste the return address here', 'Finish connecting', 'Play on', 'Disconnect Spotify', 'Save link', 'Remove link', 'Open in Spotify', 'Play here instead', 'Use default music instead'],
+        content: 'In Workshop, Audio, Spotify: make an app in the Spotify Developer Dashboard, paste its Spotify Client ID and press Save Client ID, then add the shown address under Redirect URIs. Spotify refuses localhost, so use http://127.0.0.1:8000. Press Connect Spotify; on a plain http LAN address use Paste the return address here and Finish connecting. The sign-in stays on the server and is left out of every backup. Play on picks the device. Under Music by mood, Save link takes a track, playlist or album link per mood, for All campaigns or This campaign; Remove link restores the default. With Premium and an active device, mood music switches on Spotify while sound effects and voices play here (voices lower Spotify briefly). Without Premium, or with no device, the default music plays and the Sound sheet offers Open in Spotify and Play here instead (the Spotify player; Use default music instead closes it). Disconnect Spotify forgets the sign-in.',
+    },
+    {
+        id: 'bk.surprise-profile',
+        title: 'Boxes & Kitties: Surprise Me connection profile and Single user message',
+        keys: ['Surprise Me connection profile', 'connection profile for Surprise Me', 'Surprise Me model', 'Same as scenario prep model', 'Single user message', 'prompt post-processing', 'Merge', 'Boxes & Kitties JSON broken', 'Surprise Me fails with my profile'],
+        sources: [
+            bk + 'views/surprise-panel.js',
+            bk + 'components/storyteller.js',
+            bkServer + 'model-routing.js',
+        ],
+        anchors: ['Connection profile', 'Same as scenario prep model', 'Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is.', 'Boxes & Kitties runs this profile with Merge so story instructions stay intact.'],
+        content: 'The Surprise Me card has a Connection profile picker. Same as scenario prep model uses your usual Storyteller setup; picking a saved connection profile makes Surprise Me and Surprise me again use that profile first, with your usual models as backups. Surprise Me and Surprise me again use this saved connection. Your chat connection is left as it is. Profiles whose Prompt Post-Processing is Single user message squash the rules into one message, which breaks story building. Boxes & Kitties runs this profile with Merge so story instructions stay intact: only its own calls change, and the saved profile keeps Single user message for your chats. The same note shows in the Storyteller model settings. Boxes & Kitties sends no tool calls, so a profile does not need tool support.',
+    },
 ];

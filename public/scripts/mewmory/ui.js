@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261217-bk-audio-wave-c';
+        style.href = 'css/mewmory.css?v=20261217-bk-audio-wave-d-surprise';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
