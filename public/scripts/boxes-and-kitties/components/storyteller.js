@@ -10,8 +10,9 @@ const REASONS = Object.freeze({
     empty_reply: 'The model sent back an empty reply, so the house template told this part.',
     timeout: 'The model took too long, so the house template told this part.',
     context_too_small: 'The model context window was too small for this step, so the house template told this part.',
+    checks_failed: 'The reply did not follow the table rules twice, so the house template told this part.',
     skipped: 'You switched to the house template for this part.',
-    offline_mode: 'Offline preview is on, so the house template tells the story.',
+    offline_mode: 'Offline preview is on. Sample table: built-in text, no model.',
     opening_fallback: 'The opening fell back to the house template.',
 });
 
@@ -22,6 +23,7 @@ const CLAUSES = Object.freeze({
     empty_reply: 'the model sent back an empty reply',
     timeout: 'the model took too long',
     context_too_small: 'the context window was too small',
+    checks_failed: 'the reply did not follow the table rules twice',
     skipped: 'you switched to the house template',
     offline_mode: 'offline preview is on',
     opening_fallback: 'the opening fell back to the house template',
@@ -33,6 +35,7 @@ const LEADS = Object.freeze({
     empty_reply: 'The model sent back an empty reply',
     timeout: 'The model took too long',
     context_too_small: 'The model context window was too small',
+    checks_failed: 'The reply did not follow the table rules twice',
 });
 
 const STEPS = Object.freeze({
@@ -103,8 +106,9 @@ export function openConnections() {
     return Boolean(toggle);
 }
 
-export function reasonText(reason, detail = '') {
+export function reasonText(reason, detail = '', retry = false) {
     const why = String(detail || '').slice(0, 200);
+    if (retry) return [`${LEADS[reason] || LEADS.model_error}${why ? ` (${why})` : ''}.`, 'Your roll stands.'].join(' ');
     return why ? `${LEADS[reason] || LEADS.model_error} (${why}), so the house template told this part.` : REASONS[reason] || REASONS.model_error;
 }
 
@@ -427,7 +431,7 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 export function storytellerNotice(notice, { onSettings, onRetry, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
-    const text = wording || reasonText(notice.reason, notice.detail);
+    const text = wording || reasonText(notice.reason, notice.detail, notice.retry);
     return h('div', { class: 'bk-storyteller-notice', role: 'status', dataset: { bkNotice: notice.reason } }, [
         h('span', { class: 'bk-storyteller-notice-mark', 'aria-hidden': 'true' }, [icon('fa-feather')]),
         h('p', { class: 'bk-storyteller-notice-text' }, [

@@ -10,6 +10,7 @@ import {
     choose,
     getCampaign,
     resume,
+    skipNarration,
     subscribe,
     testing,
 } from '../src/boxes-and-kitties/service.js';
@@ -99,10 +100,13 @@ async function playToEnd(accountRoot, id) {
             const view = await getCampaign(accountRoot, id);
             const { state } = view;
             if (state.status !== 'active') continue;
+            // A turn the hostile voice cannot tell waits for the player, who settles it as the plain report.
             if (state.phase === 'awaiting-choice') {
                 await choose(accountRoot, id, { seq: state.seq, choiceId: state.choices.offered[0].id });
             } else if (state.phase === 'awaiting-advance') {
                 await advance(accountRoot, id, { seq: state.seq, advanceId: state.advance.offers[0].id, rest: 0 });
+            } else if (state.phase === 'paused-error' && view.storyteller?.notice?.reason === 'checks_failed') {
+                await skipNarration(accountRoot, id);
             } else if (state.phase === 'paused-error') {
                 await resume(accountRoot, id, { seq: state.seq });
             }

@@ -309,7 +309,7 @@ test('Turn pipeline enforces at most 1 repair across Layer A + Layer B and falls
     assert.equal(out.data.narration, narratedEvent.data.narration);
     assert.equal(jobContext.usage.repairs, 1, 'must spend at most 1 repair across Layer A + Layer B');
     assert.equal(jobContext.usage.requests, 2, 'initial call + 1 Layer A repair only');
-    assert.equal(fallbackReason(out.data.verify.errors), 'model_error');
+    assert.equal(fallbackReason(out.data.verify.errors), 'checks_failed');
     assert.ok(out.data.verify.errors.includes('json-leak'));
     assert.ok(out.data.verify.errors.includes('j3:outcome_shown'));
     assert.equal(typeof isRescue, 'function');

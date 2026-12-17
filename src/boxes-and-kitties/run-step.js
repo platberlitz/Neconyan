@@ -136,7 +136,8 @@ export function visibleReply(text) {
 
 /**
  * The non-secret reason a step fell back, for the notice the player sees.
- * @returns {'no_connection'|'model_error'|'empty_reply'|'timeout'|'skipped'|'context_too_small'}
+ * A reply that came back but failed the table checks says so.
+ * @returns {'no_connection'|'model_error'|'empty_reply'|'timeout'|'skipped'|'context_too_small'|'checks_failed'}
  */
 export function fallbackReason(errors = []) {
     const list = Array.isArray(errors) ? errors : [];
@@ -146,7 +147,7 @@ export function fallbackReason(errors = []) {
     if (list.includes('context_too_small')) return 'context_too_small';
     if (list.includes('provider') || list.includes('prompt')) return 'model_error';
     if (list.includes('empty')) return 'empty_reply';
-    return 'model_error';
+    return list.length ? 'checks_failed' : 'model_error';
 }
 
 function isAbort(error, signal) {

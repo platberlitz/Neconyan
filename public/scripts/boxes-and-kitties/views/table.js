@@ -708,9 +708,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         clear(choicesBox);
         if (isOpeningWaiting()) return;
         if (state.phase === 'paused-error') {
+            const why = view.storyteller?.notice?.reason;
             choicesBox.append(
-                h('p', { class: 'bk-quiet', text: 'The Game Master stopped mid-sentence. Your roll is safe.' }),
-                button('Try again', { variant: 'primary', iconName: 'fa-rotate-right', className: 'bk-resume', onclick: () => resume() }),
+                h('p', { class: 'bk-quiet', text: why === 'timeout' ? 'The connection dropped part-way. Nothing was lost. Retry?' : why === 'checks_failed' ? 'The reply did not follow the table rules twice. Retry, or use the plain report.' : 'The storyteller did not answer. Your roll stands. Retry the telling?' }),
+                button('Retry', { variant: 'primary', iconName: 'fa-rotate-right', className: 'bk-resume', onclick: () => resume() }),
+                button('Use the plain report', { variant: 'quiet', className: 'bk-plain-report', onclick: () => useHouseTemplate() }),
             );
             return;
         }

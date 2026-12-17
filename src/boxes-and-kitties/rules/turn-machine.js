@@ -707,6 +707,15 @@ export function jobFailed(state, game, kind, code = 'job_failed') {
 }
 
 /**
+ * Holds a turn the storyteller could not tell; Retry tells it again with the
+ * same sealed roll.
+ */
+export function storytellerFailed(state, game, reason = 'model_error') {
+    const events = [event('paused', state.turn, { from: state.phase, reason })];
+    return { events, after: applyPreview(state, events, game.at) };
+}
+
+/**
  * Template epilogue text for an ended campaign.
  */
 export function templateEpilogue(state, world, genreId) {

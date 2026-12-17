@@ -220,7 +220,7 @@ test('fallback reasons name the cause without provider details', () => {
     assert.equal(fallbackReason(['no-model']), 'no_connection');
     assert.equal(fallbackReason(['provider']), 'model_error');
     assert.equal(fallbackReason(['empty', 'empty']), 'empty_reply');
-    assert.equal(fallbackReason(['softened']), 'model_error');
+    assert.equal(fallbackReason(['softened']), 'checks_failed');
 });
 
 test('model steps pass a read-only macro environment and mark active chat messages as prepared', async () => {

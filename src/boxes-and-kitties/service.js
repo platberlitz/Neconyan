@@ -1064,6 +1064,7 @@ const KNOWN_STORYTELLER_REASONS = new Set([
     'opening_fallback',
     'timeout',
     'skipped',
+    'checks_failed',
 ]);
 
 function openingFailureNotice(error) {
@@ -1082,7 +1083,7 @@ function noteStoryteller(root, id, notice) {
     else storytellerNotices.delete(key);
 }
 
-// The calm 'told from templates' notice for the table, or null.
+// Why the storyteller did not tell a step, for the table, or null.
 function storytellerNotice(root, id, state = null, openingPending = false) {
     if (openingPending) return null;
     const notice = storytellerNotices.get(streamKey(root, id));
@@ -1187,6 +1188,21 @@ function finishJob(root, id, loaded, world, events, at) {
         clearCheckpoint(root, id);
         publishTerminal(root, id, { type: 'sealed', id });
     }
+}
+
+const RETRY_STEPS = new Set(['turn']);
+
+// A turn or round the model could not tell waits for Retry: the roll stays
+// sealed and built-in words never stand in for the storyteller's.
+function holdForRetry(root, id, loaded, world, game, notice) {
+    if (!notice || notice.partial || !RETRY_STEPS.has(notice.step) || loaded.state.status !== 'active' || !needsJob(loaded.state) || loaded.state.current?.battleClose) return false;
+    if (isCampaignFenced(root, id)) return true;
+    const events = tm.storytellerFailed(loaded.state, game, notice.reason).events;
+    const state = commitEvents(root, id, loaded.state, events, { at: game.at, campaign: loaded.campaign });
+    clearCheckpoint(root, id);
+    noteStoryteller(root, id, { ...notice, retry: true });
+    publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
+    return true;
 }
 
 function narrationInput(root, loaded, world) {
@@ -1460,6 +1476,7 @@ async function executeJob(job) {
                         clearProgress(root, id);
                         const step = templateNotice(prepared.events);
                         const notice = { step: step?.step || (job.kind === 'epilogue' ? 'ending' : 'turn'), reason: 'timeout' };
+                        if (holdForRetry(root, id, fresh, world, game, notice)) return;
                         noteStoryteller(root, id, notice);
                         finishJob(root, id, fresh, world, withEndingNotice(prepared.events, notice), game.at);
                     });
@@ -1488,6 +1505,7 @@ async function executeJob(job) {
                 if (!canCommitAfterMidTurnTableChanges(loaded, fresh)) return false;
                 clearProgress(root, id);
                 const notice = templateNotice(narrated.events);
+                if (holdForRetry(root, id, fresh, world, game, notice)) return true;
                 if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, notice);
                 finishJob(root, id, fresh, world, withEndingNotice(narrated.events, notice), game.at);
                 return true;
@@ -2545,6 +2563,8 @@ export async function forfeit(accountRoot, id, body) {
 
 export async function resume(accountRoot, id, body) {
     const { view, jobId } = await play(accountRoot, id, tm.resume, body);
+    const root = await ready(accountRoot);
+    if (storytellerNotices.get(streamKey(root, id))?.retry) noteStoryteller(root, id, null);
     return { status: 202, body: { seq: view.state.seq, state: view.state, jobId } };
 }
 
@@ -2576,12 +2596,18 @@ export async function skipNarration(accountRoot, id) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), () => {
-        const loaded = openLive(root, id, { write: true });
-        const { state } = loaded;
-        if (state.status !== 'active' && state.status !== 'ending') {
+        let loaded = openLive(root, id, { write: true });
+        if (loaded.state.status !== 'active' && loaded.state.status !== 'ending') {
             throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
         }
         const world = readWorld(loaded.dir);
+        // A turn held for Retry can still settle as the plain report of its roll.
+        if (loaded.state.phase === 'paused-error' && storytellerNotices.get(streamKey(root, id))?.retry) {
+            const game = gameFor(loaded, world);
+            const events = tm.resume(loaded.state, game, { seq: loaded.state.seq }).events;
+            loaded = { ...loaded, state: commitEvents(root, id, loaded.state, events, { at: game.at, campaign: loaded.campaign }) };
+        }
+        const { state } = loaded;
         if (isOpeningPending(root, id, state)) {
             const aborted = runner.abort(openingJobKey(root, id), 'skipped');
             if (aborted) aborted.openingDone = true;
