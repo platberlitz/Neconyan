@@ -2378,7 +2378,7 @@ function settingsGroup(title, hint, nodes) {
             }
             openSettingsGroups[details.open ? 'add' : 'delete'](title);
             if (details.open && !content.childNodes.length) {
-                content.append(...nodes());
+                content.append(...nodes().filter(Boolean));
             }
         } },
     }, [
@@ -2389,7 +2389,7 @@ function settingsGroup(title, hint, nodes) {
         content,
     ]);
     if (openSettingsGroups.has(title)) {
-        content.append(...nodes());
+        content.append(...nodes().filter(Boolean));
     }
     return details;
 }

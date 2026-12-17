@@ -24,6 +24,8 @@ import {
     error
 } from './utils.js';
 
+const hostTranslate = (text, key) => globalThis.SillyTavern?.getContext?.()?.translate?.(text, key) ?? text;
+
 // Forward declarations for functions that will be set by the main module
 let dswipeBackFn = null;
 let dswipeForwardFn = null;
@@ -134,7 +136,7 @@ export function updateMessageSwipeUI(messageId, forceCurrentId) {
     // Update right arrow tooltip based on position
     const rightArrow = messageElement.querySelector('.deep-swipe-right');
     if (rightArrow) {
-        rightArrow.title = currentId >= swipeCount - 1 ? 'Generate new swipe' : 'Next swipe';
+        rightArrow.title = hostTranslate(currentId >= swipeCount - 1 ? 'Generate new swipe' : 'Next swipe');
     }
 
     // Update left arrow visibility based on swipe count
@@ -255,7 +257,7 @@ export function addSwipeNavigationToMessage(messageId, scope = {}) {
         if (!leftArrow) return; // Safety check
         // Use 'deep-swipe-left' as the primary class, avoid 'swipe_left' to prevent native conflicts
         leftArrow.className = 'deep-swipe-left fa-solid fa-chevron-left';
-        leftArrow.title = 'Previous swipe';
+        leftArrow.title = hostTranslate('Previous swipe');
         // Force visibility to override native SillyTavern hiding rules
         leftArrow.style.setProperty('display', 'flex', 'important');
         leftArrow.style.setProperty('opacity', 'var(--deep-swipe-arrow-opacity, 0.5)', 'important');
@@ -307,7 +309,7 @@ export function addSwipeNavigationToMessage(messageId, scope = {}) {
     if (!message.is_user) {
         rightArrow.classList.add('assistant-swipe-arrow');
     }
-    rightArrow.title = currentSwipe >= swipeCount - 1 ? 'Generate new swipe' : 'Next swipe';
+    rightArrow.title = hostTranslate(currentSwipe >= swipeCount - 1 ? 'Generate new swipe' : 'Next swipe');
     // Force visibility to override native SillyTavern hiding rules
     rightArrow.style.setProperty('display', 'flex', 'important');
     rightArrow.style.setProperty('opacity', 'var(--deep-swipe-arrow-opacity, 0.5)', 'important');

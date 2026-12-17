@@ -107,9 +107,9 @@ const structuralAnchor = /[:()[\]"'\u201c\u201d·—–/%]|\.\.\.|\s-\s/;
 
 function isAllowedBroadHole(raw, dictionary) {
     if (!raw || raw !== raw.trim()) return false;
-    if (!/[A-Za-z]/.test(raw)) return true;
     if (Object.hasOwn(dictionary, raw)) return true;
-    return !/\s/.test(raw) && /^\p{Lu}/u.test(raw);
+    if (!/[A-Za-z]/.test(raw)) return !/[\s.。?!？！]/.test(raw);
+    return /^\p{Lu}[\p{Script=Latin}\p{M}\p{N}!-~]*$/u.test(raw);
 }
 
 // Captions built with t`` before the locale loaded arrive filled in but untranslated, so match them against their ${n} keys.
@@ -119,7 +119,7 @@ function templateIndex(dictionary) {
     index = { byPrefix: new Map(), leading: [], values: new Set() };
     for (const [key, value] of Object.entries(dictionary)) {
         if (typeof value === 'string' && value !== key && value.trim()) index.values.add(value.trim());
-        if (!key.includes('${') || value === key || typeof value !== 'string') continue;
+        if (!key.includes('${') || typeof value !== 'string') continue;
         const parts = key.split(placeholder);
         if (parts.length < 3 || parts.filter((_, i) => i % 2 === 0).join('').replace(/\s/g, '').length < 3) continue;
         const fixedJoined = parts.filter((_, i) => i % 2 === 0).join(' ');
@@ -133,7 +133,7 @@ function templateIndex(dictionary) {
             if (isSeparatedLeft(i) && !/[a-zA-Z]$/.test(parts[i - 3])) return '(.+?)';
             return '(.*?)';
         }).join('');
-        const template = { expression: new RegExp(`^${pattern}$`, 's'), order, value, fixed: parts.filter((_, i) => i % 2 === 0).join('').length, isBroad };
+        const template = { expression: new RegExp(`^${pattern}$`, 's'), order, value, fixed: parts.filter((_, i) => i % 2 === 0).join('').length, isBroad, identity: value === key };
         const prefix = parts[0].slice(0, 2);
         if (prefix.length < 2) index.leading.push(template);
         else index.byPrefix.set(prefix, [...(index.byPrefix.get(prefix) || []), template]);
@@ -157,6 +157,7 @@ function lookup(key, dictionary, { translateHoles = true } = {}) {
         const match = template.expression.exec(key);
         if (!match) continue;
         if (template.isBroad && template.order.some((_, i) => !isAllowedBroadHole(match[i + 1], dictionary))) continue;
+        if (template.identity) return null;
         const values = Object.fromEntries(template.order.map((slot, i) => [slot, translateHoles && Object.hasOwn(dictionary, match[i + 1]) ? dictionary[match[i + 1]] : match[i + 1]]));
         return template.value.replace(placeholder, (whole, slot) => values[slot] ?? whole);
     }

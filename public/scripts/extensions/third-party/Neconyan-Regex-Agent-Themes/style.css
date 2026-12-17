@@ -786,6 +786,11 @@
     min-width: 0;
 }
 
+#rat_drawer .rat-maintenance-group > .menu_button,
+#rat_drawer .rat-danger-zone > .menu_button {
+    flex: 0 0 auto;
+}
+
 #rat_drawer .rat-preview-stage-head > select {
     width: auto;
     max-width: 13em;

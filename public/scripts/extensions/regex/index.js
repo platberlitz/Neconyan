@@ -884,7 +884,11 @@ function setupRegexAiDraft(editorHtml, { draft }) {
     }
 
     const refreshLabel = () => {
-        runLabel.textContent = find.value.trim() ? t`Improve rule` : t`Draft rule`;
+        const key = find.value.trim() ? 'Improve rule' : 'Draft rule';
+        if (runLabel instanceof HTMLElement) {
+            runLabel.dataset.i18n = key;
+        }
+        runLabel.textContent = translate(key);
     };
     refreshLabel();
     find.addEventListener('input', refreshLabel);

@@ -140,8 +140,8 @@ export function createQuickReplyBuilderDom({ setNames = [], defaultSetName = DEF
     const getMode = () => /** @type {HTMLInputElement|null} */ (modeFieldset.querySelector('input:checked'))?.value ?? 'send';
     const sync = () => {
         const mode = QUICK_REPLY_MODES.find(item => item.id === getMode()) ?? QUICK_REPLY_MODES[0];
-        textLabel.textContent = mode.id === 'command' ? 'Command' : mode.id === 'direct' ? 'Note for the AI' : mode.id === 'ask' ? 'Question' : 'Text';
-        textInput.placeholder = mode.placeholder;
+        textLabel.textContent = translate(mode.id === 'command' ? 'Command' : mode.id === 'direct' ? 'Note for the AI' : mode.id === 'ask' ? 'Question' : 'Text');
+        textInput.placeholder = translate(mode.placeholder, null, { trackMissing: false });
         chips.hidden = mode.id === 'command';
         for (const option of modeFieldset.querySelectorAll('.qr--builder-mode')) {
             option.classList.toggle('qr--isSelected', /** @type {HTMLInputElement} */ (option.querySelector('input')).checked);

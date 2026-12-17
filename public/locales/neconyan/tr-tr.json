@@ -26909,5 +26909,10 @@
   "Name the tagged context preset": "Etiketli bağlam ön ayarına bir ad verin",
   "Saved the context preset “${0}”.": "“${0}” bağlam ön ayarı kaydedildi.",
   "The Chat Completion preset manager is unavailable.": "Sohbet Tamamlama ön ayar yöneticisi kullanılamıyor.",
-  "Can be used to automatically activate Quick Replies": "Hızlı Yanıtları otomatik olarak çalıştırmak için kullanılabilir"
+  "Can be used to automatically activate Quick Replies": "Hızlı Yanıtları otomatik olarak çalıştırmak için kullanılabilir",
+  "Icon": "Simge",
+  "Snapshots": "Anlık görüntüler",
+  "Add Custom Model": "Özel Model Ekle",
+  "Add Custom Voice": "Özel Ses Ekle",
+  "None of the card sites could be reached.": "Kart sitelerinin hiçbirine ulaşılamadı."
 }

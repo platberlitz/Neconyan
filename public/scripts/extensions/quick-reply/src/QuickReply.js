@@ -1772,7 +1772,7 @@ export class QuickReply {
             this.editorDom.querySelector('#qr--modal-messageHolder').classList.add('qr--noSyntax');
         }
         this.editorMessageLabel.innerHTML = '';
-        this.editorMessageLabel.textContent = 'Message / Command: ';
+        this.editorMessageLabel.textContent = `${translate('Message / Command:')} `;
         this.editorMessage.value = oText;
         this.editorMessage.dispatchEvent(new Event('input', { bubbles: true }));
         this.editorExecutePromise = null;

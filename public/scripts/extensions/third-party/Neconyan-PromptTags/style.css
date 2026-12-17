@@ -589,6 +589,49 @@
         width: 100%;
     }
 
+    #promptTags-drawer .promptTags-button {
+        height: auto;
+        min-width: 0;
+        white-space: normal;
+        text-align: center;
+    }
+
+    #promptTags-drawer .promptTags-button > .promptTags-button-label {
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    #promptTags-drawer .promptTags-conflict-body {
+        flex: 1 1 12rem;
+    }
+
+    #promptTags-drawer .promptTags-fix {
+        flex: 1 1 100%;
+        width: 100%;
+        white-space: normal;
+    }
+
+    #promptTags-drawer .promptTags-override-toggle,
+    #promptTags-drawer .promptTags-filter-toggle,
+    #promptTags-drawer .promptTags-filter-count,
+    #promptTags-drawer .promptTags-wrapper-toggle {
+        white-space: normal;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    #promptTags-drawer .promptTags-disclosure,
+    #promptTags-drawer .promptTags-section-heading .promptTags-note {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
     #promptTags-drawer .promptTags-action-menu {
         position: static;
     }

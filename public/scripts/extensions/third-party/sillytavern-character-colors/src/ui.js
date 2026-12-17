@@ -1651,10 +1651,10 @@ function buildGradientPresetOptionsHtml({ customOnly = false } = {}) {
         const builtInOptions = Object.keys(BUILTIN_GRADIENT_PRESETS).map(name =>
             `<option value="builtin:${escapeAttr(name)}">${escapeHtml(formatGradientPresetName(name))}</option>`
         ).join('');
-        if (builtInOptions) html += `<optgroup label="Built-in">${builtInOptions}</optgroup>`;
+        if (builtInOptions) html += `<optgroup label="Built-in" data-i18n="[label]Built-in">${builtInOptions}</optgroup>`;
     }
     if (customNames.length) {
-        html += `<optgroup label="Custom">${customNames.map(name => `<option value="custom:${escapeAttr(name)}" data-i18n-ignore>${escapeHtml(name)}</option>`).join('')}</optgroup>`;
+        html += `<optgroup label="Custom" data-i18n="[label]Custom">${customNames.map(name => `<option value="custom:${escapeAttr(name)}" data-i18n-ignore>${escapeHtml(name)}</option>`).join('')}</optgroup>`;
     }
     return html;
 }
@@ -3671,7 +3671,7 @@ export function updateCharList({ keepGallery = false } = {}) {
     if (narratorEditor && narratorEditor.dataset.narratorSignature !== narratorSignature) renderNarratorEditor();
     const scrollPositions = captureScrollPositions(list);
     const masterSeedInput = document.getElementById('dc-gradient-master-seed');
-    if (masterSeedInput) masterSeedInput.value = settings.gradientRandomMasterSeed || 'Generated on first randomization';
+    if (masterSeedInput) masterSeedInput.value = settings.gradientRandomMasterSeed || translate('Generated on first randomization');
     installCharListDelegation(list);
     const activeElement = document.activeElement;
     const focusedControl = activeElement?.closest?.('.dc-char[data-key] [data-focus-id]');
@@ -4573,7 +4573,7 @@ export function syncUIWithSettings() {
     if ($('dc-cvd-severity-value')) $('dc-cvd-severity-value').textContent = `${settings.colorVisionPreviewSeverity ?? 100}%`;
     if ($('dc-cvd-target')) $('dc-cvd-target').value = settings.colorVisionPreviewTarget || 'all';
     if ($('dc-gradient-animation-mode')) $('dc-gradient-animation-mode').value = settings.gradientAnimationMode || 'auto';
-    if ($('dc-gradient-master-seed')) $('dc-gradient-master-seed').value = settings.gradientRandomMasterSeed || 'Generated on first randomization';
+    if ($('dc-gradient-master-seed')) $('dc-gradient-master-seed').value = settings.gradientRandomMasterSeed || translate('Generated on first randomization');
     if ($('dc-thought-symbols')) $('dc-thought-symbols').value = settings.thoughtSymbols || '';
     if ($('dc-prompt-depth')) $('dc-prompt-depth').value = settings.promptDepth ?? 1;
     if ($('dc-prompt-role')) $('dc-prompt-role').value = settings.promptRole || 'system';
@@ -5059,7 +5059,7 @@ export function enterSettingsFullscreen(opener = document.activeElement) {
     const attributes = [
         ['role', panel.getAttribute('role'), 'dialog'],
         ['aria-modal', panel.getAttribute('aria-modal'), 'true'],
-        ['aria-label', panel.getAttribute('aria-label'), 'Dialogue Colors settings'],
+        ['aria-label', panel.getAttribute('aria-label'), translate('Dialogue Colors settings')],
     ];
     const bodyClassOwned = !document.body.classList.contains('dc-fullscreen-open');
     fullscreenModalState = {

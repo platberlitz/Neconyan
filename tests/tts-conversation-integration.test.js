@@ -617,8 +617,10 @@ describe('TTS Conversation integration', () => {
         const option = {
             textContent: null,
             value: null,
+            attributes: {},
             val(value) { this.value = value; return this; },
             text(value) { this.textContent = value; return this; },
+            attr(name, value) { this.attributes[name] = value; return this; },
         };
         const providerSelect = {
             append: jest.fn(value => { appends.push(value); return providerSelect; }),
@@ -638,6 +640,7 @@ describe('TTS Conversation integration', () => {
         register('Third Party', ThirdPartyProvider);
         expect(context.ttsProviders['Third Party']).toBe(ThirdPartyProvider);
         expect(appends.map(entry => [entry.value, entry.textContent])).toEqual([['Third Party', 'Third Party']]);
+        expect(option.attributes['data-i18n-ignore']).toBe('');
         expect(context.loadTtsProvider).toHaveBeenCalledWith('Third Party');
         expect(() => register('Third Party', ThirdPartyProvider)).toThrow('is already registered');
     });

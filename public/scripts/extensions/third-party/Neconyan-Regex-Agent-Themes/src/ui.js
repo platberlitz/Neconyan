@@ -227,7 +227,7 @@ function groupedSelect(id, groups, value, onChange, { focusKey } = {}) {
             }
             continue;
         }
-        const optgroup = el('optgroup', { label: group.label });
+        const optgroup = el('optgroup', { label: group.label, 'data-i18n': `[label]${group.label}` });
         for (const option of group.options) {
             optgroup.append(el('option', { value: option.value, text: option.label, 'data-i18n-ignore': group.names ? '' : null }));
         }
@@ -1270,7 +1270,7 @@ function forceApplyTemplate(templateId, agents) {
         const confirmed = await confirmAction(
             'Apply over tracker edits?',
             `This will replace edited HTML in: ${names}. The current HTML will be saved so Restore original styles can put it back.`,
-            `Apply ${theme?.name ?? themeSlug}`,
+            t`Apply ${theme?.name ?? themeSlug}`,
         );
         if (!confirmed) {
             setResult({ tone: 'neutral', text: 'No tracker edits were changed.' });
@@ -1304,7 +1304,7 @@ function restoreAgents(agents, { label, settingsPatch }) {
             const confirmed = await confirmAction(
                 'Restore original styles?',
                 `Restoring ${label} requires replacing script content without a complete ownership record: ${names}. Any unrecorded hand edits in those trackers will be overwritten.`,
-                `Restore ${forceAgents.length} tracker(s)`,
+                t`Restore ${forceAgents.length} tracker(s)`,
             );
             if (!confirmed) {
                 setResult({ tone: 'neutral', text: 'No tracker styles were restored.' });

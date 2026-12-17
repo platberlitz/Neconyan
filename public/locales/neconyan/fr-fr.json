@@ -25803,5 +25803,10 @@
   "ext_regex_only_format_prompt_desc": "Le contenu du fichier d'historique du chat ne change pas, mais les regex sont appliquées au prompt envoyé avant sa transmission au LLM.",
   "ext_regex_min_depth_desc": "Pour les prompts ou l'affichage, n'affecte que les messages situés à au moins N niveaux de profondeur. 0 = dernier message, 1 = avant-dernier message, etc. Le prompt système et les prompts utilitaires ne sont pas affectés. Si le champ est vide, vaut « Illimité » ou -1, affecte aussi le message à poursuivre avec « Continuer ».",
   "ext_regex_max_depth_desc": "Pour les prompts ou l'affichage, n'affecte que les messages situés à N niveaux de profondeur au maximum. 0 = dernier message, 1 = avant-dernier message, etc. Le prompt système et les prompts utilitaires ne sont pas affectés. Lorsque les deux limites sont utilisées, la profondeur maximale doit être supérieure ou égale à la profondeur minimale.",
-  "Only narrate quotes": "Lire uniquement le texte entre guillemets"
+  "Only narrate quotes": "Lire uniquement le texte entre guillemets",
+  "Icon": "Icône",
+  "Snapshots": "Instantanés",
+  "Add Custom Model": "Ajouter un modèle personnalisé",
+  "Add Custom Voice": "Ajouter une voix personnalisée",
+  "None of the card sites could be reached.": "Aucun des sites de cartes n'a pu être joint."
 }

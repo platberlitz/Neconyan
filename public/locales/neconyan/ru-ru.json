@@ -25242,5 +25242,10 @@
   "Narrate by paragraphs (when streaming)": "Озвучивать по абзацам (при вкл. стриминге)",
   "Narrate by paragraphs (when not streaming)": "Озвучивать по абзацам (при выкл. стриминге)",
   "tts_refresh": "Перезагрузить",
-  "Streaming": "Стриминг"
+  "Streaming": "Стриминг",
+  "Icon": "Значок",
+  "Snapshots": "Снимки",
+  "Add Custom Model": "Добавить пользовательскую модель",
+  "Add Custom Voice": "Добавить свой голос",
+  "None of the card sites could be reached.": "Не удалось связаться ни с одним из сайтов с картами."
 }
