@@ -99,6 +99,7 @@ export function normaliseStoryUi(input, defaults = null) {
         note: clean(src.note, 160),
         targetWords: whole(src.targetWords, 80, 1600),
         minExchanges: whole(src.minExchanges, 0, 30) ?? 0,
+        styledObjects: src.styledObjects !== false,
     };
 }
 
@@ -308,6 +309,26 @@ export function createStoryControls({
         };
     });
 
+    const styledBox = h('input', {
+        type: 'checkbox',
+        id: `${idPrefix}-styled`,
+        class: 'bk-accept-box',
+        dataset: { bkStoryStyled: 'true' },
+        disabled: readOnly,
+        onchange: event => {
+            if (busy || readOnly) return;
+            void persistCampaign({ ...value, styledObjects: Boolean(event.target.checked) });
+        },
+    });
+    const styledRow = h('label', { class: 'bk-accept bk-story-switch-row', for: `${idPrefix}-styled` }, [
+        styledBox,
+        h('span', { class: 'bk-story-switch-text' }, [
+            h('strong', { text: 'Style clues and objects' }),
+            ' - ',
+            h('span', { class: 'bk-quiet', text: 'Open letters, maps and clues as interactive objects. Plain text is always available.' }),
+        ]),
+    ]);
+
     const toneButtons = tones.map(tone => {
         const rank = h('span', { class: 'bk-story-tone-rank', hidden: true });
         const btn = h('button', {
@@ -512,6 +533,7 @@ export function createStoryControls({
         depthControl.sync();
         paceNote.textContent = turnLengthText(value.targetWords, value.minExchanges);
         for (const item of switchBoxes) item.input.checked = Boolean(value.switches[item.id]);
+        styledBox.checked = value.styledObjects !== false;
         for (const item of toneButtons) {
             const idx = value.tones.indexOf(item.id);
             const on = idx >= 0;
@@ -540,7 +562,7 @@ export function createStoryControls({
         ]),
         h('div', { class: 'bk-studio-field bk-story-switches-field' }, [
             h('span', { class: 'bk-studio-label', text: 'Story switches' }),
-            h('div', { class: 'bk-story-switches-list' }, switchBoxes.map(s => s.node)),
+            h('div', { class: 'bk-story-switches-list' }, [...switchBoxes.map(s => s.node), styledRow]),
         ]),
         h('div', { class: 'bk-studio-field bk-story-tones-field' }, [
             h('span', { class: 'bk-studio-label', text: 'Tones (choose up to 2)' }),

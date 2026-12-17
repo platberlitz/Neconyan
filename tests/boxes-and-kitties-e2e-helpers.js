@@ -98,7 +98,7 @@ export async function goToSetupStep(page, step, phone) {
 export async function openSetupExtra(page, id, phone) {
     const drawer = page.locator(`${ROOT} details.bk-setup-extra[data-bk-setup-extra='${id}']`);
     if (await drawer.evaluate(node => !node.open)) {
-        await press(page, drawer.locator('summary'), phone);
+        await press(page, drawer.locator(':scope > summary'), phone);
     }
     await expect(drawer).toHaveJSProperty('open', true);
 }

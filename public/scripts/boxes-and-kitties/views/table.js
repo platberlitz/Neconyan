@@ -992,7 +992,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return null;
     }
 
-    const renderStageProp = () => (sideController ? sideController.renderStageProp(currentStageProp()) : ensureSide());
+    const renderStageProp = () => {
+        if (bkRoot) bkRoot.dataset.bkStyledObjects = view.state?.table?.story?.styledObjects === false ? 'off' : 'on';
+        return sideController ? sideController.renderStageProp(currentStageProp()) : ensureSide();
+    };
 
     function renderGm() {
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;

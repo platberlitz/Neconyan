@@ -5,6 +5,7 @@
 import { EventEmitter } from 'node:events';
 import { EXPRESSIONS, newSpeakerOf, resolveSpeaker } from './prompts/narration-format.js';
 import { parseStagePropLine } from './stage-prop-html.js';
+import { DESIGN_LINE_RE, parsePropDesignLine } from './prop-design.js';
 
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
 const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
@@ -205,6 +206,17 @@ function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex, { flushFi
                 if (parsedProp.ok && parsedProp.prop) {
                     prop = parsedProp.prop;
                 }
+            }
+            continue;
+        }
+        if (DESIGN_LINE_RE.test(line)) {
+            if (activeBeat) {
+                activeBeat.done = true;
+                activeBeat = null;
+            }
+            if (prop && (!isLast || flushFinal)) {
+                const parsedDesign = parsePropDesignLine(line, prop.blocks.length);
+                if (parsedDesign.ok) prop = { ...prop, design: parsedDesign.design };
             }
             continue;
         }

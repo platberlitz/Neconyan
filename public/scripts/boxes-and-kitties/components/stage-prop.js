@@ -240,6 +240,9 @@ export function openStagePropDrawer({ root, prop, plain = false, dismissed = fal
     const kindLabel = kindLabelForProp(prop);
     let isDismissed = Boolean(dismissed);
     const close = () => {
+        watcher?.disconnect();
+        frameApi?.destroy();
+        frameApi = null;
         overlay.remove();
         document.removeEventListener('keydown', onKeyDown);
         if (triggerButton && typeof triggerButton.focus === 'function' && triggerButton.isConnected) {
@@ -257,6 +260,7 @@ export function openStagePropDrawer({ root, prop, plain = false, dismissed = fal
         type: 'button',
         class: 'bk-btn bk-btn-ghost bk-prop-dismiss-btn',
         text: isDismissed ? 'Show on stage' : 'Hide from stage',
+        hidden: typeof onToggleDismiss !== 'function',
         onclick: () => {
             isDismissed = !isDismissed;
             dismissBtn.textContent = isDismissed ? 'Show on stage' : 'Hide from stage';
@@ -271,7 +275,20 @@ export function openStagePropDrawer({ root, prop, plain = false, dismissed = fal
         onclick: close,
     });
 
-    const card = renderStagePropSurface(prop, { plain, preview: false, compact: false });
+    const card = renderStagePropSurface(prop, { plain, preview: false, compact: false })
+        || createEl('p', { class: 'bk-prop-line', text: prop.title });
+    const body = createEl('div', { class: 'bk-prop-drawer-body' }, [card]);
+    const canStyle = () => Boolean(prop.design) && root.dataset.bkStyledObjects !== 'off';
+    let styledView = !plain;
+    let frameApi = null;
+    const viewBtn = createEl('button', {
+        type: 'button',
+        class: 'bk-btn bk-btn-ghost bk-prop-view-btn',
+        onclick: () => {
+            styledView = !styledView;
+            drawView();
+        },
+    });
     const dialog = createEl('div', {
         class: 'bk-prop-drawer',
         role: 'dialog',
@@ -283,9 +300,44 @@ export function openStagePropDrawer({ root, prop, plain = false, dismissed = fal
             createEl('span', { class: 'bk-kicker', text: kindLabel }),
             createEl('div', { class: 'bk-prop-drawer-title', role: 'heading', 'aria-level': '3', text: prop.title }),
         ]),
-        card || createEl('p', { class: 'bk-prop-line', text: prop.title }),
-        createEl('div', { class: 'bk-prop-drawer-actions' }, [dismissBtn, closeBtn]),
+        body,
+        createEl('div', { class: 'bk-prop-drawer-actions' }, [viewBtn, dismissBtn, closeBtn]),
     ]);
+
+    function drawView() {
+        const styled = styledView && canStyle();
+        viewBtn.hidden = !canStyle();
+        viewBtn.textContent = styled ? 'Plain text' : 'Styled view';
+        dialog.dataset.bkPropView = styled ? 'styled' : 'plain';
+        if (!styled) {
+            frameApi?.destroy();
+            frameApi = null;
+            card.hidden = false;
+            return;
+        }
+        if (frameApi) return;
+        import('./prop-frame.js').then((mod) => {
+            if (!overlay.isConnected || frameApi || !(styledView && canStyle())) return;
+            const reducedMotion = root.dataset.bkMotion === 'off'
+                || document.body.classList.contains('reduced-motion')
+                || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+            frameApi = mod.createPropFrame({ prop, design: prop.design, kindLabel, reducedMotion });
+            if (!frameApi) {
+                viewBtn.hidden = true;
+                dialog.dataset.bkPropView = 'plain';
+                return;
+            }
+            card.hidden = true;
+            body.append(frameApi.frame);
+        }).catch(() => {
+            viewBtn.hidden = true;
+            dialog.dataset.bkPropView = 'plain';
+        });
+    }
+
+    const watcher = typeof MutationObserver === 'function'
+        ? new MutationObserver(() => drawView())
+        : null;
 
     const overlay = createEl('div', {
         class: 'bk-prop-drawer-overlay',
@@ -295,6 +347,8 @@ export function openStagePropDrawer({ root, prop, plain = false, dismissed = fal
     }, [dialog]);
 
     root.appendChild(overlay);
+    watcher?.observe(root, { attributes: true, attributeFilter: ['data-bk-styled-objects'] });
+    drawView();
     document.addEventListener('keydown', onKeyDown);
     closeBtn.focus();
     return { close, overlay };

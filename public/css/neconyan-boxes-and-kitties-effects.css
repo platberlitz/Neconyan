@@ -1,6 +1,5 @@
 /* Boxes & Kitties V5 lazy effects sheet (zero startup bytes). */
 
-#bk-root .bk-step-highlight { transition: box-shadow 0.24s ease, border-color 0.24s ease; }
 #bk-root .bk-gm-list[data-bk-gm-count='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #bk-root .bk-studio-preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
 
@@ -27,73 +26,28 @@
 #bk-root .bk-setup-cast-drawer, #bk-root .bk-setup-cast-host { display: flex; flex-direction: column; gap: 10px; }
 
 @media (prefers-reduced-motion: reduce) {
-    #bk-root .bk-step-highlight,
     #bk-root .bk-decision-chip,
     #bk-root .bk-cast-picker-option,
     #bk-root .bk-cast-tag-chip,
     #bk-root .bk-cast-role-toggle,
     #bk-root .bk-cast-picker-tool,
     #bk-root .bk-cast-picker-more,
-    #bk-root .bk-hall-load,
     #bk-root .bk-parked-resume {
         transition: none;
     }
 }
 
-body.reduced-motion #bk-root .bk-step-highlight,
 body.reduced-motion #bk-root .bk-decision-chip,
 body.reduced-motion #bk-root .bk-cast-picker-option,
 body.reduced-motion #bk-root .bk-cast-tag-chip,
 body.reduced-motion #bk-root .bk-cast-role-toggle,
 body.reduced-motion #bk-root .bk-cast-picker-tool,
 body.reduced-motion #bk-root .bk-cast-picker-more,
-body.reduced-motion #bk-root .bk-hall-load,
 body.reduced-motion #bk-root .bk-parked-resume {
     transition: none;
 }
 
 /* Wave 2: One-time Save / Load / Waiting Hall / Ironcat continuation */
-
-#bk-root .bk-hall-load {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0.35rem 0.65rem;
-    border: 1px solid var(--neco-border);
-    background: var(--neco-surface);
-    color: var(--neco-ink);
-    font-size: 0.85rem;
-    cursor: pointer;
-    transition: border-color 140ms ease, background-color 140ms ease;
-}
-
-#bk-root .bk-hall-load:is(:hover, :focus-visible) {
-    border-color: var(--neco-ginger);
-    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface));
-}
-
-#bk-root .bk-spine-load {
-    padding: 0.35rem 0.55rem;
-}
-
-#bk-root .bk-waiting-section,
-#bk-root .bk-waiting-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.65rem;
-}
-
-#bk-root .bk-waiting-section {
-    margin-top: 1.25rem;
-}
-
-#bk-root .bk-card-row-waiting .bk-card-waiting {
-    opacity: 0.92;
-    border-style: dashed;
-}
 
 #bk-root .bk-parked-resume {
     min-height: 44px;
@@ -112,17 +66,6 @@ body.reduced-motion #bk-root .bk-parked-resume {
     background: color-mix(in srgb, var(--neco-ginger) 10%, var(--neco-surface));
     color: var(--neco-ink);
     font-size: 0.9rem;
-}
-
-#bk-root .bk-save-damaged-note {
-    margin: 0.25rem 0 0;
-    font-size: 0.85rem;
-    color: var(--neco-muted);
-}
-
-#bk-root .bk-menu-item-locked {
-    opacity: 0.6;
-    cursor: not-allowed;
 }
 
 body.bk-open :is(#bk-save-confirm, #bk-load-confirm, #bk-activate-confirm) {
@@ -397,6 +340,9 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 #bk-root .bk-prop-drawer-actions .bk-btn { min-height: 44px; padding: 0.5rem 0.95rem; border-radius: 0.65rem; border: 1px solid color-mix(in srgb, var(--neco-ginger) 34%, var(--neco-border)); background: var(--neco-raised); color: var(--neco-ink); font-weight: 600; }
 #bk-root .bk-prop-drawer-actions .bk-prop-close-btn { background: var(--neco-ginger); color: var(--neco-on-accent); border-color: var(--neco-ginger); }
 #bk-root .bk-chronicle-prop-slot { margin-top: 0.55rem; }
+#bk-root .bk-chronicle-prop-slot .bk-prop-inspect-btn { margin-top: 0.4rem; }
+#bk-root .bk-prop-drawer[data-bk-prop-view='styled'] { max-width: 44rem; }
+#bk-root .bk-prop-frame { display: block; width: 100%; height: var(--bk-prop-frame-h, 12rem); max-height: 60dvh; border: 0; border-radius: 0.6rem; background: transparent; color-scheme: normal; }
 
 @media (max-width: 768px) {
     #bk-root .bk-prop-dock { inset-inline-end: 0.5rem; inset-block-start: 0.5rem; max-width: min(14.5rem, calc(100% - 1rem)); }

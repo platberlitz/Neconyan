@@ -72,13 +72,20 @@ function renderLinesOrProse(lines, fallbackText, viewShape, kittyless) {
 function chroniclePropSlot(prop) {
     if (!prop || typeof prop !== 'object' || !prop.title) return null;
     const holder = h('div', { class: 'bk-chronicle-prop-slot' });
-    import('../components/stage-prop.js').then(({ renderChronicleProp }) => {
+    import('../components/stage-prop.js').then(({ renderChronicleProp, openStagePropDrawer }) => {
         const root = typeof document !== 'undefined' && typeof document.getElementById === 'function'
             ? document.getElementById('bk-root')
             : null;
         const plain = root?.dataset.bkProps === 'plain' || root?.dataset.bkPictureless === 'true';
         const card = renderChronicleProp(prop, { plain });
-        if (card) holder.replaceChildren(card);
+        if (!card) return;
+        const inspect = prop.design && root ? h('button', {
+            type: 'button',
+            class: 'bk-btn bk-btn-ghost bk-prop-inspect-btn',
+            text: 'Inspect',
+            onclick: () => openStagePropDrawer({ root, prop, plain, triggerButton: inspect }),
+        }) : null;
+        holder.replaceChildren(...[card, inspect].filter(Boolean));
     }).catch(() => {
         holder.replaceChildren(h('p', { class: 'bk-quiet', text: prop.title }));
     });

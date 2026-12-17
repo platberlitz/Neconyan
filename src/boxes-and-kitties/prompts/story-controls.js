@@ -162,6 +162,7 @@ const ALLOWED_STORY_KEYS = new Set([
     'note',
     'targetWords',
     'minExchanges',
+    'styledObjects',
 ]);
 
 export const STORY_DEFAULTS = Object.freeze({
@@ -178,6 +179,7 @@ export const STORY_DEFAULTS = Object.freeze({
     note: '',
     targetWords: null,
     minExchanges: 0,
+    styledObjects: true,
 });
 
 function isPlainObject(value) {
@@ -276,6 +278,7 @@ export function normaliseStorySettings(input, base = STORY_DEFAULTS) {
         note: cleanStoryText(noteSource, MAX_TONE_NOTE_CHARS),
         targetWords: validTargetWords(src.targetWords !== undefined ? src.targetWords : prior.targetWords),
         minExchanges: validMinExchanges(src.minExchanges !== undefined ? src.minExchanges : prior.minExchanges),
+        styledObjects: typeof src.styledObjects === 'boolean' ? src.styledObjects : prior.styledObjects !== false,
     };
 }
 
@@ -359,6 +362,7 @@ export function isStoryPatchValid(value) {
     }
     if (value.targetWords !== undefined && value.targetWords !== null && validTargetWords(value.targetWords) === null) return false;
     if (value.minExchanges !== undefined && value.minExchanges !== validMinExchanges(value.minExchanges)) return false;
+    if (value.styledObjects !== undefined && typeof value.styledObjects !== 'boolean') return false;
     return true;
 }
 

@@ -13,13 +13,15 @@ import {
     isStagePropId,
     stagePropPlainText,
 } from '../../public/scripts/boxes-and-kitties/shared/stage-prop.js';
+import { validatePropDesign } from '../../public/scripts/boxes-and-kitties/shared/prop-design.js';
+import { DESIGN_LINE_RE, parsePropDesignLine } from './prop-design.js';
 
 const KIND_SET = new Set(STAGE_PROP_KINDS);
 const SKIN_SET = new Set(STAGE_PROP_SKINS);
 const ANCHOR_SET = new Set(STAGE_PROP_ANCHORS);
 const TAG_SET = new Set(STAGE_PROP_TAGS);
 const BLOCK_TAG_SET = new Set(STAGE_PROP_BLOCK_TAGS);
-const ALLOWED_PROP_KEYS = new Set(['schema', 'id', 'kind', 'skin', 'title', 'blocks', 'anchor', 'sourceId']);
+const ALLOWED_PROP_KEYS = new Set(['schema', 'id', 'kind', 'skin', 'title', 'blocks', 'anchor', 'sourceId', 'design']);
 const ALLOWED_BLOCK_KEYS = new Set(['tag', 'text']);
 
 const MACRO_RE = /\{\{|\}\}/;
@@ -260,6 +262,8 @@ export function validateStageProp(raw, { idPrefix = 'prop', defaultAnchor = 'sta
     if (Buffer.byteLength(JSON.stringify(out), 'utf8') > STAGE_PROP_LIMITS.maxBytes) {
         return null;
     }
+    const design = raw.design === undefined ? null : validatePropDesign(raw.design, blocks.length);
+    if (design) out.design = design;
     return out;
 }
 
@@ -341,6 +345,7 @@ export function extractStagePropFromNarration(rawText, options = {}) {
     let lastPropIndex = -1;
     let lastPropLine = null;
     let sawProp = false;
+    let sawDesign = false;
 
     for (let i = 0; i < lines.length; i += 1) {
         if (PROP_LINE_RE.test(lines[i])) {
@@ -349,16 +354,27 @@ export function extractStagePropFromNarration(rawText, options = {}) {
             lastPropLine = lines[i];
             continue;
         }
+        if (DESIGN_LINE_RE.test(lines[i])) {
+            sawDesign = true;
+            continue;
+        }
         kept.push(lines[i]);
     }
 
     if (!sawProp) {
-        return { text: raw, prop: null, discarded: false, reason: null };
+        return sawDesign
+            ? { text: kept.join('\n').trim(), prop: null, discarded: true, reason: 'design_without_prop' }
+            : { text: raw, prop: null, discarded: false, reason: null };
     }
 
-    // Require the @prop line to be trailing (ignoring blank lines after it).
+    // Require the @prop line to be trailing (ignoring blank lines and its @design line after it).
     let trailing = true;
+    let designLine = null;
     for (let i = lastPropIndex + 1; i < lines.length; i += 1) {
+        if (DESIGN_LINE_RE.test(lines[i])) {
+            designLine = lines[i];
+            continue;
+        }
         if (lines[i].trim()) {
             trailing = false;
             break;
@@ -374,7 +390,9 @@ export function extractStagePropFromNarration(rawText, options = {}) {
     if (!parsed.ok) {
         return { text: strippedText, prop: null, discarded: true, reason: parsed.reason };
     }
-    return { text: strippedText, prop: parsed.prop, discarded: false, reason: null };
+    const design = designLine ? parsePropDesignLine(designLine, parsed.prop.blocks.length).design : null;
+    const prop = design ? { ...parsed.prop, design } : parsed.prop;
+    return { text: strippedText, prop, discarded: false, reason: null };
 }
 
 export function formatStagePropText(prop) {

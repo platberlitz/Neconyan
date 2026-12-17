@@ -99,9 +99,9 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 1,141 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,160 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1141 * KIB);
+        expect(total).toBeLessThanOrEqual(1160 * KIB);
     });
 
     test('keeps the lazy story request follower under 3.25 KiB and out of every eager graph', () => {

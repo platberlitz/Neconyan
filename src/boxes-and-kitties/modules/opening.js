@@ -1,6 +1,7 @@
 // Narrates the opening scene of a campaign before the first choice.
 
 import { STAGE_PROP_INSTRUCTION } from '../prompts/stage-prop.js';
+import { PROP_DESIGN_INSTRUCTION } from '../prop-design.js';
 import { lengthPhrase } from '../narrative-policy.js';
 import { narrativeModule } from './narrative.js';
 
@@ -15,6 +16,7 @@ function task(ctx, policy) {
         'Write every line with a tag: @narrate: for story text (never quote the player character speaking inside @narrate:), @say speakerId (expression): for a present character, @aside: for one remark in your own Game Master voice, and @aside speakerId (expression): for an optional quiet aside from a present character (example: @aside npc-bren (guarded): Keep your lantern low.).',
         full ? '' : ctx?.writeForPlayer ? 'Player character speech MUST use @say pc (expression): (at most two short lines, colour only).' : 'Do not write spoken dialogue for the player character.',
         STAGE_PROP_INSTRUCTION,
+        ctx?.story?.styledObjects === false ? '' : PROP_DESIGN_INSTRUCTION,
     ].filter(Boolean).join('\n');
 }
 
