@@ -2,8 +2,9 @@ import { createMacroEnvironment, speakerMacroNames } from '../macros/index.js';
 import { getStringHash } from '../../public/scripts/macro-primitives.js';
 import { getActiveCompanionResults, getPlotCompassContentWithChoice, getPlotCompassOpeningNote, isEmptyOutputSentinel, isPlotCompassAgent, MEMORY_SHARD_TEMPLATE_ID, TRACKER_EMPTY_OUTPUT_INSTRUCTION } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { TRACKER_REPAIR_INSTRUCTION } from '../../public/scripts/extensions/in-chat-agents/tracker-state.js';
-import { ACTIVE_AUTHORS_NOTE_MACRO, buildAgentContextMacros, buildMewmoryMacros, buildTrackerStateText, captureSecretsTrackerState, SECRETS_TRACKER_MACRO } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
-import { buildContinuityCorrectionsText, CONTINUITY_CORRECTIONS_MACRO, continuityCorrectionsFromRuns } from '../../public/scripts/extensions/in-chat-agents/continuity-link.js';
+import { buildAgentContextMacros, captureSecretsTrackerState, captureTrackerState } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
+import { buildContinuityCorrectionsText, CONTINUITY_CORRECTIONS_MACRO, continuityCorrectionsFromRuns, latestContinuityNotes } from '../../public/scripts/extensions/in-chat-agents/continuity-link.js';
+import { getAgentLengthTarget, getAgentTargetLanguage } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-context.js';
 import { agentMessageExtra } from './agent-message-state.js';
 import { COMPANION_GUARD_INSTRUCTION, COMPANION_FINAL_BOUNDARY, COMPANION_BATCH_FINAL_BOUNDARY, COMPANION_TASK_ANCHOR, getCompanionFormatInstruction,
     getCompanionTemplateSettings, formatCompanionExtraCharacterCard } from '../../public/scripts/extensions/in-chat-agents/companion/companion-prompts.js';
@@ -24,14 +25,23 @@ export function companionEnvironment(options, agent, message = options.messages.
     for (const name of ['currentMessage', 'lastMessage', 'latestMessage', 'response', 'currentResponse', 'latestResponse', 'assistantMessage']) {
         environment.dynamicMacros[name.toLowerCase()] = text;
     }
-    Object.assign(environment.dynamicMacros, { assistantname: environment.names.char, agentname: agent.name, generationtype: options.generationType },
-        buildMewmoryMacros(options.mewmory));
-    environment.dynamicMacros[ACTIVE_AUTHORS_NOTE_MACRO] = buildAgentContextMacros({
-        authorsNote: options.authorsNote ?? '',
+    // The same Agent-only macros server inline Agents and browser Companions fill, so none reaches the model as raw text.
+    const metadata = options.records?.[0]?.chat_metadata;
+    const reference = options.agentReference ?? {};
+    const index = options.messages.indexOf(message);
+    Object.assign(environment.dynamicMacros, { assistantname: environment.names.char, agentname: agent.name, generationtype: options.generationType,
+        lengthtarget: getAgentLengthTarget(agent), targetlanguage: getAgentTargetLanguage(agent) }, buildAgentContextMacros({
+        mewmory: options.mewmory,
+        groupCards: options.snapshot?.groupCards,
         userName: environment.names.user,
         charName: environment.names.char,
-    })[ACTIVE_AUTHORS_NOTE_MACRO];
-    environment.dynamicMacros[SECRETS_TRACKER_MACRO] = buildTrackerStateText(captureSecretsTrackerState(options.agents, options.records?.[0]?.chat_metadata));
+        lore: reference.lore ?? options.activeLore ?? '',
+        authorsNote: options.authorsNote ?? '',
+        trackers: captureTrackerState(options.agents, metadata),
+        secretsTrackers: captureSecretsTrackerState(options.agents, metadata),
+        continuityNotes: latestContinuityNotes(index >= 0 ? options.messages.slice(0, index) : options.messages, options.agents),
+        presetPrompts: reference.presetPrompts ?? options.presetPrompts ?? null,
+    }));
     const runs = message === options.messages.at(-1) && options.continuityRuns ? options.continuityRuns : agentMessageExtra(message ?? {}, 'inChatAgentPromptRuns');
     environment.dynamicMacros[CONTINUITY_CORRECTIONS_MACRO] = buildContinuityCorrectionsText(continuityCorrectionsFromRuns(runs, options.agents));
     return environment;

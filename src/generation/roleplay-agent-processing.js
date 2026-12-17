@@ -129,7 +129,7 @@ export function roleplayAgentLoreText(selection) {
 }
 
 /** Manual Agent runs have no main reply selection, so scan the lore for the saved chat once and keep it with the job. */
-async function scannedAgentLoreText(context, options, agents, identity) {
+export async function scannedAgentLoreText(context, options, agents, identity) {
     const { snapshot } = options;
     if (!snapshot.source || !agents.some(agent => usesAgentMacro(agent.prompt, ACTIVE_LORE_MACRO))) return '';
     const name = options.namespace ? `roleplay-agent-lore:${options.namespace}` : 'roleplay-agent-lore';
