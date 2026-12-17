@@ -8,6 +8,7 @@ import { canUseMovingUI, loadMovingUIState, performFuzzySearch, power_user } fro
 import { foldSearchText } from '../../util/fuzzy-search.js';
 import { onlyUnique, debounce, download, escapeHtml, getCharaFilename, trimToEndSentence, trimToStartSentence, waitUntilCondition, findChar, isFalseBoolean, includesIgnoreCaseAndAccents } from '../../utils.js';
 import { hideMutedSprites, selected_group } from '../../group-chats.js';
+import { readGroupScene } from '../../group-chat-visibility.js';
 import { isJsonSchemaSupported } from '../../textgen-settings.js';
 import { debounce_timeout } from '../../constants.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
@@ -351,11 +352,25 @@ async function updateVisualNovelMode() {
     }
 }
 
+/**
+ * Group members whose sprites stand on the stage: never anyone away from the scene, and muted members only when asked.
+ * @param {object} context Extension context
+ * @param {object} group Current group
+ * @param {{ muted?: boolean }} [options] Whether muted members stay on the stage
+ * @returns {string[]} Member avatars
+ */
+function getGroupStageMembers(context, group, { muted = false } = {}) {
+    const members = group?.members ?? [];
+    const away = readGroupScene(context.chatMetadata, members).away;
+    return members.filter(avatar => !away.includes(avatar) && (muted || !group.disabled_members?.includes(avatar)));
+}
+
 async function visualNovelRemoveInactive(container) {
     const context = getContext();
     const group = context.groups.find(x => x.id == context.groupId);
     const removeInactiveCharactersPromises = [];
     if (!group) return;
+    const onStage = getGroupStageMembers(context, group);
 
     // remove inactive characters after 1 second
     container.find('.expression-holder').each((_, current) => {
@@ -363,7 +378,7 @@ async function visualNovelRemoveInactive(container) {
             const element = $(current);
             const avatar = element.data('avatar');
 
-            if (!group.members.includes(avatar) || group.disabled_members.includes(avatar)) {
+            if (!onStage.includes(avatar)) {
                 element.fadeOut(250, () => {
                     element.remove();
                     resolve();
@@ -392,13 +407,7 @@ async function visualNovelSetCharacterSprites(vnContainer) {
     const group = context.groups.find(x => x.id == context.groupId);
     const generation = getChatGeneration();
     const setSpritePromises = [];
-    for (const avatar of group?.members ?? []) {
-        // skip disabled characters
-        const isDisabled = group.disabled_members?.includes(avatar);
-        if (isDisabled && hideMutedSprites) {
-            continue;
-        }
-
+    for (const avatar of getGroupStageMembers(context, group, { muted: !hideMutedSprites })) {
         const character = context.characters.find(x => x.avatar == avatar);
         if (!character) {
             continue;
@@ -429,7 +438,7 @@ export async function visualNovelUpdateLayers(container) {
     const group = context.groups.find(x => x.id == context.groupId);
     if (!group) return;
     const recentMessages = context.chat.map(x => x.original_avatar).filter(x => x).reverse().filter(onlyUnique);
-    const filteredMembers = group.members.filter(x => !group.disabled_members.includes(x));
+    const filteredMembers = getGroupStageMembers(context, group);
     const layerIndices = filteredMembers.slice().sort((a, b) => {
         const aRecentIndex = recentMessages.indexOf(a);
         const bRecentIndex = recentMessages.indexOf(b);
@@ -3544,6 +3553,7 @@ export async function init() {
     eventSource.on(event_types.PERSONA_CREATED, refreshExpressionOwners);
     eventSource.on(event_types.MOVABLE_PANELS_RESET, updateVisualNovelModeDebounced);
     eventSource.on(event_types.GROUP_UPDATED, updateVisualNovelModeDebounced);
+    document.addEventListener('neconyan:group-scene-changed', () => updateVisualNovelModeDebounced());
     // Refresh the agent status when settings change (e.g. the user enables the
     // Expressions Agent template in In-Chat Agents after this panel was opened).
     eventSource.on(event_types.SETTINGS_UPDATED, () => {
