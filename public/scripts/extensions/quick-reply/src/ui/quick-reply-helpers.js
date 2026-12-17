@@ -205,6 +205,26 @@ export async function showQuickReplyBuilder({ setNames, defaultSetName, newSetNa
 }
 
 /**
+ * Copies a ready-made set with its name, labels and tooltips in the app's language.
+ * The messages stay as they are, so what the buttons send never changes.
+ * @param {import('../quick-reply-templates.js').QuickReplyTemplate} template
+ * @returns {import('../quick-reply-templates.js').QuickReplyTemplate}
+ */
+export function localizeQuickReplyTemplate(template) {
+    const names = {
+        'story-controls': translate('Story controls', 'scoped.quick_reply.set_story_controls'),
+        'reply-directions': translate('Reply directions', 'scoped.quick_reply.set_reply_directions'),
+        'writing-helpers': translate('Writing helpers', 'scoped.quick_reply.set_writing_helpers'),
+        'private-help': translate('Ask privately', 'scoped.quick_reply.set_private_help'),
+    };
+    return {
+        ...template,
+        name: names[template.id] ?? template.name,
+        replies: template.replies.map(reply => ({ ...reply, label: translate(reply.label), title: translate(reply.title) })),
+    };
+}
+
+/**
  * Builds the list of ready-made sets.
  * @param {object} options
  * @param {(template: import('../quick-reply-templates.js').QuickReplyTemplate) => Promise<boolean|void>|boolean|void} options.onAdd
@@ -216,7 +236,7 @@ export function createQuickReplyTemplatePickerDom({ onAdd }) {
     root.append(el('p', { className: 'qr--templates-intro', text: 'Each set adds a row of buttons above the message box in every chat. You can rename, change or remove them later.' }));
 
     const list = el('div', { className: 'qr--templates-list' });
-    for (const template of QUICK_REPLY_TEMPLATES) {
+    for (const template of QUICK_REPLY_TEMPLATES.map(localizeQuickReplyTemplate)) {
         const card = el('section', { className: 'qr--template', attrs: { 'data-template': template.id } });
 
         const head = el('div', { className: 'qr--template-head' });

@@ -3,6 +3,7 @@ import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { normalizeSession, normalizeSettings } from '../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js';
 import { PLUGIN_ID, PROTOCOL_VERSION } from '../public/scripts/extensions/third-party/Neconyan-BotSearcher/shared/schema.js';
+import { QUICK_REPLY_TEMPLATES } from '../public/scripts/extensions/quick-reply/src/quick-reply-templates.js';
 
 // "Default", "Continue", "Settings" and "Male" are captions of the app, so a thing with such a name shows when a name is translated by mistake.
 // Every caption these cases read is here, so a failure is never just a missing translation.
@@ -17,6 +18,14 @@ const captions = {
     'Are you sure you want to delete this regex preset?': 'Soll diese Regex-Vorlage gelöscht werden?',
     'Keep writing the last reply from where it stopped': 'Schreibt die letzte Antwort weiter',
     'Open context menu': 'Kontextmenü öffnen',
+    'Ready-made buttons': 'Fertige Buttons',
+    'Add the ${0} set': 'Set ${0} hinzufügen',
+    'Buttons in ${0}': 'Buttons in ${0}',
+    'scoped.quick_reply.set_story_controls': 'Story-Steuerung',
+    'Try again': 'Nochmal',
+    'Write for me': 'Für mich schreiben',
+    'Write a new version of the last reply': 'Schreibt die letzte Antwort neu',
+    'Let the AI draft your next message in the box, so you can check it before sending': 'Die KI entwirft deine nächste Nachricht im Feld, zum Prüfen vor dem Senden',
     // Text to Speech
     'scoped.tts.default_voice': '[Standardstimme]',
     'The voice chosen for ${0} could not be found. Check the text to speech settings.': 'Die Stimme für ${0} fehlt.',
@@ -159,6 +168,36 @@ test('a quick reply tooltip you typed stays, and the ready-made ones and the men
     await expect(button('Ready-made')).toHaveAttribute('title', 'Schreibt die letzte Antwort weiter');
     await expect.soft(button('Typed')).toHaveAttribute('title', 'Settings');
     await expect.soft(button('Typed').locator('.qr--button-expander')).toHaveAttribute('title', 'Kontextmenü öffnen');
+});
+
+test('a ready-made quick reply set is added in German and still sends the English messages', async ({ app }) => {
+    const account = await openGerman(app);
+    const page = await openPage(account);
+    const template = QUICK_REPLY_TEMPLATES.find(item => item.id === 'story-controls');
+    const german = [
+        { label: 'Weiter', title: 'Schreibt die letzte Antwort weiter' },
+        { label: 'Nochmal', title: 'Schreibt die letzte Antwort neu' },
+        { label: 'Für mich schreiben', title: 'Die KI entwirft deine nächste Nachricht im Feld, zum Prüfen vor dem Senden' },
+    ];
+    await press(page, '#qr--browseTemplates');
+    const picker = page.locator('dialog.popup[open] .qr--templates');
+    await expect(picker.locator('.qr--templates-title')).toHaveText('Fertige Buttons');
+    const card = picker.locator('.qr--template[data-template="story-controls"]');
+    await expect.soft(card.locator('.qr--template-name')).toHaveText('Story-Steuerung');
+    // The spoken labels carry the German name too.
+    await expect.soft(card.locator('.qr--template-add')).toHaveAttribute('aria-label', 'Set Story-Steuerung hinzufügen');
+    await expect.soft(card.locator('.qr--template-replies')).toHaveAttribute('aria-label', 'Buttons in Story-Steuerung');
+    await expect.soft(card.locator('.qr--template-reply > span:first-of-type')).toHaveText(german.map(reply => reply.label));
+    await expect.soft(card.locator('.qr--template-reply')).toHaveCount(template.replies.length);
+
+    const saved = page.waitForResponse(response => response.url().endsWith('/api/quick-replies/save'));
+    await card.locator('.qr--template-add').click();
+    await saved;
+    await expect(card).toHaveClass(/qr--isAdded/);
+
+    const stored = await page.evaluate(() => globalThis.quickReplyApi.getSetByName('Story-Steuerung')?.qrList.map(({ label, title, message }) => ({ label, title, message })));
+    expect(stored).toEqual(template.replies.map((reply, index) => ({ ...german[index], message: reply.message })));
+    expect(await page.evaluate(() => Boolean(globalThis.quickReplyApi.getSetByName('Story controls')))).toBe(false);
 });
 
 test('the question before deleting a regex preset called Default says Default', async ({ app }) => {

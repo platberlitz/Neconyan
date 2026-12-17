@@ -1868,7 +1868,7 @@ test('TTS VoiceMapEntry keeps option values intact when German localises the dis
         realProviderNamedDeaktiviert: 'deaktiviert',
         markerValues: ['disabled', '[Default Voice]'],
         aliceOptions: [
-            { value: '[Default Voice]', text: '[Default Voice]' },
+            { value: '[Default Voice]', text: '[Standardstimme]' },
             { value: 'disabled', text: 'deaktiviert' },
             { value: 'Voice A', text: 'Voice A' },
         ],
@@ -2073,7 +2073,7 @@ test('Dialogue Colors showUndoToast renders escaped message and undo prompt in s
     expect(result).toEqual({
         deSpans: ['3 Nachrichten umgefärbt.', 'Zum Rückgängigmachen auf diese Meldung klicken.'],
         deTitle: deDict['Undo Available'],
-        trSpans: ['3 mesaj temizlendi (2 kaydırma).', 'Geri almak için bu bildirime tıklayın.'],
+        trSpans: ['3 mesajdan renk işaretleri kaldırıldı (2 alternatif yanıt).', 'Geri almak için bu bildirime tıklayın.'],
         trTitle: trDict['Undo Available'],
         escapedHtml: '<span class="dc-undo-message">Deleted &lt;script&gt; &amp; &quot;quotes&quot; &#39;here&#39;.</span> <span>Click this toast to undo.</span>',
         escapeHtmlFlag: false,
@@ -2406,9 +2406,9 @@ for (const { lang, draft, draftBold, done, doneBold } of [
         lang: 'tr-tr',
         draft: [
             'Değişikliği düz sözcüklerle anlatın, örneğin yıldızlar arasındaki her şeyi gizle. Nereye kaydedileceğini ve hangi Bağlantının yazacağını seçin: geçerli bağlantınız veya Bağlantılar sayfasında kaydettiğiniz herhangi bir profil.',
-            'Kural taslağı düzenleyiciyi açar ve modelin kuralının ne yaptığını gösterir. Saklamak için Kaydet düğmesine basın.',
+            'Kural taslağı oluştur düzenleyiciyi açar ve modelin kuralının ne yaptığını gösterir. Saklamak için Kaydet düğmesine basın.',
         ],
-        draftBold: ['yıldızlar arasındaki her şeyi gizle', 'Bağlantı', 'Bağlantılar', 'Kural taslağı', 'Kaydet'],
+        draftBold: ['yıldızlar arasındaki her şeyi gizle', 'Bağlantı', 'Bağlantılar', 'Kural taslağı oluştur', 'Kaydet'],
         done: 'Sayfanın üstünde bir kural anlatın veya düzenleyicide bir tarifle başlayın. Kaydetmeden önce son sohbet mesajında veya bir örnek üzerinde deneyin. Bu adımları yeniden görmek için Tur düğmesine basın.',
         doneBold: 'Tur',
     },
