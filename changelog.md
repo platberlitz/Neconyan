@@ -122,6 +122,7 @@
 - I fixed **Scenario Note** avatars reloading with every message in **Roleplay** and **Conversation**.
 - **Quick Reply**, **Regex**, **Text to Speech**, **BotSearcher**, **Meower**, **Dialogue Colours** and other bundled extensions now appear translated in all 17 languages. Ready-made quick replies are added in your language.
 - Group chats now behave the same wherever a reply is written: a passing 'all' no longer makes every member answer, keyword **Agents** check your own message and **Companions** fire once per message instead of after every member, away members leave **Expressions** sprites and the **Guided Generations** picker, **Ensemble replies** keep their after-reply **Agents** in every passage, server replies stay in each member's own lines and fill every **Agent** macro, and new groups keep **Hide Muted Member Sprites**, per-member models and **Scene Director**.
+- Fixed remaining English captions, button overflow in **Regex Agent Themes** and **Prompt Tags**, a stray 'null' in **Meower** settings, and the all-sources connection error in **BotSearcher**.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -270,6 +271,7 @@
 - PR #1263 (2026-12-17) `fix(scenario-note): cache avatars between messages`
 - PR #1264 (2026-12-17) `fix(i18n): translate the bundled extensions in 17 languages`
 - PR #1265 (2026-12-17) `fix(groups): fix nine group chat bugs across the page and the server`
+- PR #1266 (2026-12-17) `fix(i18n): fix remaining English captions, layout overflows, and small extension faults`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
