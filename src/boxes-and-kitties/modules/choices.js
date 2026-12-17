@@ -11,7 +11,7 @@ import { CHOICE_TEXT_MAX } from '../rules/constants.js';
 import { buildFallbackChoices, proposeChoices, sealChoices } from '../rules/fallback-choices.js';
 import { signatureFor } from '../rules/signature.js';
 import { intentKey, stripCheckTags, validateChoice, validateChoiceSet } from '../rules/stakes.js';
-import { BANDS, REWARDS, RISKS, SKILLS, STAKES } from '../rules/tables/v1.js';
+import { BANDS, FATE_SKILL, REWARDS, RISKS, SKILLS, STAKES } from '../rules/tables/v1.js';
 import { firstJson, modelText, unmark } from '../soft-state.js';
 import { StepParseError } from './narrative.js';
 
@@ -44,6 +44,7 @@ export const ALIASES = Object.freeze({
         persuade: ['persuasion', 'diplomacy', 'charm', 'negotiate', 'negotiation', 'convince'],
         deceive: ['deception', 'lie', 'bluff', 'bluffing', 'trickery'],
         intimidate: ['intimidation', 'threaten', 'menace', 'coerce'],
+        [FATE_SKILL]: ['luck', 'chance', 'fortune'],
     }),
     band: table({
         trivial: ['veryeasy'],
@@ -217,7 +218,7 @@ function resolveNpc(choice, state, world) {
 export function acceptModelChoices(parsed, offer) {
     const { state, world, seal } = offer;
     const burned = seal.burnedIntents ?? new Set();
-    const rules = { state, world, tierId: seal.tierId, assistAvailable: false };
+    const rules = { state, world, tierId: seal.tierId, assistAvailable: false, fateAllowed: true };
     const proposals = [];
     const errors = [];
     const shapes = new Set();
@@ -230,7 +231,7 @@ export function acceptModelChoices(parsed, offer) {
             risk: entry.risk,
             stakes: [...entry.stakes],
             reward: [...entry.reward],
-            kind: 'act',
+            kind: entry.skill === FATE_SKILL ? 'fate' : 'act',
             source: 'model',
         };
         const npc = resolveNpc(entry, state, world);
@@ -317,6 +318,11 @@ function staleNpc(choice, state) {
     return !(state.npcs?.[choice.npc]?.alive && (state.scene?.npcsPresent ?? []).includes(choice.npc));
 }
 
+function fateLine(seal) {
+    const most = signatureFor(seal.signatureId ?? 'none').fatePerSet ?? 1;
+    return `The skill ${FATE_SKILL} is pure luck; at most ${most === 1 ? 'one choice uses' : `${most} choices use`} it.`;
+}
+
 function burnedLine(seal) {
     const intents = [...(seal.burnedIntents ?? [])];
     if (!intents.length) return '';
@@ -338,6 +344,7 @@ function task(ctx) {
         `Offer the player character their next ${CHOICE_SET_TARGET} choices, one per line, in exactly this shape:`,
         '1 | skill | band | risk | stakes | reward | what the character does',
         `Skills: ${Object.keys(SKILLS).join(', ')}.`,
+        fateLine(offer.seal ?? {}),
         `Bands (how hard): ${Object.keys(BANDS).join(', ')}.`,
         `Risks (how bad a failure is): ${RISKS.join(', ')}.`,
         `Stakes (what a failure costs; one or two, comma separated): ${STAKES.filter(stake => stake !== 'gear').join(', ')}.`,
@@ -395,7 +402,7 @@ const choicesModule = Object.freeze({
         const list = Array.isArray(errors) ? errors : [];
         return [
             `Write ${CHOICE_SET_TARGET} choices again, one per line, exactly as: 1 | skill | band | risk | stakes | reward | what the character does`,
-            `Use only these skills: ${Object.keys(SKILLS).join(', ')}; bands: ${Object.keys(BANDS).join(', ')}; risks: ${RISKS.join(', ')}.`,
+            `Use only these skills: ${[...Object.keys(SKILLS), FATE_SKILL].join(', ')}; bands: ${Object.keys(BANDS).join(', ')}; risks: ${RISKS.join(', ')}.`,
             list.some(code => /stakes|reward/.test(code)) ? `Stakes come from: ${STAKES.filter(stake => stake !== 'gear').join(', ')}. Rewards come from: ${REWARDS.join(', ')}.` : '',
             list.includes('choice:npc') ? 'Use relationship or ally only with someone listed as Present, and end that line with | their speaker id.' : '',
             list.includes('choice:text_length') || list.includes('line:text') ? `Each text is one plain sentence of 12 to ${CHOICE_TEXT_MAX} characters.` : '',

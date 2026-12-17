@@ -3,10 +3,10 @@ import { describe, expect, it } from '@jest/globals';
 import choicesModule, { acceptModelChoices, composeSet } from '../src/boxes-and-kitties/modules/choices.js';
 import { buildFallbackChoices, proposeChoices, sealChoices } from '../src/boxes-and-kitties/rules/fallback-choices.js';
 import { validateChoiceSet } from '../src/boxes-and-kitties/rules/stakes.js';
-import { choiceCtx } from '../src/boxes-and-kitties/rules/turn-machine.js';
+import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { reduce } from '../src/boxes-and-kitties/store/reducer.js';
 import { allowedLocations, softScenePatch, validateSoftDiff } from '../src/boxes-and-kitties/soft-state.js';
-import { newGame } from './boxes-and-kitties-play-harness.js';
+import { newGame, run } from './boxes-and-kitties-play-harness.js';
 
 const SEALED_KEYS = ['sheet', 'clocks', 'flags', 'revealedFacts', 'choices', 'npcs', 'ending', 'status', 'turns', 'party', 'battles'];
 
@@ -26,7 +26,7 @@ function offerAt({ seedText = 'choices-validation', scene = null, burned = null 
     const { game, state } = newGame({ seedText });
     const next = structuredClone(state);
     if (scene) next.scene = { ...next.scene, ...scene };
-    const seal = choiceCtx(next, game, 0);
+    const seal = tm.choiceCtx(next, game, 0);
     if (burned) seal.burnedIntents = new Set(burned);
     return { game, state: next, offer: { state: next, world: game.world, seal, fallback: next.choices.offered, source: 'template' } };
 }
@@ -154,6 +154,31 @@ describe('Boxes & Kitties model choice validation', () => {
         expect(fallback.choices).not.toBe(offer.fallback);
         expect(fallback.choices.some(choice => choice.npc === 'ada')).toBe(false);
         expect(fallback.choices).toEqual(buildFallbackChoices(moved.state, moved.game.world, moved.offer.seal));
+    });
+
+    it('deals an offered Fate card the hero can play, at most as often as the signature allows', () => {
+        const { offer, game, state } = offerAt();
+        const luck = card({ skill: 'fate', band: 'standard', risk: 'medium', stakes: ['time'], reward: ['info'], text: 'Trust the tide to wash the right crate ashore' });
+        const { proposals, errors } = acceptModelChoices([luck], offer);
+        expect(errors).toEqual([]);
+        expect(proposals[0]).toMatchObject({ skill: 'fate', kind: 'fate', source: 'model' });
+        const parsed = choicesModule.parse('1 | luck | standard | medium | time | info | Trust the tide to wash the right crate ashore\n2 | lore | easy | low | time | info | Read the old tide tables pinned by the door');
+        const verdict = choicesModule.validate(parsed, { offer });
+        expect(verdict.ok).toBe(true);
+        const fate = verdict.value.choices.find(choice => choice.kind === 'fate');
+        expect(fate).toMatchObject({ skill: 'fate', source: 'model' });
+        expect(Number.isInteger(fate.target)).toBe(true);
+        expect(Object.keys(fate.sealed).sort()).toEqual(['criticalFailure', 'criticalSuccess', 'failure', 'partial', 'success']);
+        expect(validateChoiceSet(verdict.value.choices, { tierId: offer.seal.tierId })).toEqual([]);
+        expect(JSON.stringify(choicesModule.buildMessages({ offer, world: game.world }))).toContain('The skill fate is pure luck; at most one choice uses it.');
+        const dealt = structuredClone(state);
+        dealt.choices.offered = verdict.value.choices;
+        const played = run(dealt, game, tm.choose, { seq: dealt.seq, choiceId: fate.id });
+        const roll = played.events.find(event => event.type === 'roll.resolved');
+        expect(roll.data).toMatchObject({ choiceId: fate.id, skill: 'fate', target: fate.target });
+        expect(tm.lockedChoice(played.state).kind).toBe('fate');
+        const twice = acceptModelChoices([luck, { ...luck, text: 'Toss a coin to pick which alley to take' }], offer);
+        expect(composeSet(twice.proposals, offer).proposals.filter(choice => choice.kind === 'fate')).toHaveLength(1);
     });
 });
 
