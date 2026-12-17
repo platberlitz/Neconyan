@@ -121,6 +121,7 @@
 - In a translated Neconyan, your quick replies, voices, colours and other names in the bundled extensions now stay as you typed them. Counts in **BotSearcher**, **Meower** and **Dialogue Colours** are worded more clearly. The questions before deleting or replacing a **Quick Reply** set now show the set's name exactly as written.
 - I fixed **Scenario Note** avatars reloading with every message in **Roleplay** and **Conversation**.
 - **Quick Reply**, **Regex**, **Text to Speech**, **BotSearcher**, **Meower**, **Dialogue Colours** and other bundled extensions now appear translated in all 17 languages. Ready-made quick replies are added in your language.
+- Group chats now behave the same wherever a reply is written: a passing 'all' no longer makes every member answer, keyword **Agents** check your own message and **Companions** fire once per message instead of after every member, away members leave **Expressions** sprites and the **Guided Generations** picker, **Ensemble replies** keep their after-reply **Agents** in every passage, server replies stay in each member's own lines and fill every **Agent** macro, and new groups keep **Hide Muted Member Sprites**, per-member models and **Scene Director**.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -268,6 +269,7 @@
 - PR #1262 (2026-12-17) `fix(i18n): keep names as typed in the bundled extensions`
 - PR #1263 (2026-12-17) `fix(scenario-note): cache avatars between messages`
 - PR #1264 (2026-12-17) `fix(i18n): translate the bundled extensions in 17 languages`
+- PR #1265 (2026-12-17) `fix(groups): fix nine group chat bugs across the page and the server`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
