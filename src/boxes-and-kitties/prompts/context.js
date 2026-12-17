@@ -556,9 +556,26 @@ function rosterFor(actors, speakerIds, pcName) {
     return [`Party: ${party || 'nobody'}`, `Foes: ${foes || 'nobody'}`].join('\n');
 }
 
+/**
+ * The main characters an own-world opening must bring on stage by name:
+ * everyone who travels with the player, then invited guests, at least two.
+ * @returns {{id: string, name: string}[]}
+ */
+export function openingCastFor(campaign, cast) {
+    if (!isCustomWorld(campaign?.frozen)) return [];
+    const members = (cast?.members ?? []).filter(member => member?.id && String(member.name ?? '').trim());
+    const travelling = members.filter(member => member.role === 'starter');
+    const guests = members.filter(member => member.role !== 'starter');
+    return [...travelling, ...guests.slice(0, Math.max(0, 2 - travelling.length))]
+        .map(member => ({ id: member.id, name: String(member.name).trim() }));
+}
+
 export function openingContext(loaded, template) {
     const base = baseContext(loaded);
     const pub = loaded.world?.public ?? {};
+    const openingCast = openingCastFor(loaded.campaign, loaded.cast);
+    const names = openingCast.map(member => member.name);
+    const present = names.length ? `In this opening scene, by name: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}.` : '';
     return {
         ...base,
         kind: 'opening',
@@ -566,11 +583,12 @@ export function openingContext(loaded, template) {
         bad: false,
         critical: false,
         death: false,
+        openingCast,
         ruling: {
             action: '',
             line: 'The story opens. No dice have been rolled yet.',
             outcome: null,
-            mustShow: [pub.pitch, pub.objective ? `The player character's purpose: ${pub.objective}` : ''].filter(Boolean),
+            mustShow: [pub.pitch, pub.objective ? `The player character's purpose: ${pub.objective}` : '', present].filter(Boolean),
             sheet: sheetSummary(loaded.state),
         },
         spoken: '',

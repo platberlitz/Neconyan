@@ -29310,6 +29310,7 @@
   "The model sent back an empty reply, so the house template told this part.": "The model sent back an empty reply, so the house template told this part.",
   "The reply did not follow the table rules twice, so the house template told this part.": "The reply did not follow the table rules twice, so the house template told this part.",
   "Your roll stands.": "Your roll stands.",
+  "The storyteller did not answer.": "The storyteller did not answer.",
   "The storyteller did not answer. Your roll stands. Retry the telling?": "The storyteller did not answer. Your roll stands. Retry the telling?",
   "The connection dropped part-way. Nothing was lost. Retry?": "The connection dropped part-way. Nothing was lost. Retry?",
   "The reply did not follow the table rules twice. Retry, or use the plain report.": "The reply did not follow the table rules twice. Retry, or use the plain report.",

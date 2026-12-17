@@ -135,7 +135,7 @@ function wrapPieceModule(base, { isBattle = false, piece = null } = {}) {
         },
         validate(parsed, ctx = {}) {
             let current = parsed;
-            const pieceCtx = { ...ctx, minChars: 24 };
+            const pieceCtx = { ...ctx, minChars: 24, openingCast: [] };
             let result = verifyNarration(current, pieceCtx);
             const extraAdvisories = [];
             if (!result.ok && result.errors.length === 1 && result.errors[0] === 'persona-overreach') {

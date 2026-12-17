@@ -246,7 +246,9 @@ export function createStoryPages({
                 baseKey = `turn:${newest.n}:${pageLimit}`;
                 contentKey = `${baseKey}:${state.phase}:sealed:${beats.length}`;
             } else {
-                const openingBeats = paginateIfNeeded(beatsForOpening(view));
+                const unanswered = view.frozen?.worldMode === 'custom' && state.opening?.source === 'template' && view.storyteller?.notice?.step === 'opening';
+                const openingBeats = unanswered ? [] : paginateIfNeeded(beatsForOpening(view));
+                if (unanswered) pages.push({ kind: 'beat', label: 'Opening', node: h('div', { class: 'bk-page-inner bk-opening bk-unanswered' }, [h('p', {}, [h('b', { text: view.world?.title || view.title || '' })]), h('p', { text: view.world?.pitch || '' }), h('p', { class: 'bk-quiet', text: 'The storyteller did not answer.' })]) });
                 pushBeats('bk-opening', openingBeats, { suffix: [pageCitations(state.opening?.webSources), renderTropeCardSlot(state.opening?.tropeGuard, { showCard: showTropeCard })] });
                 baseKey = `opening:${pageLimit}`;
                 contentKey = `${baseKey}:${state.opening?.source || ''}:${state.phase}:sealed:${openingBeats.length}`;

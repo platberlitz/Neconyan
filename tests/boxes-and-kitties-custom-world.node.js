@@ -9,6 +9,8 @@ import { setConfigFilePath } from '../src/util.js';
 import { beginDraft, createDraft, getDraft, requestWorld, testing } from '../src/boxes-and-kitties/service.js';
 import { BUNDLED_GENRE_IDS, GENRES, genreSummaries, hasGenre, isCustomWorld, rulesFor, styleFor, validateGenre } from '../src/boxes-and-kitties/genres.js';
 import { OPEN_TABLE, OPEN_TABLE_ID } from '../src/boxes-and-kitties/rules/open-table.js';
+import { missingOpeningCast } from '../src/boxes-and-kitties/narration-verify.js';
+import { openingCastFor } from '../src/boxes-and-kitties/prompts/context.js';
 import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
 import { loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
@@ -181,6 +183,26 @@ test('a custom draft fails honestly without a model and begins as a custom world
     assert.deepEqual(world.sealed.allies ?? [], []);
     const party = JSON.stringify(loaded.state.party ?? []);
     for (const word of packWords()) assert.ok(!party.includes(word), word);
+    const members = loaded.state.party?.members ?? {};
+    assert.ok(Object.keys(members).length >= 1, party);
+    assert.ok(Object.values(members).every(member => member.gm), `only the Game Master companion travels without invited main characters: ${party}`);
+});
+
+test('main characters travel with the player and must appear in the opening scene', () => {
+    const campaign = { frozen: { schema: 2, worldMode: 'custom', rulesKit: OPEN_TABLE_ID, stylePack: null, genre: OPEN_TABLE_ID } };
+    const cast = { members: [
+        { id: 'c-guest', name: 'Dehya', role: 'guest' },
+        { id: 'c-nahida', name: 'Nahida', role: 'starter' },
+        { id: 'c-cyno', name: 'Cyno', role: 'guest' },
+    ] };
+    assert.deepEqual(openingCastFor(campaign, cast), [{ id: 'c-nahida', name: 'Nahida' }, { id: 'c-guest', name: 'Dehya' }]);
+    assert.deepEqual(openingCastFor({ frozen: { genre: 'noir-detective' } }, cast), [], 'pack campaigns keep their own opening');
+
+    const ctx = { kind: 'opening', openingCast: [{ id: 'c-nahida', name: 'Nahida' }, { id: 'c-guest', name: 'Dehya' }] };
+    const parsed = { lines: [{ tag: 'narrate', text: 'Lamps glow over the Grand Bazaar. Nahida waits by the fountain.' }] };
+    assert.deepEqual(missingOpeningCast(parsed, parsed.lines[0].text, ctx).map(member => member.name), ['Dehya']);
+    const spoken = { lines: [...parsed.lines, { tag: 'say', speaker: 'c-guest', text: 'Keep up.' }] };
+    assert.deepEqual(missingOpeningCast(spoken, parsed.lines[0].text, ctx), []);
 });
 
 test('a typed Surprise brief is the player\'s own world unless a pack is named', () => {

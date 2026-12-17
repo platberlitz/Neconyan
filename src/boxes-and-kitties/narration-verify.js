@@ -372,6 +372,18 @@ function normaliseInput(parsedOrText, ctx) {
  * @param {object} [ctx]
  * @returns {{ok: boolean, errors: string[], advisories: string[]}}
  */
+/** Opening-scene main characters who neither speak nor appear by name. */
+export function missingOpeningCast(parsed, text, ctx = {}) {
+    const lower = String(text ?? '').toLowerCase();
+    const speakers = new Set((parsed?.lines ?? []).map(line => line.speaker).filter(Boolean));
+    return (ctx?.openingCast ?? []).filter(member => {
+        if (speakers.has(member.id)) return false;
+        const name = String(member.name ?? '').toLowerCase();
+        const first = name.split(/\s+/)[0] ?? '';
+        return !(lower.includes(name) || (first.length >= 3 && lower.includes(first)));
+    });
+}
+
 export function verifyNarration(parsedOrText, ctx = {}) {
     const { parsed, raw } = normaliseInput(parsedOrText, ctx);
     const errors = [];
@@ -388,6 +400,7 @@ export function verifyNarration(parsedOrText, ctx = {}) {
     if (findInventedRollError(inspectRaw, ctx) || findInventedRollError(text, ctx)) errors.push('invented-roll');
     if (parsed?.flags?.includes('dead-speaker')) errors.push('dead-speaker');
     if (findDeadActorAlive(text, ctx)) errors.push('dead-actor-alive');
+    if (ctx?.kind === 'opening' && missingOpeningCast(parsed, text, ctx).length) errors.push('missing-main-character');
 
     const bad = Boolean(ctx?.bad || ctx?.critical || ctx?.death || ['defeat', 'broken', 'death', 'forfeit'].includes(ctx?.endingClass));
     if (bad && SOFTENING.some(pattern => pattern.test(text))) errors.push('softened');
@@ -445,6 +458,7 @@ const HINTS = Object.freeze({
     'speech-obeyed': 'The player\'s spoken line is words only, never a performed action or settled outcome. Narrate only the chosen card and the settled ruling.',
     'persona-overreach': 'Lines for the player character (@say pc) are colour and brief reaction only: never choose, attempt, promise, refuse or change the settled action or ruling.',
     'persona-speech-in-narration': 'Never quote the player character speaking inside @narrate: lines (for example "You say, ..."). Put player character speech on its own @say pc (expression): line when permitted, or leave it out.',
+    'missing-main-character': 'Bring every person named in MUST SHOW into the opening scene by name.',
     'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',
 });
 
