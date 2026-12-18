@@ -228,6 +228,12 @@
     border: 0;
 }
 
+/* Cards share the button face colour, so buttons inside them get a lifted face and a hairline edge. */
+:root[data-sb-theme='slate-flat'] body.neconyan:not(.sbterm) :is(.sb-theme-card, .sb-settings-group, .sb-shell-callout, .sb-admin-card) :is(.menu_button, .sb-proxy-button):not(#sb-topbar-inner *):not(.neconyan-cat-control, .menu_button_primary, .popup-button-ok, .menu_button_danger, .red_button, .sb-accent-preset):not(:hover, :active, .active, [aria-pressed='true']) {
+    background: color-mix(in srgb, var(--neco-ink) 12%, var(--slate-raised));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--neco-ink) 24%, transparent);
+}
+
 :root[data-sb-theme='slate-flat'] body.neconyan:not(.sbterm) .sb-shell-close:hover {
     background: var(--neco-ginger);
     color: var(--neco-on-accent);
