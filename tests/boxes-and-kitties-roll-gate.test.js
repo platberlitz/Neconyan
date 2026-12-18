@@ -88,11 +88,19 @@ describe('Boxes & Kitties roll gate', () => {
         expect(await again).toBe(true);
     });
 
-    test('plays one roll at a time, never one without a check, and none once the moment passed', async () => {
+    test('plays one roll at a time, never one without a check or once stopped, and cuts to the end when the story landed', async () => {
         const root = rootWith();
         const ensureStyles = () => Promise.resolve();
         expect(await gate.playRoll(root, ruling({ check: undefined }), { ensureStyles })).toBe(false);
-        expect(await gate.playRoll(root, ruling(), { ensureStyles, done: () => true })).toBe(false);
+        expect(await gate.playRoll(root, ruling(), { ensureStyles, stop: () => true })).toBe(false);
+        expect(await gate.playRoll(root, ruling(), { ensureStyles, compact: true, done: () => true })).toBe(false);
+        expect(root.querySelector('.bk-theatre')).toBe(null);
+        const landed = gate.playRoll(root, ruling(), { ensureStyles, cue() {}, done: () => true });
+        const final = await waitFor(() => root.querySelector('.bk-theatre'));
+        expect(final.dataset.bkRoll).toBe('done');
+        expect(final.querySelector('.bk-dt-total').textContent).toBe('42');
+        gate.cancelRoll();
+        expect(await landed).toBe(true);
         expect(root.querySelector('.bk-theatre')).toBe(null);
         let started = 0;
         const playing = gate.playRoll(root, ruling(), { ensureStyles, cue() {}, onStart: () => { started += 1; } });

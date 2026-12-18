@@ -428,7 +428,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
             if (result.battle?.result) cue('battle-end', result.battle);
             if (result.battle?.report) announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
-            if (result.ruling?.check && grand()) roll(result.ruling, { compact: true, done: () => destroyed });
+            if (result.ruling?.check && grand()) roll(result.ruling, { compact: true, stop: () => destroyed });
             return;
         }
         if (result.ruling) {
@@ -442,7 +442,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (pending.check && grand()) {
             rollHeld = n;
             await roll(pending, {
-                done: () => destroyed || (view.state.turns || []).some(turn => turn.n === n),
+                stop: () => destroyed,
+                done: () => (view.state.turns || []).some(turn => turn.n === n),
                 onStart: () => { rolledShown = n; announcer.textContent = 'Rolling'; },
             });
             rollHeld = 0;

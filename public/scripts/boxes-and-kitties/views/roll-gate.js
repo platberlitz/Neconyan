@@ -25,13 +25,18 @@ export function prefetchRoll(ensureStyles) {
     load(ensureStyles).catch(() => {});
 }
 
-/** Resolves true once a roll played, false when none could (no check, motion off, already rolling, or `done()` says the moment passed). */
-export async function playRoll(root, ruling, { ensureStyles, compact = false, names, kittyless, cue, onStart, done } = {}) {
+/**
+ * Resolves true once a roll played, false when none could (no check, motion off, already rolling or `stop()`).
+ * When `done()` says the story already landed, the dice cut straight to their final frame.
+ */
+export async function playRoll(root, ruling, { ensureStyles, compact = false, names, kittyless, cue, onStart, stop, done } = {}) {
     if (!ruling?.check || handle || !motionAllowed(root)) return false;
     const theatre = await load(ensureStyles);
-    if (handle || done?.()) return false;
+    const landed = Boolean(done?.());
+    if (handle || stop?.() || (landed && compact)) return false;
     onStart?.();
     const own = handle = theatre.playGrandRoll({ host: root, ruling, names, kittyless, compact, cue });
+    if (landed) own.settle();
     try {
         await own.done;
     } finally {
