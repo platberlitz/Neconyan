@@ -165,6 +165,15 @@ export function reusableChatContentHash(state, locator, file) {
     return resource.head.contentHash;
 }
 
+/**
+ * A file on disk no longer matches the identity Neconyan recorded for it (edited or copied outside the app).
+ * Retrying cannot succeed, so `reason` lets the page send the user to Repair transferred data instead of
+ * telling them to try again, as it does for a chat that moved on while a reply was running.
+ */
+function protectedFileChanged(message) {
+    return Object.assign(roleplayError('ROLEPLAY_SOURCE_CHANGED', message), { reason: 'protected-file' });
+}
+
 function enrol(lease, kind, locator, file, contentHash, marker = null) {
     const { state } = roleplayLease(lease);
     const key = roleplayPathKey(state, kind, locator);
@@ -176,7 +185,7 @@ function enrol(lease, kind, locator, file, contentHash, marker = null) {
             || resource.head.contentHash !== contentHash
             || (kind === 'chat' && resource.head.writeId !== null && !isDeepStrictEqual(marker,
                 { schema: 1, instanceId: current.instanceId, revision: resource.revision, writeId: resource.head.writeId }))) {
-            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'The saved Roleplay source differs from its protected identity.');
+            throw protectedFileChanged('The saved Roleplay source differs from its protected identity.');
         }
         return { instanceId: current.instanceId, resource, changed: false };
     }
@@ -190,7 +199,7 @@ function enrol(lease, kind, locator, file, contentHash, marker = null) {
     // block enrolling an unrelated new file at that physical identity.
     if (Object.values(state.resources).some(resource => resource.status === 'live' && !retired(resource)
         && isDeepStrictEqual(resource.head.physical, file.physical))) {
-        throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'This file already has a protected identity at another location.');
+        throw protectedFileChanged('This file already has a protected identity at another location.');
     }
     const instanceId = crypto.randomUUID();
     const resource = { accountId: state.accountId, dataEpoch: state.dataEpoch, kind, locator, status: 'live', revision: 1,
@@ -291,7 +300,7 @@ function inspectEntity(lease, kind, id, { storage = false } = {}) {
     if (existing) {
         const resource = state.resources[existing.instanceId];
         if (!resource || resource.status !== 'live' || resource.head.rawHash !== file.rawHash
-            || !isDeepStrictEqual(resource.head.physical, file.physical)) throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'A protected Roleplay resource changed.');
+            || !isDeepStrictEqual(resource.head.physical, file.physical)) throw protectedFileChanged('A protected Roleplay resource changed.');
     }
     return { kind, locator, file, contentHash, data };
 }

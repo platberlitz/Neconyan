@@ -576,6 +576,23 @@ test('cancelling a root interrupts a running vector grandchild before another st
     }
 });
 
+test('a failed job keeps the reason of a Roleplay source refusal so the page can tell a changed file from a lost race', async () => {
+    setDirectoriesResolver(() => aliceDirs);
+    try {
+        for (const [reason, saved] of [['protected-file', 'protected-file'], ['chat-saved', 'chat-saved'], [undefined, undefined]]) {
+            const job = acceptJob(aliceDirs, { owner: 'alice', type: 'roleplay.reason-probe', submissionKey: `reason-${reason}`, intent: {} }).job;
+            registerHandler('roleplay.reason-probe', async () => {
+                throw Object.assign(new Error('A protected Roleplay resource changed.'), { code: 'ROLEPLAY_SOURCE_CHANGED', status: 409, ...(reason ? { reason } : {}) });
+            });
+            await runner.runJob(job);
+            const failed = getJob(aliceDirs, job.id);
+            assert.equal(failed.state, 'failed');
+            assert.equal(failed.error.code, 'ROLEPLAY_SOURCE_CHANGED');
+            assert.equal(failed.error.reason, saved);
+        }
+    } finally { setDirectoriesResolver(null); }
+});
+
 test('an account with a damaged ledger gets an actionable error while healthy accounts keep working', async () => {
     fs.mkdirSync(path.join(bobDirs.root, 'jobs'), { recursive: true });
     fs.writeFileSync(path.join(bobDirs.root, 'jobs', 'index.json'), '{broken');

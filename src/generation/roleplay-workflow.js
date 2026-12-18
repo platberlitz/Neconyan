@@ -929,6 +929,7 @@ export function recoverWaitingRoleplayWorkflow({ job, directories, owner }) {
         const code = child.error?.code === 'GENERATION_BLOCKED' || String(child.error?.code || '').startsWith('MEWMORY_WAIT_')
             ? child.error.code : 'ROLEPLAY_WORKFLOW_CHILD';
         updateJob(directories, current.id, { state: 'interrupted', stage: 'child-needs-recovery', error: { code, message: reason + uncertainty,
+            ...(child.error?.reason === 'protected-file' ? { reason: child.error.reason } : {}),
             ...(child.error?.generationOutcome ? { generationOutcome: child.error.generationOutcome } : {}) } });
     }
 }
