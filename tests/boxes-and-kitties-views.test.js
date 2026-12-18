@@ -214,6 +214,7 @@ beforeAll(async () => {
         ...await import('../public/scripts/boxes-and-kitties/components/trackers.js'),
         ...await import('../public/scripts/boxes-and-kitties/components/sheet.js'),
         ...await import('../public/scripts/boxes-and-kitties/ui.js'),
+        ...await import('../public/scripts/boxes-and-kitties/look-css.js'),
         ...await import('../public/scripts/boxes-and-kitties/shared/ui-schema.js'),
     };
 });

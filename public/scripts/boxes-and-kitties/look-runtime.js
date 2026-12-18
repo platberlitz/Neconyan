@@ -1,5 +1,5 @@
 import { UI_DEVICE_STORAGE_KEY } from './shared/craft.js';
-import { applyLook } from './ui.js';
+import { applyLook } from './look-css.js';
 import * as schema from './shared/ui-schema.js';
 import * as compiler from './shared/look-css.js';
 import {

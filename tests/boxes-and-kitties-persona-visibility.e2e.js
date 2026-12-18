@@ -109,7 +109,7 @@ async function uploadPaddedPersonaSprite(page, campaignId) {
 
 async function applyPresetViaApi(page, campaignId, presetId) {
     await page.evaluate(async ({ id, preset }) => {
-        const { applyLook } = await import('/scripts/boxes-and-kitties/ui.js');
+        const { applyLook } = await import('/scripts/boxes-and-kitties/look-css.js');
         const { presetValues } = await import('/scripts/boxes-and-kitties/shared/ui-schema.js');
         const root = document.querySelector('#bk-root');
         const values = presetValues(preset);
