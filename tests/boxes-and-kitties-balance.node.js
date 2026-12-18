@@ -46,7 +46,8 @@ function jobsFor(tierId) {
         { tierId, lengthId: 'standard', player: 'greedy', count: SIDE_CAMPAIGNS, cosy: true },
         { tierId, lengthId: 'standard', player: 'cautious', count: SIDE_CAMPAIGNS, cosy: true },
         { tierId, lengthId: 'standard', player: 'random', count: SIDE_CAMPAIGNS, cosy: true },
-        // Adventure rules on: a player who leaves the leads alone, and one who solves them.
+        // Adventure rules on, with the lead each new act adds in play: a player
+        // who leaves the leads alone, and one who solves them.
         { tierId, lengthId: 'standard', player: 'greedy', count: SIDE_CAMPAIGNS, adventure: true },
         { tierId, lengthId: 'standard', player: 'leads', count: SIDE_CAMPAIGNS, adventure: true },
     ];
@@ -178,7 +179,7 @@ test('Cosy Mystery stays non-lethal on its own stock world, and broken stays rea
     }
 });
 
-test('with the adventure rules on, leads ignored or solved, every campaign ends and the gentle tiers stay in their bands', (t) => {
+test('with the adventure rules on, leads ignored or solved, every campaign ends and every tier stays in its band', (t) => {
     const players = ['greedy', 'leads'];
     for (const player of players) {
         const rates = TIER_ORDER.map(tierId => winRate(find(tierId, 'standard', player, false, true)));
@@ -189,7 +190,7 @@ test('with the adventure rules on, leads ignored or solved, every campaign ends 
             assert.equal(result.unfinished, 0, `${tierId} ${player}`);
             if (i > 0) assert.ok(rates[i] < rates[i - 1], `adventure ${player}: ${tierId} ${rates[i]}% should be below ${TIER_ORDER[i - 1]} ${rates[i - 1]}%`);
         }
-        for (const tierId of ['housecat', 'alley-cat']) {
+        for (const tierId of TIER_ORDER) {
             const [low, high] = SPEC_BANDS[tierId];
             const rate = winRate(find(tierId, 'standard', player, false, true));
             assert.ok(rate >= low && rate <= high, `adventure ${tierId} ${player} win ${rate.toFixed(1)}% outside ${low}-${high}%`);

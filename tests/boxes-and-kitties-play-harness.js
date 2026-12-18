@@ -13,6 +13,7 @@ import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
 import { actOnItem, itemTargets, resealOffered, settleEvents } from '../src/boxes-and-kitties/rules/items.js';
 import { currentStep, matchTrigger, puzzleAuthorEvents } from '../src/boxes-and-kitties/rules/puzzles.js';
 import { adventureTerms } from '../src/boxes-and-kitties/rules/version.js';
+import { planPlayPuzzle, playPuzzleEvent, stockPlayPuzzle } from '../src/boxes-and-kitties/modules/puzzle-draft.js';
 
 export const CAMPAIGN_ID = 'abcdefghijklmnopqrst';
 
@@ -143,6 +144,17 @@ export function withAdventure({ game, state }) {
     return { game, state: commit(enabled, puzzleAuthorEvents(enabled, game), game) };
 }
 
+/**
+ * The lead a new act adds in play, as Advance plants it with no model: the
+ * same planned structure with stock words. Returns the state unchanged when
+ * the act adds none.
+ */
+export function plantPlayLead(state, game) {
+    const plan = planPlayPuzzle(state, game);
+    const def = plan ? stockPlayPuzzle(plan, game.world) : null;
+    return def ? commit(state, [playPuzzleEvent(plan, def, 'stock')], game) : state;
+}
+
 /** One item action between turns, as the item route commits it: the use, then what it settles or seals again. */
 export function useItem(state, game, input) {
     const acted = actOnItem(state, game, input);
@@ -256,6 +268,7 @@ export function playCampaign({ game, state }, player = PLAYERS.greedy, { advance
             if (state.phase === 'narrating') state = tm.turnJob(state, game).after;
         } else if (state.phase === 'awaiting-advance') {
             state = tm.advance(state, game, { seq: state.seq, advanceId, rest }).after;
+            if (state.adventure && state.status === 'active') state = plantPlayLead(state, game);
         } else {
             throw new Error(`unexpected phase ${state.phase}`);
         }
