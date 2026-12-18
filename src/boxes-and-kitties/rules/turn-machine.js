@@ -29,6 +29,8 @@ import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
 import { activeEdge, activeWard } from './adventure.js';
 import { leadCardLive, leadCards, leadOutcomeEvent, puzzleAuthorEvents, puzzleSceneEvents } from './puzzles.js';
+import { startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
+import { actOnItem } from './items.js';
 import { genreFor } from '../content/genres.js';
 import {
     battleContinues,
@@ -95,6 +97,7 @@ export function offerEvent(state, game, set = 0) {
         : buildFallbackChoices(state, game.world, ctx);
     const encounter = finale ? null : encounterChoice(state, game, set);
     const leads = finale ? [] : leadCards(state, game, set);
+    const talks = finale ? [] : talkCards(state, game, set);
     return event('choices.offered', state.turn, {
         turn: state.turn,
         set,
@@ -103,6 +106,7 @@ export function offerEvent(state, game, set = 0) {
         choices,
         ...(encounter ? { encounter } : {}),
         ...(leads.length ? { leads } : {}),
+        ...(talks.length ? { talks } : {}),
     });
 }
 
@@ -216,6 +220,7 @@ function rulingFrom(current, choice) {
 }
 
 export function lockedChoice(state) {
+    if (state.current?.talk && state.current.talk.id === state.current.choiceId) return state.current.talk;
     const offered = (state.choices?.offered ?? []).find(choice => choice.id === state.current?.choiceId);
     if (offered) return offered;
     if (state.current?.freeAction && state.current.freeAction.id === state.current.choiceId) {
@@ -228,8 +233,14 @@ export function lockedChoice(state) {
 export function turnRuling(state) {
     const choice = lockedChoice(state);
     const ruling = rulingFrom(state.current, choice);
+    if (ruling && choice?.kind === 'talk') {
+        // The narrator wraps the conversation up from what was said and how it ended.
+        return { ...ruling, action: choice.text ?? '', line: talkSummary(state.adventure?.lastTalk, talkName(choice)) || null };
+    }
     return ruling ? { ...ruling, action: choice?.text ?? '' } : null;
 }
+
+const talkName = choice => String(choice?.text ?? '').replace(/^Talk:\s*/, '') || choice?.npc || 'them';
 
 function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired = true, fixed = null, callout = null, calloutHeatState = null }) {
     const tier = TIERS[game.tierId];
@@ -401,6 +412,33 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
     };
 }
 
+function checkFreeActionShape(body, hasChoiceId, hasFreeAction) {
+    if (body.freeAction !== undefined && body.freeAction !== null && typeof body.freeAction !== 'string') {
+        throw new PlayError(400, 'bad_free_action', 'Free action must be text.');
+    }
+    if (typeof body.freeAction === 'string' && body.freeAction.length > FREE_ACTION_MAX_CHARS) {
+        throw new PlayError(400, 'bad_free_action', `Free actions are capped at ${FREE_ACTION_MAX_CHARS} characters.`);
+    }
+    if ((hasChoiceId && hasFreeAction) || (!hasChoiceId && !hasFreeAction)) {
+        throw new PlayError(400, 'bad_choose_payload', 'Provide either choiceId or freeAction, not both.');
+    }
+}
+
+/**
+ * One exchange of a conversation, through the same route as any choice. The
+ * spoken line stays speech only: it is checked, never read by the rules.
+ */
+function chooseInTalk(state, game, body) {
+    const hasChoiceId = typeof body.choiceId === 'string' && body.choiceId.trim().length > 0;
+    const hasFreeAction = typeof body.freeAction === 'string' && body.freeAction.trim().length > 0;
+    checkFreeActionShape(body, hasChoiceId, hasFreeAction);
+    requireActive(state);
+    requireSeq(state, body);
+    requirePhase(state, 'awaiting-choice');
+    checkStances(state, body.stances);
+    return talkChoose(state, game, body, { actOnItem });
+}
+
 /**
  * Locks a choice (offered card or free action), rolls it and applies sealed effects in one batch.
  * @returns {{duplicate: boolean, events: object[], ruling: object, after: object}}
@@ -410,6 +448,12 @@ export function choose(state, game, body = {}) {
     const hasChoiceId = typeof body.choiceId === 'string' && body.choiceId.trim().length > 0;
     const rawFree = typeof body.freeAction === 'string' ? body.freeAction.trim() : '';
     const hasFreeAction = rawFree.length > 0;
+
+    // A conversation line sent again after it landed (the seq it carried has moved on) changes nothing.
+    if (state.adventure && hasChoiceId !== hasFreeAction && body.seq !== state.seq && talkDuplicate(state, body)) {
+        return { duplicate: true, events: [], ruling: null, after: state, dialogue: null };
+    }
+    if (state.mode === 'dialogue' && state.adventure?.talk) return chooseInTalk(state, game, body);
 
     if (state.current && state.current.turn === state.turn && state.current.choiceId) {
         if (hasChoiceId && !hasFreeAction && state.current.choiceId === body.choiceId) {
@@ -421,15 +465,7 @@ export function choose(state, game, body = {}) {
         throw new PlayError(409, 'choice_locked', 'A choice is already locked in for this turn.');
     }
 
-    if (body.freeAction !== undefined && body.freeAction !== null && typeof body.freeAction !== 'string') {
-        throw new PlayError(400, 'bad_free_action', 'Free action must be text.');
-    }
-    if (typeof body.freeAction === 'string' && body.freeAction.length > FREE_ACTION_MAX_CHARS) {
-        throw new PlayError(400, 'bad_free_action', `Free actions are capped at ${FREE_ACTION_MAX_CHARS} characters.`);
-    }
-    if ((hasChoiceId && hasFreeAction) || (!hasChoiceId && !hasFreeAction)) {
-        throw new PlayError(400, 'bad_choose_payload', 'Provide either choiceId or freeAction, not both.');
-    }
+    checkFreeActionShape(body, hasChoiceId, hasFreeAction);
 
     requireActive(state);
     requireSeq(state, body);
@@ -517,9 +553,10 @@ export function choose(state, game, body = {}) {
 
     const encounter = state.mode === 'battle' ? null : state.choices?.encounter;
     const lead = state.mode === 'battle' ? null : (state.choices?.leads ?? []).find(entry => entry.id === body.choiceId);
+    const talk = state.mode === 'battle' ? null : (state.choices?.talks ?? []).find(entry => entry.id === body.choiceId);
     const choice = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId)
         ?? (encounter && encounter.id === body.choiceId ? encounter : null)
-        ?? lead ?? null;
+        ?? lead ?? talk ?? null;
     if (!choice) throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
     if (choice.lead && !leadCardLive(state, choice)) throw new PlayError(409, 'lead_settled', 'That lead has already moved on.');
     const stances = checkStances(state, body.stances);
@@ -535,6 +572,7 @@ export function choose(state, game, body = {}) {
         return battleRound(state, game, choice, say, stances, { calloutHeatState: cleanHeatState });
     }
     if (choice.kind === 'encounter') return startEncounter(state, game, choice, say);
+    if (choice.kind === 'talk') return startTalk(state, game, choice, say);
     if (choice.lead?.route === 'costly') {
         // The costly way past a lock never rolls: its sealed costs and the step land as they are.
         return resolveExplorationTurn(state, game, choice, say, {
@@ -564,6 +602,12 @@ export function templateNarration(state) {
     if (!current || !choice) return `Turn ${state.turn} passes quietly.`;
     if (current.callout) {
         return 'You try to force the moment, but the world refuses to bend. That stunt costs you dearly.';
+    }
+    if (choice.kind === 'talk') {
+        const last = state.adventure?.lastTalk;
+        const name = talkName(choice);
+        const close = { patience: `${name} has had enough of questions for now.`, solved: 'What you came for is settled.' }[last?.reason] ?? `You leave ${name} to it.`;
+        return `You stop to talk with ${name}. ${close}`;
     }
     if (choice.kind === 'safe') {
         return `${choice.text}. The moment passes without opposition.`;
@@ -635,6 +679,7 @@ export function reroll(state, game, body = {}) {
         return { duplicate: true, events: [], after: state };
     }
     requireSeq(state, body);
+    if (state.mode === 'dialogue') throw new PlayError(409, 'in_dialogue', 'Finish the conversation first.');
     if ((state.choices?.turnRerollsUsed ?? 0) >= MAX_REROLLS_PER_TURN) {
         throw new PlayError(409, 'reroll_spent', 'You have already rerolled this turn.');
     }
@@ -755,7 +800,11 @@ export function forfeit(state, game, body = {}) {
     requireSeq(state, body);
     if (!FORFEIT_PHASES.has(state.phase)) throw new PlayError(409, 'wrong_phase', 'Wait for the turn to finish first.');
     const ending = evaluateEnding(state, game.world, { signatureId: game.signatureId ?? 'none', forfeit: true });
-    const events = [event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })];
+    // A conversation under way is closed first, so the record never holds an open talk.
+    const events = [
+        ...(state.mode === 'dialogue' && state.adventure?.talk ? [event('dialogue.ended', state.turn, { reason: 'left' })] : []),
+        event('ending.triggered', state.turn, { ...ending, at: game.at ?? null }),
+    ];
     return { events, after: applyPreview(state, events, game.at) };
 }
 

@@ -10,6 +10,7 @@ import { applyPreview, event } from './rules/preview.js';
 import { battleSummaryLine } from './rules/battle-flow.js';
 import { choiceCtx, turnRuling } from './rules/turn-machine.js';
 import { leadCards, puzzleSceneEvents } from './rules/puzzles.js';
+import { talkCards } from './rules/dialogue.js';
 import { resolveConcurrency, runParallelSteps } from './concurrency.js';
 import battleNarrationModule from './modules/battle-narration.js';
 import choicesModule, { composeSet, resealChoices } from './modules/choices.js';
@@ -1030,9 +1031,13 @@ export async function narrateJobEvents(options) {
             }
             if (settings.game && state.adventure && !next.data.finale && state.mode !== 'battle') {
                 const leads = leadCards(state, { ...settings.game, at }, next.data.set ?? 0);
+                // The model's scene may change who is present, so the Talk row is made again too.
+                const talks = talkCards(state, { ...settings.game, at }, next.data.set ?? 0);
                 const data = { ...next.data };
                 delete data.leads;
+                delete data.talks;
                 if (leads.length) data.leads = leads;
+                if (talks.length) data.talks = talks;
                 next = { ...next, data };
             }
             pending = null;

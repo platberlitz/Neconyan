@@ -91,6 +91,11 @@ function publicChoice(choice) {
             ...(Array.isArray(choice.lead.costs) ? { costs: choice.lead.costs.map(cost => ({ type: text(cost.type), value: Number(cost.value) || 0 })) } : {}),
         };
     }
+    if (choice.line && typeof choice.line === 'object') {
+        // A conversation line: which line it is and whether it is newly offered; never what it leads to.
+        view.line = { topic: text(choice.line.topic), new: choice.line.new === true };
+    }
+    if (choice.kind === 'talk') view.talk = { new: choice.talk?.new === true };
     return view;
 }
 
@@ -506,6 +511,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const offered = choosing ? (state.choices?.offered ?? []).map(publicChoice) : [];
     const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
     const leads = choosing ? (state.choices?.leads ?? []).map(publicChoice) : [];
+    const talks = choosing ? (state.choices?.talks ?? []).map(publicChoice) : [];
     const invitedCastPortraits = invitedCastPortraitMap(campaign?.id, cast);
     const battleContext = { partyMembers: state.party?.members ?? {}, invitedCastPortraits };
     const pendingCheck = publicPendingCheck(state);
@@ -552,6 +558,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 offered,
                 encounter,
                 ...(leads.length ? { leads } : {}),
+                ...(talks.length ? { talks } : {}),
                 turnRerollsUsed: state.choices?.turnRerollsUsed ?? 0,
                 campaignRerollsUsed: state.choices?.campaignRerollsUsed ?? 0,
                 rerollsLeft: rerollsLeft(state, campaign),

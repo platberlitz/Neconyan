@@ -150,7 +150,17 @@ describe('Boxes & Kitties adventure rules state', () => {
         const ended = reduceAll(chain([[['dialogue.ended', { reason: 'left' }]]]).map(record => ({ ...record, seq: record.seq + state.seq })), state);
         expect(ended.mode).toBe('exploration');
         expect(ended.adventure.talk).toBeNull();
-        expect(ended.adventure.lastTalk).toEqual({ npc: 'ada', exchanges: 1, reason: 'left' });
+        expect(ended.adventure.lastTalk).toEqual({
+            npc: 'ada',
+            exchanges: 1,
+            reason: 'left',
+            lastChoiceId: null,
+            lastTyped: null,
+            log: [{ topic: 'tides', kind: '', label: '', cost: 1, reply: 'The tides lie.', outcome: null }],
+        });
+        // The conversation was the turn: its wrap-up is narrated next.
+        expect(ended.phase).toBe('narrating');
+        expect(ended.pending).toMatchObject({ kind: 'turn' });
     });
 
     it('checks the new condition leaves against what the hero carries and knows', () => {

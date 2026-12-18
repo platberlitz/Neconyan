@@ -8,7 +8,7 @@ import { normaliseStorySettings } from '../prompts/story-controls.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { nextParticipation } from '../scene-cast.js';
 import { applyRegisterEvent, emptyCampaignRegister, REGISTER_EVENT_TYPES } from '../rules/register.js';
-import { ADVENTURE_HANDLERS, closeAdventureTurn, spendPrimed } from './adventure-reducer.js';
+import { ADVENTURE_HANDLERS, closeAdventureTurn, spendPrimed, talkRolled } from './adventure-reducer.js';
 import { isEventType } from './event-types.js';
 import { StoreError } from './paths.js';
 
@@ -166,6 +166,9 @@ const HANDLERS = {
         const leads = Array.isArray(data.leads) ? data.leads : [];
         if (leads.length) state.choices.leads = clone(leads);
         else delete state.choices.leads;
+        // So do the Talk chips, one per person present with something to say.
+        if (Array.isArray(data.talks) && data.talks.length) state.choices.talks = clone(data.talks);
+        else delete state.choices.talks;
         state.turnSets.push({ set: data.set, source: state.choices.source, burned: false, choices: [...data.choices, ...leads].map(brief) });
         if (data.battleDeck && state.battle) {
             state.battle.deck = clone(data.battleDeck);
@@ -203,6 +206,8 @@ const HANDLERS = {
             speechGuard: data.speechGuard ?? null,
             effects: [],
         };
+        // A Talk chip rides beside the set, so the turn keeps the chip it locked.
+        if (data.talk && typeof data.talk === 'object') state.current.talk = clone(data.talk);
         if (data.calloutHeatState && typeof data.calloutHeatState === 'object') {
             if (Number.isInteger(data.calloutHeatState.heat)) state.clocks.extra.calloutHeat = data.calloutHeatState.heat;
             if (Number.isInteger(data.calloutHeatState.cleanTurns)) state.clocks.extra.calloutCleanTurns = data.calloutHeatState.cleanTurns;
@@ -234,6 +239,7 @@ const HANDLERS = {
         return state;
     },
     'roll.resolved'(state, data) {
+        if (typeof data.slot === 'string' && data.slot.startsWith('talk:')) return talkRolled(state, data);
         Object.assign(state.current ??= { turn: data.turn, effects: [] }, {
             roll: data.roll,
             target: data.target,

@@ -1,4 +1,5 @@
 import { quickState } from '../rules/adventure.js';
+import { publicCheck } from '../rules/check-record.js';
 import { itemKind, itemTargets, itemVerbs } from '../rules/items.js';
 import { hintTexts, nextHint } from '../rules/puzzles.js';
 
@@ -53,13 +54,45 @@ function publicLead(id, puzzle, tierId) {
     };
 }
 
-function publicTalk(talk) {
+// What was said so far: the line as offered, the reply and a roll's outcome.
+// Topic trees, conditions and what a line leads to stay on the server.
+function publicLines(log) {
+    return list(log).map(entry => ({
+        topic: text(entry?.topic),
+        kind: text(entry?.kind),
+        label: text(entry?.label),
+        reply: text(entry?.reply) || null,
+        outcome: text(entry?.outcome) || null,
+    }));
+}
+
+function personName(world, npc) {
+    return text(list(world?.sealed?.cast).find(member => member?.id === npc)?.name) || text(npc);
+}
+
+function publicTalk(talk, world) {
     if (!talk || typeof talk !== 'object') return null;
     return {
         npc: text(talk.npc),
+        name: personName(world, talk.npc),
         exchange: Number.isInteger(talk.exchange) ? talk.exchange : 0,
         patience: Number.isInteger(talk.patience) ? talk.patience : 0,
-        reply: talk.reply ? { topic: text(talk.reply.topic) || null, text: text(talk.reply.text) } : null,
+        max: Number.isInteger(talk.max) ? talk.max : Number.isInteger(talk.patience) ? talk.patience : 0,
+        lines: publicLines(talk.log),
+        reply: talk.reply ? { topic: text(talk.reply.topic) || null, text: text(talk.reply.text), source: talk.reply.source === 'model' ? 'model' : 'gist' } : null,
+        check: talk.check?.check ? publicCheck(talk.check.check) : null,
+    };
+}
+
+// A conversation that has just ended, kept until its turn is narrated.
+function publicLastTalk(last, world) {
+    if (!last || typeof last !== 'object' || !text(last.npc)) return null;
+    return {
+        npc: text(last.npc),
+        name: personName(world, last.npc),
+        exchanges: Number.isInteger(last.exchanges) ? last.exchanges : 0,
+        reason: text(last.reason),
+        lines: publicLines(last.log),
     };
 }
 
@@ -92,7 +125,8 @@ export function publicAdventure(state, world = null) {
         leads: Object.entries(adventure.puzzles ?? {})
             .filter(([, puzzle]) => puzzle && puzzle.status !== 'hidden')
             .map(([id, puzzle]) => publicLead(id, puzzle, state.tierId)),
-        talk: publicTalk(adventure.talk),
+        talk: publicTalk(adventure.talk, world),
+        ...(publicLastTalk(adventure.lastTalk, world) ? { lastTalk: publicLastTalk(adventure.lastTalk, world) } : {}),
     };
 }
 

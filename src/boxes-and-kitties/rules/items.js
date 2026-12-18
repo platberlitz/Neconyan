@@ -7,6 +7,7 @@ import { battleItemFits } from './free-action-adjudicator.js';
 import { PlayError } from './play-error.js';
 import { applyPreview } from './preview.js';
 import { leadCardLive, leadCards, matchTrigger, progressEvents, puzzleObjects } from './puzzles.js';
+import { talkItemEvents } from './dialogue.js';
 import { signatureFor } from './signature.js';
 import { sealChoice } from './stakes.js';
 import {
@@ -246,7 +247,7 @@ const SEALED_FIELDS = ['target', 'chance', 'modifiers', 'sealed'];
  * returns a choices.resealed event for the cards whose odds or rows moved.
  */
 export function resealOffered(after, game) {
-    if (after.mode === 'battle' || after.phase !== 'awaiting-choice') return null;
+    if (after.mode === 'battle' || after.mode === 'dialogue' || after.phase !== 'awaiting-choice') return null;
     const set = after.choices?.set ?? 0;
     const changed = [];
     for (const card of after.choices?.offered || []) {
@@ -290,6 +291,11 @@ export function actOnItem(state, game, input) {
     if ((input.verb === 'show' || input.verb === 'give') && !targets.npcs.some(npc => npc.id === input.npc)) {
         throw new PlayError(409, 'no_target', 'They are not here.');
     }
+    // Mid-conversation, Show and Give go to the person you are talking to.
+    const talking = state.mode === 'dialogue' && state.adventure.talk ? state.adventure.talk : null;
+    if (talking && (input.verb === 'show' || input.verb === 'give') && input.npc !== talking.npc) {
+        throw new PlayError(409, 'no_target', 'You are in the middle of talking to someone else.');
+    }
     if (input.verb === 'use-on' && !targets.objects.some(entry => entry.id === input.object)) {
         throw new PlayError(409, 'no_target', 'That is not here.');
     }
@@ -316,7 +322,8 @@ export function actOnItem(state, game, input) {
         ...(outcome.made ? { made: outcome.made } : {}),
         ...(outcome.line ? { line: outcome.line } : {}),
         ...(outcome.quick ? { quick: true } : {}),
-        ...(outcome.wrong ? { wrong: true } : {}),
+        // In a conversation a wrong Show costs patience instead of a wrong try.
+        ...(outcome.wrong && !(talking && TALK_VERBS.has(input.verb)) ? { wrong: true } : {}),
         ...(outcome.prime ? { prime: outcome.prime } : {}),
         ...(outcome.once ? { once: outcome.once } : {}),
         ...(outcome.battle ? { battle: outcome.battle } : {}),
@@ -327,6 +334,8 @@ export function actOnItem(state, game, input) {
         // The lead step's own effects and rewards, then any arrival step it leads straight into.
         const moved = progressEvents(applyPreview(state, events, game.at), game, outcome.lead, 'item', { stage: 'item' });
         events.push(...moved.events);
+        const solved = moved.events.some(entry => entry.type === 'puzzle.advanced' && entry.data?.solved === true);
+        if (talking) events.push(...talkItemEvents(moved.after, game, { verb: input.verb, result: outcome.result, line: outcome.line, solved }));
         return {
             events,
             outcome: { action: input.verb, result: outcome.result, line: outcome.line ?? null, made: null, effects: moved.effects, lead: { id: outcome.lead.id, step: outcome.lead.step.id } },
@@ -336,5 +345,8 @@ export function actOnItem(state, game, input) {
         events.push({ type: 'effects.applied', turn: state.turn, data: { stage: 'item', effects: resolved.effects } });
     }
     events.push(...resolved.events);
+    if (talking) events.push(...talkItemEvents(applyPreview(state, events, game.at), game, { verb: input.verb, result: outcome.result, line: outcome.line }));
     return { events, outcome: { action: input.verb, result: outcome.result, line: outcome.line ?? null, made: outcome.made ?? null, effects: resolved.effects } };
 }
+
+const TALK_VERBS = new Set(['show', 'give']);

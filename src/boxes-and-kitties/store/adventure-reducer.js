@@ -60,6 +60,33 @@ function spendCheck(adventure, check) {
     }
 }
 
+/**
+ * A roll on a conversation line (slot talk:<n>). It spends what a check
+ * spends, but it is not the turn's own roll: one conversation is one turn, so
+ * the turn counter moved when the talk began and the turn's roll stays empty.
+ */
+export function talkRolled(state, data) {
+    if (state.adventure) spendPrimed(state, data.check, data.ward);
+    if (data.outcome === 'CRITICAL SUCCESS') state.counters.criticalSuccesses += 1;
+    if (data.outcome === 'CRITICAL FAILURE') state.counters.criticalFailures += 1;
+    const talk = state.adventure?.talk;
+    if (talk) {
+        talk.check = {
+            slot: String(data.slot),
+            roll: data.roll,
+            target: data.target,
+            outcome: data.outcome,
+            skill: data.skill ?? null,
+            ...(data.check && typeof data.check === 'object' ? { check: clone(data.check) } : {}),
+        };
+        const last = talk.log?.[talk.log.length - 1];
+        if (last) last.outcome = String(data.outcome ?? '');
+    }
+    return state;
+}
+
+const TALK_LOG_MAX = 12;
+
 /** The item uses and the conversation of a turn, moved onto its narrated record. */
 export function closeAdventureTurn(state) {
     const adventure = state.adventure;
@@ -183,6 +210,7 @@ export const ADVENTURE_HANDLERS = {
             turn: data.turn ?? state.turn,
             exchange: 0,
             patience: Number.isInteger(data.patience) ? data.patience : 3,
+            max: Number.isInteger(data.patience) ? data.patience : 3,
             open: list(data.open).filter(text),
             spent: [],
             reply: null,
@@ -205,20 +233,48 @@ export const ADVENTURE_HANDLERS = {
             if (!topics.spent.includes(data.topic)) topics.spent.push(data.topic);
         }
         talk.reply = null;
+        talk.check = null;
+        talk.lastChoiceId = text(data.choiceId);
+        talk.lastTyped = text(data.typed);
+        talk.log = [...list(talk.log), {
+            topic: data.topic,
+            kind: String(data.kind ?? ''),
+            label: String(data.label ?? ''),
+            cost: Number.isInteger(data.cost) ? data.cost : 0,
+            reply: null,
+            outcome: null,
+        }].slice(-TALK_LOG_MAX);
         return state;
     },
     'dialogue.replied'(state, data) {
         const talk = state.adventure?.talk;
-        if (talk) talk.reply = { topic: text(data.topic), text: String(data.text ?? '') };
+        if (!talk) return state;
+        // A reply for an exchange that has already moved on is kept off the table.
+        if (Number.isInteger(data.exchange) && data.exchange !== talk.exchange) return state;
+        talk.reply = { topic: text(data.topic), text: String(data.text ?? ''), source: data.source === 'model' ? 'model' : 'gist' };
+        const last = talk.log?.[talk.log.length - 1];
+        if (last && last.topic === data.topic) last.reply = talk.reply.text;
         return state;
     },
     'dialogue.ended'(state, data) {
         const adventure = state.adventure;
         const talk = adventure?.talk;
         if (!talk) return state;
-        adventure.lastTalk = { npc: talk.npc, exchanges: talk.exchange, reason: String(data.reason ?? 'left') };
+        adventure.lastTalk = {
+            npc: talk.npc,
+            exchanges: talk.exchange,
+            reason: String(data.reason ?? 'left'),
+            lastChoiceId: text(data.choiceId) ?? talk.lastChoiceId ?? null,
+            lastTyped: talk.lastTyped ?? null,
+            log: clone(list(talk.log)),
+        };
         state.mode = talk.fromMode ?? 'exploration';
         adventure.talk = null;
+        // The conversation was the turn: it is narrated now, as a battle's close is.
+        if (state.status === 'active') {
+            state.phase = 'narrating';
+            state.pending = { kind: 'turn', jobId: null, failures: 0, attempt: 1 };
+        }
         return state;
     },
 };

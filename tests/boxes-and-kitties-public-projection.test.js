@@ -326,4 +326,38 @@ describe('Boxes & Kitties public projection', () => {
         state.adventure = null;
         expect(publicCampaign(campaignFor(), world, state).state).not.toHaveProperty('adventure');
     });
+
+    it('sends a conversation as its lines, patience, reply and roll: never the topic tree, a line\'s rows or what it leads to', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        const check = { die: 'd100', rating: 30, modifiers: [], target: 45, chance: 45, clamped: false, critTo: 1, failFrom: 98, margin: 3, dice: [42], kept: 0, edge: null, secret: 'MARKER-TALK-CHECK' };
+        state.mode = 'dialogue';
+        state.adventure = {
+            ...emptyAdventure(adventureTerms()),
+            talk: {
+                npc: 'ada', turn: 1, exchange: 1, patience: 2, max: 3, open: ['MARKER-TALK-OPEN'], spent: ['press'],
+                reply: { topic: 'press', text: 'Ada lowers her voice.', source: 'model' },
+                check: { slot: 'talk:1', roll: 42, target: 45, outcome: 'SUCCESS', skill: 'persuade', check },
+                log: [{ topic: 'press', kind: 'ask', label: 'Press Ada', cost: 1, reply: 'Ada lowers her voice.', outcome: 'SUCCESS', secret: 'MARKER-TALK-LOG' }],
+                lastChoiceId: 't1d0l0', lastTyped: 'MARKER-TALK-TYPED',
+            },
+        };
+        const line = {
+            id: 't1d1l0', text: 'Ask Ada what is going on here', kind: 'ask', skill: 'persuade', band: 'standard', risk: 'low', stakes: ['relationship'], reward: [],
+            target: 45, chance: 45, modifiers: [], npc: 'ada', source: 'dialogue', line: { topic: 'ask-here', new: false, leads: 'MARKER-TALK-STEP' },
+            sealed: { success: [{ type: 'fact.reveal', id: 'MARKER-TALK-SEALED' }] },
+        };
+        state.choices = { ...state.choices, source: 'dialogue', offered: [line], talks: [{ id: 't1s0k0', text: 'Talk: Ada', kind: 'talk', npc: 'ada', talk: { npc: 'ada', new: true, why: 'MARKER-TALK-CHIP' } }] };
+        const view = publicCampaign(campaignFor(), world, state);
+        const talk = view.state.adventure.talk;
+        expect(Object.keys(talk).sort()).toEqual(['check', 'exchange', 'lines', 'max', 'name', 'npc', 'patience', 'reply']);
+        expect(talk).toMatchObject({ npc: 'ada', exchange: 1, patience: 2, max: 3, reply: { topic: 'press', text: 'Ada lowers her voice.', source: 'model' } });
+        expect(talk.lines).toEqual([{ topic: 'press', kind: 'ask', label: 'Press Ada', reply: 'Ada lowers her voice.', outcome: 'SUCCESS' }]);
+        expect(talk.check).toMatchObject({ target: 45, dice: [42] });
+        expect(view.state.choices.offered[0].line).toEqual({ topic: 'ask-here', new: false });
+        expect(view.state.choices.talks).toEqual([expect.objectContaining({ id: 't1s0k0', kind: 'talk', npc: 'ada', talk: { new: true } })]);
+        const text = JSON.stringify(view);
+        expect(['MARKER-TALK-CHECK', 'MARKER-TALK-LOG', 'MARKER-TALK-TYPED', 'MARKER-TALK-STEP', 'MARKER-TALK-SEALED', 'MARKER-TALK-CHIP', 'MARKER-TALK-OPEN'].filter(marker => text.includes(marker))).toEqual([]);
+        expect(text).not.toContain('"sealed"');
+    });
 });

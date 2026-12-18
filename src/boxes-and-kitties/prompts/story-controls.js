@@ -163,7 +163,12 @@ const ALLOWED_STORY_KEYS = new Set([
     'targetWords',
     'minExchanges',
     'styledObjects',
+    'dialogueReplies',
 ]);
+
+// 'Dialogue replies' in Table Studio: Written asks the story model for each
+// reply in a conversation; Quick shows the authored reply and calls no model.
+export const DIALOGUE_REPLIES = Object.freeze(['written', 'quick']);
 
 export const STORY_DEFAULTS = Object.freeze({
     nsfwMode: false,
@@ -180,6 +185,7 @@ export const STORY_DEFAULTS = Object.freeze({
     targetWords: null,
     minExchanges: 0,
     styledObjects: true,
+    dialogueReplies: 'written',
 });
 
 function isPlainObject(value) {
@@ -279,6 +285,9 @@ export function normaliseStorySettings(input, base = STORY_DEFAULTS) {
         targetWords: validTargetWords(src.targetWords !== undefined ? src.targetWords : prior.targetWords),
         minExchanges: validMinExchanges(src.minExchanges !== undefined ? src.minExchanges : prior.minExchanges),
         styledObjects: typeof src.styledObjects === 'boolean' ? src.styledObjects : prior.styledObjects !== false,
+        dialogueReplies: DIALOGUE_REPLIES.includes(src.dialogueReplies)
+            ? src.dialogueReplies
+            : DIALOGUE_REPLIES.includes(prior.dialogueReplies) ? prior.dialogueReplies : STORY_DEFAULTS.dialogueReplies,
     };
 }
 
@@ -363,6 +372,7 @@ export function isStoryPatchValid(value) {
     if (value.targetWords !== undefined && value.targetWords !== null && validTargetWords(value.targetWords) === null) return false;
     if (value.minExchanges !== undefined && value.minExchanges !== validMinExchanges(value.minExchanges)) return false;
     if (value.styledObjects !== undefined && typeof value.styledObjects !== 'boolean') return false;
+    if (value.dialogueReplies !== undefined && !DIALOGUE_REPLIES.includes(value.dialogueReplies)) return false;
     return true;
 }
 

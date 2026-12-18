@@ -118,7 +118,9 @@ import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered } from './rules/items.js';
 import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
+import { talkSecrets, typedTopics } from './rules/dialogue.js';
 import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
+import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
 import { sheetSummary } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
@@ -2634,9 +2636,140 @@ async function adjudicateFreeActionForChoose(root, id, body, decision, concurren
     };
 }
 
+// ------------------------------------------------------------ conversations
+
+// The campaign as a conversation line will see it, or null when it is not
+// talking (or has moved on): the locked command then answers.
+function talkSnapshot(root, id, body) {
+    let loaded;
+    try {
+        loaded = loadCampaign(root, id);
+    } catch (error) {
+        if (error instanceof StoreError || error?.code === 'ENOENT') return null;
+        throw error;
+    }
+    const { state } = loaded;
+    if (state.status !== 'active' || state.mode !== 'dialogue' || !state.adventure?.talk) return null;
+    if (state.phase !== 'awaiting-choice' || body?.seq !== state.seq) return null;
+    const world = readWorld(loaded.dir);
+    return { loaded, state, world, game: gameFor(loaded, world, now(), root) };
+}
+
+// Model work for a conversation runs outside the lock, cancelled with the campaign.
+async function talkModelStep(root, id, role, run, { attemptTimeoutMs = null, deadlineAt = null } = {}) {
+    if (isCampaignFenced(root, id)) return null;
+    const { narrator } = await resolveNarrator(root, role);
+    if (!narrator || isCampaignFenced(root, id)) return null;
+    const controller = new AbortController();
+    const unregister = runner.registerAbortable(campaignJobKey(root, id), controller);
+    try {
+        const jobContext = attemptTimeoutMs
+            ? await stepContext(root, narrator, { signal: controller.signal, checkFence: () => isCampaignFenced(root, id), attemptTimeoutMs, deadlineAt })
+            : await directStepContext(root, narrator, { signal: controller.signal, checkFence: () => isCampaignFenced(root, id) });
+        return await run(jobContext, narrator);
+    } catch {
+        return null;
+    } finally {
+        controller.abort();
+        unregister();
+    }
+}
+
+/**
+ * A typed line inside a conversation: the Adjudicator may name one of the
+ * line ids available; with no model (or no match) the code's keyword match
+ * on the lines' keys decides under the lock.
+ */
+async function talkAdjudication(root, id, snap, rawText) {
+    const topics = typedTopics(snap.state, snap.world).map(topic => ({ id: topic.id, label: topic.label }));
+    return talkModelStep(root, id, 'adjudicator', async (jobContext, narrator) => {
+        const step = await runBkModelStep(jobContext, {
+            module: freeActionAdjudicateModule,
+            ctx: {
+                campaign: snap.loaded.campaign,
+                world: snap.world,
+                persona: readPersona(snap.loaded.dir),
+                state: snap.state,
+                rawText,
+                topics,
+                sheetText: sheetSummary(snap.state),
+                history: { scene: snap.state.scene?.summary ?? snap.state.scene?.title ?? '' },
+                limits: narrator.limits ?? null,
+            },
+            binding: narrator.binding,
+            generate: narrator.generate,
+            namespace: `bk-talk-typed:${id}:${snap.state.seq}`,
+        });
+        return step.value?.topic ? { topic: step.value.topic } : null;
+    });
+}
+
+/**
+ * The written reply for the exchange this request will make, asked for before
+ * the lock (at most DIALOGUE_REPLY_TIMEOUT_MS). Quick replies, no model, a
+ * slow model or a reply that fails its checks all leave null: the authored
+ * gist is then used, so a conversation never waits on Retry.
+ */
+async function writtenTalkReply(root, id, snap, body, adjudication) {
+    if (normaliseStorySettings(snap.state.table?.story).dialogueReplies === 'quick') return null;
+    let preview;
+    try {
+        preview = tm.choose(snap.state, { ...snap.game, freeActionAdjudication: adjudication }, body);
+    } catch {
+        return null;
+    }
+    const ctx = preview?.dialogue?.replyCtx;
+    const key = preview?.dialogue?.key;
+    if (!ctx || !key) return null;
+    const gist = String(ctx.gist ?? '').toLowerCase();
+    const secrets = talkSecrets(snap.state).filter(name => !gist.includes(name.toLowerCase()));
+    return talkModelStep(root, id, 'story', async (jobContext, narrator) => {
+        const step = await runBkModelStep(jobContext, {
+            module: dialogueReplyModule,
+            ctx: { ...ctx, secrets },
+            binding: narrator.binding,
+            generate: narrator.generate,
+            namespace: `bk-talk:${id}:${snap.state.seq}`,
+            allowRetry: false,
+        });
+        return step.source === 'model' && typeof step.value === 'string' ? { key, text: step.value } : null;
+    }, { attemptTimeoutMs: DIALOGUE_REPLY_TIMEOUT_MS, deadlineAt: Date.now() + DIALOGUE_REPLY_TIMEOUT_MS });
+}
+
+/** What the browser hears about one exchange; the reply context and its key stay here. */
+function publicExchange(dialogue) {
+    if (!dialogue || typeof dialogue !== 'object') return null;
+    return {
+        npc: String(dialogue.npc ?? ''),
+        topic: typeof dialogue.topic === 'string' ? dialogue.topic : null,
+        kind: typeof dialogue.kind === 'string' ? dialogue.kind : null,
+        ...(Number.isInteger(dialogue.cost) ? { cost: dialogue.cost } : {}),
+        outcome: dialogue.outcome ?? null,
+        reply: dialogue.reply ? { text: String(dialogue.reply.text ?? ''), source: dialogue.reply.source === 'model' ? 'model' : 'gist' } : null,
+        ended: dialogue.ended ?? null,
+        ...(dialogue.started ? { started: true, patience: dialogue.patience } : {}),
+        ...(dialogue.item ? { item: { result: String(dialogue.item.result ?? ''), line: dialogue.item.line ?? null } } : {}),
+    };
+}
+
+async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
+    const adjudication = isFreeAction ? await talkAdjudication(root, id, snap, body.freeAction.trim()) : null;
+    const dialogueReply = await writtenTalkReply(root, id, snap, body, adjudication);
+    const command = (state, game, input) => tm.choose(state, { ...game, freeActionAdjudication: adjudication, dialogueReply }, input);
+    const { result, view, jobId } = await play(accountRoot, id, command, body);
+    const dialogue = publicExchange(result.dialogue);
+    return {
+        status: 202,
+        body: { seq: view.state.seq, ruling: result.ruling ?? null, duplicate: Boolean(result.duplicate), ...(dialogue ? { dialogue } : {}), state: view.state, jobId },
+    };
+}
+
 export async function choose(accountRoot, id, body) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
+    const isTyped = typeof body.freeAction === 'string' && body.freeAction.trim().length > 0 && body.freeAction.length <= FREE_ACTION_MAX_CHARS;
+    const talking = talkSnapshot(root, id, body);
+    if (talking) return chooseInTalk(accountRoot, root, id, body, talking, isTyped);
     const decision = await decisionFor(root);
     const concurrency = normaliseConcurrency(readSettings(root).values?.concurrency);
     const isFreeAction = typeof body.freeAction === 'string' && body.freeAction.trim().length > 0 && body.freeAction.length <= FREE_ACTION_MAX_CHARS;
@@ -2708,6 +2841,8 @@ export async function choose(accountRoot, id, body) {
         else sideNotices.delete(streamKey(root, id));
         if (judgeFailure) extra.judgement = { source: 'code', ...judgeFailure };
     }
+    const dialogue = publicExchange(result.dialogue);
+    if (dialogue) extra.dialogue = dialogue;
     return { status: 202, body: { seq: view.state.seq, ruling: result.ruling, duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
 }
 
