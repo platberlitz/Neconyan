@@ -54,7 +54,7 @@ function turnEntry(turn, view, names, speaker, kittyless) {
         ? scrollBeats(beats, { kittyless })
         : narrationBlock(turn?.narration);
     return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) }, ...IGNORE }, [
-        tray(turn, names),
+        tray(turn, names, { kittyless }),
         !beats.some(beat => beat.kind === 'spoken' || beat.tag === 'spoken') ? spokenLine(speaker, turn.spoken) : null,
         body,
         webCitations(turn.webSources),
@@ -123,7 +123,7 @@ export function renderScrollStory({
     for (const turn of turns) story.append(turnEntry(turn, view, names, speaker, kittyless));
     const isActiveWrite = state.phase === 'narrating' || state.status === 'ending' || state.phase === 'ending';
     if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
-        const ruling = tray(pendingRuling, names);
+        const ruling = tray(pendingRuling, names, { kittyless });
         if (ruling && rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
         setRolledShown(pendingRuling.n);
         story.append(h('article', { class: 'bk-entry is-pending', ...IGNORE }, [ruling, spokenLine(speaker, pendingRuling.spoken), liveBlock()].filter(Boolean)));

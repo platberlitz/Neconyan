@@ -325,4 +325,18 @@ export default [
         anchors: ['Style clues and objects', 'Open letters, maps and clues as interactive objects. Plain text is always available.', 'Styled view', 'Plain text', 'Turn over'],
         content: 'Style clues and objects is on by default in Story & prose during setup and in Table Studio. When the Game Master hands you a letter, docket, map or clue, Inspect opens it as a styled object you can play with, such as Turn over for its back, tabs or a dial. The object runs in a sealed frame with no network, cookies or access to the rest of the app, so it cannot load anything or change your game. Plain text switches to the readable text version and Styled view switches back; Hide from stage and Close stay outside the object. Turn the setting off and every object opens as plain text, which is also used when an object has no styling.',
     },
+    {
+        id: 'bk.dice-theatre',
+        title: 'Boxes & Kitties: Dice theatre, the grand roll and the roll card',
+        keys: ['Dice theatre', 'Grand roll', 'Quick die', 'Crisp stamp', 'Animated die', 'dice animation', 'skip the dice animation', 'roll card', 'percentile dice', 'roll or under', 'roll with Reduced Motion', 'dice roll', 'Under by', 'Rating'],
+        sources: [
+            bk + 'views/table-studio.js',
+            bk + 'components/dice-theatre.js',
+            bk + 'components/roll-card.js',
+            bk + 'shared/check-labels.js',
+            bk + 'views/table.js',
+        ],
+        anchors: ['Dice theatre', 'Grand roll', 'Quick die', 'Crisp stamp', 'Skip', 'This result is final.', 'or under', 'Under by', 'Rating', 'Rolling'],
+        content: 'Every Boxes & Kitties check is a percentile roll: roll the target or under to succeed, and low is good. Dice theatre in Table Studio picks how a roll shows. Grand roll (the default, which replaced Animated die) opens a short panel: your skill Rating, the modifier chips that build the target, the line Roll 55 or under, then two ten-sided dice (tens and units) tumble and land on the number the server already rolled, followed by Under by or Over by and the outcome stamp. Tap the panel, press Enter, Space or Escape, or use Skip to jump to the final frame; it closes by itself after about two seconds. Quick die keeps the older short spin, Crisp stamp only stamps the outcome and Instant shows the result at once. The animation never changes the result: the server decides first, and This result is final. Reduced Motion and Lite performance show a still roll card with the same numbers in the roll strip instead, and reloading while the GM writes shows that card rather than replaying the dice.',
+    },
 ];

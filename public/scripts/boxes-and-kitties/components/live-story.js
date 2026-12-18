@@ -237,7 +237,7 @@ export function createLiveStoryController({ getView, kittyless = false, onChange
         }
         const turns = Array.isArray(state.turns) ? state.turns : [];
         if (pendingRuling && !turns.some(t => t.n === pendingRuling.n)) {
-            const ruling = tray(pendingRuling, names);
+            const ruling = tray(pendingRuling, names, { kittyless });
             if (ruling && rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
             setRolledShown(pendingRuling.n);
             const ds = { turn: String(pendingRuling.n) };

@@ -5,6 +5,9 @@ import { chosenChoice, effectLines, outcomeKey, outcomeWord, skillLabel } from '
 export { calloutPlaque };
 
 let openTurn = 0;
+let drawCard = null;
+
+export const setRollCard = fn => { drawCard = fn; };
 
 export function stamp(outcome) {
     const word = outcomeWord(outcome);
@@ -12,7 +15,7 @@ export function stamp(outcome) {
     return h('span', { class: 'bk-stamp', dataset: { bkOutcome: outcomeKey(outcome) }, text: word });
 }
 
-export function tray(turn, names = {}, { open = false } = {}) {
+export function tray(turn, names = {}, { open = false, kittyless = false } = {}) {
     if (!turn || (!Number.isInteger(turn.roll) && !turn.callout)) return null;
     const lines = effectLines(turn.effects || [], names);
     const hasRoll = Number.isInteger(turn.roll);
@@ -30,7 +33,7 @@ export function tray(turn, names = {}, { open = false } = {}) {
         stamp(turn.outcome),
         lines.length ? h('span', { class: 'bk-roll-fx' }, lines.map(line => h('span', { text: line }))) : null,
     ].filter(Boolean);
-    const strip = h('details', { class: 'bk-roll-strip', open: open || !hasRoll || openTurn === turn.n, ontoggle: () => { if (!open) openTurn = strip.open ? turn.n : 0; } }, [
+    const strip = h('details', { class: 'bk-roll-strip', open: open || !hasRoll || openTurn === turn.n || turn.cardOpen === true, ontoggle: () => { if (!open) openTurn = strip.open ? turn.n : 0; } }, [
         h('summary', { class: 'bk-roll-sum' }, sum.length ? sum : [h('span', { text: 'Ruling' })]),
         h('div', { class: 'bk-die-line' }, [
             freeText ? h('div', { class: 'bk-ruling-free-action' }, [
@@ -39,6 +42,7 @@ export function tray(turn, names = {}, { open = false } = {}) {
                 h('span', { class: 'bk-free-action-text', 'data-i18n-ignore': 'true', text: freeText }),
             ]) : null,
             hasRoll ? h('span', { class: 'bk-ruling-check', text: `${skill} check, target ${turn.target}` }) : null,
+            hasRoll && drawCard ? drawCard(turn.check, turn.outcome, { kittyless, items: names }) : null,
             hasRoll ? h('span', { class: 'bk-ruling-roll', text: `Rolled ${turn.roll}` }) : null,
             lines.length ? h('ul', { class: 'bk-effects' }, lines.map(line => h('li', { text: line }))) : null,
             h('span', { class: 'bk-final', text: 'This result is final.' }),

@@ -224,7 +224,7 @@ export function createStoryPages({
             baseKey = `opening:${pageLimit}`;
             contentKey = 'opening:pending';
         } else if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
-            const ruling = tray(pendingRuling, names);
+            const ruling = tray(pendingRuling, names, { kittyless });
             if (ruling && rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
             setRolledShown(pendingRuling.n);
             pages.push(pendingPage(view, pendingRuling, ruling, kittyless, allBeats));
@@ -240,9 +240,9 @@ export function createStoryPages({
                 const suffix = [shortNote(newest.shortfall), pageCitations(newest.webSources), renderTropeCardSlot(newest.tropeGuard, { showCard: showTropeCard })];
                 const ds = { turn: String(newest.n) };
                 if (!beats.length) {
-                    pages.push({ kind: 'beat', label: `Turn ${newest.n}`, node: h('div', { class: 'bk-page-inner bk-entry', dataset: ds, 'data-i18n-ignore': 'true' }, [tray(newest, names), ...suffix].filter(Boolean)) });
+                    pages.push({ kind: 'beat', label: `Turn ${newest.n}`, node: h('div', { class: 'bk-page-inner bk-entry', dataset: ds, 'data-i18n-ignore': 'true' }, [tray(newest, names, { kittyless }), ...suffix].filter(Boolean)) });
                 } else {
-                    pushBeats('bk-entry', beats, { prefix: tray(newest, names), suffix, dataset: ds });
+                    pushBeats('bk-entry', beats, { prefix: tray(newest, names, { kittyless }), suffix, dataset: ds });
                 }
                 baseKey = `turn:${newest.n}:${pageLimit}`;
                 contentKey = `${baseKey}:${state.phase}:sealed:${beats.length}`;

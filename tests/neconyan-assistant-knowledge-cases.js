@@ -1013,4 +1013,9 @@ export const refreshedKnowledgeCases = [
     ['What does Style clues and objects do in Boxes & Kitties?', 'bk.styled-clues', 'opens it as a styled object you can play with'],
     ['Is a styled interactive clue safe, can it reach my cookies or the network?', 'bk.styled-clues', 'no network, cookies or access to the rest of the app'],
     ['How do I read a styled clue as plain text in Boxes & Kitties?', 'bk.styled-clues', 'Plain text switches to the readable text version'],
+    ['How do I skip the dice animation in Boxes & Kitties?', 'bk.dice-theatre', 'use Skip to jump to the final frame'],
+    ['What does Dice theatre Grand roll show in Boxes & Kitties?', 'bk.dice-theatre', 'two ten-sided dice (tens and units) tumble and land'],
+    ['Where did the Animated die setting go in Boxes & Kitties?', 'bk.dice-theatre', 'Grand roll (the default, which replaced Animated die)'],
+    ['Does the dice animation change my roll result in Boxes & Kitties?', 'bk.dice-theatre', 'The animation never changes the result'],
+    ['What do I see for a Boxes & Kitties roll with Reduced Motion on?', 'bk.dice-theatre', 'show a still roll card with the same numbers'],
 ];

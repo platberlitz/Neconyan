@@ -152,6 +152,13 @@ describe('Boxes & Kitties sound effect slots', () => {
         expect(cuesForEvent('mystery')).toEqual([]);
     });
 
+    test('gives the grand roll its shake, landing and outcome stamp', () => {
+        expect(cuesForEvent('roll-shake', { outcome: 'SUCCESS' })).toEqual([{ cue: 'dice-shake', delayMs: 0 }]);
+        expect(cuesForEvent('roll-land', { outcome: 'SUCCESS' })).toEqual([{ cue: 'dice-land', delayMs: 0 }]);
+        expect(cuesForEvent('roll-stamp', { outcome: 'critical success' })).toEqual([{ cue: 'crit-success', delayMs: 0 }]);
+        expect(cuesForEvent('roll-stamp', { outcome: 'PARTIAL SUCCESS' }).map(item => item.cue)).toEqual(['partial']);
+    });
+
     test('fewer sounds drops the small interface clicks only', () => {
         expect(cuesForEvent('page', {}, { fewer: true })).toEqual([]);
         expect(cuesForEvent('choices', {}, { fewer: true })).toEqual([]);

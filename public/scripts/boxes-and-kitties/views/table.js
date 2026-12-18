@@ -64,6 +64,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let submittingFreeAction = false;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
     const bkRoot = document.getElementById('bk-root');
+    let rollHeld = 0;
+    let rolls = null;
+    const grand = () => bkRoot?.dataset.bkDice === 'grand-roll';
+    const loadRolls = () => import('./roll-gate.js').then(m => (rolls = m));
+    const roll = (ruling, extra) => loadRolls().then(m => m.playRoll(bkRoot, ruling, { ensureStyles: actions?.ensurePlayStyles, names: namesFor(view), kittyless, cue, ...extra })).catch(() => false);
     let composer = null;
     let composerLoading = null;
 
@@ -423,13 +428,28 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
             if (result.battle?.result) cue('battle-end', result.battle);
             if (result.battle?.report) announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
+            if (result.ruling?.check && grand()) roll(result.ruling, { compact: true, done: () => destroyed });
             return;
         }
         if (result.ruling) {
-            pendingRuling = { ...result.ruling, n: result.ruling.turn, chosen: choice.id, spoken: said.spoken, choiceSets: [{ choices: [choice] }] };
-            announceRuling(result.ruling.turn, result.ruling, choice);
-            renderStory();
+            showRuling(result.ruling.turn, result.ruling, choice, { ...result.ruling, n: result.ruling.turn, chosen: choice.id, spoken: said.spoken, choiceSets: [{ choices: [choice] }] });
         }
+    }
+
+    // The grand roll plays first; the strip, story and announcer wait, never longer than the GM writes.
+    async function showRuling(n, ruling, choice, pending) {
+        pendingRuling = pending;
+        if (pending.check && grand()) {
+            rollHeld = n;
+            await roll(pending, {
+                done: () => destroyed || (view.state.turns || []).some(turn => turn.n === n),
+                onStart: () => { rolledShown = n; announcer.textContent = 'Rolling'; },
+            });
+            rollHeld = 0;
+        }
+        if (destroyed) return;
+        announceRuling(n, ruling, choice);
+        renderStory();
     }
 
     async function chooseFreeAction(freeActionText) {
@@ -458,8 +478,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             renderChoices,
             handleFreeActionRuling: (n, ruling, choice) => {
                 const shown = Number(latestTurn(view)?.n || 0) >= n;
-                announceRuling(n, ruling, choice);
-                if (!shown) { pendingRuling = ruling; renderStory(); }
+                if (shown) announceRuling(n, ruling, choice);
+                else showRuling(n, ruling, choice, ruling);
             },
         }, freeActionText);
     }
@@ -514,7 +534,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     // The ruling is said before its narration, whichever of the reply and the live update comes first.
     function announceRuling(turnNumber, ruling, choice) {
-        if (!(Number(turnNumber) > announcedTurn)) return;
+        if (!(Number(turnNumber) > announcedTurn) || rollHeld === Number(turnNumber)) return;
         announcedTurn = Number(turnNumber);
         announcer.textContent = rulingSummary(ruling, choice, namesFor(view));
     }
@@ -665,20 +685,28 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function renderStory() {
         const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
+        if (rollHeld && turns.some(turn => turn.n === rollHeld)) rolls?.settleRoll();
+        const pc = pendingRuling || view.state.phase !== 'narrating' ? null : view.state.pendingCheck;
+        if (Number.isInteger(pc?.roll) && !turns.some(turn => turn.n === pc.turn)) {
+            const { choiceId, ...check } = pc;
+            pendingRuling = { ...pc, n: pc.turn, chosen: choiceId, check, cardOpen: true };
+            rolledShown = pc.turn;
+        }
+        const held = rollHeld > 0;
         const shared = {
             view,
             names: namesFor(view),
-            pendingRuling,
+            pendingRuling: held ? null : pendingRuling,
             rolledShown,
             setRolledShown: n => {
                 if (pendingRuling && n !== rolledShown) cue(Number.isInteger(pendingRuling.roll) ? 'roll' : 'callout', pendingRuling);
                 rolledShown = n;
             },
-            clearPending: () => { pendingRuling = null; },
+            clearPending: () => { if (!held) pendingRuling = null; },
             battleView,
             isOpeningWaiting: isOpeningWaiting(),
             workingNode: syncWorkingCard(),
-            liveStory: isStoryWaiting() && liveStory?.hasBeats() ? liveStory : null,
+            liveStory: !held && isStoryWaiting() && liveStory?.hasBeats() ? liveStory : null,
         };
         if (currentFlow === 'scroll') {
             if (choicesBox.parentNode !== manuscript) manuscript.append(choicesBox);
@@ -719,6 +747,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const battle = inBattle(state);
         if (!offered.length) return;
+        if (grand()) loadRolls().then(m => m.prefetchRoll(actions?.ensurePlayStyles), () => {});
         const setKey = `${state.seq}:${state.choices?.set}`;
         const primary = battle && battleView ? offered.filter(choice => choice.card?.default !== false) : offered;
         const plaques = primary.map((choice, index) => {
@@ -1156,6 +1185,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     });
 
     update(firstView);
+    Promise.all([actions?.ensurePlayStyles?.(), import('../components/roll-card.js')]).then(() => destroyed || renderStory(), () => {});
     follower = sealed ? null : followCampaign(api, view.id, {
         onView: next => update(next),
         onProgress: progress => setProgress(progress),
@@ -1200,6 +1230,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         releaseCache,
         destroy() {
             destroyed = true;
+            rolls?.cancelRoll();
             document.removeEventListener('visibilitychange', onVisibilityChange);
             const root = document.getElementById('bk-root');
             if (root) {

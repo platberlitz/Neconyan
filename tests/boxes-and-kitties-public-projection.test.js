@@ -265,4 +265,30 @@ describe('Boxes & Kitties public projection', () => {
         expect(view.state.turns[0].lines[1]).toEqual({ tag: 'aside', speaker: 'ada', expression: 'smug', text: 'She oiled it yesterday.' });
         expect(view.state.epilogue.lines[1]).toEqual({ tag: 'aside', speaker: 'ada', expression: 'pleased', text: 'About time.' });
     });
+
+    it('sends the roll check with its exact keys on turns and while the GM writes, and nothing sealed beside it', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        const card = state.choices.offered[1];
+        const check = {
+            die: 'd100', rating: 30, modifiers: [{ source: 'band:easy', value: 15 }], target: 45, chance: 45, clamped: false,
+            critTo: 1, failFrom: 98, margin: 3, dice: [42], kept: 0, edge: null, sealed: card.sealed, secret: 'MARKER-NEW-STATE-FIELD',
+        };
+        const keys = ['chance', 'clamped', 'critTo', 'dice', 'die', 'edge', 'failFrom', 'kept', 'margin', 'modifiers', 'rating', 'target'];
+        state.phase = 'narrating';
+        state.current = { turn: 1, choiceId: card.id, roll: 42, target: 45, outcome: 'PARTIAL SUCCESS', skill: 'notice', check, sealed: card.sealed };
+        const writing = publicCampaign(campaignFor(), world, state).state.pendingCheck;
+        expect(Object.keys(writing).sort()).toEqual([...keys, 'choiceId', 'outcome', 'roll', 'skill', 'turn'].sort());
+        expect(writing).toMatchObject({ turn: 1, choiceId: card.id, roll: 42, outcome: 'PARTIAL SUCCESS', target: 45, dice: [42] });
+
+        state.phase = 'awaiting-choice';
+        state.current = null;
+        state.turns = [{ n: 1, roll: 42, target: 45, outcome: 'PARTIAL SUCCESS', narration: 'The lamp flickers.', check }, { n: 2, roll: 7, target: 40, outcome: 'SUCCESS', narration: 'Old turn.' }];
+        const view = publicCampaign(campaignFor(), world, state);
+        expect(view.state.pendingCheck).toBeUndefined();
+        expect(Object.keys(view.state.turns[0].check).sort()).toEqual(keys);
+        expect(view.state.turns[1]).not.toHaveProperty('check');
+        expect(leakedMarkers(view)).toEqual([]);
+        expect(JSON.stringify(view)).not.toContain('"sealed"');
+    });
 });

@@ -221,6 +221,18 @@ describe('Table Studio schema', () => {
         expect(codeOf(() => checkUiProfileFile({ ...file, schema: 'bk.ui/1' }))).toBe('bad_ui_profile');
     });
 
+    it('defaults the dice theatre to the grand roll and reads the old animated die as it', () => {
+        expect(resolveUi(defaultUi()).plaques.diceTheatre).toBe('grand-roll');
+        expect(UI_FIELDS.plaques.diceTheatre.values).toEqual(['grand-roll', 'quick-die', 'crisp-stamp', 'instant']);
+        const old = resolveUi({ preset: 'full-bleed', overrides: { plaques: { diceTheatre: 'animated-die' } } });
+        expect(old.plaques.diceTheatre).toBe('grand-roll');
+        const quick = resolveUi({ preset: 'full-bleed', overrides: { plaques: { diceTheatre: 'quick-die' } } });
+        expect(quick.plaques.diceTheatre).toBe('quick-die');
+        expect(applyPerfCaps(old, { reducedMotion: true }).values.plaques.diceTheatre).toBe('crisp-stamp');
+        expect(applyPerfCaps(quick, { perf: 'lite' }).values.plaques.diceTheatre).toBe('crisp-stamp');
+        expect(applyPerfCaps(old, { perf: 'full' }).values.plaques.diceTheatre).toBe('grand-roll');
+    });
+
     it('caps craft for device performance when drawing, never the saved look', () => {
         const values = resolveUi({ preset: 'full-bleed', overrides: { surface: { grain: true } } });
         const lite = applyPerfCaps(values, { perf: 'lite' });

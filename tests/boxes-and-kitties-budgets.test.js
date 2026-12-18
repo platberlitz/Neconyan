@@ -103,9 +103,23 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 1,160 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,216 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1160 * KIB);
+        expect(total).toBeLessThanOrEqual(1216 * KIB);
+    });
+
+    test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('components', 'dice-theatre.js'))).toBeLessThanOrEqual(10 * KIB);
+        expect(size(path.join('shared', 'dice-path.js'))).toBeLessThanOrEqual(1.5 * KIB);
+        expect(size(path.join('shared', 'check-labels.js'))).toBeLessThanOrEqual(2 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['components/dice-theatre.js', 'shared/dice-path.js', 'shared/check-labels.js', 'views/roll-gate.js', 'components/roll-card.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        const table = fs.readFileSync(path.join(modeRoot, 'views', 'table.js'), 'utf8');
+        expect(table).toMatch(/import\('\.\/roll-gate\.js'\)/);
+        expect(table).toMatch(/import\('\.\.\/components\/roll-card\.js'\)/);
     });
 
     test('keeps the lazy story request follower under 3.25 KiB and out of every eager graph', () => {

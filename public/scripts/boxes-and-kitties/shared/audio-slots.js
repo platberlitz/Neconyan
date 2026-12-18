@@ -110,6 +110,9 @@ export function cuesForEvent(type, data = {}, { fewer = false } = {}) {
             add(OUTCOME_CUES[String(data.outcome || '').toUpperCase()], 650);
             break;
         }
+        case 'roll-shake': add('dice-shake'); break;
+        case 'roll-land': add('dice-land'); break;
+        case 'roll-stamp': add(OUTCOME_CUES[String(data.outcome || '').toUpperCase()]); break;
         case 'choose': add('choice-confirm'); break;
         case 'choices': add('choice-deal'); break;
         case 'tap': add('ui-tap'); break;

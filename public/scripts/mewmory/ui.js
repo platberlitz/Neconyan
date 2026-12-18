@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261217-bk-persona-sprites-and-clues';
+        style.href = 'css/mewmory.css?v=20261218-bk-adventure-items-and-rolls';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
