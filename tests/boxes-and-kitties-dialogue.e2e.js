@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, goToChoicesPage, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, goToChoicesPage, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
@@ -610,6 +610,113 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             await expect.poll(async () => (await stored(app)).state.table?.story?.dialogueReplies, { timeout: 15000 }).toBe('written');
             await expect(written).toHaveAttribute('aria-pressed', 'true');
             expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(false);
+            expect(errors).toEqual([]);
+        });
+
+        test(`Chromium ${device}: the conversation view fits every Table Studio layout and Classic scroll`, async ({ app }, info) => {
+            test.setTimeout(600000);
+            const { page } = await openAccount(app, { phone });
+            const errors = errorsOf(page);
+            await openMode(page);
+            await beginCampaign(page, { phone, tier: 'alley-cat', length: 'standard' });
+            await seedTalk(app, page, phone);
+            await openTalk(page, phone, device, info);
+            const studio = async () => {
+                await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+                await press(page, page.locator(`${ROOT} .bk-menu .bk-studio-open`), phone);
+                await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
+            };
+            const back = async () => {
+                await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+                await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+                await waitForChoices(page);
+                await settleCssTransitions(page);
+            };
+            const check = async name => {
+                await expect(page.locator(`${ROOT} .bk-talk .bk-talk-lines`)).toBeVisible({ timeout: 15000 });
+                await goToChoicesPage(page, phone);
+                await settleCssTransitions(page);
+                expect(await layoutProblems(page), `${name} layout problems`).toEqual([]);
+                await screenshot(page, info, `dialogue-${device}-layout-${name}`);
+                // Each part is brought into view the way a person scrolls to it, then hit-tested at its
+                // centre, so a part hidden under the stage, the tab bar or another panel fails.
+                const parts = await page.evaluate(root => {
+                    const tabs = document.querySelector(`${root} .bk-tabs`);
+                    const floor = tabs && tabs.getClientRects().length ? tabs.getBoundingClientRect().top : innerHeight;
+                    const talk = document.querySelector(`${root} .bk-talk`);
+                    const box = talk.getBoundingClientRect();
+                    const targets = [
+                        ...[...talk.querySelectorAll('.bk-talk-line')].map(node => ['line', node]),
+                        ['leave', talk.querySelector('.bk-talk-leave')],
+                        ['show', talk.querySelector('.bk-talk-show')],
+                        ['pips', talk.querySelector('.bk-talk-pips')],
+                        ...[...talk.querySelectorAll('.bk-talk-own button')].filter(node => node.getClientRects().length).map(node => ['own action', node]),
+                    ];
+                    return {
+                        wide: document.documentElement.scrollWidth > innerWidth + 1,
+                        talkInside: box.left >= -0.5 && box.right <= innerWidth + 0.5,
+                        sideways: [...talk.querySelectorAll('*')].filter(node => node.getClientRects().length
+                            && (node.getBoundingClientRect().right > box.right + 0.5 || node.getBoundingClientRect().left < box.left - 0.5)).map(node => node.className),
+                        targets: targets.map(([kind, node]) => {
+                            node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+                            const rect = node.getBoundingClientRect();
+                            const x = rect.left + rect.width / 2;
+                            const y = rect.top + rect.height / 2;
+                            const hit = document.elementFromPoint(x, y);
+                            const pips = kind === 'pips' ? [...node.querySelectorAll('span')].map(pip => {
+                                const r = pip.getBoundingClientRect();
+                                const style = getComputedStyle(pip);
+                                return r.width >= 8 && r.height >= 8 && style.visibility === 'visible' && Number(style.opacity) > 0.5;
+                            }) : [];
+                            return {
+                                kind,
+                                height: rect.height,
+                                inView: rect.top >= -0.5 && rect.bottom <= floor + 0.5 && rect.left >= -0.5 && rect.right <= innerWidth + 0.5,
+                                onTop: Boolean(hit && (hit === node || node.contains(hit))),
+                                pips,
+                            };
+                        }),
+                    };
+                }, ROOT);
+                expect(parts.wide, `${name} no sideways page scroll`).toBe(false);
+                expect(parts.talkInside, `${name} the conversation stays inside the screen`).toBe(true);
+                expect(parts.sideways, `${name} nothing in the conversation sticks out sideways`).toEqual([]);
+                expect(parts.targets.filter(target => target.kind === 'line').length, `${name} line plaques`).toBeGreaterThan(0);
+                for (const target of parts.targets) {
+                    expect(target.inView, `${name} ${target.kind} scrolls into view`).toBe(true);
+                    expect(target.onTop, `${name} ${target.kind} is not covered`).toBe(true);
+                    if (phone && target.kind !== 'pips') expect(target.height, `${name} ${target.kind} tap target`).toBeGreaterThanOrEqual(44);
+                }
+                const pipRow = parts.targets.find(target => target.kind === 'pips');
+                expect(pipRow.pips.length, `${name} patience pips`).toBe((await stored(app)).state.adventure.talk.max);
+                expect(pipRow.pips.every(Boolean), `${name} every pip is visible`).toBe(true);
+            };
+
+            for (const preset of ['phantom-stage', 'cinema-dock', 'standing-stage', 'casebook-column', 'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'storybook-folio', 'tactical-minimal']) {
+                await studio();
+                await openStudioTab(page, 'layout', phone);
+                const target = page.locator(`${ROOT} .bk-studio-target-btn[data-bk-target='${device}']`);
+                if (await target.getAttribute('aria-pressed') !== 'true') await press(page, target, phone);
+                const card = page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='${preset}']`);
+                await card.scrollIntoViewIfNeeded();
+                await press(page, card, phone);
+                await expect(card).toHaveAttribute('aria-pressed', 'true');
+                await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
+                await back();
+                await check(preset);
+            }
+            // Classic scroll on the device's default layout.
+            await studio();
+            await openStudioTab(page, 'layout', phone);
+            const home = page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='${phone ? 'phantom-stage' : 'storybook-folio'}']`);
+            await home.scrollIntoViewIfNeeded();
+            await press(page, home, phone);
+            await openStudioTab(page, 'stage-type', phone);
+            await press(page, page.locator(`${ROOT} .bk-studio-field[data-bk-field='type.flow'] .bk-studio-segment[data-bk-value='scroll']`), phone);
+            await back();
+            await expect(page.locator(ROOT)).toHaveAttribute('data-bk-flow', 'scroll');
+            await check('scroll');
+            expect((await stored(app)).state.mode, 'the talk stayed open throughout').toBe('dialogue');
             expect(errors).toEqual([]);
         });
     }
