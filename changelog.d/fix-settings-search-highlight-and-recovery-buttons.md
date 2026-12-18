@@ -1,1 +1,0 @@
-Searching your settings now highlights matches with a soft accent tint that stays readable in every theme and **Shell Style**, and the repair buttons in **Repair transferred data** now use the accent fill, with a visible edge on secondary buttons in **Slate Flat**.
