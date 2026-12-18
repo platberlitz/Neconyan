@@ -6,6 +6,7 @@ import { resolveEffects } from './effects.js';
 import { activeWard, holdsEdge, isKeyItem, quickState } from './adventure.js';
 import { healActor, removeBattleStatus } from './battle-math.js';
 import { encounterTie } from './battle.js';
+import { cardCheck } from './battle-deck.js';
 import { battleItemFits } from './free-action-adjudicator.js';
 import { PlayError } from './play-error.js';
 import { applyPreview } from './preview.js';
@@ -246,11 +247,36 @@ function sealCtx(state, game, set, index) {
 const SEALED_FIELDS = ['target', 'chance', 'modifiers', 'sealed'];
 
 /**
+ * The same for a Battle round's cards: the same ids, the same round, only
+ * their shown odds, so they match what the player's check will roll now
+ * that a primer, an Edge or a remedy is in play. The round resolves every
+ * check afresh either way; this keeps the numbers on the cards honest.
+ */
+function resealBattle(after, game) {
+    const battle = after.battle;
+    const pc = battle?.actors?.pc;
+    if (!pc || battle.result) return null;
+    const changed = [];
+    for (const offered of after.choices?.offered || []) {
+        if (!offered.card || !Number.isInteger(offered.target)) continue;
+        const fresh = cardCheck({ battle, sheet: after.sheet, pc, tierId: game.tierId, card: offered.card, adventure: after.adventure });
+        const edge = fresh.edge ?? null;
+        const same = fresh.target === offered.target && fresh.chance === offered.chance
+            && JSON.stringify(fresh.modifiers) === JSON.stringify(offered.modifiers) && edge === (offered.edge ?? null);
+        if (!same) changed.push({ id: offered.id, target: fresh.target, chance: fresh.chance, modifiers: fresh.modifiers, edge });
+    }
+    if (!changed.length) return null;
+    const set = after.choices?.set ?? 0;
+    return { type: 'choices.resealed', turn: after.turn, data: { turn: after.turn, set, round: battle.round, choices: changed } };
+}
+
+/**
  * Seals the offered cards again against the state after an item use, and
  * returns a choices.resealed event for the cards whose odds or rows moved.
  */
 export function resealOffered(after, game) {
-    if (after.mode === 'battle' || after.mode === 'dialogue' || after.phase !== 'awaiting-choice') return null;
+    if (after.mode === 'dialogue' || after.phase !== 'awaiting-choice') return null;
+    if (after.mode === 'battle') return resealBattle(after, game);
     const set = after.choices?.set ?? 0;
     const changed = [];
     for (const card of after.choices?.offered || []) {

@@ -1,3 +1,4 @@
+import { activeEdge, primedModifiers } from './adventure.js';
 import { skillRating } from './character.js';
 import { pickIndex } from './dice.js';
 import { powerPositionModifier, powerUsable, positionModifier } from './battle-ai.js';
@@ -86,7 +87,12 @@ function againstFoe(foe) {
  * Seals a card into a choice: target and chance from the same rule the
  * resolver uses, so the card never promises other numbers.
  */
-export function cardCheck({ battle, sheet, pc, tierId, card }) {
+/**
+ * A card's odds as the round will roll them. With `adventure` (the
+ * campaign's adventure branch), held primed bonuses join the modifiers and
+ * an Edge or Setback rides on the card, as the player's check will take them.
+ */
+export function cardCheck({ battle, sheet, pc, tierId, card, adventure = null }) {
     const frame = battle.frame;
     if (card.noCheck) return { target: null, chance: 100, modifiers: [] };
     const foe = card.targetId ? battle.actors[card.targetId] : null;
@@ -97,8 +103,11 @@ export function cardCheck({ battle, sheet, pc, tierId, card }) {
         ? positionModifier(pc, card.style, frame)
         : (card.type === 'power' ? powerPositionModifier(pc, (pc.powers || []).find(entry => entry.id === card.powerId), frame) : null);
     if (position) extra.push(position);
+    const primed = adventure ? { adventure } : null;
+    if (primed) extra.push(...primedModifiers(primed, card.skill));
     const { target, modifiers } = pcTarget({ sheet, actor: pc, skill: card.skill, band, tierId, extra });
-    return { target, chance: partyChance(target, tierId), modifiers, band };
+    const edge = primed ? activeEdge(primed) : null;
+    return { target, chance: partyChance(target, tierId), modifiers, band, ...(edge ? { edge } : {}) };
 }
 
 function situationalCards(battle, ctx) {
@@ -280,7 +289,7 @@ function variantCardsFor(battle, pc, primaryCard, groupId) {
 }
 
 function sealCard(battle, { sheet, pc, tierId, ctx }, card, index) {
-    const check = cardCheck({ battle, sheet, pc, tierId, card });
+    const check = cardCheck({ battle, sheet, pc, tierId, card, adventure: ctx.adventure ?? null });
     const { text, extra, noCheck, ...rest } = card;
     return {
         id: deckChoiceId(ctx.turn, battle.round, ctx.set, index),
@@ -295,6 +304,7 @@ function sealCard(battle, { sheet, pc, tierId, ctx }, card, index) {
         target: check.target,
         chance: check.chance,
         modifiers: check.modifiers,
+        ...(check.edge ? { edge: check.edge } : {}),
     };
 }
 

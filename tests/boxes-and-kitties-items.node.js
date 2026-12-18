@@ -278,6 +278,53 @@ describe('Boxes & Kitties items, any time', () => {
         assert.equal(verb(out.state, game, 't2', 'use').reason, 'No quick use left this round');
         assert.equal(verb(out.state, game, 'rope', 'combine').reason, 'Not in the middle of a fight');
     });
+
+    it('a primer in a battle seals the round\'s cards again, so the shown odds are the odds the check rolls', () => {
+        const { game, state: start } = adventureGame();
+        let state = grant(start, game, [thing('brew', 'Strong brew', 'boost-15'), thing('lucky', 'Lucky die', 'luck-die')]);
+        state = startBattle({ game, state }, 'quay-wreckers');
+        const before = structuredClone(state.choices);
+        const checked = before.offered.filter(card => card.card && Number.isInteger(card.target));
+        assert.ok(checked.length > 0, 'the round deals checked cards');
+        assert.ok(checked.every(card => !card.modifiers.some(mod => String(mod.source).startsWith('primed:'))));
+        const out = act(state, game, { verb: 'use', itemKey: 'brew' });
+        assert.ok(out.resealed, 'the battle cards are sealed again');
+        assert.equal(out.resealed.data.round, state.battle.round);
+        const after = out.state;
+        assert.deepEqual(after.choices.offered.map(card => card.id), before.offered.map(card => card.id), 'the same cards');
+        assert.deepEqual(after.battle.deck, before.battle?.deck ?? state.battle.deck, 'no new deal');
+        for (const card of after.choices.offered) {
+            const old = before.offered.find(entry => entry.id === card.id);
+            if (!Number.isInteger(old.target)) {
+                assert.equal(card.target, old.target, `${card.id} has no check`);
+                continue;
+            }
+            assert.ok(card.modifiers.some(mod => mod.source === 'primed:brew' && mod.value === 15), card.id);
+            // +15, inside the target floor and ceiling.
+            assert.ok(card.target > old.target && card.target <= Math.min(TARGET_MAX, old.target + 15), card.id);
+            assert.ok(card.chance > old.chance, card.id);
+        }
+        assert.equal(resealOffered(after, game), null, 'the new numbers are what a fresh seal gives');
+        // The check the round rolls is the check the card showed, and it spends the primer.
+        const card = after.choices.offered.find(entry => Number.isInteger(entry.target) && entry.card?.type !== 'power');
+        const chosen = tm.choose(after, game, { seq: after.seq, choiceId: card.id });
+        const round = chosen.events.find(event => event.type === 'battle.round-resolved');
+        const pcCheck = round.data.actions.find(action => action?.check && action.check.modifiers?.some(mod => mod.source === 'primed:brew'));
+        assert.ok(pcCheck, 'the player\'s check carries the primer');
+        assert.equal(pcCheck.check.target, card.target);
+        const spent = commit(after, chosen.events, game);
+        assert.deepEqual(spent.adventure.primed, []);
+        // A luck die: the next round's cards carry the Edge, and the stale round's reseal is ignored.
+        const told = commit(spent, tm.turnJob(spent, game).events, game);
+        assert.equal(told.mode, 'battle', 'the fight goes on to round two');
+        assert.equal(told.phase, 'awaiting-choice');
+        assert.equal(told.battle.round, state.battle.round + 1);
+        const lucky = act(told, game, { verb: 'use', itemKey: 'lucky' });
+        const odds = lucky.state.choices.offered.filter(entry => Number.isInteger(entry.target));
+        assert.ok(odds.length && odds.every(entry => entry.edge === 'edge'), 'the round\'s cards carry the Edge');
+        const stale = commit(told, [{ ...out.resealed, data: { ...out.resealed.data, turn: told.turn, set: told.choices.set } }], game);
+        assert.deepEqual(stale.choices.offered, told.choices.offered, 'an older round never changes this round\'s cards');
+    });
 });
 
 async function startServer(t) {

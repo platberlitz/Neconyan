@@ -129,6 +129,8 @@ export const ADVENTURE_HANDLERS = {
     'choices.resealed'(state, data) {
         // Swaps the numbers on the same cards. Never a new deal, so no reroll comes back.
         if (data.turn !== state.turn || data.set !== state.choices?.set) return state;
+        // A Battle round's cards are sealed again only within that round.
+        if (data.round !== undefined && data.round !== state.battle?.round) return state;
         const fresh = new Map(list(data.choices).map(choice => [choice?.id, choice]));
         for (const card of list(state.choices?.offered)) {
             const next = fresh.get(card.id);
