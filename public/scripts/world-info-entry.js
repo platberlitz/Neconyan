@@ -16,6 +16,7 @@ export const newWorldInfoEntryDefinition = {
     disable: { default: false, type: 'boolean' },
     ignoreBudget: { default: false, type: 'boolean' },
     agentBlacklisted: { default: false, type: 'boolean' },
+    excludeNaturalActivation: { default: false, type: 'boolean' },
     excludeRecursion: { default: false, type: 'boolean' },
     preventRecursion: { default: false, type: 'boolean' },
     matchPersonaDescription: { default: false, type: 'boolean' },

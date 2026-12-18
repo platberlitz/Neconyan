@@ -26935,5 +26935,10 @@
   "The Chat Completion preset manager is unavailable.": "O gerenciador de presets do Chat Completion não está disponível.",
   "Deep Swipe cannot run while Prompt Inspector is on.": "O Deep Swipe não pode ser executado enquanto o Prompt Inspector estiver ativado.",
   "Turn it off by clicking \"Stop Inspecting\" in the wand menu, then try again.": "Desative-o clicando em “Parar inspeção” no menu da varinha e tente novamente.",
-  "Can be used to automatically activate Quick Replies": "Pode ser usado para executar automaticamente as respostas rápidas"
+  "Can be used to automatically activate Quick Replies": "Pode ser usado para executar automaticamente as respostas rápidas",
+  "Icon": "Ícone",
+  "Snapshots": "Snapshots",
+  "Add Custom Model": "Adicionar modelo personalizado",
+  "Add Custom Voice": "Adicionar voz personalizada",
+  "None of the card sites could be reached.": "Não foi possível acessar nenhum dos sites de cards."
 }

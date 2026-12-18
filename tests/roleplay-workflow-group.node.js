@@ -366,6 +366,46 @@ test('members marked away in the saved scene are not picked for a server group r
         /not distinct enabled members/);
 });
 
+test('a bare \'all\' does not call the whole group, but \'all of you\' calls every present member', async t => {
+    const speakers = options => prepared(t, options).request.group.speakers.map(speaker => speaker.avatar);
+    assert.deepEqual(speakers({ text: 'all good, thanks' }), ['Nova.png']);
+    assert.deepEqual(speakers({ text: 'What do all of you think?' }), ['Nova.png', 'Other.png']);
+    assert.deepEqual(speakers({ text: 'What do all of you think?', scene: records => {
+        records[0].chat_metadata = { group_scene: { away: ['Other.png'], location: '', whisper_to: [] } };
+    } }), ['Nova.png']);
+});
+
+test('server group replies keep each speaker to their own lines with the instruction and Chat Completion stops', async t => {
+    const f = prepared(t);
+    assert.deepEqual(f.request.group.speakers.map(speaker => [speaker.name, speaker.ownLines, speaker.stops]), [
+        ['Nova', ['Other'], ['\nOther:']], ['Other', ['Nova'], ['\nNova:']],
+    ]);
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    assert.deepEqual(getJob(f.dirs, childOf(f, 0)).intent.request.ephemeralStops, ['\nOther:']);
+    const count = { value: 0 };
+    await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.', check: options => {
+        assert.match(promptOf(options), /write only as Nova\. [^\]]* Never write dialogue, actions or thoughts for Other, User; end the reply when it is someone else's turn\.\]/);
+        assert.deepEqual(options.ephemeralStops, ['\nOther:']);
+    } }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    await f.completeCandidate(1, { avatar: 'Other.png', name: 'Other', modelOverride: 'fixture-override', reply: 'Other replies.', check: options => {
+        assert.match(promptOf(options), /Never write dialogue, actions or thoughts for Nova, User;/);
+        assert.deepEqual(options.ephemeralStops, ['\nNova:']);
+    } }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
+
+    const off = prepared(t, { groupSettings: { keep_own_lines: false } });
+    assert.ok(off.request.group.speakers.every(speaker => !speaker.ownLines && !speaker.stops));
+    updateJob(off.dirs, off.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(off.context())).waiting, true);
+    assert.equal(getJob(off.dirs, childOf(off, 0)).intent.request.ephemeralStops, undefined);
+    await off.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.', check: options => {
+        assert.doesNotMatch(promptOf(options), /Never write dialogue/);
+        assert.deepEqual(options.ephemeralStops, []);
+    } }, { value: 0 });
+});
+
 test('a whispered server group turn is answered by the members it is for, privately', async t => {
     const f = prepared(t, { text: 'Psst, a word in private.', scene: records => {
         records[0].chat_metadata = { group_scene: { away: [], location: '', whisper_to: ['Nova.png'] } };
@@ -431,6 +471,33 @@ for (const generationMode of [1, 2]) test(`joined-cards mode ${generationMode} l
     const apart = await replyPrompt(['Other.png']);
     assert.ok(apart.includes('Nova card'));
     assert.ok(!apart.includes('Second member'), 'an away member\'s card should stay out of the joined prompt');
+});
+
+for (const generationMode of [0, 1]) test(`a server group reply in mode ${generationMode} uses the chat's scenario, then the group's, then the card's`, async t => {
+    const cards = { prompts: [...controls.prompts, { identifier: 'scenario', marker: true, system_prompt: true }],
+        prompt_order: [{ character_id: 100001, order: [...controls.prompt_order[0].order, { identifier: 'scenario', enabled: true }] }] };
+    const promptOf = options => options.messages.map(message => String(message.content)).join('\n');
+    const replyPrompt = async (groupSettings, chatScenario = '') => {
+        const f = prepared(t, { generationMode, promptControls: cards, forcedAvatars: ['Nova.png'], groupSettings,
+            novaCard: { name: 'Nova', scenario: 'Nova card scenario', data: { name: 'Nova', scenario: 'Nova card scenario' } },
+            otherCard: { name: 'Other', scenario: 'Other card scenario', data: { name: 'Other', scenario: 'Other card scenario' } },
+            scene: records => { if (chatScenario) records[0].chat_metadata = { scenario: chatScenario }; } });
+        updateJob(f.dirs, f.jobId, { state: 'running' });
+        assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+        let prompt = '';
+        await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.',
+            check: options => { prompt = promptOf(options); } }, { value: 0 });
+        return prompt;
+    };
+    const card = await replyPrompt({});
+    assert.ok(card.includes('Nova card scenario'));
+    assert.equal(card.includes('Other card scenario'), generationMode === 1, 'joined cards still join scenarios without a group scenario');
+    const group = await replyPrompt({ scenario: 'A harbour tavern in late autumn.' });
+    assert.ok(group.includes('A harbour tavern in late autumn.'));
+    assert.ok(!group.includes('card scenario'), 'the group scenario replaces the cards');
+    const chat = await replyPrompt({ scenario: 'A harbour tavern in late autumn.' }, 'This chat moves to the lighthouse.');
+    assert.ok(chat.includes('This chat moves to the lighthouse.'));
+    assert.ok(!chat.includes('harbour tavern') && !chat.includes('card scenario'), 'the chat scenario wins over the group and the cards');
 });
 
 for (const generationMode of [0, 1]) test(`a dual card in a server group reply mode ${generationMode} fills the cast macros from each speaker card`, async t => {

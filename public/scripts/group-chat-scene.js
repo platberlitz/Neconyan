@@ -73,7 +73,48 @@ export function buildOwnLinesReminder(speakerName, otherNames, userName = '') {
     return ` Never write dialogue, actions or thoughts for ${others.join(', ')}; end the reply when it is someone else's turn.`;
 }
 
+/**
+ * Stop strings for one group speaker: the other members' `\nName:` lines after the existing stops, when Keep own lines is on.
+ * Shared by the page and the server so both cut a reply at the same names.
+ * @param {object} group Group record
+ * @param {string[]} memberNames Member names
+ * @param {string} speakerName Current speaker
+ * @param {string[]} [existing] Stop strings already chosen
+ * @param {number} [limit] Provider stop limit
+ * @returns {string[]}
+ */
+export function buildGroupSpeakerStops(group, memberNames, speakerName, existing = [], limit = 0) {
+    if (!isKeepOwnLinesEnabled(group)) return Array.isArray(existing) ? existing : [];
+    return appendGroupSpeakerStops(existing, getOtherMemberNames(memberNames, speakerName), limit);
+}
+
+const WHOLE_GROUP_ADDRESS = /(^|[^\p{L}\p{N}_])(?:everyone|everybody|you\s+all|y['’]?all|all\s+of\s+you)([^\p{L}\p{N}_]|$)/iu;
+
+/**
+ * Whether a message speaks to the whole group ('everyone', 'all of you'), so every present member answers.
+ * A bare 'all' ('all good, thanks') does not count.
+ * @param {string} text Message text
+ * @returns {boolean}
+ */
+export function isAddressedToEntireGroup(text) {
+    return WHOLE_GROUP_ADDRESS.test(String(text || ''));
+}
+
 export const GROUP_DIRECTOR_STRATEGY = 4;
+
+/**
+ * A group's activation strategy. Groups saved without one use Scene Director, the default for new groups;
+ * a saved strategy, including 0 (Natural order), is kept.
+ * @param {object|null|undefined} group Group record
+ * @returns {number}
+ */
+export function getGroupActivationStrategy(group) {
+    const value = group?.activation_strategy;
+    if (value === undefined || value === null || value === '') return GROUP_DIRECTOR_STRATEGY;
+    const strategy = Number(value);
+    return Number.isInteger(strategy) && strategy >= 0 ? strategy : GROUP_DIRECTOR_STRATEGY;
+}
+
 export const GROUP_DIRECTOR_TIMEOUT_DEFAULT_SECONDS = 30;
 export const GROUP_DIRECTOR_TIMEOUT_MIN_SECONDS = 1;
 export const GROUP_DIRECTOR_TIMEOUT_MAX_SECONDS = 300;

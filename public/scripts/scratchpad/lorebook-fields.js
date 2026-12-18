@@ -71,6 +71,9 @@ export const LOREBOOK_EDITABLE_FIELDS = Object.freeze([
     ...LOREBOOK_ACTIVATION_FIELDS,
 ]);
 
+// Storage keys a proposal can never set or clear: edits keep the entry's own value.
+export const LOREBOOK_PRESERVED_FIELDS = Object.freeze(['agentBlacklisted', 'excludeNaturalActivation', 'characterFilter']);
+
 // Proposal field name -> storage key on a World Info entry (public/scripts/world-info-entry.js).
 export const LOREBOOK_STORAGE_KEY = Object.freeze({
     title: 'comment',

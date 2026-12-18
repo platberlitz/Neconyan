@@ -91,8 +91,12 @@ import {
     initWorldInfo,
     charUpdatePrimaryWorld,
     charSetAuxWorlds,
+    getWorldInfoNaturalSettings,
 } from './scripts/world-info.js';
+import { createNaturalReplyLore, getNaturalReplyHistory, isNaturalActivationOn, NATURAL_REPLY_EXTRA_KEY } from './scripts/world-info-natural.js';
+import { CARD_ENTRY_EXCLUSIONS_KEY, getCardEntryExclusions } from './scripts/world-info-card-exclusions.js';
 import { buildWorldInfoScanChat, substituteWorldInfoGreeting } from './scripts/world-info-scan-chat.js';
+import { getGroupScenario, resolveGroupScenario } from './scripts/group-chat-options.js';
 
 import {
     groups,
@@ -685,6 +689,7 @@ export let chat = [];
  */
 export let swipeState = SWIPE_STATE.NONE;
 let chatSaveTimeout = null;
+let pendingNaturalReplyLore = null;
 let pendingChatSave = null;
 let debouncedChatSave = null;
 let chatSaveQueue = Promise.resolve();
@@ -8899,7 +8904,9 @@ export function getCharacterCardFieldsLazy({ chid = undefined, messages = chat }
         scenario: () => {
             if (groupCardsLazy) return groupCardsLazy.scenario;
             if (!character) return '';
-            const scenarioText = chat_metadata.scenario || character.scenario || '';
+            // In a group, the group's scenario sits between the chat's own and the card's.
+            const group = selected_group ? groups.find(item => item.id === selected_group) : null;
+            const scenarioText = resolveGroupScenario(chat_metadata.scenario, getGroupScenario(group), character.scenario);
             return baseChatReplace(scenarioText.trim());
         },
         mesExamples: () => {
@@ -10552,6 +10559,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     const onAbort = () => requestController?.abort(externalSignal.reason);
     const stopStream = () => activeStream?.onStopStreaming();
     if (!dryRun) {
+        if (!depth && !isAuxiliaryGeneration) pendingNaturalReplyLore = null;
         signal = requestController.signal;
         externalSignal?.addEventListener('abort', onAbort, { once: true });
         requestController.signal.addEventListener('abort', stopStream, { once: true });
@@ -11236,8 +11244,12 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             trigger: GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal',
         };
         const nativeGenerationContext = !dryRun && type !== 'quiet' ? getAgentGenerationContext() : null;
-        const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, storyRetryPrefix ? { ...globalScanData, expandPrompt } : globalScanData, nativeGenerationContext);
+        const naturalRequest = getNaturalWorldInfoRequest({ type, dryRun, depth, isImpersonate, isAuxiliaryGeneration, preserveLastMessage, signal });
+        const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries, natural } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, storyRetryPrefix ? { ...globalScanData, expandPrompt } : globalScanData, nativeGenerationContext, naturalRequest ? { natural: naturalRequest } : {});
         if (!isCurrent()) return;
+        if (naturalRequest) {
+            pendingNaturalReplyLore = { chatId: getCurrentChatId(), entries: natural?.accepted ?? [], choice: natural?.choice ?? null };
+        }
         setExtensionPrompt(inject_ids.QUIET_PROMPT, '', extension_prompt_types.IN_PROMPT, 0, true);
 
         // Add message example WI
@@ -18752,6 +18764,120 @@ function rememberManualChatRename({ avatarId, groupId, newFileName } = {}) {
     return false;
 }
 
+const NATURAL_REPLY_GENERATION_TYPES = new Set(['normal', 'continue', 'swipe', 'regenerate']);
+
+/**
+ * Builds the natural activation request for a real reply scan, or null when
+ * this generation must not draw natural lore (dry runs, tool-call
+ * continuations, impersonation, auxiliary and quiet generations).
+ */
+function getNaturalWorldInfoRequest({ type, dryRun, depth, isImpersonate, isAuxiliaryGeneration, preserveLastMessage, signal }) {
+    const generationType = type || 'normal';
+    if (dryRun || depth || isImpersonate || isAuxiliaryGeneration || !NATURAL_REPLY_GENERATION_TYPES.has(generationType)) return null;
+    const settings = getWorldInfoNaturalSettings();
+    if (!isNaturalActivationOn(settings)) return null;
+    // A plain regenerate has already removed the reply it replaces.
+    const trigger = generationType === 'regenerate' && !preserveLastMessage ? 'normal' : generationType;
+    const { recentKeys, reuseKeys, reuseChoice } = getNaturalReplyHistory(chat, { trigger, settings });
+    return { settings, recentKeys, reuseKeys, reuseChoice, choose: request => chooseNaturalLore(request, settings, signal) };
+}
+
+const NATURAL_CHOICE_TOAST_DELAY_MS = 300;
+const naturalChoiceWarnedAt = new Map();
+
+/**
+ * 'Let AI choose' for one reply, with a 'Choosing lore for this reply...' toast and a Cancel
+ * button. A failure never stops the reply: it goes ahead without natural lore.
+ * @param {object} request From buildNaturalChooserRequest.
+ * @param {object} settings
+ * @param {AbortSignal|null} signal The reply's own signal (Stop).
+ */
+async function chooseNaturalLore(request, settings, signal) {
+    const controller = new AbortController();
+    const stop = () => controller.abort(signal?.reason);
+    signal?.addEventListener('abort', stop, { once: true });
+    if (signal?.aborted) stop();
+    let toast = null;
+    let cancelledByUser = false;
+    const showTimer = setTimeout(() => {
+        if (controller.signal.aborted) return;
+        const label = escapeHtml(t`Choosing lore for this reply...`);
+        const cancel = escapeHtml(t`Cancel`);
+        toast = toastr.info(`<span class="neconyan-natural-choice-label">${label}</span><button type="button" class="menu_button neconyan-natural-choice-cancel">${cancel}</button>`,
+            '', { timeOut: 0, extendedTimeOut: 0, escapeHtml: false, tapToDismiss: false, closeButton: false, toastClass: 'toast neconyan-natural-choice-toast' });
+        toast?.find?.('.neconyan-natural-choice-cancel').on('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelledByUser = true;
+            controller.abort(new DOMException('Cancelled', 'AbortError'));
+        });
+    }, NATURAL_CHOICE_TOAST_DELAY_MS);
+    try {
+        const { requestNaturalChoiceFromBrowser } = await import('./scripts/world-info-natural-client.js');
+        const outcome = await requestNaturalChoiceFromBrowser(request, {
+            settings, signal: controller.signal, getHeaders: getRequestHeaders, sendWithConnection: sendNaturalChoiceWithConnection,
+        });
+        if (!outcome.ok && !cancelledByUser && !signal?.aborted) warnNaturalChoiceFailure(outcome);
+        return outcome;
+    } finally {
+        clearTimeout(showTimer);
+        signal?.removeEventListener('abort', stop);
+        // The Cancel button keeps focus after a click, and toastr leaves a focused toast open.
+        if (toast) toastr.clear(toast, { force: true });
+    }
+}
+
+function warnNaturalChoiceFailure(outcome) {
+    const now = Date.now();
+    if (now - (naturalChoiceWarnedAt.get(outcome.reason) ?? 0) < 60000) return;
+    naturalChoiceWarnedAt.set(outcome.reason, now);
+    const message = outcome.reason === 'timeout'
+        ? t`Choosing lore took too long, so this reply goes ahead without it.`
+        : outcome.reason === 'unavailable' && outcome.message
+            ? outcome.message
+            : t`Lore could not be chosen for this reply, so it goes ahead without it.`;
+    toastr.warning(message, t`Natural activation`);
+}
+
+/**
+ * Sends a 'Let AI choose' request through the browser's own connection, for connections the
+ * server cannot call itself (Text Completion profiles and main connections).
+ */
+async function sendNaturalChoiceWithConnection(messages, { settings, signal, maxTokens }) {
+    if (settings?.modelSource === 'profile' && settings.profileId) {
+        const service = getContext().ConnectionManagerRequestService;
+        if (!service) throw Object.assign(new Error('Connection Manager is not available.'), { reason: 'unavailable' });
+        const result = await service.sendRequest(settings.profileId, messages, maxTokens, {
+            extractData: true, includePreset: false, stream: false, signal,
+        });
+        return typeof result === 'string' ? result : String(result?.content ?? '');
+    }
+    const result = await generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false, signal, cacheScope: 'auxiliary' });
+    return typeof result === 'string' ? result : String(result?.content ?? '');
+}
+
+/**
+ * Records the natural lore accepted for a reply once it has actually arrived.
+ * Stopped or failed replies never emit MESSAGE_RECEIVED, so they record nothing.
+ */
+function initNaturalReplyLoreRecording() {
+    eventSource.makeFirst(event_types.MESSAGE_RECEIVED, (messageId) => {
+        const pending = pendingNaturalReplyLore;
+        pendingNaturalReplyLore = null;
+        if (!pending || pending.chatId !== getCurrentChatId()) return;
+        const message = chat[Number(messageId)];
+        if (!message || message.is_user || message.is_system) return;
+        const record = createNaturalReplyLore(pending.entries, pending.choice);
+        message.extra = message.extra && typeof message.extra === 'object' ? message.extra : {};
+        message.extra[NATURAL_REPLY_EXTRA_KEY] = record;
+        const swipeExtra = message.swipe_info?.[message.swipe_id]?.extra;
+        if (swipeExtra && typeof swipeExtra === 'object') swipeExtra[NATURAL_REPLY_EXTRA_KEY] = structuredClone(record);
+    });
+    eventSource.on(event_types.GENERATION_STOPPED, () => {
+        pendingNaturalReplyLore = null;
+    });
+}
+
 function initChatAutoNaming() {
     const schedule = () => chatAutoNamer.schedule();
     const restart = () => {
@@ -20641,6 +20767,7 @@ async function openCharacterWorldPopup() {
     });
 
     let extrasPicker = null;
+    const stopExclusionCount = bindCharacterWorldExclusions(template, chid);
     const popup = new Popup(template, POPUP_TYPE.TEXT, '', {
         onOpen: function () {
             primarySelect.on('change', handlePrimaryWorldSelect);
@@ -20657,10 +20784,49 @@ async function openCharacterWorldPopup() {
         },
         onClose: function () {
             extrasPicker?.close();
+            stopExclusionCount?.();
         },
     });
 
     await popup.show();
+}
+
+/**
+ * The 'Excluded entries' part of the Link to Lorebook dialog: its count, and the button that
+ * opens the picker (world-info-natural-ui.js, loaded on first use).
+ * @param {JQuery<HTMLElement>} template
+ * @param {number|string|undefined} chid
+ * @returns {() => void} Stops following saved changes
+ */
+function bindCharacterWorldExclusions(template, chid) {
+    const section = template.find('.character_world_exclusions');
+    if (!section.length) return () => {};
+    const avatar = menu_type == 'create' ? '' : String(characters[chid]?.avatar ?? '');
+    const badge = section.find('.character_world_exclusion_count');
+    const button = section.find('.character_world_exclusions_button');
+    const update = () => {
+        const count = avatar ? getCardEntryExclusions(world_info?.[CARD_ENTRY_EXCLUSIONS_KEY], avatar).length : 0;
+        badge.text(String(count)).attr('data-count', String(count));
+    };
+    update();
+    section.find('.character_world_exclusions_create_hint').prop('hidden', Boolean(avatar));
+    button.prop('disabled', !avatar).toggleClass('disabled', !avatar);
+    button.on('click', async () => {
+        if (!avatar || button.prop('disabled')) return;
+        button.prop('disabled', true);
+        try {
+            const { openCardEntryExclusionPicker } = await import('./scripts/world-info-natural-ui.js');
+            await openCardEntryExclusionPicker({ chid });
+        } catch (error) {
+            console.error('Could not open the excluded entries picker', error);
+            toastr.error(t`Excluded entries could not be opened. Reload the page and try again.`);
+        } finally {
+            button.prop('disabled', false);
+            update();
+        }
+    });
+    globalThis.addEventListener('neconyan:card-exclusions-updated', update);
+    return () => globalThis.removeEventListener('neconyan:card-exclusions-updated', update);
 }
 
 function openAlternateGreetings() {
@@ -23322,6 +23488,7 @@ jQuery(async function () {
     });
 
     initChatAutoNaming();
+    initNaturalReplyLoreRecording();
     registerBackgroundMemoryHandler({ release: releaseBackgroundChatView });
 
     $('#chat_auto_label_current').on('click', async function (e) {

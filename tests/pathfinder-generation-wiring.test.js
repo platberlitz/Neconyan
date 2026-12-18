@@ -92,6 +92,8 @@ function createHost({ agentsExtension = false } = {}) {
         // This harness runs the real host generation flow without the Neconyan
         // server lane, so the Stage 9 funnel reports that it has no named workflow.
         nativeRoleplayWorkflowFor: async () => null,
+        // Natural lore activation is not under test here: no generation draws natural lore.
+        getNaturalWorldInfoRequest: () => null,
         AbortController, AbortSignal, structuredClone, console,
         eventSource: events, event_types,
         resolveGenerationUiLockState, resolveGenerationUnblockState, resolveStopGenerationState,

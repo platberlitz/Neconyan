@@ -35,8 +35,35 @@ import { activeRoleplayAuthorNote, isWorldInfoAuthorNoteActive, selectRoleplayPr
 import { evaluateCharacterPurrks } from '../purrks.js';
 import { blankUnheardGroupRecords, groupViewerMissedLines } from './roleplay-group-scene.js';
 import { groupSceneCardMembers } from '../../public/scripts/group-chat-visibility.js';
+import { getGroupScenario, resolveGroupScenario } from '../../public/scripts/group-chat-options.js';
 import { getCharacterChatName } from '../character-names.js';
 import { getCastNames } from '../../public/scripts/character-cast.js';
+import { createWorldInfoCardContext, getWorldInfoScanRejection } from '../../public/scripts/world-info-eligibility.js';
+import { getCardExcludedEntryKeys, normalizeCardEntryExclusions } from '../../public/scripts/world-info-card-exclusions.js';
+import { getNaturalReplyHistory, isValidNaturalSnapshot, normalizeNaturalSettings } from '../../public/scripts/world-info-natural.js';
+
+/**
+ * Captures this card's hard lore exclusions and the natural activation inputs for one reply.
+ * @param {object} settings Merged saved settings and World Info settings.
+ * @param {string} avatar Speaking card.
+ * @param {object[]} records Saved chat records after the header.
+ * @param {string} trigger Generation trigger.
+ */
+function captureWorldInfoPolicy(settings, avatar, records, trigger) {
+    const natural = normalizeNaturalSettings(settings.world_info_natural);
+    const excludedEntries = getCardExcludedEntryKeys(normalizeCardEntryExclusions(settings.world_info?.cardEntryExclusions), avatar);
+    const { recentKeys, reuseKeys, reuseChoice } = getNaturalReplyHistory(records, { trigger, settings: natural });
+    return { excludedEntries, natural: { settings: natural, recentKeys, reuseKeys, ...(reuseChoice ? { reuseChoice } : {}) } };
+}
+
+/** Strictly checks a captured World Info policy before a scan trusts it. */
+export function isValidWorldInfoPolicy(value) {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value)
+        && Object.keys(value).sort().join() === 'excludedEntries,natural'
+        && Array.isArray(value.excludedEntries) && value.excludedEntries.length <= 5000
+        && value.excludedEntries.every(key => typeof key === 'string' && key.length > 0 && key.length <= 1000)
+        && isValidNaturalSnapshot(value.natural));
+}
 
 /**
  * Adds active Purrk text after a card field. Without Purrks the field stays exactly as saved,
@@ -549,7 +576,8 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
                 alternateGreetings: character.data?.data?.alternate_greetings ?? character.data?.alternate_greetings ?? [] },
             promptSettings: Object.fromEntries(['instruct', 'context', 'sysprompt', 'collapse_newlines', 'strip_examples', 'token_padding', 'user_prompt_bias']
                 .filter(key => settings.power_user?.[key] !== undefined).map(key => [key, structuredClone(settings.power_user[key])])),
-            groupPrompt: group?.generation_mode ? { mode: group.generation_mode, prefix: group.generation_mode_join_prefix ?? '',
+            groupPrompt: group?.generation_mode ? { mode: group.generation_mode, ...(getGroupScenario(group) ? { scenario: getGroupScenario(group) } : {}),
+                prefix: group.generation_mode_join_prefix ?? '',
                 suffix: group.generation_mode_join_suffix ?? '', members: members.filter(member => cardMembers.includes(member.avatar)).map(member => {
                     const memberPurrks = evaluateCharacterPurrks(member.card.data ?? member.card, {
                         chatMetadata: saved.records[0].chat_metadata,
@@ -620,6 +648,7 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
             ...(speech ? { speech } : {}),
             ...(captions ? { captions } : {}),
             names, settings: scanSettings,
+            worldInfoPolicy: captureWorldInfoPolicy(settings, avatar, saved.records.slice(1), trigger),
             bookHashes: Object.fromEntries(Object.entries(selected).map(([name, value]) => [name, value.hash])),
             bookEvidence: Object.fromEntries(Object.entries(selected).map(([name, value]) =>
                 [name, { rawHash: value.rawHash, physical: value.physical }])),
@@ -636,7 +665,8 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
                 personaDescription: persona.description,
                 characterDepthPrompt: depthPrompt,
                 creatorNotes: character.data?.data?.creator_notes ?? character.data?.creator_notes ?? '',
-                scenario: saved.records[0].chat_metadata?.scenario || character.data?.data?.scenario || character.data?.scenario || '',
+                scenario: resolveGroupScenario(saved.records[0].chat_metadata?.scenario, getGroupScenario(group),
+                    character.data?.data?.scenario || character.data?.scenario || ''),
                 characterTags, inject,
             } };
         if (!Number.isSafeInteger(maxContext) || maxContext < 1 || Buffer.byteLength(JSON.stringify(snapshot)) > 2 * 1024 * 1024) {
@@ -694,6 +724,7 @@ export function assertRoleplayWorldInfoCurrent(base, snapshot) {
     if (!Object.hasOwn(snapshot, 'groupMembers')) delete captured.groupMembers;
     if (!Object.hasOwn(snapshot, 'groupHistoryRestricted')) delete captured.groupHistoryRestricted;
     if (!Object.hasOwn(snapshot, 'chatFollowHash')) delete captured.chatFollowHash;
+    if (!Object.hasOwn(snapshot, 'worldInfoPolicy')) delete captured.worldInfoPolicy;
     if (!Object.hasOwn(snapshot, 'macroPolicyVersion')) {
         delete captured.macroPolicyVersion;
         delete captured.browserMacros;
@@ -719,7 +750,18 @@ export function assertRoleplayWorldInfoCurrent(base, snapshot) {
     }
 }
 
-export async function prepareRoleplayWorldInfo(base, snapshot, { random = Math.random, onEntriesLoaded, onScan, macros, promptChat, chatLength, promptGlobal, promptInjections = [], vectorEntries = [], capturedNow = false } = {}) {
+/**
+ * `natural` lets this scan introduce lore (a real reply), and `naturalChoose` asks the 'Let AI
+ * choose' model for it. `keywordPolicy` and `retrievedKeys` come from Pawthfinder's selection
+ * for the same reply (see scanWorldInfo).
+ */
+export async function prepareRoleplayWorldInfo(base, snapshot, { random = Math.random, onEntriesLoaded, onScan, macros, promptChat, chatLength, promptGlobal, promptInjections = [], vectorEntries = [], capturedNow = false, natural = false,
+    naturalChoose = null, keywordPolicy = null, retrievedKeys = [] } = {}) {
+    if (Object.hasOwn(snapshot ?? {}, 'worldInfoPolicy') && !isValidWorldInfoPolicy(snapshot.worldInfoPolicy)) {
+        throw roleplayError('ROLEPLAY_INVALID', 'The saved lorebook policy is invalid.', 409);
+    }
+    // Snapshots accepted before card exclusions and natural activation keep their original scan.
+    const policy = snapshot?.worldInfoPolicy ?? null;
     // A caller that captured this exact snapshot synchronously just before this
     // call does not need a second full capture at the start. The check after the
     // asynchronous scan still runs, so an edit during preparation is refused.
@@ -801,7 +843,11 @@ export async function prepareRoleplayWorldInfo(base, snapshot, { random = Math.r
         chatLength: chatLength ?? promptChat?.length ?? snapshot.chatLength ?? snapshot.chat.length, metadata: snapshot.metadata,
         settings: snapshot.settings, global: { ...global, inject: [...global.inject, ...promptInjections], characterFile: snapshot.characterFile,
             ...(external.length ? { external } : {}) },
-        maxContext: snapshot.maxContext, countTokens: count, substitute, random, onScan, transform });
+        maxContext: snapshot.maxContext, countTokens: count, substitute, random, onScan, transform,
+        excludedEntries: policy?.excludedEntries ?? [], keywordPolicy, retrievedKeys,
+        natural: policy ? { ...policy.natural, run: natural === true, ...(typeof naturalChoose === 'function' ? { choose: naturalChoose } : {}) } : null });
+    const cardContext = createWorldInfoCardContext({ characterFile: snapshot.characterFile,
+        tags: snapshot.global.characterTags, excludedEntries: policy?.excludedEntries ?? [] });
     const outputText = [result.worldInfoBefore, result.worldInfoAfter,
         ...result.EMEntries.map(entry => entry.content), ...result.WIDepthEntries.flatMap(entry => entry.entries),
         ...result.ANBeforeEntries, ...result.ANAfterEntries, ...Object.values(result.outletEntries).flat()].join('\n');
@@ -817,12 +863,14 @@ export async function prepareRoleplayWorldInfo(base, snapshot, { random = Math.r
         ...(promptInjections.length ? { promptInjectionsHash: roleplayHash(promptInjections) } : {}),
         ...(snapshot.vectors ? { vectorEntriesHash: roleplayHash(vectorEntries) } : {}),
         boundLore: [...new Set([...snapshot.names.chat, ...snapshot.names.character, ...snapshot.names.global])]
-            .flatMap(name => Object.values(selected[name].data.entries).filter(entry => !entry.disable).map(entry => ({
-                book: name,
-                title: String(entry.comment ?? '').trim() || String(Array.isArray(entry.key) && entry.key[0] || entry.uid),
-                content: String(entry.content ?? ''),
-                entry,
-            }))),
+            .flatMap(name => Object.entries(selected[name].data.entries)
+                .filter(([key, entry]) => !getWorldInfoScanRejection({ ...entry, uid: entry.uid ?? key }, cardContext, name))
+                .map(([, entry]) => ({
+                    book: name,
+                    title: String(entry.comment ?? '').trim() || String(Array.isArray(entry.key) && entry.key[0] || entry.uid),
+                    content: String(entry.content ?? ''),
+                    entry,
+                }))),
         activeLore: result.activated.map(({ title, content }) => ({ title, content })),
         timedBaseline: roleplayHash(snapshot.metadata.timedWorldInfo ?? {}) };
 }

@@ -114,7 +114,8 @@ export async function saveSummaryMemoryContent(content, options = {}) {
             await updateEntry(previous.bookName, previous.uid, formatSummaryContent(nextContent, previous.significance), previous.title || undefined, {
                 title: previous.title,
                 content: formatSummaryContent(previous.content, previous.significance),
-            }, getToolWriteOptions(previous.bookName, { ...options, isCurrent }));
+            // A user's own summary edit is not a tool call, so no card restriction applies.
+            }, getToolWriteOptions(previous.bookName, { cardScope: null, ...options, isCurrent }));
         } catch (error) {
             if (error.code === 'PATHFINDER_ENTRY_CHANGED' && state === previous) detachSummaryMemoryBook(previous.bookName);
             throw error;

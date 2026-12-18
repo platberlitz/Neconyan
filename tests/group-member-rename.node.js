@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { renameGroupMemberFields, renameGroupSceneRecords } from '../public/scripts/group-member-rename.js';
 import { canGroupMemberSee, readGroupScene } from '../public/scripts/group-chat-visibility.js';
 
-test('a renamed member keeps their mute, role and model', () => {
+test('a renamed member keeps their mute, role, model and chattiness', () => {
     const group = {
         members: ['kit.png', 'mira.png'],
         disabled_members: ['kit.png'],
         member_roles: { 'kit.png': 'narrator' },
         member_models: { 'kit.png': 'model-a', 'mira.png': 'model-b' },
+        member_talkativeness: { 'kit.png': 0.7 },
     };
     const changes = renameGroupMemberFields(group, 'kit.png', 'kat.png');
     assert.deepEqual(changes, {
@@ -16,6 +17,7 @@ test('a renamed member keeps their mute, role and model', () => {
         disabled_members: ['kat.png'],
         member_roles: { 'kat.png': 'narrator' },
         member_models: { 'mira.png': 'model-b', 'kat.png': 'model-a' },
+        member_talkativeness: { 'kat.png': 0.7 },
     });
     assert.deepEqual(group.members, ['kit.png', 'mira.png'], 'the input group is not changed');
     assert.deepEqual(renameGroupMemberFields(group, 'other.png', 'new.png'), {});

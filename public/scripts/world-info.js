@@ -12,7 +12,12 @@ import { getTagKeyForEntity } from './tags.js';
 import { debounce_timeout } from './constants.js';
 import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
 export { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
-import { isKeywordActivationSuppressed } from './world-info-policy.js';
+import { composeKeywordActivationPolicies, isEntryRetrievedElsewhere, isKeywordActivationSuppressed } from './world-info-policy.js';
+import { createWorldInfoCardContext, getWorldInfoScanRejection, worldInfoEntryIdentityKey } from './world-info-eligibility.js';
+import { CARD_ENTRY_EXCLUSIONS_KEY, getCardExcludedEntryKeys, getEntryTitle, isEntryInExclusions, normalizeCardEntryExclusions, removeCardFromExclusions, removeEntryFromExclusions, renameCardInExclusions, updateEntryTitleInExclusions } from './world-info-card-exclusions.js';
+import { moveEntryInCardExclusions } from './world-info-natural-ui-core.js';
+import { applyNaturalIntroduction, collectNaturalPool, createNaturalKeywordPolicy, normalizeNaturalSettings, selectNaturalEntries } from './world-info-natural.js';
+import { resolveNaturalChoice } from './world-info-natural-chooser.js';
 import { hasEditableWorldInfoId } from './world-info-entry-id.js';
 import { splitWorldInfoKeywords, tokenizeWorldInfoKeywords } from './world-info-keywords.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
@@ -112,6 +117,7 @@ export let world_info_use_group_scoring = false;
 export let world_info_character_strategy = world_info_insertion_strategy.character_first;
 export let world_info_budget_cap = 0;
 export let world_info_max_recursion_steps = 0;
+export let world_info_natural = normalizeNaturalSettings();
 /** @type {Map<string, {timer: ReturnType<typeof setTimeout>, data: object, snapshot: object, revision?: string|null}>} */
 const pendingWorldInfoSaves = new Map();
 /** @type {Map<string, Promise<string>>} */
@@ -896,7 +902,137 @@ export function getWorldInfoSettings() {
         world_info_budget_cap,
         world_info_use_group_scoring,
         world_info_max_recursion_steps,
+        world_info_natural: structuredClone(world_info_natural),
     };
+}
+
+export function getWorldInfoNaturalSettings() {
+    return structuredClone(world_info_natural);
+}
+
+export function updateWorldInfoNaturalSettings(patch) {
+    world_info_natural = normalizeNaturalSettings({ ...world_info_natural, ...(patch && typeof patch === 'object' ? patch : {}) });
+    saveSettingsDebounced();
+    if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('neconyan:world-info-natural-changed'));
+    return getWorldInfoNaturalSettings();
+}
+
+/**
+ * Opens Lorebooks on the global Natural activation settings, expanded and in view. Pawthfinder's
+ * settings link here, because natural activation belongs to the lorebook activation settings.
+ */
+export async function openWorldInfoNaturalActivation() {
+    openWorldInfoCharacterPanelTab();
+    // The shell moves the global settings into a 'Lorebook settings' disclosure when Lorebooks
+    // first shows, so wait for the panel and that move before opening anything.
+    const ready = () => {
+        const panel = document.getElementById('WorldInfo');
+        const drawer = document.getElementById('wiNaturalActivation');
+        const wrapped = !globalThis.NeconyanShell || document.getElementById('wiTopBlock')?.dataset.neconyanNativeDisclosure === 'true';
+        return panel instanceof HTMLElement && panel.getClientRects().length > 0 && drawer?.closest('#WorldInfo') === panel && wrapped;
+    };
+    try {
+        await waitUntilCondition(ready, 5000, 50);
+    } catch {
+        return false;
+    }
+    const drawer = document.getElementById('wiNaturalActivation');
+    const settings = drawer.closest('details');
+    if (settings instanceof HTMLDetailsElement) settings.open = true;
+    const toggle = drawer.querySelector(':scope > .inline-drawer-toggle');
+    const content = drawer.querySelector(':scope > .inline-drawer-content');
+    if (content instanceof HTMLElement && getComputedStyle(content).display === 'none' && toggle instanceof HTMLElement) toggle.click();
+    // Its controls load with their module on first open; a choice made before they are wired would be lost.
+    await waitUntilCondition(() => drawer.getAttribute('data-natural-ready') === 'true', 10000, 50).catch(() => {});
+    drawer.scrollIntoView({ block: 'start' });
+    if (toggle instanceof HTMLElement) toggle.focus({ preventScroll: true });
+    return true;
+}
+
+export function getCardEntryExclusionStore() {
+    return normalizeCardEntryExclusions(structuredClone(world_info?.[CARD_ENTRY_EXCLUSIONS_KEY]));
+}
+
+let cardEntryExclusionSaveChain = Promise.resolve();
+
+/**
+ * Saves account-level card exclusions. They live beside charLore rather than inside it, because
+ * charLore records are pruned when a card's extra books are emptied.
+ */
+export function updateCardEntryExclusions(mutator) {
+    const owner = world_info;
+    const operation = cardEntryExclusionSaveChain.then(async () => {
+        if (owner !== world_info) throw new Error('The active settings changed. Try again.');
+        const previous = structuredClone(owner[CARD_ENTRY_EXCLUSIONS_KEY]);
+        const current = getCardEntryExclusionStore();
+        const next = normalizeCardEntryExclusions(typeof mutator === 'function' ? mutator(current) : mutator);
+        if (JSON.stringify(next) === JSON.stringify(current)) return current;
+        owner[CARD_ENTRY_EXCLUSIONS_KEY] = next;
+        try {
+            if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('Excluded entries could not be saved.');
+            if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('neconyan:card-exclusions-updated'));
+            return getCardEntryExclusionStore();
+        } catch (error) {
+            if (owner === world_info) {
+                if (previous === undefined) delete owner[CARD_ENTRY_EXCLUSIONS_KEY];
+                else owner[CARD_ENTRY_EXCLUSIONS_KEY] = previous;
+            }
+            throw error;
+        }
+    });
+    cardEntryExclusionSaveChain = operation.catch(() => {});
+    return operation;
+}
+
+/**
+ * Applies a change made elsewhere (a rename or a delete) to the card exclusions. A failure is
+ * reported but never fails or holds up the operation that caused it.
+ * @param {(store: object) => object} mutator
+ * @returns {Promise<void>}
+ */
+async function followCardEntryExclusions(mutator) {
+    try {
+        await updateCardEntryExclusions(mutator);
+    } catch (error) {
+        console.warn('[WI] Excluded entries could not follow a change.', error);
+        toastr.warning(t`Excluded entries could not be updated. Check them in Link to Lorebook.`);
+    }
+}
+
+const cardExclusionTitleTimers = new Map();
+
+/**
+ * Keeps a remembered exclusion title in step with an edit of the entry's title, after typing pauses.
+ * @param {string} book
+ * @param {string|number} uid
+ * @param {object} entry
+ */
+function scheduleCardExclusionTitleSync(book, uid, entry) {
+    const key = worldInfoEntryIdentityKey(book, uid);
+    if (!key || !entry || !isEntryInExclusions(world_info?.[CARD_ENTRY_EXCLUSIONS_KEY], book, uid)) return;
+    clearTimeout(cardExclusionTitleTimers.get(key));
+    cardExclusionTitleTimers.set(key, setTimeout(() => {
+        cardExclusionTitleTimers.delete(key);
+        void followCardEntryExclusions(store => updateEntryTitleInExclusions(store, book, uid, getEntryTitle(entry)));
+    }, debounce_timeout.relaxed));
+}
+
+/**
+ * Card context for one generation: the speaking card's filename, tags and excluded entries.
+ * @param {number|string|null} [chid]
+ */
+export function getWorldInfoCardContext(chid = this_chid) {
+    const character = chid === undefined || chid === null ? null : characters[Number(chid)];
+    const avatar = String(character?.avatar ?? '');
+    const tagKey = character ? getTagKeyForEntity(character) : null;
+    const tagMap = getContext()?.tagMap ?? {};
+    const tags = Array.isArray(tagMap?.[tagKey]) ? tagMap[tagKey] : [];
+    return createWorldInfoCardContext({
+        avatar,
+        characterFile: avatar ? avatar.replace(/\.[^/.]+$/, '') : getCharaFilename(),
+        tags,
+        excludedEntries: avatar ? getCardExcludedEntryKeys(getCardEntryExclusionStore(), avatar) : [],
+    });
 }
 
 export function getNeconyanLorebookFolders() {
@@ -1062,12 +1198,13 @@ export const worldInfoCache = new StructuredCloneMap({ cloneOnGet: true, cloneOn
  * @param {boolean} isDryRun - If true, the function will not emit any events.
  * @param {WIGlobalScanData} globalScanData Chat independent context to be scanned
  * @param {object|null} [generationContext=null] Origin captured by the host before this scan
+ * @param {object} [options] Card context and natural activation request for a real reply scan
  * @returns {Promise<WIPromptResult>} The world info string and depth.
  */
-export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanData, generationContext = null) {
+export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanData, generationContext = null, options = {}) {
     let worldInfoString = '', worldInfoBefore = '', worldInfoAfter = '';
 
-    const activatedWorldInfo = await checkWorldInfo(chat, maxContext, isDryRun, globalScanData);
+    const activatedWorldInfo = await checkWorldInfo(chat, maxContext, isDryRun, globalScanData, options);
     worldInfoBefore = activatedWorldInfo.worldInfoBefore;
     worldInfoAfter = activatedWorldInfo.worldInfoAfter;
     worldInfoString = [worldInfoBefore, worldInfoAfter].filter(Boolean).join('\n');
@@ -1087,6 +1224,7 @@ export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanD
         anBefore: activatedWorldInfo.ANBeforeEntries ?? [],
         anAfter: activatedWorldInfo.ANAfterEntries ?? [],
         outletEntries: activatedWorldInfo.outletEntries ?? {},
+        natural: activatedWorldInfo.natural ?? null,
     };
 }
 
@@ -1117,6 +1255,8 @@ export function setWorldInfoSettings(settings, data) {
         world_info_use_group_scoring = Boolean(settings.world_info_use_group_scoring);
     if (settings.world_info_max_recursion_steps !== undefined)
         world_info_max_recursion_steps = Number(settings.world_info_max_recursion_steps);
+    world_info_natural = normalizeNaturalSettings(settings.world_info_natural);
+    if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('neconyan:world-info-natural-loaded'));
 
     // Migrate old settings
     if (world_info_budget > 100) {
@@ -3480,6 +3620,7 @@ export const originalWIDataKeyMap = {
     'outletName': 'extensions.outlet_name',
     'group': 'extensions.group',
     'agentBlacklisted': 'extensions.agent_blacklisted',
+    'excludeNaturalActivation': 'extensions.exclude_natural_activation',
 };
 
 /** Checks the state of the current search, and adds/removes the search sorting option accordingly */
@@ -3743,6 +3884,7 @@ function enableKeysInputHelper({ template, entry, entryPropName, name, data }) {
                 if (!noSave && desktopSelectedWorldInfoUid === Number(uid)) {
                     setWorldInfoDesktopEditorMeta(data.entries[uid]);
                 }
+                if (!noSave) scheduleCardExclusionTitleSync(name, uid, data.entries[uid]);
             }
         });
 
@@ -3789,6 +3931,7 @@ function enableKeysInputHelper({ template, entry, entryPropName, name, data }) {
                 if (!noSave && desktopSelectedWorldInfoUid === Number(uid)) {
                     setWorldInfoDesktopEditorMeta(data.entries[uid]);
                 }
+                if (!noSave) scheduleCardExclusionTitleSync(name, uid, data.entries[uid]);
             }
         });
         input.val(entry[entryPropName].join(', ')).trigger('input', { skipReset: true });
@@ -4200,7 +4343,7 @@ function renderWorldInfoEntryEditor(name, data, entry, targetOutlet, { desktop =
         field.append(field.find('.checkbox_label').removeClass('flexNoGap').detach());
     });
     const flags = $('<div class="neconyan-entry-flags"></div>');
-    for (const name of ['excludeRecursion', 'preventRecursion', 'delay_until_recursion', 'ignoreBudget', 'agentBlacklisted']) {
+    for (const name of ['excludeRecursion', 'preventRecursion', 'delay_until_recursion', 'ignoreBudget', 'agentBlacklisted', 'excludeNaturalActivation']) {
         flags.append(contentBlock.find(`input[name="${name}"]`).closest('label').detach());
     }
     flags.append(bottom.find('label').detach());
@@ -4605,6 +4748,19 @@ function renderWorldInfoEntryEditor(name, data, entry, targetOutlet, { desktop =
     });
     agentBlacklistedInput.prop('checked', entry.agentBlacklisted ?? false).trigger('input', { noSave: true });
 
+    const excludeNaturalInput = editTemplate.find('input[name="excludeNaturalActivation"]');
+    excludeNaturalInput.data('uid', entry.uid);
+    excludeNaturalInput.on('input', async function (_, options = {}) {
+        const uid = $(this).data('uid');
+        const value = $(this).prop('checked');
+        data.entries[uid].excludeNaturalActivation = value;
+        setWIOriginalDataValue(data, uid, 'extensions.exclude_natural_activation', data.entries[uid].excludeNaturalActivation);
+        if (!options.noSave) {
+            await saveWorldInfo(name, data);
+        }
+    });
+    excludeNaturalInput.prop('checked', entry.excludeNaturalActivation ?? false).trigger('input', { noSave: true });
+
     countTokensDebounced(counter, contentInput.val());
 
     editTemplate.find('.inline-drawer-content').css('display', 'none');
@@ -4657,6 +4813,7 @@ function buildWorldEntry(name, data, entry, options = {}) {
         if (desktopSelectedWorldInfoUid === Number(uid)) {
             setWorldInfoDesktopEditorMeta(data.entries[uid]);
         }
+        !noSave && scheduleCardExclusionTitleSync(name, uid, data.entries[uid]);
         !noSave && await saveWorldInfo(name, data);
     });
     commentInput.val(entry.comment).trigger('input', { skipReset: true, noSave: true });
@@ -4692,6 +4849,8 @@ function buildWorldEntry(name, data, entry, options = {}) {
             desktopSelectedWorldInfoUid = null;
         }
         await saveWorldInfo(name, data);
+        // A later entry that reuses this UID starts visible instead of inheriting the choice.
+        void followCardEntryExclusions(store => removeEntryFromExclusions(store, name, uid));
         updateEditor(navigation_option.previous);
     });
     headerTemplate.find('.move_entry_button').attr('data-uid', entry.uid).attr('data-current-world', name).on('click', async function (e) {
@@ -5986,12 +6145,28 @@ export async function getSortedEntries() {
  * @param {number} maxContext The maximum context size of the generation.
  * @param {boolean} isDryRun Whether to perform a dry run.
  * @param {WIGlobalScanData} globalScanData Chat independent context to be scanned
+ * @param {object} [options]
+ * @param {object} [options.cardContext] Card filter context from `getWorldInfoCardContext`.
+ * @param {{ settings?: object, recentKeys?: string[], reuseKeys?: string[]|null, reuseChoice?: object|null, chosenKeys?: string[]|null, random?: () => number, choose?: Function }|null} [options.natural]
+ *  Natural activation for a real reply scan. Left out for previews and helper scans. `choose` asks
+ *  the 'Let AI choose' model; when it fails, keywords that natural activation replaced count again.
  * @returns {Promise<WIActivated>} The world info activated.
  */
 //MARK: checkWorldInfo
-export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData = defaultGlobalScanData) {
+export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData = defaultGlobalScanData, options = {}) {
     const context = getContext();
     const buffer = new WorldInfoBuffer(chat, globalScanData);
+    const cardContext = options?.cardContext ?? getWorldInfoCardContext();
+    const naturalSettings = options?.natural?.settings ?? world_info_natural;
+    const naturalRequest = !isDryRun && options?.natural ? options.natural : null;
+    const naturalPolicy = createNaturalKeywordPolicy(naturalSettings, cardContext);
+    // Set when 'Let AI choose' fails: the reply then keeps the keywords natural activation replaced.
+    let naturalKeywordsRestored = false;
+    const naturalKeywordPolicy = composeKeywordActivationPolicies(entry => !naturalKeywordsRestored && naturalPolicy(entry));
+    /** @type {Set<object>} */
+    const naturalEntries = new Set();
+    /** @type {{ reason: string, selected: string[], accepted: string[], draws: number, choice?: object, failure?: string, keywordsRestored?: boolean }} */
+    const naturalResult = { reason: naturalRequest ? 'not_run' : 'off', selected: [], accepted: [], draws: 0 };
 
     console.debug(`[WI] --- START WI SCAN (on ${chat.length} messages, trigger = ${globalScanData.trigger})${isDryRun ? ' (DRY RUN)' : ''} ---`);
 
@@ -6030,7 +6205,10 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     timedEffects.checkTimedEffects();
 
     if (sortedEntries.length === 0) {
-        return { worldInfoBefore: '', worldInfoAfter: '', WIDepthEntries: [], EMEntries: [], ANBeforeEntries: [], ANAfterEntries: [], outletEntries: {}, allActivatedEntries: new Set() };
+        if (naturalRequest) {
+            naturalResult.reason = 'empty_pool';
+        }
+        return { worldInfoBefore: '', worldInfoAfter: '', WIDepthEntries: [], EMEntries: [], ANBeforeEntries: [], ANAfterEntries: [], outletEntries: {}, allActivatedEntries: new Set(), natural: naturalResult };
     }
 
     /** @type {number[]} Represents the delay levels for entries that are delayed until recursion */
@@ -6064,6 +6242,11 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
         // Loop and find all entries that can activate here
         let activatedNow = new Set();
+        // Entries that could still be introduced naturally on the first real reply pass
+        const naturalPass = Boolean(naturalRequest) && scanState === scan_state.INITIAL && count === 1;
+        const naturalOpen = [];
+        // Keyword entries only natural activation held back, which get their keywords back on an AI failure
+        const naturalDeferred = [];
 
         for (const entry of sortedEntries) {
             // Logging preparation
@@ -6095,34 +6278,11 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                 }
             }
 
-            // Check if this entry applies to the character or if it's excluded
-            if (entry.characterFilter && entry.characterFilter?.names?.length > 0) {
-                const nameIncluded = entry.characterFilter.names.includes(getCharaFilename());
-                const filtered = entry.characterFilter.isExclude ? nameIncluded : !nameIncluded;
-
-                if (filtered) {
-                    log('filtered out by character');
-                    continue;
-                }
-            }
-
-            if (entry.characterFilter && entry.characterFilter?.tags?.length > 0) {
-                const tagKey = getTagKeyForEntity(characters[Number(this_chid)]);
-
-                if (tagKey) {
-                    const tagMapEntry = context.tagMap[tagKey];
-
-                    if (Array.isArray(tagMapEntry)) {
-                        // If tag map intersects with the tag exclusion list, skip
-                        const includesTag = tagMapEntry.some((tag) => entry.characterFilter.tags.includes(tag));
-                        const filtered = entry.characterFilter.isExclude ? includesTag : !includesTag;
-
-                        if (filtered) {
-                            log('filtered out by tag');
-                            continue;
-                        }
-                    }
-                }
+            // Character filters and this card's own exclusions are hard vetoes
+            const scanRejection = getWorldInfoScanRejection(entry, cardContext);
+            if (scanRejection) {
+                log(`filtered out (${scanRejection})`);
+                continue;
             }
 
             const isSticky = timedEffects.isEffectActive('sticky', entry);
@@ -6187,14 +6347,19 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
             if (!Array.isArray(entry.key) || !entry.key.length) {
                 log('has no keys defined, skipped');
+                if (naturalPass) naturalOpen.push(entry);
                 continue;
             }
 
-            // Neconyan: an external policy (Pawthfinder) may veto keyword
-            // activation for entries it retrieves on its own. Constant, sticky,
+            // Neconyan: external policies (Pawthfinder retrieval, natural
+            // activation) may veto keyword activation. Constant, sticky,
             // decorated and externally activated entries are unaffected.
-            if (isKeywordActivationSuppressed(entry)) {
+            if (isKeywordActivationSuppressed(entry, naturalKeywordPolicy)) {
                 log('keyword activation suppressed by policy');
+                if (naturalPass) {
+                    naturalOpen.push(entry);
+                    if (!isKeywordActivationSuppressed(entry)) naturalDeferred.push(entry);
+                }
                 continue;
             }
 
@@ -6205,10 +6370,51 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                 substitute: substituteParams,
                 caseSensitive: world_info_case_sensitive,
                 wholeWords: world_info_match_whole_words,
-            })) continue;
+            })) {
+                if (naturalPass) naturalOpen.push(entry);
+                continue;
+            }
 
             activatedNow.add(entry);
             continue;
+        }
+
+        if (naturalPass) {
+            // Entries Pawthfinder already retrieves for this reply are not offered again.
+            const pool = collectNaturalPool(naturalOpen, { context: cardContext, recentKeys: naturalRequest.recentKeys, isBlocked: isEntryRetrievedElsewhere });
+            const ai = await resolveNaturalChoice({ pool, scanChat: chat, settings: naturalSettings, natural: naturalRequest });
+            const selection = selectNaturalEntries({
+                pool,
+                settings: naturalSettings,
+                random: naturalRequest.random ?? Math.random,
+                reuseKeys: naturalRequest.reuseKeys,
+                chosenKeys: ai.chosenKeys,
+            });
+            naturalResult.reason = selection.reason;
+            naturalResult.draws = selection.draws;
+            naturalResult.selected = selection.selected.map(item => item.key);
+            if (ai.choice) naturalResult.choice = ai.choice;
+            if (ai.failure) {
+                naturalResult.failure = ai.failure;
+                if (naturalDeferred.length) {
+                    naturalKeywordsRestored = true;
+                    naturalResult.keywordsRestored = true;
+                    for (const entry of naturalDeferred) {
+                        if (matchesWorldInfoEntry(entry, buffer.get(entry, scanState), {
+                            substitute: substituteParams,
+                            caseSensitive: world_info_case_sensitive,
+                            wholeWords: world_info_match_whole_words,
+                        })) {
+                            activatedNow.add(entry);
+                        }
+                    }
+                }
+            }
+            for (const item of selection.selected) {
+                naturalEntries.add(item.entry);
+                activatedNow.add(item.entry);
+            }
+            if (naturalEntries.size) console.debug('[WI] Natural activation selected', naturalResult.selected);
         }
 
         console.debug(`[WI] Search done. Found ${activatedNow.size} possible entries.`);
@@ -6421,12 +6627,15 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     // TODO (kingbri): Change to use WI Anchor positioning instead of separate top/bottom arrays
     [...allActivatedEntries.values()].sort(sortFn).forEach((entry) => {
         const regexDepth = entry.position === world_info_position.atDepth ? (entry.depth ?? DEFAULT_DEPTH) : null;
-        const content = getRegexedString(entry.content, regex_placement.WORLD_INFO, { depth: regexDepth, isMarkdown: false, isPrompt: true });
+        const regexed = getRegexedString(entry.content, regex_placement.WORLD_INFO, { depth: regexDepth, isMarkdown: false, isPrompt: true });
 
-        if (!content) {
+        if (!regexed) {
             console.debug(`[WI] Entry ${entry.uid}`, 'skipped adding to prompt due to empty content', entry);
             return;
         }
+
+        // Naturally introduced lore carries a gentle note, kept out of the recursion text
+        const content = naturalEntries.has(entry) ? applyNaturalIntroduction(regexed, naturalSettings) : regexed;
 
         switch (entry.position) {
             case world_info_position.before:
@@ -6498,7 +6707,11 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     console.log(`[WI] ${isDryRun ? 'Hypothetically adding' : 'Adding'} ${allActivatedEntries.size} entries to prompt`, Array.from(allActivatedEntries.values()));
     console.debug(`[WI] --- DONE${isDryRun ? ' (DRY RUN)' : ''} ---`);
 
-    return { worldInfoBefore, worldInfoAfter, EMEntries, WIDepthEntries, ANBeforeEntries: ANTopEntries, ANAfterEntries: ANBottomEntries, outletEntries: WIOutletEntries, allActivatedEntries: new Set(allActivatedEntries.values()) };
+    naturalResult.accepted = [...naturalEntries]
+        .filter(entry => allActivatedEntries.has(entry))
+        .map(entry => worldInfoEntryIdentityKey(entry.world, entry.uid));
+
+    return { worldInfoBefore, worldInfoAfter, EMEntries, WIDepthEntries, ANBeforeEntries: ANTopEntries, ANAfterEntries: ANBottomEntries, outletEntries: WIOutletEntries, allActivatedEntries: new Set(allActivatedEntries.values()), natural: naturalResult };
 }
 
 /**
@@ -7433,6 +7646,11 @@ export async function moveWorldInfoEntry(sourceName, targetName, uid, { deleteOr
         await saveWorldInfo(sourceName, sourceData, true);
         console.debug(`[WI Move] Saved source lorebook '${sourceName}'.`);
 
+        if (deleteOriginal) {
+            // A moved entry keeps its card exclusions under its new book and UID.
+            void followCardEntryExclusions(store => moveEntryInCardExclusions(store, sourceName, entryUidString, targetName, newUid));
+        }
+
         console.log(`[WI Move] ${entryToMove.comment} ${deleteOriginal ? 'moved' : 'copied'} successfully to '${targetName}'.`);
 
         // Check if the currently viewed book in the editor is the source or target and reload it
@@ -7723,6 +7941,34 @@ export function initWorldInfo() {
         }
     });
 
+    // Natural activation controls load with their module the first time the section opens.
+    // The shell can restore the drawer as open before this runs, so an open drawer loads at once.
+    const naturalDrawer = document.getElementById('wiNaturalActivation');
+    let naturalControlsLoad = null;
+    const loadNaturalControls = () => {
+        naturalControlsLoad ??= import('./world-info-natural-ui.js')
+            .then(({ mountNaturalActivationControls }) => mountNaturalActivationControls(naturalDrawer))
+            .catch(error => {
+                naturalControlsLoad = null;
+                console.error('[WI] Could not load the natural activation settings', error);
+                toastr.error(t`Natural activation settings could not be loaded. Reload the page and try again.`);
+            });
+    };
+    $(naturalDrawer).on('inline-drawer-toggle', loadNaturalControls);
+    const naturalContent = naturalDrawer?.querySelector(':scope > .inline-drawer-content');
+    if (naturalContent instanceof HTMLElement && naturalContent.style.display !== 'none') {
+        loadNaturalControls();
+    }
+
+    // Card exclusions follow the card file they belong to.
+    eventSource.on(event_types.CHARACTER_RENAMED, (oldAvatar, newAvatar) => {
+        void followCardEntryExclusions(store => renameCardInExclusions(store, oldAvatar, newAvatar));
+    });
+    eventSource.on(event_types.CHARACTER_DELETED, (event) => {
+        const avatar = event?.character?.avatar;
+        if (avatar) void followCardEntryExclusions(store => removeCardFromExclusions(store, avatar));
+    });
+
     $('#world_button').on('click', async function (event) {
         const openSetWorldMenu = () => $('#char-management-dropdown').val($('#set_character_world').val()).trigger('change');
         const chid = $('#set_character_world').data('chid');
@@ -7784,15 +8030,11 @@ export function initWorldInfo() {
         assignLorebookToChat({ shiftKey: true, altKey: false });
     });
 
-    $('#group-chat-lorebook-dropdown').on('change', async function () {
-        const target = $(this.selectedOptions).attr('id');
-        $(this).prop('selectedIndex', 0);
+    $('#renameGroupButton').on('click', async function () {
+        await /** @type {any} */ (globalThis.NeconyanShell)?.renameOpenGroup?.();
+    });
 
-        if (target === 'renameGroupButton') {
-            await /** @type {any} */ (globalThis.NeconyanShell)?.renameOpenGroup?.();
-            return;
-        }
-
+    $('#group_chat_lorebook_link').on('click', async function () {
         await assignLorebookToChat({ shiftKey: true, altKey: false });
     });
 

@@ -2286,8 +2286,7 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_submit::after { c
 body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_submit > span { font-family: var(--mainFontFamily); font-size: 12px; font-weight: 500; }
 body.neconyan #right-nav-panel #rm_group_chats_block .group_member { grid-template-columns: 44px minmax(0, 1fr); gap: 8px; }
 body.neconyan #right-nav-panel #rm_group_chats_block .group_member :is(.avatar, .avatar img) { width: 44px; height: 44px; }
-body.neconyan #right-nav-panel #rm_group_chats_block .group_member > :is(.group_member_model, .queue_position, .group_member_icon) { grid-column: 1 / -1; }
-body.neconyan #right-nav-panel #rm_group_chats_block .group_member_model { display: block; }
+body.neconyan #right-nav-panel #rm_group_chats_block .group_member > :is(.queue_position, .group_member_icon) { grid-column: 1 / -1; }
 body.neconyan #right-nav-panel #rm_group_chats_block .queue_position { display: block; }
 body.neconyan #right-nav-panel #rm_group_chats_block .queue_position:empty { display: none; }
 body.neconyan #right-nav-panel #rm_group_chats_block .group_member_icon { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 4px; width: auto; min-width: 0; max-width: none; }

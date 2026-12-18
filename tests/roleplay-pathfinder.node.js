@@ -216,3 +216,21 @@ test('a saved first stage resumes after a known second-stage failure without rep
     assert.equal(filterCalls, 1);
     assert(readArtifact(f.f.scope.directories, f.jobId, 'provider:pathfinder-fixture:candidate'));
 });
+
+test('native retrieval never offers an entry whose character filter rejects the speaking card', async t => {
+    const f = prepared(t, { entries: {
+        12: { uid: 12, comment: 'Location: Observatory', key: ['never-activated'], content: 'The telescope is broken.' },
+        13: { uid: 13, comment: 'Location: Sealed Vault', key: ['vault'], content: 'Only another card knows the vault.',
+            characterFilter: { names: ['Other Card'], tags: [], isExclude: false } },
+        14: { uid: 14, comment: 'Faction: Nova Watchers', key: ['watchers'], content: 'Nova must not see the watchers.',
+            characterFilter: { names: ['Nova'], tags: [], isExclude: true } },
+    } });
+    const requests = [];
+    const names = ['["Manual",12] Location: Observatory', '["Manual",13] Location: Sealed Vault', '["Manual",14] Faction: Nova Watchers'];
+    await f.run(paidResponse(f, { candidate: JSON.stringify({ candidates: names }), filter: JSON.stringify({ selected: names }) }, requests));
+    assert.equal(requests.length, 2);
+    for (const request of requests) assert.doesNotMatch(JSON.stringify(request.messages), /Sealed Vault|Nova Watchers|another card|must not see/);
+    const retrieved = readArtifact(f.f.scope.directories, f.jobId, 'roleplay-pathfinder');
+    assert.deepEqual(retrieved.selected, [['Manual', 12]]);
+    assert.doesNotMatch(retrieved.prompt.content, /vault|watchers/i);
+});

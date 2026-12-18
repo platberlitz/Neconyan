@@ -82,8 +82,8 @@ class MiniMaxTtsProvider {
                 </select>
             </div>
             <div class="tts_block">
-                <input id="minimax_connect" class="menu_button" type="button" value="Connect" />
-                <input id="minimax_refresh" class="menu_button" type="button" value="Refresh" />
+                <input id="minimax_connect" class="menu_button" type="button" value="Connect" data-i18n="[value]Connect" />
+                <input id="minimax_refresh" class="menu_button" type="button" value="Refresh" data-i18n="[value]Refresh" />
             </div>
 
             <div class="tts_block">
@@ -152,7 +152,7 @@ class MiniMaxTtsProvider {
                     </select>
                 </div>
                 <div class="tts_block">
-                    <input id="minimax_add_custom_voice" class="menu_button" type="button" value="Add Custom Voice">
+                    <input id="minimax_add_custom_voice" class="menu_button" type="button" value="Add Custom Voice" data-i18n="[value]Add Custom Voice">
                 </div>
                 <div id="minimax_custom_voices_list" style="margin-top: 10px;"></div>
             </div>
@@ -167,7 +167,7 @@ class MiniMaxTtsProvider {
                     <input id="minimax_custom_model_name" type="text" class="text_pole" placeholder="Model Name"/>
                 </div>
                 <div class="tts_block">
-                    <input id="minimax_add_custom_model" class="menu_button" type="button" value="Add Custom Model">
+                    <input id="minimax_add_custom_model" class="menu_button" type="button" value="Add Custom Model" data-i18n="[value]Add Custom Model">
                 </div>
                 <div id="minimax_custom_models_list" style="margin-top: 10px;"></div>
             </div>

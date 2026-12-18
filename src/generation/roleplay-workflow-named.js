@@ -17,6 +17,7 @@
  */
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
 import { groupWhisperPrompt } from '../../public/scripts/group-chat-visibility.js';
+import { groupSpeakerContextPrompt } from './roleplay-workflow-groups.js';
 
 const ROLES = ['system', 'user', 'assistant'];
 const MAX_INSTRUCTION_BYTES = 20 * 1024;
@@ -188,8 +189,9 @@ export function roleplayWorkflowContributions(workflow, { speaker = null, speake
     const extensions = [];
     const instructions = [];
     if (speaker) {
-        const whisper = groupWhisperPrompt(speaker.worldInfo?.speakerNames?.user || 'User', speaker.whisper ?? []);
-        extensions.push({ key: `roleplay_group_speaker_${speakerIndex}`, content: [speaker.contextPrompt, whisper].filter(Boolean).join('\n'),
+        const userName = speaker.worldInfo?.speakerNames?.user || 'User';
+        const whisper = groupWhisperPrompt(userName, speaker.whisper ?? []);
+        extensions.push({ key: `roleplay_group_speaker_${speakerIndex}`, content: [groupSpeakerContextPrompt(speaker, userName), whisper].filter(Boolean).join('\n'),
             position: 0, depth: 0, role: 'system', scan: false });
     }
     if (workflow) {

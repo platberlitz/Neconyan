@@ -111,9 +111,10 @@ describe('Conversation Character default lorebooks', () => {
     function book(name, entries) {
         fs.writeFileSync(path.join(directories.worlds, `${name}.json`), JSON.stringify({ entries }));
     }
-    function saveSettings({ charLore = [], scan, globalSelect = [] } = {}) {
+    function saveSettings({ charLore = [], scan, globalSelect = [], tagMap, cardEntryExclusions } = {}) {
         fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({
-            world_info_settings: { world_info: { charLore, globalSelect }, ...scan },
+            ...(tagMap ? { tag_map: tagMap } : {}),
+            world_info_settings: { world_info: { charLore, globalSelect, ...(cardEntryExclusions ? { cardEntryExclusions } : {}) }, ...scan },
         }));
     }
     const capture = (text, extra = {}) => captureConversationLorebook({
@@ -200,6 +201,36 @@ describe('Conversation Character default lorebooks', () => {
         const result = await capture('hi');
         assert.match(result.text, /FOR-NOVA/);
         assert.doesNotMatch(result.text, /FOR-OTHER/);
+    });
+
+    test('tag filters use the card tags from the account tag map', async () => {
+        book('Main', {
+            0: entry(0, { constant: true, characterFilter: { tags: ['hero'], isExclude: false }, content: 'FOR-HEROES' }),
+            1: entry(1, { constant: true, characterFilter: { tags: ['villain'], isExclude: true }, content: 'NOT-VILLAINS' }),
+            2: entry(2, { constant: true, characterFilter: { tags: ['hero'], isExclude: true }, content: 'NOT-HEROES' }),
+        });
+        const untagged = await capture('hi');
+        assert.doesNotMatch(untagged.text, /FOR-HEROES/);
+        assert.match(untagged.text, /NOT-VILLAINS/);
+        saveSettings({ charLore: [{ name: 'nova', extraBooks: ['Extra'] }], tagMap: { 'nova.png': ['hero'] } });
+        const tagged = await capture('hi');
+        assert.match(tagged.text, /FOR-HEROES/);
+        assert.match(tagged.text, /NOT-VILLAINS/);
+        assert.doesNotMatch(tagged.text, /NOT-HEROES/);
+    });
+
+    test('entries this card excludes stay out, even constant ones', async () => {
+        saveSettings({
+            charLore: [{ name: 'nova', extraBooks: ['Extra'] }],
+            cardEntryExclusions: { version: 1, cards: [
+                { avatar: 'nova.png', entries: [{ book: 'Main', uid: '1', title: 'Main constant' }, { book: 'Extra', uid: '0', title: 'Harbour' }] },
+                { avatar: 'other.png', entries: [{ book: 'Extra', uid: '1', title: 'Extra constant' }] },
+            ] },
+        });
+        const result = await capture('The zephyr reached the harbour.');
+        assert.match(result.text, /MAIN-KEYED/);
+        assert.match(result.text, /EXTRA-CONSTANT/);
+        assert.doesNotMatch(result.text, /MAIN-CONSTANT|EXTRA-KEYED/);
     });
 
     test('the account scan settings and budget apply across the linked books', async () => {

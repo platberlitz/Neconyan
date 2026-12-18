@@ -1,6 +1,7 @@
 import { GENERATION_TRIGGERS, entryId, entryRef, entryRefKey } from './constants.js';
 import { countTokens, getContext, loadHost, substitute } from './host.js';
 import { normalizeScanSettings } from './sources.js';
+import { getCardExcludedEntryKeys, normalizeCardEntryExclusions } from '../../../../world-info-card-exclusions.js';
 
 const VOLATILE_MACRO = /{{\s*(?:random|randomPick|roll|dice|time|date|idle|pick|uuid)\b/ig;
 const VARIABLE_SHORTHAND_MACRO = /{{\s*[.$][A-Za-z_][\w-]*/i;
@@ -48,6 +49,11 @@ function getCharacterFilename(context, host) {
     }
     const avatar = context?.characters?.[context?.characterId]?.avatar;
     return String(avatar ?? '').replace(/\.[^/.]+$/, '');
+}
+
+function getCardExclusionKeys(context) {
+    const avatar = context?.characters?.[context?.characterId]?.avatar;
+    return avatar ? getCardExcludedEntryKeys(normalizeCardEntryExclusions(context?.worldInfoSettings?.cardEntryExclusions), avatar) : [];
 }
 
 async function getCharacterTags(context, host) {
@@ -179,6 +185,11 @@ export async function buildSimulationRequest(snapshot, options = {}) {
         forcedRefs: [...new Map((options.forcedRefs ?? []).map(reference => [entryRefKey(reference), structuredClone(reference)])).values()],
         timedEffects: options.timedEffects ?? getTimedEffects(context, snapshot.entries, messages.length),
         character,
+        excludedEntries: options.excludedEntries ?? getCardExclusionKeys(context),
+        natural: options.natural ?? {
+            settings: host.worldInfo.getWorldInfoSettings?.()?.world_info_natural,
+            run: false,
+        },
         globalScanData: options.globalScanData ?? {
             personaDescription: fields.persona ?? '',
             characterDescription: fields.description ?? '',

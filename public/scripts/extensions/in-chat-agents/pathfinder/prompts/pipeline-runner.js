@@ -4,8 +4,10 @@
 
 import { getPrompt, getPipeline } from './prompt-store.js';
 import { retrieveWithModel, entryDecisionCandidates } from '../retrieval-model.js';
-import { canReadBook, getSettings, getTree, getAllEntryUids, isEntryEligible } from '../tree-store.js';
+import { canReadBook, getSettings, getAllEntryUids } from '../tree-store.js';
 import { getReadableBooks } from '../pathfinder-tool-bridge.js';
+import { getActivePathfinderCardScope, getPathfinderTreeView } from '../runtime-scope.js';
+import { createPathfinderEntryFilter } from '../runtime-view.js';
 import { logPipelineStageStart, logPipelineStageComplete, logPipelineError } from '../activity-feed.js';
 import { isAbortLikeError } from '../../../../util/abort-error.js';
 
@@ -44,7 +46,7 @@ function throwIfAborted(signal) {
  * @param {number} [maxMessages=10] - Max messages to include in context
  * @returns {Promise<PipelineResult>}
  */
-export async function runPipeline(pipelineId, chatMessages, maxMessages = 10, signal = null, books = getReadableBooks()) {
+export async function runPipeline(pipelineId, chatMessages, maxMessages = 10, signal = null, books = getReadableBooks(), scope = getActivePathfinderCardScope()) {
     throwIfAborted(signal);
     const pipeline = getPipeline(pipelineId);
     if (!pipeline) {
@@ -58,7 +60,7 @@ export async function runPipeline(pipelineId, chatMessages, maxMessages = 10, si
     }
 
     const settings = getSettings();
-    const context = await buildPipelineContext(chatMessages, maxMessages, books, signal);
+    const context = await buildPipelineContext(chatMessages, maxMessages, books, signal, scope);
     throwIfAborted(signal);
 
     if (!context.entry_names.trim()) {
@@ -196,7 +198,13 @@ export async function runPipeline(pipelineId, chatMessages, maxMessages = 10, si
     };
 }
 
-export async function loadRetrievalEntries(bookName, signal = null) {
+/**
+ * Entries of a readable book that the speaking card may see.
+ * @param {string} bookName
+ * @param {AbortSignal|null} [signal]
+ * @param {object} [scope] Card scope; defaults to the speaking card.
+ */
+export async function loadRetrievalEntries(bookName, signal = null, scope = getActivePathfinderCardScope()) {
     throwIfAborted(signal);
     if (!canReadBook(bookName)) return [];
     const ctx = globalThis.window?.SillyTavern?.getContext?.();
@@ -208,7 +216,7 @@ export async function loadRetrievalEntries(bookName, signal = null) {
         throw new Error(`Lorebook "${bookName}" has no entries while fetching all content.`);
     }
     return Object.values(data.entries)
-        .filter(isEntryEligible)
+        .filter(createPathfinderEntryFilter(bookName, scope))
         .map(entry => ({ ...entry, bookName, comment: String(entry.comment || entry.key?.[0] || `Entry ${entry.uid}`) }));
 }
 
@@ -218,7 +226,7 @@ export async function loadRetrievalEntries(bookName, signal = null) {
  * @param {number} maxMessages
  * @returns {Promise<PipelineContext>}
  */
-async function buildPipelineContext(chatMessages, maxMessages, books, signal) {
+async function buildPipelineContext(chatMessages, maxMessages, books, signal, scope = getActivePathfinderCardScope()) {
     // Format chat history
     const recentMessages = chatMessages.slice(-maxMessages);
     const chat_history = recentMessages
@@ -234,13 +242,13 @@ async function buildPipelineContext(chatMessages, maxMessages, books, signal) {
     const entryNames = [];
 
     for (const bookName of books) {
-        const tree = getTree(bookName);
+        const tree = getPathfinderTreeView(bookName, scope);
         if (!tree) {
             continue;
         }
 
         const treeUids = new Set(getAllEntryUids(tree));
-        const entries = await loadRetrievalEntries(bookName, signal);
+        const entries = await loadRetrievalEntries(bookName, signal, scope);
         for (const entry of entries) {
             if (!treeUids.has(entry.uid) || !entry.comment) {
                 continue;

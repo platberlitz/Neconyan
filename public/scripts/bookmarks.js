@@ -404,6 +404,7 @@ export async function convertSoloToGroupChat() {
         chat_id: chatName,
         chats: chats,
         hideMutedSprites: false,
+        list_rotate: true,
         generation_mode: group_generation_mode.SWAP,
     };
 

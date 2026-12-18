@@ -3,17 +3,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
+    GROUP_DIRECTOR_STRATEGY,
     GROUP_DIRECTOR_TIMEOUT_DEFAULT_SECONDS,
     GROUP_DIRECTOR_TIMEOUT_MAX_SECONDS,
     GROUP_DIRECTOR_TIMEOUT_MIN_SECONDS,
     GROUP_DIRECTOR_TIMEOUT_MS,
     appendGroupSpeakerStops,
     buildDirectorPrompt,
+    buildGroupSpeakerStops,
     buildOwnLinesReminder,
+    getGroupActivationStrategy,
     getGroupDirectorTimeoutMs,
     getGroupDirectorTimeoutSeconds,
     getGroupTalkBurstCount,
     getOtherMemberNames,
+    isAddressedToEntireGroup,
     isHearReplyTargetEnabled,
     isKeepOwnLinesEnabled,
     parseDirectorResponse,
@@ -82,6 +86,37 @@ test('group generation wires the own-lines stops, reminder and setting', () => {
     assert.match(groupChats, /\$\('#rm_group_keep_own_lines'\)\.on\('input', onGroupKeepOwnLinesClick\)/);
     assert.match(html, /<input id="rm_group_keep_own_lines" type="checkbox" checked \/>/);
     assert.match(server, /keep_own_lines: body\.keep_own_lines !== false/);
+});
+
+test('speaker stops follow keep own lines and are shared by the page and the server', () => {
+    assert.deepEqual(buildGroupSpeakerStops({}, ['Mira', 'Kit', 'Nova'], 'Mira', ['END'], 3), ['END', '\nKit:', '\nNova:']);
+    assert.deepEqual(buildGroupSpeakerStops({ keep_own_lines: false }, ['Mira', 'Kit'], 'Mira', ['END']), ['END']);
+    const groupChats = readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
+    const workflow = readFileSync(new URL('../src/generation/roleplay-workflow-groups.js', import.meta.url), 'utf8');
+    assert.match(groupChats, /buildGroupSpeakerStops\(group, getGroupNames\(\), name2, existing, limit\)/);
+    assert.match(workflow, /buildGroupSpeakerStops\(group, memberNames, name\)/);
+});
+
+test('only a call to the whole group makes every member answer', () => {
+    for (const text of ['Everyone, sit down.', 'what do you all think', 'Y\'all ready?', 'All of you, listen.', 'Hi everybody']) {
+        assert.equal(isAddressedToEntireGroup(text), true, text);
+    }
+    for (const text of ['all good, thanks', 'That is all.', 'Overall fine', 'allright then', '', null]) {
+        assert.equal(isAddressedToEntireGroup(text), false, String(text));
+    }
+});
+
+test('a group saved without a reply order uses Scene Director, and a saved Natural order stays', () => {
+    assert.equal(getGroupActivationStrategy({}), GROUP_DIRECTOR_STRATEGY);
+    assert.equal(getGroupActivationStrategy(null), GROUP_DIRECTOR_STRATEGY);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: null }), GROUP_DIRECTOR_STRATEGY);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: 'junk' }), GROUP_DIRECTOR_STRATEGY);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: 0 }), 0);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: '0' }), 0);
+    assert.equal(getGroupActivationStrategy({ activation_strategy: 1 }), 1);
+    const groupChats = readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(groupChats, /activation_strategy \?\? group_activation_strategy\.NATURAL/);
+    assert.match(groupChats, /const activationStrategy = getGroupActivationStrategy\(group\);/);
 });
 
 test('director card summaries keep the first sentence, without markup', () => {

@@ -54,6 +54,24 @@ describe('Neconyan native workspace module', () => {
         expect(element.setAttribute).toHaveBeenCalledWith('aria-label', 'Checkpoint-Chat öffnen');
         expect(element.textContent).toBe('Original label');
     });
+    test('translates connected_text and key_saved_text attributes while ignoring non-allowlisted attributes', () => {
+        const source = readFileSync(new URL('../public/scripts/i18n.js', import.meta.url), 'utf8');
+        const context = translateElementContext(source, {
+            'Type a message, or /? for help': 'Nachricht eingeben oder /? für Hilfe',
+            'Key saved': 'Schlüssel gespeichert',
+            Evil: 'Böse',
+        });
+        const element = {
+            getAttribute: () => '[connected_text]Type a message, or /? for help;[key_saved_text]Key saved;[class]Evil;[onclick]Evil',
+            setAttribute: jest.fn(),
+            textContent: '',
+        };
+        context.translateElement(element);
+        expect(element.setAttribute).toHaveBeenCalledWith('connected_text', 'Nachricht eingeben oder /? für Hilfe');
+        expect(element.setAttribute).toHaveBeenCalledWith('key_saved_text', 'Schlüssel gespeichert');
+        expect(element.setAttribute).not.toHaveBeenCalledWith('class', expect.anything());
+        expect(element.setAttribute).not.toHaveBeenCalledWith('onclick', expect.anything());
+    });
     test('links its folder helpers and exposes all native mount points', async () => {
         jest.resetModules();
         await jest.unstable_mockModule('../public/scripts/world-info.js', () => ({

@@ -63,3 +63,20 @@ test('every ensemble passage and saved variant preserves a terminal provider out
         assert.notEqual(result[0].extra.generation_outcome, result[1].extra.generation_outcome);
     }
 });
+
+test('every ensemble passage keeps the Agent display rules and finished runs, but one-time Agent results stay on the first', () => {
+    const display = { activeAgentIds: ['regex'], regexScriptRefs: [{ agentId: 'regex', scriptId: 'tidy' }] };
+    const runs = { 'normal|started|finished': ['review'] };
+    const original = { mes: 'Mira: Come in.\nKit (Jr.): Gladly.', extra: { gen_id: 3, inChatAgents: display, inChatAgentPostRuns: runs,
+        inChatAgentPromptRuns: [{ agentId: 'review' }], inChatAgentCompanionResults: [{ agentId: 'card' }] } };
+    const result = createEnsembleMessages(original, members, avatar => avatar, '/narrator.png');
+    for (const message of result) {
+        assert.deepEqual(message.extra.inChatAgents, display);
+        assert.deepEqual(message.extra.inChatAgentPostRuns, runs);
+        assert.deepEqual(message.swipe_info[0].extra.inChatAgents, display);
+    }
+    assert.notEqual(result[1].extra.inChatAgents, display);
+    assert.deepEqual(result[0].extra.inChatAgentPromptRuns, [{ agentId: 'review' }]);
+    assert.equal(result[1].extra.inChatAgentPromptRuns, undefined);
+    assert.equal(result[1].extra.inChatAgentCompanionResults, undefined);
+});

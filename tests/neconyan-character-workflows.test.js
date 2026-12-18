@@ -656,7 +656,10 @@ describe('Neconyan save behaviour', () => {
             ensureGroupEditorLayout() {}, setMenuType() {}, getGroupAvatar() {}, applyTagsOnGroupSelect() {},
             printGroupCandidates() {}, printGroupMembers() {}, toggleHiddenControls() {}, isValidImageUrl() {},
             isExternalMediaAllowed() {}, updateFavButtonState() {}, updateGroupSpeakerControls() {},
+            syncGroupListRotateBlock() {}, isListRotateEnabled: group => group?.list_rotate === true,
+            syncGroupGreetingMode() {}, getGroupGreetingMode: () => 'member', selectGroupEditorTab() {}, groupEditorTab: 'cast', syncGroupReplyOrderCards() {},
             isHearReplyTargetEnabled: group => group?.hear_reply_target !== false,
+            getGroupActivationStrategy: group => Number(group?.activation_strategy ?? 4),
             CSS: { supports: () => true }, eventSource: { emit() {} }, t: strings => strings.join(''),
         });
         loadFunctions(context, groups, ['select_group_chats']);
@@ -693,6 +696,7 @@ describe('Neconyan save behaviour', () => {
             findGroupByMembers: () => null, isValidImageUrl: () => false, default_avatar: 'default.png',
             getGroupDirectorTimeoutSeconds: () => 30,
             getGroupTalkBurstCount: () => 3,
+            getGroupActivationStrategy: group => Number(group?.activation_strategy ?? 4),
             group_activation_strategy: { NATURAL: 0 }, group_generation_mode: { SWAP: 0 }, hideMutedSprites: false,
             GROUP_MEMBER_MODELS_KEY: 'member_models', fav_grp_checked: false, getRequestHeaders: () => ({}), fetch: request,
             createTagMapFromList() {}, getCharacters: async () => {}, select_rm_info() {},
@@ -741,7 +745,10 @@ describe('Neconyan character and group workflows', () => {
         expect(groups).toContain('if (members.length === 0)');
         expect(groups).toContain('Add at least one character before creating a group.');
         expect(groups).toContain('globalThis.NeconyanShell?.openTab?.(\'characters\', \'groups\');');
-        expect(groups).toContain('let membersGrid = block.querySelector(\'.sb-group-members-grid\');');
+        // Both member lists sit in one grid inside the editor's Cast tab.
+        const castPanel = html.slice(html.indexOf('<section id="rm_group_panel_cast"'), html.indexOf('<section id="rm_group_panel_turns"'));
+        expect(castPanel).toContain('<div class="sb-group-members-grid">');
+        expect(castPanel.indexOf('id="groupCurrentMemberListToggle"')).toBeLessThan(castPanel.indexOf('id="groupAddMemberListToggle"'));
         expect(html).toContain('id="sb_group_commit_bar"');
     });
 

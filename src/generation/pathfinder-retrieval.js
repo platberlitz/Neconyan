@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readTreeLayout, getEntryPlacement } from '../../public/scripts/extensions/in-chat-agents/pathfinder/layout-data.js';
 import { isEntryEligible } from '../../public/scripts/extensions/in-chat-agents/pathfinder/lorebook-policy.js';
+import { filterPathfinderTreeView, getPathfinderVisibleUids, isPathfinderEntryVisible } from '../../public/scripts/extensions/in-chat-agents/pathfinder/runtime-view.js';
 import { getCounter } from '../mewmory/tokens.js';
 import { readArtifact, unresolvedProviderStep, writeArtifact, providerStep, providerRefused, isDefiniteProviderRefusal } from '../jobs/artifacts.js';
 import { getJob } from '../jobs/store.js';
@@ -10,8 +11,9 @@ import { getChatProfileContextLimit, resolveGenerationProfile } from './profiles
 import { resolvePathfinderModel, requestPathfinderModel, buildPathfinderDecisions, parsePathfinderResponse } from './pathfinder-model.js';
 import { entryDecisionCandidates, waypointDecisionCandidates } from '../../public/scripts/extensions/in-chat-agents/pathfinder/decision-input.js';
 import { runChatProfile } from './service.js';
-import { pathfinderPipeline, readPathfinderAgent } from './world-info-pathfinder.js';
+import { pathfinderCardScopeFromSnapshot, pathfinderPipeline, readPathfinderAgent } from './world-info-pathfinder.js';
 import { assertRoleplayWorldInfoCurrent, readBoundPathfinderBooks } from './world-info.js';
+import { worldInfoEntryIdentityKey } from '../../public/scripts/world-info-eligibility.js';
 
 const invalid = message => { throw roleplayError('ROLEPLAY_INVALID', message, 409); };
 const recovery = message => { throw roleplayError('ROLEPLAY_RECOVERY_REQUIRED', message, 503); };
@@ -65,6 +67,16 @@ export function pathfinderTreeForBook(bookName, book, bookHash) {
     return root;
 }
 
+/**
+ * The card's view of a book's waypoint tree: the same deterministic IDs as the canonical tree,
+ * without entries the card cannot see and without waypoints left empty by them. With no scope
+ * (a user action) the canonical tree is returned.
+ */
+export function pathfinderTreeViewForBook(bookName, book, bookHash, scope = null) {
+    const tree = pathfinderTreeForBook(bookName, book, bookHash);
+    return scope ? filterPathfinderTreeView(tree, getPathfinderVisibleUids(bookName, book, scope)) : tree;
+}
+
 function guide(tree) {
     const lines = [];
     const walk = (node, depth = 0) => {
@@ -83,17 +95,18 @@ function namesInTree(tree) {
     return new Set([...(tree.entries ?? []), ...tree.children.flatMap(child => [...namesInTree(child)])].map(String));
 }
 
-function entriesForBooks(names, books, hashes) {
+function entriesForBooks(names, books, hashes, scope) {
     const entries = [];
     const trees = new Map();
     for (const name of names) {
         const book = books[name];
-        const tree = pathfinderTreeForBook(name, book, hashes[name]);
+        const tree = pathfinderTreeViewForBook(name, book, hashes[name], scope);
         trees.set(name, tree);
         const uids = namesInTree(tree);
         for (const [key, entry] of Object.entries(book.entries)) {
             const uid = entry.uid ?? (Number.isSafeInteger(Number(key)) ? Number(key) : key);
-            if (!isEntryEligible(entry) || !uids.has(String(uid))) continue;
+            if (!isEntryEligible(entry) || !uids.has(String(uid))
+                || !isPathfinderEntryVisible(name, entry.uid === undefined ? { ...entry, uid } : entry, scope)) continue;
             if (entry.content !== undefined && typeof entry.content !== 'string') invalid('A Pathfinder lorebook entry must contain text.');
             const title = String(entry.comment || entry.key?.[0] || `Entry ${uid}`);
             entries.push({ bookName: name, uid, name: title, content: entry.content || '', key: entry.key || [],
@@ -225,31 +238,24 @@ async function paidStage(context, { base, snapshot, identity, stageId, binding, 
     return { text: response.text };
 }
 
-/** Each accepted sidecar stage saves exact model input and result; an uncertain result cannot repeat on recovery. */
-export async function runBoundPathfinderRetrieval(context, { base, snapshot, records, preparedHistory, worldInfo,
-    contributions, mainBinding, macroSnapshot, assertBeforeDispatch, generate = runChatProfile } = {}) {
-    if (!snapshot?.pathfinder) return null;
-    const { directories, job } = context;
-    const identity = roleplayHash({ snapshot, history: preparedHistory.hash, contributors: contributions,
-        activated: worldInfo.activated, mainBinding });
-    const completed = readArtifact(directories, job.id, 'roleplay-pathfinder');
-    if (completed !== undefined) {
-        const { hash, ...result } = completed ?? {};
-        if (result.identity !== identity || hash !== roleplayHash(result)
-            || result.prompt && (result.prompt.key !== (result.mode === 'pipeline' ? 'pathfinder_pipeline_retrieval' : 'pathfinder_sidecar_retrieval')
-                || result.prompt.position !== 0 || result.prompt.depth !== 4 || result.prompt.role !== 'system'
-                || result.prompt.scan !== false || typeof result.prompt.content !== 'string')) {
-            recovery('The saved Pathfinder retrieval needs recovery.');
-        }
-        return completed;
-    }
-    context.signal.throwIfAborted();
+export const PATHFINDER_SELECTION_ARTIFACT = 'roleplay-pathfinder-selection';
+export const PATHFINDER_SELECTION_VERSION = 2;
+const PROMPT_KEYS = { pipeline: 'pathfinder_pipeline_retrieval', sidecar: 'pathfinder_sidecar_retrieval' };
+
+function loadBoundPathfinder(context, base, snapshot) {
     const books = readBoundPathfinderBooks(base, snapshot);
-    const agent = withRoleplayAccount(base, snapshot.account, () => readPathfinderAgent(directories, {
+    const agent = withRoleplayAccount(base, snapshot.account, () => readPathfinderAgent(context.directories, {
         id: snapshot.pathfinder.agentId, revision: snapshot.pathfinder.revision, physical: snapshot.pathfinder.physical,
     }));
     const settings = agent.settings ?? {};
-    const { entries, trees } = entriesForBooks(snapshot.pathfinder.books, books, snapshot.bookHashes);
+    // Only the speaking card's view of each book reaches the retrieval model.
+    const { entries, trees } = entriesForBooks(snapshot.pathfinder.books, books, snapshot.bookHashes, pathfinderCardScopeFromSnapshot(snapshot));
+    return { settings, entries, trees };
+}
+
+/** The paid part of retrieval: every model stage, each saving its exact input and result. */
+async function selectPathfinderEntries(context, { base, snapshot, records, preparedHistory, identity, mainBinding, macroSnapshot,
+    assertBeforeDispatch, generate, settings, entries, trees }) {
     const history = records.slice(1).map((record, index) => ({
         name: record.name, is_user: record.is_user, mes: preparedHistory.content[index],
     })).slice(-10);
@@ -322,9 +328,13 @@ export async function runBoundPathfinderRetrieval(context, { base, snapshot, rec
                 ...(result.scores ? { scores: result.scores, threshold: result.threshold } : {}) });
         }
     }
+    return { mode, stageResults, selection: selection.filter(Boolean), count };
+}
+
+/** Removes what World Info already brings in (unless kept on purpose), then fits the rest into its budget. */
+async function fitPathfinderSelection({ snapshot, preparedHistory, worldInfo, contributions, selection, dedupe, count }) {
     const activated = new Set(worldInfo.activated.map(entry => JSON.stringify([entry.world, String(entry.uid)])));
-    const selected = selection.filter(entry => settings.dedupeNaturalActivation === false
-        || !activated.has(JSON.stringify([entry.bookName, String(entry.uid)])));
+    const selected = selection.filter(entry => !dedupe || !activated.has(JSON.stringify([entry.bookName, String(entry.uid)])));
     const reserved = [snapshot.global.characterDescription, snapshot.global.characterPersonality,
         snapshot.global.personaDescription, snapshot.global.scenario, ...preparedHistory.promptChat.slice(0, 10),
         ...contributions.extensions.map(entry => entry.content), ...worldInfo.activeLore.map(entry => entry.content)].join('\n\n');
@@ -333,11 +343,113 @@ export async function runBoundPathfinderRetrieval(context, { base, snapshot, rec
     for (const entry of selected) {
         if (await count(formatContext([...fitted, entry])) <= budget) fitted.push(entry);
     }
+    return fitted;
+}
+
+function checkCompletedRetrieval(completed, identities) {
+    const { hash, ...result } = completed ?? {};
+    if (!identities.includes(result.identity) || hash !== roleplayHash(result)
+        || result.prompt && (result.prompt.key !== (result.mode === 'pipeline' ? PROMPT_KEYS.pipeline : PROMPT_KEYS.sidecar)
+            || result.prompt.position !== 0 || result.prompt.depth !== 4 || result.prompt.role !== 'system'
+            || result.prompt.scan !== false || typeof result.prompt.content !== 'string')) {
+        recovery('The saved Pathfinder retrieval needs recovery.');
+    }
+    return completed;
+}
+
+function completeRetrieval(directories, job, { identity, mode, stageResults, fitted, extra = {} }) {
     const content = formatContext(fitted);
-    const result = { identity, mode, stageResults, selected: fitted.map(({ bookName, uid }) => [bookName, uid]),
-        ...(content ? { prompt: { key: mode === 'pipeline' ? 'pathfinder_pipeline_retrieval' : 'pathfinder_sidecar_retrieval',
-            content, position: 0, depth: 4, role: 'system', scan: false } } : {}) };
+    const result = { identity, mode, stageResults, selected: fitted.map(({ bookName, uid }) => [bookName, uid]), ...extra,
+        ...(content ? { prompt: { key: PROMPT_KEYS[mode], content, position: 0, depth: 4, role: 'system', scan: false } } : {}) };
     const completedResult = { ...result, hash: roleplayHash(result) };
     writeArtifact(directories, job.id, 'roleplay-pathfinder', completedResult);
     return completedResult;
+}
+
+/**
+ * Stage 1 of a bound reply's retrieval, before the World Info scan, as the browser runs it:
+ * the model stages choose entries, saved as a versioned selection. The scan then honours
+ * 'Suppress keyword activation' for Pawthfinder's books and natural activation skips what
+ * it chose. An uncertain stage result cannot repeat on recovery.
+ * @returns {Promise<null | { version: 2, identity: string, mode: string, stageResults: object[], selected: [string, string|number][],
+ *  books: string[], suppressKeywords: boolean, dedupe: boolean, hash: string }>}
+ */
+export async function selectBoundPathfinderLore(context, { base, snapshot, records, preparedHistory, contributions, mainBinding,
+    macroSnapshot, assertBeforeDispatch, generate = runChatProfile } = {}) {
+    if (!snapshot?.pathfinder) return null;
+    const { directories, job } = context;
+    const identity = roleplayHash({ version: PATHFINDER_SELECTION_VERSION, snapshot, history: preparedHistory.hash,
+        contributors: contributions, mainBinding });
+    const saved = readArtifact(directories, job.id, PATHFINDER_SELECTION_ARTIFACT);
+    if (saved !== undefined) {
+        const { hash, ...data } = saved ?? {};
+        if (data.version !== PATHFINDER_SELECTION_VERSION || data.identity !== identity || hash !== roleplayHash(data)
+            || !Array.isArray(data.selected) || !Array.isArray(data.books)) {
+            recovery('The saved Pathfinder selection needs recovery.');
+        }
+        return saved;
+    }
+    context.signal.throwIfAborted();
+    const { settings, entries, trees } = loadBoundPathfinder(context, base, snapshot);
+    const { mode, stageResults, selection } = await selectPathfinderEntries(context, { base, snapshot, records, preparedHistory, identity,
+        mainBinding, macroSnapshot, assertBeforeDispatch, generate, settings, entries, trees });
+    const data = { version: PATHFINDER_SELECTION_VERSION, identity, mode, stageResults,
+        selected: selection.map(({ bookName, uid }) => [bookName, uid]), books: [...snapshot.pathfinder.books],
+        suppressKeywords: settings.suppressKeywordActivation === true && Boolean(settings.sidecarEnabled || settings.pipelineEnabled),
+        dedupe: settings.dedupeNaturalActivation !== false };
+    return writeArtifact(directories, job.id, PATHFINDER_SELECTION_ARTIFACT, { ...data, hash: roleplayHash(data) });
+}
+
+/**
+ * What a saved selection means for the World Info scan: the keyword veto for Pawthfinder's
+ * books (only when 'Suppress keyword activation' is on) and the entries natural activation
+ * must not offer again.
+ * @param {Awaited<ReturnType<typeof selectBoundPathfinderLore>>} selection
+ */
+export function pathfinderScanPolicy(selection) {
+    if (!selection) return { keywordPolicy: null, retrievedKeys: [] };
+    const books = new Set(selection.books);
+    return {
+        keywordPolicy: selection.suppressKeywords ? entry => books.has(entry?.world) : null,
+        retrievedKeys: selection.selected.map(([book, uid]) => worldInfoEntryIdentityKey(book, uid)).filter(Boolean),
+    };
+}
+
+/** Stage 2, after the scan: drop what World Info already activated and fit the rest. */
+export async function fitBoundPathfinderLore(context, { base, snapshot, preparedHistory, worldInfo, contributions, selection } = {}) {
+    if (!snapshot?.pathfinder || !selection) return null;
+    const { directories, job } = context;
+    const identity = roleplayHash({ selection: selection.hash, activated: worldInfo.activated });
+    const completed = readArtifact(directories, job.id, 'roleplay-pathfinder');
+    if (completed !== undefined) return checkCompletedRetrieval(completed, [identity]);
+    const { entries } = loadBoundPathfinder(context, base, snapshot);
+    const byKey = new Map(entries.map(entry => [worldInfoEntryIdentityKey(entry.bookName, entry.uid), entry]));
+    const chosen = selection.selected.map(([book, uid]) => byKey.get(worldInfoEntryIdentityKey(book, uid))).filter(Boolean);
+    const { count } = await getCounter(snapshot.tokenizer);
+    const fitted = await fitPathfinderSelection({ snapshot, preparedHistory, worldInfo, contributions, selection: chosen,
+        dedupe: selection.dedupe, count });
+    return completeRetrieval(directories, job, { identity, mode: selection.mode, stageResults: selection.stageResults, fitted,
+        extra: { version: PATHFINDER_SELECTION_VERSION, selectionHash: selection.hash } });
+}
+
+/**
+ * The single-step retrieval after the scan, kept for jobs accepted and scanned before the
+ * selection moved ahead of World Info. Each accepted sidecar stage saves exact model input and
+ * result; an uncertain result cannot repeat on recovery.
+ */
+export async function runBoundPathfinderRetrieval(context, { base, snapshot, records, preparedHistory, worldInfo,
+    contributions, mainBinding, macroSnapshot, assertBeforeDispatch, generate = runChatProfile } = {}) {
+    if (!snapshot?.pathfinder) return null;
+    const { directories, job } = context;
+    const identity = roleplayHash({ snapshot, history: preparedHistory.hash, contributors: contributions,
+        activated: worldInfo.activated, mainBinding });
+    const completed = readArtifact(directories, job.id, 'roleplay-pathfinder');
+    if (completed !== undefined) return checkCompletedRetrieval(completed, [identity]);
+    context.signal.throwIfAborted();
+    const { settings, entries, trees } = loadBoundPathfinder(context, base, snapshot);
+    const { mode, stageResults, selection, count } = await selectPathfinderEntries(context, { base, snapshot, records, preparedHistory,
+        identity, mainBinding, macroSnapshot, assertBeforeDispatch, generate, settings, entries, trees });
+    const fitted = await fitPathfinderSelection({ snapshot, preparedHistory, worldInfo, contributions, selection,
+        dedupe: settings.dedupeNaturalActivation !== false, count });
+    return completeRetrieval(directories, job, { identity, mode, stageResults, fitted });
 }

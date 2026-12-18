@@ -295,7 +295,11 @@ test('Jev browser pipeline keeps candidate identities and handles an empty selec
         const { runPipeline } = await import('/scripts/extensions/in-chat-agents/pathfinder/prompts/pipeline-runner.js');
         tree.replaceSettings({ ...tree.getSettings(), modelConnection: 'manual', modelEndpoint: 'http://127.0.0.1:8000/v1/systemone',
             modelOverride: 'ZefanCai/Open-Jev-9B', decisionMode: 'decision', decisionThreshold: 0.1 });
-        tree.saveTree(manualBook, { id: 'node_harbour', name: 'Harbour', entries: [1], children: [] });
+        const { attachPathfinderTreeEntries } = await import('/scripts/extensions/in-chat-agents/pathfinder/runtime-scope.js');
+        const harbour = { id: 'node_harbour', name: 'Harbour', entries: [1], children: [] };
+        // Every real tree build records the entries it was made from; card views of a bare tree show nothing.
+        attachPathfinderTreeEntries(harbour, { entries: { 1: { uid: 1, comment: 'Harbour', disable: false } } });
+        tree.saveTree(manualBook, harbour);
         return runPipeline('default', [{ name: 'User', mes: 'Remember the harbour.', is_user: true }], 10, null, [manualBook]);
     }, MANUAL_BOOK);
     const result = await run();

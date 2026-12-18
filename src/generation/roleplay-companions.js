@@ -11,7 +11,8 @@ import { resolveActiveAuthorsNote } from '../../public/scripts/authors-note-prof
 import { readRoleplayAgents } from './roleplay-agents-source.js';
 import { isNativeCompanion } from './agent-definition.js';
 import { runAgentModelStep } from './agent-model-step.js';
-import { runRoleplayAgentPostprocessing } from './roleplay-agent-processing.js';
+import { roleplayPresetPrompts, runRoleplayAgentPostprocessing, scannedAgentLoreText } from './roleplay-agent-processing.js';
+import { ACTIVE_LORE_MACRO, PRESET_PROMPTS_MACRO, usesAgentMacro } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
 import { companionEnvironment, companionMessageTokens, previousCompanionNotes, resolveCompanionText, singleCompanionPrompt, batchCompanionPrompt } from './companion-context.js';
 import { COMPANION_FAILURE_MESSAGES, classifyCompanionFailureMessage, getActiveCompanionResults, isDiceRollerAgent, isEmptyOutputSentinel, MEMORY_SHARD_TEMPLATE_ID, resolveCompanionChatHistoryInjection } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { isLikelyCompanionNoteRefusal } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-refusal.js';
@@ -257,6 +258,15 @@ export async function runRoleplayCompanions(context, options) {
     // for them. A Companion without World Info can leave before that scan starts.
     let worldInfoPromise = null;
     const worldInfoText = () => (worldInfoPromise ??= worldInfoContext(context, input, sources, identity));
+    // {{active-lore}} and {{preset-prompts}} likewise scan or read only for a Companion prompt that uses them.
+    let referencePromise = null;
+    const agentReference = () => (referencePromise ??= (async () => {
+        const uses = name => sources.some(agent => usesAgentMacro(agent.prompt, name));
+        input.agentReference = {
+            lore: uses(ACTIVE_LORE_MACRO) ? options.activeLore ?? await scannedAgentLoreText(context, { ...input, namespace: 'companions' }, sources, identity) : '',
+            presetPrompts: uses(PRESET_PROMPTS_MACRO) ? options.presetPrompts ?? await roleplayPresetPrompts(context.directories, binding, generationType, options.resolvePresetProfile) : null,
+        };
+    })());
     let counterPromise = null;
     const count = async value => (await (counterPromise ??= getCounter(snapshot.tokenizer))).count(value);
     const completed = new Map(), visited = new Set(pending.map(agent => agent.id)), changed = new Set();
@@ -438,6 +448,7 @@ export async function runRoleplayCompanions(context, options) {
         }
         const extra = isRepairTarget(agent) && prior?.content ? [...sections, { title: 'Current companion agent note', content: prior.content }] : sections;
         if (agent.companion.includeWorldInfo) input.worldInfo = await worldInfoText();
+        await agentReference();
         const prompt = singleCompanionPrompt({ ...input, repair: isRepairTarget(agent) }, agent, extra);
         const stepName = `companion:${agent.id}${suffix}`;
         const acceptOutput = text => {
@@ -460,6 +471,7 @@ export async function runRoleplayCompanions(context, options) {
             return outputs;
         }
         if (group[0].companion.includeWorldInfo) input.worldInfo = await worldInfoText();
+        await agentReference();
         const linked = sections.get(group[0].id), prompt = batchCompanionPrompt(input, group, linked);
         const name = `companion-batch:${roleplayHash(group.map(agent => agent.id))}`;
         const batchIdentity = agent => roleplayHash({ identity, agent: agent.id, batch: name, sections: follow(sections.get(agent.id)) });

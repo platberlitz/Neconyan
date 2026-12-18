@@ -25073,5 +25073,10 @@
   "Only Format Prompt (?)": "僅修改送出的提示詞",
   "ext_regex_only_format_prompt_desc": "不修改聊天記錄檔案；正規表達式會在提示詞送至 LLM 前套用至其內容。",
   "ext_regex_wi_desc": "世界書／世界資訊條目內容。需要勾選「僅修改送出的提示詞」！",
-  "ext_regex_reasoning_desc": "推理區塊內容。當「僅修改送出的提示詞」已勾選時，這也會影響新增至提示詞的推理內容。"
+  "ext_regex_reasoning_desc": "推理區塊內容。當「僅修改送出的提示詞」已勾選時，這也會影響新增至提示詞的推理內容。",
+  "Icon": "圖示",
+  "Snapshots": "快照",
+  "Add Custom Model": "新增自訂模型",
+  "Add Custom Voice": "新增自訂語音",
+  "None of the card sites could be reached.": "無法連線至任何角色卡網站。"
 }

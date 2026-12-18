@@ -52,6 +52,7 @@ const MIXED_SELECTS = {
     'ica--trackerRepairConnectionProfile': { file: 'public/scripts/extensions/in-chat-agents/profile-utils.js', fns: ['populateConnectionProfileSelect'] },
     'ica--editor-connectionProfile': { file: 'public/scripts/extensions/in-chat-agents/profile-utils.js', fns: ['populateConnectionProfileSelect'] },
     'pf--pipeline-profile': { file: 'public/scripts/extensions/in-chat-agents/profile-utils.js', fns: ['populateConnectionProfileSelect'] },
+    wi_natural_profile: { file: 'public/scripts/extensions/in-chat-agents/profile-utils.js', fns: ['populateConnectionProfileSelect'] },
     regex_ai_page_profile: { file: 'public/scripts/extensions/regex/index.js', fns: ['fillRegexDraftProfiles'] },
     rm_group_director_profile: { file: 'public/scripts/group-chats.js', fns: ['populateGroupDirectorProfiles'] },
     'neco-lore-merge-book': { file: 'public/scripts/neconyan-lorebook-tools.js', fns: ['mountLorebookTools'] },
@@ -70,11 +71,11 @@ const TEMPLATE_SELECTS = {
 /** Selects that hold no name a person chose. */
 const BUILT_IN_SELECTS = [
     'expressions_agent_sprite_generation_mode', 'expressions_agent_sprite_framing', 'expressions_agent_sprite_background',
-    'expressions_agent_sprite_upscale', 'ica--editor-chatroom-style', 'pf--decision-preset',
+    'expressions_agent_sprite_upscale', 'ica--editor-chatroom-style', 'pf--decision-preset', 'wi_natural_decision_preset',
     'ica--appendAgentsExecutionMode', 'neco-lore-delimiter-scope', 'neco-lore-delimiter-style',
     'neco-lore-delimiter-level', 'neco-lore-delimiter-source', 'tag_view_create_folder', 'openai_reasoning_tag_style',
     'world_info_character_strategy', 'world_info_sort_order', 'avatar_style', 'stscript_autocomplete_style', 'google_font_preset',
-    'google_font_heading_preset', 'google_font_chat_preset', 'google_font_mono_preset', 'group-chat-lorebook-dropdown',
+    'google_font_heading_preset', 'google_font_chat_preset', 'google_font_mono_preset',
 ];
 
 /** The same declaration slicer as tests/user-text-render.e2e.js: a top-level function or class, from its first line to the first '}' at column 0. */

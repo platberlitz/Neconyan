@@ -70,6 +70,7 @@ export async function projectVectorPrompt(context, plan, replacements, chatQuery
         const books = plan.collections.filter(collection => collection.kind === 'world');
         const result = await query(books.map(collection => collection.id), baseQuery, options.worldCount, 'world');
         for (const book of books) for (const item of book.items) {
+            if (book.hidden?.includes(item.index)) continue;
             if (result[book.id]?.metadata.some(row => row.hash === item.hash && row.index === item.index)) {
                 output.worldInfo.push({ world: book.book, uid: item.index, hash: item.hash });
             }

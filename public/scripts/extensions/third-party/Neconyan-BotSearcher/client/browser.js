@@ -459,7 +459,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
      */
     function handleUrlIntent(raw, { open }) {
         const intent = findUrlImport(raw);
-        const action = intent ? (skipsReview() ? 'Import card URL' : 'Review card URL') : 'Search';
+        const action = translate(intent ? (skipsReview() ? 'Import card URL' : 'Review card URL') : 'Search');
         dom.go.setAttribute('aria-label', action);
         dom.go.title = action;
         dom.go.disabled = Boolean(intent && (!intent.source || !intent.enabled));
@@ -1459,16 +1459,23 @@ function wireBrowser(popup, health, options, hooks = {}) {
 
             appendCards(fresh, source);
 
-            if (state.items.length === 0) {
-                setText(dom.state, emptyResultMessage(source.label, query, Object.keys(filters).length));
-            } else {
-                setText(dom.state, listOnly && typed !== '' ? listOnlyQueryNote(source.label) : '');
-            }
-
             // Which sources in a merged search did not answer. Stated rather
             // than hidden: a short list of results has a reason, and silently
             // dropping a site would look like it simply had nothing.
             showPartialFailures(partial, body, result.nextCursor, accountRevision);
+
+            if (state.items.length === 0) {
+                const allMembersFailed = members.length > 0
+                    && members.every((entry) => Boolean(state.streams.get(entry.id)?.error));
+                setText(
+                    dom.state,
+                    allMembersFailed
+                        ? translate('None of the card sites could be reached.')
+                        : emptyResultMessage(source.label, query, Object.keys(filters).length),
+                );
+            } else {
+                setText(dom.state, listOnly && typed !== '' ? listOnlyQueryNote(source.label) : '');
+            }
 
             setText(dom.count, formatResultCount(state.items.length, state.streams.size ? null : result.total));
             dom.more.hidden = state.nextCursor === null || (members.length > 0
@@ -1481,7 +1488,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
 
             // The server is in cooldown for this source, so re-searching would
             // be answered without it trying. Offer the reload that clears it.
-            if (error?.code === 'source_down') {
+            if (error?.code === 'source_down' && source.id !== ALL_SOURCES) {
                 showSourceFailure(source, source.reason, append);
                 return;
             }
@@ -1493,7 +1500,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
                 return;
             }
 
-            setText(dom.state, searchErrorMessage(error, source.label));
+            setText(dom.state, searchErrorMessage(error, source.label, { merged: members.length > 0 }));
             if (append && state.items.length > 0) {
                 setText(dom.more, 'Retry loading more');
                 dom.more.hidden = false;
@@ -1634,6 +1641,15 @@ function wireBrowser(popup, health, options, hooks = {}) {
             setText(dom.count, formatResultCount(state.items.length, null));
             if (state.items.length) {
                 setText(dom.state, '');
+            } else if (state.source?.id === ALL_SOURCES) {
+                setText(
+                    dom.state,
+                    emptyResultMessage(
+                        state.source.label,
+                        stream.body?.query ?? '',
+                        Object.keys(state.filters?.read() ?? {}).length,
+                    ),
+                );
             }
         } catch (error) {
             if (!current() || error?.name === 'AbortError') {
@@ -1711,6 +1727,13 @@ function wireBrowser(popup, health, options, hooks = {}) {
      * trying. Reload clears that first, then searches again.
      */
     function showSourceFailure(dead, reason, append = false) {
+        if (dead?.id === ALL_SOURCES) {
+            dom.more.hidden = true;
+            dom.reload.replaceChildren();
+            dom.reload.hidden = true;
+            setText(dom.state, translate('None of the card sites could be reached.'));
+            return;
+        }
         dom.more.hidden = true;
         setText(dom.state, formatLocaleSlots(translate('${0} It is still in the list.'), unreachableReason(dead.label, reason)));
 

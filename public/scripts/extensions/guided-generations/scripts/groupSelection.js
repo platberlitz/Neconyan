@@ -1,10 +1,16 @@
 import { getContext } from './shared.js';
+import { readGroupScene } from '../../../group-chat-visibility.js';
 
 async function pickGroupMember() {
     const context = getContext();
     const group = context.groups?.find(group => group.id === context.groupId);
     const characters = context.characters ?? [];
+    // Only members who can answer now: muted and away members are left out.
+    const away = readGroupScene(context.chatMetadata, group?.members ?? []).away;
     const members = (group?.members ?? []).flatMap((avatar, index) => {
+        if (group.disabled_members?.includes(avatar) || away.includes(avatar)) {
+            return [];
+        }
         const character = characters.find(character => character.avatar === avatar);
         return character ? [{ avatar, index, name: character.name || avatar }] : [];
     });

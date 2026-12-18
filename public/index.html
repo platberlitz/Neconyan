@@ -60,6 +60,7 @@
     <link id="neconyan-chat-widgets-stylesheet" href="css/neconyan-chat-widgets.css?v=20261218-bk-adventure-items-and-rolls" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-help.css?v=20261218-bk-adventure-items-and-rolls" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-whats-new.css?v=20261218-bk-adventure-items-and-rolls" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
+    <link href="css/neconyan-natural-lore.css?v=20261218-bk-adventure-items-and-rolls" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-slash-commands.css?v=20261218-bk-adventure-items-and-rolls" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-macro-warnings.css?v=20261218-bk-adventure-items-and-rolls" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-character-folders.css?v=20261218-bk-adventure-items-and-rolls" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
@@ -4969,6 +4970,94 @@
                                     </div>
                                 </div>
                             </div>
+                            <div id="wiNaturalActivation" class="inline-drawer wide100p flexFlowColumn">
+                                <div class="standoutHeader inline-drawer-toggle inline-drawer-header">
+                                    <b><span data-i18n="Natural activation">Natural activation</span></b>
+                                    <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
+                                </div>
+                                <div class="inline-drawer-content" style="display:none">
+                                    <div class="wi-natural" data-natural-mode="off" inert>
+                                        <p class="wi-natural-intro" data-i18n="Bring new people, places and ideas into the story, even when their keywords haven't appeared.">Bring new people, places and ideas into the story, even when their keywords haven't appeared.</p>
+                                        <div class="wi-natural-field">
+                                            <small id="wi_natural_mode_label" data-i18n="Mode">Mode</small>
+                                            <div class="wi-natural-modes" role="radiogroup" aria-labelledby="wi_natural_mode_label">
+                                                <label class="wi-natural-mode">
+                                                    <input type="radio" name="wi_natural_mode" value="off" data-natural-field="mode" checked />
+                                                    <span data-i18n="Off">Off</span>
+                                                </label>
+                                                <label class="wi-natural-mode">
+                                                    <input type="radio" name="wi_natural_mode" value="random" data-natural-field="mode" />
+                                                    <span data-i18n="Random chance">Random chance</span>
+                                                </label>
+                                                <label class="wi-natural-mode">
+                                                    <input type="radio" name="wi_natural_mode" value="ai" data-natural-field="mode" />
+                                                    <span data-i18n="Let AI choose">Let AI choose</span>
+                                                </label>
+                                            </div>
+                                        </div>
+                                        <label class="wi-natural-field" for="wi_natural_keyword_mode" data-natural-show="on" hidden>
+                                            <small data-i18n="Keyword activation">Keyword activation</small>
+                                            <select id="wi_natural_keyword_mode" class="text_pole" data-natural-field="keywordMode">
+                                                <option value="keep" data-i18n="Keep using keywords">Keep using keywords</option>
+                                                <option value="replace" data-i18n="Use natural activation instead">Use natural activation instead</option>
+                                            </select>
+                                        </label>
+                                        <div class="wi-natural-ai" data-natural-show="ai" hidden>
+                                            <p class="wi-natural-intro" data-i18n="A small model reads the last few messages and picks lore that fits, once per reply. If it fails or takes over 10 seconds, the reply goes ahead without it.">A small model reads the last few messages and picks lore that fits, once per reply. If it fails or takes over 10 seconds, the reply goes ahead without it.</p>
+                                            <label class="wi-natural-field" for="wi_natural_model_source">
+                                                <small data-i18n="Model for choosing lore">Model for choosing lore</small>
+                                                <select id="wi_natural_model_source" class="text_pole" data-natural-field="modelSource">
+                                                    <option value="profile" data-i18n="Saved connection profile">Saved connection profile</option>
+                                                    <option value="decision" data-i18n="Decision preset">Decision preset</option>
+                                                    <option value="main" data-i18n="Main model">Main model</option>
+                                                </select>
+                                            </label>
+                                            <label class="wi-natural-field" for="wi_natural_profile" data-natural-show="profile" hidden>
+                                                <small data-i18n="Saved profile">Saved profile</small>
+                                                <select id="wi_natural_profile" class="text_pole" data-natural-field="profileId"></select>
+                                            </label>
+                                            <label class="wi-natural-field" for="wi_natural_decision_preset" data-natural-show="decision" hidden>
+                                                <small data-i18n="Decision preset">Decision preset</small>
+                                                <select id="wi_natural_decision_preset" class="text_pole" data-natural-field="decisionPreset"></select>
+                                            </label>
+                                            <div class="wi-natural-field">
+                                                <small id="wi_natural_model_label" data-i18n="Model used">Model used</small>
+                                                <output class="wi-natural-model" aria-labelledby="wi_natural_model_label" data-natural-model data-i18n-ignore></output>
+                                            </div>
+                                        </div>
+                                        <div class="wi-natural-sliders" data-natural-show="on" hidden>
+                                            <div class="wi-natural-slider" data-natural-show="random" hidden>
+                                                <small id="wi_natural_chance_label" data-i18n="Chance per reply">Chance per reply</small>
+                                                <input class="neo-range-slider" type="range" id="wi_natural_chance" aria-labelledby="wi_natural_chance_label" min="0" max="100" step="1" data-natural-field="chance">
+                                                <input class="neo-range-input" type="number" min="0" max="100" step="1" data-for="wi_natural_chance" aria-labelledby="wi_natural_chance_label">
+                                                <small class="wi-natural-unit" data-i18n="0 to 100%">0 to 100%</small>
+                                            </div>
+                                            <div class="wi-natural-slider">
+                                                <small id="wi_natural_max_entries_label" data-i18n="Entries per reply">Entries per reply</small>
+                                                <input class="neo-range-slider" type="range" id="wi_natural_max_entries" aria-labelledby="wi_natural_max_entries_label" min="1" max="3" step="1" data-natural-field="maxEntries">
+                                                <input class="neo-range-input" type="number" min="1" max="3" step="1" data-for="wi_natural_max_entries" aria-labelledby="wi_natural_max_entries_label">
+                                                <small class="wi-natural-unit" data-i18n="1 to 3">1 to 3</small>
+                                            </div>
+                                            <div class="wi-natural-slider">
+                                                <small id="wi_natural_repeat_after_label" data-i18n="Wait before repeating">Wait before repeating</small>
+                                                <input class="neo-range-slider" type="range" id="wi_natural_repeat_after" aria-labelledby="wi_natural_repeat_after_label" min="0" max="50" step="1" data-natural-field="repeatAfter">
+                                                <input class="neo-range-input" type="number" min="0" max="50" step="1" data-for="wi_natural_repeat_after" aria-labelledby="wi_natural_repeat_after_label">
+                                                <small class="wi-natural-unit" data-i18n="0 to 50 replies">0 to 50 replies</small>
+                                            </div>
+                                        </div>
+                                        <div class="wi-natural-checks" data-natural-show="on" hidden>
+                                            <label class="checkbox_label" for="wi_natural_reuse_swipe">
+                                                <input id="wi_natural_reuse_swipe" type="checkbox" data-natural-field="reuseOnSwipe" checked />
+                                                <small data-i18n="Reuse selections when swiping">Reuse selections when swiping</small>
+                                            </label>
+                                            <label class="checkbox_label" for="wi_natural_gentle">
+                                                <input id="wi_natural_gentle" type="checkbox" data-natural-field="gentleIntroduction" checked />
+                                                <small data-i18n="Introduce lore gently">Introduce lore gently</small>
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                         <div id="world_popup">
@@ -7707,23 +7796,13 @@
                                                     <input id="rm_group_fav" type="hidden" />
                                                 </div>
                                                 <div class="flex-container sb-group-editor-utility-actions">
+                                                    <button type="button" id="renameGroupButton" class="menu_button fa-solid fa-pen" title="Rename this group" data-i18n="[title]Rename this group"><span data-i18n="Rename">Rename</span></button>
+                                                    <button type="button" id="group_chat_lorebook_link" class="menu_button fa-solid fa-link" title="Link a lorebook to this chat" data-i18n="[title]Link a lorebook to this chat"><span data-i18n="Link lorebook">Link lorebook</span></button>
                                                     <div class="chat_lorebook_button menu_button fa-solid fa-passport" title="Chat Lore&#10;&#10;Click to load&#10;Shift/Alt-click or long-press to open 'Link to Chat Lorebook' popup" data-i18n="[title]chat_lorebook_button_title"><span data-i18n="Chat Lore">Chat Lore</span></div>
                                                     <button type="button" id="rm_group_submit" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-check" title="Create group" aria-label="Create group" data-i18n="[title]Create group;[aria-label]Create group" data-label="Create Group"><span data-i18n="Create group">Create group</span></button>
-                                                    <div id="group_open_media_overrides" class="heightFitContent margin0 menu_button menu_button_icon open_media_overrides" title="Click to allow/forbid the use of external media for this group." data-i18n="[title]Click to allow/forbid the use of external media for this group.">
-                                                        <i id="group_media_allowed_icon" class="fa-solid fa-fw fa-link" aria-hidden="true"></i>
-                                                        <i id="group_media_forbidden_icon" class="fa-solid fa-fw fa-link-slash" aria-hidden="true"></i>
-                                                        <span data-i18n="Ext. Media">Ext. Media</span>
-                                                    </div>
                                                     <div id="rm_group_delete" class="heightFitContent margin0 menu_button menu_button_danger fa-solid fa-fw fa-trash-can" title="Delete" data-i18n="[title]Delete"><span data-i18n="Delete">Delete</span></div>
                                                 </div>
                                             </div>
-                                            <label class="height100p" for="group-chat-lorebook-dropdown">
-                                                <select id="group-chat-lorebook-dropdown" class="text_pole">
-                                                    <option value="default" disabled selected data-i18n="More...">More...</option>
-                                                    <option id="group_chat_lorebook_link" data-i18n="Link to Chat Lorebook">Link to Chat Lorebook</option>
-                                                    <option id="renameGroupButton" data-i18n="Rename Group">Rename Group</option>
-                                                </select>
-                                            </label>
                                             <div id="group_tags_div" class="wide100p">
                                                 <div class="tag_controls">
                                                     <input id="groupTagInput" class="text_pole textarea_compact tag_input flex1 margin0" data-i18n="[placeholder]Search / Create Tags" placeholder="Search / Create tags" />
@@ -7736,147 +7815,215 @@
                                 </div>
                             </div>
                         </section>
-                        <div class="inline-drawer wide100p flexFlowColumn">
-                            <div id="groupControlsToggle" class="inline-drawer-toggle inline-drawer-header">
-                                <span>
-                                    <span data-i18n="Group Controls">Group Controls</span>
-                                    <a href="https://platberlitz.github.io/neconyan-docs/workspace/roleplay/#run-a-group-scene" class="notes-link" target="_blank">
-                                        <span class="fa-solid fa-circle-question note-link-span"></span>
-                                    </a>
-                                </span>
-                                <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                            </div>
-                            <div class="inline-drawer-content">
-                                <div name="GroupStragegyAndOrder" id="rm_group_buttons" class="flex-container paddingLeftRight5 flex2">
-                                            <div class="flex1 flexGap5">
-                                                <label for="rm_group_activation_strategy" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Group reply strategy">Group reply strategy</span>
-                                                </label>
-                                                <select id="rm_group_activation_strategy">
-                                                    <option value="4" data-i18n="Scene Director">Scene Director</option>
-                                                    <option value="2" data-i18n="Manual">Manual</option>
-                                                    <option value="0" data-i18n="Natural order">Natural order</option>
-                                                    <option value="1" data-i18n="List order">List order</option>
-                                                    <option value="3" data-i18n="Pooled order">Pooled order</option>
-                                                </select>
-                                            </div>
-                                            <div id="rm_group_director_profile_block" class="flex1 flexGap5 displayNone" title="The model that picks who speaks next. A small, fast model keeps replies quick." data-i18n="[title]The model that picks who speaks next. A small, fast model keeps replies quick.">
-                                                <label for="rm_group_director_profile" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Director model">Director model</span>
-                                                </label>
-                                                <select id="rm_group_director_profile">
-                                                    <option value="" data-i18n="Current chat model">Current chat model</option>
-                                                </select>
-                                            </div>
-                                            <div id="rm_group_director_timeout_block" class="flex1 flexGap5 displayNone" title="How many seconds to wait for the Scene Director before falling back to the usual order (1 to 300)" data-i18n="[title]How many seconds to wait for the Scene Director before falling back to the usual order (1 to 300)">
-                                                <label for="rm_group_director_timeout" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Director timeout (seconds)">Director timeout (seconds)</span>
-                                                </label>
-                                                <input id="rm_group_director_timeout" class="text_pole" type="number" min="1" max="300" step="1" value="30" inputmode="numeric" />
-                                            </div>
-                                            <div id="rm_group_talk_burst_block" class="flex1 flex-container alignItemsCenter flexnowrap flexGap5" title="How many replies 'Let them talk' writes before handing back to you (1 to 8)" data-i18n="[title]How many replies 'Let them talk' writes before handing back to you (1 to 8)">
-                                                <label for="rm_group_talk_burst" class="whitespacenowrap">
-                                                    <span data-i18n="Let them talk: replies">Let them talk: replies</span>
-                                                </label>
-                                                <input id="rm_group_talk_burst" class="text_pole" type="number" min="1" max="8" step="1" value="3" inputmode="numeric" />
-                                            </div>
-                                            <div class="flex1 flexGap5">
-                                                <label for="rm_group_generation_mode" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Group generation handling mode">Group generation handling mode</span>
-                                                </label>
-                                                <select id="rm_group_generation_mode">
-                                                    <option value="0" data-i18n="Swap character cards">Swap character cards</option>
-                                                    <option value="1" data-i18n="Join character cards (exclude muted)">Join character cards (exclude muted)</option>
-                                                    <option value="2" data-i18n="Join character cards (include muted)">Join character cards (include muted)</option>
-                                                </select>
-                                            </div>
-                                            <div class="flex1 flexGap5" title="Inserted before each part of the joined fields." data-i18n="[title]Inserted before each part of the joined fields.">
-                                                <label for="rm_group_generation_mode_join_prefix" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Join Prefix">Join Prefix</span>
-                                                    <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]When 'Join character cards' is selected, all respective fields of the characters are being joined together.This means that in the story string for example all character descriptions will be joined to one big text.If you want those fields to be separated, you can define a prefix or suffix here.This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)" title="When 'Join character cards' is selected, all respective fields of the characters are being joined together.&#13;This means that in the story string for example all character descriptions will be joined to one big text.&#13;If you want those fields to be separated, you can define a prefix or suffix here.&#13;&#13;This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)">
-                                                    </div>
-                                                </label>
-                                                <textarea id="rm_group_generation_mode_join_prefix" class="text_pole wide100p textarea_compact autoSetHeight" placeholder="&mdash;" rows="1"></textarea>
-                                            </div>
-                                            <div class="flex1 flexGap5" title="Inserted after each part of the joined fields." data-i18n="[title]Inserted after each part of the joined fields.">
-                                                <label for="rm_group_generation_mode_join_suffix" class="flexnowrap width100p whitespacenowrap">
-                                                    <span data-i18n="Join Suffix">Join Suffix</span>
-                                                    <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]When 'Join character cards' is selected, all respective fields of the characters are being joined together.This means that in the story string for example all character descriptions will be joined to one big text.If you want those fields to be separated, you can define a prefix or suffix here.This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)" title="When 'Join character cards' is selected, all respective fields of the characters are being joined together.&#13;This means that in the story string for example all character descriptions will be joined to one big text.&#13;If you want those fields to be separated, you can define a prefix or suffix here.&#13;&#13;This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)">
-                                                    </div>
-                                                </label>
-                                                <textarea id="rm_group_generation_mode_join_suffix" class="text_pole wide100p textarea_compact autoSetHeight" placeholder="&mdash;" rows="1"></textarea>
-                                            </div>
-                                </div>
-                                <div id="GroupFavDelOkBack" class="flex-container flexGap5 spaceEvenly flex1">
-                                            <div id="rm_button_back_from_group" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-left-long"></div>
-                                            <div id="rm_group_restore_avatar" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-images" title="Restore collage avatar" data-i18n="[title]Restore collage avatar"></div>
-                                            <div class="flex1">
-                                                <label id="rm_group_hidemutedsprites_label" class="checkbox_label whitespacenowrap">
-                                                    <input id="rm_group_hidemutedsprites" type="checkbox" />
-                                                    <span data-i18n="Hide Muted Member Sprites">Hide Muted Member Sprites</span>
-                                                </label>
-                                                <label class="checkbox_label whitespacenowrap">
-                                                    <input id="rm_group_allow_self_responses" type="checkbox" />
-                                                    <span data-i18n="Allow self responses">Allow self responses</span>
-                                                </label>
-                                                <label class="checkbox_label whitespacenowrap" title="Cut a reply where it starts writing another member's lines" data-i18n="[title]Cut a reply where it starts writing another member's lines">
-                                                    <input id="rm_group_keep_own_lines" type="checkbox" checked />
-                                                    <span data-i18n="Keep characters to their own lines">Keep characters to their own lines</span>
-                                                </label>
-                                                <label class="checkbox_label" title="A member always hears the line they answer, even if they were away when it was said" data-i18n="[title]A member always hears the line they answer, even if they were away when it was said">
-                                                    <input id="rm_group_hear_reply_target" type="checkbox" checked />
-                                                    <span data-i18n="Members hear the line they reply to">Members hear the line they reply to</span>
-                                                </label>
-                                                <label class="checkbox_label" title="Write several characters in one request, then separate their replies" data-i18n="[title]Write several characters in one request, then separate their replies">
-                                                    <input id="rm_group_ensemble_replies" type="checkbox" />
-                                                    <span data-i18n="Ensemble replies">Ensemble replies</span>
-                                                </label>
-                                            </div>
-                                </div>
-                            </div>
+                        <div id="rm_group_editor_tabs" class="sb-group-editor-tabs" role="tablist" aria-label="Group editor sections" data-i18n="[aria-label]Group editor sections">
+                            <button type="button" id="rm_group_tab_cast" class="sb-group-editor-tab" role="tab" data-tab="cast" aria-selected="true" aria-controls="rm_group_panel_cast" tabindex="0"><span data-i18n="scoped.cast.title">Cast</span></button>
+                            <button type="button" id="rm_group_tab_turns" class="sb-group-editor-tab" role="tab" data-tab="turns" aria-selected="false" aria-controls="rm_group_panel_turns" tabindex="-1"><span data-i18n="Turns">Turns</span></button>
+                            <button type="button" id="rm_group_tab_opening" class="sb-group-editor-tab" role="tab" data-tab="opening" aria-selected="false" aria-controls="rm_group_panel_opening" tabindex="-1"><span data-i18n="Opening">Opening</span></button>
+                            <button type="button" id="rm_group_tab_fine" class="sb-group-editor-tab" role="tab" data-tab="fine" aria-selected="false" aria-controls="rm_group_panel_fine" tabindex="-1"><span data-i18n="Fine-tuning">Fine-tuning</span></button>
                         </div>
-                        <div class="inline-drawer wide100p flexFlowColumn">
-                            <div id="groupCurrentMemberListToggle" class="inline-drawer-toggle inline-drawer-header">
-                                <span data-i18n="Current Members">Current Members </span><i id="groupCurrentMemberPopoutButton" class="fa-solid fa-window-restore menu_button"></i>
-                                <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                            </div>
-                            <div class="inline-drawer-content">
-                                <div id="currentGroupMembers" name="Current Group Members" class="flex-container flexFlowColumn overflowYAuto flex1">
-                                    <div id="rm_group_members_header">
-                                        <input id="rm_group_members_filter" class="text_pole margin0" type="search" data-i18n="[placeholder]Search..." placeholder="Search..." />
+                        <section id="rm_group_panel_cast" class="sb-group-editor-panel" role="tabpanel" data-tab="cast" aria-labelledby="rm_group_tab_cast">
+                            <div class="sb-group-members-grid">
+                                <div class="inline-drawer wide100p flexFlowColumn">
+                                    <div id="groupCurrentMemberListToggle" class="inline-drawer-toggle inline-drawer-header">
+                                        <span data-i18n="Current Members">Current Members </span><i id="groupCurrentMemberPopoutButton" class="fa-solid fa-window-restore menu_button"></i>
+                                        <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                                     </div>
-                                    <div class="rm_tag_controls">
-                                        <div class="tags rm_tag_filter"></div>
-                                    </div>
-                                    <div id="rm_group_members_pagination" class="rm_group_members_pagination group_pagination"></div>
-                                    <div id="rm_group_members" class="rm_group_members overflowYAuto flex-container" group_empty_text="Group has no members yet" data-i18n="[group_empty_text]Group has no members yet"></div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="inline-drawer wide100p flexFlowColumn">
-                            <div id="groupAddMemberListToggle" class="inline-drawer-toggle inline-drawer-header">
-                                <span data-i18n="Add Members">Add Members</span>
-                                <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                            </div>
-                            <div class="inline-drawer-content">
-                                <div id="unaddedCharList" name="Unadded Char List" class="flex-container flexFlowColumn overflowYAuto flex1">
-                                    <div id="rm_group_add_members_header">
-                                        <div class="flex-container flexGap5">
-                                            <input id="rm_group_filter" class="text_pole margin0 flex1" type="search" data-i18n="[placeholder]Search..." placeholder="Search..." />
-                                            <div id="rm_group_quick_create" class="menu_button menu_button_icon" title="Create group from selected members" data-i18n="[title]Create group from selected members">
-                                                <i class="fa-solid fa-wand-magic-sparkles"></i>
-                                                <span data-i18n="Quick Create">Quick Create</span>
+                                    <div class="inline-drawer-content">
+                                        <div id="currentGroupMembers" name="Current Group Members" class="flex-container flexFlowColumn overflowYAuto flex1">
+                                            <div id="rm_group_members_header">
+                                                <input id="rm_group_members_filter" class="text_pole margin0" type="search" data-i18n="[placeholder]Search..." placeholder="Search..." />
                                             </div>
+                                            <div class="rm_tag_controls">
+                                                <div class="tags rm_tag_filter"></div>
+                                            </div>
+                                            <p id="rm_group_members_hint" class="sb-cast-hint" data-i18n="Drag a handle to set the speaking order. Tap a row for chattiness, role and model.">Drag a handle to set the speaking order. Tap a row for chattiness, role and model.</p>
+                                            <div id="rm_group_members_pagination" class="rm_group_members_pagination group_pagination"></div>
+                                            <div id="rm_group_members" class="rm_group_members overflowYAuto flex-container" group_empty_text="Group has no members yet" data-i18n="[group_empty_text]Group has no members yet"></div>
                                         </div>
                                     </div>
-                                    <div class="rm_tag_controls">
-                                        <div class="tags rm_tag_filter"></div>
+                                </div>
+                                <div class="inline-drawer wide100p flexFlowColumn">
+                                    <div id="groupAddMemberListToggle" class="inline-drawer-toggle inline-drawer-header">
+                                        <span data-i18n="Add Members">Add Members</span>
+                                        <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                                     </div>
-                                    <div id="rm_group_add_members_pagination" class="group_pagination"></div>
-                                    <div id="rm_group_add_members" class="overflowYAuto flex-container" no_characters_text="No characters available" data-i18n="[no_characters_text]No characters available"></div>
+                                    <div class="inline-drawer-content">
+                                        <div id="unaddedCharList" name="Unadded Char List" class="flex-container flexFlowColumn overflowYAuto flex1">
+                                            <div id="rm_group_add_members_header">
+                                                <div class="flex-container flexGap5">
+                                                    <input id="rm_group_filter" class="text_pole margin0 flex1" type="search" data-i18n="[placeholder]Search..." placeholder="Search..." />
+                                                    <div id="rm_group_quick_create" class="menu_button menu_button_icon" title="Create group from selected members" data-i18n="[title]Create group from selected members">
+                                                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                                        <span data-i18n="Quick Create">Quick Create</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="rm_tag_controls">
+                                                <div class="tags rm_tag_filter"></div>
+                                            </div>
+                                            <div id="rm_group_add_members_pagination" class="group_pagination"></div>
+                                            <div id="rm_group_add_members" class="overflowYAuto flex-container" no_characters_text="No characters available" data-i18n="[no_characters_text]No characters available"></div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
+                        </section>
+                        <section id="rm_group_panel_turns" class="sb-group-editor-panel displayNone" role="tabpanel" data-tab="turns" aria-labelledby="rm_group_tab_turns">
+                            <div class="sb-group-panel-title">
+                                <span id="rm_group_who_answers_label" data-i18n="Who answers">Who answers</span>
+                                <a href="https://platberlitz.github.io/neconyan-docs/workspace/roleplay/#run-a-group-scene" class="notes-link" target="_blank">
+                                    <span class="fa-solid fa-circle-question note-link-span"></span>
+                                </a>
+                            </div>
+                            <div id="rm_group_reply_order_cards" class="sb-group-order-cards" role="radiogroup" aria-labelledby="rm_group_who_answers_label">
+                                <label class="sb-group-order-card" for="rm_group_order_scene_director">
+                                    <input id="rm_group_order_scene_director" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="4" aria-describedby="rm_group_order_scene_director_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="Scene Director">Scene Director</b><small id="rm_group_order_scene_director_hint" data-i18n="A small model reads the scene and picks who answers.">A small model reads the scene and picks who answers.</small></span>
+                                </label>
+                                <label class="sb-group-order-card" for="rm_group_order_natural">
+                                    <input id="rm_group_order_natural" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="0" aria-describedby="rm_group_order_natural_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="Natural">Natural</b><small id="rm_group_order_natural_hint" data-i18n="Whoever is named answers. Otherwise, chattier members answer more.">Whoever is named answers. Otherwise, chattier members answer more.</small></span>
+                                </label>
+                                <label class="sb-group-order-card" for="rm_group_order_list">
+                                    <input id="rm_group_order_list" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="1" aria-describedby="rm_group_order_list_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="List">List</b><small id="rm_group_order_list_hint" data-i18n="Members answer in roster order.">Members answer in roster order.</small></span>
+                                </label>
+                                <label class="sb-group-order-card" for="rm_group_order_pooled">
+                                    <input id="rm_group_order_pooled" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="3" aria-describedby="rm_group_order_pooled_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="Pooled">Pooled</b><small id="rm_group_order_pooled_hint" data-i18n="Everyone gets a turn before anyone repeats.">Everyone gets a turn before anyone repeats.</small></span>
+                                </label>
+                                <label class="sb-group-order-card" for="rm_group_order_manual">
+                                    <input id="rm_group_order_manual" class="sb-group-order-input" type="radio" name="rm_group_reply_order" value="2" aria-describedby="rm_group_order_manual_hint" />
+                                    <span class="sb-group-order-dot" aria-hidden="true"></span>
+                                    <span class="sb-group-order-text"><b data-i18n="Manual">Manual</b><small id="rm_group_order_manual_hint" data-i18n="Nobody answers until you pick someone.">Nobody answers until you pick someone.</small></span>
+                                </label>
+                            </div>
+                            <div name="GroupStragegyAndOrder" id="rm_group_buttons" class="flex-container paddingLeftRight5 flex2">
+                                        <div id="rm_group_activation_strategy_block" class="flex1 flexGap5 displayNone">
+                                            <label for="rm_group_activation_strategy" class="flexnowrap width100p whitespacenowrap">
+                                                <span data-i18n="Group reply strategy">Group reply strategy</span>
+                                            </label>
+                                            <select id="rm_group_activation_strategy">
+                                                <option value="4" data-i18n="Scene Director">Scene Director</option>
+                                                <option value="2" data-i18n="Manual">Manual</option>
+                                                <option value="0" data-i18n="Natural order">Natural order</option>
+                                                <option value="1" data-i18n="List order">List order</option>
+                                                <option value="3" data-i18n="Pooled order">Pooled order</option>
+                                            </select>
+                                        </div>
+                                        <div id="rm_group_director_profile_block" class="flex1 flexGap5 displayNone" title="The model that picks who speaks next. A small, fast model keeps replies quick." data-i18n="[title]The model that picks who speaks next. A small, fast model keeps replies quick.">
+                                            <label for="rm_group_director_profile" class="flexnowrap width100p whitespacenowrap">
+                                                <span data-i18n="Director model">Director model</span>
+                                            </label>
+                                            <select id="rm_group_director_profile">
+                                                <option value="" data-i18n="Current chat model">Current chat model</option>
+                                            </select>
+                                        </div>
+                                        <div id="rm_group_director_timeout_block" class="flex1 flexGap5 displayNone" title="How many seconds to wait for the Scene Director before falling back to the usual order (1 to 300)" data-i18n="[title]How many seconds to wait for the Scene Director before falling back to the usual order (1 to 300)">
+                                            <label for="rm_group_director_timeout" class="flexnowrap width100p whitespacenowrap">
+                                                <span data-i18n="Director timeout (seconds)">Director timeout (seconds)</span>
+                                            </label>
+                                            <input id="rm_group_director_timeout" class="text_pole" type="number" min="1" max="300" step="1" value="30" inputmode="numeric" />
+                                        </div>
+                                        <div id="rm_group_list_rotate_block" class="flex1 flexGap5 displayNone">
+                                            <label for="rm_group_list_rotate" class="checkbox_label" title="On a plain send, the member after whoever spoke last answers, instead of always the first member" data-i18n="[title]On a plain send, the member after whoever spoke last answers, instead of always the first member">
+                                                <input id="rm_group_list_rotate" type="checkbox" checked />
+                                                <span data-i18n="List order carries on from the last speaker">List order carries on from the last speaker</span>
+                                            </label>
+                                        </div>
+                                        <div id="rm_group_talk_burst_block" class="flex1 flex-container alignItemsCenter flexnowrap flexGap5" title="How many replies 'Let them talk' writes before handing back to you (1 to 8)" data-i18n="[title]How many replies 'Let them talk' writes before handing back to you (1 to 8)">
+                                            <label for="rm_group_talk_burst" class="whitespacenowrap">
+                                                <span data-i18n="Let them talk: replies">Let them talk: replies</span>
+                                            </label>
+                                            <input id="rm_group_talk_burst" class="text_pole" type="number" min="1" max="8" step="1" value="3" inputmode="numeric" />
+                                        </div>
+                            </div>
+                        </section>
+                        <section id="rm_group_panel_opening" class="sb-group-editor-panel displayNone" role="tabpanel" data-tab="opening" aria-labelledby="rm_group_tab_opening">
+                            <div id="rm_group_opening" class="sb-group-opening">
+                                <div class="sb-group-field">
+                                    <span id="rm_group_greeting_mode_label" data-i18n="Open new chats with">Open new chats with</span>
+                                    <div id="rm_group_greeting_mode" class="sb-group-segmented" role="group" aria-labelledby="rm_group_greeting_mode_label">
+                                        <button type="button" data-greeting-mode="group" aria-pressed="false"><span data-i18n="Group greeting">Group greeting</span></button>
+                                        <button type="button" data-greeting-mode="member" aria-pressed="true"><span data-i18n="A member's greeting">A member's greeting</span></button>
+                                    </div>
+                                </div>
+                                <textarea id="rm_group_greeting" class="text_pole displayNone" rows="4" aria-label="Group greeting" data-i18n="[aria-label]Group greeting"></textarea>
+                                <p id="rm_group_greeting_member_hint" class="sb-cast-hint" data-i18n="Uses the first member whose card has a greeting.">Uses the first member whose card has a greeting.</p>
+                                <label class="sb-group-field" for="rm_group_scenario_text">
+                                    <span data-i18n="Group scenario">Group scenario</span>
+                                    <textarea id="rm_group_scenario_text" class="text_pole" rows="4"></textarea>
+                                </label>
+                                <p class="sb-cast-hint" data-i18n="Kept for every chat in this group unless a chat sets its own.">Kept for every chat in this group unless a chat sets its own.</p>
+                            </div>
+                        </section>
+                        <section id="rm_group_panel_fine" class="sb-group-editor-panel displayNone" role="tabpanel" data-tab="fine" aria-labelledby="rm_group_tab_fine">
+                            <div id="rm_group_card_handling" class="sb-group-card-handling">
+                                <div class="flex1 flexGap5">
+                                    <label for="rm_group_generation_mode" class="flexnowrap width100p whitespacenowrap">
+                                        <span data-i18n="Group generation handling mode">Group generation handling mode</span>
+                                    </label>
+                                    <select id="rm_group_generation_mode">
+                                        <option value="0" data-i18n="Swap character cards">Swap character cards</option>
+                                        <option value="1" data-i18n="Join character cards (exclude muted)">Join character cards (exclude muted)</option>
+                                        <option value="2" data-i18n="Join character cards (include muted)">Join character cards (include muted)</option>
+                                    </select>
+                                </div>
+                                <div class="flex1 flexGap5" title="Inserted before each part of the joined fields." data-i18n="[title]Inserted before each part of the joined fields.">
+                                    <label for="rm_group_generation_mode_join_prefix" class="flexnowrap width100p whitespacenowrap">
+                                        <span data-i18n="Join Prefix">Join Prefix</span>
+                                        <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]When 'Join character cards' is selected, all respective fields of the characters are being joined together.This means that in the story string for example all character descriptions will be joined to one big text.If you want those fields to be separated, you can define a prefix or suffix here.This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)" title="When 'Join character cards' is selected, all respective fields of the characters are being joined together.&#13;This means that in the story string for example all character descriptions will be joined to one big text.&#13;If you want those fields to be separated, you can define a prefix or suffix here.&#13;&#13;This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)">
+                                        </div>
+                                    </label>
+                                    <textarea id="rm_group_generation_mode_join_prefix" class="text_pole wide100p textarea_compact autoSetHeight" placeholder="&mdash;" rows="1"></textarea>
+                                </div>
+                                <div class="flex1 flexGap5" title="Inserted after each part of the joined fields." data-i18n="[title]Inserted after each part of the joined fields.">
+                                    <label for="rm_group_generation_mode_join_suffix" class="flexnowrap width100p whitespacenowrap">
+                                        <span data-i18n="Join Suffix">Join Suffix</span>
+                                        <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]When 'Join character cards' is selected, all respective fields of the characters are being joined together.This means that in the story string for example all character descriptions will be joined to one big text.If you want those fields to be separated, you can define a prefix or suffix here.This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)" title="When 'Join character cards' is selected, all respective fields of the characters are being joined together.&#13;This means that in the story string for example all character descriptions will be joined to one big text.&#13;If you want those fields to be separated, you can define a prefix or suffix here.&#13;&#13;This value supports normal macros and will also replace {{char}} with the relevant char's name and &lt;FIELDNAME&gt; with the name of the part (e.g.: description, personality, scenario, etc.)">
+                                        </div>
+                                    </label>
+                                    <textarea id="rm_group_generation_mode_join_suffix" class="text_pole wide100p textarea_compact autoSetHeight" placeholder="&mdash;" rows="1"></textarea>
+                                </div>
+                            </div>
+                            <div id="GroupFavDelOkBack" class="flex-container flexGap5 spaceEvenly flex1">
+                                        <div id="rm_button_back_from_group" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-left-long"></div>
+                                        <div id="rm_group_restore_avatar" class="heightFitContent margin0 menu_button fa-solid fa-fw fa-images" title="Restore collage avatar" data-i18n="[title]Restore collage avatar"></div>
+                                        <div class="flex1">
+                                            <label id="rm_group_hidemutedsprites_label" class="checkbox_label whitespacenowrap">
+                                                <input id="rm_group_hidemutedsprites" type="checkbox" />
+                                                <span data-i18n="Hide Muted Member Sprites">Hide Muted Member Sprites</span>
+                                            </label>
+                                            <label class="checkbox_label whitespacenowrap">
+                                                <input id="rm_group_allow_self_responses" type="checkbox" />
+                                                <span data-i18n="Allow self responses">Allow self responses</span>
+                                            </label>
+                                            <label class="checkbox_label whitespacenowrap" title="Cut a reply where it starts writing another member's lines" data-i18n="[title]Cut a reply where it starts writing another member's lines">
+                                                <input id="rm_group_keep_own_lines" type="checkbox" checked />
+                                                <span data-i18n="Keep characters to their own lines">Keep characters to their own lines</span>
+                                            </label>
+                                            <label class="checkbox_label" title="A member always hears the line they answer, even if they were away when it was said" data-i18n="[title]A member always hears the line they answer, even if they were away when it was said">
+                                                <input id="rm_group_hear_reply_target" type="checkbox" checked />
+                                                <span data-i18n="Members hear the line they reply to">Members hear the line they reply to</span>
+                                            </label>
+                                            <label class="checkbox_label" title="Write several characters in one request, then separate their replies" data-i18n="[title]Write several characters in one request, then separate their replies">
+                                                <input id="rm_group_ensemble_replies" type="checkbox" />
+                                                <span data-i18n="Ensemble replies">Ensemble replies</span>
+                                            </label>
+                                        </div>
+                            </div>
+                            <div class="sb-group-fine-actions">
+                                <div id="group_open_media_overrides" class="heightFitContent margin0 menu_button menu_button_icon open_media_overrides" title="Click to allow/forbid the use of external media for this group." data-i18n="[title]Click to allow/forbid the use of external media for this group.">
+                                    <i id="group_media_allowed_icon" class="fa-solid fa-fw fa-link" aria-hidden="true"></i>
+                                    <i id="group_media_forbidden_icon" class="fa-solid fa-fw fa-link-slash" aria-hidden="true"></i>
+                                    <span data-i18n="Ext. Media">Ext. Media</span>
+                                </div>
+                            </div>
+                        </section>
                         <div id="sb_group_commit_bar" class="sb-group-commit-bar" aria-live="polite">
                             <div class="sb-group-commit-copy">
                                 <strong data-i18n="Group">Group</strong>
@@ -8194,6 +8341,24 @@
                         <option value="" data-i18n="-- Lorebooks not found --">-- Lorebooks not found --</option>
                     </select>
                 </div>
+                <div class="character_world_exclusions flex-container flexFlowColumn">
+                    <div class="range-block-title">
+                        <h4 class="character_world_exclusions_heading">
+                            <span data-i18n="Excluded entries">Excluded entries</span>
+                            <span class="character_world_exclusion_count" data-count="0">0</span>
+                        </h4>
+                    </div>
+                    <div class="range-block-counter justifyLeft flex-container flexFlowColumn margin-bot-10px">
+                        <span data-i18n="Choose entries this character already covers. They'll stay out of replies with this card, including Pawthfinder retrieval.">Choose entries this character already covers. They'll stay out of replies with this card, including Pawthfinder retrieval.</span>
+                        <span class="character_world_exclusions_create_hint" data-i18n="Save this character first, then choose its excluded entries." hidden>Save this character first, then choose its excluded entries.</span>
+                    </div>
+                    <div class="range-block-range wide100p">
+                        <button type="button" class="menu_button menu_button_icon character_world_exclusions_button">
+                            <i class="fa-solid fa-list-check" aria-hidden="true"></i>
+                            <span data-i18n="Choose entries">Choose entries</span>
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
         <div id="past_chat_template" class="template_element">
@@ -8441,6 +8606,12 @@
                                                     <input type="checkbox" name="agentBlacklisted" />
                                                     <span data-i18n="Agent blacklisted">
                                                         Agent blacklisted
+                                                    </span>
+                                                </label>
+                                                <label class="checkbox flex-container alignitemscenter flexNoGap" title="This entry can still activate through its keywords and ordinary Pawthfinder retrieval." data-i18n="[title]This entry can still activate through its keywords and ordinary Pawthfinder retrieval.">
+                                                    <input type="checkbox" name="excludeNaturalActivation" />
+                                                    <span data-i18n="Exclude from natural activation">
+                                                        Exclude from natural activation
                                                     </span>
                                                 </label>
                                             </div>
@@ -9043,21 +9214,54 @@
                     <div class="tags tags_inline"></div>
                 </div>
                 <input class="ch_fav" value="" hidden />
-                <div class="group_member_model">
-                    <input class="group_member_model_input text_pole textarea_compact" type="text" placeholder="Model override" title="Optional model for this member in this group" data-i18n="[placeholder]Model override;[title]Optional model for this member in this group" />
-                </div>
-                <div class="queue_position"></div>
                 <div class="group_member_icon">
-                    <button type="button" title="Temporarily disable automatic replies from this character" data-action="disable" class="menu_button right_menu_button fa-solid fa-lg fa-comment-slash" data-i18n="[title]Temporarily disable automatic replies from this character"><span data-i18n="Mute">Mute</span></button>
-                    <button type="button" title="Enable automatic replies from this character" data-action="enable" class="menu_button right_menu_button fa-solid fa-lg fa-comment-slash" data-i18n="[title]Enable automatic replies from this character"><span data-i18n="Unmute">Unmute</span></button>
-                    <button type="button" title="Trigger a message from this character" data-action="speak" class="menu_button right_menu_button fa-solid fa-lg fa-comment" data-i18n="[title]Trigger a message from this character"><span data-i18n="Generate reply">Generate reply</span></button>
-                    <div class="flexFlowColumn flex-container">
-                        <button type="button" title="Move up" data-action="up" class="menu_button right_menu_button fa-solid fa-chevron-up" data-i18n="[title]Move up"><span data-i18n="Move up">Move up</span></button>
-                        <button type="button" title="Move down" data-action="down" class="menu_button right_menu_button fa-solid fa-chevron-down" data-i18n="[title]Move down"><span data-i18n="Move down">Move down</span></button>
-                    </div>
                     <button type="button" title="View character card" data-action="view" class="menu_button right_menu_button fa-solid fa-xl fa-image-portrait" data-i18n="[title]View character card"><span data-i18n="View card">View card</span></button>
-                    <button type="button" title="Remove from group" data-action="remove" class="menu_button right_menu_button fa-solid fa-xl fa-xmark" data-i18n="[title]Remove from group"><span data-i18n="Remove">Remove</span></button>
                     <button type="button" title="Add to group" data-action="add" class="menu_button right_menu_button fa-solid fa-xl fa-plus" data-i18n="[title]Add to group"><span data-i18n="Add">Add</span></button>
+                </div>
+            </div>
+        </div>
+        <div id="group_roster_member_template" class="template_element">
+            <div class="group_member sb-cast-row">
+                <div class="sb-cast-row-head">
+                    <button type="button" class="sb-cast-grip" title="Drag to reorder" data-i18n="[title]Drag to reorder"><i class="fa-solid fa-grip-lines" aria-hidden="true"></i></button>
+                    <div class="avatar">
+                        <img alt="" src="" />
+                    </div>
+                    <button type="button" class="sb-cast-meta" data-action="details" aria-expanded="false">
+                        <span class="ch_name"></span>
+                        <small class="sb-cast-meta-line"></small>
+                        <span class="sb-cast-chattiness-bar" aria-hidden="true"><i></i></span>
+                    </button>
+                    <div class="queue_position"></div>
+                    <button type="button" class="menu_button sb-cast-mute" data-action="mute" aria-pressed="false" title="Temporarily disable automatic replies from this character" data-i18n="[title]Temporarily disable automatic replies from this character"><span data-i18n="Mute">Mute</span></button>
+                    <button type="button" class="sb-cast-chevron" data-action="details" aria-expanded="false"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+                </div>
+                <div class="sb-cast-details displayNone">
+                    <label class="sb-cast-field sb-cast-group-only">
+                        <span data-i18n="Chattiness in this group">Chattiness in this group</span>
+                        <input type="range" class="sb-cast-chattiness" min="0" max="100" step="5" value="50" />
+                    </label>
+                    <div class="sb-cast-chattiness-row sb-cast-group-only">
+                        <span class="sb-cast-chattiness-hint"></span>
+                        <button type="button" class="menu_button sb-cast-reset" data-action="chattiness-reset"><span data-i18n="Use card value">Use card value</span></button>
+                    </div>
+                    <div class="sb-cast-field sb-cast-group-only">
+                        <span class="sb-cast-role-label" data-i18n="Role">Role</span>
+                        <div class="sb-cast-segmented" role="group">
+                            <button type="button" data-action="role" data-role="character" aria-pressed="true"><span data-i18n="Character">Character</span></button>
+                            <button type="button" data-action="role" data-role="narrator" aria-pressed="false"><span data-i18n="Narrator / GM">Narrator / GM</span></button>
+                        </div>
+                    </div>
+                    <label class="sb-cast-field sb-cast-group-only">
+                        <span data-i18n="Model">Model</span>
+                        <input class="group_member_model_input text_pole" type="text" placeholder="Chat model" title="Optional model for this member in this group" data-i18n="[placeholder]Chat model;[title]Optional model for this member in this group" />
+                    </label>
+                    <div class="sb-cast-actions">
+                        <button type="button" class="menu_button fa-solid fa-chevron-up" data-action="up" title="Move up" data-i18n="[title]Move up"><span data-i18n="Move up">Move up</span></button>
+                        <button type="button" class="menu_button fa-solid fa-chevron-down" data-action="down" title="Move down" data-i18n="[title]Move down"><span data-i18n="Move down">Move down</span></button>
+                        <button type="button" class="menu_button fa-solid fa-image-portrait" data-action="view" title="View character card" data-i18n="[title]View character card"><span data-i18n="View card">View card</span></button>
+                        <button type="button" class="menu_button fa-solid fa-xmark" data-action="remove" title="Remove from group" data-i18n="[title]Remove from group"><span data-i18n="Remove">Remove</span></button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -9781,51 +9985,79 @@
         </div>
         <div id="form_sheld">
             <div id="sb-bottom-chat-bar"></div>
-            <div id="group_scene_strip" class="displayNone">
+            <div id="group_scene_strip" class="displayNone" role="region" aria-label="Scene" data-i18n="[aria-label]Scene">
                 <div id="group_scene_header">
-                    <button id="group_scene_toggle" type="button" class="menu_button" aria-expanded="false" aria-controls="group_scene_panel">
-                        <i class="fa-solid fa-clapperboard" aria-hidden="true"></i><span id="group_scene_summary" data-i18n="Scene">Scene</span><i class="fa-solid fa-angle-down" aria-hidden="true"></i>
+                    <button id="group_scene_toggle" type="button" class="menu_button" aria-expanded="false" aria-controls="group_scene_panel" title="Close the scene" data-i18n="[title]Close the scene">
+                        <i class="fa-solid fa-clapperboard" aria-hidden="true"></i><span id="group_scene_summary" data-i18n="Scene">Scene</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </button>
-                    <select id="group_scene_whisper" aria-label="Message audience" data-i18n="[aria-label]Message audience"><option value="" data-i18n="To everyone">To everyone</option></select>
                 </div>
                 <div id="group_scene_panel" class="displayNone">
-                    <input id="group_scene_location" class="text_pole" maxlength="300" type="text" placeholder="Location: where is this scene?" aria-label="Location" data-i18n="[placeholder]Location: where is this scene?;[aria-label]Location">
-                    <div id="group_scene_members" aria-label="Who is in the scene" data-i18n="[aria-label]Who is in the scene"></div>
-                    <small id="group_scene_director_status" class="displayNone" aria-live="polite"></small>
-                    <small data-i18n="Tap a member to mark them away. They miss what's said meanwhile, and shared memory stays out when it could give it away.">Tap a member to mark them away. They miss what's said meanwhile, and shared memory stays out when it could give it away.</small>
-                    <label id="group_scene_start_row" for="group_scene_start">
-                        <span id="group_scene_start_text">
-                            <span data-i18n="Remember from message">Remember from message</span>
-                            <small id="group_scene_start_hint" data-i18n="Members forget every earlier message.">Members forget every earlier message.</small>
-                        </span>
-                        <input id="group_scene_start" class="text_pole" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-describedby="group_scene_start_hint">
+                    <label class="group_scene_field" for="group_scene_location">
+                        <span data-i18n="Where">Where</span>
+                        <input id="group_scene_location" class="text_pole" maxlength="300" type="text" placeholder="Location: where is this scene?" aria-label="Location" data-i18n="[placeholder]Location: where is this scene?;[aria-label]Location">
                     </label>
+                    <div class="group_scene_field">
+                        <span id="group_scene_whisper_label" data-i18n="Whisper to">Whisper to</span>
+                        <div id="group_scene_whisper_chips" class="group_scene_chip_row" role="group" aria-labelledby="group_scene_whisper_label"></div>
+                        <select id="group_scene_whisper" class="group_scene_native_select" tabindex="-1" aria-label="Message audience" data-i18n="[aria-label]Message audience"><option value="" data-i18n="To everyone">To everyone</option></select>
+                    </div>
+                    <div class="group_scene_field">
+                        <span id="group_scene_members_label"><span data-i18n="Who is here">Who is here</span> <em data-i18n="· tap to mark away">· tap to mark away</em></span>
+                        <div class="group_scene_chip_row">
+                            <button id="group_scene_all_here" type="button" class="menu_button group_scene_chip" aria-pressed="true" data-i18n="All here">All here</button>
+                            <div id="group_scene_members" role="group" aria-labelledby="group_scene_members_label"></div>
+                        </div>
+                    </div>
+                    <div class="group_scene_footer">
+                        <button type="button" id="group_add_greeting" class="menu_button menu_button_icon" title="Add a greeting from the member you picked" data-i18n="[title]Add a greeting from the member you picked">
+                            <i class="fa-solid fa-hand-sparkles" aria-hidden="true"></i>
+                            <span data-i18n="Add greeting">Add greeting</span>
+                        </button>
+                        <button type="button" id="group_speaker_hide" class="menu_button menu_button_icon" title="Hide the group bar (a 'Show group bar' row brings it back)" data-i18n="[title]Hide the group bar (a 'Show group bar' row brings it back)">
+                            <i class="fa-solid fa-eye-slash" aria-hidden="true"></i>
+                            <span data-i18n="Hide bar">Hide bar</span>
+                        </button>
+                    </div>
+                    <details id="group_scene_fine_tuning">
+                        <summary data-i18n="Fine-tuning">Fine-tuning</summary>
+                        <small id="group_scene_director_status" class="displayNone" aria-live="polite"></small>
+                        <small data-i18n="Tap a member to mark them away. They miss what's said meanwhile, and shared memory stays out when it could give it away.">Tap a member to mark them away. They miss what's said meanwhile, and shared memory stays out when it could give it away.</small>
+                        <label id="group_scene_start_row" for="group_scene_start">
+                            <span id="group_scene_start_text">
+                                <span data-i18n="Remember from message">Remember from message</span>
+                                <small id="group_scene_start_hint" data-i18n="Members forget every earlier message.">Members forget every earlier message.</small>
+                            </span>
+                            <input id="group_scene_start" class="text_pole" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-describedby="group_scene_start_hint">
+                        </label>
+                    </details>
                 </div>
             </div>
+            <div id="group_speaker_hidden_row" class="displayNone">
+                <span data-i18n="Group bar hidden">Group bar hidden</span>
+                <button type="button" id="group_speaker_show" class="menu_button" data-i18n="Show group bar">Show group bar</button>
+            </div>
             <div id="group_speaker_controls" class="group_speaker_controls displayNone">
-                <div id="group_typing_indicator" class="group_typing_indicator displayNone" aria-live="polite"></div>
-                <div class="group_speaker_list"></div>
-                <div id="group_next_up" class="displayNone" aria-live="polite"></div>
-                <button type="button" id="group_add_greeting" class="menu_button menu_button_icon" title="Add New Greeting" data-i18n="[title]Add New Greeting">
-                    <i class="fa-solid fa-hand-sparkles"></i>
-                    <span data-i18n="Add New Greeting">Add New Greeting</span>
-                </button>
-                <button type="button" id="group_let_them_talk" class="menu_button menu_button_icon" title="Let the characters talk among themselves" data-i18n="[title]Let the characters talk among themselves" aria-pressed="false">
-                    <i class="fa-solid fa-comments"></i>
-                    <span data-i18n="Let them talk">Let them talk</span>
-                </button>
-                <button type="button" id="group_speaker_now" class="menu_button menu_button_icon" title="Make selected character speak now" data-i18n="[title]Make selected character speak now">
-                    <i class="fa-solid fa-comment-dots"></i>
-                    <span data-i18n="Speak Now">Speak Now</span>
-                </button>
-                <button type="button" id="group_scene_open" class="menu_button menu_button_icon" title="Scene: location, who is here, whispers and the Scene Director" data-i18n="[title]Scene: location, who is here, whispers and the Scene Director" aria-pressed="false" aria-controls="group_scene_strip">
-                    <i class="fa-solid fa-clapperboard"></i>
-                    <span data-i18n="Scene">Scene</span>
-                </button>
-                <button type="button" id="group_speaker_hide" class="menu_button menu_button_icon" title="Hide this bar (restore it from the wand menu)" data-i18n="[title]Hide this bar (restore it from the wand menu)">
-                    <i class="fa-solid fa-eye-slash"></i>
-                    <span data-i18n="Hide Bar">Hide Bar</span>
-                </button>
+                <div id="group_manual_prompt" class="displayNone" role="status">
+                    <span data-i18n="Your message is in. Tap who should answer, or">Your message is in. Tap who should answer, or</span>
+                    <button type="button" id="group_pick_for_me" class="menu_button menu_button_primary" data-i18n="Pick for me">Pick for me</button>
+                </div>
+                <div class="group_stage_row">
+                    <button type="button" id="group_scene_open" class="menu_button group_stage_button" aria-keyshortcuts="Alt+W" aria-expanded="false" aria-controls="group_scene_strip">
+                        <i class="fa-solid fa-clapperboard group_stage_icon" aria-hidden="true"></i>
+                        <span class="group_stage_text">
+                            <span id="group_typing_indicator" class="group_typing_indicator displayNone"></span>
+                            <b id="group_next_up" aria-live="polite"></b>
+                            <small id="group_stage_scene" data-i18n-ignore></small>
+                        </span>
+                        <span class="group_stage_label"><i class="fa-solid fa-clapperboard" aria-hidden="true"></i><span data-i18n="Scene">Scene</span></span>
+                        <i class="fa-solid fa-chevron-up group_stage_chevron" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" id="group_let_them_talk" class="menu_button menu_button_icon" title="Let the characters talk among themselves" data-i18n="[title]Let the characters talk among themselves" aria-keyshortcuts="Alt+L" aria-pressed="false">
+                        <i class="fa-solid fa-comments" aria-hidden="true"></i>
+                        <span data-i18n="Let them talk">Let them talk</span>
+                    </button>
+                </div>
+                <div class="group_speaker_list" role="toolbar" aria-keyshortcuts="Alt+C" aria-label="Cast" data-i18n="[aria-label]scoped.cast.title"></div>
             </div>
             <div id="dialogue_del_mes">
                 <button type="button" id="dialogue_del_mes_ok" data-i18n="Delete" class="menu_button">Delete</button>

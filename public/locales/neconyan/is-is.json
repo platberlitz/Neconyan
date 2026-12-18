@@ -26333,5 +26333,10 @@
   "ext_regex_ai_output": "Gervigreindarsvar",
   "ext_regex_trim_placeholder": "Fjarlægir alla óæskilega hluta úr regex-samsvörun áður en skipt er út. Settu hvern hluta á sér línu.",
   "ext_regex_min_depth_desc": "Þegar reglan er notuð á kvaðningar eða birtingu í spjalli hefur hún aðeins áhrif á skilaboð á að minnsta kosti N stiga dýpi. 0 = síðustu skilaboð, 1 = næstsíðustu skilaboð o.s.frv. Kerfiskvaðningar og hjálparkvaðningar verða ekki fyrir áhrifum. Sé reiturinn auður, sýni „Ótakmarkað“ eða sé -1, nær reglan einnig til skilaboðanna sem haldið er áfram með þegar „Halda áfram“ er valið.",
-  "ext_regex_max_depth_desc": "Þegar reglan er notuð á kvaðningar eða birtingu í spjalli hefur hún aðeins áhrif á skilaboð á í mesta lagi N stiga dýpi. 0 = síðustu skilaboð, 1 = næstsíðustu skilaboð o.s.frv. Kerfiskvaðningar og hjálparkvaðningar verða ekki fyrir áhrifum. Hámarksdýpt þarf að vera meiri en eða jöfn lágmarksdýpt til að regex-reglan sé notuð."
+  "ext_regex_max_depth_desc": "Þegar reglan er notuð á kvaðningar eða birtingu í spjalli hefur hún aðeins áhrif á skilaboð á í mesta lagi N stiga dýpi. 0 = síðustu skilaboð, 1 = næstsíðustu skilaboð o.s.frv. Kerfiskvaðningar og hjálparkvaðningar verða ekki fyrir áhrifum. Hámarksdýpt þarf að vera meiri en eða jöfn lágmarksdýpt til að regex-reglan sé notuð.",
+  "Icon": "Tákn",
+  "Snapshots": "Skyndimyndir",
+  "Add Custom Model": "Bæta við sérsniðnu líkani",
+  "Add Custom Voice": "Bæta við sérsniðinni rödd",
+  "None of the card sites could be reached.": "Ekki náðist samband við neina af spjaldasíðunum."
 }

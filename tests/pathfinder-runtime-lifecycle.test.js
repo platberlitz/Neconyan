@@ -31,7 +31,7 @@ const storage = await import('../public/scripts/extensions/in-chat-agents/pathfi
 const { setSummaryMemoryCreated, getSummaryMemoryState, saveSummaryMemoryContent } = await import('../public/scripts/extensions/in-chat-agents/pathfinder/summary-memory-store.js');
 const { replaceSettings, getSettings, clearAllTrees, getTree, findNodeById, isPathfinderSelfWrite } = await import('../public/scripts/extensions/in-chat-agents/pathfinder/tree-store.js');
 const { buildTreeFromMetadata } = await import('../public/scripts/extensions/in-chat-agents/pathfinder/tree-builder.js');
-const { getKeywordActivationPolicy } = await import('../public/scripts/world-info-policy.js');
+const { getKeywordActivationPolicy, isEntryRetrievedElsewhere } = await import('../public/scripts/world-info-policy.js');
 const activationPolicy = await import('../public/scripts/extensions/in-chat-agents/pathfinder/activation-policy.js');
 const runnerSource = readFileSync(new URL('../public/scripts/extensions/in-chat-agents/agent-runner.js', import.meta.url), 'utf8');
 
@@ -42,8 +42,12 @@ function functionSource(name) {
 }
 
 function installRunner(events) {
+    const windowEvents = new EventTarget();
     const context = vm.createContext({
         console,
+        addEventListener: windowEvents.addEventListener.bind(windowEvents),
+        dispatchEvent: windowEvents.dispatchEvent.bind(windowEvents),
+        pathfinderSwipeRetrievalMemory: new Map([['old', {}]]),
         eventSource: events, event_types,
         agentRunnerInitialized: false, pathfinderRetrievalCacheRevision: 0, pathfinderToolRevision: 0, isPathfinderSelfWrite,
         initPostGenerationRecoveryHooks() {}, setAgentGenerationContextProvider() {}, setAgentWorkProbe() {}, isAgentWorkPending: () => false, getAgentGenerationContext() {},
@@ -58,7 +62,7 @@ function installRunner(events) {
     for (const [, handler] of init.matchAll(/eventSource\.on\([^,\n]+,\s*(\w+)\)/g)) {
         context[handler] ??= () => {};
     }
-    vm.runInContext(['invalidatePathfinderRetrieval', 'onWorldInfoUpdatedToolSync', 'onWorldInfoRenamedOrDeleted', 'initAgentRunner'].map(functionSource).join('\n'), context);
+    vm.runInContext(['invalidatePathfinderRetrieval', 'onPathfinderCardScopeChanged', 'onWorldInfoUpdatedToolSync', 'onWorldInfoRenamedOrDeleted', 'initAgentRunner'].map(functionSource).join('\n'), context);
     context.initAgentRunner();
     return context;
 }
@@ -114,6 +118,21 @@ describe('Pathfinder storage and runtime lifecycle wiring', () => {
         expect(runner.onPathfinderWorldInfoUpdated).toHaveBeenCalledWith('Book', expect.any(Object), undefined);
         expect(getSummaryMemoryState()).toMatchObject({ uid: 0, bookName: 'Book', title: '[Summary] Updated', content: 'updated by Pathfinder' });
         expect(runner.pathfinderRetrievalCacheRevision).toBe(1);
+    });
+
+    test('a card rename, tag change or exclusion change drops cached retrievals', async () => {
+        expect(runner.pathfinderRetrievalCacheRevision).toBe(0);
+        await events.emit(event_types.CHARACTER_RENAMED, 'Kaveh.png', 'Kaveh the Architect.png');
+        expect(runner.pathfinderRetrievalCacheRevision).toBe(1);
+        expect(runner.pathfinderSwipeRetrievalMemory.size).toBe(0);
+        runner.dispatchEvent(new CustomEvent('neconyan:card-exclusions-updated'));
+        expect(runner.pathfinderRetrievalCacheRevision).toBe(2);
+        runner.dispatchEvent(new CustomEvent('neconyan:character-tags-changed', { detail: { key: 'Kaveh.png' } }));
+        expect(runner.pathfinderRetrievalCacheRevision).toBe(3);
+        // Initialising again does not add a second listener.
+        runner.initAgentRunner();
+        runner.dispatchEvent(new CustomEvent('neconyan:card-exclusions-updated'));
+        expect(runner.pathfinderRetrievalCacheRevision).toBe(4);
     });
 
     test('forwards replacement metadata and retires the linked summary and cached node IDs', async () => {
@@ -219,6 +238,24 @@ describe('Pathfinder storage and runtime lifecycle wiring', () => {
         replaceSettings({ enabledLorebooks: ['Book'], includeContextualLorebooks: false, suppressKeywordActivation: true });
         expect(suppress({ world: 'Book' })).toBe(false);
         activationPolicy.setPathfinderRetrievalState(null);
+    });
+
+    test('natural activation skips what this response\'s retrieval already selected', () => {
+        initPathfinder(context);
+        try {
+            activationPolicy.setPathfinderRetrievalState({ retrievalSucceeded: true,
+                selectedEntries: [{ bookName: 'Book', uid: 4 }, { bookName: 'Other', uid: '7' }, { bookName: '', uid: 1 }] });
+            expect(isEntryRetrievedElsewhere({ world: 'Book', uid: 4 })).toBe(true);
+            expect(isEntryRetrievedElsewhere({ world: 'Other', uid: 7 })).toBe(true);
+            expect(isEntryRetrievedElsewhere({ world: 'Book', uid: 5 })).toBe(false);
+            // A failed retrieval brings nothing in, so it blocks nothing.
+            activationPolicy.setPathfinderRetrievalState({ retrievalSucceeded: false, selectedEntries: [{ bookName: 'Book', uid: 4 }] });
+            expect(isEntryRetrievedElsewhere({ world: 'Book', uid: 4 })).toBe(false);
+            activationPolicy.setPathfinderRetrievalState({ retrievalSucceeded: true, selectedEntries: [{ bookName: 'Book', uid: 4 }] });
+        } finally {
+            teardownPathfinder();
+        }
+        expect(isEntryRetrievedElsewhere({ world: 'Book', uid: 4 })).toBe(false);
     });
 
     test('shows the processing toast only when retrieval has readable lorebooks', () => {

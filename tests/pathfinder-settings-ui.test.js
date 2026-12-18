@@ -108,7 +108,10 @@ await jest.unstable_mockModule('../public/scripts/utils.js', () => ({
 await jest.unstable_mockModule('../public/scripts/util/AccountStorage.js', () => ({
     accountStorage: { getItem: () => null, setItem: jest.fn() },
 }));
-await jest.unstable_mockModule('../public/scripts/world-info.js', () => ({ world_names: ['Book A', 'Book B'], loadWorldInfo }));
+let naturalSettings = { mode: 'off' };
+const openWorldInfoNaturalActivation = jest.fn(async () => true);
+await jest.unstable_mockModule('../public/scripts/world-info.js', () => ({ world_names: ['Book A', 'Book B'], loadWorldInfo,
+    getWorldInfoNaturalSettings: () => structuredClone(naturalSettings), openWorldInfoNaturalActivation }));
 await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/textarea-fullscreen.js', () => ({ attachTextareaFullscreen: jest.fn() }));
 await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/pathfinder-init.js', () => ({ runDiagnostics: jest.fn(async () => ({})) }));
 await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/profile-utils.js', () => ({
@@ -192,6 +195,10 @@ beforeEach(() => {
     globalThis.toastr = { info: jest.fn(), error: jest.fn(), warning: jest.fn(), success: jest.fn() };
     globalThis.window = { SillyTavern: { getContext: () => context }, matchMedia: () => ({ matches: true }) };
     globalThis.fetch = jest.fn(async () => ({ ok: true }));
+    const windowEvents = new EventTarget();
+    globalThis.addEventListener = windowEvents.addEventListener.bind(windowEvents);
+    globalThis.removeEventListener = windowEvents.removeEventListener.bind(windowEvents);
+    globalThis.dispatchEvent = windowEvents.dispatchEvent.bind(windowEvents);
     profiles = [];
     generation = { chatId: 'chat-a', runId: 1, cancelRevision: 0 };
     stopped = false;
@@ -224,6 +231,9 @@ afterEach(() => {
     delete globalThis.toastr;
     delete globalThis.window;
     delete globalThis.fetch;
+    delete globalThis.addEventListener;
+    delete globalThis.removeEventListener;
+    delete globalThis.dispatchEvent;
 });
 
 describe('Pathfinder settings persistence', () => {
@@ -551,6 +561,36 @@ describe('Pathfinder settings persistence', () => {
         expect(panel.find('#pf--suppress-keyword-activation').prop('checked')).toBe(value);
         await setting(panel, 'suppressKeywordActivation', !value);
         expect(store.getAgentById('agent-a').settings.suppressKeywordActivation).toBe(!value);
+    });
+
+    test('summarises Natural activation and opens it in Lorebook settings', async () => {
+        naturalSettings = { mode: 'off' };
+        const panel = await ui.openPathfinderSettings(store.getAgentById('agent-a'));
+        const state = panel.find('#pf--natural-summary-state');
+        expect(state.attr('data-state')).toBe('off');
+        expect(state.text()).toBe('Off. Only keywords, constant entries and Pawthfinder bring lore in.');
+        await panel.find('#pf--open-natural-activation').fire('click');
+        expect(openWorldInfoNaturalActivation).toHaveBeenCalledTimes(1);
+        naturalSettings = { mode: 'random', chance: 15, maxEntries: 1, keywordMode: 'keep' };
+        globalThis.dispatchEvent(new CustomEvent('neconyan:world-info-natural-changed'));
+        expect(state.attr('data-state')).toBe('random');
+        expect(state.text()).toBe('Random chance, 15% per reply · up to 1 entry · keeps keywords');
+        ui.closePathfinderSettings(panel);
+        naturalSettings = { mode: 'ai', maxEntries: 2, keywordMode: 'replace', modelSource: 'decision', decisionPreset: 'jev-1.14' };
+        globalThis.dispatchEvent(new CustomEvent('neconyan:world-info-natural-changed'));
+        expect(state.attr('data-state')).toBe('random');
+    });
+
+    test('describes each natural activation mode in plain words', () => {
+        expect(ui.describePathfinderNaturalSummary({ mode: 'ai', maxEntries: 2, keywordMode: 'replace', modelSource: 'decision', decisionPreset: 'jev-1.14' }))
+            .toEqual({ state: 'ai', text: 'Let AI choose with Jev 1.14 · up to 2 entries · replaces keywords' });
+        expect(ui.describePathfinderNaturalSummary({ mode: 'ai', maxEntries: 1, modelSource: 'profile', profileId: 'p1' },
+            { profiles: [{ id: 'p1', name: 'Small model', model: 'tiny' }] }).text).toBe('Let AI choose with Small model · up to 1 entry · keeps keywords');
+        expect(ui.describePathfinderNaturalSummary({ mode: 'ai', maxEntries: 1, modelSource: 'profile', profileId: '' }).text)
+            .toBe('Let AI choose, no model chosen yet · up to 1 entry · keeps keywords');
+        expect(ui.describePathfinderNaturalSummary({ mode: 'ai', maxEntries: 3, modelSource: 'main' }).text)
+            .toBe('Let AI choose with the main model · up to 3 entries · keeps keywords');
+        expect(ui.describePathfinderNaturalSummary(null).state).toBe('off');
     });
 
     test('reuses the lore on swipes by default and saves turning it off', async () => {

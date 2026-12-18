@@ -20,7 +20,8 @@ import { getDataBankAttachments, getDataBankAttachmentsForSource } from '../../c
 import { debounce, getStringHash, onlyUnique, isTrueBoolean } from '../../utils.js';
 import { debounce_timeout } from '../../constants.js';
 import { getGroupPromptViewers, hasRestrictedGroupHistory } from '../../group-chat-visibility.js';
-import { getSortedEntries } from '../../world-info.js';
+import { getSortedEntries, getWorldInfoCardContext } from '../../world-info.js';
+import { getWorldInfoScanRejection } from '../../world-info-eligibility.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../slash-commands/SlashCommandArgument.js';
@@ -268,7 +269,9 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
     for (const row of removals) chat.splice(chat.indexOf(row), 1);
     if (projection.worldInfo.length) {
         const entries = await getSortedEntries();
-        const matched = entries.filter(entry => projection.worldInfo.some(item => item.world === entry.world
+        // Similarity search cannot bring back entries this card filters or excludes.
+        const card = getWorldInfoCardContext();
+        const matched = entries.filter(entry => !getWorldInfoScanRejection(entry, card) && projection.worldInfo.some(item => item.world === entry.world
             && String(item.uid) === String(entry.uid) && item.hash === getStringHash(entry.content)));
         await eventSource.emit(event_types.WORLDINFO_FORCE_ACTIVATE, matched);
     }

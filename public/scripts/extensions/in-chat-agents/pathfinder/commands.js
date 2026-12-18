@@ -4,7 +4,8 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
 
 import { isPathfinderSubmoduleEnabled } from '../agent-store.js';
 import { findNodeById } from './tree-store.js';
-import { getTreeWithAutoBuild } from './tree-builder.js';
+import { getTreeViewWithAutoBuild } from './tree-builder.js';
+import { getActivePathfinderCardScope } from './runtime-scope.js';
 import { createEntry } from './entry-manager.js';
 import { getReadableBooks, getWritableBooks, getToolWriteOptions, isToolReadCurrent } from './pathfinder-tool-bridge.js';
 
@@ -100,8 +101,9 @@ export function initCommands(registerSlashCommand) {
             if (!query) return 'No search query.';
             const q = query.toLowerCase();
             const results = [];
+            const scope = getActivePathfinderCardScope();
             for (const bookName of getReadableBooks()) {
-                const tree = await getTreeWithAutoBuild(bookName);
+                const tree = await getTreeViewWithAutoBuild(bookName, scope);
                 if (!tree || !isToolReadCurrent(bookName)) continue;
                 const exact = findNodeById(tree, query);
                 const matches = exact ? [exact] : findNodesByName(tree, q);

@@ -3,6 +3,7 @@ import { getTree, saveTree, deleteTree, renameTree, findNodeById, isEntryEligibl
 import { deriveTreeFromMetadata } from './tree-builder.js';
 import { createLayoutNode, readTreeLayout, setEntryPlacement, syncBookLayoutMetadata, writeTreeLayout } from './tree-layout.js';
 import { getSummaryMemoryState, renameSummaryMemoryBook, detachSummaryMemoryBook, syncSummaryMemoryForBook } from './summary-memory-store.js';
+import { attachPathfinderTreeEntries, getActivePathfinderCardScope, getPathfinderTreeView, isEntryHiddenFromScope } from './runtime-scope.js';
 
 let _loadWorldInfo = null;
 let _createWorldInfoEntry = null;
@@ -98,7 +99,9 @@ function writeBook(bookName, mutate, { signal, isCurrent, expectedEntries = [] }
             // treating an unreadable book as a deleted entry, and tell the caller the refresh failed.
             return { ...result, bookName: committedName, refreshFailed: true };
         }
-        saveTree(committedName, deriveTreeFromMetadata(committedName, committedData));
+        const committedTree = deriveTreeFromMetadata(committedName, committedData);
+        attachPathfinderTreeEntries(committedTree, committedData);
+        saveTree(committedName, committedTree);
         syncTrackerUidsForLorebook(committedName, committedData);
         const currentSummary = getSummaryMemoryState();
         if (currentSummary.uid === summary.uid && currentSummary.title === summary.title && currentSummary.content === summary.content) {
@@ -121,9 +124,11 @@ function getEditableTree(bookName, bookData) {
     return deriveTreeFromMetadata(bookName, bookData, getTree(bookName));
 }
 
-function requireEntry(bookName, bookData, uid, eligibleOnly = false) {
+// An entry hidden from the card a tool serves reads exactly like a missing one.
+function requireEntry(bookName, bookData, uid, eligibleOnly = false, cardScope = null) {
     const entry = findEntryByUid(bookData.entries, uid);
-    if (!entry || entry.agentBlacklisted || (eligibleOnly && !isEntryEligible(entry))) throw new Error(`Entry UID ${uid} not found in "${bookName}".`);
+    if (!entry || entry.agentBlacklisted || (eligibleOnly && !isEntryEligible(entry))
+        || isEntryHiddenFromScope(bookName, entry, cardScope)) throw new Error(`Entry UID ${uid} not found in "${bookName}".`);
     return entry;
 }
 
@@ -172,7 +177,7 @@ export function updateEntry(bookName, uid, newContent, newTitle, expectedEntry =
             error.code = 'PATHFINDER_ENTRY_CHANGED';
             throw error;
         }
-        requireEntry(bookName, bookData, uid);
+        requireEntry(bookName, bookData, uid, false, options?.cardScope);
         if (typeof newContent === 'string') entry.content = newContent;
         if (typeof newTitle === 'string') entry.comment = newTitle;
         syncWIOriginalDataEntry(bookData, entry.uid);
@@ -183,7 +188,7 @@ export function updateEntry(bookName, uid, newContent, newTitle, expectedEntry =
 export function forgetEntry(bookName, uid, hardDelete = false, options = {}) {
     return writeBook(bookName, bookData => {
         if (typeof hardDelete !== 'boolean') throw new Error('Permanent deletion request refused; the tool supplied an invalid permanent deletion choice.');
-        const entry = requireEntry(bookName, bookData, uid);
+        const entry = requireEntry(bookName, bookData, uid, false, options?.cardScope);
         if (hardDelete) {
             const key = Object.keys(bookData.entries).find(k => bookData.entries[k] === entry);
             deleteWIOriginalDataValue(bookData, entry.uid);
@@ -198,7 +203,7 @@ export function forgetEntry(bookName, uid, hardDelete = false, options = {}) {
 
 export function moveEntry(bookName, uid, targetNodeId, options = {}) {
     return writeBook(bookName, bookData => {
-        const entry = requireEntry(bookName, bookData, uid, true);
+        const entry = requireEntry(bookName, bookData, uid, true, options?.cardScope);
         const tree = getEditableTree(bookName, bookData);
         const targetNode = findNodeById(tree, targetNodeId);
         if (!targetNode) throw new Error(`Waypoint ${targetNodeId} not found in "${bookName}". Use Search to list valid waypoint IDs.`);
@@ -234,8 +239,8 @@ export function findEntryByUid(entries, uid) {
     return findEntry(entries, uid);
 }
 
-export async function listNodeEntries(bookName, nodeId) {
-    const tree = getTree(bookName);
+export async function listNodeEntries(bookName, nodeId, scope = getActivePathfinderCardScope()) {
+    const tree = getPathfinderTreeView(bookName, scope);
     if (!tree) return [];
     const node = findNodeById(tree, nodeId);
     if (!node) return [];
@@ -243,14 +248,14 @@ export async function listNodeEntries(bookName, nodeId) {
     if (!bookData) return [];
     return (node.entries || [])
         .map(uid => findEntryByUid(bookData.entries, uid))
-        .filter(isEntryEligible)
+        .filter(entry => isEntryEligible(entry) && !isEntryHiddenFromScope(bookName, entry, scope))
         .map(e => ({ uid: e.uid, title: e.comment || e.key?.[0] || '', content: e.content || '' }));
 }
 
 export function mergeEntries(bookName, uid1, uid2, mergedTitle, options = {}) {
     return writeBook(bookName, bookData => {
-        const e1 = requireEntry(bookName, bookData, uid1, true);
-        const e2 = requireEntry(bookName, bookData, uid2, true);
+        const e1 = requireEntry(bookName, bookData, uid1, true, options?.cardScope);
+        const e2 = requireEntry(bookName, bookData, uid2, true, options?.cardScope);
         uid1 = e1.uid;
         uid2 = e2.uid;
         if (uid1 === uid2) throw new Error('Cannot merge an entry with itself: "uid1" and "uid2" must differ.');
@@ -270,7 +275,7 @@ export function mergeEntries(bookName, uid1, uid2, mergedTitle, options = {}) {
 
 export function splitEntry(bookName, uid, splitTitle1, content1, splitTitle2, content2, options = {}) {
     return writeBook(bookName, async bookData => {
-        const original = requireEntry(bookName, bookData, uid, true);
+        const original = requireEntry(bookName, bookData, uid, true, options?.cardScope);
         uid = original.uid;
         const tree = getEditableTree(bookName, bookData);
         setEntryPlacement(original, findParentOfEntry(tree, uid));

@@ -15,7 +15,7 @@ import { publishNativeAuthoringFile } from './authoring-tool-effects.js';
 import { assertRoleplaySourceLocked, readRoleplayEntityLocked } from './roleplay-source.js';
 import { captureRoleplayAgents } from './roleplay-agents-source.js';
 import { selectSavedRoleplayPersona } from './world-info.js';
-import { capturePathfinderSource } from './world-info-pathfinder.js';
+import { capturePathfinderSource, pathfinderCardScopeFromSettings } from './world-info-pathfinder.js';
 import { applyPathfinderBookAction, searchPathfinderBook } from './pathfinder-book-actions.js';
 
 const MAX_BOOK_BYTES = 8 * 1024 * 1024;
@@ -78,7 +78,8 @@ export function capturePathfinderToolOwnerLocked(lease, source, avatar) {
     const { scope } = roleplayLease(lease);
     const { settings, evidence } = readSettingsLocked(lease, scope.directories);
     const owner = ownerAndBooks(lease, scope.directories, source, avatar, settings);
-    return { ...owner, settingsEvidence: evidence, settingsHash: roleplayHash(settings) };
+    // The speaking card's tags and exclusions live in these same settings (settingsHash binds them).
+    return { ...owner, settingsEvidence: evidence, settingsHash: roleplayHash(settings), cardScope: pathfinderCardScopeFromSettings(settings, avatar) };
 }
 
 function requiredPermission(name, args) {
@@ -105,7 +106,7 @@ export function capturePathfinderToolRequest(base, account, source, { avatar, ag
         if (!source.dependencies?.some(item => item.kind === 'character' && item.locator.avatar === avatar) || !saved.records.length) {
             throw invalid('The tool Agent must belong to the accepted chat and character.');
         }
-        const { settingsEvidence: evidence, settingsHash, reference, agent, books } = capturePathfinderToolOwnerLocked(lease, source, avatar);
+        const { settingsEvidence: evidence, settingsHash, reference, agent, books, cardScope } = capturePathfinderToolOwnerLocked(lease, source, avatar);
         if (reference.id !== agentId) throw invalid('The selected Agent does not own Pathfinder tools.');
         if (!agent.settings?.sidecarEnabled && name !== 'Pathfinder_Summarize') throw invalid('This Pathfinder tool is not enabled.');
         const tool = agent.tools?.find(item => item.name === name);
@@ -123,7 +124,7 @@ export function capturePathfinderToolRequest(base, account, source, { avatar, ag
                 : !canWriteBook(bookName, agent.settings)) throw invalid('The selected lorebook permission is unavailable.');
         const book = readableBook(lease, base.directories, bookName);
         if (name === 'Pathfinder_Search') {
-            const result = searchPathfinderBook(bookName, book.book, book.bookHash, args.node_id ?? '');
+            const result = searchPathfinderBook(bookName, book.book, book.bookHash, args.node_id ?? '', cardScope);
             if (Buffer.byteLength(JSON.stringify({ status: 'done', callId, tool: name, result })) > 128 * 1024) {
                 throw roleplayError('PATHFINDER_TOOL_CAPACITY', 'The complete search result exceeds its reserved durable result capacity.', 409);
             }
@@ -170,7 +171,7 @@ function currentToolSource(context, lease, request, { after = null } = {}) {
     const proof = authoringEvidence(file);
     if (roleplayHash(proof) !== roleplayHash(request.book.evidence)
         && (!after || roleplayHash(proof) !== roleplayHash(after))) throw invalid('The selected lorebook changed after admission.');
-    return { settings, agent, file };
+    return { settings, agent, file, cardScope: pathfinderCardScopeFromSettings(settings, request.avatar) };
 }
 
 function savedPlan(context, request) {
@@ -184,15 +185,15 @@ function savedPlan(context, request) {
             if (hash !== roleplayHash(values) || plan.identity !== identity) throw invalid('The saved Pathfinder tool plan needs recovery.');
             return plan;
         }
-        const { file, agent } = currentToolSource(context, lease, request);
+        const { file, agent, cardScope } = currentToolSource(context, lease, request);
         let book;
         try { book = parseSavedWorldInfo(file.bytes.toString('utf8')); } catch { throw invalid('The accepted lorebook is unreadable.'); }
         const tool = actionName(request.name, request.args);
         const action = request.name === 'Pathfinder_Search'
-            ? { result: searchPathfinderBook(request.bookName, book, request.book.bookHash, request.args.node_id ?? ''), changed: false }
+            ? { result: searchPathfinderBook(request.bookName, book, request.book.bookHash, request.args.node_id ?? '', cardScope), changed: false }
             : applyPathfinderBookAction(book, { bookName: request.bookName, tool, args: request.args,
                 callId: request.callId, sourceHash: request.book.bookHash,
-                settings: agent.settings });
+                settings: agent.settings, scope: cardScope });
         const values = { identity, name: request.name, sourceHash: request.book.bookHash, bookName: request.bookName,
             changed: action.changed, result: action.result,
             ...(action.changed ? { bytes: JSON.stringify(action.book, null, 4), afterHash: roleplayHash(action.book) } : {}) };

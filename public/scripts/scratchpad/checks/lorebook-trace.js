@@ -34,11 +34,13 @@ const OUTCOME_PRIORITY = Object.freeze({
     'group-rejected': 85,
     'secondary-miss': 80,
     'timed-effect': 75,
+    'card-excluded': 72,
     'character-filtered': 70,
     'trigger-filtered': 65,
     'decorator-blocked': 60,
     'disabled': 55,
     'no-primary-keys': 50,
+    'keyword-replaced': 49,
     'primary-miss': 48,
     'recursion-gated': 45,
     'probability-failed-earlier': 10,
@@ -362,6 +364,10 @@ function formatNonActivatedReason({
         }
         case 'decorator-blocked':
             return 'blocked by @@dont_activate decorator';
+        case 'card-excluded':
+            return 'excluded for this character card';
+        case 'keyword-replaced':
+            return 'keywords replaced by natural activation (can still be chosen naturally)';
         default:
             return outcome;
     }
@@ -403,6 +409,8 @@ export async function traceLorebooks({
     expand = value => String(value ?? ''),
     tokenCount = value => Math.ceil(String(value ?? '').length / 4),
     seed = DEFAULT_TRACE_SEED,
+    excludedEntries = [],
+    natural = null,
 } = {}) {
     const sanitizedSettings = { ...settings };
     if (sanitizedSettings.budgetPercent === undefined && sanitizedSettings.world_info_budget === undefined && sanitizedSettings.budget !== undefined) {
@@ -452,6 +460,8 @@ export async function traceLorebooks({
         settings: normalizedSettings,
         timedEffects,
         forcedRefs: [],
+        excludedEntries,
+        natural,
         expand,
         parseRegex: parseWorldInfoKeyRegex,
         tokenCount,
@@ -524,6 +534,7 @@ export async function traceLorebooks({
         hasChatState,
         hasChatMessages,
         multipleBooks,
+        natural: simulation.natural,
     };
 }
 
