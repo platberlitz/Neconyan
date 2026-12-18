@@ -21,6 +21,8 @@ export function createTalk(ctx) {
     let lost = null;
     let focusKey = '';
     let setKey = '';
+    let waited;
+    const closeKey = last => last?.npc + last?.lines?.length;
     const view = () => ctx.getView();
     const live = () => view().state.adventure?.talk || null;
     const writing = () => view().state.adventure?.writing;
@@ -90,11 +92,15 @@ export function createTalk(ctx) {
         const result = await ctx.send({ seq: state.seq, ...body });
         if (result?.ruling?.check) await ctx.roll(result.ruling);
         pending = null;
-        if (result?.state) ctx.apply(result.state);
-        ctx.refresh();
         const told = result?.dialogue;
-        const name = (live() || view().state.adventure?.lastTalk)?.name || '';
-        if (told) ctx.say([told.reply?.text, told.ended && endedLine(told.ended, name)].filter(Boolean).join(' '));
+        if (result?.state) ctx.apply(result.state);
+        const last = view().state.adventure?.lastTalk;
+        const late = told?.writing && told.ended;
+        const landed = late && !writing() && last?.lines?.at(-1)?.reply;
+        if (late && !landed) waited = closeKey(last);
+        ctx.refresh();
+        const name = (live() || last)?.name || '';
+        if (told) ctx.say([told.reply?.text || landed, told.ended && endedLine(told.ended, name)].filter(Boolean).join(' '));
         return result;
     }
 
@@ -116,9 +122,12 @@ export function createTalk(ctx) {
         const name = last.name || last.npc;
         const entry = last.lines?.at(-1);
         const gone = last.reason === 'patience' && held?.npc === last.npc ? held : null;
+        const reply = !writing() && entry?.reply;
+        if (!reply) waited = closeKey(last);
+        else if (waited === closeKey(last)) waited = ctx.say(reply);
         return h('div', { class: 'bk-talk', dataset: { bkEnded: last.reason || 'left' } }, [
             head(name, gone && pips(0, gone.max, { from: 0, to: Math.max(1, gone.patience) })),
-            entry && log(last.npc, { ...entry, label: entry.label || said, reply: !writing() && entry.reply }),
+            entry && log(last.npc, { ...entry, label: entry.label || said, reply }),
             h('p', { class: 'bk-talk-end', role: 'status', text: endedLine(last.reason, name) }),
         ]);
     }

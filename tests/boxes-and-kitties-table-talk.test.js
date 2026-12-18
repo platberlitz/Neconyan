@@ -321,8 +321,40 @@ describe('Boxes & Kitties conversation', () => {
         const waiting = t.draw();
         expect(waiting.querySelector('.bk-say')).toBe(null);
         expect(waiting.querySelector('.bk-spoken-line').textContent).toContain('Ask Ada Marsh what it would take');
+        expect(t.said).toEqual([]);
         t.view = ended('Ada sighs. \'Come back with proof.\'');
         expect(t.draw().querySelector('.bk-say').textContent).toContain('Come back with proof.');
+        // The landed reply goes to the same live region as every other reply, once.
+        expect(t.said).toEqual(['Ada sighs. \'Come back with proof.\'']);
+        t.draw();
+        expect(t.said).toHaveLength(1);
+    });
+
+    test('a closing line answered by a Written reply announces the goodbye, then the reply when it lands, even if it lands first', async () => {
+        const closed = (reply, writing) => {
+            const state = viewOf({ seq: 21, mode: 'exploration', phase: 'narrating', lastTalk: { npc: 'ada', name: 'Ada Marsh', exchanges: 1, reason: 'left', lines: [{ topic: 'leave', kind: 'leave', label: 'Say goodbye to Ada Marsh', reply, outcome: null }] } }).state;
+            if (writing) state.adventure.writing = true;
+            return state;
+        };
+        const t = harness(viewOf());
+        t.draw().querySelector('.bk-talk-leave').click();
+        t.release({ seq: 21, dialogue: { npc: 'ada', reply: null, writing: true, ended: 'left' }, state: closed('Ada nods.', true) });
+        await settle();
+        expect(t.said).toEqual(['You say goodbye to Ada Marsh.']);
+        expect(t.draw().querySelector('.bk-say')).toBe(null);
+        t.view = { ...t.view, state: closed('Ada lifts a hand. \'Mind the tide.\'', false) };
+        expect(t.draw().querySelector('.bk-say').textContent).toContain('Mind the tide.');
+        expect(t.said).toEqual(['You say goodbye to Ada Marsh.', 'Ada lifts a hand. \'Mind the tide.\'']);
+        // A reply that landed before the choose answer came back is read out with
+        // the goodbye in one message, so neither overwrites the other in the live region.
+        const early = harness(viewOf());
+        early.draw().querySelector('.bk-talk-leave').click();
+        early.release({ seq: 22, dialogue: { npc: 'ada', reply: null, writing: true, ended: 'left' }, state: closed('Ada waves you off.', false) });
+        await settle();
+        expect(early.draw().querySelector('.bk-say').textContent).toContain('Ada waves you off.');
+        expect(early.said).toEqual(['Ada waves you off. You say goodbye to Ada Marsh.']);
+        early.draw();
+        expect(early.said).toHaveLength(1);
     });
 });
 
