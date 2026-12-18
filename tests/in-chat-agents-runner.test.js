@@ -1033,7 +1033,10 @@ describe('in-chat agent post-processing runner', () => {
         expect(documentListenerCount('neconyan:roleplay-preview-rendered')).toBe(1);
         expect(documentListenerCount('neconyan:roleplay-preview-removed')).toBe(1);
         expect(document.addEventListener).toHaveBeenCalledTimes(4);
-        expect(globalThis.addEventListener).toHaveBeenCalledTimes(2);
+        const windowListenerCount = (eventName) => globalThis.addEventListener.mock.calls.filter(([event]) => event === eventName).length;
+        expect(windowListenerCount('neconyan:card-exclusions-updated')).toBe(1);
+        expect(windowListenerCount('neconyan:character-tags-changed')).toBe(1);
+        expect(globalThis.addEventListener).toHaveBeenCalledTimes(4);
     });
 
     test('does not mark normal chat generation as active agent generation', async () => {

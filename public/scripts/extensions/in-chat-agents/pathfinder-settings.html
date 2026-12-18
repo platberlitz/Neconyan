@@ -166,6 +166,18 @@
                 <div class="pf--setting-help">Entries in books Pawthfinder reads stop activating through keyword matches. Constant, sticky and decorated entries keep activating, and keywords return for any reply whose retrieval fails. Needs Tool Mode or Predictive Pipeline.</div>
             </div>
 
+            <div class="pf--setting-group pf--natural-summary" id="pf--natural-summary" role="group" aria-labelledby="pf--natural-summary-title">
+                <div class="pf--natural-summary-text">
+                    <span class="pf--setting-label" id="pf--natural-summary-title">Natural activation</span>
+                    <span class="pf--natural-summary-state" id="pf--natural-summary-state" data-state="off">Off</span>
+                    <div class="pf--setting-help">Lorebook settings can also bring in lore whose keywords haven't appeared. It never repeats what Pawthfinder already chose for a reply.</div>
+                </div>
+                <button type="button" id="pf--open-natural-activation" class="menu_button menu_button_icon pf--natural-summary-open">
+                    <i class="fa-solid fa-book-open" aria-hidden="true"></i>
+                    <span>Open Natural activation</span>
+                </button>
+            </div>
+
             <div class="pf--setting-group">
                 <label class="checkbox_label">
                     <input type="checkbox" id="pf--reuse-retrieval-on-swipe" data-pf-setting="reuseRetrievalOnSwipe" />
@@ -1170,6 +1182,46 @@
     margin-bottom: 0;
 }
 
+/* Natural activation lives in Lorebook settings; this card shows its state and opens it. */
+.pf--natural-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--pf-border);
+    border-radius: var(--pf-radius-md);
+    background: var(--pf-surface-soft);
+}
+
+.pf--natural-summary-text {
+    display: flex;
+    flex: 1 1 220px;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.pf--natural-summary .pf--setting-label {
+    margin-bottom: 0;
+}
+
+.pf--natural-summary-state {
+    color: var(--pf-text);
+    font-size: var(--pf-font-control);
+    line-height: 1.4;
+}
+
+.pf--natural-summary-state[data-state='off'] {
+    color: var(--pf-text-muted);
+}
+
+.pf--settings .pf--natural-summary-open {
+    flex: 0 0 auto;
+    min-height: var(--pf-control-size);
+    white-space: nowrap;
+}
+
 /* Summaries */
 .pf--summary-editor-header {
     display: flex;
@@ -1456,6 +1508,10 @@
 
     .pf--summary-actions .menu_button {
         flex: 1 1 140px;
+    }
+
+    .pf--settings .pf--natural-summary-open {
+        flex: 1 1 100%;
     }
 
     .pf--prompt-status {

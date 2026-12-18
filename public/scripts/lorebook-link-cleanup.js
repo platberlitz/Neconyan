@@ -28,7 +28,8 @@ import { setPersonaDescription, updatePersonaLorebookActions, user_avatar } from
 import { power_user } from './power-user.js';
 import { beginRoleplaySave, finishRoleplaySave } from './roleplay-save-chain.js';
 import { escapeHtml, uuidv4 } from './utils.js';
-import { world_info } from './world-info.js';
+import { updateCardEntryExclusions, world_info } from './world-info.js';
+import { removeBookFromExclusions, renameBookInExclusions } from './world-info-card-exclusions.js';
 
 const { t, translate } = i18n;
 const METADATA_KEY = 'world_info';
@@ -83,6 +84,12 @@ async function rewriteExtraBooks(from, to) {
         throw error;
     }
     return cards.length;
+}
+
+/** Card exclusions name entries by lorebook, so they follow a rename and go with a delete. They are not links, so they are not counted. */
+async function rewriteCardExclusions(from, to) {
+    await updateCardEntryExclusions(store => (to === null ? removeBookFromExclusions(store, from) : renameBookInExclusions(store, from, to)));
+    return 0;
 }
 
 function showPersonaLorebook(activeChanged) {
@@ -273,6 +280,7 @@ export async function rewriteLorebookLinks(from, to = null, { notebooks = null }
     const steps = [
         { label: t`this chat`, run: () => rewriteOpenChat(from, to) },
         { label: t`extra lorebooks of characters`, run: () => rewriteExtraBooks(from, to) },
+        { label: t`excluded entries of characters`, run: () => rewriteCardExclusions(from, to) },
         { label: translate('personas', 'scoped.lorebook_cleanup.personas'), run: () => rewritePersonaLinks(from, to) },
         ...planCardLinkRewrites(characters, from, to).map(plan => ({ label: plan.owner || plan.avatar, run: () => rewriteCard(plan) })),
     ];

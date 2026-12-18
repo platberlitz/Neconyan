@@ -100,6 +100,7 @@ import { confirmToolCall, shouldConfirmToolCall } from './pathfinder/tool-confir
 import { injectPathfinderRetrieval, PATHFINDER_RETRIEVAL_PROMPT_KEYS, runSidecarRetrieval } from './pathfinder/sidecar-retrieval.js';
 import { setPathfinderRetrievalState } from './pathfinder/activation-policy.js';
 import { resetAutoSummaryCount, shouldAutoSummarize } from './pathfinder/auto-summary.js';
+import { getPathfinderRuntimeCacheKey, resolvePathfinderCardScopeFromContext } from './pathfinder/runtime-view.js';
 import { buildRegexScriptRefsForAgent, cacheAgentRegexScripts, migrateLegacyRegexSnapshotsInMessages } from './regex-snapshot-store.js';
 import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from './regex-scripts.js';
 import { getCompanionReferenceIds, stripEmptyOutputSentinelLines } from './companion/companion-shared.js';
@@ -1658,10 +1659,18 @@ function getPathfinderRetrievalSettingsSnapshot(pathfinderAgent) {
         runtimeSettings = {};
     }
 
+    let cardScope = '';
+    try {
+        cardScope = getPathfinderRuntimeCacheKey({ scope: resolvePathfinderCardScopeFromContext(getContext()) });
+    } catch {
+        cardScope = '';
+    }
+
     return normalizePathfinderCacheValue({
         agentId: pathfinderAgent?.id ?? '',
         settings: pathfinderAgent?.settings ?? {},
         runtimeSettings,
+        cardScope,
     });
 }
 
@@ -5385,7 +5394,7 @@ async function onGenerationAfterCommands(generationType, options, dryRun) {
         // Neconyan: remember whether this response's own retrieval succeeded so
         // the World Info keyword-activation policy can fall back to native
         // keywords whenever it did not.
-        setPathfinderRetrievalState({ retrievalSucceeded: run.result?.success === true });
+        setPathfinderRetrievalState({ retrievalSucceeded: run.result?.success === true, selectedEntries: run.result?.selectedEntries });
 
         if (run.controller.signal.aborted || pathfinderRetrievalRun !== run || (!run.isCurrent() && isAgentRuntimeAllowed(pathfinderAgent))
             || generationStopRequested || options?.signal?.aborted || run.cancelRevision !== agentGenerationCancelRevision
@@ -6840,6 +6849,14 @@ function invalidatePathfinderRetrieval() {
     clearPathfinderExtensionPrompts();
 }
 
+/**
+ * A card's name, tags or excluded entries decide which lore Pawthfinder may retrieve for it,
+ * so a change drops cached and in-flight retrievals instead of reusing lore chosen before.
+ */
+function onPathfinderCardScopeChanged() {
+    invalidatePathfinderRetrieval();
+}
+
 function onWorldInfoUpdatedToolSync(name, data, options) {
     if (typeof name === 'string' && name) {
         // Other queued tools remain valid when a sibling tool commits its save.
@@ -7038,6 +7055,11 @@ export function initAgentRunner() {
     if (event_types.WORLDINFO_RENAMED) {
         eventSource.on(event_types.WORLDINFO_RENAMED, onWorldInfoRenamedOrDeleted);
     }
+    if (event_types.CHARACTER_RENAMED) {
+        eventSource.on(event_types.CHARACTER_RENAMED, onPathfinderCardScopeChanged);
+    }
+    globalThis.addEventListener?.('neconyan:card-exclusions-updated', onPathfinderCardScopeChanged);
+    globalThis.addEventListener?.('neconyan:character-tags-changed', onPathfinderCardScopeChanged);
     if (event_types.WORLDINFO_DELETED) {
         eventSource.on(event_types.WORLDINFO_DELETED, name => onWorldInfoRenamedOrDeleted(name));
     }

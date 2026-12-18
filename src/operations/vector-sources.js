@@ -10,6 +10,8 @@ import { captureLabBookLocked } from '../labs/books.js';
 import { captureSavedTranslationPolicy } from '../generation/roleplay-translation.js';
 import { getStringHash } from '../../public/scripts/macro-primitives.js';
 import { canGroupMemberSee, readGroupSceneRules } from '../../public/scripts/group-chat-visibility.js';
+import { createWorldInfoCardContext, getWorldInfoScanRejection } from '../../public/scripts/world-info-eligibility.js';
+import { getCardExcludedEntryKeys, normalizeCardEntryExclusions } from '../../public/scripts/world-info-card-exclusions.js';
 import { captureVectorPolicy } from './vector-provider.js';
 import { captureVectorIndex, vectorIndexPath } from './vector-index.js';
 import { operationError } from './store.js';
@@ -158,12 +160,19 @@ export async function captureVectors(base, account, input, captured = {}) {
                 chat?.persona.lorebook, character?.extensions?.world,
                 ...(world.charLore?.find(item => item.name === chat?.locator.avatar?.replace('.png', ''))?.extraBooks || [])].filter(Boolean));
             if (!Array.isArray(books) || books.length > 1000 || unique(books).length !== books.length) throw operationError('Choose valid lorebooks for indexing.', 400);
+            // The index is shared by every card; prompt results leave out entries the speaking card filters or excludes.
+            const avatar = viewers?.length === 1 ? viewers[0] : chat?.locator.avatar;
+            const card = input.action === 'prompt' && avatar ? createWorldInfoCardContext({ avatar,
+                tags: Array.isArray(settings.tag_map?.[avatar]) ? settings.tag_map[avatar] : [],
+                excludedEntries: getCardExcludedEntryKeys(normalizeCardEntryExclusions(world.cardEntryExclusions), avatar) }) : null;
             collections.push(...books.map(name => {
                 const book = captureLabBookLocked(lease, name);
                 sources.push({ relative: book.relative, evidence: book.evidence });
-                const items = Object.entries(book.book.entries).filter(([, entry]) => !entry.disable && entry.content && (entry.vectorized || options.allEntries))
-                    .map(([uid, entry]) => ({ text: String(entry.content), hash: getStringHash(String(entry.content)), index: entry.uid ?? Number(uid) }));
-                return { id: `world_${getStringHash(name)}`, kind: 'world', book: name, items };
+                const usable = Object.entries(book.book.entries).filter(([, entry]) => !entry.disable && entry.content && (entry.vectorized || options.allEntries));
+                const items = usable.map(([uid, entry]) => ({ text: String(entry.content), hash: getStringHash(String(entry.content)), index: entry.uid ?? Number(uid) }));
+                const hidden = card ? usable.filter(([uid, entry]) => getWorldInfoScanRejection({ ...entry, uid: entry.uid ?? Number(uid) }, card, name))
+                    .map(([uid, entry]) => entry.uid ?? Number(uid)) : [];
+                return { id: `world_${getStringHash(name)}`, kind: 'world', book: name, items, ...(hidden.length ? { hidden } : {}) };
             }));
         }
         if (input.action === 'query' && !queryScope || input.action === 'list') {

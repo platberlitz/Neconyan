@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { deleteLorebookOriginalEntry, syncLorebookOriginalEntry } from '../../public/scripts/neconyan-lorebook-tools-core.js';
 import { getEntryPlacement, isRecord, isValidLayout, LAYOUT_KEY, readTreeLayout } from '../../public/scripts/extensions/in-chat-agents/pathfinder/layout-data.js';
 import { isEntryEligible } from '../../public/scripts/extensions/in-chat-agents/pathfinder/lorebook-policy.js';
+import { isPathfinderEntryHiddenFromCard } from '../../public/scripts/extensions/in-chat-agents/pathfinder/runtime-view.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
-import { pathfinderTreeForBook } from './pathfinder-retrieval.js';
+import { pathfinderTreeForBook, pathfinderTreeViewForBook } from './pathfinder-retrieval.js';
 
 const invalid = message => roleplayError('PATHFINDER_TOOL_INVALID', message, 409);
 const MAX_BOOK_BYTES = 8 * 1024 * 1024;
@@ -22,10 +23,14 @@ function uidOf(value) {
     return number;
 }
 
-function findEntry(book, uid, { eligible = true } = {}) {
+// An entry hidden from the card the tool serves fails exactly like a missing one.
+const hiddenFrom = (scope, bookName, entry) => Boolean(scope) && isPathfinderEntryHiddenFromCard(bookName, entry, scope);
+
+function findEntry(book, uid, { eligible = true, scope = null, bookName = '' } = {}) {
     const wanted = uidOf(uid);
     const match = Object.entries(book.entries).find(([, entry]) => entry?.uid === wanted);
-    if (!match || match[1].agentBlacklisted || eligible && !isEntryEligible(match[1])) throw invalid('The selected lorebook entry is unavailable.');
+    if (!match || match[1].agentBlacklisted || eligible && !isEntryEligible(match[1])
+        || hiddenFrom(scope, bookName, match[1])) throw invalid('The selected lorebook entry is unavailable.');
     return { key: match[0], entry: match[1], uid: wanted };
 }
 
@@ -118,8 +123,12 @@ function scoreDuplicate(first, second) {
     return matches / Math.max(left.size, right.size, 1);
 }
 
-/** Pure edit of the exact captured lorebook, with browser-compatible entry and waypoint semantics. */
-export function applyPathfinderBookAction(source, { bookName, tool, args, callId, sourceHash, settings = {} }) {
+/**
+ * Pure edit of the exact captured lorebook, with browser-compatible entry and waypoint semantics.
+ * `scope` is the card the tool serves (see runtime-view.js); entries hidden from it cannot be
+ * read, matched as duplicates, edited, moved, merged, split or deleted. Null means no card.
+ */
+export function applyPathfinderBookAction(source, { bookName, tool, args, callId, sourceHash, settings = {}, scope = null }) {
     if (!isRecord(source) || !isRecord(source.entries) || !isRecord(args) || typeof bookName !== 'string' || !bookName
         || typeof callId !== 'string' || !callId || roleplayHash(source) !== sourceHash) throw invalid('The accepted lorebook action is incomplete.');
     const book = structuredClone(source);
@@ -131,7 +140,8 @@ export function applyPathfinderBookAction(source, { bookName, tool, args, callId
         if (summary && !['low', 'medium', 'high', 'critical'].includes(significance)) throw invalid('The summary significance is invalid.');
         if (!summary && settings.dedupDetection) {
             const threshold = Number(settings.dedupThreshold) || 0.85;
-            const duplicate = Object.values(book.entries).find(entry => isEntryEligible(entry) && scoreDuplicate(entry.content, content) >= threshold);
+            const duplicate = Object.values(book.entries).find(entry => isEntryEligible(entry) && !hiddenFrom(scope, bookName, entry)
+                && scoreDuplicate(entry.content, content) >= threshold);
             if (duplicate) return { book: source, result: { uid: duplicate.uid, duplicate: true, bookName }, changed: false };
         }
         const arc = summary && args.arc ? text(args.arc, 'arc') : '';
@@ -157,7 +167,7 @@ export function applyPathfinderBookAction(source, { bookName, tool, args, callId
         }
         result = { uid: entry.uid, title: entry.comment, bookName };
     } else if (tool === 'pathfinder_update' || tool === 'pathfinder_forget' || tool === 'pathfinder_reorganize') {
-        const { entry, key, uid } = findEntry(book, args.uid, { eligible: tool === 'pathfinder_reorganize' });
+        const { entry, key, uid } = findEntry(book, args.uid, { eligible: tool === 'pathfinder_reorganize', scope, bookName });
         if (tool === 'pathfinder_update') {
             if (typeof args.content !== 'string' && typeof args.title !== 'string') throw invalid('Update needs a title or content.');
             if (typeof args.content === 'string' && args.content.trim()) entry.content = text(args.content, 'content');
@@ -185,7 +195,7 @@ export function applyPathfinderBookAction(source, { bookName, tool, args, callId
         }
     } else if (tool === 'pathfinder_merge_split') {
         if (args.action === 'merge') {
-            const first = findEntry(book, args.uid1), second = findEntry(book, args.uid2);
+            const first = findEntry(book, args.uid1, { scope, bookName }), second = findEntry(book, args.uid2, { scope, bookName });
             if (first.uid === second.uid) throw invalid('An entry cannot be merged with itself.');
             first.entry.content = `${first.entry.content}\n\n---\n\n${second.entry.content}`;
             first.entry.comment = typeof args.merged_title === 'string' && args.merged_title.trim()
@@ -195,7 +205,7 @@ export function applyPathfinderBookAction(source, { bookName, tool, args, callId
             syncLorebookOriginalEntry(book, first.uid);
             result = { mergedUid: first.uid, removedUid: second.uid, bookName };
         } else if (args.action === 'split') {
-            const first = findEntry(book, args.uid), second = createEntry(book, args.title2 || 'Split entry', args.content2, []);
+            const first = findEntry(book, args.uid, { scope, bookName }), second = createEntry(book, args.title2 || 'Split entry', args.content2, []);
             const originals = book.originalData?.entries, previous = originals?.[book.originalDataUidMap?.[first.uid]];
             if (previous && Number.isInteger(book.originalDataUidMap?.[second.uid])) {
                 const index = book.originalDataUidMap[second.uid];
@@ -230,13 +240,18 @@ export function applyPathfinderBookAction(source, { bookName, tool, args, callId
     return { book: persisted, result, changed: roleplayHash(persisted) !== sourceHash };
 }
 
-/** Read-only search uses the same deterministic waypoint IDs as native retrieval. */
-export function searchPathfinderBook(bookName, book, bookHash, nodeId = '') {
+/**
+ * Read-only search uses the same deterministic waypoint IDs as native retrieval. With a card
+ * scope it searches that card's view: hidden entries and the waypoints they alone filled are
+ * absent, and counts cover only what the card can see.
+ */
+export function searchPathfinderBook(bookName, book, bookHash, nodeId = '', scope = null) {
     if (!isRecord(book) || !isRecord(book.entries) || roleplayHash(book) !== bookHash) throw invalid('The selected lorebook changed.');
-    const tree = pathfinderTreeForBook(bookName, book, bookHash);
+    const tree = pathfinderTreeViewForBook(bookName, book, bookHash, scope);
     const node = nodeId ? findNode(tree, nodeId) : tree;
     if (!node) throw invalid('The selected waypoint is unavailable.');
-    const entries = node.entries.map(uid => Object.values(book.entries).find(entry => entry?.uid === uid)).filter(entry => isEntryEligible(entry))
+    const entries = node.entries.map(uid => Object.values(book.entries).find(entry => entry?.uid === uid))
+        .filter(entry => isEntryEligible(entry) && !hiddenFrom(scope, bookName, entry))
         .map(entry => ({ uid: entry.uid, title: entry.comment || entry.key?.[0] || '', content: entry.content || '' }));
     return { bookName, nodeId: node.id, children: node.children.map(child => ({ id: child.id, name: child.name, count: child.entries.length })), entries };
 }

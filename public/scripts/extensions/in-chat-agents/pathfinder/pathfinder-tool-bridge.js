@@ -1,6 +1,7 @@
 import { isPathfinderSubmoduleEnabled } from '../agent-store.js';
 import { getLinkApiRequestFormat } from '../../../linkapi-utils.js';
-import { getSettings, getTree, getAllEntryUids, isEntryEligible, isLorebookEnabled, canReadBook, canWriteBook, canDeleteBook, parseEntryUid } from './tree-store.js';
+import { getSettings, getAllEntryUids, isEntryEligible, isLorebookEnabled, canReadBook, canWriteBook, canDeleteBook, parseEntryUid } from './tree-store.js';
+import { getActivePathfinderCardScope, getPathfinderTreeView, isEntryHiddenFromScope } from './runtime-scope.js';
 
 const CHAT_LOREBOOK_METADATA_KEY = 'world_info';
 
@@ -175,8 +176,10 @@ export function getDeletableBooks(s = getSettings()) {
 
 export function getToolWriteOptions(bookName, options = {}, getAllowedBooks = getWritableBooks) {
     // Queued writes must recheck permissions after loading, not only when invoked.
+    // A tool only reaches entries its speaking card can see; a user action passes cardScope: null.
     return {
         ...options,
+        cardScope: Object.hasOwn(options, 'cardScope') ? options.cardScope : getActivePathfinderCardScope(),
         signal: options.signal,
         isCurrent: () => (!options.isCurrent || options.isCurrent()) && getAllowedBooks().includes(bookName),
     };
@@ -220,17 +223,20 @@ export async function prepareToolCall(tool, args, options = {}) {
         return uid;
     });
     const expectedEntries = [];
+    const cardScope = Object.hasOwn(options, 'cardScope') ? options.cardScope : getActivePathfinderCardScope();
     if (uids.length) {
         const data = await globalThis.window?.SillyTavern?.getContext?.()?.loadWorldInfo?.(prepared.book);
         options.signal?.throwIfAborted();
         if (options.isCurrent && !options.isCurrent()) throw new DOMException('Cancelled', 'AbortError');
         for (const uid of uids) {
             const entry = Object.values(data?.entries ?? {}).find(entry => entry?.uid === uid);
-            if (!entry || entry.agentBlacklisted) throw new Error(`Entry UID ${uid} is unavailable in "${prepared.book}".`);
+            if (!entry || entry.agentBlacklisted || isEntryHiddenFromScope(prepared.book, entry, cardScope)) {
+                throw new Error(`Entry UID ${uid} is unavailable in "${prepared.book}".`);
+            }
             expectedEntries.push([uid, JSON.stringify(entry)]);
         }
     }
-    return { args: prepared, options: { ...options, expectedEntries } };
+    return { args: prepared, options: { ...options, cardScope, expectedEntries } };
 }
 
 export function resolveTargetBook(requestedBook, writableBooks = null) {
@@ -261,10 +267,10 @@ export function getUnknownBookError(requestedBook, allowedBooks) {
     return `Error: Lorebook "${name}" is not available for this operation. Available: ${allowedBooks.join(', ') || 'none'}.`;
 }
 
-export function getBookListWithDescriptions() {
+export function getBookListWithDescriptions(scope = getActivePathfinderCardScope()) {
     const books = getReadableBooks();
     return books.map(b => {
-        const tree = getTree(b);
+        const tree = getPathfinderTreeView(b, scope);
         const entryCount = getAllEntryUids(tree).length;
         return `📚 ${b} (${entryCount} entries)`;
     }).join('\n');
@@ -286,6 +292,7 @@ export function preflightToolRuntimeState() {
  * @returns {Promise<Object|null>} Entry object with uid, comment, content, etc.
  */
 export async function getEntryContent(bookName, uid, options = {}) {
+    const scope = Object.hasOwn(options, 'cardScope') ? options.cardScope : getActivePathfinderCardScope();
     if (!isToolReadCurrent(bookName, options)) return null;
     const ctx = window?.SillyTavern?.getContext?.();
     if (!ctx?.loadWorldInfo) {
@@ -305,7 +312,7 @@ export async function getEntryContent(bookName, uid, options = {}) {
         }
 
         for (const entry of Object.values(bookData.entries)) {
-            if (isEntryEligible(entry) && entry.uid === uid) {
+            if (isEntryEligible(entry) && entry.uid === uid && !isEntryHiddenFromScope(bookName, entry, scope)) {
                 return {
                     uid: entry.uid,
                     world: entry.world || bookName,
@@ -337,6 +344,7 @@ export async function getEntryContent(bookName, uid, options = {}) {
  * @returns {Promise<Object[]>} Array of entry objects
  */
 export async function getAllEntriesWithContent(bookName, options = {}) {
+    const scope = Object.hasOwn(options, 'cardScope') ? options.cardScope : getActivePathfinderCardScope();
     if (!isToolReadCurrent(bookName, options)) return [];
     const ctx = window?.SillyTavern?.getContext?.();
     if (!ctx?.loadWorldInfo) {
@@ -355,7 +363,7 @@ export async function getAllEntriesWithContent(bookName, options = {}) {
         }
 
         return Object.values(bookData.entries)
-            .filter(isEntryEligible)
+            .filter(entry => isEntryEligible(entry) && !isEntryHiddenFromScope(bookName, entry, scope))
             .map(entry => ({
                 uid: entry.uid,
                 world: entry.world || bookName,

@@ -1688,6 +1688,34 @@ test('a book becoming available or unavailable cannot change an accepted reply',
     assert.deepEqual(capture().names.global, []);
 });
 
+test('lore macros cannot reach entries this card filters or excludes', async t => {
+    const f = fixture(t);
+    f.scope.directories.worlds = path.join(f.scope.directories.root, 'worlds');
+    fs.mkdirSync(f.scope.directories.worlds);
+    fs.writeFileSync(path.join(f.scope.directories.worlds, 'Town.json'), JSON.stringify({ entries: {
+        1: entry(1, 'Shown', 'Shown lore', { comment: 'Shown', world: undefined, hash: undefined }),
+        2: entry(2, 'Excluded', 'Excluded lore', { comment: 'Excluded', world: undefined, hash: undefined }),
+        3: entry(3, 'Filtered', 'Filtered lore', { comment: 'Filtered', world: undefined, hash: undefined,
+            characterFilter: { names: ['Nova'], isExclude: true, tags: [] } }),
+    } }));
+    fs.writeFileSync(path.join(f.scope.directories.root, 'settings.json'), JSON.stringify({
+        world_info_settings: { world_info: { globalSelect: ['Town'], cardEntryExclusions: { version: 1,
+            cards: [{ avatar: 'Nova.png', entries: [{ book: 'Town', uid: '2', title: 'Excluded' }] }] } } },
+    }));
+    const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
+    const snapshot = captureRoleplayWorldInfo(f.scope, account, f.source(), { avatar: 'Nova.png', maxContext: 200 });
+    assert.deepEqual(snapshot.worldInfoPolicy.excludedEntries, ['["Town","2"]']);
+    const worldInfo = await prepareRoleplayWorldInfo(f.scope, snapshot);
+    assert.deepEqual(worldInfo.boundLore.map(item => item.title), ['Shown']);
+    const { createRoleplayLoreMacros } = await import('../src/generation/roleplay-lore-macros.js');
+    const macros = createRoleplayLoreMacros(worldInfo, snapshot);
+    const call = (name, ...args) => macros[name].handler({ unnamedArgs: args, resolve: value => value });
+    assert.equal(call('lore', 'Shown'), 'Shown lore');
+    assert.equal(call('lore', 'Excluded'), '');
+    assert.equal(call('lore', '2'), '');
+    assert.equal(call('loreexists', 'Filtered'), 'false');
+});
+
 test('production lore activation macros read only this job’s saved selection, including on replay', async t => {
     const f = fixture(t);
     f.records[1].extra = {};

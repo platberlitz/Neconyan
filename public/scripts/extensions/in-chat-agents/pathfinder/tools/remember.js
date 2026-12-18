@@ -1,4 +1,6 @@
-import { canReadBook, getSettings, isEntryEligible } from '../tree-store.js';
+import { canReadBook, getSettings } from '../tree-store.js';
+import { getActivePathfinderCardScope } from '../runtime-scope.js';
+import { createPathfinderEntryFilter } from '../runtime-view.js';
 import { createEntry } from '../entry-manager.js';
 import { getToolArgumentError, getToolWriteOptions, getUnknownBookError, getWritableBooks, isToolReadCurrent, resolveTargetBook, TOOL_NAMES } from '../pathfinder-tool-bridge.js';
 import { registerToolAction, registerToolFormatter } from '../../tool-action-registry.js';
@@ -55,8 +57,11 @@ async function rememberAction(args, options = {}) {
             const ctx = window?.SillyTavern?.getContext?.();
             const bookData = await ctx?.loadWorldInfo?.(targetBook);
             if (bookData?.entries && isToolReadCurrent(targetBook, options)) {
+                // Only entries the speaking card can see count, so a hidden entry is never named.
+                const isVisible = createPathfinderEntryFilter(targetBook,
+                    Object.hasOwn(options, 'cardScope') ? options.cardScope : getActivePathfinderCardScope());
                 for (const [, entry] of Object.entries(bookData.entries)) {
-                    if (isEntryEligible(entry)) {
+                    if (isVisible(entry)) {
                         const sim = trigramSimilarity(entry.content || '', content);
                         if (sim >= (settings.dedupThreshold || 0.85)) {
                             logToolCallError(TOOL_NAMES.REMEMBER, `Duplicate of UID ${entry.uid}`);

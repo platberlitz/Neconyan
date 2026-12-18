@@ -389,6 +389,31 @@ test('equal lorebook contents still respect the entry limit and preserve both en
     }
 });
 
+test('lorebook similarity search leaves out entries this card filters or excludes', async t => {
+    const p = prepared(t);
+    p.base.directories.worlds = path.join(p.base.directories.root, 'worlds');
+    fs.mkdirSync(p.base.directories.worlds);
+    const book = 'Shared lore';
+    const avatar = p.f.locator.avatar;
+    const file = String(avatar).replace(/\.[^.]+$/, '');
+    fs.writeFileSync(path.join(p.base.directories.worlds, `${book}.json`), JSON.stringify({ entries: {
+        1: { uid: 1, content: 'Visible detail', vectorized: true },
+        2: { uid: 2, content: 'Card excluded detail', vectorized: true },
+        3: { uid: 3, content: 'Filtered detail', vectorized: true, characterFilter: { names: [file], isExclude: true, tags: [] } },
+        4: { uid: 4, content: 'Tag only detail', vectorized: true, characterFilter: { names: [], isExclude: false, tags: ['other-tag'] } },
+    } }));
+    p.settings.world_info_settings = { world_info: { globalSelect: [book], cardEntryExclusions: {
+        version: 1, cards: [{ avatar, entries: [{ book, uid: '2', title: 'Card excluded detail' }] }],
+    } } };
+    p.settings.tag_map = { [avatar]: ['own-tag'] };
+    Object.assign(p.settings.extension_settings.vectors, { enabled_world_info: true, max_entries: 4, score_threshold: -1 }); p.saveSettings();
+    const accepted = await acceptApplicationOperation(p.request, { ...p.body('lore-card'), action: 'prompt' });
+    await runOperation(p.context(accepted.job), { fetchImpl: embeddings });
+    const result = readOperation(p.base, 'lore-card').result;
+    assert.equal(result.collections[0].count, 4);
+    assert.deepEqual(result.projection.worldInfo.map(item => item.uid), [1]);
+});
+
 test('Vertex Gemini indexes one text per paid step and does not repeat completed steps on recovery', async t => {
     const p = prepared(t);
     const { writeSecret, SECRET_KEYS } = await import('../src/endpoints/secrets.js');

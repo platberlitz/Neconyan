@@ -219,6 +219,66 @@ test('lorebook activation trace agrees with real scanWorldInfo across every dete
     assert.match(traceBudget.notActivated.find(item => item.uid === 1)?.reason || '', /cut by token budget.*150 tokens/i);
 });
 
+test('lorebook activation trace agrees with scanWorldInfo on card exclusions and natural keyword replacement', async () => {
+    const entriesList = [
+        makeEntry(0, { comment: 'Shown', key: ['harbour'], order: 300 }),
+        makeEntry(1, { comment: 'Excluded For Card', key: ['harbour'], order: 290 }),
+        makeEntry(2, { comment: 'Excluded Constant', constant: true, order: 280 }),
+        makeEntry(3, { comment: 'Kept Keywords', key: ['harbour'], order: 270, excludeNaturalActivation: true }),
+    ];
+    const messages = ['You: We reach the harbour at dusk.'];
+    const excludedEntries = ['["Harbour","1"]', '["Harbour","2"]'];
+    const natural = { settings: { mode: 'random', keywordMode: 'replace', chance: 0 }, recentKeys: [], reuseKeys: null };
+    const countTokens = text => Math.ceil(String(text ?? '').length / 4);
+
+    const real = await scanWorldInfo({
+        entries: prepareWorldInfoEntries({ globalLore: entriesList.map(item => structuredClone(item)) }, 0),
+        chat: [...messages],
+        chatLength: messages.length,
+        metadata: {},
+        settings: {
+            world_info_depth: 2,
+            world_info_budget: 100,
+            world_info_budget_cap: 0,
+            world_info_min_activations: 0,
+            world_info_min_activations_depth_max: 0,
+            world_info_recursive: false,
+            world_info_max_recursion_steps: 0,
+            world_info_case_sensitive: false,
+            world_info_match_whole_words: false,
+            world_info_use_group_scoring: false,
+            world_info_overflow_alert: false,
+        },
+        global: { trigger: 'normal', characterFile: 'mira', characterTags: [] },
+        maxContext: 4000,
+        countTokens: async text => countTokens(text),
+        substitute: value => String(value ?? ''),
+        random: () => 0.5,
+        excludedEntries,
+        natural: { ...natural, run: true },
+    });
+    const trace = await traceLorebooks({
+        books: [{ name: 'Harbour', source: 'global', raw: { entries: Object.fromEntries(entriesList.map(item => [item.uid, structuredClone(item)])) } }],
+        messages: [...messages],
+        settings: { depth: 2, budgetPercent: 100, recursive: false },
+        maxContext: 4000,
+        character: { filename: 'mira.png', tags: [], tagsAvailable: true },
+        hasChatMessages: true,
+        tokenCount: countTokens,
+        excludedEntries,
+        natural: { ...natural, run: true },
+    });
+
+    assert.deepStrictEqual(real.activated.map(item => item.uid), [3]);
+    assert.deepStrictEqual(trace.activated.map(item => item.uid), [3]);
+    assert.equal(real.natural.reason, 'chance_zero');
+    assert.equal(trace.natural.reason, 'chance_zero');
+    const reasonByUid = new Map(trace.notActivated.map(item => [item.uid, item.reason]));
+    assert.match(reasonByUid.get(0), /keywords replaced by natural activation/i);
+    assert.match(reasonByUid.get(1), /excluded for this character card/i);
+    assert.match(reasonByUid.get(2), /excluded for this character card/i);
+});
+
 test('lorebook activation trace uses cautious wording where probability or chat state is uncertain', async () => {
     const entries = {
         0: makeEntry(0, { comment: 'Coin Flip', key: ['harbour'], probability: 50, useProbability: true }),

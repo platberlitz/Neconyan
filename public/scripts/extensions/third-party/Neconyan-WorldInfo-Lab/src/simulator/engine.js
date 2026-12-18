@@ -14,6 +14,17 @@ import {
     evaluateKeys,
 } from './matching.js';
 import { buildPlacements } from './placements.js';
+import {
+    createWorldInfoCardContext,
+    isCardExcludedEntry,
+    worldInfoEntryIdentityKey,
+} from '../../../../../world-info-eligibility.js';
+import {
+    collectNaturalPool,
+    createNaturalKeywordPolicy,
+    normalizeNaturalSettings,
+    selectNaturalEntries,
+} from '../../../../../world-info-natural.js';
 
 const DEFAULT_GROUP_WEIGHT = 100;
 
@@ -317,7 +328,18 @@ export async function simulateWorldInfo(request, { signal } = {}) {
     });
     const settings = normalizeScanSettings({ ...DEFAULT_SCAN_SETTINGS, ...(request.settings ?? {}) });
     const entryOrder = new Map(entries.map((entry, index) => [entry, index]));
-    const random = createRng(request.seed);
+    const random = typeof request.random === 'function' ? request.random : createRng(request.seed);
+    const excludedEntries = Array.isArray(request.excludedEntries) ? [...request.excludedEntries] : [];
+    const cardContext = createWorldInfoCardContext({
+        characterFile: request.character.filename,
+        tags: request.character.tags,
+        excludedEntries,
+    });
+    const naturalSettings = normalizeNaturalSettings(request.natural?.settings);
+    const naturalRequest = request.natural?.run === true ? request.natural : null;
+    const keywordReplaced = createNaturalKeywordPolicy(naturalSettings, cardContext);
+    const naturalEntries = new Set();
+    const natural = { reason: naturalRequest ? 'not_run' : 'off', selected: [], accepted: [], draws: 0 };
     const buffer = new ScanBuffer(request.messages ?? [], request.globalScanData, request.injections, settings);
     const timed = normalizeTimedEffects(request.timedEffects);
     const forcedRefs = normalizeReferences(request.forcedRefs ?? [], 'Forced entries');
@@ -371,6 +393,8 @@ export async function simulateWorldInfo(request, { signal } = {}) {
         };
         rounds.push(round);
         let candidates = [];
+        const naturalPass = Boolean(naturalRequest) && state === SCAN_STATE.INITIAL && loopCount === 1;
+        const naturalOpen = [];
 
         for (const entry of entries) {
             const id = entryId(entry);
@@ -408,6 +432,10 @@ export async function simulateWorldInfo(request, { signal } = {}) {
                 continue;
             }
             pass(trace, 'Character filter');
+            if (isCardExcludedEntry(cardContext, entry.world, entry.uid)) {
+                reject(trace, 'Card exclusion', { reason: 'card-excluded', outcome: 'card-excluded' });
+                continue;
+            }
             const sticky = isActive(timed, 'sticky', entry);
             const cooldown = isActive(timed, 'cooldown', entry);
             const delay = isActive(timed, 'delay', entry);
@@ -462,6 +490,13 @@ export async function simulateWorldInfo(request, { signal } = {}) {
                 candidates.push(candidateEntry(entry, trace, 'sticky'));
                 continue;
             }
+            if (Array.isArray(entry.key) && entry.key.length && keywordReplaced(entry)) {
+                reject(trace, 'Keys', { reason: 'natural-replaced', outcome: 'keyword-replaced' });
+                if (naturalPass) {
+                    naturalOpen.push({ entry, trace });
+                }
+                continue;
+            }
             const haystack = buffer.get(entry, state);
             const matches = evaluateKeys(entry, haystack, settings, request.expand, request.parseRegex);
             trace.match = matches;
@@ -471,6 +506,9 @@ export async function simulateWorldInfo(request, { signal } = {}) {
                     logic: LOGIC_LABEL[matches.logic],
                     outcome: matches.reason,
                 });
+                if (naturalPass) {
+                    naturalOpen.push({ entry, trace });
+                }
                 continue;
             }
             pass(trace, 'Keys', {
@@ -479,6 +517,28 @@ export async function simulateWorldInfo(request, { signal } = {}) {
                 logic: LOGIC_LABEL[matches.logic],
             });
             candidates.push(candidateEntry(entry, trace, matches.reason));
+        }
+
+        if (naturalPass) {
+            const traces = new Map(naturalOpen.map(item => [item.entry, item.trace]));
+            const pool = collectNaturalPool(naturalOpen.map(item => item.entry), {
+                context: cardContext,
+                recentKeys: naturalRequest.recentKeys,
+            });
+            const selection = selectNaturalEntries({
+                pool,
+                settings: naturalSettings,
+                random,
+                reuseKeys: naturalRequest.reuseKeys,
+                chosenKeys: naturalRequest.chosenKeys,
+            });
+            natural.reason = selection.reason;
+            natural.draws = selection.draws;
+            natural.selected = selection.selected.map(item => item.key);
+            for (const item of selection.selected) {
+                naturalEntries.add(item.entry);
+                candidates.push(candidateEntry(item.entry, traces.get(item.entry), 'natural'));
+            }
         }
 
         candidates.sort((a, b) => {
@@ -603,6 +663,9 @@ export async function simulateWorldInfo(request, { signal } = {}) {
     }
 
     const accepted = [...activated];
+    natural.accepted = [...naturalEntries]
+        .filter(entry => activated.has(entry))
+        .map(entry => worldInfoEntryIdentityKey(entry.world, entry.uid));
     const placements = buildPlacements(accepted, request.processRegex);
     const usedTokens = await tokenCount(allActivatedText);
     const warnings = [...(request.warnings ?? [])];
@@ -657,6 +720,7 @@ export async function simulateWorldInfo(request, { signal } = {}) {
             ))?.activationReason ?? '',
         })),
         placements,
+        natural,
         macroSnapshot,
         replay: {
             schemaVersion: 2,
@@ -677,6 +741,7 @@ export async function simulateWorldInfo(request, { signal } = {}) {
                 delay: [...timed.delay].map(key => JSON.parse(key)).map(([id, hash]) => ({ id, hash })),
             },
             character: structuredClone(request.character ?? {}),
+            excludedEntries,
             globalScanData: structuredClone(request.globalScanData ?? {}),
             macroSnapshot,
         },

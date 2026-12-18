@@ -136,7 +136,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
                 return String(getActiveEntries().length);
             }
             if (mode === 'bound') {
-                return String(getEnabledEntries(getSearchOrder(ctx)).length);
+                return String(getEnabledEntries(getSearchOrder(ctx), ctx).length);
             }
             if (mode === 'all') {
                 const names = ctx.getWorldInfoNames?.() ?? [];
@@ -145,7 +145,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
                 if (uncached.length) {
                     warn(`${uncached.length} lorebook(s) not loaded yet; the count only covers loaded books.`);
                 }
-                return String(getEnabledEntries(names).length);
+                return String(getEnabledEntries(names, ctx).length);
             }
             warn(`Unknown scope "${scope}". Use active, bound or all.`);
             return '';
@@ -188,7 +188,7 @@ export function registerLorebookMacros(safeRegister = defaultRegister) {
         if (uncached.length) {
             warn(`Lorebook content from ${uncached.map(name => `"${name}"`).join(', ')} has not loaded yet. The result only covers loaded books.`);
         }
-        return getEnabledEntries(names);
+        return getEnabledEntries(names, ctx);
     };
 
     safeRegister('loreentries', {

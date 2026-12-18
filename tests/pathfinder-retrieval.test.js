@@ -369,6 +369,52 @@ describe('Pawthfinder retrieval with real pipeline and model transport stubs', (
         expect(result.selectedEntries).toEqual([]);
     });
 
+    function speakAsAlice() {
+        Object.assign(context, {
+            characters: [{ avatar: 'Alice.png' }],
+            characterId: 0,
+            tagMap: {},
+            worldInfoSettings: { cardEntryExclusions: { version: 1, cards: [{ avatar: 'Alice.png', entries: [{ book: 'Book A', uid: '3' }] }] } },
+        });
+        books['Book A'].entries[2] = { uid: 2, comment: 'Faction: Vault Keepers', content: 'Vault lore.',
+            characterFilter: { names: ['Other Card'], tags: [], isExclude: false } };
+        books['Book A'].entries[3] = { uid: 3, comment: 'Rule: Guild Magic', content: 'Guild lore.' };
+    }
+
+    test('pipeline retrieval offers and injects only lore the speaking card can see', async () => {
+        speakAsAlice();
+        setSettings({ pipelineId: 'default' });
+        const names = ['["Book A",1] Town', '["Book A",2] Faction: Vault Keepers', '["Book A",3] Rule: Guild Magic'];
+        sendRequest.mockResolvedValueOnce(JSON.stringify({ candidates: names })).mockResolvedValueOnce(JSON.stringify({ selected: names }));
+        const result = await runSidecarRetrieval(writePrompt, promptTypes, promptRoles);
+        for (const call of sendRequest.mock.calls) expect(JSON.stringify(call[1])).not.toMatch(/Vault|Guild/);
+        expect(result.selectedEntries.map(entry => entry.uid)).toEqual([1]);
+        expect(prompts.pathfinder_pipeline_retrieval).toContain('The first town.');
+        expect(prompts.pathfinder_pipeline_retrieval).not.toMatch(/Vault|Guild/);
+        expect(getTree('Book A').children.flatMap(node => node.entries).sort()).toEqual([1, 2, 3]);
+    });
+
+    test('legacy retrieval lists only the speaking card view of the waypoint map', async () => {
+        speakAsAlice();
+        setSettings({ pipelineEnabled: false, sidecarEnabled: true });
+        sendRequest.mockImplementation(async (_profile, messages) => [...messages[1].content.matchAll(/id: (\S+)\]/g)].map(match => match[1]).join('\n'));
+        const result = await runSidecarRetrieval(writePrompt, promptTypes, promptRoles);
+        const prompt = sendRequest.mock.calls[0][1][1].content;
+        expect(prompt).not.toMatch(/Characters|World Rules|Vault|Guild/);
+        expect(result.selectedEntries.map(entry => entry.uid)).toEqual([1]);
+        expect(prompts.pathfinder_sidecar_retrieval).not.toMatch(/Vault|Guild/);
+    });
+
+    test('injection drops an entry the speaking card excludes even when a result names it', async () => {
+        speakAsAlice();
+        await injectPathfinderRetrieval({ success: true, mode: 'pipeline', promptKey: 'pathfinder_pipeline_retrieval', books: ['Book A'],
+            selectedEntries: [{ name: 'Town', bookName: 'Book A', uid: 1, content: 'The first town.' },
+                { name: 'Rule: Guild Magic', bookName: 'Book A', uid: 3, content: 'Guild lore.' }], stageResults: [], metadata: {} },
+        writePrompt, promptTypes, promptRoles);
+        expect(prompts.pathfinder_pipeline_retrieval).toContain('The first town.');
+        expect(prompts.pathfinder_pipeline_retrieval).not.toContain('Guild lore.');
+    });
+
     test('untitled entries remain selectable and root-held entries expose their node ID', async () => {
         books['Book A'].entries[1] = { uid: 1, content: 'Untitled lore.', key: [] };
         sendRequest.mockResolvedValue('{"candidates":["Entry 1"]}');
