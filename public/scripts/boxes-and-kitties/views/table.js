@@ -1,4 +1,4 @@
-import { button, clear, h, icon, sectionTitle } from '../ui.js';
+import { append, button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
@@ -74,6 +74,24 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const roll = (ruling, extra) => loadRolls().then(m => m.playRoll(bkRoot, ruling, { ensureStyles: actions?.ensurePlayStyles, names: namesFor(view), kittyless, cue, ...extra })).catch(() => false);
     let composer = null;
     let composerLoading = null;
+    let talk = null;
+    let talkLoading = null;
+    let talkBeat = null;
+    const talkFocus = beat => { if (talkBeat !== beat) { talkBeat = beat; renderGm(); } };
+    const ensureTalk = () => (talkLoading ??= Promise.all([import('./table-talk.js'), actions?.ensurePlayStyles?.()]).then(([{ createTalk }]) => {
+        if (destroyed) return;
+        talk = createTalk({
+            getView: () => view, kittyless, say, cue, focus: talkFocus, refresh: renderChoices,
+            composer: () => composer,
+            send: body => intent(() => api.choose(view.id, body)),
+            roll: ruling => grand() && roll(ruling, { stop: () => destroyed }),
+            apply: state => update({ ...view, state }),
+            controls: disabled => [composer?.barControl({ disabled }), ...pillsFor(disabled)],
+            showItem: (npc, start) => ensureSide().then(side => side?.showItem(npc, name => { setTab('story'); return start(name); })),
+        });
+        renderChoices();
+        renderStory();
+    }).catch(() => { talkLoading = null; }));
 
     function ensureComposer(after) {
         if (composer) {
@@ -103,6 +121,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         return composerLoading;
     }
+
+    const pillsFor = disabled => (composer ? composer.pillControls({ disabled }) : fallbackPillControls({ disabled }));
 
     function fallbackPillControls({ disabled = false } = {}) {
         const phone = bkRoot?.dataset.bkDevice === 'phone';
@@ -430,6 +450,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         composer?.sent();
+        if (choice.kind === 'talk') return void update({ ...view, state: result.state });
         if (said.spoken && view.state.seq > sentSeq) renderChoices();
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
             if (result.battle?.result) cue('battle-end', result.battle);
@@ -460,6 +481,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     async function chooseFreeAction(freeActionText) {
+        if (view.state.mode === 'dialogue' && talk) return talk.typed(freeActionText);
         const { runFreeAction } = await import('./table-free-action.js');
         return runFreeAction({
             gm,
@@ -597,7 +619,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const st = view.state;
         const label = rerollLabel(st.choices, { tier: view.frozen?.tier, rerollsPerTurn: view.frozen?.limits?.rerollsPerTurn ?? 1 });
         const disabled = st.phase !== 'awaiting-choice' || submittingFreeAction;
-        const pills = composer ? composer.pillControls({ disabled }) : fallbackPillControls({ disabled });
+        const pills = pillsFor(disabled);
         if (label === 'Ironcat: no rerolls') {
             return h('div', { class: 'bk-reroll-row' }, [freeBar, ...pills, h('span', { class: 'bk-badge bk-reroll-badge', text: label })].filter(Boolean));
         }
@@ -736,6 +758,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const freeFocused = document.activeElement?.id === 'bk-free-action-input';
         pillWanted = false;
         syncPill();
+        if (state.mode !== 'dialogue') talkFocus(null);
         if (state.phase === 'awaiting-advance') {
             renderActBreak();
             return;
@@ -754,7 +777,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         const battle = inBattle(state);
+        if (state.mode === 'dialogue' || (!offered.length && state.adventure?.lastTalk)) {
+            if (!talk) return void ensureTalk();
+            return void append(choicesBox, talk.render(freeFocused));
+        }
         if (!offered.length) return;
+        const talkRow = !battle && state.choices?.talks?.length ? (talk ? talk.row(state.choices.talks, submittingFreeAction, choose) : void ensureTalk()) : null;
         if (grand()) loadRolls().then(m => m.prefetchRoll(actions?.ensurePlayStyles), () => {});
         const setKey = `${state.seq}:${state.choices?.set}`;
         const primary = battle && battleView ? offered.filter(choice => choice.card?.default !== false) : offered;
@@ -798,7 +826,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             : battle && !battleView ? h('p', { class: 'bk-quiet', role: 'status' }, battleLoading ? 'Setting up the battle...' : ['The battle did not load. ', button('Try again', { onclick: () => { loadBattleView(); renderChoices(); } })]) : null;
         choicesBox.append(...(battle
             ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
-            : [sectionTitle('What do you do?'), rerollControl(freeBar), speechChip, liveStatus, ...deck, leads, encounter]
+            : [sectionTitle('What do you do?'), rerollControl(freeBar), speechChip, liveStatus, talkRow, ...deck, leads, encounter]
         ).filter(Boolean));
         pillWanted = true;
         syncPill();
@@ -993,18 +1021,19 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderStageActors(gmUrl, expression) {
+        const beat = talkBeat || activeBeat, kind = talkBeat ? 'beat' : activePageKind;
         const personaMode = bkRoot?.dataset.bkPersona || 'auto';
         const pictureless = bkRoot?.dataset.bkPictureless === 'true';
-        const pcExpr = activeBeat?.role === 'player' ? (activeBeat.expression || 'neutral') : 'neutral';
+        const pcExpr = beat?.role === 'player' ? (beat.expression || 'neutral') : 'neutral';
         const pcSprite = personaSpriteArtOf(view, pcExpr);
         const pcUrl = pcSprite || personaPortraitOf(view);
-        const resolved = stageActorsForBeat(activeBeat, {
+        const resolved = stageActorsForBeat(beat, {
             gm: { name: gmName(gm), portraitUrl: gmUrl || '', isCatArt: gm.frame !== 'portrait', expression },
             persona: pcUrl ? { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr } : null,
-            pageKind: activePageKind, kittyless, personaMode, pictureless,
+            pageKind: kind, kittyless, personaMode, pictureless,
         });
         const a = resolved.primary, b = resolved.secondary;
-        const focus = stageFocusFor(activeBeat, activePageKind, [a, b]);
+        const focus = stageFocusFor(beat, kind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
         applyActorSlot(primaryActorSlot, primaryActorImg, a, focus[0]);
         applyActorSlot(secondaryActorSlot, secondaryActorImg, b, focus[1]);
@@ -1015,13 +1044,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             stageCrest.dataset.bkActorId = crest.actorId;
             stageCrest.replaceChildren(h('b', { text: crest.monogram }), h('span', { text: crest.name }));
         }
-        const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(activePageKind === 'choices' && b.role === 'player'))));
+        const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(kind === 'choices' && b.role === 'player'))));
         primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
         secondaryActorSlot.dataset.bkSolo = keepB ? 'keep' : 'drop';
         stage.dataset.bkHasPrimaryActor = a ? 'true' : 'false';
         stage.dataset.bkHasSecondaryActor = b ? 'true' : 'false';
         stageActors.dataset.bkDuo = (a && b) ? 'true' : 'false';
-        stage.dataset.bkAside = activeBeat?.tag === 'aside' ? 'true' : 'false';
+        stage.dataset.bkAside = beat?.tag === 'aside' ? 'true' : 'false';
         stage.dataset.bkActorRole = resolved.primary?.role || '';
         stage.dataset.bkPersonaVisible = (resolved.primary?.role === 'player' || resolved.secondary?.role === 'player') ? 'true' : 'false';
         syncStageMotion();

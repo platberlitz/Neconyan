@@ -100,6 +100,7 @@ export function normaliseStoryUi(input, defaults = null) {
         targetWords: whole(src.targetWords, 80, 1600),
         minExchanges: whole(src.minExchanges, 0, 30) ?? 0,
         styledObjects: src.styledObjects !== false,
+        dialogueReplies: src.dialogueReplies === 'quick' ? 'quick' : 'written',
     };
 }
 
@@ -329,6 +330,16 @@ export function createStoryControls({
         ]),
     ]);
 
+    const replyButtons = [['written', 'Written'], ['quick', 'Quick']].map(([id, label]) => h('button', {
+        type: 'button',
+        class: 'bk-studio-segment',
+        dataset: { bkValue: id },
+        disabled: readOnly,
+        onclick: () => {
+            if (!busy && !readOnly && value.dialogueReplies !== id) void persistCampaign({ ...value, dialogueReplies: id });
+        },
+    }, [h('span', { text: label })]));
+
     const toneButtons = tones.map(tone => {
         const rank = h('span', { class: 'bk-story-tone-rank', hidden: true });
         const btn = h('button', {
@@ -534,6 +545,7 @@ export function createStoryControls({
         paceNote.textContent = turnLengthText(value.targetWords, value.minExchanges);
         for (const item of switchBoxes) item.input.checked = Boolean(value.switches[item.id]);
         styledBox.checked = value.styledObjects !== false;
+        for (const node of replyButtons) node.setAttribute('aria-pressed', String(node.dataset.bkValue === value.dialogueReplies));
         for (const item of toneButtons) {
             const idx = value.tones.indexOf(item.id);
             const on = idx >= 0;
@@ -564,6 +576,11 @@ export function createStoryControls({
             h('span', { class: 'bk-studio-label', text: 'Story switches' }),
             h('div', { class: 'bk-story-switches-list' }, [...switchBoxes.map(s => s.node), styledRow]),
         ]),
+        isCampaign ? h('div', { class: 'bk-studio-field', dataset: { bkField: 'story.dialogueReplies' } }, [
+            h('span', { class: 'bk-studio-label', text: 'Dialogue replies' }),
+            h('div', { class: 'bk-studio-segments', role: 'group', 'aria-label': 'Dialogue replies' }, replyButtons),
+            h('p', { class: 'bk-quiet bk-studio-note', text: 'Written asks the storyteller for each reply in a talk. Quick shows the prepared reply at once.' }),
+        ]) : null,
         h('div', { class: 'bk-studio-field bk-story-tones-field' }, [
             h('span', { class: 'bk-studio-label', text: 'Tones (choose up to 2)' }),
             h('div', { class: 'bk-story-tones-grid', role: 'group', 'aria-label': 'Story tones' }, toneButtons.map(t => t.btn)),

@@ -150,6 +150,12 @@ export function createTableSide({
         });
     }
 
+    function showItem(npc, start) {
+        if (bkRoot?.dataset.bkDevice === 'phone') onSetTab('items');
+        ensureBag();
+        return bagLoading?.then(() => bag?.showTo(npc, start));
+    }
+
     function ensureLeads() {
         leadsLoading ??= import('../components/leads.js').then(mod => {
             if (isDestroyed()) return;
@@ -700,5 +706,6 @@ export function createTableSide({
         getLiveProgress,
         onKey,
         destroyStageMotion,
+        showItem,
     });
 }

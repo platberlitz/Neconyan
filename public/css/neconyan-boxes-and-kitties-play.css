@@ -131,3 +131,41 @@ body.reduced-motion #bk-root .bk-theatre .bk-dt-pair::after { animation: none; }
 #bk-root .bk-lead-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 #bk-root .bk-lead-price { flex: 1 0 100%; margin: 0; color: var(--bk-ink-quiet); font-size: 0.875rem; }
 #bk-root .bk-lead-ask-btn[data-bk-confirm] { border-color: var(--neco-ginger); box-shadow: inset 0 0 0 2px var(--neco-ginger); }
+
+/* Talk: the row of Talk chips beside the choices, then a conversation in place of the cards. */
+#bk-root .bk-talk-row { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+#bk-root .bk-talk-chip { display: inline-flex; align-items: center; gap: 0.25rem; min-width: 44px; max-width: 100%; min-height: 44px; margin: 0; padding: 0 0.625rem; border: 1px solid var(--bk-rule); border-radius: 999px; background: var(--bk-plaque); color: var(--bk-ink); font: inherit; font-size: 0.9375rem; font-weight: 600; cursor: pointer; }
+#bk-root .bk-talk-chip:hover:not(:disabled), #bk-root .bk-talk-chip[data-bk-state='chosen'] { border-color: var(--neco-ginger); box-shadow: inset 0 0 0 1px var(--neco-ginger); }
+#bk-root .bk-talk-chip:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
+#bk-root .bk-talk-chip:disabled:not([data-bk-state='chosen']) { color: var(--bk-ink-quiet); cursor: default; }
+#bk-root :is(.bk-talk-chip, .bk-talk-head) > i { color: var(--bk-accent-ink); }
+#bk-root .bk-talk-verb::after { content: ':'; }
+#bk-root .bk-talk-who { min-width: 0; overflow-wrap: anywhere; }
+#bk-root .bk-talk-tag { display: inline-flex; align-items: center; padding: 0.0625rem 0.5rem; border: 1px solid var(--bk-rule); border-radius: 999px; background: var(--bk-page); color: var(--bk-ink); font-size: 0.75rem; font-weight: 700; line-height: 1.3; }
+#bk-root .bk-talk-tag[data-bk-tone='new'] { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); }
+#bk-root .bk-talk { display: grid; gap: 0.625rem; min-width: 0; }
+#bk-root .bk-talk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.375rem; min-height: 44px; font-size: 1.0625rem; font-weight: 600; }
+#bk-root .bk-talk-patience { display: inline-flex; align-items: center; gap: 0.375rem; margin-inline-start: auto; }
+#bk-root .bk-talk-label { color: var(--bk-ink-quiet); font-size: 0.8125rem; font-weight: 600; }
+#bk-root .bk-talk-pips { display: inline-flex; gap: 0.25rem; }
+#bk-root .bk-talk-pips span { width: 0.875rem; height: 0.875rem; border: 2px solid var(--bk-accent-line); border-radius: 50%; background: transparent; }
+#bk-root .bk-talk-pips span[data-bk-on='true'] { background: var(--bk-accent-line); }
+#bk-root .bk-talk-pips span[data-bk-lost='true'] { border-style: dashed; border-color: var(--bk-ink-quiet); animation: bk-talk-lose 700ms ease-out both; }
+#bk-root .bk-talk-log { display: grid; gap: 0.375rem; min-width: 0; }
+#bk-root .bk-talk-act { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0.375rem 0.625rem; border-left: 3px solid var(--bk-accent-line); border-radius: 6px; background: var(--bk-page); font-weight: 600; }
+#bk-root .bk-talk-wait { display: flex; align-items: center; gap: 0.375rem; margin: 0; color: var(--bk-ink-quiet); }
+#bk-root .bk-talk-wait strong { color: var(--bk-ink); }
+#bk-root .bk-talk-dots { display: inline-flex; gap: 0.25rem; }
+#bk-root .bk-talk-dots i { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: currentColor; animation: bk-talk-dot 900ms ease-out var(--bk-dot-delay, 0ms) infinite alternate; }
+#bk-root .bk-talk-dots i:nth-child(2) { --bk-dot-delay: 150ms; }
+#bk-root .bk-talk-dots i:nth-child(3) { --bk-dot-delay: 300ms; }
+#bk-root .bk-talk-line .bk-seal { font-size: 0.9375rem; }
+#bk-root .bk-talk-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+#bk-root .bk-talk-actions .bk-button { justify-content: center; width: 100%; min-height: 44px; margin: 0; }
+#bk-root .bk-talk-end { margin: 0; padding: 0.5rem 0.625rem; border-left: 3px solid var(--bk-accent-line); border-radius: 6px; background: var(--bk-page); font-weight: 600; }
+@keyframes bk-talk-lose { 0% { scale: 1.5; background: var(--neco-ginger); } 100% { scale: 1; background: transparent; } }
+@keyframes bk-talk-dot { from { opacity: 0.3; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  #bk-root .bk-talk-pips span[data-bk-lost='true'], #bk-root .bk-talk-dots i { animation: none; }
+}
+body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-talk-dots i) { animation: none; }

@@ -21,12 +21,13 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
     let tone = '';
     let focusKey = null;
     let destroyed = false;
+    let aim = null;
 
     node.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || !mode) return;
+        if (event.key !== 'Escape' || !(mode || aim)) return;
         event.preventDefault();
         event.stopPropagation();
-        mode = null;
+        mode = aim = null;
         focusKey = selected;
         render();
     });
@@ -73,14 +74,15 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
         void send(action);
     }
 
-    async function send(action) {
-        if (busy || destroyed) return;
+    async function send(action, after) {
+        if (busy || destroyed) return after?.();
         busy = true;
         render();
         const names_ = names();
         const thing = find(action.itemKey);
+        let out = null;
         try {
-            const out = await postItem(api, view.id, { seq: view.state.seq, requestId: requestId(), ...action });
+            out = await postItem(api, view.id, { seq: view.state.seq, requestId: requestId(), ...action });
             const result = out?.result || {};
             const lines = effectLines(result.effects, names_);
             tone = result.lead ? 'lead' : CUES[result.result] ? 'done' : 'refused';
@@ -99,13 +101,19 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
             busy = false;
         }
         say(notice);
-        if (destroyed) return;
-        render();
+        if (!destroyed) render();
+        after?.(out);
         await onRefetch?.();
     }
 
     function pick(key) {
         if (busy) return;
+        if (aim) {
+            const { npc, start } = aim;
+            aim = null;
+            void send({ verb: 'show', itemKey: key, npc }, start(find(key)?.name || ''));
+            return;
+        }
         if (mode === 'combine' && selected && key !== selected) {
             act({ verb: 'combine', itemKey: selected, withKey: key });
             return;
@@ -217,6 +225,10 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
         }
         const current = selected ? find(selected) : null;
         append(node, [
+            aim ? h('div', { class: 'bk-bag-ask', role: 'group', 'aria-label': PROMPTS.show }, [
+                h('span', { class: 'bk-bag-prompt' }, [h('span', { text: PROMPTS.show }), ' ', h('b', { 'data-i18n-ignore': 'true', text: aim.name })]),
+                button('Cancel', { className: 'bk-bag-chip', iconName: 'fa-xmark', onclick: () => { aim = null; render(); } }),
+            ]) : null,
             notice ? h('p', { class: 'bk-bag-notice', role: 'status', dataset: { bkTone: tone }, text: notice }) : null,
             h('p', { class: 'bk-bag-quick bk-quiet', text: `Quick uses left: ${quick.left} of ${quick.max}` }),
             settled ? null : h('p', { class: 'bk-bag-wait bk-quiet', text: 'The GM is writing. Pick one action to queue it.' }),
@@ -252,6 +264,13 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
         node,
         update,
         get queued() { return queued; },
+        showTo(npc, start) {
+            view = getView?.() || view;
+            aim = { npc, start, name: (targets().npcs || []).find(entry => entry.id === npc)?.name || '' };
+            selected = mode = null;
+            focusKey = carried()[0]?.key || null;
+            render();
+        },
         destroy() { destroyed = true; clear(node); },
     };
 }
