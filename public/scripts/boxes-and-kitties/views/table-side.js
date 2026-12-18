@@ -93,6 +93,10 @@ export function createTableSide({
 }) {
     let bag = null;
     let bagLoading = null;
+    let leads = null;
+    let leadsLoading = null;
+    let shownProp = null;
+    let wantLead = '';
     let partyMod = null;
     let partyLoading = null;
     let sheetMod = null;
@@ -144,6 +148,38 @@ export function createTableSide({
         }).catch(() => {
             bagLoading = null;
         });
+    }
+
+    function ensureLeads() {
+        leadsLoading ??= import('../components/leads.js').then(mod => {
+            if (isDestroyed()) return;
+            leads = mod.createLeads({ api, onRefetch, say, onInspect: inspectClue });
+            renderLog();
+            if (wantLead) leads.open(wantLead);
+            wantLead = '';
+        }).catch(() => {
+            leadsLoading = null;
+        });
+    }
+
+    const clueLead = () => {
+        const id = shownProp?.sourceId;
+        return id && (getView().state.adventure?.leads || []).some(lead => lead.id === id) ? id : '';
+    };
+
+    // A clue on the stage that belongs to a lead opens that lead in the Journal, and back.
+    function openLead(id) {
+        logPage = 'leads';
+        onSetTab('journal');
+        renderLog();
+        if (leads) leads.open(id);
+        else wantLead = id;
+    }
+
+    function inspectClue() {
+        if (!shownProp || !stagePropMod) return;
+        onSetTab('story');
+        stagePropMod.openStagePropDrawer({ root: bkRoot || document.getElementById('bk-root'), prop: shownProp, onLead: openLead });
     }
 
     function ensureTrackers() {
@@ -275,12 +311,19 @@ export function createTableSide({
             logBody.replaceChildren();
             return;
         }
+        logBody.setAttribute('aria-label', pages.find(page => page.id === logPage)?.label || 'Journal');
+        if (logPage === 'leads') {
+            actions?.ensurePlayStyles?.();
+            if (!leads) return ensureLeads();
+            leads.update(view, clueLead());
+            if (logBody.firstChild !== leads.node || logBody.childNodes.length > 1) logBody.replaceChildren(leads.node);
+            return;
+        }
         const draw = { notes: trackersMod.notesPanel, cast: trackersMod.castPanel, map: trackersMod.mapPanel }[logPage];
         const drawOpts = logPage === 'cast'
             ? { api, onPriorityChange: () => { void onRefetch(); } }
             : undefined;
         logBody.replaceChildren(...(draw ? [draw(view, drawOpts)] : []));
-        logBody.setAttribute('aria-label', pages.find(page => page.id === logPage)?.label || 'Journal');
     }
 
     function renderSide() {
@@ -476,6 +519,7 @@ export function createTableSide({
     }
 
     function renderStageProp(prop) {
+        shownProp = prop || null;
         if (!stagePropDock || !stage) return;
         if (!prop) {
             stagePropDock.hidden = true;
@@ -494,6 +538,7 @@ export function createTableSide({
                 prop,
                 plain: bkRoot?.dataset.bkProps === 'plain' || bkRoot?.dataset.bkPictureless === 'true',
                 dismissedIds: dismissedPropIds,
+                onLead: clueLead() ? openLead : null,
             });
         };
         if (stagePropMod) return mount(stagePropMod);
@@ -632,6 +677,7 @@ export function createTableSide({
         stageFit?.destroy();
         workingCard?.destroy();
         bag?.destroy();
+        leads?.destroy();
         workingCard = null;
     }
 

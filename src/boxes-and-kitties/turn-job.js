@@ -28,6 +28,7 @@ import {
 } from './modules/story-pieces.js';
 import { applyTropeGuard } from './modules/trope-guard.js';
 import { createStoryStreamParser } from './story-stream.js';
+import { linkPropToLead } from './stage-prop-html.js';
 import sceneExtractModule from './modules/scene-extract.js';
 import scenePlanModule from './modules/scene-plan.js';
 import { readBattleBlock } from './prompts/battle-block.js';
@@ -721,6 +722,7 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         orchestration: profile?.id ?? 'swift',
     });
     const diff = narrationModule.toDiff(artifact.value, ctx);
+    if (diff.prop) diff.prop = linkPropToLead(diff.prop, state);
     finishStoryStream(streamState, diff.lines, ctx, { prop: diff.prop ?? null });
     const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
     const featuredGuests = [];

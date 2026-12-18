@@ -758,19 +758,30 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (grand()) loadRolls().then(m => m.prefetchRoll(actions?.ensurePlayStyles), () => {});
         const setKey = `${state.seq}:${state.choices?.set}`;
         const primary = battle && battleView ? offered.filter(choice => choice.card?.default !== false) : offered;
-        const plaques = primary.map((choice, index) => {
-            const node = plaque(choice, {
-                state: submittingFreeAction || (battle && !battleView) ? 'locked' : 'rest',
-                onChoose: () => (battle && battleView ? battleView.preview(choice) : choose(choice)),
-            });
-            node.dataset.bkChoiceIndex = String(index + 1);
+        const confirmable = (node, choice) => {
             if (submittingFreeAction) node.disabled = true;
             if (confirmId === choice.id) {
                 node.dataset.bkConfirm = 'true';
                 node.append(h('span', { class: 'bk-confirm-note', text: 'Deadly. Choose it again to confirm.' }));
             }
             return node;
+        };
+        const plaques = primary.map((choice, index) => {
+            const node = plaque(choice, {
+                state: submittingFreeAction || (battle && !battleView) ? 'locked' : 'rest',
+                onChoose: () => (battle && battleView ? battleView.preview(choice) : choose(choice)),
+            });
+            node.dataset.bkChoiceIndex = String(index + 1);
+            return confirmable(node, choice);
         });
+        // A found lead's other ways past its lock ride beside the set, as the encounter card does.
+        const routes = battle ? [] : state.choices?.leads || [];
+        const leads = routes.length
+            ? h('div', { class: 'bk-lead-routes', role: 'group', 'aria-label': 'Lead' }, [
+                h('p', { class: 'bk-quiet', text: 'Or find another way past a lead.' }),
+                ...routes.map(choice => confirmable(plaque(choice, { state: submittingFreeAction ? 'locked' : 'rest', onChoose: () => choose(choice) }), choice)),
+            ])
+            : null;
         const deck = battle && battleView
             ? battleView.deck(view, primary.map((choice, index) => ({ choice, node: plaques[index] })), setKey, offered)
             : [h('div', { class: 'bk-plaques', role: 'group', 'aria-label': battle ? 'Battle moves' : 'Choices' }, plaques)];
@@ -787,7 +798,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             : battle && !battleView ? h('p', { class: 'bk-quiet', role: 'status' }, battleLoading ? 'Setting up the battle...' : ['The battle did not load. ', button('Try again', { onclick: () => { loadBattleView(); renderChoices(); } })]) : null;
         choicesBox.append(...(battle
             ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
-            : [sectionTitle('What do you do?'), rerollControl(freeBar), speechChip, liveStatus, ...deck, encounter]
+            : [sectionTitle('What do you do?'), rerollControl(freeBar), speechChip, liveStatus, ...deck, leads, encounter]
         ).filter(Boolean));
         pillWanted = true;
         syncPill();

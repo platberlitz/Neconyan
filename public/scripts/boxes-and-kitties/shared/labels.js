@@ -151,9 +151,19 @@ export function battleResultLabel(result) {
     return BATTLE_RESULT_LABELS[result] ?? 'Ended';
 }
 
+const COST_WORDS = Object.freeze({ resolve: 'Resolve', supplies: 'Supplies', health: 'Health' });
+const costly = choice => choice.lead?.route === 'costly';
+
+/** What a price takes, e.g. '2 Supplies and Doom +1'. */
+export function costsLine(costs) {
+    return (costs || []).map(cost => (cost.type === 'doom'
+        ? `Doom +${Math.abs(Number(cost.value) || 0)}`
+        : [Math.abs(Number(cost.value) || 0), COST_WORDS[cost.type] || cost.type].join(' '))).join(' and ');
+}
+
 export function stakesLine(choice) {
     if (choice.kind === 'encounter') return 'Up to ten rounds. Your party fights beside you.';
-    if (choice.card?.noCheck) return 'Takes effect at once';
+    if (choice.card?.noCheck || costly(choice)) return 'Takes effect at once';
     const skill = skillLabel(choice.skill);
     const parts = [`${skill} ${Number(choice.target) || 0}`];
     const costs = list((choice.stakes || []).map(stake => STAKE_WORDS[stake] ?? stake));
@@ -166,6 +176,7 @@ export function stakesLine(choice) {
 export function oddsLine(choice) {
     if (choice.kind === 'encounter') return `Battle: ${frameLabel(choice.frame)}`;
     if (choice.card?.noCheck) return 'No roll needed';
+    if (costly(choice)) return `Costs ${costsLine(choice.lead.costs)}`;
     return `${Number(choice.chance) || 0}%, ${bandLabel(choice.band)}`;
 }
 
@@ -179,7 +190,7 @@ export function oddsBandLabel(chance) {
 }
 
 export function oddsFormula(choice) {
-    if (choice.kind === 'encounter' || choice.card?.noCheck) return '';
+    if (choice.kind === 'encounter' || choice.card?.noCheck || costly(choice)) return '';
     return `Roll ${Number(choice.chance) || 0} or under on d100`;
 }
 

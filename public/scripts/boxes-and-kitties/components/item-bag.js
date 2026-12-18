@@ -18,6 +18,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
     let queued = null;
     let busy = false;
     let notice = '';
+    let tone = '';
     let focusKey = null;
     let destroyed = false;
 
@@ -82,13 +83,17 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
             const out = await postItem(api, view.id, { seq: view.state.seq, requestId: requestId(), ...action });
             const result = out?.result || {};
             const lines = effectLines(result.effects, names_);
-            if (result.result === 'matched' && result.made) notice = `Made ${result.made}`;
+            tone = result.lead ? 'lead' : CUES[result.result] ? 'done' : 'refused';
+            // A lead step: the server's own line for what changed, then what it gave.
+            if (result.lead) notice = [result.line, lines.join('. ')].filter(Boolean).join(' ');
+            else if (result.result === 'matched' && result.made) notice = `Made ${result.made}`;
             else if (result.result === 'applied') notice = [...lines, lines.length > 1 ? '' : itemEffect(thing, info(action.itemKey).kind)].filter(Boolean).join('. ');
             else notice = result.line || lines.join('. ') || 'Nothing happens.';
             cue(CUES[result.result] || 'item-refuse');
             if (result.result === 'applied' || result.result === 'matched') selected = null;
         } catch (error) {
             notice = error?.message || 'That did not work. Try again.';
+            tone = 'refused';
             cue('item-refuse');
         } finally {
             busy = false;
@@ -212,7 +217,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
         }
         const current = selected ? find(selected) : null;
         append(node, [
-            notice ? h('p', { class: 'bk-bag-notice', role: 'status', text: notice }) : null,
+            notice ? h('p', { class: 'bk-bag-notice', role: 'status', dataset: { bkTone: tone }, text: notice }) : null,
             h('p', { class: 'bk-bag-quick bk-quiet', text: `Quick uses left: ${quick.left} of ${quick.max}` }),
             settled ? null : h('p', { class: 'bk-bag-wait bk-quiet', text: 'The GM is writing. Pick one action to queue it.' }),
             queued ? h('div', { class: 'bk-bag-queued' }, [

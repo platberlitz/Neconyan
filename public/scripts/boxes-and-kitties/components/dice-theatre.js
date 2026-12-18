@@ -43,7 +43,7 @@ function die(kind, faces, spin, path) {
 
 function pair(turn, roll, kept) {
     const path = dicePath(turn, roll);
-    return h('div', { class: 'bk-dt-pair', dataset: { bkKept: kept ? 'true' : 'false' } }, [
+    return h('div', { class: 'bk-dt-pair', dataset: { bkKept: kept ? 'true' : 'false', bkValue: roll } }, [
         die('tens', path.faces.map(([t]) => tensFace(t)), path.spinA, path),
         die('units', path.faces.map(([, u]) => String(u)), path.spinB, path),
     ]);

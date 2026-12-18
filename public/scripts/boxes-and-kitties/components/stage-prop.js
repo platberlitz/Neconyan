@@ -233,7 +233,7 @@ function layoutDock(dock, previewNode, inspectBtn, stage) {
     }
 }
 
-export function openStagePropDrawer({ root, prop, plain = false, dismissed = false, onToggleDismiss, triggerButton } = {}) {
+export function openStagePropDrawer({ root, prop, plain = false, dismissed = false, onToggleDismiss, triggerButton, onLead = null } = {}) {
     if (!root || !isValidClientProp(prop)) return null;
     root.querySelector('.bk-prop-drawer-overlay')?.remove();
 
@@ -274,6 +274,19 @@ export function openStagePropDrawer({ root, prop, plain = false, dismissed = fal
         text: 'Close',
         onclick: close,
     });
+    // A clue tied to a lead (sourceId) opens that lead in the Journal's Leads list.
+    const leadBtn = typeof onLead === 'function' && prop.sourceId
+        ? createEl('button', {
+            type: 'button',
+            class: 'bk-btn bk-btn-ghost bk-prop-lead-btn',
+            text: 'Open lead',
+            onclick: () => {
+                triggerButton = null;
+                close();
+                onLead(prop.sourceId);
+            },
+        })
+        : null;
 
     const card = renderStagePropSurface(prop, { plain, preview: false, compact: false })
         || createEl('p', { class: 'bk-prop-line', text: prop.title });
@@ -301,7 +314,7 @@ export function openStagePropDrawer({ root, prop, plain = false, dismissed = fal
             createEl('div', { class: 'bk-prop-drawer-title', role: 'heading', 'aria-level': '3', text: prop.title }),
         ]),
         body,
-        createEl('div', { class: 'bk-prop-drawer-actions' }, [viewBtn, dismissBtn, closeBtn]),
+        createEl('div', { class: 'bk-prop-drawer-actions' }, [leadBtn, viewBtn, dismissBtn, closeBtn].filter(Boolean)),
     ]);
 
     function drawView() {
@@ -354,7 +367,7 @@ export function openStagePropDrawer({ root, prop, plain = false, dismissed = fal
     return { close, overlay };
 }
 
-export function mountStagePropDock({ root, dock, stage, prop, plain = false, dismissedIds = null } = {}) {
+export function mountStagePropDock({ root, dock, stage, prop, plain = false, dismissedIds = null, onLead = null } = {}) {
     if (!dock) return;
     dock.replaceChildren();
     if (!isValidClientProp(prop)) {
@@ -390,12 +403,13 @@ export function mountStagePropDock({ root, dock, stage, prop, plain = false, dis
                 plain,
                 dismissed: Boolean(dismissedIds && dismissedIds.has(id)),
                 triggerButton: inspectBtn,
+                onLead,
                 onToggleDismiss: (nextDismissed) => {
                     if (dismissedIds) {
                         if (nextDismissed) dismissedIds.add(id);
                         else dismissedIds.delete(id);
                     }
-                    mountStagePropDock({ root, dock, stage, prop, plain, dismissedIds });
+                    mountStagePropDock({ root, dock, stage, prop, plain, dismissedIds, onLead });
                 },
             });
         },

@@ -272,6 +272,24 @@ export function publicStageProp(raw) {
 }
 
 /**
+ * Ties a clue to the found lead it names (plan 5.9): a prop whose title or
+ * text names a found lead's title, item or object carries that lead's id as
+ * sourceId, open leads first. The prop holds only the id.
+ */
+export function linkPropToLead(prop, state) {
+    if (!prop || prop.sourceId) return prop;
+    const said = decodeSafeEntities([prop.title, ...(prop.blocks ?? []).map(block => block.text)].join(' ').replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').toLowerCase();
+    const found = Object.entries(state?.adventure?.puzzles ?? {})
+        .filter(([id, entry]) => entry?.def && entry.status !== 'hidden' && isStagePropId(id))
+        .sort(([, a], [, b]) => Number(a.status === 'solved') - Number(b.status === 'solved'));
+    for (const [id, { def }] of found) {
+        const names = [def.title, ...(def.items ?? []).map(item => item?.name), ...(def.objects ?? []).map(object => object?.name)];
+        if (names.some(name => typeof name === 'string' && name.length >= 4 && said.includes(name.toLowerCase()))) return { ...prop, sourceId: id };
+    }
+    return prop;
+}
+
+/**
  * Parses one single-line `@prop <kind> <skin>: <title> | <block1> [| <block2> ...]`
  * directive into a validated closed bk.prop/1 object, or null when malformed.
  */

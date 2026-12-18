@@ -16,8 +16,8 @@ export function plaque(choice, { state = 'rest', onChoose } = {}) {
     const deadly = choice.risk === 'deadly', assist = choice.kind === 'assist', formula = oddsFormula(choice), stakes = stakesLine(choice);
     const node = h('button', {
         type: 'button', class: 'bk-plaque',
-        dataset: { bkRisk: choice.risk || 'low', bkState: state, bkKind: choice.kind || 'act', choiceId: choice.id, ...(choice.card?.type ? { bkCard: choice.card.type } : {}) },
-        'aria-label': [choice.text, oddsLine(choice), stakes, riskLabel(choice.risk), assist ? ASSIST_NOTE : ''].filter(Boolean).join('. '),
+        dataset: { bkRisk: choice.risk || 'low', bkState: state, bkKind: choice.kind || 'act', choiceId: choice.id, ...(choice.card?.type ? { bkCard: choice.card.type } : {}), ...(choice.lead ? { bkLead: choice.lead.route } : {}) },
+        'aria-label': [choice.lead ? 'Lead' : '', choice.text, oddsLine(choice), stakes, riskLabel(choice.risk), assist ? ASSIST_NOTE : ''].filter(Boolean).join('. '),
         disabled: state !== 'rest', onclick: () => onChoose?.(choice),
     }, [
         seal(choice),
@@ -29,6 +29,7 @@ export function plaque(choice, { state = 'rest', onChoose } = {}) {
             deadly ? h('span', { class: 'bk-deadly', text: 'Deadly' }) : null,
         ]),
         h('span', { class: 'bk-plaque-meta' }, [
+            choice.lead ? h('span', { class: 'bk-lead-tag' }, [icon('fa-key'), h('span', { text: 'Lead' })]) : null,
             stakes ? h('span', { class: 'bk-stakes', text: stakes }) : null,
             assist ? h('span', { class: 'bk-assist-tag', text: ASSIST_NOTE }) : null,
         ]),
