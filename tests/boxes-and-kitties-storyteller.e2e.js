@@ -251,7 +251,7 @@ test('opening pending state, failure notice and one-tap retry recover into live 
         await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), false);
         await goToSetupStep(page, 'terms', false);
         await press(page, page.locator('#bk-setup-accept'), false);
-        // Begin waits for the drafted power sheet, so hold only the opening call once that sheet has settled.
+        // Hold only the opening call, once the powers panel is idle.
         await expect(page.locator(`${ROOT} .bk-powers .bk-working`)).toHaveAttribute('data-bk-working', 'idle', { timeout: 30000 });
         app.provider.mode.hold = ['mewmory-writer', MODEL];
         await press(page, page.locator(`${ROOT} .bk-begin`), false);
@@ -285,3 +285,38 @@ test('opening pending state, failure notice and one-tap retry recover into live 
         app.provider.mode.reply = originalReply;
     }
 });
+
+for (const device of ['phone', 'desktop']) {
+    test(`the Character step drafts no powers on its own with a connected Storyteller on ${device}`, async ({ app }) => {
+        test.setTimeout(120000);
+        const phone = device === 'phone';
+        const account = await app.account({
+            phone,
+            seedConversation: false,
+            activeConnection: true,
+            configureSettings: saved => {
+                saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+            },
+        });
+        const page = await account.open({ workspace: false, timeout: 30000 });
+        await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+        const compiles = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && /\/powers\/compile$/.test(new URL(request.url()).pathname)) compiles.push(request.url());
+        });
+        await openMode(page);
+        await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+        const crownPick = page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-scenario-id='crown-of-thistles'] .bk-scn-pick`);
+        await crownPick.scrollIntoViewIfNeeded();
+        await press(page, crownPick, phone);
+        await goToSetupStep(page, 'character', phone);
+        const powers = page.locator(`${ROOT} .bk-powers`);
+        await powers.scrollIntoViewIfNeeded();
+        await expect(powers).toBeInViewport();
+        await page.waitForTimeout(3000);
+        expect(compiles).toEqual([]);
+        await expect(page.locator('#bk-powers-text')).toBeEnabled();
+        await expect(page.locator(`${ROOT} .bk-powers .bk-working`)).toHaveAttribute('data-bk-working', 'idle');
+        await expect(page.locator(`${ROOT} .bk-powers-fit`)).toBeEnabled();
+    });
+}

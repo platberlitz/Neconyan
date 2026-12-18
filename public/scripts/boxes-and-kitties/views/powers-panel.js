@@ -74,7 +74,6 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
     let busy = false;
     let openSwap = '';
     let token = 0;
-    let autoKey = '';
 
     const budget = h('p', { class: 'bk-quiet bk-powers-budget' });
     const counter = h('span', { class: 'bk-quiet bk-powers-count', text: `${TEXT_MAX} left` });
@@ -261,16 +260,6 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         }
     }
 
-    // The first look drafts a sheet with a connected model.
-    async function autoDraft() {
-        const key = current().card?.id || '';
-        if (!key || key === autoKey || busy || view || textarea.value.trim()) return;
-        autoKey = key;
-        const s = await api.settings?.().catch(() => null);
-        const n = s?.values?.narrator;
-        if (key === current().card?.id && n && n.kind !== 'none' && (n.kind === 'profile' || s.storyteller?.active) && !busy && !view) await run(true);
-    }
-
     async function run(useFit) {
         const { tier, persona, lore } = current();
         const typed = String(textarea.value ?? '').trim();
@@ -355,9 +344,6 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
     }
 
     renderSheet();
-    globalThis.IntersectionObserver && new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting)) void autoDraft();
-    }).observe(element);
 
     return {
         element,

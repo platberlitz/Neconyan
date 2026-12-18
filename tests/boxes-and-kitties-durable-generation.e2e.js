@@ -108,7 +108,7 @@ async function startCampaign(page, phone) {
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
     await goToSetupStep(page, 'terms', phone);
     await press(page, page.locator('#bk-setup-accept'), phone);
-    // Begin waits for the drafted power sheet, so hold the model only once that sheet has settled.
+    // Hold the model only once the powers panel is idle.
     await expect(page.locator(`${ROOT} .bk-powers .bk-working`)).toHaveAttribute('data-bk-working', 'idle', { timeout: 30000 });
 }
 
