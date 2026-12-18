@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
     extractStagePropFromNarration,
     formatStagePropText,
+    linkPropToLead,
     parseStagePropLine,
     publicStageProp,
     sanitiseStagePropFragment,
@@ -216,5 +217,26 @@ describe('Boxes & Kitties Wave 4: Safe HTML & CSS Stage Objects', () => {
         assert.equal(textNodes.length, 1);
         assert.equal(textNodes[0].nodeType, 3);
         assert.equal(textNodes[0].nodeValue, 'Alert evil()');
+    });
+
+    it('ties a clue to the found lead it names, by id only, and leaves other props alone', () => {
+        const clue = parseStagePropLine('@prop clue paper: Tide Log | The keeper\'s last <em>tide log</em> lies in the net').prop;
+        const def = (title, items, objects = []) => ({ title, items: items.map(name => ({ key: name, name })), objects: objects.map(name => ({ id: name, name })) });
+        const state = { adventure: { puzzles: {
+            'pz-1': { def: def('The Other Key', ['Keeper\'s last tide log']), status: 'solved' },
+            'pz-2': { def: def('The Hatch on the Stair', ['Mended stair key'], ['Iron hatch on the stair']), status: 'hidden' },
+            'pz-3': { def: def('Lost at Sea', ['Tide log', 'Wet chart']), status: 'open' },
+        } } };
+        const linked = linkPropToLead(clue, state);
+        assert.equal(linked.sourceId, 'pz-3', 'open leads first');
+        assert.deepEqual(publicStageProp(linked), linked, 'the id survives the public projection');
+        assert.equal(linkPropToLead(clue, { adventure: { puzzles: { 'pz-1': state.adventure.puzzles['pz-1'] } } }).sourceId, 'pz-1', 'a solved lead still links');
+        const hatch = parseStagePropLine('@prop clue ink: Iron hatch on the stair | Locked from above').prop;
+        assert.equal(linkPropToLead(hatch, state).sourceId, undefined, 'a hidden lead never links');
+        assert.equal(linkPropToLead(clue, { adventure: null }), clue);
+        assert.equal(linkPropToLead(null, state), null);
+        const own = { ...clue, sourceId: 'pz-9' };
+        assert.equal(linkPropToLead(own, state).sourceId, 'pz-9');
+        assert.ok(!JSON.stringify(linked).includes('Wet chart'), 'nothing of the lead itself rides on the prop');
     });
 });

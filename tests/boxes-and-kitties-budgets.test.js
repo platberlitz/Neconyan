@@ -134,6 +134,17 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/item-bag\.js'\)/);
     });
 
+    test('keeps the Leads list lazy and small (leads <= 5 KiB, lead labels <= 2 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('components', 'leads.js'))).toBeLessThanOrEqual(5 * KIB);
+        expect(size(path.join('shared', 'lead-labels.js'))).toBeLessThanOrEqual(2 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['components/leads.js', 'shared/lead-labels.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/leads\.js'\)/);
+    });
+
     test('keeps the lazy story request follower under 3.25 KiB and out of every eager graph', () => {
         const follower = path.join(modeRoot, 'generation-follow.js');
         const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);

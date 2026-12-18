@@ -1,4 +1,6 @@
 /* global document, getComputedStyle, innerHeight, innerWidth, localStorage, MutationObserver, requestAnimationFrame, window */
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -6,6 +8,8 @@ import {
     ROOT, beginCampaign, chooseBest, goToChoicesPage, openAccount, openMode, openStudioTab, openWebKitAccount, press, screenshot,
     useAccent, useTheme, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
+import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 
 // The grand roll: two ten-sided dice that land on the number the server already rolled. The fixture's
 // contexts reduce motion by default, so the tests that watch the dice ask for full motion.
@@ -431,4 +435,133 @@ test('WebKit phone: the dice tumble from their first frame and land on the serve
     } finally {
         await browser.close();
     }
+});
+
+// Edge and Setback on the grand roll: two pairs of dice, the kept one marked. An Edge comes from the
+// lucky die in the bag (keep the lower); a Setback is primed the way a failed lead route primes it
+// (keep the higher) and reaches the cards through a reroll.
+const LUCK_DIE = { key: 'die-1', name: 'Lucky bone die', tags: ['consumable', 'luck'], uses: 1, consumable: 'luck-die', damaged: false };
+
+const campaignRoot = app => featureRoot(path.join(app.dataRoot, 'default-user'));
+
+function onlyCampaign(app) {
+    const ids = fs.readdirSync(campaignsDir(campaignRoot(app)), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+    expect(ids).toHaveLength(1);
+    return ids[0];
+}
+
+// Writes events from the test process, as play would, then opens the table again.
+async function commitAndReopen(app, page, phone, events) {
+    await waitForChoices(page);
+    const root = campaignRoot(app);
+    const id = onlyCampaign(app);
+    const loaded = loadCampaign(root, id);
+    expect(loaded.state.adventure, 'new campaigns play with the adventure rules').toBeTruthy();
+    await commitEvents(root, id, loaded.state, events(loaded.state), { campaign: loaded.campaign });
+    await page.evaluate(async () => { await window.NeconyanShell.activateMode('roleplay'); });
+    await expect(page.locator(ROOT)).toHaveCount(0);
+    await openMode(page);
+    await press(page, page.locator(`${ROOT} .bk-hall .bk-card`).first(), phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await waitForChoices(page);
+    await settleCssTransitions(page);
+}
+
+// Chooses the likeliest card that rolls a check.
+async function chooseCheck(page, phone) {
+    await goToChoicesPage(page, phone);
+    const index = await page.evaluate(() => {
+        let best = -1;
+        let odds = -1;
+        [...document.querySelectorAll('#bk-root .bk-plaques .bk-plaque')].forEach((plaque, i) => {
+            if (plaque.disabled || plaque.dataset.bkRisk === 'deadly' || !plaque.getClientRects().length || !plaque.querySelector('.bk-odds-formula')) return;
+            const value = parseInt(plaque.querySelector('.bk-odds-exact')?.textContent || '0', 10) || 0;
+            if (value > odds) { odds = value; best = i; }
+        });
+        return best;
+    });
+    expect(index, 'a card that rolls a check').toBeGreaterThanOrEqual(0);
+    await press(page, page.locator(`${ROOT} .bk-plaques .bk-plaque`).nth(index), phone);
+}
+
+async function pairedRoll(page, info, { phone, device, kind }) {
+    await slowStory(page, 4000);
+    const answer = chooseResponse(page);
+    await chooseCheck(page, phone);
+    const { ruling } = await (await answer).json();
+    const { dice, kept, edge } = ruling.check;
+    expect(edge).toBe(kind);
+    expect(dice).toHaveLength(2);
+    const want = kind === 'edge' ? Math.min(...dice) : Math.max(...dice);
+    expect(dice[kept], `${kind} keeps the ${kind === 'edge' ? 'lower' : 'higher'} die`).toBe(want);
+    expect(ruling.roll).toBe(want);
+    const panel = page.locator(`${ROOT} .bk-theatre`);
+    await expect(panel).toBeVisible();
+    await press(page, panel, phone);
+    await expect(panel).toHaveAttribute('data-bk-roll', 'done');
+    await settleCssTransitions(page);
+    const pairs = await panel.locator('.bk-dt-pair').evaluateAll(nodes => nodes.map(node => ({
+        value: Number(node.dataset.bkValue),
+        kept: node.dataset.bkKept,
+        dice: node.querySelectorAll('.bk-dt-die').length,
+        shown: node.getClientRects().length > 0,
+        opacity: Number(getComputedStyle(node).opacity),
+    })));
+    expect(pairs.map(pair => [pair.value, pair.kept])).toEqual(dice.map((value, i) => [value, String(i === kept)]));
+    for (const pair of pairs) {
+        expect(pair.shown, 'both pairs are on screen').toBe(true);
+        expect(pair.dice, 'each pair is a tens and a units die').toBe(2);
+    }
+    expect(pairs[kept].opacity).toBe(1);
+    expect(pairs[1 - kept].opacity, 'the set-aside pair is dimmed').toBeLessThan(1);
+    await expect(panel.locator('.bk-dt-chips li', { hasText: kind === 'edge' ? 'Edge: keep the lower' : 'Setback: keep the higher' })).toHaveCount(1);
+    await expect(panel.locator('.bk-dt-total')).toHaveText(String(want).padStart(2, '0'));
+    const result = await inspectPanel(page);
+    expect(result.problems, `${device} ${kind} panel`).toEqual([]);
+    await screenshot(page, info, `dice-${kind}-pair-${device}`);
+    await press(page, panel, phone);
+    await expect(panel).toHaveCount(0);
+    await slowStory(page, 0);
+    await waitForChoices(page);
+}
+
+async function edgeAndSetback(app, info, { phone, device }) {
+    const { page } = await openAccount(app, { phone, contextOptions: MOTION });
+    const errors = errorsOf(page);
+    await openMode(page);
+    await slowStory(page, 0);
+    await beginCampaign(page, { phone, tier: 'alley-cat', length: 'standard' });
+    await expect(page.locator(ROOT)).toHaveAttribute('data-bk-dice', 'grand-roll');
+
+    // Edge: the lucky die from the bag, used free of a turn, re-seals the cards with a second die.
+    await commitAndReopen(app, page, phone, () => [{ type: 'effects.applied', data: { effects: [{ type: 'item.add', item: LUCK_DIE }] } }]);
+    if (phone) await press(page, page.locator(`${ROOT} .bk-tabs .bk-tab[data-bk-tab='items']`), phone);
+    await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='${LUCK_DIE.key}']`), phone);
+    await press(page, page.locator(`${ROOT} .bk-bag-verb[data-bk-verb='use']`), phone);
+    await expect(page.locator(`${ROOT} .bk-bag-notice`)).toHaveAttribute('data-bk-tone', 'done', { timeout: 15000 });
+    await expect.poll(async () => (loadCampaign(campaignRoot(app), onlyCampaign(app)).state.choices.offered || []).some(card => card.edge === 'edge')).toBe(true);
+    if (phone) await press(page, page.locator(`${ROOT} .bk-tabs .bk-tab[data-bk-tab='story']`), phone);
+    await pairedRoll(page, info, { phone, device, kind: 'edge' });
+
+    // Setback: primed as a failed lead route primes it, then a reroll deals cards sealed with it.
+    await commitAndReopen(app, page, phone, state => [{ type: 'puzzle.setback', turn: state.turn, data: { id: 'pz-1', step: 's2', turn: state.turn } }]);
+    await goToChoicesPage(page, phone);
+    await press(page, page.locator(`${ROOT} .bk-reroll`), phone);
+    await expect.poll(async () => {
+        const state = loadCampaign(campaignRoot(app), onlyCampaign(app)).state;
+        return state.phase === 'awaiting-choice' && (state.choices.offered || []).some(card => card.edge === 'setback');
+    }, { timeout: 30000 }).toBe(true);
+    await waitForChoices(page);
+    await pairedRoll(page, info, { phone, device, kind: 'setback' });
+    expect(errors).toEqual([]);
+}
+
+test('Chromium phone: an Edge pair keeps the lower die and a Setback pair the higher on the grand roll', async ({ app }, info) => {
+    test.setTimeout(300000);
+    await edgeAndSetback(app, info, { phone: true, device: 'phone' });
+});
+
+test('Chromium desktop: an Edge pair keeps the lower die and a Setback pair the higher on the grand roll', async ({ app }, info) => {
+    test.setTimeout(300000);
+    await edgeAndSetback(app, info, { phone: false, device: 'desktop' });
 });
