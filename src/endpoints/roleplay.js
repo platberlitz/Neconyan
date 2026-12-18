@@ -47,7 +47,7 @@ function publicErrorMessage(error) {
 }
 
 function fail(response, error) {
-    return response.status(error.status ?? 500).json({ error: publicErrorMessage(error), code: error.code ?? error.apiError ?? null, ...(error.integrity === true ? { integrity: true } : {}), ...(error.imageIssue ? { imageIssue: { reason: error.imageIssue.reason, index: error.imageIssue.index, mediaIndex: error.imageIssue.mediaIndex, actions: error.imageIssue.actions } } : {}) });
+    return response.status(error.status ?? 500).json({ error: publicErrorMessage(error), code: error.code ?? error.apiError ?? null, ...(error.code === 'ROLEPLAY_SOURCE_CHANGED' && typeof error.reason === 'string' ? { reason: error.reason } : {}), ...(error.integrity === true ? { integrity: true } : {}), ...(error.imageIssue ? { imageIssue: { reason: error.imageIssue.reason, index: error.imageIssue.index, mediaIndex: error.imageIssue.mediaIndex, actions: error.imageIssue.actions } } : {}) });
 }
 
 router.post('/workflow/submit', async (request, response) => {

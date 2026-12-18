@@ -76,6 +76,8 @@ for (const group of [false, true]) {
         assert.throws(() => assertRoleplaySource(f.scope, { ...source, range: { start: 0, count: 1 } }), { code: 'ROLEPLAY_SOURCE_CHANGED' });
         assert.throws(() => assertRoleplaySource(f.scope, { ...source, revision: source.revision + 1 }), error => {
             assert.equal(error.code, 'ROLEPLAY_SOURCE_CHANGED');
+            // A save that moved the chat on is a race a retry can win, not a file changed outside Neconyan.
+            assert.notEqual(error.reason, 'protected-file');
             assert.deepEqual(error.current, { instanceId: source.instanceId, revision: source.revision, rawHash: source.rawHash });
             return true;
         });
@@ -101,13 +103,14 @@ test('unchanged character decoding is reused without trusting mutated data or re
     assert.equal(validations, initialValidations);
     const originalBytes = fs.readFileSync(f.cardPath);
     fs.writeFileSync(f.cardPath, writeCard(png, JSON.stringify({ name: 'Nova', description: 'Changed' })));
-    assert.throws(() => readRoleplayEntity(f.scope, 'character', 'Nova.png'), { code: 'ROLEPLAY_SOURCE_CHANGED' });
+    // An edit outside Neconyan is marked so the page sends the user to Repair transferred data rather than to try again.
+    assert.throws(() => readRoleplayEntity(f.scope, 'character', 'Nova.png'), { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'protected-file' });
     fs.writeFileSync(f.cardPath, originalBytes);
     assert.deepEqual(readRoleplayEntity(f.scope, 'character', 'Nova.png').data, expected);
     const replacement = f.cardPath + '.replacement';
     fs.writeFileSync(replacement, originalBytes);
     fs.renameSync(replacement, f.cardPath);
-    assert.throws(() => readRoleplayEntity(f.scope, 'character', 'Nova.png'), { code: 'ROLEPLAY_SOURCE_CHANGED' });
+    assert.throws(() => readRoleplayEntity(f.scope, 'character', 'Nova.png'), { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'protected-file' });
 });
 
 test('same-length text, hidden fields and selected swipe changes invalidate protected source', t => {

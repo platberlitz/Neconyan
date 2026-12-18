@@ -2,6 +2,8 @@ import { debounce } from './utils.js';
 import { debounce_timeout } from './constants.js';
 import { foldSearchText } from './util/fuzzy-search.js';
 
+const BUTTON_SELECTOR = 'button, [role="button"], .menu_button, .menu_button_icon, .right_menu_button';
+
 /**
  * Search for settings that match the search string and highlight them.
  */
@@ -48,7 +50,8 @@ function findMatchingElements(root, searchString) {
         if (!parent || text.trim() === '' || !foldSearchText(text).includes(needle) || parent.closest('h4, h3')) {
             continue;
         }
-        matches.add(parent);
+        // A match inside a button highlights the button, so its own fill and label colours stay intact.
+        matches.add(parent.closest(BUTTON_SELECTOR) ?? parent);
     }
 
     return matches;

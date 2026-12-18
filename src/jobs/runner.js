@@ -244,6 +244,7 @@ async function reportFailure(directories, id, error, signal) {
     const recoverable = saved?.recoverability === 'unknown-outcome' || error?.recoverable === true || signal?.aborted;
     await settleQuietly(() => setJobState(directories, id, recoverable ? 'interrupted' : 'failed', {
         error: { message: error?.message ?? 'The job failed.', code: error?.code ?? 'JOB_FAILED', status,
+            ...(error?.code === 'ROLEPLAY_SOURCE_CHANGED' && typeof error.reason === 'string' ? { reason: error.reason } : {}),
             ...(error?.generationOutcome ? { generationOutcome: error.generationOutcome } : {}) },
     }));
 }

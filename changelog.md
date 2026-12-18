@@ -126,6 +126,8 @@
 - The **Roleplay** group bar now shows who answers next and the scene on one tappable line, keeps every member on a scrollable row of faces (muted, away and **Narrator / GM** members are marked), and opens a small member card with **Speak now**, **Speaks next**, **Whisper**, **Away** and **Mute** when you tap a face, so you can queue several members in order; the **Scene** drawer gains **Whisper to** and **Who is here** chips with **All here**, a hidden bar leaves a **Show group bar** row, Manual groups offer **Pick for me** after you send, and the group editor is split into **Cast**, **Turns**, **Opening** and **Fine-tuning** tabs with drag handles, **Chattiness in this group**, clearer **Who answers** choices, **List order carries on from the last speaker**, and a **Group greeting** and **Group scenario**.
 - Lorebooks can now bring in lore before its keywords come up: **Natural activation** adds a few eligible entries per reply by **Random chance** or **Let AI choose**, entries can opt out with **Exclude from natural activation**, and a card's **Excluded entries** in **Link to Lorebook** keep lore it already covers (such as separate Kaveh and Alhaitham entries on a Kaveh & Alhaitham card) out of its replies, including **Pawthfinder** retrieval.
 - In group chats, **Companions** can now run **Once per turn** after the last member replies instead of after every reply (new installs start there, and each Companion can override it), Agents gain **Run for** to pick which members they run for with **Skip the Narrator**, Companion notes say who heard them and keep whispers away from members who did not, progress cards name the member, and Agent prompts get group turn macros such as **{{nextSpeaker}}** and **{{isLastSpeaker}}**.
+- Searching your settings now highlights matches with a soft accent tint that stays readable in every theme and **Shell Style**, and the repair buttons in **Repair transferred data** now use the accent fill, with a visible edge on secondary buttons in **Slate Flat**.
+- A reply that fails because a character card, group or chat was edited outside Neconyan now points you to **Settings** → **Account & data** → **Import & Restore** → **Repair transferred data** instead of saying the chat changed and to try again.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -278,6 +280,8 @@
 - PR #1267 (2026-12-18) `feat(groups): rebuild the group bar and tab the group editor`
 - PR #1268 (2026-12-18) `feat(lorebooks): introduce lore naturally and exclude entries by card`
 - PR #1269 (2026-12-18) `feat(agents): make Agents and Companions group-chat aware`
+- PR #1271 (2026-12-18) `fix(settings): readable search highlight and primary repair buttons`
+- PR #1272 (2026-12-18) `fix(roleplay): send edited protected files to repair instead of retry`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

@@ -70,6 +70,37 @@ describe('roleplay reply notices', () => {
         expect(damaged.message).toContain('saved reply records');
     });
 
+    test('a saved file edited outside Neconyan points to Repair transferred data instead of a retry', () => {
+        const repair = 'This chat\'s saved files need recovery. Open Settings → Account & data → Import & Restore → Repair transferred data.';
+        const message = 'A protected Roleplay resource changed.';
+        const changed = { message, code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'protected-file' };
+        // A workflow's root job reports its failed child under its own code and keeps the reason.
+        expect(notice.roleplayReplyNotice({ message, code: 'ROLEPLAY_WORKFLOW_CHILD', reason: 'protected-file' }, 'interrupted').message).toBe(repair);
+        // A job that failed, a refused request (the reason arrives in the response body) and each terminal state.
+        for (const [error, state] of [[changed, 'failed'], [changed, 'conflict'], [changed, 'interrupted'],
+            [Object.assign(new Error(message), { code: 'ROLEPLAY_SOURCE_CHANGED', body: { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'protected-file' } }), 'refused']]) {
+            const shown = notice.roleplayReplyNotice(error, state);
+            expect(shown.message).toBe(repair);
+            expect(shown.message).not.toMatch(/try again|changed while/i);
+        }
+        const kept = notice.roleplayReplyNotice(changed, 'conflict', { kept: true });
+        expect(kept.message).toBe(`${repair} The text written so far was saved in this chat.`);
+        expect(kept.message).not.toMatch(/try again|changed while/i);
+    });
+
+    test('a chat that moved on while the reply was running still says so and offers a retry', () => {
+        for (const reason of [undefined, 'chat-saved', 'range', 'message']) {
+            const error = { message: 'A protected Roleplay resource changed.', code: 'ROLEPLAY_SOURCE_CHANGED', ...(reason ? { reason } : {}) };
+            expect(notice.roleplayReplyNotice(error, 'refused')).toEqual({ title: 'Nothing was generated',
+                message: 'The chat changed while the reply was being written, so the reply was not saved. Try again.' });
+            expect(notice.roleplayReplyNotice(error, 'conflict', { kept: true }).message)
+                .toBe('The chat changed while the reply was being written. The text written so far was saved in this chat.');
+        }
+        // Other reasons never select the repair advice.
+        expect(notice.roleplayReplyNotice({ message: 'Provider failed.', code: 'JOB_FAILED', reason: 'timeout' }, 'failed').message)
+            .not.toContain('Repair transferred data');
+    });
+
     test('a request Neconyan could not confirm with the server is reported as not confirmed, never as nothing generated', () => {
         const unconfirmed = unconfirmedSubmissionError('roleplay-workflow:roleplay.reply:1', 'Neconyan could not confirm whether the server started this request.');
         expect(isUnconfirmedSubmission(unconfirmed)).toBe(true);

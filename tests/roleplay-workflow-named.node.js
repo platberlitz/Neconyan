@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import express from 'express';
 import { rewriteControlEvidence } from '../public/scripts/story-rewrite-evidence.js';
 import { fixture, png } from './roleplay-transactions-fixture.js';
 
@@ -136,6 +137,31 @@ for (const prepared of [false, true]) {
         assert.equal(next.created, true);
     });
 }
+
+async function submitThroughRoute(t, f, body) {
+    const { router } = await import('../src/endpoints/roleplay.js');
+    const app = express();
+    app.use(express.json());
+    app.use((request, _response, next) => { request.user = f.request().user; next(); });
+    app.use('/api/roleplay', router);
+    const server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/roleplay/workflow/submit`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+}
+
+test('a character card edited outside Neconyan is refused with the protected-file reason, which the route returns', async t => {
+    const f = saved(t);
+    await acceptRoleplayNamedWorkflow(f.request(), f.body('roleplay.reply', { key: 'before-edit' }));
+    fs.writeFileSync(path.join(f.dirs.characters, 'Nova.png'), writeCard(png, JSON.stringify({ name: 'Nova', description: 'Edited by a script' })));
+    await assert.rejects(acceptRoleplayNamedWorkflow(f.request(), f.body('roleplay.reply', { key: 'after-edit' })),
+        { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'protected-file' });
+    const refused = await submitThroughRoute(t, f, f.body('roleplay.reply', { key: 'after-edit-route' }));
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.code, 'ROLEPLAY_SOURCE_CHANGED');
+    assert.equal(refused.body.reason, 'protected-file');
+});
 
 test('a cancelled candidate that started keeps the chat busy until it stops, then the next reply is accepted', async t => {
     const f = saved(t);
