@@ -152,18 +152,23 @@ export function playGrandRoll({ host, ruling, names = {}, kittyless = false, com
         if (state !== 'running') return;
         panel.dataset.bkRoll = 'go';
         cue('roll-shake', ruling);
-        if (time.count) {
-            const from = check.rating;
-            const steps = 5;
-            for (let i = 1; i <= steps; i++) {
-                later(Math.round((time.count / steps) * i), () => {
-                    targetNumber.textContent = String(Math.round(from + ((check.target - from) * i) / steps));
-                });
+        // WebKit starts the CSS clock when it styles the dice, not when it paints them; rewind on the first painted frame.
+        requestAnimationFrame(() => {
+            if (state !== 'running') return;
+            for (const animation of panel.getAnimations?.({ subtree: true }) || []) animation.currentTime = 0;
+            if (time.count) {
+                const from = check.rating;
+                const steps = 5;
+                for (let i = 1; i <= steps; i++) {
+                    later(Math.round((time.count / steps) * i), () => {
+                        targetNumber.textContent = String(Math.round(from + ((check.target - from) * i) / steps));
+                    });
+                }
             }
-        }
-        later(time.land, () => cue('roll-land', ruling));
-        later(time.stamp, stampCue);
-        later(time.close, close);
+            later(time.land, () => cue('roll-land', ruling));
+            later(time.stamp, stampCue);
+            later(time.close, close);
+        });
     });
     later(HARD_STOP, close);
     return { done, skip, settle, close, panel };

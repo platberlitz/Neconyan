@@ -58,13 +58,19 @@ describe('Boxes & Kitties grand roll', () => {
         roll.close();
     });
 
-    test('starts on the next frame and runs shake, landing, stamp and close in order', async () => {
+    test('starts on the next frame, rewinds the dice on the first painted one, then runs landing, stamp and close in order', async () => {
         const root = host();
         const cues = [];
         const roll = playGrandRoll({ host: root, ruling: ruling(), cue: name => cues.push(name) });
         page.runFrames();
         expect(roll.panel.dataset.bkRoll).toBe('go');
         expect(cues).toEqual(['roll-shake']);
+        jest.advanceTimersByTime(500);
+        expect(cues).toEqual(['roll-shake']);
+        const tumble = { currentTime: 95 };
+        roll.panel.getAnimations = options => (options?.subtree ? [tumble] : []);
+        page.runFrames();
+        expect(tumble.currentTime).toBe(0);
         jest.advanceTimersByTime(260);
         expect(text(roll.panel, '.bk-dt-target-n')).toBe('50');
         jest.advanceTimersByTime(940);
@@ -169,6 +175,7 @@ describe('Boxes & Kitties grand roll', () => {
         expect(roll.panel.dataset.bkCompact).toBe('true');
         expect(roll.panel.querySelector('.bk-dt-rating')).toBe(null);
         expect(text(roll.panel, '.bk-dt-target-n')).toBe('50');
+        page.runFrames();
         page.runFrames();
         jest.advanceTimersByTime(900);
         expect(roll.panel.parentNode).toBe(null);
