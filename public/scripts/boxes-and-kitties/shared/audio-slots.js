@@ -20,6 +20,9 @@ export const SFX_CUES = Object.freeze([
     { id: 'aside-chime', group: 'story', label: 'Aside' },
     { id: 'callout', group: 'story', label: 'Callout' },
     { id: 'act-break', group: 'story', label: 'Act break', fallback: 'page-next' },
+    { id: 'item-equip', group: 'story', label: 'Item used', fallback: 'ui-tap' },
+    { id: 'card-place', group: 'story', label: 'Items combined', fallback: 'choice-confirm' },
+    { id: 'door-close', group: 'story', label: 'Item refused', fallback: 'ui-close' },
     { id: 'ending-triumph', group: 'story', label: 'Happy ending', fallback: 'stinger-victory' },
     { id: 'ending-sorrow', group: 'story', label: 'Sad ending', fallback: 'stinger-defeat' },
     { id: 'save-done', group: 'interface', label: 'Saved', fallback: 'ui-tap' },
@@ -57,6 +60,28 @@ const BATTLE_CUES = Object.freeze({
     miss: 'battle-miss',
     spell: 'battle-spell',
     down: 'battle-down',
+});
+
+/** Table events that each play one cue. */
+const EVENT_CUES = Object.freeze({
+    __proto__: null,
+    'roll-shake': 'dice-shake',
+    'roll-land': 'dice-land',
+    'item-use': 'item-equip',
+    'item-combine': 'card-place',
+    'item-refuse': 'door-close',
+    choose: 'choice-confirm',
+    choices: 'choice-deal',
+    tap: 'ui-tap',
+    open: 'ui-open',
+    close: 'ui-close',
+    back: 'ui-back',
+    aside: 'aside-chime',
+    callout: 'callout',
+    'act-break': 'act-break',
+    save: 'save-done',
+    error: 'error-soft',
+    'battle-start': 'battle-start',
 });
 
 const HAPPY_ENDINGS = new Set(['triumph', 'victory']);
@@ -110,22 +135,8 @@ export function cuesForEvent(type, data = {}, { fewer = false } = {}) {
             add(OUTCOME_CUES[String(data.outcome || '').toUpperCase()], 650);
             break;
         }
-        case 'roll-shake': add('dice-shake'); break;
-        case 'roll-land': add('dice-land'); break;
         case 'roll-stamp': add(OUTCOME_CUES[String(data.outcome || '').toUpperCase()]); break;
-        case 'choose': add('choice-confirm'); break;
-        case 'choices': add('choice-deal'); break;
-        case 'tap': add('ui-tap'); break;
-        case 'open': add('ui-open'); break;
-        case 'close': add('ui-close'); break;
-        case 'back': add('ui-back'); break;
         case 'page': add(data.direction < 0 ? 'page-prev' : 'page-next'); break;
-        case 'aside': add('aside-chime'); break;
-        case 'callout': add('callout'); break;
-        case 'act-break': add('act-break'); break;
-        case 'save': add('save-done'); break;
-        case 'error': add('error-soft'); break;
-        case 'battle-start': add('battle-start'); break;
         case 'battle': add(BATTLE_CUES[data.kind]); break;
         case 'battle-end': {
             const result = String(data.result || '');
@@ -134,7 +145,7 @@ export function cuesForEvent(type, data = {}, { fewer = false } = {}) {
             break;
         }
         case 'ending': add(HAPPY_ENDINGS.has(data.class) ? 'ending-triumph' : 'ending-sorrow'); break;
-        default: break;
+        default: add(EVENT_CUES[type]); break;
     }
     return out;
 }

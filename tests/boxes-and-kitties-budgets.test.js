@@ -122,6 +122,18 @@ describe('Boxes & Kitties budgets', () => {
         expect(table).toMatch(/import\('\.\.\/components\/roll-card\.js'\)/);
     });
 
+    test('keeps the item bag lazy and small (bag <= 14 KiB, item labels <= 3 KiB, play api <= 1.5 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('components', 'item-bag.js'))).toBeLessThanOrEqual(14 * KIB);
+        expect(size(path.join('shared', 'item-labels.js'))).toBeLessThanOrEqual(3 * KIB);
+        expect(size('api-play.js')).toBeLessThanOrEqual(1.5 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['components/item-bag.js', 'shared/item-labels.js', 'api-play.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/item-bag\.js'\)/);
+    });
+
     test('keeps the lazy story request follower under 3.25 KiB and out of every eager graph', () => {
         const follower = path.join(modeRoot, 'generation-follow.js');
         const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);

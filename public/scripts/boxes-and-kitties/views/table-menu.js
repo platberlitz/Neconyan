@@ -23,6 +23,24 @@ export function fillTableMenu(menu, ctx) {
         const view = getView();
         if (actions.loadSave && view.save?.canLoad) actions.loadSave({ id: view.id, title: view.world?.title || view.title || 'Untitled', tier: view.frozen?.tier, save: view.save, isEnded: false }, e.currentTarget);
     });
+    const adventureItem = mi('Turn on adventure rules', 'fa-box-open', 'bk-menu-adventure', async () => {
+        const view = getView();
+        if (view.state?.adventure || !actions.confirm) return;
+        const ok = await actions.confirm({
+            title: 'Turn on adventure rules?',
+            text: 'Items can then be used any time, free of a turn, and some give an Edge on your next roll. This is one way: the campaign keeps these rules, and going back to an older version of the app afterwards is not supported.',
+            ok: 'Turn on',
+        });
+        if (!ok) return;
+        try {
+            const { adventureOn, requestId } = await import('../api-play.js');
+            await adventureOn(api, view.id, { seq: getView().state.seq, requestId: requestId() });
+            say('Adventure rules are on. Your items are in the Items tab.');
+        } catch (error) {
+            say(error?.message || 'The adventure rules could not be turned on. Try again.');
+        }
+        await refetch();
+    });
     menu.replaceChildren(...[
         actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
         actions.assetStudio ? mi('Workshop', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
@@ -34,8 +52,9 @@ export function fillTableMenu(menu, ctx) {
         mi('Story log', 'fa-book', 'bk-relog-menu-open', () => openStoryLog(menuButton)),
         saveOnceItem,
         loadSaveItem,
+        adventureItem,
         actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
         mi('Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit()),
     ].filter(Boolean));
-    return { saveOnceItem, loadSaveItem };
+    return { saveOnceItem, loadSaveItem, adventureItem };
 }

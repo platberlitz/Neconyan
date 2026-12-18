@@ -88,7 +88,11 @@ export function createTableSide({
     isOpeningWaiting,
     onRenderStory,
     onUseHouseTemplate,
+    cue,
+    say,
 }) {
+    let bag = null;
+    let bagLoading = null;
     let partyMod = null;
     let partyLoading = null;
     let sheetMod = null;
@@ -129,6 +133,16 @@ export function createTableSide({
             if (!isDestroyed()) renderSide();
         }).catch(() => {
             sheetLoading = null;
+        });
+    }
+
+    function ensureBag() {
+        bagLoading ??= import('../components/item-bag.js').then(mod => {
+            if (isDestroyed()) return;
+            bag = mod.createItemBag({ api, getView, onRefetch, cue, say });
+            renderSide();
+        }).catch(() => {
+            bagLoading = null;
         });
     }
 
@@ -276,8 +290,16 @@ export function createTableSide({
         if (inBattle(view.state) && getBattleView()) {
             sheetHolder.append(button('Battle sheet', { iconName: 'fa-hand-fist', className: 'bk-sheet-switch', onclick: () => onShowSheet('battle') }));
         }
+        const adventure = Boolean(view.state.adventure);
+        const itemsTab = tabButtons.find(node => node.dataset.bkTab === 'items');
+        if (itemsTab) itemsTab.hidden = !adventure;
+        if (!adventure && getTab() === 'items') onSetTab('story');
+        if (adventure && !bag) ensureBag();
+        bag?.update(view);
         if (sheetMod) {
-            sheetHolder.append(sheetMod.sheetPanel(view, { kittyless, previous, people: true }));
+            const focused = bag?.node.contains(document.activeElement) ? document.activeElement : null;
+            sheetHolder.append(sheetMod.sheetPanel(view, { kittyless, previous, people: true, bag: adventure ? bag?.node : null }));
+            if (focused && focused !== document.activeElement) focused.focus({ preventScroll: true });
         } else {
             ensureSheetPanel();
         }
@@ -329,9 +351,10 @@ export function createTableSide({
     }
 
     function syncSaveMenuItems() {
-        const { saveOnceItem, loadSaveItem } = menuItems;
+        const { saveOnceItem, loadSaveItem, adventureItem } = menuItems;
         const view = getView();
         const save = view.save || null;
+        if (adventureItem) adventureItem.hidden = Boolean(view.state?.adventure) || view.state?.status !== 'active' || !actions.confirm;
         if (saveOnceItem) {
             if (!actions.saveCampaign || !save) {
                 saveOnceItem.hidden = true;
@@ -608,6 +631,7 @@ export function createTableSide({
         stageMotion?.destroy();
         stageFit?.destroy();
         workingCard?.destroy();
+        bag?.destroy();
         workingCard = null;
     }
 

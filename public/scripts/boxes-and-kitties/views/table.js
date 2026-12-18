@@ -19,7 +19,9 @@ const TABS = Object.freeze([
     { id: 'story', label: 'Story', icon: 'fa-book-open' },
     { id: 'sheet', label: 'Sheet', icon: 'fa-user' },
     { id: 'journal', label: 'Journal', icon: 'fa-feather' },
+    { id: 'items', label: 'Items', icon: 'fa-box-open' },
 ]);
+const DRAWER_TITLES = Object.freeze({ journal: 'Journal', items: 'Items' });
 
 function namesFor(view) {
     const names = {};
@@ -323,6 +325,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         role: 'tab',
         dataset: { bkTab: item.id },
         'aria-selected': String(item.id === tab),
+        hidden: item.id === 'items' && !view.state?.adventure,
         onclick: () => setTab(item.id),
     }, [icon(item.icon), h('span', { text: item.label })]));
     const tabs = h('nav', { class: 'bk-tabs', role: 'tablist', 'aria-label': 'Table sections' }, tabButtons);
@@ -337,11 +340,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             if (!sideController) ensureSide();
             else if (!sideController.hasJournalPages()) id = 'story';
         }
+        if (id === 'items' && !view.state?.adventure) id = 'story';
         tab = id;
         element.dataset.bkTab = id;
         element.dataset.bkDrawer = id === 'story' ? 'closed' : id;
         drawerScrim.hidden = id === 'story';
-        drawerTitle.textContent = id === 'journal' ? 'Journal' : 'Sheet';
+        drawerTitle.textContent = DRAWER_TITLES[id] || 'Sheet';
         for (const node of tabButtons) node.setAttribute('aria-selected', String(node.dataset.bkTab === id));
         scroller.scrollTop = 0;
         const inner = right.querySelector('.bk-right-inner');
@@ -850,6 +854,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 onShowSheet: showSheet,
                 onSetTab: setTab,
                 onRefetch: refetch,
+                cue,
+                say,
                 menu,
                 menuButton,
                 toggleMenu,

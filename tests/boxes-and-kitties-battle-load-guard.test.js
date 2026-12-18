@@ -129,10 +129,11 @@ describe('Boxes & Kitties table menu', () => {
         expect(menuButton.getAttribute('aria-expanded')).toBe('true');
         const items = () => menu.querySelectorAll('.bk-menu-item');
         const labels = items().map(node => node.textContent);
-        expect(labels).toEqual(['Models & profiles', 'Create scene art', 'Story log', 'Save once', 'Load save', 'Forfeit this campaign']);
+        expect(labels).toEqual(['Models & profiles', 'Create scene art', 'Story log', 'Save once', 'Load save', 'Turn on adventure rules', 'Forfeit this campaign']);
         expect(items().every(node => node.getAttribute('role') === 'menuitem')).toBe(true);
         expect(menu.querySelector('.bk-menu-save-once').hidden).toBe(true);
         expect(menu.querySelector('.bk-menu-load-save').hidden).toBe(true);
+        expect(menu.querySelector('.bk-menu-adventure').hidden).toBe(true);
         menuButton.click();
         expect(menu.hidden).toBe(true);
         expect(menuButton.getAttribute('aria-expanded')).toBe('false');

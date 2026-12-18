@@ -82,7 +82,7 @@ function webSearchNote(view) {
     return h('p', { class: 'bk-quiet bk-sheet-web', dataset: { bkWidget: 'web-search' }, text: `Web Search: ${mode === 'always' ? 'Always on' : 'Auto'}` });
 }
 
-export function sheetPanel(view, { kittyless = false, labels = {}, previous = null, people = false } = {}) {
+export function sheetPanel(view, { kittyless = false, labels = {}, previous = null, people = false, bag = null } = {}) {
     const state = view.state;
     const sheet = state.sheet;
     const statuses = sheet.statuses?.length
@@ -121,7 +121,7 @@ export function sheetPanel(view, { kittyless = false, labels = {}, previous = nu
         h('div', { class: 'bk-sheet-statuses bk-vt-section', dataset: { bkWidget: 'statuses' } }, [sectionTitle('Conditions'), statuses]),
         scars,
         skillList(sheet.skills),
-        h('div', { class: 'bk-sheet-carried bk-vt-section' }, [sectionTitle('Carried'), inventory]),
+        h('div', { class: 'bk-sheet-carried bk-vt-section' }, [sectionTitle('Carried'), bag || inventory]),
         attachedLore(view),
         webSearchNote(view),
         people ? peopleHere(view) : null,

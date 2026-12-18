@@ -339,4 +339,18 @@ export default [
         anchors: ['Dice theatre', 'Grand roll', 'Quick die', 'Crisp stamp', 'Skip', 'This result is final.', 'or under', 'Under by', 'Rating', 'Rolling'],
         content: 'Every Boxes & Kitties check is a percentile roll: roll the target or under to succeed, and low is good. Dice theatre in Table Studio picks how a roll shows. Grand roll (the default, which replaced Animated die) opens a short panel: your skill Rating, the modifier chips that build the target, the line Roll 55 or under, then two ten-sided dice (tens and units) tumble and land on the number the server already rolled, followed by Under by or Over by and the outcome stamp. Tap the panel, press Enter, Space or Escape, or use Skip to jump to the final frame; it closes by itself after about two seconds. Quick die keeps the older short spin, Crisp stamp only stamps the outcome and Instant shows the result at once. The animation never changes the result: the server decides first, and This result is final. Reduced Motion and Lite performance show a still roll card with the same numbers in the roll strip instead, and reloading while the GM writes shows that card rather than replaying the dice.',
     },
+    {
+        id: 'bk.items',
+        title: 'Boxes & Kitties: the item bag, quick uses and adventure rules',
+        keys: ['Items tab', 'item bag', 'use an item', 'combine items', 'give an item', 'Pockets', 'Quick uses left', 'Left behind', 'Turn on adventure rules', 'adventure rules', 'Edge or Setback', 'queue an item', 'Fiddling wastes time'],
+        sources: [
+            bk + 'components/item-bag.js',
+            bk + 'shared/item-labels.js',
+            bk + 'views/table.js',
+            bk + 'views/table-menu.js',
+            bk + 'components/dice-theatre.js',
+        ],
+        anchors: ['Items', 'Pockets', 'Quick uses left', 'Combine', 'Give', 'Left behind', 'Turn on adventure rules', 'The GM is writing. Pick one action to queue it.', 'Queued', 'Edge: keep the lower', 'Setback: keep the higher'],
+        content: 'With adventure rules on, which new campaigns have from the start, your items live in a bag: the Items tab on a phone, and the Carried part of the Sheet on a desktop. Tap an item to see what it does, then Use, Combine, Show or Give it; a greyed verb says why it cannot be used. Using an item is free of a turn, but you get one quick use per turn or Battle round (two on Housecat), shown as Quick uses left. Combine picks a second item; Show and Give ask who to hand it to. A wrong combination gets a dry refusal, and after three wrong tries in a turn the GM says Fiddling wastes time until the next turn. Some items prime your next check, and a lucky item gives an Edge: roll twice and keep the lower. A Setback rolls twice and keeps the higher. Key items sit in Pockets and are never lost; gear past eight slots is Left behind. While the GM writes you can queue one action, which runs when the table settles. A campaign started before adventure rules can switch them on once with Turn on adventure rules in the table menu; this cannot be undone.',
+    },
 ];

@@ -159,6 +159,12 @@ describe('Boxes & Kitties sound effect slots', () => {
         expect(cuesForEvent('roll-stamp', { outcome: 'PARTIAL SUCCESS' }).map(item => item.cue)).toEqual(['partial']);
     });
 
+    test('gives the item bag a sound for a use, a combination and a refusal', () => {
+        expect(cuesForEvent('item-use').map(item => item.cue)).toEqual(['item-equip']);
+        expect(cuesForEvent('item-combine').map(item => item.cue)).toEqual(['card-place']);
+        expect(cuesForEvent('item-refuse').map(item => item.cue)).toEqual(['door-close']);
+    });
+
     test('fewer sounds drops the small interface clicks only', () => {
         expect(cuesForEvent('page', {}, { fewer: true })).toEqual([]);
         expect(cuesForEvent('choices', {}, { fewer: true })).toEqual([]);
