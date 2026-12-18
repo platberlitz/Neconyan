@@ -145,6 +145,17 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/leads\.js'\)/);
     });
 
+    test('keeps the talk view lazy and small (talk view <= 10 KiB, talk labels <= 2 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(10 * KIB);
+        expect(size(path.join('shared', 'talk-labels.js'))).toBeLessThanOrEqual(2 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['views/table-talk.js', 'shared/talk-labels.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'table.js'), 'utf8')).toMatch(/import\('\.\/table-talk\.js'\)/);
+    });
+
     test('keeps the lazy story request follower under 3.25 KiB and out of every eager graph', () => {
         const follower = path.join(modeRoot, 'generation-follow.js');
         const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
