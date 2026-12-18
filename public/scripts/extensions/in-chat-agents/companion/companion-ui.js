@@ -7,6 +7,7 @@ import { bindPortraitUrls } from '../../../portrait-urls.js';
 import { eventSource, event_types } from '../../../events.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { escapeHtml } from '../../../utils.js';
+import { formatLocalizedList } from '../../../localization-format.js';
 import { attachTextareaFullscreen } from '../textarea-fullscreen.js';
 import { getAgentResultModelName } from '../model-label.js';
 import { withReadOnlyVariables } from '../../../variable-read-only.js';
@@ -757,6 +758,28 @@ function buildCompanionStopButton(stoppable) {
     return `<button type="button" class="ica--companion-action ica--companion-stop" data-action="stop" title="Stop this companion" aria-label="Stop this companion"${stoppable ? '' : ' disabled'}><i class="fa-solid fa-stop"></i></button>`;
 }
 
+function joinMemberNames(names) {
+    const lang = document.documentElement?.lang || 'en';
+    // English copy is British, so 'Juniper, Miso and Bram' without the serial comma.
+    const locale = /^en(-us)?$/i.test(lang) ? 'en-GB' : lang;
+    return formatLocalizedList(names, locale, 'conjunction', () => translate('and'));
+}
+
+/** Who in the group a note was made for: 'Heard by Juniper and Bram · Odette is away'. */
+export function buildCompanionHeardLine(heard) {
+    if (!heard || !Array.isArray(heard.by)) return '';
+    const nameOf = avatar => String(characters.find(character => character?.avatar === avatar)?.name || avatar).trim();
+    const by = heard.by.map(nameOf).filter(Boolean);
+    const away = (Array.isArray(heard.away) ? heard.away : []).map(nameOf).filter(Boolean);
+    const parts = [];
+    if (heard.private) parts.push(`<span class="ica--companion-private">${escapeHtml(translate('Private'))}</span>`);
+    if (by.length) parts.push(`<span>${escapeHtml(translate('Heard by'))} <span data-i18n-ignore>${escapeHtml(joinMemberNames(by))}</span></span>`);
+    if (away.length) {
+        parts.push(`<span><span data-i18n-ignore>${escapeHtml(joinMemberNames(away))}</span> ${escapeHtml(away.length === 1 ? translate('is away') : translate('are away'))}</span>`);
+    }
+    return parts.length ? `<p class="ica--companion-heard">${parts.join('<span aria-hidden="true"> · </span>')}</p>` : '';
+}
+
 function buildCompanionCard(agentId, result, message, isPreview = false, { stoppable = false } = {}) {
     const status = getResultStatus(result);
     const agent = getAgentById(agentId);
@@ -802,6 +825,7 @@ function buildCompanionCard(agentId, result, message, isPreview = false, { stopp
                     <button type="button" class="ica--companion-action caution" data-action="delete" title="Delete companion note" aria-label="Delete companion note"${lockedAttribute}><i class="fa-solid fa-trash"></i></button>
                 </span>
             </summary>
+            ${status === 'done' ? buildCompanionHeardLine(result.groupHeard) : ''}
             <div class="ica--companion-body">${buildCompanionBody(agentId, result, message)}</div>
             ${runnable ? buildCompanionCardControls(agentId) : ''}
         </details>

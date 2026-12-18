@@ -29,6 +29,7 @@ import { captureRoleplayCaptions } from './roleplay-captions.js';
 import { captureSpeechPolicy } from './speech-config.js';
 import { agentHistorySources, captureRoleplayAgentSet } from './roleplay-agents-source.js';
 import { captureGroupCards, usesGroupCardsMacro } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
+import { describeGroupCardMembers } from '../../public/scripts/extensions/in-chat-agents/group-agent-policy.js';
 import { captureCompanionCapacity } from './companion-capacity.js';
 import { captureRoleplayToolBindings } from './roleplay-tool-bindings.js';
 import { activeRoleplayAuthorNote, isWorldInfoAuthorNoteActive, selectRoleplayPromptRecords, savedRoleplayMacroSnapshot } from './roleplay-prompt.js';
@@ -356,13 +357,23 @@ function selectedBooks(settings, saved, character, avatar, personaLorebook) {
         character: [...new Set(characterBooks)].filter(name => name !== chat && name !== persona && !global.includes(name)) };
 }
 
+const isNameList = value => Array.isArray(value) && value.every(name => typeof name === 'string');
+
+/** The speaking order a group turn's Agents read through {{speakers}} and {{nextSpeaker}}. */
+function isRoleplayGroupTurn(value) {
+    return Boolean(value) && typeof value === 'object' && isNameList(value.speakers) && isNameList(value.whisperTargets)
+        && Number.isSafeInteger(value.index) && value.index >= 0 && value.index < value.speakers.length
+        && (value.narrator === undefined || value.narrator === true);
+}
+
 /** Capture the actual saved book selection before private job admission. */
 export function captureRoleplayWorldInfo(base, account, source, { avatar, maxContext, tokenizer = 'o200k_base', trigger = 'normal', serverPrompt = false,
     agentIds = [], agentContext = false, nativeBindingVersion = 1, promptEffect = null, mediaPolicyVersion = 0, mediaBinding = null,
-    bundledMacros = null, browserMacros = null, groupHears = null, followHash = null }) {
+    bundledMacros = null, browserMacros = null, groupHears = null, groupTurn = null, followHash = null }) {
     if (![0, 1].includes(mediaPolicyVersion)) throw roleplayError('ROLEPLAY_INVALID', uiText('The page and the server are running different versions. Reload the page, then try again.'), 409);
     if (!['normal', 'continue', 'swipe', 'regenerate'].includes(trigger) || typeof serverPrompt !== 'boolean'
         || groupHears !== null && (!Number.isSafeInteger(groupHears) || groupHears < 0)
+        || groupTurn !== null && !isRoleplayGroupTurn(groupTurn)
         || ![0, 1].includes(nativeBindingVersion) || nativeBindingVersion === 0 && agentIds.length
         || promptEffect !== null && !['append', 'continue', 'swipe', 'alternative', 'replace'].includes(promptEffect)) {
         throw roleplayError('ROLEPLAY_INVALID', 'The World Info generation trigger is invalid.', 400);
@@ -420,7 +431,8 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
         const agents = agentSet?.policy ?? null;
         // Member cards ride along only when an Agent asks for them, so large groups stay under the snapshot limit.
         const groupCards = group && agentSet?.definitions.some(agent => usesGroupCardsMacro(agent.prompt))
-            ? captureGroupCards(members.map(member => ({ card: member.card, muted: Boolean(group.disabled_members?.includes(member.avatar)) }))) : null;
+            ? captureGroupCards(describeGroupCardMembers(group, avatar => members.find(member => member.avatar === avatar)?.card,
+                saved.records[0].chat_metadata)) : null;
         const companionCapacity = agents ? captureCompanionCapacity(agentSet.definitions, saved.records,
             source, { agentContext, trigger, hiddenIds: agents.hiddenIds }) : null;
         const tools = nativeBindingVersion && serverPrompt && !agentContext
@@ -620,6 +632,7 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
             promptVariables: { local: saved.records[0].chat_metadata?.variables ?? {}, global: extensions.variables?.global ?? {} },
             ...(groupHistoryRestricted ? { groupHistoryRestricted: true } : {}),
             ...(groupHears !== null ? { groupHears } : {}),
+            ...(groupTurn !== null ? { groupTurn } : {}),
             experimentalMacroEngine: Boolean(settings.power_user?.experimental_macro_engine),
             depthPrompt: { prompt: depthPrompt,
                 depth: (character.data?.data?.extensions ?? character.data?.extensions)?.depth_prompt?.depth ?? 4,
@@ -716,6 +729,7 @@ export function assertRoleplayWorldInfoCurrent(base, snapshot) {
         nativeBindingVersion: Object.hasOwn(snapshot, 'nativeBindingVersion') ? snapshot.nativeBindingVersion : 0,
         mediaPolicyVersion: snapshot.mediaPolicyVersion ?? 0, mediaBinding: snapshot.mediaBinding ?? null,
         groupHears: snapshot.groupHears ?? null,
+        groupTurn: snapshot.groupTurn ?? null,
         followHash: snapshot.chatFollowHash ?? null,
     });
     // Previously accepted jobs retain their original snapshot shape and write

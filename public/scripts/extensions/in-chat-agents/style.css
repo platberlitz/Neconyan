@@ -1051,6 +1051,23 @@ button.ica--card-pill--version-update {
     line-height: 1.45;
 }
 
+.ica--companion-heard {
+    margin: 0;
+    padding: 0 12px 6px;
+    font-size: calc(var(--mainFontSize) * 0.78);
+    line-height: 1.4;
+    color: var(--neco-muted, inherit);
+}
+
+.ica--companion-private {
+    display: inline-block;
+    padding: 0 6px;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 55%, transparent);
+    border-radius: 999px;
+    color: var(--neco-ink, inherit);
+    font-weight: 600;
+}
+
 /* Choice lines (CYOA options, directions, suggestions) insert into the message box on click. */
 .ica--choice-line {
     display: inline-block;
@@ -5432,8 +5449,23 @@ body.neconyan .ica--standalone-title { display: none; }
 }
 .ica--category-header.collapsed + .ica--category-items { display: none; }
 .ica--category-header.collapsed .ica--chevron { transform: rotate(-90deg); }
+.ica--group-cadence { display: grid; gap: 6px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--ica-border); border-radius: 10px; background: var(--ica-surface); }
+.ica--group-cadence-label { font-weight: 600; }
+.ica--group-cadence-options, .ica--run-for-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ica--group-cadence-option, .ica--run-for-chip {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 12px; border: 1px solid var(--ica-border); border-radius: 999px;
+    background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer;
+}
+.ica--group-cadence-option:hover, .ica--run-for-chip:hover { border-color: var(--neco-ginger, var(--SmartThemeQuoteColor)); }
+.ica--group-cadence-option:focus-visible, .ica--run-for-chip:focus-visible { outline: 2px solid var(--ica-focus); outline-offset: 2px; }
+#ica--settings .ica--group-cadence-option[aria-pressed='true'], #ica--editor .ica--run-for-chips .ica--run-for-chip[aria-pressed='true'] {
+    border-color: transparent; background: var(--neco-ginger, var(--SmartThemeQuoteColor)); color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+}
+.ica--group-cadence-hint { margin: 0; color: var(--ica-muted); font-size: 0.9em; }
+.ica--run-for-chip img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 @media (max-width: 768px), (pointer: coarse) {
     .ica--editor-tab, .ica--category-header { min-height: 44px; }
+    .ica--group-cadence .ica--group-cadence-option, .ica--run-for-chips .ica--run-for-chip { min-height: 44px; }
 }
 
 @media (max-width: 768px), (pointer: coarse) {

@@ -1,4 +1,4 @@
-import { getActiveCompanionResults, getPlotCompassChoiceDirective, getPlotCompassContentWithChoice, getPlotCompassOpeningNote, getTropeGuardBanPrompt, isDiceRollerAgent, isEmptyOutputSentinel, isPlotCompassAgent, isTropeGuardAgent, normalizeCompanionMacroSyntax, selectCompanionChatHistory } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { companionNoteReaches, getActiveCompanionResults, getPlotCompassChoiceDirective, getPlotCompassContentWithChoice, getPlotCompassOpeningNote, getTropeGuardBanPrompt, isDiceRollerAgent, isEmptyOutputSentinel, isPlotCompassAgent, isTropeGuardAgent, normalizeCompanionMacroSyntax, selectCompanionChatHistory } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { buildDiceDirective, findDiceRollsForGeneration } from '../../public/scripts/extensions/in-chat-agents/companion/dice.js';
 import { buildTrackerEchoGuard, getActiveCompanionTrackerLineKeys, getActiveInlineTrackerLineKeys, getActiveInlineTrackerTags, getOwnedCompanionTrackerLineKeys, getOwnedCompanionTrackerShape, getVisibleCompanionTrackerLineKeys } from '../../public/scripts/extensions/in-chat-agents/companion/companion-tracker-context.js';
 import { isNativeCompanion } from './agent-definition.js';
@@ -32,6 +32,8 @@ function collectRecentCompanionOutputLineKeys(active, messages) {
 /** Saved feedback and retained notes have separate ownership and must never be injected twice. */
 export function prepareCompanionFeedback(active, historyAgents, records, snapshot, environment, policies, generationType, excludedPromptIds = new Set(snapshot.agents.excludedCompanionPromptIds)) {
     const hidden = new Set(snapshot.agents.hiddenIds ?? []);
+    // In a group a note only reaches the speaker when they heard everything it read.
+    const viewers = snapshot.groupMembers ? [snapshot.avatar] : null;
     const messages = records.slice(1).filter(message => !(generationType === 'continue' && message === records.at(-1)));
     const owners = new Map([...historyAgents, ...active].map(agent => [agent.id, agent]));
     const inlineTags = getActiveInlineTrackerTags(active), shapes = new Map(), feedback = [];
@@ -77,7 +79,7 @@ export function prepareCompanionFeedback(active, historyAgents, records, snapsho
         if (priority) {
             for (let index = messages.length - 1; index >= 0; index--) {
                 const host = messages[index], result = getActiveCompanionResults(host)[agent.id];
-                if (result?.status !== 'done' || !result.content?.trim() || isEmptyOutputSentinel(result.content)) continue;
+                if (result?.status !== 'done' || !result.content?.trim() || isEmptyOutputSentinel(result.content) || !companionNoteReaches(result, viewers)) continue;
                 latest = { host, result };
                 break;
             }
@@ -86,7 +88,7 @@ export function prepareCompanionFeedback(active, historyAgents, records, snapsho
         const selected = [];
         for (let index = messages.length - 1; enabled && index >= 0 && selected.length < agent.companion.feedback.depth; index--) {
             const host = messages[index], result = getActiveCompanionResults(host)[agent.id];
-            if ((host.is_user && !priority) || result?.status !== 'done' || (result.includeInChatHistory === true && !host.is_user) || !result.content?.trim() || isEmptyOutputSentinel(result.content)) continue;
+            if ((host.is_user && !priority) || result?.status !== 'done' || (result.includeInChatHistory === true && !host.is_user) || !result.content?.trim() || isEmptyOutputSentinel(result.content) || !companionNoteReaches(result, viewers)) continue;
             selected.unshift({ host, result });
         }
         if (enabled && opening && selected.length < agent.companion.feedback.depth && !isEmptyOutputSentinel(opening.content)) {
@@ -120,7 +122,7 @@ export function prepareCompanionFeedback(active, historyAgents, records, snapsho
     }
     // Retention is selected independently for each ID. Keep the existing selection for output
     // cleanup and only resolve text and collect model-facing formats from included owners.
-    const retained = selectCompanionChatHistory(messages, { policies });
+    const retained = selectCompanionChatHistory(messages, { policies, viewers });
     for (const [host, ids] of retained) {
         const results = getActiveCompanionResults(host);
         for (const id of ids) {

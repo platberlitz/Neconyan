@@ -167,6 +167,7 @@ import { renameGroupMemberFields, renameGroupSceneRecords } from './group-member
 import { appendComposerSendAdditions } from './composer-send-hooks.js';
 import { claimChatOpenRequest, endChatOpensFor } from './chat-open-requests.js';
 import { waitForAgentWorkIdle } from './extensions/in-chat-agents/agent-work-state.js';
+import { beginGroupTalkBurst, beginGroupTurn, endGroupTalkBurst, finishGroupTurn, markGroupTurnSpeaker } from './group-chat-turn-state.js';
 
 export {
     selected_group,
@@ -1314,6 +1315,7 @@ export async function letGroupMembersTalk() {
         burst.controller.abort();
     };
     activeGroupTalkBurst = burst;
+    beginGroupTalkBurst();
     eventSource.on(event_types.GENERATION_STOPPED, cancel);
     eventSource.on(event_types.MESSAGE_SENT, cancel);
     eventSource.on(event_types.CHAT_CHANGED, cancel);
@@ -1346,6 +1348,7 @@ export async function letGroupMembersTalk() {
             activeGroupTalkBurst = null;
         }
         syncGroupTalkButton();
+        void endGroupTalkBurst({ groupId: burst.groupId, chatId: burst.chatId });
     }
 }
 
@@ -3106,6 +3109,16 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             return Promise.resolve();
         }
 
+        const memberName = avatar => getCharacterChatName(characters.find(character => character.avatar === avatar)) || avatar;
+        beginGroupTurn({
+            groupId: group.id,
+            chatId: String(getCurrentChatId() || ''),
+            startIndex: chat.length,
+            speakers: activatedMembers.map(chid => ({ avatar: characters[chid]?.avatar, name: getCharacterChatName(characters[chid]) })),
+            whisperTargets: whisperTargets.map(memberName),
+            directorReason: directorNote,
+        });
+
         const ensembleTurn = group.ensemble_replies === true && activatedMembers.length > 1
             && !['quiet', 'swipe', 'continue', 'impersonate'].includes(type);
         // Scene-specific turns use the browser's prompt and visibility rules.
@@ -3199,6 +3212,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             setCharacterId(chId);
             setCharacterName(activeSpeakerName);
             setGroupTypingIndicator(activeSpeakerName, directorNote);
+            markGroupTurnSpeaker(characters[chId]?.avatar);
             if (power_user.show_group_chat_queue) {
                 printGroupMembers();
             }
@@ -3249,6 +3263,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
     } finally {
         restoreAudience();
         setGroupTypingIndicator('');
+        finishGroupTurn();
         is_group_generating = false;
         setSendButtonState(false);
         setCharacterId(undefined);

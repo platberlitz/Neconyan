@@ -814,3 +814,39 @@ test('a blocked Agent model step neither rewrites nor tries fallback and replays
         assert.deepEqual(calls, ['main'], `${finish} stops before a fallback connection is tried`);
     }
 });
+
+test('group turns gate Agents by speaker and run Companions set to once per turn only for the last speaker', t => {
+    const f = prepared(t, [
+        { id: 'scene', enabled: true, prompt: 'Turn {{speakers}} next {{nextSpeaker}} last {{isLastSpeaker}} whisper {{whisperTargets}}', injection: { order: 1 } },
+        { id: 'juniper-only', enabled: true, prompt: 'For Juniper', injection: { order: 2 }, conditions: { groupMembers: { mode: 'only', avatars: ['juniper.png'] } } },
+        { id: 'no-narrator', enabled: true, prompt: 'Not the Narrator', injection: { order: 3 }, conditions: { groupMembers: { mode: 'all', skipNarrator: true } } },
+        { id: 'turn-note', enabled: true, category: 'companion', prompt: 'A note' },
+        { id: 'reply-note', enabled: true, category: 'companion', prompt: 'Every reply', companion: { groupCadence: 'reply' } },
+    ], { companionGroupCadence: 'turn' });
+    const options = phases(f);
+    options.snapshot.agents = f.locked(lease => captureRoleplayAgents(lease, f.settings, { group: true }));
+    const speakerJob = avatar => {
+        const { job } = acceptJob(f.directories, { owner: f.scope.owner, type: 'agent-fixture', submissionKey: `agents-${avatar}`, intent: { binding: f.binding } });
+        updateJob(f.directories, job.id, { state: 'running' });
+        return { ...f.context, job };
+    };
+    const speak = (avatar, index, narrator = false) => prepareRoleplayAgentContributions(speakerJob(avatar), {
+        ...options, snapshot: { ...options.snapshot, avatar, groupMembers: ['juniper.png', 'bram.png'],
+            groupTurn: { speakers: ['Juniper', 'Bram'], index, whisperTargets: ['Bram'], ...(narrator ? { narrator: true } : {}) } } });
+    const first = speak('juniper.png', 0);
+    assert.deepEqual(first.activeIds, ['scene', 'juniper-only', 'no-narrator', 'reply-note']);
+    assert.equal(first.extensions[0].content, 'Turn Juniper, Bram next Bram last false whisper Bram');
+    const last = speak('bram.png', 1, true);
+    assert.deepEqual(last.activeIds, ['scene', 'reply-note', 'turn-note']);
+    assert.equal(last.extensions[0].content, 'Turn Juniper, Bram next  last true whisper Bram');
+});
+
+test('saved settings without a group cadence keep server Companions running after every group reply', t => {
+    const f = prepared(t, [{ id: 'note', enabled: true, category: 'companion', prompt: 'A note' }]);
+    const options = phases(f);
+    options.snapshot.agents = f.locked(lease => captureRoleplayAgents(lease, f.settings, { group: true }));
+    assert.equal(options.snapshot.agents.groupCadence, undefined);
+    const pre = prepareRoleplayAgentContributions(f.context, { ...options, snapshot: { ...options.snapshot, avatar: 'juniper.png',
+        groupMembers: ['juniper.png', 'bram.png'], groupTurn: { speakers: ['Juniper', 'Bram'], index: 0, whisperTargets: [] } } });
+    assert.deepEqual(pre.activeIds, ['note']);
+});

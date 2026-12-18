@@ -74,9 +74,9 @@ export function captureRoleplayWorkflowRequest(base, account, source, { avatar, 
     }
     const options = { maxContext: contextLimit - maxTokens, trigger: roleplayEffectTrigger(effect),
         promptEffect: effect, serverPrompt: true, mediaPolicyVersion: 1, mediaBinding: binding };
-    const speakers = group?.speakers.map(speaker => ({ ...speaker,
+    const speakers = group?.speakers.map((speaker, index) => ({ ...speaker,
         worldInfo: captureRoleplayWorldInfo(base, account, source, { ...options, avatar: speaker.avatar, bundledMacros, browserMacros,
-            groupHears: speaker.hears ?? null }) }));
+            groupHears: speaker.hears ?? null, groupTurn: roleplayGroupTurn(group.speakers, index) }) }));
     const worldInfo = speakers?.[0]?.worldInfo ?? captureRoleplayWorldInfo(base, account, source,
         { ...options, avatar: selectedAvatar, bundledMacros, browserMacros });
     // Story, Guided and Deep Swipe ask for one specific generation, so only the plain
@@ -97,6 +97,12 @@ export function captureRoleplayWorkflowRequest(base, account, source, { avatar, 
         ...(automatic ? { automatic } : {}) };
 }
 
+/** What {{speakers}}, {{nextSpeaker}} and {{whisperTargets}} read for one speaker of a server group turn. */
+function roleplayGroupTurn(speakers, index) {
+    return { speakers: speakers.map(speaker => speaker.name), index, whisperTargets: speakers[index].whisper ?? [],
+        ...(speakers[index].narrator ? { narrator: true } : {}) };
+}
+
 export function admitRoleplayWorkflowJob(base, account, { operationKey, source, request }) {
     if (request?.version !== 1 || !['append', 'continue', 'swipe', 'alternative', 'replace'].includes(request.effect)
         || (request.mewmoryCatchUpOverride !== undefined && request.mewmoryCatchUpOverride !== 'reply')
@@ -113,9 +119,11 @@ export function admitRoleplayWorkflowJob(base, account, { operationKey, source, 
         || Boolean(request.group) !== Boolean(source.locator.group)
         || request.group && (request.group.sourceHash !== roleplayHash(source)
             || request.group.speakers?.[0]?.avatar !== request.avatar
-            || request.group.speakers.length > MAX_TURNS || request.group.speakers.some(speaker => !speaker.worldInfo
+            || request.group.speakers.length > MAX_TURNS || request.group.speakers.some((speaker, index) => !speaker.worldInfo
                 || roleplayHash(speaker.worldInfo.source) !== roleplayHash(source)
-                || (speaker.worldInfo.groupHears ?? null) !== (speaker.hears ?? null))
+                || (speaker.worldInfo.groupHears ?? null) !== (speaker.hears ?? null)
+                || Object.hasOwn(speaker.worldInfo, 'groupTurn')
+                    && roleplayHash(speaker.worldInfo.groupTurn) !== roleplayHash(roleplayGroupTurn(request.group.speakers, index)))
             || request.group.hash !== roleplayHash({ version: request.group.version, groupId: request.group.groupId,
                 sourceHash: request.group.sourceHash, generationId: request.group.generationId,
                 speakers: request.group.speakers.map(({ worldInfo: _worldInfo, ...speaker }) => speaker), strategy: request.group.strategy }))) {
@@ -894,7 +902,8 @@ function nextGroupLineage(context, job, previous, index) {
         bundledMacros: job.intent.request.worldInfo.bundledMacros ?? null,
         browserMacros: job.intent.request.worldInfo.browserMacros ?? null,
         nativeBindingVersion: job.intent.request.worldInfo.nativeBindingVersion,
-        mediaPolicyVersion: job.intent.request.worldInfo.mediaPolicyVersion ?? 0, mediaBinding: job.intent.request.worldInfo.mediaBinding ?? null });
+        mediaPolicyVersion: job.intent.request.worldInfo.mediaPolicyVersion ?? 0, mediaBinding: job.intent.request.worldInfo.mediaBinding ?? null,
+        groupTurn: next.worldInfo?.groupTurn ?? null });
     const record = { parentIntentHash: roleplayHash(job.intent), previousHash: previous.hash, index,
         source, worldInfo, account: { accountId: account.accountId, dataEpoch: account.dataEpoch } };
     const value = { ...record, hash: roleplayHash(record) };

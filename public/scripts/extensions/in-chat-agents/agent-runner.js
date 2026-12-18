@@ -26,6 +26,9 @@ import { getCurrentLocale, t, translate } from '../../i18n.js';
 import { formatLocaleNumber, formatLocaleSlots } from '../../localization-format.js';
 import { eventSource, event_types } from '../../events.js';
 import { is_group_generating } from '../../group-chats.js';
+import { getGroupMemberRole } from '../../group-chat-roles.js';
+import { getGroupTurn, groupTurnForMessage, isGroupTalkBurstActive, isGroupTurnOpen, onGroupTalkBurstEnded } from '../../group-chat-turn-state.js';
+import { describeGroupCardMembers, effectiveCompanionGroupCadence, GROUP_CADENCE_TURN, groupMembersAllow } from './group-agent-policy.js';
 import { canGroupTargetSee, filterGroupPromptMessages, filterGroupTargetMessages, getGroupPromptViewers, groupTargetViewers, readGroupSceneRules, sameGroupViewers, withGroupTargetPrompt } from '../../group-chat-visibility.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../../popup.js';
 import { ToolManager } from '../../tool-calling.js';
@@ -104,6 +107,7 @@ import { getPathfinderRuntimeCacheKey, resolvePathfinderCardScopeFromContext } f
 import { buildRegexScriptRefsForAgent, cacheAgentRegexScripts, migrateLegacyRegexSnapshotsInMessages } from './regex-snapshot-store.js';
 import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from './regex-scripts.js';
 import { getCompanionReferenceIds, stripEmptyOutputSentinelLines } from './companion/companion-shared.js';
+import { COMPANION_GROUP_TURN_SUBJECT } from './companion/companion-progress.js';
 import {
     getTrackerMetadataKey,
     getTrackerRepairPayload,
@@ -118,7 +122,7 @@ import { isLikelyMainReplyRefusal, isLikelyPromptTransformRefusal } from './prom
 import { buildThinkingRecoveryMessages, cleanThinkingRecoveryOutput, formatToolResults, isThinkingRecoveryAgent, isThinkingRecoveryEligible, precedingToolInvocations, thinkingRecoveryInput, THINKING_RECOVERY_RUN_EXTRA_KEY } from './thinking-recovery.js';
 import { isStreamCompleted, setContinuationEmptyMarker } from '../../stream-completion.js';
 import { runAgentActionOnServer } from './server-agent-actions.js';
-import { setAgentWorkProbe } from './agent-work-state.js';
+import { setAgentWorkProbe, waitForAgentWorkIdle } from './agent-work-state.js';
 import { mapWithConcurrency, PARALLEL_AGENT_REQUEST_LIMIT } from './request-concurrency.js';
 import { clearAllAgentProgressToasts, setAgentProgressToastTranslator, showAgentProgressToast } from './agent-progress-toast.js';
 import { describePromptTransformProgress, installRoleplayPreviewPostGenProgress, POST_GEN_PROGRESS_TITLE } from './post-gen-progress.js';
@@ -2311,6 +2315,25 @@ function initPostGenerationRecoveryHooks() {
 }
 
 /**
+ * The group member whose reply is being written or was written last, or null outside a group.
+ * @returns {{avatar: string, narrator: boolean}|null}
+ */
+function getCurrentGroupSpeaker() {
+    const context = getContext();
+    if (!context?.groupId) {
+        return null;
+    }
+    const group = context.groups?.find(item => item.id === context.groupId);
+    const characters = context.characters ?? [];
+    let character = characters[Number(context.characterId)];
+    if (!character) {
+        const avatar = chat[getLatestAssistantMessageIndex()]?.original_avatar;
+        character = avatar ? characters.find(item => item?.avatar === avatar) : null;
+    }
+    return character?.avatar ? { avatar: character.avatar, narrator: getGroupMemberRole(group, character) === 'narrator' } : null;
+}
+
+/**
  * Checks whether an agent should activate this turn.
  * @param {import('./agent-store.js').InChatAgent} agent
  * @param {string} generationType
@@ -2318,6 +2341,10 @@ function initPostGenerationRecoveryHooks() {
  */
 function shouldActivate(agent, generationType) {
     const conditions = agent.conditions;
+
+    if (conditions.groupMembers && !groupMembersAllow(conditions.groupMembers, getCurrentGroupSpeaker())) {
+        return false;
+    }
 
     if (conditions.generationTypes?.length > 0 && !conditions.generationTypes.includes(generationType)) {
         return false;
@@ -2487,16 +2514,35 @@ export function buildPromptDynamicMacros(messageText = '', message = null, agent
     };
 }
 
+/**
+ * Who speaks in the group turn a reply belongs to, for the turn macros.
+ * A reply written outside a recorded turn counts as a turn of one.
+ * @param {string} chatId
+ * @param {object|null} message
+ * @returns {{speakers: string[], index: number, whisperTargets: string[], directorReason: string}|null}
+ */
+function getBrowserGroupTurn(chatId, message) {
+    if (!message) {
+        const turn = isGroupTurnOpen() ? getGroupTurn() : null;
+        return turn && turn.index >= 0 && String(chatId ?? '') === turn.chatId
+            ? { speakers: turn.speakers.map(speaker => speaker.name), index: turn.index, whisperTargets: turn.whisperTargets, directorReason: turn.directorReason }
+            : null;
+    }
+    if (message.is_user || message.is_system) {
+        return null;
+    }
+    const recorded = groupTurnForMessage({ chatId, messageIndex: chat.indexOf(message), avatar: message.original_avatar });
+    return recorded ?? (message.name ? { speakers: [String(message.name)], index: 0, whisperTargets: [], directorReason: '' } : null);
+}
+
 function buildBrowserAgentContextMacros(agent, message = null, generationType = 'normal') {
     const context = getContext?.() ?? {};
     const group = context.groupId ? context.groups?.find(item => item.id === context.groupId) : null;
     const groupCards = group && usesGroupCardsMacro(agent?.prompt)
-        ? captureGroupCards((group.members ?? []).map(avatar => ({
-            card: context.characters?.find(character => character.avatar === avatar),
-            muted: Boolean(group.disabled_members?.includes(avatar)),
-        })))
+        ? captureGroupCards(describeGroupCardMembers(group, avatar => context.characters?.find(character => character.avatar === avatar), chat_metadata))
         : null;
     const chatId = getCurrentChatId();
+    const groupTurn = group ? getBrowserGroupTurn(chatId, message) : null;
     const rules = readGroupSceneRules(chat_metadata, chat);
     const restricted = chat.some(source => !canGroupTargetSee(source, message, rules));
     // Memories recalled for one speaker's view go only to an Agent writing for that same view.
@@ -2535,7 +2581,7 @@ function buildBrowserAgentContextMacros(agent, message = null, generationType = 
             userMessages: (messageIndex >= 0 ? chat.slice(0, messageIndex + 1) : chat).filter(item => item?.is_user).length,
         });
     return {
-        ...buildAgentContextMacros({ mewmory: memory, groupCards, userName: context.name1, charName: context.name2,
+        ...buildAgentContextMacros({ mewmory: memory, groupCards, groupTurn, userName: context.name1, charName: context.name2,
             lore: restricted ? '' : getPreparedActiveLore(chatId), authorsNote, trackers, secretsTrackers, continuityNotes, presetPrompts }),
         [CONTINUITY_CORRECTIONS_MACRO]: continuityCorrections,
     };
@@ -4471,6 +4517,11 @@ async function runThinkingRecoveryAgent(agent, message, generationType, reasonin
     }
 }
 
+/** Group replies name their speaker on progress toasts; solo replies keep the plain title. */
+function groupSpeakerSubject(message) {
+    return message?.original_avatar && !message.is_user ? String(message.name || '') : '';
+}
+
 function startPostGenProgressToast(agents, messageIndex) {
     if (!getGlobalSettings()?.promptTransformShowNotifications) return null;
     const shown = agents.filter(agent => isAgentRuntimeAllowed(agent)
@@ -4481,6 +4532,7 @@ function startPostGenProgressToast(agents, messageIndex) {
         key: `post-gen:${Number.isInteger(messageIndex) ? messageIndex : 'text'}`,
         kind: 'post-gen',
         title: POST_GEN_PROGRESS_TITLE,
+        subject: groupSpeakerSubject(Number.isInteger(messageIndex) ? chat[messageIndex] : null),
         agents: shown.map(agent => ({ id: agent.id, name: agent.name || 'In-Chat Agent' })),
     });
     return progress.dismissed ? null : progress;
@@ -5166,6 +5218,90 @@ function onGenerationStarted(generationType, options, dryRun) {
     clearInChatAgentExtensionPrompts();
 }
 
+/** Companions held back until the last member of a group turn has spoken. */
+let pendingGroupTurnCompanions = null;
+
+function groupTurnChatKey() {
+    return String(getCurrentChatId() || '');
+}
+
+function isGroupTurnStillSpeaking(messageIndex, message) {
+    if (isGroupTalkBurstActive() || messageIndex !== getLatestAssistantMessageIndex()) return true;
+    if (!isGroupTurnOpen()) return false;
+    const turn = groupTurnForMessage({ chatId: groupTurnChatKey(), messageIndex, avatar: message?.original_avatar });
+    return Boolean(turn) && turn.index < turn.speakers.length - 1;
+}
+
+/**
+ * Splits a reply's Companions by group cadence. 'Once per turn' Companions wait while
+ * other members are still to speak, then run together on the last reply of the turn.
+ * @returns {{activeAgents: object[], progressSubject?: string}}
+ */
+function planGroupCompanionStage(agents, messageIndex, message, generationType) {
+    if (!getContext()?.groupId || isImpersonateGenerationType(generationType) || generationType === 'quiet') {
+        return { activeAgents: agents };
+    }
+    const cadence = getGlobalSettings().companionGroupCadence;
+    const onceForTurn = agent => isCompanionAgent(agent) && effectiveCompanionGroupCadence(agent, cadence) === GROUP_CADENCE_TURN;
+    const everyReply = agents.filter(agent => !onceForTurn(agent));
+    const turnAgents = agents.filter(onceForTurn);
+    const chatId = groupTurnChatKey();
+    if (pendingGroupTurnCompanions && pendingGroupTurnCompanions.chatId !== chatId) pendingGroupTurnCompanions = null;
+    if (isGroupTurnStillSpeaking(messageIndex, message)) {
+        if (turnAgents.length) {
+            pendingGroupTurnCompanions ??= { chatId, ids: new Set(), generationType };
+            for (const agent of turnAgents) pendingGroupTurnCompanions.ids.add(agent.id);
+        }
+        return { activeAgents: everyReply };
+    }
+    const pendingIds = pendingGroupTurnCompanions?.ids ?? new Set();
+    pendingGroupTurnCompanions = null;
+    const ids = new Set(turnAgents.map(agent => agent.id));
+    const held = [...pendingIds].filter(id => !ids.has(id) && !everyReply.some(agent => agent.id === id))
+        .map(id => getEnabledAgents().find(agent => agent.id === id))
+        .filter(agent => agent && isAgentRuntimeAllowed(agent) && isCompanionAgent(agent));
+    const wholeTurn = [...turnAgents, ...held];
+    if (!wholeTurn.length) return { activeAgents: everyReply };
+    return {
+        activeAgents: [...everyReply, ...wholeTurn],
+        ...(everyReply.some(isCompanionAgent) ? {} : { progressSubject: COMPANION_GROUP_TURN_SUBJECT }),
+    };
+}
+
+/**
+ * Runs held 'Once per turn' Companions when a group turn ends before its last reply ran
+ * them, such as after Stop or when Let them talk finishes.
+ */
+async function runPendingGroupTurnCompanions() {
+    const pending = pendingGroupTurnCompanions;
+    if (!pending || isGroupTalkBurstActive()) return;
+    const chatId = pending.chatId;
+    const idle = await waitForAgentWorkIdle({
+        isCancelled: () => pendingGroupTurnCompanions !== pending || groupTurnChatKey() !== chatId || isGroupTalkBurstActive() || isGroupTurnOpen(),
+    });
+    if (!idle || pendingGroupTurnCompanions !== pending) return;
+    pendingGroupTurnCompanions = null;
+    const messageIndex = getLatestAssistantMessageIndex();
+    const message = chat[messageIndex];
+    const agents = getEnabledAgents().filter(agent => pending.ids.has(agent.id) && isAgentRuntimeAllowed(agent) && isCompanionAgent(agent));
+    if (!message || !agents.length || !companionRuntime?.runCompanionStage) return;
+    try {
+        await companionRuntime.runCompanionStage({
+            messageIndex,
+            message,
+            generationType: pending.generationType,
+            activeAgents: agents,
+            progressSubject: COMPANION_GROUP_TURN_SUBJECT,
+        });
+    } catch (error) {
+        console.warn('[InChatAgents] Group turn Companions failed:', error);
+    }
+}
+
+function onGroupWrapperFinished() {
+    void runPendingGroupTurnCompanions();
+}
+
 function onGroupWrapperStarted({ type, nativeRoleplay } = {}) {
     // Native group turns do not dispatch a browser generation for each member.
     if (nativeRoleplay) onGenerationStarted(type, { nativeRoleplay: true }, false);
@@ -5625,10 +5761,19 @@ async function runReceivedMessagePostProcessing(messageIndex, message, generatio
             }
         }
 
-        const companionStageArgs = { messageIndex, message, generationType };
         const runCompanions = !refusedReply && Boolean(companionRuntime?.runCompanionStage);
+        const companionStageArgs = {
+            messageIndex,
+            message,
+            generationType,
+            ...(runCompanions ? planGroupCompanionStage(activeAgents, messageIndex, message, generationType) : {}),
+        };
+        const runPlannedCompanionStage = () => companionRuntime.runCompanionStage({
+            ...companionStageArgs,
+            activeAgents: (companionStageArgs.activeAgents ?? []).filter(isAgentRuntimeAllowed),
+        });
         const concurrentCompanionStage = runCompanions && getGlobalSettings().companionConcurrentWithPostGen
-            ? companionRuntime.runCompanionStage({ ...companionStageArgs, activeAgents: activeAgents.filter(isAgentRuntimeAllowed) }).catch(error => {
+            ? runPlannedCompanionStage().catch(error => {
                 console.warn('[InChatAgents] Companion stage failed:', error);
             })
             : null;
@@ -5731,7 +5876,7 @@ async function runReceivedMessagePostProcessing(messageIndex, message, generatio
             await concurrentCompanionStage;
         } else if (runCompanions) {
             try {
-                await companionRuntime.runCompanionStage({ ...companionStageArgs, activeAgents: activeAgents.filter(isAgentRuntimeAllowed) });
+                await runPlannedCompanionStage();
             } catch (error) {
                 console.warn('[InChatAgents] Companion stage failed:', error);
             }
@@ -6983,6 +7128,10 @@ export function initAgentRunner() {
     if (event_types.GROUP_WRAPPER_STARTED) {
         eventSource.on(event_types.GROUP_WRAPPER_STARTED, onGroupWrapperStarted);
     }
+    if (event_types.GROUP_WRAPPER_FINISHED) {
+        eventSource.on(event_types.GROUP_WRAPPER_FINISHED, onGroupWrapperFinished);
+    }
+    onGroupTalkBurstEnded(() => { void runPendingGroupTurnCompanions(); });
     eventSource.on(event_types.GENERATION_AFTER_COMMANDS, onGenerationAfterCommands);
     eventSource.on(event_types.GENERATION_ENDED, onGenerationEnded);
     eventSource.on(event_types.GENERATION_STOPPED, onGenerationStopped);

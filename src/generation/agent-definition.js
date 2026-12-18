@@ -1,6 +1,7 @@
 import { normalizeRegexScript } from '../../public/scripts/extensions/in-chat-agents/regex-scripts.js';
 import { normalizePromptTransformContextMessages } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-context.js';
 import { isDiceRollerAgent } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { normalizeGroupMembersCondition } from '../../public/scripts/extensions/in-chat-agents/group-agent-policy.js';
 import { roleplayError } from '../roleplay-store.js';
 
 const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -25,6 +26,7 @@ function identifiers(value) {
 export function nativeAgentDefinition(raw) {
     const pre = object(raw.preProcess), post = object(raw.postProcess), companion = object(raw.companion);
     const injection = object(raw.injection), conditions = object(raw.conditions);
+    const groupMembers = normalizeGroupMembersCondition(conditions.groupMembers);
     const scripts = Array.isArray(raw.regexScripts) ? raw.regexScripts : [];
     const regexScripts = scripts.map((script, index) => normalizeRegexScript({ ...script,
         id: text(script?.id).trim() || `${raw.id}:regex:${index}` }));
@@ -59,7 +61,8 @@ export function nativeAgentDefinition(raw) {
             triggerKeywords: Array.isArray(conditions.triggerKeywords) ? identifiers(conditions.triggerKeywords) : [],
             triggerProbability: Number.isFinite(Number(conditions.triggerProbability)) ? Math.max(0, Math.min(100, Number(conditions.triggerProbability))) : 100,
             runOnImpersonate: Boolean(conditions.runOnImpersonate), runOnCompanionOutputs: Boolean(conditions.runOnCompanionOutputs),
-            companionOutputTargetAgentIds: identifiers(conditions.companionOutputTargetAgentIds) },
+            companionOutputTargetAgentIds: identifiers(conditions.companionOutputTargetAgentIds),
+            ...(groupMembers ? { groupMembers } : {}) },
         companion: { ...companion, trigger: oneOf(companion.trigger, ['auto', 'manual'], 'auto'),
             displayMode: oneOf(companion.displayMode, ['card', 'panel', 'hidden'], 'panel'), format: oneOf(companion.format, ['markdown', 'html', 'text'], 'markdown'),
             rawPrompt: Boolean(companion.rawPrompt), inlinePhase: oneOf(companion.inlinePhase, ['pre', 'post', 'both'], ''),

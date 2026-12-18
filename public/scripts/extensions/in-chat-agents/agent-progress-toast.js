@@ -151,6 +151,8 @@ export function clearAllAgentProgressToasts({ kind } = {}) {
  * @param {object} options
  * @param {string} options.key
  * @param {string} options.title
+ * @param {string} [options.subject] Who the run is for, such as the group member who spoke.
+ * @param {boolean} [options.translateSubject] The subject is interface text rather than a name.
  * @param {'post-gen'|'companion'} [options.kind]
  * @param {Array<{id: string, name: string, status?: string, detail?: string}>} options.agents
  * @param {number} [options.doneHoldMs]
@@ -163,6 +165,8 @@ export function clearAllAgentProgressToasts({ kind } = {}) {
 export function showAgentProgressToast({
     key,
     title,
+    subject = '',
+    translateSubject = false,
     kind = 'post-gen',
     agents = [],
     doneHoldMs = AGENT_PROGRESS_DONE_HOLD_MS,
@@ -174,6 +178,7 @@ export function showAgentProgressToast({
 } = {}) {
     const toastKey = String(key);
     toasts.get(toastKey)?.dismiss();
+    const shownTitle = () => [say(title), translateSubject ? say(subject) : String(subject || '').trim()].filter(Boolean).join(' · ');
 
     const entries = new Map();
     for (const agent of agents) {
@@ -204,6 +209,7 @@ export function showAgentProgressToast({
         key: toastKey,
         kind,
         title,
+        subject,
         setStatus,
         markRunning: id => setStatus(id, 'running'),
         setCombining,
@@ -229,6 +235,7 @@ export function showAgentProgressToast({
             key: toastKey,
             kind,
             title,
+            subject,
             phase: state.phase,
             dismissed: state.dismissed,
             finished: state.finished,
@@ -270,7 +277,7 @@ export function showAgentProgressToast({
     }
 
     function announce(text) {
-        if (view.live) view.live.textContent = text ? `${say(title)}: ${text}` : '';
+        if (view.live) view.live.textContent = text ? `${shownTitle()}: ${text}` : '';
     }
 
     function clearCloseTimer() {
@@ -387,12 +394,12 @@ export function showAgentProgressToast({
         const root = make(documentRef, 'div', 'ica--progress');
         root.dataset.kind = kind;
         root.setAttribute('role', 'group');
-        root.setAttribute('aria-label', say(title));
+        root.setAttribute('aria-label', shownTitle());
 
         const stripe = make(documentRef, 'span', 'ica--progress-stripe');
         stripe.setAttribute('aria-hidden', 'true');
 
-        const heading = make(documentRef, 'strong', 'ica--progress-title', say(title));
+        const heading = make(documentRef, 'strong', 'ica--progress-title', shownTitle());
         const phase = make(documentRef, 'span', 'ica--progress-phase');
         phase.hidden = true;
         const close = make(documentRef, 'button', 'ica--progress-close', '×');

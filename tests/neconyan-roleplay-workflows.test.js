@@ -1929,6 +1929,8 @@ function groupWrapperHarness({
         setGroupTypingIndicator: () => {},
         usesGroupSceneVisibility: () => false, getGroupMemberRole: () => 'character',
         beginGroupTurnAudience: () => () => {}, getGroupMessageAudience: () => null,
+        beginGroupTurn: () => {}, markGroupTurnSpeaker: () => {}, finishGroupTurn: () => {},
+        getCharacterChatName: character => String(character?.name ?? ''),
         activeGroupTalkBurst: null,
         clearSelectedGroupSpeaker: () => {},
         event_types: { GROUP_WRAPPER_STARTED: 'group_wrapper_started' },

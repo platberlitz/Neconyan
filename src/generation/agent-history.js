@@ -68,7 +68,8 @@ export function prepareCompanionPromptHistory(records, snapshot, environment, { 
     const excludedPromptIds = new Set(excludedCompanionPromptIds);
     const core = messages.filter(message => !message.is_system || message.extra?.tool_invocations || hasCompanionChatHistoryForHiddenHost(message, excludedPromptIds));
     const candidates = core.filter(message => !(snapshot.global.trigger === 'continue' && message === messages.at(-1)));
-    const selections = selectCompanionChatHistory(candidates, { policyMessages: messages, policies, excludedPromptIds });
+    const selections = selectCompanionChatHistory(candidates, { policyMessages: messages, policies, excludedPromptIds,
+        viewers: snapshot.groupMembers ? [snapshot.avatar] : null });
     const resolve = message => content => {
         const names = environment.names;
         environment.names = speakerMacroNames(names, String(message.name ?? '').trim() || names.char, snapshot.groupMembers);

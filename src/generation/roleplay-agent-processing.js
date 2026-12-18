@@ -2,7 +2,7 @@ import { projectPromptMediaRecords } from '../../public/scripts/prompt-media-pol
 import { appendHelperPrefillMessages } from '../../public/scripts/extensions/helper-prefill.js';
 import { buildPromptTransformCharacterContext, buildPromptTransformRecentChat, formatPromptTransformCharacterContext, getAgentLengthTarget, getAgentTargetLanguage, isTranslatorAgent,
     resolveCharacterContextNames, shouldIncludePromptTransformCharacterContext } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-context.js';
-import { ACTIVE_LORE_MACRO, buildAgentContextMacros, capturePresetPrompts, captureSecretsTrackerState, captureTrackerState, PRESET_PROMPTS_MACRO, SECRETS_TRACKER_MACRO, TRACKER_STATE_MACRO, usesAgentMacro } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
+import { ACTIVE_LORE_MACRO, buildAgentContextMacros, lowerCaseMacroNames, capturePresetPrompts, captureSecretsTrackerState, captureTrackerState, PRESET_PROMPTS_MACRO, SECRETS_TRACKER_MACRO, TRACKER_STATE_MACRO, usesAgentMacro } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
 import { mergeChatPresetSettings } from '../../public/scripts/chat-preset-request.js';
 import { CONTINUITY_NOTES_MACRO, describeTextCorrections, isContinuityCorrector, latestContinuityNotes } from '../../public/scripts/extensions/in-chat-agents/continuity-link.js';
 import { applyRegexScriptList } from '../../public/scripts/extensions/in-chat-agents/regex-scripts.js';
@@ -18,6 +18,7 @@ import { readRoleplayAgents, readRoleplayHistoryAgents } from './roleplay-agents
 import { captureAgentHistoryScripts, captureCompanionHistoryPolicies } from './agent-history.js';
 import { prepareCompanionFeedback } from './companion-feedback.js';
 import { isNativeCompanion } from './agent-definition.js';
+import { effectiveCompanionGroupCadence, GROUP_CADENCE_TURN, groupMembersAllow } from '../../public/scripts/extensions/in-chat-agents/group-agent-policy.js';
 import { runAgentModelStep } from './agent-model-step.js';
 import { stripSavedAuxiliaryTrackerEchoes } from '../../public/scripts/extensions/in-chat-agents/companion/companion-tracker-context.js';
 import { validateRoleplayToolHistory } from './roleplay-contributions.js';
@@ -68,8 +69,15 @@ function keywordMatches(value, text, companion) {
     return text.toLowerCase().includes(value.toLowerCase());
 }
 
-function activation(agent, records, generationType, random) {
+function activation(agent, records, generationType, random, snapshot = null) {
     const conditions = agent.conditions;
+    const turn = snapshot?.groupTurn;
+    if (snapshot?.groupMembers && !groupMembersAllow(conditions.groupMembers, { avatar: snapshot.avatar, narrator: turn?.narrator === true })) {
+        return { active: false, draw: null };
+    }
+    // A Companion set to run once per turn waits for the last speaker of the group turn.
+    if (turn && isNativeCompanion(agent) && turn.index < turn.speakers.length - 1
+        && effectiveCompanionGroupCadence(agent, snapshot.agents?.groupCadence) === GROUP_CADENCE_TURN) return { active: false, draw: null };
     // The browser treats swipes and regenerations as normal replies. Honour
     // explicit saved types too, including records created by server clients.
     const normalReply = ['swipe', 'regenerate'].includes(generationType) && conditions.generationTypes.includes('normal');
@@ -86,7 +94,8 @@ function activation(agent, records, generationType, random) {
 
 function aliases(environment, agent, text, generationType, assistantName, contextMacros = {}) {
     for (const key of ['currentmessage', 'lastmessage', 'latestmessage', 'response', 'currentresponse', 'latestresponse', 'assistantmessage']) environment.dynamicMacros[key] = text;
-    Object.assign(environment.dynamicMacros, contextMacros, { assistantname: assistantName, agentname: agent.name, generationtype: generationType,
+    // Macro lookups use lower-case names, so camel-case macros such as {{nextSpeaker}} need lower-case keys.
+    Object.assign(environment.dynamicMacros, lowerCaseMacroNames(contextMacros), { assistantname: assistantName, agentname: agent.name, generationtype: generationType,
         lengthtarget: getAgentLengthTarget(agent), targetlanguage: getAgentTargetLanguage(agent) });
     return environment;
 }
@@ -100,7 +109,7 @@ function savedAuthorsNote(snapshot) {
 }
 
 function agentContextMacros(snapshot, mewmory = null, reference = null) {
-    return buildAgentContextMacros({ mewmory, groupCards: snapshot.groupCards, userName: snapshot.speakerNames?.user,
+    return buildAgentContextMacros({ mewmory, groupCards: snapshot.groupCards, groupTurn: snapshot.groupTurn, userName: snapshot.speakerNames?.user,
         charName: snapshot.speakerNames?.character, lore: reference?.lore, authorsNote: savedAuthorsNote(snapshot),
         trackers: reference ? captureTrackerState(reference.agents, reference.records?.[0]?.chat_metadata) : null,
         secretsTrackers: reference ? captureSecretsTrackerState(reference.agents, reference.records?.[0]?.chat_metadata) : null,
@@ -159,7 +168,7 @@ export function prepareRoleplayAgentContributions(context, { base, snapshot, rec
     const agents = readRoleplayAgents(base, snapshot, agentCache);
     const decisions = readPhase(context, snapshot.account, 'roleplay-agent-activation', identity)
         ?? savePhase(context, snapshot.account, 'roleplay-agent-activation', { identity,
-            decisions: agents.map(agent => ({ id: agent.id, ...activation(agent, records, generationType, random) })) });
+            decisions: agents.map(agent => ({ id: agent.id, ...activation(agent, records, generationType, random, snapshot) })) });
     const activeIds = decisions.decisions.filter(item => item.active).map(item => item.id);
     const active = agents.filter(agent => activeIds.includes(agent.id));
     const environment = createMacroEnvironment(macros, {}, { readOnly: true });
