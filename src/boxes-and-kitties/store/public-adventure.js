@@ -1,4 +1,5 @@
 import { quickState } from '../rules/adventure.js';
+import { itemKind, itemTargets, itemVerbs } from '../rules/items.js';
 
 // What the browser may see of the adventure rules. Puzzle definitions, their
 // conditions, unsolved steps, recipes and topic trees stay on the server.
@@ -53,13 +54,29 @@ function publicTalk(talk) {
     };
 }
 
-export function publicAdventure(state) {
+/** Each carried item's kind and what the hero may do with it now; the server decides, the bag only shows it. */
+function publicItems(state, world) {
+    const carried = [...list(state.sheet?.inventory), ...list(state.adventure.pockets)];
+    return carried.filter(item => text(item?.key)).map(item => ({
+        key: item.key,
+        kind: itemKind(item),
+        verbs: itemVerbs(state, item, { tierId: state.tierId, world }).map(verb => ({ id: verb.id, enabled: verb.enabled, reason: verb.reason || null })),
+    }));
+}
+
+export function publicAdventure(state, world = null) {
     const adventure = state?.adventure;
     if (!adventure || typeof adventure !== 'object') return null;
     const quick = quickState(state, state.tierId);
+    const targets = itemTargets(state, world);
     return {
         version: text(adventure.version),
         pockets: list(adventure.pockets).map(publicPocketItem),
+        items: publicItems(state, world),
+        targets: {
+            npcs: targets.npcs.map(npc => ({ id: text(npc.id), name: text(npc.name) })),
+            objects: targets.objects.map(object => ({ id: text(object.id), name: text(object.name) })),
+        },
         quick: { left: quick.left, max: quick.max },
         primed: list(adventure.primed).map(publicPrimed),
         leftBehind: list(adventure.leftBehind).map(item => text(item?.name)).filter(Boolean),

@@ -19,7 +19,7 @@ const SCAR_GROUPS = Object.freeze({ health: 'combat', resolve: 'social' });
 
 // draws collects every newly made battle draw so the batch can carry it.
 function rollCtx(state, game) {
-    return { seed: game.seed, campaignId: game.campaignId, turn: state.turn, committedDraws: game.committedDraws ?? null, draws: {} };
+    return { seed: game.seed, campaignId: game.campaignId, turn: state.turn, committedDraws: game.committedDraws ?? null, draws: {}, adventure: state.adventure ?? null };
 }
 
 function withDraws(data, ctx) {

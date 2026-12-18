@@ -500,7 +500,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const invitedCastPortraits = invitedCastPortraitMap(campaign?.id, cast);
     const battleContext = { partyMembers: state.party?.members ?? {}, invitedCastPortraits };
     const pendingCheck = publicPendingCheck(state);
-    const adventure = publicAdventure(state);
+    const adventure = publicAdventure(state, world);
     return {
         id: campaign.id,
         title: text(campaign.title),

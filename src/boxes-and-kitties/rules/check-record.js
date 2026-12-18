@@ -17,8 +17,10 @@ function cleanModifiers(modifiers) {
  * minus the roll, so a positive margin is a roll under the target.
  * @param {{ sheet?: object, rating?: number, skill: string, target: number, modifiers?: {source: string, value: number}[], roll: number, tier: { critSuccessTo: number, critFailFrom: number } }} input
  */
-export function buildCheckRecord({ sheet = null, rating: knownRating = null, skill, target, modifiers = [], roll, tier }) {
+export function buildCheckRecord({ sheet = null, rating: knownRating = null, skill, target, modifiers = [], roll, tier, dice = null, edge = null }) {
     if (!Number.isInteger(roll) || !Number.isInteger(target) || !tier) return null;
+    const paired = Array.isArray(dice) && dice.length === 2 && dice.every(Number.isInteger) && dice.includes(roll)
+        && (edge === 'edge' || edge === 'setback');
     const mods = cleanModifiers(modifiers);
     const sum = mods.reduce((total, entry) => total + entry.value, 0);
     let rating = Number.isInteger(knownRating) ? knownRating : null;
@@ -42,9 +44,9 @@ export function buildCheckRecord({ sheet = null, rating: knownRating = null, ski
         critTo: tier.critSuccessTo,
         failFrom: tier.critFailFrom,
         margin: target - roll,
-        dice: [roll],
-        kept: 0,
-        edge: null,
+        dice: paired ? [...dice] : [roll],
+        kept: paired ? dice.indexOf(roll) : 0,
+        edge: paired ? edge : null,
     };
 }
 

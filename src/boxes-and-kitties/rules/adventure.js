@@ -1,4 +1,5 @@
-import { POCKETS_MAX, QUICK_USES, WRONG_TRIES_PER_TURN } from './tables/adventure-v1.js';
+import { EDGE_KEEP, POCKETS_MAX, QUICK_USES, WRONG_TRIES_PER_TURN } from './tables/adventure-v1.js';
+import { SKILLS } from './tables/v1.js';
 
 /**
  * Adventure rules state (bk-adventure/1). A campaign without the rules keeps
@@ -33,6 +34,27 @@ export function isKeyItem(item) {
 
 export function pocketsFull(state) {
     return (state?.adventure?.pockets?.length ?? 0) >= POCKETS_MAX;
+}
+
+const live = entry => entry && typeof entry === 'object' && Number.isInteger(entry.left) && entry.left > 0;
+
+/** Primed bonuses that apply to a check with this skill, as target modifiers. */
+export function primedModifiers(state, skill) {
+    const group = SKILLS[skill]?.group ?? null;
+    return (state?.adventure?.primed || [])
+        .filter(entry => live(entry) && !entry.edge && !entry.ward && Number.isInteger(entry.value) && entry.value !== 0)
+        .filter(entry => !entry.group || entry.group === group)
+        .map(entry => ({ source: `primed:${entry.source}`, value: entry.value }));
+}
+
+/** 'edge' or 'setback' when the next check rolls two dice, else null. */
+export function activeEdge(state) {
+    return (state?.adventure?.primed || []).find(entry => live(entry) && EDGE_KEEP[entry.edge])?.edge ?? null;
+}
+
+/** The source of a held ward, if any. */
+export function activeWard(state) {
+    return (state?.adventure?.primed || []).find(entry => live(entry) && entry.ward)?.source ?? null;
 }
 
 /** Quick uses are counted per exploration turn, and per round in a Battle. */

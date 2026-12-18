@@ -22,10 +22,10 @@ const PINNED_RULES_HASH = '49b57c2cc38e641e03e6297fd4f60d4d3f039f4866c1f060b4cc4
 const PINNED_TABLE_FILES = {
     'v1.js': '91c8208bcf79a4fed0c5a95d1d5e2d0ed68c18b2968a31470c6c411d022f111c',
     'battle-v1.js': '1cb6a902be48f2f1cadc23251d30f070bf52cdfe23a7bc8b8860a951c33dd733',
-    'adventure-v1.js': 'ac60cfabaa30f0c48266c04e4f79bacf02b766e3d52223e454dd0ec7624feff0',
+    'adventure-v1.js': '029bb64549fd4ce6a5b06c93854c2a55fe7894edb3e5cc72f9b886921acca9c9',
 };
 const PINNED_BATTLE_HASH = '11ef60de2efb336ce3316a6229cc0e747ce4dcf793c4d51aec181a99d88aafdf';
-const PINNED_ADVENTURE_HASH = 'da9d4fbc87094e343f0d1bfc287e882671269d91c94cb4b1b9fac20563e1e312';
+const PINNED_ADVENTURE_HASH = '32a2a79c05084d48988102d3100222d38cceb0a87f7c095958e54e4cb058bcfd';
 
 function fileHash(file) {
     const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');

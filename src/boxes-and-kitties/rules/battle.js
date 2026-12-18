@@ -1,4 +1,6 @@
+import { activeEdge, primedModifiers } from './adventure.js';
 import { attributeValue, skillRating } from './character.js';
+import { EDGE_KEEP } from './tables/adventure-v1.js';
 import { canonicalJson, clone, sha256Hex } from './canonical.js';
 import { pickIndex } from './dice.js';
 import { frameFor, playerPool, resourceFor } from './frames.js';
@@ -597,15 +599,22 @@ function againstFoe(foe) {
 function partyCheck(battle, actor, { skill, band, extra = [], targetActor = null, sheet, ctx, slotId = actor.id }) {
     const mods = [...extra, ...againstFoe(targetActor)];
     if (actor.coordinated) mods.push({ source: 'coordinate', value: actor.coordinated });
+    // Primed items and an Edge carry into the player's first check of the round.
+    const primed = actor.kind === 'pc' && ctx.adventure && !ctx.primedUsed ? { adventure: ctx.adventure } : null;
+    if (primed) mods.push(...primedModifiers(primed, skill));
+    const edge = primed ? activeEdge(primed) : null;
+    if (primed) ctx.primedUsed = true;
     const finalBand = band ?? (targetActor?.side === 'foe' ? defenceBand(targetActor, battle.frame) : 'standard');
     const { target, modifiers, rating } = actor.kind === 'pc'
         ? pcTarget({ sheet, actor, skill, band: finalBand, tierId: ctx.tierId, extra: mods })
         : memberTarget({ actor, band: finalBand, tierId: ctx.tierId, extra: mods });
-    const roll = battleRoll(ctx, battle.round, actor.kind === 'pc' ? 'check' : 'ally', slotId);
+    let roll = battleRoll(ctx, battle.round, actor.kind === 'pc' ? 'check' : 'ally', slotId);
+    const dice = edge ? [roll, battleRoll(ctx, battle.round, 'check', `${slotId}:b`)] : null;
+    if (dice) roll = EDGE_KEEP[edge] === 'lower' ? Math.min(...dice) : Math.max(...dice);
     const { outcome, key } = partyOutcome(roll, target, ctx.tierId);
     removeBattleStatus(actor, 'advantage');
     const record = actor.kind === 'pc'
-        ? buildCheckRecord({ rating, skill, target, modifiers, roll, tier: partyTier(ctx.tierId) })
+        ? buildCheckRecord({ rating, skill, target, modifiers, roll, tier: partyTier(ctx.tierId), ...(dice ? { dice, edge } : {}) })
         : null;
     return { roll, target, outcome, key, modifiers, band: finalBand, record };
 }

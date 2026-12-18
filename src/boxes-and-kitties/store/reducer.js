@@ -238,7 +238,7 @@ const HANDLERS = {
             slot: data.slot,
         });
         if (data.check && typeof data.check === 'object') state.current.check = clone(data.check);
-        if (state.adventure) spendPrimed(state, data.check);
+        if (state.adventure) spendPrimed(state, data.check, data.ward);
         state.clocks.extra.actTurns += 1;
         if (data.skill) {
             state.clocks.extra.skillsUsed[data.skill] = (state.clocks.extra.skillsUsed[data.skill] ?? 0) + 1;
@@ -489,6 +489,9 @@ const HANDLERS = {
         }
         if (state.current) {
             state.current.battleRound = data.round;
+        }
+        if (state.adventure && Array.isArray(data.actions)) {
+            for (const action of data.actions) if (action?.check) spendPrimed(state, action.check);
         }
         syncAvatarHealth(state);
         return state;

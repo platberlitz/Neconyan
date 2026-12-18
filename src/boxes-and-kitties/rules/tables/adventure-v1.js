@@ -61,6 +61,8 @@ export const ADVENTURE_LOOT = [
     { name: 'Folded map scrap', tags: ['consumable', 'insight'], uses: 1, consumable: 'insight-1' },
     { name: 'Tin of good biscuits', tags: ['consumable', 'gift'], uses: 1, consumable: 'gift' },
 ];
+// A loot draw rolls once more; this or under swaps in an adventure item.
+export const ADVENTURE_LOOT_CHANCE = 30;
 
 // Stock recipes by tag: two carried items with these tags make the third.
 export const STOCK_RECIPES = [
@@ -134,6 +136,7 @@ export const ADVENTURE_TABLES = deepFreeze({
     SHORTCUTS_PER_ACT,
     WARDS_HELD_MAX,
     ADVENTURE_LOOT,
+    ADVENTURE_LOOT_CHANCE,
     STOCK_RECIPES,
     REFUSALS,
     FIDDLING_LINE,

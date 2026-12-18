@@ -16,13 +16,26 @@ function act(state, data) {
     return out;
 }
 
-/** Primed bonuses a rolled check used up: one check each, and one Edge or Setback. */
-export function spendPrimed(state, check) {
+/** Primed bonuses a rolled check used up: one check each, one Edge or Setback, and a ward that held. */
+export function spendPrimed(state, check, ward = null) {
     const adventure = state.adventure;
-    if (!adventure || !check || typeof check !== 'object') return;
+    if (!adventure) return;
+    let wardSpent = false;
+    for (const entry of adventure.primed) {
+        if (entry.ward && !wardSpent && text(ward) && entry.source === ward) {
+            entry.left -= 1;
+            wardSpent = true;
+        }
+    }
+    if (check && typeof check === 'object') spendCheck(adventure, check);
+    adventure.primed = adventure.primed.filter(entry => entry.left > 0);
+}
+
+function spendCheck(adventure, check) {
     const sources = new Set(list(check.modifiers).map(mod => mod?.source).filter(source => typeof source === 'string' && source.startsWith('primed:')));
     let edgeSpent = false;
     for (const entry of adventure.primed) {
+        if (entry.ward) continue;
         if (entry.edge) {
             if (!edgeSpent && check.edge === entry.edge) {
                 entry.left -= 1;
@@ -33,7 +46,6 @@ export function spendPrimed(state, check) {
             sources.delete(`primed:${entry.source}`);
         }
     }
-    adventure.primed = adventure.primed.filter(entry => entry.left > 0);
 }
 
 /** The item uses and the conversation of a turn, moved onto its narrated record. */
@@ -68,6 +80,9 @@ export const ADVENTURE_HANDLERS = {
             if (entry && typeof entry === 'object' && Number.isInteger(entry.left) && entry.left > 0) adventure.primed.push(clone(entry));
         }
         if (text(data.retrieve)) adventure.leftBehind = adventure.leftBehind.filter(item => item.key !== data.retrieve);
+        if (text(data.once)) (adventure.once ??= {})[data.once] = state.act;
+        if (text(data.requestId)) adventure.requests = [...list(adventure.requests), data.requestId].slice(-16);
+        if (data.battle && typeof data.battle === 'object' && state.mode === 'battle' && state.battle) state.battle = clone(data.battle);
         adventure.counters.item += 1;
         (adventure.acts ??= []).push(act(state, data));
         return state;
@@ -82,6 +97,8 @@ export const ADVENTURE_HANDLERS = {
             for (const field of ['target', 'chance', 'modifiers', 'sealed']) {
                 if (next[field] !== undefined) card[field] = clone(next[field]);
             }
+            if (next.edge === null) delete card.edge;
+            else if (text(next.edge)) card.edge = next.edge;
         }
         const last = state.turnSets?.[state.turnSets.length - 1];
         for (const card of list(last?.choices)) {

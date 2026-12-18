@@ -575,7 +575,13 @@ function drawEntriesOf(events, runId) {
             const turn = ev.data?.turn ?? ev.turn;
             const slot = ev.data?.slot ?? 'check';
             if (!Number.isInteger(turn) || typeof slot !== 'string' || !slot) continue;
-            out.push({ key: `${turn}:${slot}`, roll: ev.data.roll, sourceRunId: ev.data.sourceRunId || runId });
+            const sourceRunId = ev.data.sourceRunId || runId;
+            const pair = ev.data.pair;
+            if (Array.isArray(pair?.slots) && Array.isArray(pair?.rolls) && pair.slots.length === 2 && pair.rolls.every(Number.isInteger)) {
+                pair.slots.forEach((drawSlot, index) => out.push({ key: `${turn}:${drawSlot}`, roll: pair.rolls[index], sourceRunId }));
+                continue;
+            }
+            out.push({ key: `${turn}:${slot}`, roll: ev.data.roll, sourceRunId });
         }
         const draws = ev?.data?.draws;
         if (draws && typeof draws === 'object' && !Array.isArray(draws)) {

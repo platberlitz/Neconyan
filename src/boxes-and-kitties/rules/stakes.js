@@ -9,6 +9,7 @@ import {
     CHOICE_TEXT_MIN,
     FREE_ACTION_MAX_CHARS,
 } from './constants.js';
+import { activeEdge, primedModifiers } from './adventure.js';
 import { computeTarget } from './character.js';
 import { pickIndex, rollFor } from './dice.js';
 import { successChance } from './outcome.js';
@@ -25,6 +26,7 @@ import {
     STAKES,
     TIERS,
 } from './tables/v1.js';
+import { ADVENTURE_LOOT, ADVENTURE_LOOT_CHANCE } from './tables/adventure-v1.js';
 
 const RISK_INDEX = Object.fromEntries(RISKS.map((risk, index) => [risk, index]));
 const BAND_INDEX = Object.fromEntries(Object.keys(BANDS).map((band, index) => [band, index]));
@@ -205,6 +207,10 @@ export function drawLoot(ctx, draw) {
         const extra = table[pickIndex(rollFor(ctx.seed, ctx.campaignId, ctx.turn, `${slotBase}-c`), table.length)];
         if (extra.consumable) chosen = extra;
     }
+    if (state.adventure) {
+        const roll = rollFor(ctx.seed, ctx.campaignId, ctx.turn, `${slotBase}-a`);
+        if (roll <= ADVENTURE_LOOT_CHANCE) chosen = ADVENTURE_LOOT[(roll - 1) % ADVENTURE_LOOT.length];
+    }
     const item = JSON.parse(JSON.stringify(chosen));
     item.key = `i${ctx.turn}s${ctx.set}c${ctx.index}-${draw}`;
     if (item.damaged === undefined) item.damaged = false;
@@ -274,6 +280,7 @@ function choiceModifiers(choice, ctx) {
             if (entry && Number.isFinite(entry.value) && entry.value !== 0) extra.push(entry);
         }
     }
+    if (ctx.state?.adventure) extra.push(...primedModifiers(ctx.state, choice.skill));
     return extra;
 }
 
@@ -344,6 +351,8 @@ export function sealChoice(choice, ctx) {
     for (const key of ['npc', 'item', 'flagOnSuccess', 'flagOnFailure', 'source', 'affordance']) {
         if (choice[key] !== undefined && choice[key] !== null) out[key] = choice[key];
     }
+    const edge = state.adventure ? activeEdge(state) : null;
+    if (edge) out.edge = edge;
     return out;
 }
 

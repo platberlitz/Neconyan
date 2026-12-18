@@ -26,6 +26,8 @@ import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
 import { signatureFor } from './signature.js';
 import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
+import { EDGE_KEEP } from './tables/adventure-v1.js';
+import { activeEdge, activeWard } from './adventure.js';
 import { genreFor } from '../content/genres.js';
 import {
     battleContinues,
@@ -236,6 +238,9 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
     let familyDrawSource = null;
     let outcome = null;
     let outcomeList = [];
+    let edge = null;
+    let pair = null;
+    let ward = null;
 
     if (callout) {
         outcomeList = buildExplorationCalloutEffects({
@@ -245,17 +250,34 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             state,
         });
     } else if (rollRequired) {
-        const committed = game.committedDraws?.[`${state.turn}:${slot}`] ?? null;
-        if (committed && Number.isInteger(committed.roll)) {
-            roll = committed.roll;
-            familyDraw = true;
-            familyDrawSource = committed.sourceRunId ?? null;
-        } else {
-            roll = rollFor(game.seed, game.campaignId, state.turn, slot);
+        const draw = drawSlot => {
+            const committed = game.committedDraws?.[`${state.turn}:${drawSlot}`] ?? null;
+            if (committed && Number.isInteger(committed.roll)) {
+                familyDraw = true;
+                familyDrawSource ??= committed.sourceRunId ?? null;
+                return committed.roll;
+            }
+            return rollFor(game.seed, game.campaignId, state.turn, drawSlot);
+        };
+        roll = draw(slot);
+        edge = state.adventure ? activeEdge(state) : null;
+        if (edge) {
+            const slots = [slot, `${slot}:b`];
+            const rolls = [roll, draw(slots[1])];
+            const keep = EDGE_KEEP[edge];
+            roll = keep === 'lower' ? Math.min(...rolls) : Math.max(...rolls);
+            pair = { slots, rolls, keep };
         }
         outcome = bkOutcome(roll, choice.target, tier);
         const key = outcomeKey(outcome);
         outcomeList = [...consumedStatusEffects(state, choice.skill), ...(choice.sealed?.[key] ?? [])];
+        ward = state.adventure ? activeWard(state) : null;
+        if (ward) {
+            const at = outcomeList.findIndex(effect => effect?.type === 'doom' && effect.value > 0 && ['time', 'exposure'].includes(effect.source));
+            if (at < 0) ward = null;
+            else if (outcomeList[at].value > 1) outcomeList = outcomeList.map((effect, index) => (index === at ? { ...effect, value: effect.value - 1 } : effect));
+            else outcomeList = outcomeList.filter((_, index) => index !== at);
+        }
     }
 
     const first = resolveEffects(state, outcomeList, effectCtx);
@@ -307,6 +329,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             modifiers: choice.modifiers,
             roll,
             tier,
+            ...(pair ? { dice: pair.rolls, edge } : {}),
         });
         events.push(event('roll.resolved', state.turn, {
             turn: state.turn,
@@ -318,6 +341,8 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             skill: choice.skill,
             fallback: choice.source === 'fallback',
             ...(check ? { check } : {}),
+            ...(pair ? { pair } : {}),
+            ...(ward ? { ward } : {}),
             ...(familyDraw ? { familyDraw: true, ...(familyDrawSource ? { sourceRunId: familyDrawSource } : {}) } : {}),
         }));
     }

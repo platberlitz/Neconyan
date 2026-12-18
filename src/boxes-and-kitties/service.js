@@ -116,6 +116,7 @@ import { buildCharacter, CharacterError } from './rules/character.js';
 import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
+import { actOnItem, resealOffered } from './rules/items.js';
 import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
 import { sheetSummary } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
@@ -2741,6 +2742,28 @@ export async function enableAdventure(accountRoot, id, body) {
     };
     const { result, view } = await play(accountRoot, id, command, body);
     return { status: 200, body: { seq: view.state.seq, enabled: true, duplicate: Boolean(result.duplicate), state: view.state } };
+}
+
+// A quick item action between turns: free of a turn, rolls nothing, and
+// seals the offered cards again when their odds moved.
+export async function useItem(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        if (!state.adventure) throw new PlayError(409, 'adventure_off', 'This campaign plays without the adventure rules.');
+        if ((state.adventure.requests || []).includes(input.requestId)) return { duplicate: true, events: [] };
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
+            throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
+        }
+        const acted = actOnItem(state, game, input);
+        const resealed = resealOffered(tm.applyPreview(state, acted.events, game.at), game);
+        return { events: resealed ? [...acted.events, resealed] : acted.events, outcome: acted.outcome };
+    };
+    const { result, view } = await play(accountRoot, id, command, body);
+    return {
+        status: 200,
+        body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
+    };
 }
 
 export async function getBattle(accountRoot, id) {
