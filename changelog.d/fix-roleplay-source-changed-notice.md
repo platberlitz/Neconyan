@@ -1,1 +1,0 @@
-A reply that fails because a character card, group or chat was edited outside Neconyan now points you to **Settings** → **Account & data** → **Import & Restore** → **Repair transferred data** instead of saying the chat changed and to try again.
