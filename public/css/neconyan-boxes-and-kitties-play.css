@@ -160,6 +160,7 @@ body.reduced-motion #bk-root .bk-theatre .bk-dt-pair::after { animation: none; }
 #bk-root .bk-talk-dots i:nth-child(2) { --bk-dot-delay: 150ms; }
 #bk-root .bk-talk-dots i:nth-child(3) { --bk-dot-delay: 300ms; }
 #bk-root .bk-talk-line .bk-seal { font-size: 0.9375rem; }
+#bk-root .bk-talk .bk-plaques > .bk-talk-line { min-height: 56px; }
 #bk-root .bk-talk-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
 #bk-root .bk-talk-actions .bk-button { justify-content: center; width: 100%; min-height: 44px; margin: 0; }
 #bk-root .bk-talk-end { margin: 0; padding: 0.5rem 0.625rem; border-left: 3px solid var(--bk-accent-line); border-radius: 6px; background: var(--bk-page); font-weight: 600; }
