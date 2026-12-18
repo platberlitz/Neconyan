@@ -13,16 +13,16 @@ export function mountRoleplayRecovery(container) {
     const prevention = document.createElement('p');
     prevention.textContent = 'For future transfers, use Import Folder or Import Backup ZIP instead of copying files into a running installation.';
     const actions = document.createElement('div'); actions.className = 'sb-import-action-row';
-    const button = text => {
-        const element = document.createElement('button'); element.type = 'button'; element.className = 'menu_button'; element.textContent = text;
+    const button = (text, primary = false) => {
+        const element = document.createElement('button'); element.type = 'button'; element.className = primary ? 'menu_button menu_button_primary' : 'menu_button'; element.textContent = text;
         element.style.minHeight = '44px';
         return element;
     };
     // The shared menu-button display rule overrides the browser's hidden attribute.
     const visible = (element, value) => { element.hidden = !value; element.style.display = value ? '' : 'none'; };
     const check = button('Check transferred data');
-    const repair = button('Back up and repair'); visible(repair, false);
-    const reload = button('Reload repaired account'); visible(reload, false);
+    const repair = button('Back up and repair', true); visible(repair, false);
+    const reload = button('Reload repaired account', true); visible(reload, false);
     const status = document.createElement('div'); status.setAttribute('role', 'status'); status.style.whiteSpace = 'pre-line'; status.style.overflowWrap = 'anywhere';
     actions.append(check, repair, reload); card.append(title, description, prevention, actions, status); container.append(card);
     let report;
