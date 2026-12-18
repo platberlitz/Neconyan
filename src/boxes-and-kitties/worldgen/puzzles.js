@@ -132,10 +132,11 @@ function wordText(errors, where, value, max, min = 1) {
 /**
  * Builds up to four puzzle leads for a world.
  * @param {object} sealed the world's sealed part (acts, cast, locations, facts, flags)
- * @param {{seed?: string, words?: object[]|null, count?: number}} [options]
+ * @param {{seed?: string, words?: object[]|null, count?: number, ids?: string[]|null, usedFacts?: string[]}} [options]
+ *   ids name the leads (default pz-1, pz-2, ...); usedFacts are facts other leads already teach.
  * @returns {{puzzles: object[], errors: string[]}}
  */
-export function buildPuzzles(sealed, { seed = null, words = null, count = PUZZLES_MAX } = {}) {
+export function buildPuzzles(sealed, { seed = null, words = null, count = PUZZLES_MAX, ids = null, usedFacts: taken = [] } = {}) {
     const errors = [];
     const key = seed ?? worldPuzzleSeed(sealed);
     const acts = Array.isArray(sealed?.acts) ? sealed.acts : [];
@@ -147,12 +148,12 @@ export function buildPuzzles(sealed, { seed = null, words = null, count = PUZZLE
     const wordList = Array.isArray(words) ? words : [];
     if (wordList.length > PUZZLES_MAX) errors.push('puzzles:count');
     const used = new Set();
-    const usedFacts = new Set();
+    const usedFacts = new Set(taken);
     const puzzles = [];
     for (let n = 0; n < Math.min(count, PUZZLES_MAX); n += 1) {
         const word = wordList[n] && typeof wordList[n] === 'object' ? wordList[n] : null;
         const where = `puzzles.${n}`;
-        const id = `pz-${n + 1}`;
+        const id = ids?.[n] ?? `pz-${n + 1}`;
         const actN = Number.isInteger(word?.act) ? word.act : PUZZLE_ACT_ORDER[n];
         const act = acts.find(entry => entry?.n === actN);
         const locations = (act?.locations ?? []).filter(location => places.has(location));

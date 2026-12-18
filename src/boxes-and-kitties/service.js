@@ -121,6 +121,8 @@ import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
 import { talkSecrets, typedTopics } from './rules/dialogue.js';
 import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
 import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
+import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, puzzleDraftModule, stockPlayPuzzle } from './modules/puzzle-draft.js';
+import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
 import { sheetSummary } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
@@ -3041,7 +3043,59 @@ export async function reroll(accountRoot, id, body) {
 
 export async function advance(accountRoot, id, body) {
     const { view, jobId } = await play(accountRoot, id, tm.advance, body);
+    // The new act may add one lead written in play; it lands later and never holds the table.
+    if (view.state.adventure) draftPlayPuzzle(rootFor(accountRoot), id);
     return { status: 200, body: { seq: view.state.seq, state: view.state, jobId } };
+}
+
+// Leads being drafted for a new act, one per campaign.
+const puzzleDrafts = new Map();
+
+/**
+ * Plants the lead a new act may add (plan 5.4): code plans it by a recorded
+ * draw, one model call (at most PUZZLE_DRAFT_TIMEOUT_MS) writes its words,
+ * and with no model, a slow one or a draft that fails its checks, the same
+ * lead is written with stock words. It lands once, while the act is the one
+ * it was planned for.
+ */
+function draftPlayPuzzle(root, id) {
+    const key = streamKey(root, id);
+    if (puzzleDrafts.has(key) || isCampaignFenced(root, id)) return puzzleDrafts.get(key) ?? null;
+    let loaded;
+    try {
+        loaded = loadCampaign(root, id);
+    } catch {
+        return null;
+    }
+    const world = readWorld(loaded.dir);
+    const game = gameFor(loaded, world, now(), root);
+    const plan = planPlayPuzzle(loaded.state, game);
+    if (!plan) return null;
+    const promise = talkModelStep(root, id, 'turnChecks', async (jobContext, narrator) => {
+        const step = await runBkModelStep(jobContext, {
+            module: puzzleDraftModule,
+            ctx: { plan, world, title: loaded.campaign.title ?? '', summary: loaded.state.summary?.text ?? '' },
+            binding: narrator.binding,
+            generate: narrator.generate,
+            namespace: `bk-puzzle-draft:${id}:${plan.id}`,
+            allowRetry: false,
+        });
+        return step.source === 'model' && step.value?.def ? step.value.def : null;
+    }, { attemptTimeoutMs: PUZZLE_DRAFT_TIMEOUT_MS, deadlineAt: Date.now() + PUZZLE_DRAFT_TIMEOUT_MS })
+        .then(written => withLock(campaignLockKey(root, id), () => {
+            const def = written ?? stockPlayPuzzle(plan, world);
+            if (!def || isCampaignFenced(root, id)) return;
+            const fresh = openLive(root, id, { write: true });
+            const { state } = fresh;
+            if (state.status !== 'active' || state.act !== plan.act || state.adventure?.puzzles?.[plan.id]) return;
+            if (playLeads(state, plan.act).length >= PUZZLES_ADDED_PER_ACT) return;
+            const next = commitEvents(root, id, state, [playPuzzleEvent(plan, def, written ? 'model' : 'stock')], { at: now(), campaign: fresh.campaign });
+            publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state: next }, world) });
+        }))
+        .catch(() => undefined)
+        .finally(() => puzzleDrafts.delete(key));
+    puzzleDrafts.set(key, promise);
+    return promise;
 }
 
 export async function forfeit(accountRoot, id, body) {
@@ -6736,7 +6790,7 @@ export const testing = Object.freeze({
         return waitForTactics(rootFor(accountRoot), id);
     },
     async idle() {
-        while (talkReplyWork.size) await Promise.allSettled([...talkReplyWork]);
+        while (talkReplyWork.size || puzzleDrafts.size) await Promise.allSettled([...talkReplyWork, ...puzzleDrafts.values()]);
         return runner.idle();
     },
     // Waits for the Written replies still being drafted, and nothing else.
