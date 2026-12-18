@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261218-bk-talk-and-leads-at-table';
+        style.href = 'css/mewmory.css?v=20261219-bk-ui-polish-batch-one';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
