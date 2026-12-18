@@ -380,6 +380,7 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 }
 @media (max-width: 768px) {
   #bk-root:is([data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-table-view .bk-stage :is(.bk-crest, .bk-caption) { bottom: 0.5rem; }
+  #bk-root .bk-topbar > .bk-badge { display: block; min-width: 0; overflow: hidden; line-height: calc(1.5rem - 2px); text-overflow: ellipsis; }
   #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript:has(> .bk-table-notice:not(:empty)) { overflow: hidden; }
   #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript > .bk-table-notice { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
   #bk-root .bk-aside-box { width: 100%; }

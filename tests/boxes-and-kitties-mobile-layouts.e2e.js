@@ -646,3 +646,46 @@ for (const phone of [true, false]) {
         expect(geo.scrollHeight).toBeLessThanOrEqual(geo.clientHeight + 2);
     });
 }
+
+for (const phone of [true, false]) {
+    test(`${phone ? 'phone' : 'desktop'} table stays inside the screen while art is drawing`, async ({ app }, info) => {
+        test.setTimeout(phone ? 420000 : 240000);
+        const { page } = await openAccount(app, { phone });
+        await page.route(url => /\/api\/boxes-and-kitties\/campaigns\/[^/]+$/.test(url.pathname), async route => {
+            if (route.request().method() !== 'GET') return route.continue();
+            const response = await route.fetch();
+            const body = await response.json();
+            body.artJobs = { ...(body.artJobs || {}), pendingCount: 2 };
+            await route.fulfill({ response, json: body });
+        });
+        await openMode(page);
+        await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
+        await waitForChoices(page);
+        const badge = page.locator(`${ROOT} .bk-topbar [data-bk-art-progress]`);
+        for (const preset of phone ? PHONE_GAME_PRESETS : ['phantom-stage']) {
+            await pickPresetAndReturn(page, phone, preset);
+            await expect(badge).toBeVisible();
+            await expect(badge).toHaveText('Drawing art (2)');
+            const fit = await page.evaluate(() => {
+                const view = document.querySelector('#bk-root .bk-table-view');
+                const bar = view.querySelector('.bk-topbar');
+                const menu = bar.querySelector('.bk-menu-button').getBoundingClientRect();
+                return {
+                    docOverflowX: document.documentElement.scrollWidth - innerWidth,
+                    viewWidth: Math.round(view.getBoundingClientRect().width),
+                    viewOverflowX: view.scrollWidth - view.clientWidth,
+                    barOverflowX: bar.scrollWidth - bar.clientWidth,
+                    menuRight: Math.round(menu.right),
+                    width: innerWidth,
+                };
+            });
+            const detail = `${preset} ${JSON.stringify(fit)}`;
+            expect(fit.docOverflowX, detail).toBeLessThanOrEqual(0);
+            expect(fit.viewOverflowX, detail).toBeLessThanOrEqual(0);
+            expect(fit.barOverflowX, detail).toBeLessThanOrEqual(0);
+            expect(fit.menuRight, detail).toBeLessThanOrEqual(fit.width);
+            if (phone) expect(fit.viewWidth, detail).toBe(fit.width);
+        }
+        await saveScreen(page, info, `${phone ? 'phone' : 'desktop'}-art-badge-topbar`);
+    });
+}
