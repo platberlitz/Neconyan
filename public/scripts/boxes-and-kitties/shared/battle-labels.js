@@ -89,7 +89,6 @@ const ACTOR_ICONS = Object.freeze({
 
 const HARM_WORDS = Object.freeze({ light: 'Light', solid: 'Solid', heavy: 'Heavy', deadly: 'Deadly' });
 const STANCE_WORDS = Object.freeze({ balanced: 'Balanced', aggressive: 'Aggressive', protective: 'Protective', supportive: 'Supportive' });
-const POOL_WORDS = Object.freeze({ health: 'Health', resolve: 'Composure', stamina: 'Stamina' });
 const FRAME_CARD_ICONS = Object.freeze({
     showdown: { strike: 'fa-comment-dots', defend: 'fa-scale-balanced', reposition: 'fa-compass' },
     chase: { strike: 'fa-person-running', defend: 'fa-shoe-prints', reposition: 'fa-route' },
@@ -104,7 +103,6 @@ export const intentIcon = (kind, frame = 'fight') => (frame === 'showdown' ? SHO
 export const intentWord = (kind, frame = 'fight') => (frame === 'showdown' ? SHOWDOWN_INTENTS[kind] ?? 'Acts' : frame === 'chase' ? CHASE_INTENTS[kind] ?? 'Moves' : INTENT_WORDS[kind] ?? 'Acts');
 export const harmWord = band => HARM_WORDS[band] ?? '';
 export const stanceWord = stance => STANCE_WORDS[stance] ?? 'Balanced';
-export const poolLabel = (pool, frame = null) => (frame ? frameCopy(frame).pool : POOL_WORDS[pool] ?? 'Health');
 export const guardLabel = (frame = 'fight') => frameCopy(frame).guard;
 
 export function chaseLeadText(lead) {

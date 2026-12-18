@@ -461,11 +461,6 @@ export function startTalk(state, game, card, say) {
     };
 }
 
-/** The key a written reply is fetched and matched under: one exchange of one campaign state. */
-export function replyKey(state, choiceId) {
-    return `${state.seq}:${choiceId ?? 'typed'}`;
-}
-
 function drawRoll(state, game, slot, draws) {
     const committed = game.committedDraws?.[`${state.turn}:${slot}`] ?? null;
     if (committed && Number.isInteger(committed.roll)) {
@@ -513,13 +508,6 @@ function checkedRoll(state, game, card, choiceId, slot) {
         ...(draws.family ? { familyDraw: true, ...(draws.source ? { sourceRunId: draws.source } : {}) } : {}),
     };
     return { roll, outcome, check, event: event('roll.resolved', state.turn, data) };
-}
-
-function writtenReply(game, key) {
-    const written = game.dialogueReply;
-    if (!written || written.key !== key || typeof written.text !== 'string') return null;
-    const text = written.text.trim();
-    return text && text.length <= TALK_REPLY_MAX ? text : null;
 }
 
 function pick(lines, state, name) {
@@ -586,7 +574,6 @@ function replyContext(state, game, topic, { outcome = null, won = true } = {}) {
  */
 export function talkExchange(state, game, topic, { card = null, choiceId = null, typed = null } = {}) {
     const talk = state.adventure.talk;
-    const key = replyKey(state, choiceId);
     if (topic.kind === 'leave') {
         const ended = endEvents(state, game, { reason: 'left', ...(choiceId ? { choiceId } : {}) });
         return {
@@ -642,9 +629,9 @@ export function talkExchange(state, game, topic, { card = null, choiceId = null,
             solved = moved.events.some(entry => entry.type === 'puzzle.advanced' && entry.data?.solved === true);
         }
     }
+    // The authored gist goes on the record with the line; a Written reply follows it (service.js).
     const replyCtx = replyContext(state, game, topic, { outcome: rolled?.outcome ?? null, won });
-    const written = writtenReply(game, key);
-    const reply = { text: written ?? replyCtx.gist, source: written ? 'model' : 'gist' };
+    const reply = { text: replyCtx.gist, source: 'gist' };
     add([event('dialogue.replied', state.turn, { topic: topic.id, text: reply.text, source: reply.source, exchange: talk.exchange + 1 })]);
     const closed = closeOrOffer(events, after, game, { solved });
     const ruling = rolled ? {
@@ -671,7 +658,6 @@ export function talkExchange(state, game, topic, { card = null, choiceId = null,
             outcome: rolled?.outcome ?? null,
             reply,
             ended: closed.ended,
-            key,
             replyCtx,
         },
     };

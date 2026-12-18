@@ -1167,6 +1167,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             next.save?.canSave ? 'cansave' : 'nosave',
             next.save?.canLoad ? 'canload' : 'noload',
             next.state.castPriority || '',
+            next.state.adventure?.writing,
         ].join(':');
         const sameState = stateKey === renderedStateKey;
         view = next;

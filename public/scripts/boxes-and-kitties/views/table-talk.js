@@ -23,6 +23,7 @@ export function createTalk(ctx) {
     let setKey = '';
     const view = () => ctx.getView();
     const live = () => view().state.adventure?.talk || null;
+    const writing = () => view().state.adventure?.writing;
 
     function row(talks, locked, choose) {
         const chips = talks.map(chip => {
@@ -117,7 +118,7 @@ export function createTalk(ctx) {
         const gone = last.reason === 'patience' && held?.npc === last.npc ? held : null;
         return h('div', { class: 'bk-talk', dataset: { bkEnded: last.reason || 'left' } }, [
             head(name, gone && pips(0, gone.max, { from: 0, to: Math.max(1, gone.patience) })),
-            entry && log(last.npc, { ...entry, label: entry.label || said }),
+            entry && log(last.npc, { ...entry, label: entry.label || said, reply: !writing() && entry.reply }),
             h('p', { class: 'bk-talk-end', role: 'status', text: endedLine(last.reason, name) }),
         ]);
     }
@@ -133,15 +134,17 @@ export function createTalk(ctx) {
         const offered = state.choices?.offered || [];
         const leave = offered.find(choice => choice.kind === 'leave');
         const locked = Boolean(pending);
-        const reply = pending ? '' : last?.reply || '';
+        const wait = pending || writing();
+        const reply = wait ? '' : last?.reply || '';
         if (focusKey !== talk.npc + reply) {
+            if (reply && focusKey) ctx.say(reply);
             focusKey = talk.npc + reply;
             ctx.focus(beatsForLines([{ tag: 'say', speaker: talk.npc, text: reply || name }], '', view())[0] || null);
         }
         const node = h('div', { class: 'bk-talk', dataset: { bkPending: String(locked) } }, [
             head(name, pips(talk.patience, talk.max, lost?.exchange === talk.exchange && lost)),
-            last && log(talk.npc, { ...last, label: last.label || said }),
-            pending && h('p', { class: 'bk-talk-wait', role: 'status' }, [
+            last && log(talk.npc, { ...last, label: last.label || said, reply }),
+            wait && h('p', { class: 'bk-talk-wait', role: 'status' }, [
                 h('strong', { 'data-i18n-ignore': 'true', text: name }),
                 h('span', { text: 'Thinking' }),
                 h('span', { class: 'bk-talk-dots', 'aria-hidden': 'true' }, [h('i'), h('i'), h('i')]),

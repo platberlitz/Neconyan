@@ -654,6 +654,7 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
     );
     const job = runner.liveFor(streamKey(root, id));
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
+    if (view.state.adventure && talkWriting(root, id, loaded.state)) view.state.adventure.writing = true;
     const openingPending = isOpeningPending(root, id, loaded.state);
     const progress = progressFor(root, id);
     view.storyteller = { notice: storytellerNotice(root, id, loaded.state, openingPending), openingPending, progress };
@@ -2638,6 +2639,37 @@ async function adjudicateFreeActionForChoose(root, id, body, decision, concurren
 
 // ------------------------------------------------------------ conversations
 
+// Written replies drafted after their exchange is on the record, one per
+// campaign (the newest exchange's), keyed by the campaign stream; every
+// draft still running, stale ones included, is in talkReplyWork.
+const talkReplies = new Map();
+const talkReplyWork = new Set();
+
+/** True while a late written reply still belongs where it would land: the same exchange of the talk, or the talk it just ended. */
+function replyLands(state, job) {
+    if (!job || job.abandoned || state?.status !== 'active' || state.turn !== job.turn) return false;
+    const talk = state.adventure?.talk;
+    const last = state.adventure?.lastTalk;
+    const open = Boolean(talk) && talk.npc === job.npc && talk.exchange === job.exchange;
+    const ended = !talk && last?.npc === job.npc && last.exchanges === job.exchange && state.phase === 'narrating';
+    return (open || ended) && (talk ?? last).log?.at(-1)?.topic === job.topic;
+}
+
+function talkWriting(root, id, state) {
+    return replyLands(state, talkReplies.get(streamKey(root, id)));
+}
+
+/**
+ * A request sent before a late reply landed still names the same exchange:
+ * when only written replies came after its seq, it is read at the current one.
+ */
+function talkSeq(loaded, body) {
+    const seq = loaded.state.seq;
+    if (!Number.isInteger(body?.seq) || body.seq >= seq || loaded.state.mode !== 'dialogue') return body;
+    const since = describeChangesSince(eventsPath(loaded.dir), loaded.campaign.id, { fromSeq: body.seq, toSeq: seq, allowed: ['dialogue.replied'] });
+    return since.compatible && since.types.length ? { ...body, seq } : body;
+}
+
 // The campaign as a conversation line will see it, or null when it is not
 // talking (or has moved on): the locked command then answers.
 function talkSnapshot(root, id, body) {
@@ -2650,7 +2682,7 @@ function talkSnapshot(root, id, body) {
     }
     const { state } = loaded;
     if (state.status !== 'active' || state.mode !== 'dialogue' || !state.adventure?.talk) return null;
-    if (state.phase !== 'awaiting-choice' || body?.seq !== state.seq) return null;
+    if (state.phase !== 'awaiting-choice' || talkSeq(loaded, body).seq !== state.seq) return null;
     const world = readWorld(loaded.dir);
     return { loaded, state, world, game: gameFor(loaded, world, now(), root) };
 }
@@ -2705,39 +2737,77 @@ async function talkAdjudication(root, id, snap, rawText) {
 }
 
 /**
- * The written reply for the exchange this request will make, asked for before
- * the lock (at most DIALOGUE_REPLY_TIMEOUT_MS). Quick replies, no model, a
- * slow model or a reply that fails its checks all leave null: the authored
- * gist is then used, so a conversation never waits on Retry.
+ * The written reply job an exchange earns, or null: Quick replies, a
+ * repeated request, Leave and lines with no authored reply never ask a model.
  */
-async function writtenTalkReply(root, id, snap, body, adjudication) {
-    if (normaliseStorySettings(snap.state.table?.story).dialogueReplies === 'quick') return null;
-    let preview;
-    try {
-        preview = tm.choose(snap.state, { ...snap.game, freeActionAdjudication: adjudication }, body);
-    } catch {
-        return null;
-    }
-    const ctx = preview?.dialogue?.replyCtx;
-    const key = preview?.dialogue?.key;
-    if (!ctx || !key) return null;
-    const gist = String(ctx.gist ?? '').toLowerCase();
-    const secrets = talkSecrets(snap.state).filter(name => !gist.includes(name.toLowerCase()));
-    return talkModelStep(root, id, 'story', async (jobContext, narrator) => {
+function talkReplyJob(state, result) {
+    const dialogue = result?.dialogue;
+    if (result?.duplicate || !dialogue?.replyCtx || dialogue.reply?.source !== 'gist') return null;
+    if (normaliseStorySettings(state.table?.story).dialogueReplies === 'quick') return null;
+    const after = result.after ?? state;
+    const talk = after.adventure?.talk ?? after.adventure?.lastTalk;
+    const exchange = after.adventure?.talk ? talk.exchange : talk?.exchanges;
+    if (!talk || !Number.isInteger(exchange)) return null;
+    const gist = String(dialogue.replyCtx.gist ?? '').toLowerCase();
+    const secrets = talkSecrets(after).filter(name => !gist.includes(name.toLowerCase()));
+    const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx: { ...dialogue.replyCtx, secrets }, abandoned: false, promise: null };
+    // A line that ended the campaign has nowhere left to land a reply.
+    return replyLands(after, job) ? job : null;
+}
+
+/**
+ * Lands a written reply under the lock when its exchange is still the one on
+ * the table, then tells open tables. A stale, slow or failed reply leaves the
+ * authored gist, which was already committed with the exchange.
+ */
+function landTalkReply(root, id, job, text) {
+    const key = streamKey(root, id);
+    return withLock(campaignLockKey(root, id), () => {
+        if (talkReplies.get(key) === job) talkReplies.delete(key);
+        if (job.abandoned || isCampaignFenced(root, id)) return;
+        let loaded;
+        try {
+            loaded = openLive(root, id, { write: true });
+        } catch {
+            return;
+        }
+        if (!replyLands(loaded.state, job)) return;
+        const world = readWorld(loaded.dir);
+        let state = loaded.state;
+        if (typeof text === 'string' && text) {
+            const data = { topic: job.topic, text, source: 'model', exchange: job.exchange, npc: job.npc };
+            state = commitEvents(root, id, state, [{ type: 'dialogue.replied', turn: state.turn, data }], { at: now(), campaign: loaded.campaign });
+        }
+        publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
+    });
+}
+
+/**
+ * Asks for the written reply after the exchange committed (at most
+ * DIALOGUE_REPLY_TIMEOUT_MS), so a line never waits on the model.
+ */
+function writeTalkReply(root, id, job) {
+    job.promise = talkModelStep(root, id, 'story', async (jobContext, narrator) => {
         const step = await runBkModelStep(jobContext, {
             module: dialogueReplyModule,
-            ctx: { ...ctx, secrets },
+            ctx: job.ctx,
             binding: narrator.binding,
             generate: narrator.generate,
-            namespace: `bk-talk:${id}:${snap.state.seq}`,
+            namespace: `bk-talk:${id}:${job.seq}`,
             allowRetry: false,
         });
-        return step.source === 'model' && typeof step.value === 'string' ? { key, text: step.value } : null;
-    }, { attemptTimeoutMs: DIALOGUE_REPLY_TIMEOUT_MS, deadlineAt: Date.now() + DIALOGUE_REPLY_TIMEOUT_MS });
+        return step.source === 'model' && typeof step.value === 'string' ? step.value : null;
+    }, { attemptTimeoutMs: DIALOGUE_REPLY_TIMEOUT_MS, deadlineAt: Date.now() + DIALOGUE_REPLY_TIMEOUT_MS })
+        .then(text => landTalkReply(root, id, job, text))
+        .catch(() => landTalkReply(root, id, job, null))
+        .catch(() => undefined)
+        .finally(() => talkReplyWork.delete(job.promise));
+    talkReplyWork.add(job.promise);
+    return job.promise;
 }
 
 /** What the browser hears about one exchange; the reply context and its key stay here. */
-function publicExchange(dialogue) {
+function publicExchange(dialogue, writing = false) {
     if (!dialogue || typeof dialogue !== 'object') return null;
     return {
         npc: String(dialogue.npc ?? ''),
@@ -2745,7 +2815,9 @@ function publicExchange(dialogue) {
         kind: typeof dialogue.kind === 'string' ? dialogue.kind : null,
         ...(Number.isInteger(dialogue.cost) ? { cost: dialogue.cost } : {}),
         outcome: dialogue.outcome ?? null,
-        reply: dialogue.reply ? { text: String(dialogue.reply.text ?? ''), source: dialogue.reply.source === 'model' ? 'model' : 'gist' } : null,
+        // While a Written reply is on its way the browser shows the person thinking.
+        reply: dialogue.reply && !writing ? { text: String(dialogue.reply.text ?? ''), source: dialogue.reply.source === 'model' ? 'model' : 'gist' } : null,
+        ...(writing ? { writing: true } : {}),
         ended: dialogue.ended ?? null,
         ...(dialogue.started ? { started: true, patience: dialogue.patience } : {}),
         ...(dialogue.item ? { item: { result: String(dialogue.item.result ?? ''), line: dialogue.item.line ?? null } } : {}),
@@ -2754,10 +2826,29 @@ function publicExchange(dialogue) {
 
 async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
     const adjudication = isFreeAction ? await talkAdjudication(root, id, snap, body.freeAction.trim()) : null;
-    const dialogueReply = await writtenTalkReply(root, id, snap, body, adjudication);
-    const command = (state, game, input) => tm.choose(state, { ...game, freeActionAdjudication: adjudication, dialogueReply }, input);
-    const { result, view, jobId } = await play(accountRoot, id, command, body);
-    const dialogue = publicExchange(result.dialogue);
+    const key = streamKey(root, id);
+    // With no storyteller to write it, the authored gist is the reply and nobody is shown thinking.
+    const canWrite = normaliseStorySettings(snap.state.table?.story).dialogueReplies !== 'quick'
+        && Boolean((await resolveNarrator(root, 'story')).narrator);
+    let job = null;
+    // The exchange commits with its authored gist and answers at once; a
+    // Written reply follows as a dialogue.replied pushed to open tables.
+    const command = (state, game, input, loaded) => {
+        const result = tm.choose(state, { ...game, freeActionAdjudication: adjudication }, talkSeq(loaded, input));
+        job = canWrite ? talkReplyJob(state, result) : null;
+        if (job) talkReplies.set(key, job);
+        return result;
+    };
+    let played;
+    try {
+        played = await play(accountRoot, id, command, body);
+    } catch (error) {
+        if (job && talkReplies.get(key) === job) talkReplies.delete(key);
+        throw error;
+    }
+    const { result, view, jobId } = played;
+    if (job) writeTalkReply(root, id, job);
+    const dialogue = publicExchange(result.dialogue, Boolean(job));
     return {
         status: 202,
         body: { seq: view.state.seq, ruling: result.ruling ?? null, duplicate: Boolean(result.duplicate), ...(dialogue ? { dialogue } : {}), state: view.state, jobId },
@@ -2887,7 +2978,7 @@ export async function useItem(accountRoot, id, body) {
         if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
         if (!state.adventure) throw new PlayError(409, 'adventure_off', 'This campaign plays without the adventure rules.');
         if ((state.adventure.requests || []).includes(input.requestId)) return { duplicate: true, events: [] };
-        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        if (talkSeq(loaded, input).seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
         if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
             throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
         }
@@ -6633,8 +6724,13 @@ export const testing = Object.freeze({
     tactics(accountRoot, id) {
         return waitForTactics(rootFor(accountRoot), id);
     },
-    idle() {
+    async idle() {
+        while (talkReplyWork.size) await Promise.allSettled([...talkReplyWork]);
         return runner.idle();
+    },
+    // Waits for the Written replies still being drafted, and nothing else.
+    async replies() {
+        while (talkReplyWork.size) await Promise.allSettled([...talkReplyWork]);
     },
     // Sets the stall timeout (ms) used to abort hung jobs; null restores the 300 s default.
     setStallTimeoutMs(ms) {
@@ -6678,6 +6774,9 @@ export const testing = Object.freeze({
         resetRecoveryMemo();
         jobFaults.clear();
         tacticJobs.clear();
+        // A restarted process holds no reply in flight: the committed gist stays.
+        for (const job of talkReplies.values()) job.abandoned = true;
+        talkReplies.clear();
         storytellerNotices.clear();
         sideNotices.clear();
         jobProgress.clear();

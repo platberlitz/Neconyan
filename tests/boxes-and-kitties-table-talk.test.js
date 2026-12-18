@@ -285,6 +285,45 @@ describe('Boxes & Kitties conversation', () => {
         t.view = viewOf({ seq: 31, mode: 'exploration' });
         expect(t.draw()).toBe(null);
     });
+
+    test('a Written reply that follows its line: the person thinks with the lines open, then the reply lands and is read out', async () => {
+        const t = harness(viewOf());
+        t.draw().querySelector('[data-choice-id="t3d0l1"]').click();
+        const asked = { topic: 't3d0l1', kind: 'ask', label: 'Ask Ada Marsh what is going on here', reply: 'She shrugs at the paperwork.', outcome: null };
+        const writing = viewOf({ seq: 22, patience: 2, lines: [asked] }).state;
+        writing.adventure.writing = true;
+        t.release({ seq: 22, ruling: null, dialogue: { npc: 'ada', reply: null, writing: true, ended: null }, state: writing });
+        await settle();
+        expect(t.said).toEqual(['']);
+        const thinking = t.draw();
+        expect(thinking.dataset.bkPending).toBe('false');
+        expect(texts(thinking, '.bk-talk-wait span')[0]).toBe('Thinking');
+        expect(thinking.querySelector('.bk-spoken-line').textContent).toContain('Ask Ada Marsh what is going on here');
+        expect(thinking.querySelector('.bk-say')).toBe(null);
+        expect(thinking.querySelectorAll('.bk-talk-line').every(entry => !entry.disabled)).toBe(true);
+        t.view = viewOf({ seq: 23, patience: 2, lines: [{ ...asked, reply: 'Ada taps the logbook. \'Nothing, and that is the trouble.\'' }] });
+        const landed = t.draw();
+        expect(landed.querySelector('.bk-talk-wait')).toBe(null);
+        expect(landed.querySelector('.bk-say').textContent).toContain('Nothing, and that is the trouble.');
+        expect(t.said.at(-1)).toBe('Ada taps the logbook. \'Nothing, and that is the trouble.\'');
+        expect(t.focus.at(-1)).toMatchObject({ speakerId: 'ada', text: 'Ada taps the logbook. \'Nothing, and that is the trouble.\'' });
+    });
+
+    test('the line that ended a talk keeps its reply back until the Written one lands', () => {
+        const t = harness(viewOf({ patience: 1, max: 3 }));
+        t.draw();
+        const ended = reply => {
+            const view = viewOf({ seq: 30, mode: 'exploration', phase: 'narrating', lastTalk: { npc: 'ada', name: 'Ada Marsh', exchanges: 2, reason: 'patience', lines: [{ topic: 'lead-pz-1', kind: 'ask', label: 'Ask Ada Marsh what it would take', reply, outcome: null }] } });
+            return view;
+        };
+        t.view = ended('Ada turns back to her paperwork.');
+        t.view.state.adventure.writing = true;
+        const waiting = t.draw();
+        expect(waiting.querySelector('.bk-say')).toBe(null);
+        expect(waiting.querySelector('.bk-spoken-line').textContent).toContain('Ask Ada Marsh what it would take');
+        t.view = ended('Ada sighs. \'Come back with proof.\'');
+        expect(t.draw().querySelector('.bk-say').textContent).toContain('Come back with proof.');
+    });
 });
 
 describe('Boxes & Kitties bag Show for a person', () => {

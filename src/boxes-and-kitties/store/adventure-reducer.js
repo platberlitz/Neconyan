@@ -248,7 +248,14 @@ export const ADVENTURE_HANDLERS = {
     },
     'dialogue.replied'(state, data) {
         const talk = state.adventure?.talk;
-        if (!talk) return state;
+        const closed = state.adventure?.lastTalk;
+        if (text(data.npc) && data.npc !== (talk ?? closed)?.npc) return state;
+        if (!talk) {
+            // A written reply to the line that ended the talk lands on the talk just closed.
+            const entry = closed?.log?.at(-1);
+            if (entry && Number.isInteger(data.exchange) && data.exchange === closed.exchanges && entry.topic === data.topic) entry.reply = String(data.text ?? '');
+            return state;
+        }
         // A reply for an exchange that has already moved on is kept off the table.
         if (Number.isInteger(data.exchange) && data.exchange !== talk.exchange) return state;
         talk.reply = { topic: text(data.topic), text: String(data.text ?? ''), source: data.source === 'model' ? 'model' : 'gist' };

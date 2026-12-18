@@ -6,14 +6,13 @@ import path from 'node:path';
 import express from 'express';
 
 import { router } from '../src/endpoints/boxes-and-kitties.js';
-import { testing } from '../src/boxes-and-kitties/service.js';
+import { subscribe, testing } from '../src/boxes-and-kitties/service.js';
 import {
     availableTopics,
     BANTER_PER_PERSON,
     dialogueFor,
     matchTypedTopic,
     offerTopics,
-    replyKey,
     startPatience,
     talkCards,
 } from '../src/boxes-and-kitties/rules/dialogue.js';
@@ -26,7 +25,7 @@ import freeActionAdjudicateModule from '../src/boxes-and-kitties/modules/free-ac
 import { BK_OUTPUT_FLOOR } from '../src/boxes-and-kitties/run-step.js';
 import { normaliseStorySettings, isStoryPatchValid } from '../src/boxes-and-kitties/prompts/story-controls.js';
 import { canonicalJson } from '../src/boxes-and-kitties/rules/canonical.js';
-import { buildBatch, genesisHash } from '../src/boxes-and-kitties/store/events.js';
+import { buildBatch, genesisHash, STORY_SAFE_EVENT_TYPES } from '../src/boxes-and-kitties/store/events.js';
 import { reduceAll } from '../src/boxes-and-kitties/store/reducer.js';
 import { canSaveState } from '../src/boxes-and-kitties/store/saves.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
@@ -228,19 +227,42 @@ describe('Boxes & Kitties conversations', () => {
         refused('not_in_battle', () => tm.choose(state, game, { seq: state.seq, choiceId: lines(state)[0].id, stances: { tam: 'press' } }));
     });
 
-    it('answers with the authored gist unless a written reply for this very exchange is ready', () => {
+    it('puts the authored gist on the record with the line, and a later written reply lands only on its own exchange', () => {
         const { game, state } = startTalk('martin');
         const card = byTopic(state, 'ask-here');
         const topic = offerTopics(state, game.world, 'martin').find(entry => entry.id === 'ask-here');
         const gist = play(state, game, { choiceId: card.id });
         assert.deepEqual(eventOf(gist.result.events, 'dialogue.replied').data, { topic: 'ask-here', text: topic.gist, source: 'gist', exchange: 1 });
         assert.equal(gist.result.dialogue.replyCtx.gist, topic.gist);
-        const written = tm.choose(state, { ...game, dialogueReply: { key: replyKey(state, card.id), text: 'Martin rubs his eyes. The bell keeps him up.' } }, { seq: state.seq, choiceId: card.id });
-        assert.deepEqual(eventOf(written.events, 'dialogue.replied').data.source, 'model');
-        const stale = tm.choose(state, { ...game, dialogueReply: { key: 'old:key', text: 'Wrong exchange.' } }, { seq: state.seq, choiceId: card.id });
-        assert.equal(eventOf(stale.events, 'dialogue.replied').data.source, 'gist');
-        const after = commit(state, written.events, game);
-        assert.deepEqual(after.adventure.talk.reply, { topic: 'ask-here', text: 'Martin rubs his eyes. The bell keeps him up.', source: 'model' });
+        const ignored = tm.choose(state, { ...game, dialogueReply: { text: 'A reply handed in before the line.' } }, { seq: state.seq, choiceId: card.id });
+        assert.equal(eventOf(ignored.events, 'dialogue.replied').data.source, 'gist', 'the rules never take a reply from outside');
+        const late = text => ({ type: 'dialogue.replied', turn: state.turn, data: { topic: 'ask-here', text, source: 'model', exchange: 1, npc: 'martin' } });
+        const landed = commit(gist.state, [late('Martin rubs his eyes. The bell keeps him up.')], game);
+        assert.deepEqual(landed.adventure.talk.reply, { topic: 'ask-here', text: 'Martin rubs his eyes. The bell keeps him up.', source: 'model' });
+        assert.equal(landed.adventure.talk.log.at(-1).reply, 'Martin rubs his eyes. The bell keeps him up.');
+        // Stale: another person, or an exchange the talk has moved past, changes nothing.
+        const stranger = commit(gist.state, [{ ...late('Wrong person.'), data: { ...late('Wrong person.').data, npc: 'ada' } }], game);
+        assert.deepEqual(stranger.adventure.talk.reply, gist.state.adventure.talk.reply);
+        const banter = lines(gist.state).find(entry => entry.kind === 'banter');
+        const moved = play(gist.state, game, { choiceId: banter.id }).state;
+        const stale = commit(moved, [late('Too late.')], game);
+        assert.deepEqual(stale.adventure.talk.reply, moved.adventure.talk.reply);
+        assert.deepEqual(stale.adventure.talk.log, moved.adventure.talk.log);
+        // The line that ends the talk: its reply lands on the talk just closed, until the wrap-up is told.
+        const { game: g2, state: talking } = startTalk('ada');
+        const tell = play(talking, g2, { choiceId: byTopic(talking, 'tell-pz-1').id }).state;
+        const ended = play(tell, g2, { choiceId: byTopic(tell, 'lead-pz-1').id }).state;
+        assert.equal(ended.adventure.lastTalk.reason, 'patience');
+        const closing = { type: 'dialogue.replied', turn: ended.turn, data: { topic: 'lead-pz-1', text: 'Ada sighs. That is all you get.', source: 'model', exchange: 2, npc: 'ada' } };
+        const closed = commit(ended, [closing], g2);
+        assert.equal(closed.adventure.lastTalk.log.at(-1).reply, 'Ada sighs. That is all you get.');
+        assert.equal(publicCampaign({ id: g2.campaignId, frozen: {} }, g2.world, closed).state.adventure.lastTalk.lines.at(-1).reply, 'Ada sighs. That is all you get.');
+        assert.deepEqual(commit(ended, [{ ...closing, data: { ...closing.data, exchange: 1 } }], g2).adventure.lastTalk, ended.adventure.lastTalk);
+        const told = tm.turnJob(closed, g2).after;
+        assert.equal(told.adventure.lastTalk, null);
+        assert.equal(commit(told, [closing], g2).adventure.lastTalk, null, 'after the wrap-up nothing is left to land on');
+        // A reply landing while the wrap-up is told never supersedes it.
+        assert.ok(STORY_SAFE_EVENT_TYPES.includes('dialogue.replied'));
     });
 
     it('checks written replies and keeps a reasoning-sized output budget', () => {
@@ -400,7 +422,7 @@ const records = (root, id) => fs.readFileSync(campaignFile(campaignDir(root, id)
 const count = (root, id, type) => records(root, id).filter(record => record.type === type).length;
 const viewLines = view => view.state.choices.offered.filter(card => card.source === 'dialogue');
 
-test('talking at the table: written and Quick replies, typed lines, no saves, and a crash between batches', async t => {
+test('talking at the table: written replies after the line, Quick replies, typed lines, no saves, and a crash between batches', async t => {
     const srv = await startServer(t);
     const begun = await call(srv.url, 'POST', '/begin', {
         scenarioId: 'the-lantern-below', tier: 'alley-cat', length: 'standard', character: { name: 'Pip', archetype: 'scout' }, accept: true,
@@ -420,6 +442,15 @@ test('talking at the table: written and Quick replies, typed lines, no saves, an
 
     const calls = [];
     let typedTopic = null;
+    // Gates hold the Written reply and the wrap-up narration, so the test decides when each answers.
+    const gate = () => {
+        let open;
+        const promise = new Promise(resolve => { open = resolve; });
+        return { promise, open };
+    };
+    let replyGate = null;
+    let storyGate = null;
+    const replies = ['Ada sets her pen down. \'Ask, then, and be quick about it.\'', 'Ada snorts. \'Daft, but you are not wrong.\'', 'Ada folds her arms. \'That is all you get from me.\''];
     testing.setNarrator({
         binding: { kind: 'profile', profileId: 'talk-mock', fingerprint: 'fp-talk' },
         orchestration: 'off',
@@ -429,11 +460,20 @@ test('talking at the table: written and Quick replies, typed lines, no saves, an
             const namespace = String(request.stepNamespace || '');
             calls.push(namespace);
             if (namespace.includes('bk-talk-typed')) return { text: JSON.stringify({ topic: typedTopic }), model: 'mock' };
-            if (namespace.includes('bk-talk:')) return { text: 'Ada sets her pen down. \'Ask, then, and be quick about it.\'', model: 'mock' };
+            if (namespace.includes('bk-talk:')) {
+                const text = replies[calls.filter(entry => entry.includes('bk-talk:')).length - 1];
+                await replyGate?.promise;
+                return { text, model: 'mock' };
+            }
+            await storyGate?.promise;
             return { text: '@narrate: The harbour office creaks in the wind while the lamp burns on out at sea.', model: 'mock' };
         },
     });
     const talkCalls = prefix => calls.filter(namespace => namespace.includes(prefix)).length;
+    const modelReplies = () => records(srv.root, id).filter(record => record.type === 'dialogue.replied' && record.data.source === 'model');
+    const frames = [];
+    const unsubscribe = subscribe(srv.accountRoot, id, frame => frames.push(frame));
+    t.after(unsubscribe);
 
     const started = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: seeded.seq, choiceId: chip.id });
     assert.equal(started.status, 202, JSON.stringify(started.data));
@@ -449,19 +489,49 @@ test('talking at the table: written and Quick replies, typed lines, no saves, an
     assert.equal(save.status, 409);
     assert.match(JSON.stringify(save.data), /in_dialogue/);
 
-    // Written: one model call, the reply stored with its exchange.
-    const ask = viewLines(started.data).find(card => card.line.topic === 'ask-here');
+    // Quick: the authored reply, and no model call at all.
+    const quick = await call(srv.url, 'PUT', `/campaigns/${id}/table`, { seq: started.data.state.seq, story: { dialogueReplies: 'quick' } });
+    assert.equal(quick.status, 200, JSON.stringify(quick.data));
+    assert.equal(quick.data.state.table.story.dialogueReplies, 'quick');
+    const banter = viewLines(quick.data).find(card => card.kind === 'banter');
+    const joked = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: quick.data.state.seq, choiceId: banter.id });
+    assert.equal(joked.status, 202, JSON.stringify(joked.data));
+    assert.equal(joked.data.dialogue.reply.source, 'gist');
+    assert.equal(joked.data.dialogue.writing, undefined);
+    assert.equal(joked.data.state.adventure.writing, undefined);
+    await testing.replies();
+    assert.equal(talkCalls('bk-talk:'), 0, 'Quick makes no reply call');
+    const written = await call(srv.url, 'PUT', `/campaigns/${id}/table`, { seq: joked.data.state.seq, story: { dialogueReplies: 'written' } });
+    assert.equal(written.status, 200, JSON.stringify(written.data));
+
+    // Written: the line commits and answers while the model is still writing;
+    // the authored gist is already on the record, so a crash keeps it.
+    const ask = viewLines(written.data).find(card => card.line.topic === 'ask-here');
     const before = loadCampaign(srv.root, id).state;
-    const asked = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: started.data.seq, choiceId: ask.id });
+    replyGate = gate();
+    const asked = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: written.data.state.seq, choiceId: ask.id });
     assert.equal(asked.status, 202, JSON.stringify(asked.data));
-    assert.deepEqual(asked.data.dialogue.reply, { text: 'Ada sets her pen down. \'Ask, then, and be quick about it.\'', source: 'model' });
-    assert.equal(talkCalls('bk-talk:'), 1);
-    assert.equal(asked.data.state.adventure.talk.reply.source, 'model');
+    assert.equal(asked.data.dialogue.reply, null, 'the answer does not wait for the written reply');
+    assert.equal(asked.data.dialogue.writing, true);
+    assert.equal(asked.data.state.adventure.writing, true);
+    assert.equal(asked.data.state.adventure.talk.reply.source, 'gist');
     assert.equal(asked.data.state.adventure.talk.patience, 1);
+    assert.equal(talkCalls('bk-talk:'), 1, 'the reply is being written');
+    assert.equal(modelReplies().length, 0);
+    replyGate.open();
+    await testing.replies();
+    const landed = await call(srv.url, 'GET', `/campaigns/${id}`);
+    assert.deepEqual(landed.data.state.adventure.talk.reply, { topic: 'ask-here', text: replies[0], source: 'model' });
+    assert.equal(landed.data.state.adventure.talk.lines.at(-1).reply, replies[0]);
+    assert.equal(landed.data.state.adventure.writing, undefined);
+    assert.equal(landed.data.state.seq, asked.data.state.seq + 1, 'one dialogue.replied batch');
+    const pushed = frames.find(frame => frame.type === 'state' && frame.view?.state?.adventure?.talk?.reply?.source === 'model');
+    assert.equal(pushed?.view.state.seq, landed.data.state.seq, 'the late reply reaches open tables through the live stream');
+    assert.equal(modelReplies().length, 1);
 
     // The same request again (its seq has moved on) writes nothing and asks no model.
     const lineCount = count(srv.root, id, 'dialogue.line');
-    const repeat = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: started.data.seq, choiceId: ask.id });
+    const repeat = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: written.data.state.seq, choiceId: ask.id });
     assert.equal(repeat.status, 202, JSON.stringify(repeat.data));
     assert.equal(repeat.data.duplicate, true);
     assert.equal(count(srv.root, id, 'dialogue.line'), lineCount);
@@ -471,41 +541,57 @@ test('talking at the table: written and Quick replies, typed lines, no saves, an
     const statePath = campaignFile(campaignDir(srv.root, id), 'state.json');
     fs.writeFileSync(statePath, JSON.stringify(before));
     const replayed = await call(srv.url, 'GET', `/campaigns/${id}`);
-    assert.equal(replayed.data.state.seq, asked.data.state.seq);
-    assert.deepEqual(replayed.data.state.adventure.talk, asked.data.state.adventure.talk);
-    const retried = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: started.data.seq, choiceId: ask.id });
+    assert.equal(replayed.data.state.seq, landed.data.state.seq);
+    assert.deepEqual(replayed.data.state.adventure.talk, landed.data.state.adventure.talk);
+    const retried = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: written.data.state.seq, choiceId: ask.id });
     assert.equal(retried.data.duplicate, true);
     assert.equal(count(srv.root, id, 'dialogue.line'), lineCount, 'exactly one line for the exchange');
 
-    // Quick: the authored reply, and no model call at all.
-    const quick = await call(srv.url, 'PUT', `/campaigns/${id}/table`, { seq: asked.data.seq, story: { dialogueReplies: 'quick' } });
-    assert.equal(quick.status, 200, JSON.stringify(quick.data));
-    assert.equal(quick.data.state.table.story.dialogueReplies, 'quick');
-    const banter = viewLines(quick.data).find(card => card.kind === 'banter');
-    const joked = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: quick.data.state.seq, choiceId: banter.id });
-    assert.equal(joked.status, 202, JSON.stringify(joked.data));
-    assert.equal(joked.data.dialogue.reply.source, 'gist');
-    assert.equal(talkCalls('bk-talk:'), 1, 'Quick makes no reply call');
-
-    // A typed line: the Adjudicator names a line id on offer, and that id decides.
-    const second = viewLines(joked.data).find(card => card.kind === 'banter');
+    // A typed line sent before that reply reached the table still counts: only
+    // a reply came after its seq. The Adjudicator names a line id on offer, and that id decides.
+    const second = viewLines(asked.data).find(card => card.kind === 'banter');
     typedTopic = second.line.topic;
-    const typed = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: joked.data.state.seq, freeAction: 'I lean on the counter and say something daft' });
+    replyGate = gate();
+    storyGate = gate();
+    const typed = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: asked.data.state.seq, freeAction: 'I lean on the counter and say something daft' });
     assert.equal(typed.status, 202, JSON.stringify(typed.data));
+    assert.equal(typed.data.duplicate, false);
     assert.equal(typed.data.dialogue.topic, second.line.topic);
+    assert.equal(typed.data.dialogue.writing, true);
     assert.equal(talkCalls('bk-talk-typed'), 1);
+    const stale = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: written.data.state.seq, choiceId: viewLines(typed.data).at(-1).id });
+    assert.equal(stale.status, 409, 'a seq from before another line is still stale');
 
-    // Leave: the conversation ends and the turn is narrated, one turn for the whole talk.
-    const leave = viewLines(typed.data).at(-1);
-    const left = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: typed.data.state.seq, choiceId: leave.id });
-    assert.equal(left.status, 202, JSON.stringify(left.data));
-    assert.equal(left.data.dialogue.ended, 'left');
-    assert.equal(left.data.state.adventure.lastTalk.reason, 'left');
+    // Moving on before that reply lands: the next line commits at once and the
+    // older reply is dropped. This line runs out Ada's patience, so the talk
+    // ends and its wrap-up is told while the last reply is still being written.
+    const press = viewLines(typed.data).find(card => card.line?.topic === 'press');
+    const pressed = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: typed.data.state.seq, choiceId: press.id });
+    assert.equal(pressed.status, 202, JSON.stringify(pressed.data));
+    assert.equal(pressed.data.dialogue.ended, 'patience');
+    assert.equal(pressed.data.dialogue.writing, true);
+    assert.equal(pressed.data.state.phase, 'narrating');
+    assert.equal(pressed.data.state.adventure.writing, true);
+    assert.ok(pressed.data.ruling?.check, 'the grand roll can play straight away');
+    assert.equal(talkCalls('bk-talk:'), 3);
+    const story = calls.filter(namespace => !namespace.includes('bk-talk'));
+    assert.ok(story.length >= 1, 'the wrap-up is being told');
+    replyGate.open();
+    await testing.replies();
+    const mid = await call(srv.url, 'GET', `/campaigns/${id}`);
+    assert.equal(mid.data.state.phase, 'narrating', 'the wrap-up is still being told');
+    const typedLine = mid.data.state.adventure.lastTalk.lines.find(entry => entry.topic === second.line.topic);
+    assert.notEqual(typedLine.reply, replies[1], 'a reply for a line the talk moved past is dropped');
+    assert.equal(mid.data.state.adventure.lastTalk.lines.at(-1).reply, replies[2], 'the closing reply lands on the talk just ended');
+    assert.deepEqual(modelReplies().map(record => record.data.exchange), [2, 4]);
+    storyGate.open();
     await testing.idle();
+    assert.equal(calls.filter(namespace => namespace === story[0]).length, 1, 'the wrap-up was not started again');
+
     const after = await call(srv.url, 'GET', `/campaigns/${id}`);
     assert.equal(after.data.state.turn, turn + 1);
     assert.equal(after.data.state.mode, 'exploration');
-    assert.deepEqual(after.data.state.turns.at(-1).talk, { npc: 'ada', exchanges: 3, reason: 'left' });
+    assert.deepEqual(after.data.state.turns.at(-1).talk, { npc: 'ada', exchanges: 4, reason: 'patience' });
     assert.equal(count(srv.root, id, 'turn.narrated'), 1);
     assert.ok(!after.data.state.adventure.lastTalk);
 
@@ -513,6 +599,6 @@ test('talking at the table: written and Quick replies, typed lines, no saves, an
     const done = loadCampaign(srv.root, id);
     const world = JSON.parse(fs.readFileSync(campaignFile(campaignDir(srv.root, id), 'world.json'), 'utf8'));
     const chronicle = JSON.stringify(buildChronicle({ campaign: done.campaign, world, records: records(srv.root, id), seedReveal: null }));
-    assert.ok(chronicle.includes('"talk":{"npc":"ada","exchanges":3,"reason":"left"}'));
+    assert.ok(chronicle.includes('"talk":{"npc":"ada","exchanges":4,"reason":"patience"}'));
     for (const secret of ['"trigger"', '"gist"', '"log"', '"lastTyped"', 'lean on the counter']) assert.ok(!chronicle.includes(secret), `no ${secret} in the Chronicle`);
 });

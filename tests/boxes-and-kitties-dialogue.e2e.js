@@ -20,6 +20,14 @@ import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 const MOTION = { reducedMotion: 'no-preference' };
 const LEAD = 'pz-talk';
 const TIN = { key: 'tin-1', name: 'Tin of good biscuits', tags: ['consumable', 'gift'], uses: 1, consumable: 'gift', damaged: false };
+const WRITTEN_REPLY = 'Ada lowers her voice. \'Somebody lit that lamp, and it was not the keeper.\'';
+
+// A model storyteller from the fixture provider, so a Written reply is really written.
+function modelSettings(saved) {
+    saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+    saved.oai_settings.openai_max_tokens = 300;
+    saved.oai_settings.openai_max_context = 256000;
+}
 
 function errorsOf(page) {
     const errors = [];
@@ -510,6 +518,59 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             await goToChoicesPage(page, phone);
             await screenshot(page, info, `dialogue-${device}-back-to-normal`);
             expect(errors).toEqual([]);
+        });
+
+        test(`Chromium ${device}: a Written reply follows its line through the live stream while the lines stay open`, async ({ app }, info) => {
+            test.setTimeout(300000);
+            const held = { open: null };
+            const writing = new Promise(resolve => { held.open = resolve; });
+            const asked = [];
+            app.provider.mode.reply = async body => {
+                const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
+                let content = '{}';
+                if (/You write one reply spoken by one person/.test(prompt)) {
+                    asked.push(Date.now());
+                    await writing;
+                    content = WRITTEN_REPLY;
+                } else if (/Open the story\./.test(prompt)) content = 'Fog rolls in off the harbour while the lamp burns on out at sea.';
+                else if (/Narrate this turn:/.test(prompt)) content = 'The harbour office creaks in the wind.';
+                return { id: `bk-talk-${asked.length}`, object: 'chat.completion', model: body.model, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] };
+            };
+            try {
+                const { page } = await openAccount(app, { phone, activeConnection: true, configureSettings: modelSettings, contextOptions: MOTION });
+                await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+                const errors = errorsOf(page);
+                await openMode(page);
+                await beginCampaign(page, { phone, tier: 'alley-cat', length: 'standard' });
+                await seedTalk(app, page, phone);
+                await openTalk(page, phone, device, info);
+                const ask = page.locator(`${ROOT} .bk-talk-line`, { hasText: 'what is going on here' });
+                const askText = await ask.locator('.bk-plaque-text').textContent();
+                const answer = chooseAnswer(page);
+                await press(page, ask, phone);
+                // The line answers while the model is still writing: the reply is held until the test lets it go.
+                const body = await (await answer).json();
+                expect(asked.length, 'the reply is being written').toBe(1);
+                expect(body.dialogue).toMatchObject({ npc: 'ada', kind: 'ask', reply: null, writing: true });
+                const talk = page.locator(`${ROOT} .bk-talk[data-bk-pending='false']`);
+                await expect(talk.locator('.bk-talk-wait span').first()).toHaveText('Thinking');
+                await expect(talk.locator('.bk-spoken-line')).toContainText(askText);
+                await expect(talk.locator('.bk-say')).toHaveCount(0);
+                await expect(page.locator(`${ROOT} .bk-talk-line:not([disabled])`).first()).toBeVisible();
+                await expect(page.locator(`${ROOT} .bk-talk-leave`)).toBeEnabled();
+                await screenshot(page, info, `dialogue-${device}-written-reply-thinking`);
+                held.open();
+                // The reply lands on the open table through the live stream, no reload.
+                await expect(talk.locator('.bk-say')).toContainText(WRITTEN_REPLY.slice(0, 24), { timeout: 15000 });
+                await expect(page.locator(`${ROOT} .bk-talk .bk-talk-wait`)).toHaveCount(0);
+                await expect.poll(async () => (await stored(app)).state.adventure.talk?.reply?.source, { timeout: 15000 }).toBe('model');
+                await goToChoicesPage(page, phone);
+                await screenshot(page, info, `dialogue-${device}-written-reply-landed`);
+                expect(errors).toEqual([]);
+            } finally {
+                held.open();
+                app.provider.mode.reply = null;
+            }
         });
 
         test(`Chromium ${device}: Table Studio sets Dialogue replies to Quick or Written for the campaign`, async ({ app }, info) => {

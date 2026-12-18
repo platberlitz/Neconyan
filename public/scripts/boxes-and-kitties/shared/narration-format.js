@@ -16,11 +16,3 @@ export function paragraphs(value) {
         .filter(Boolean)
         .slice(0, MAX_PARAGRAPHS);
 }
-
-export function firstSentence(value, max = 140) {
-    const text = plainText(value).replace(/\s+/g, ' ');
-    if (!text) return '';
-    const match = text.match(/^.*?[.!?](\s|$)/);
-    const sentence = (match ? match[0] : text).trim();
-    return sentence.length > max ? `${sentence.slice(0, max - 3).trimEnd()}...` : sentence;
-}

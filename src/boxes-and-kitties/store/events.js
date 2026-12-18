@@ -237,7 +237,8 @@ export function hasOnlyTableChangesSince(file, campaignId, fromSeq, toSeq) {
 
 // Events an in-flight story job may commit over: table preferences and
 // purely visual artwork assignments. Anything else moves the story on.
-export const STORY_SAFE_EVENT_TYPES = Object.freeze(['table.changed', 'asset.assigned']);
+// A late written reply to the line that ended a talk lands while the wrap-up is told.
+export const STORY_SAFE_EVENT_TYPES = Object.freeze(['table.changed', 'asset.assigned', 'dialogue.replied']);
 
 /**
  * What changed between the state a story job read (`fromSeq` with its head
