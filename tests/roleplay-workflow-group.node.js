@@ -646,6 +646,16 @@ test('saved group selection refuses disabled and forged speaker identities befor
         forcedAvatars: ['Other.png'] }), { code: 'ROLEPLAY_WORKFLOW_INVALID' });
 });
 
+test('each server group speaker carries its place in the turn and admission refuses a forged one', t => {
+    const f = prepared(t, { forcedAvatars: ['Nova.png', 'Other.png'] });
+    assert.deepEqual(f.request.group.speakers.map(speaker => speaker.worldInfo.groupTurn),
+        [{ speakers: ['Nova', 'Other'], index: 0, whisperTargets: [] }, { speakers: ['Nova', 'Other'], index: 1, whisperTargets: [] }]);
+    const forged = structuredClone(f.request);
+    forged.group.speakers[0].worldInfo.groupTurn.index = 1;
+    assert.throws(() => admitRoleplayWorkflowJob(f.f.scope, f.account, { operationKey: 'forged-turn', source: f.source, request: forged }),
+        { code: 'ROLEPLAY_WORKFLOW_INVALID' });
+});
+
 test('a group speaker completes bound tools before the next speaker receives the protected source', async t => {
     const f = prepared(t, { pathfinder: true });
     assert.equal(f.request.capacity.maxTurns, 16);

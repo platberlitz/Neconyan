@@ -51,7 +51,7 @@ function installRunner(events) {
         eventSource: events, event_types,
         agentRunnerInitialized: false, pathfinderRetrievalCacheRevision: 0, pathfinderToolRevision: 0, isPathfinderSelfWrite,
         initPostGenerationRecoveryHooks() {}, setAgentGenerationContextProvider() {}, setAgentWorkProbe() {}, isAgentWorkPending: () => false, getAgentGenerationContext() {},
-        setPromptStorePersistHook() {}, installRoleplayPreviewPostGenProgress() {}, abortActivePathfinderRetrieval() {}, clearPathfinderRetrievalToast() {}, clearPathfinderExtensionPrompts() {},
+        setPromptStorePersistHook() {}, installRoleplayPreviewPostGenProgress() {}, onGroupTalkBurstEnded() {}, abortActivePathfinderRetrieval() {}, clearPathfinderRetrievalToast() {}, clearPathfinderExtensionPrompts() {},
         syncToolAgentRegistrations: jest.fn(), getAgents: () => [], isPathfinderToolAgent: () => false,
         getPathfinderRuntimeSettings: getSettings, replacePathfinderRuntimeSettings: replaceSettings,
         onPathfinderWorldInfoUpdated: jest.fn(storage.onPathfinderWorldInfoUpdated),

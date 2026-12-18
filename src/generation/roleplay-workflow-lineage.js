@@ -100,7 +100,8 @@ export function captureWorkflowToolLineage(context, { parent, candidate, turn, i
         trigger: admitted.global.trigger, serverPrompt: true,
         bundledMacros: admitted.bundledMacros ?? null,
         browserMacros: admitted.browserMacros ?? null,
-        nativeBindingVersion: admitted.nativeBindingVersion, mediaPolicyVersion: admitted.mediaPolicyVersion ?? 0, mediaBinding: admitted.mediaBinding ?? null });
+        nativeBindingVersion: admitted.nativeBindingVersion, mediaPolicyVersion: admitted.mediaPolicyVersion ?? 0, mediaBinding: admitted.mediaBinding ?? null,
+        groupTurn: admitted.groupTurn ?? null });
     const record = { identity, beforeSourceHash: roleplayHash(previousSource), source, worldInfo, account,
         effectsHash: roleplayHash(files), ...(index === null ? {} : { index }) };
     if (Buffer.byteLength(JSON.stringify(record)) > 4 * 1024 * 1024) invalid('The saved workflow source advancement exceeds its reserved capacity.');

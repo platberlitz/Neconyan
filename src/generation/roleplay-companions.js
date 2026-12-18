@@ -13,7 +13,9 @@ import { isNativeCompanion } from './agent-definition.js';
 import { runAgentModelStep } from './agent-model-step.js';
 import { roleplayPresetPrompts, runRoleplayAgentPostprocessing, scannedAgentLoreText } from './roleplay-agent-processing.js';
 import { ACTIVE_LORE_MACRO, PRESET_PROMPTS_MACRO, usesAgentMacro } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
-import { companionEnvironment, companionMessageTokens, previousCompanionNotes, resolveCompanionText, singleCompanionPrompt, batchCompanionPrompt } from './companion-context.js';
+import { companionEnvironment, companionMessageTokens, previousCompanionNoteRecords, previousCompanionNotes, recentCompanionContext, resolveCompanionText, singleCompanionPrompt, batchCompanionPrompt } from './companion-context.js';
+import { describeCompanionGroupHearing } from '../../public/scripts/extensions/in-chat-agents/group-agent-policy.js';
+import { readGroupSceneRules } from '../../public/scripts/group-chat-visibility.js';
 import { COMPANION_FAILURE_MESSAGES, classifyCompanionFailureMessage, getActiveCompanionResults, isDiceRollerAgent, isEmptyOutputSentinel, MEMORY_SHARD_TEMPLATE_ID, resolveCompanionChatHistoryInjection } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { isLikelyCompanionNoteRefusal } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-refusal.js';
 import { getCompanionTrackerAutoRepairPayload, inspectCompanionTrackerOutput, normalizeCompanionTrackerRepairPayload } from '../../public/scripts/extensions/in-chat-agents/tracker-state.js';
@@ -231,6 +233,12 @@ export async function runRoleplayCompanions(context, options) {
     const index = referenceMap(sources);
     if (options.selectedAgentIds?.length && !pending.length) throw fail('The selected companion is not enabled in this saved context.');
     const input = { ...options, records: preparedRecords, messages, agents: all };
+    // Who in the group heard everything a note read, so it only reaches their prompts.
+    const groupHearing = agent => snapshot.groupMembers ? describeCompanionGroupHearing({
+        members: snapshot.groupMembers.map(member => member.avatar), source: messages.at(-1),
+        read: recentCompanionContext(input, agent).coverage.map(entry => messages[entry.index]).filter(Boolean),
+        notes: agent.companion.includeHistory ? previousCompanionNoteRecords(input, agent).map(entry => entry.note) : [],
+        rules: readGroupSceneRules(preparedRecords[0]?.chat_metadata, messages) }) : null;
     const settings = withRoleplayAccount(base, snapshot.account, () => {
         let value;
         try {
@@ -425,6 +433,9 @@ export async function runRoleplayCompanions(context, options) {
         const record = { ...prior, ...baseRecord(agent, model), status: 'done', content: text, error: '', tokenUsage: usage, updatedAt: model.completedAt };
         delete record.lastRunError; delete record.lastRunFailureKind; delete record.failureKind; delete record.previousResult;
         if (references(agent).includes(MEMORY_SHARD_TEMPLATE_ID) && coverage) record.contextCoverage = coverage;
+        const heard = groupHearing(agent);
+        if (heard) record.groupHeard = heard;
+        else delete record.groupHeard;
         return storeResult(agent, runIdentity, record, true);
     };
     const runModel = (agent, name, prompt, maxTokens, diagnosticAgents = [agent], acceptOutput, ctx = shared) => runAgentModelStep(ctx, { base, account: snapshot.account, name,

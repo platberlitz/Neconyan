@@ -2,7 +2,7 @@ import { createMacroEnvironment, speakerMacroNames } from '../macros/index.js';
 import { getStringHash } from '../../public/scripts/macro-primitives.js';
 import { getActiveCompanionResults, getPlotCompassContentWithChoice, getPlotCompassOpeningNote, isEmptyOutputSentinel, isPlotCompassAgent, MEMORY_SHARD_TEMPLATE_ID, TRACKER_EMPTY_OUTPUT_INSTRUCTION } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { TRACKER_REPAIR_INSTRUCTION } from '../../public/scripts/extensions/in-chat-agents/tracker-state.js';
-import { buildAgentContextMacros, captureSecretsTrackerState, captureTrackerState } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
+import { buildAgentContextMacros, captureSecretsTrackerState, lowerCaseMacroNames, captureTrackerState } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
 import { buildContinuityCorrectionsText, CONTINUITY_CORRECTIONS_MACRO, continuityCorrectionsFromRuns, latestContinuityNotes } from '../../public/scripts/extensions/in-chat-agents/continuity-link.js';
 import { getAgentLengthTarget, getAgentTargetLanguage } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-context.js';
 import { agentMessageExtra } from './agent-message-state.js';
@@ -30,9 +30,10 @@ export function companionEnvironment(options, agent, message = options.messages.
     const reference = options.agentReference ?? {};
     const index = options.messages.indexOf(message);
     Object.assign(environment.dynamicMacros, { assistantname: environment.names.char, agentname: agent.name, generationtype: options.generationType,
-        lengthtarget: getAgentLengthTarget(agent), targetlanguage: getAgentTargetLanguage(agent) }, buildAgentContextMacros({
+        lengthtarget: getAgentLengthTarget(agent), targetlanguage: getAgentTargetLanguage(agent) }, lowerCaseMacroNames(buildAgentContextMacros({
         mewmory: options.mewmory,
         groupCards: options.snapshot?.groupCards,
+        groupTurn: options.snapshot?.groupTurn,
         userName: environment.names.user,
         charName: environment.names.char,
         lore: reference.lore ?? options.activeLore ?? '',
@@ -41,7 +42,7 @@ export function companionEnvironment(options, agent, message = options.messages.
         secretsTrackers: captureSecretsTrackerState(options.agents, metadata),
         continuityNotes: latestContinuityNotes(index >= 0 ? options.messages.slice(0, index) : options.messages, options.agents),
         presetPrompts: reference.presetPrompts ?? options.presetPrompts ?? null,
-    }));
+    })));
     const runs = message === options.messages.at(-1) && options.continuityRuns ? options.continuityRuns : agentMessageExtra(message ?? {}, 'inChatAgentPromptRuns');
     environment.dynamicMacros[CONTINUITY_CORRECTIONS_MACRO] = buildContinuityCorrectionsText(continuityCorrectionsFromRuns(runs, options.agents));
     return environment;
@@ -55,7 +56,8 @@ export function resolveCompanionText(options, agent, text, message) {
 
 const savedNoteText = (agent, note) => isPlotCompassAgent(agent) ? getPlotCompassContentWithChoice(note) : note.content;
 
-export function previousCompanionNotes(options, agent, { depth = agent.companion.historyDepth, before = options.messages.length - 1 } = {}) {
+/** The saved notes a Companion reads back, before their text is resolved. */
+export function previousCompanionNoteRecords(options, agent, { depth = agent.companion.historyDepth, before = options.messages.length - 1 } = {}) {
     const result = [];
     for (let index = Math.min(before - 1, options.messages.length - 1); index >= 0 && result.length < depth; index--) {
         const message = options.messages[index];
@@ -63,8 +65,14 @@ export function previousCompanionNotes(options, agent, { depth = agent.companion
         const stored = getActiveCompanionResults(message);
         const note = Object.hasOwn(stored, agent.id) ? stored[agent.id] : null;
         if (note?.status !== 'done' || !clean(note.content) || isEmptyOutputSentinel(note.content)) continue;
-        result.push({ index, note, content: resolveCompanionText(options, agent, savedNoteText(agent, note), message) });
+        result.push({ index, note, message });
     }
+    return result;
+}
+
+export function previousCompanionNotes(options, agent, { depth = agent.companion.historyDepth, before = options.messages.length - 1 } = {}) {
+    const result = previousCompanionNoteRecords(options, agent, { depth, before })
+        .map(({ index, note, message }) => ({ index, note, content: resolveCompanionText(options, agent, savedNoteText(agent, note), message) }));
     const opening = isPlotCompassAgent(agent) && getPlotCompassOpeningNote(options.records?.[0]?.chat_metadata, agent.id);
     if (opening && result.length < depth && !isEmptyOutputSentinel(opening.content)) {
         result.push({ index: -1, note: opening, content: resolveCompanionText(options, agent, savedNoteText(agent, opening), { is_system: true, mes: '' }) });

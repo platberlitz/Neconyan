@@ -134,7 +134,7 @@ import {
     stampGroupReply,
     getGroupHeardCount,
 } from './scripts/group-chats.js';
-import { filterGroupPromptMessages, isGroupPromptMessageVisible } from './scripts/group-chat-visibility.js';
+import { filterGroupPromptMessages, getGroupPromptViewers, isGroupPromptMessageVisible } from './scripts/group-chat-visibility.js';
 import { rememberGroupSpeaker, restoreGroupSpeaker } from './scripts/group-chat-speakers.js';
 import { evaluateCharacterPurrks } from './scripts/purrks/model.js';
 import { initCharacterPurrks, preparePurrksCharacterSave, renderCharacterEditorPurrks, settlePurrksCharacterSave } from './scripts/purrks/index.js';
@@ -10903,6 +10903,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const companionChatHistory = selectCompanionChatHistory(companionCandidateMessages, {
             policyMessages: visibleCompanionPolicyMessages,
             excludedPromptIds: excludedCompanionPromptIds,
+            viewers: getGroupPromptViewers(),
         });
         const {
             host: consolidatedCompanionHistoryHost,

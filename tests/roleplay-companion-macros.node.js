@@ -57,6 +57,17 @@ test('a server Companion fills every Agent-only macro, including group cards, fo
     assert.match(prompt, /length=<Two short lines> language=<Welsh>/);
 });
 
+test('a server Companion fills the group turn macros in both macro modes', () => {
+    const agent = { ...reader, prompt: 'speakers=<{{speakers}}> next=<{{nextSpeaker}}> last=<{{isLastSpeaker}}> whisper=<{{whisperTargets}}>' };
+    for (const experimentalMacroEngine of [true, false]) {
+        const prompt = resolveCompanionText({ messages: [{ name: 'Kit', is_user: false, mes: 'Newest reply.' }], records: [{ chat_metadata: {} }],
+            assistantName: 'Kit', macros: { names: { user: 'Ari', char: 'Kit' }, groupMembers: ['Nova', 'Kit'], variables: { local: {}, global: {} } },
+            agents: [agent], generationType: 'normal',
+            snapshot: { experimentalMacroEngine, groupTurn: { speakers: ['Nova', 'Kit'], index: 1, whisperTargets: ['Nova'] } } }, agent, agent.prompt);
+        assert.equal(prompt, 'speakers=<Nova, Kit> next=<> last=<true> whisper=<Nova>');
+    }
+});
+
 const controls = { prompts: [{ identifier: 'main', role: 'system', system_prompt: true, content: '' },
     { identifier: 'houseRules', name: 'House rules', role: 'system', system_prompt: true, content: 'PRESET_RULE_TEXT' },
     { identifier: 'worldInfoBefore', marker: true, system_prompt: true }, { identifier: 'chatHistory', marker: true, system_prompt: true }],

@@ -13,7 +13,8 @@ import {
 } from '../../../../script.js';
 import { withReadOnlyVariables } from '../../../variable-read-only.js';
 import { characterMatchesName, getCharacterChatName } from '../../../character-names.js';
-import { canGroupTargetSee, readGroupSceneRules, withGroupTargetPrompt } from '../../../group-chat-visibility.js';
+import { canGroupTargetSee, getGroupPromptViewers, groupTargetViewers, readGroupSceneRules, withGroupTargetPrompt } from '../../../group-chat-visibility.js';
+import { describeCompanionGroupHearing } from '../group-agent-policy.js';
 import { power_user } from '../../../power-user.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { resolveActiveAuthorsNote } from '../../../authors-note-profiles.js';
@@ -79,6 +80,7 @@ import {
     parseTropeGuardVerdict,
     shouldRunTropeGuardRewrite,
     holdsReadableCompanionResults,
+    companionNoteReaches,
     isAssistantMessage,
     isEmptyOutputSentinel,
     isDiceRollerAgent,
@@ -465,6 +467,33 @@ export function getCompanionResults(message) {
     return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
 }
 
+// What each Companion last read for a reply: the conversation lines and its own earlier notes.
+// A finished note records who heard all of it, so a whisper never reaches a member through a note.
+const companionContextReads = new WeakMap();
+
+function rememberCompanionContextRead(message, agentIds, update) {
+    if (!message) return;
+    const reads = companionContextReads.get(message) ?? new Map();
+    for (const agentId of agentIds) {
+        reads.set(agentId, { ...reads.get(agentId), ...update });
+    }
+    companionContextReads.set(message, reads);
+}
+
+function getCompanionGroupHearing(message, agentId) {
+    const context = getContext();
+    const group = context?.groupId ? context.groups?.find(entry => String(entry?.id) === String(context.groupId)) : null;
+    if (!group || !Array.isArray(group.members) || !chat.includes(message)) return null;
+    const read = companionContextReads.get(message)?.get(agentId);
+    return describeCompanionGroupHearing({
+        members: group.members,
+        source: message,
+        read: read?.messages ?? [],
+        notes: read?.notes ?? [],
+        rules: readGroupSceneRules(chat_metadata, chat),
+    });
+}
+
 export function setCompanionResult(message, agent, update = {}) {
     if (!message || !agent?.id) {
         return null;
@@ -498,6 +527,11 @@ export function setCompanionResult(message, agent, update = {}) {
             updatedAt: update.updatedAt ?? new Date().toISOString(),
         },
     };
+    if (update.status === 'done') {
+        const groupHeard = getCompanionGroupHearing(message, agent.id);
+        if (groupHeard) nextResults[agent.id].groupHeard = groupHeard;
+        else delete nextResults[agent.id].groupHeard;
+    }
     if (update.status === 'done' || update.status === 'pending') {
         delete nextResults[agent.id].lastRunError;
         delete nextResults[agent.id].lastRunFailureKind;
@@ -942,6 +976,7 @@ function getRecentConversationSection(messageIndex, companion, contextCapture = 
 
     selected.reverse();
     if (contextCapture) {
+        contextCapture.read = selected.map(({ message }) => message);
         contextCapture.coverage = selected.map(({ message, index }) => ({
             index, swipe: message.swipe_id ?? 0, hash: getStringHash(getMessageLine(message)), length: String(message.mes ?? '').length,
         }));
@@ -1044,6 +1079,8 @@ export function collectRecentCompanionResults(agentId, { beforeMessageIndex = ch
     const maxDepth = Math.max(1, Math.min(10, Number(depth) || 1));
 
     const rules = readGroupSceneRules(chat_metadata, chat);
+    const target = chat[beforeMessageIndex];
+    const viewers = target ? groupTargetViewers(target) : getGroupPromptViewers();
     for (let index = Math.min(beforeMessageIndex - 1, chat.length - 1); index >= 0 && results.length < maxDepth; index--) {
         const message = chat[index];
         // Hidden hosts still count: "hide story above this shard" turns every earlier shard's
@@ -1059,7 +1096,7 @@ export function collectRecentCompanionResults(agentId, { beforeMessageIndex = ch
         const result = getCompanionResults(message)[agentId];
         // User messages are not projected into retained companion history, so a Plot Compass
         // note on one must still be fed back even when its saved policy requests retention.
-        if (result?.status === 'done' && normalizeText(result.content) && !isEmptyOutputSentinel(result.content) && !(excludeChatHistory && result.includeInChatHistory === true && !message.is_user)) {
+        if (result?.status === 'done' && normalizeText(result.content) && !isEmptyOutputSentinel(result.content) && companionNoteReaches(result, viewers) && !(excludeChatHistory && result.includeInChatHistory === true && !message.is_user)) {
             results.push({
                 messageIndex: index,
                 ...result,
@@ -1077,14 +1114,12 @@ export function collectRecentCompanionResults(agentId, { beforeMessageIndex = ch
 }
 
 function getPreviousNotesSection(agent, messageIndex, companion) {
-    if (!companion.includeHistory) {
-        return '';
-    }
-
-    return collectRecentCompanionResults(agent.id, {
+    const notes = companion.includeHistory ? collectRecentCompanionResults(agent.id, {
         beforeMessageIndex: messageIndex,
         depth: companion.historyDepth,
-    }).map(result => `${result.messageIndex < 0 ? 'Before the conversation' : `Message ${result.messageIndex}`}:\n${getResolvedCompanionResultContent(result, result.messageIndex, { plotCompass: isPlotCompassAgent(agent) })}`).join('\n\n');
+    }) : [];
+    rememberCompanionContextRead(chat[messageIndex], [agent.id], { notes });
+    return notes.map(result => `${result.messageIndex < 0 ? 'Before the conversation' : `Message ${result.messageIndex}`}:\n${getResolvedCompanionResultContent(result, result.messageIndex, { plotCompass: isPlotCompassAgent(agent) })}`).join('\n\n');
 }
 
 function getResolvedCompanionResultContent(result = {}, messageIndex = -1, { plotCompass = false, instruction = false, historical = false } = {}) {
@@ -1147,15 +1182,17 @@ function normalizeExtraContextSections(extraContextSections = []) {
         .filter(section => section.title && section.content);
 }
 
-async function buildCompanionContextSections(agent, messageIndex, { extraContextSections = [], includePreviousNotes = true, contextCapture = null } = {}) {
+async function buildCompanionContextSections(agent, messageIndex, { extraContextSections = [], includePreviousNotes = true, contextCapture = null, readers = [agent] } = {}) {
     const companion = getCompanionConfig(agent);
+    const capture = contextCapture ?? {};
     const sections = [];
     const systemPrompt = withGroupTargetPrompt(chat[messageIndex], chat, () => getSystemPromptSection(companion), readGroupSceneRules(chat_metadata, chat));
     const characterCard = getCharacterCardSection(companion, messageIndex);
     const worldInfo = await getWorldInfoSection(messageIndex, companion);
     const authorsNote = withGroupTargetPrompt(chat[messageIndex], chat, () => getAuthorsNoteSection(companion, messageIndex), readGroupSceneRules(chat_metadata, chat));
     const previousNotes = includePreviousNotes ? getPreviousNotesSection(agent, messageIndex, companion) : '';
-    const recentConversation = getRecentConversationSection(messageIndex, companion, contextCapture);
+    const recentConversation = getRecentConversationSection(messageIndex, companion, capture);
+    rememberCompanionContextRead(chat[messageIndex], readers.map(reader => reader.id), { messages: capture.read ?? [] });
 
     for (const [title, content] of [
         ['System Prompt', systemPrompt],
@@ -2152,7 +2189,7 @@ async function buildBatchInputTokenUsage(promptMessages, taskPayloads) {
 
 async function buildBatchPromptPayload(agents, messageIndex, generationType, { extraContextSections = [] } = {}) {
     const contextCapture = agents.some(agent => getCompanionReferenceIds(agent).includes(MEMORY_SHARD_TEMPLATE_ID)) ? {} : null;
-    const contextSections = await buildCompanionContextSections(agents[0], messageIndex, { extraContextSections, includePreviousNotes: false, contextCapture });
+    const contextSections = await buildCompanionContextSections(agents[0], messageIndex, { extraContextSections, includePreviousNotes: false, contextCapture, readers: agents });
     const taskPayloads = agents.map(agent => ({
         agentId: agent.id,
         content: buildBatchAgentTask(agent, messageIndex, generationType),
@@ -2669,7 +2706,12 @@ async function runCompanionDependencyCascade(messageIndex, changedAgentIds, gene
     });
 }
 
-export async function runCompanionStage({ messageIndex, message, generationType = 'normal', activeAgents = [] } = {}) {
+/**
+ * Runs the automatic Companions on one reply.
+ * @param {object} [options]
+ * @param {string} [options.progressSubject] Names the toast after the group member who spoke, or the whole turn.
+ */
+export async function runCompanionStage({ messageIndex, message, generationType = 'normal', activeAgents = [], progressSubject } = {}) {
     const isTargetCurrent = captureCompanionTarget(messageIndex);
     if (!areAgentsGloballyEnabled() || !isAssistantMessage(message) || !isTargetCurrent()) {
         return [];
@@ -2682,9 +2724,10 @@ export async function runCompanionStage({ messageIndex, message, generationType 
 
     const cancelRevision = getAgentGenerationCancelRevision();
     const contextSourceAgents = getRunnableCompanionAgents(getEnabledAgents(), { manual: true, messageIndex, includeHidden: false });
+    const subject = progressSubject ?? (message?.original_avatar ? String(message.name || '') : '');
     await withCompanionRunProgress(agents, messageIndex, isTargetCurrent, () => (
         runCompanionAgentsWithDependencyDelay(agents, messageIndex, generationType, cancelRevision, { contextSourceAgents })
-    ));
+    ), subject);
 
     if (!isTargetCurrent()) return [];
     saveChatDebounced({ deferBackup: false });
@@ -2695,7 +2738,7 @@ export async function runCompanionStage({ messageIndex, message, generationType 
  * Shows a 'Companion agents' progress toast while a group of Companions runs on one reply.
  * Single-Companion runs and tracker repairs keep their own card status instead.
  */
-async function withCompanionRunProgress(agents, messageIndex, isTargetCurrent, run) {
+async function withCompanionRunProgress(agents, messageIndex, isTargetCurrent, run, subject = '') {
     const shown = getGlobalSettings()?.promptTransformShowNotifications
         ? agents.filter(agent => !isLocalCompanionAgent(agent))
         : [];
@@ -2703,6 +2746,7 @@ async function withCompanionRunProgress(agents, messageIndex, isTargetCurrent, r
     const progress = shown.length ? trackCompanionRunProgress({
         key: `companion:${messageIndex}`,
         agents: shown,
+        subject,
         readResults: () => getDisplayedCompanionResults(chat[messageIndex]),
         subscribe: sync => {
             const listener = payload => {

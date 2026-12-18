@@ -5,6 +5,7 @@ import { normalizePromptTransformContextMessages } from './prompt-transform-cont
 import { DEFAULT_TRACKER_REPAIR_TIMEOUT_SECONDS, isTrackerRepairRunAgent, normalizeTrackerRepairTimeoutSeconds } from './tracker-repair-run.js';
 import { AGENT_STORAGE_LIMITS, getAgentRecordError, isAgentRecordId, isAgentSetupId, mergeAgentSetupRecord, normalizeAgentSetupPreset, normalizeAgentGroup, serializeAgentRecord } from './setup-presets.js';
 import { getExcludedCompanionPromptIds } from './companion/companion-shared.js';
+import { GROUP_CADENCE_TURN, GROUP_CADENCES, normalizeGroupCadence, normalizeGroupMembersCondition } from './group-agent-policy.js';
 import {
     AGENT_REGEX_PLACEMENT,
     AGENT_REGEX_SUBSTITUTE,
@@ -98,6 +99,7 @@ import {
  * @property {boolean} runOnImpersonate - Allows this agent's post passes (prompt pass + agent regex) to rewrite generated impersonation text
  * @property {boolean} runOnCompanionOutputs - Allows this agent's post passes (prompt pass + agent regex) to rewrite companion agent outputs
  * @property {string[]} companionOutputTargetAgentIds - Companion agent/template ids to target; empty targets all companions
+ * @property {{mode: string, avatars: string[], skipNarrator: boolean}} [groupMembers] - Group chat members this agent runs for; absent runs for everyone
  */
 
 /**
@@ -197,6 +199,7 @@ const defaultGlobalSettings = {
     appendAgentsExecutionMode: 'parallel',
     companionExecutionMode: 'parallel',
     companionConcurrentWithPostGen: false,
+    companionGroupCadence: GROUP_CADENCE_TURN,
     companionAutoCleanupEnabled: false,
     companionAutoCleanupOlderNotes: 3,
     helperPrefillMessages: '',
@@ -372,7 +375,8 @@ function keepMigrationMarkersForward(previous, next) {
 function buildAppliedGlobalSettings(preset) {
     return keepMigrationMarkersForward(
         globalSettings,
-        mergeAgentSetupRecord({ ...globalSettings, ...defaultGlobalSettings }, preset.globalSettings),
+        // Setups saved before the group cadence existed leave it as it is.
+        mergeAgentSetupRecord({ ...globalSettings, ...defaultGlobalSettings, companionGroupCadence: globalSettings.companionGroupCadence }, preset.globalSettings),
     );
 }
 
@@ -490,6 +494,7 @@ function normalizeGlobalSettingsRecord(settings, update) {
     settings.trackerRepairConnectionFallbacks = normalizeConnectionFallbacks(settings.trackerRepairConnectionFallbacks);
     settings.trackerRepairTimeoutSeconds = normalizeTrackerRepairTimeoutSeconds(settings.trackerRepairTimeoutSeconds);
     settings.companionAutoCleanupEnabled = settings.companionAutoCleanupEnabled === true;
+    settings.companionGroupCadence = normalizeGroupCadence(settings.companionGroupCadence);
     const olderNotes = settings.companionAutoCleanupOlderNotes;
     settings.companionAutoCleanupOlderNotes = olderNotes !== '' && olderNotes !== null && Number.isFinite(Number(olderNotes))
         ? Math.trunc(clampNumber(olderNotes, defaultGlobalSettings.companionAutoCleanupOlderNotes, 0, 1000))
@@ -1140,6 +1145,17 @@ export function createDefaultCompanionConfig() {
     };
 }
 
+function withoutGroupMembers(conditions) {
+    const rest = { ...conditions };
+    delete rest.groupMembers;
+    return rest;
+}
+
+function groupMembersEntry(raw) {
+    const groupMembers = normalizeGroupMembersCondition(raw);
+    return groupMembers ? { groupMembers } : {};
+}
+
 /**
  * Normalizes Companion execution settings loaded from disk or import.
  * @param {Partial<AgentCompanionConfig>} raw
@@ -1152,9 +1168,10 @@ export function normalizeCompanionConfig(raw = {}) {
         ? rawConfig.feedback
         : {};
 
+    const { groupCadence, ...rest } = rawConfig;
     return {
         ...defaults,
-        ...rawConfig,
+        ...rest,
         trigger: ['auto', 'manual'].includes(String(rawConfig.trigger))
             ? String(rawConfig.trigger)
             : defaults.trigger,
@@ -1198,6 +1215,7 @@ export function normalizeCompanionConfig(raw = {}) {
         dependencies: normalizeStringIdList(rawConfig.dependencies),
         waitForDependencies: Boolean(rawConfig.waitForDependencies),
         maxTokens: clampNumber(rawConfig.maxTokens, defaults.maxTokens, 16, MAX_AGENT_MAX_TOKENS),
+        ...(GROUP_CADENCES.includes(groupCadence) ? { groupCadence } : {}),
     };
 }
 
@@ -1569,7 +1587,8 @@ export function normalizeAgent(rawAgent = {}) {
         phaseLocked: Boolean(rawAgent.phaseLocked),
         conditions: {
             ...defaults.conditions,
-            ...conditions,
+            ...withoutGroupMembers(conditions),
+            ...groupMembersEntry(conditions.groupMembers),
             triggerKeywords: Array.isArray(conditions.triggerKeywords)
                 ? conditions.triggerKeywords.map(keyword => String(keyword ?? '').trim()).filter(Boolean)
                 : defaults.conditions.triggerKeywords,

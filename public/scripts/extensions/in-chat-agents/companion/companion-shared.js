@@ -799,12 +799,25 @@ function collectCompanionHistoryPolicies(policyMessages = [], policies = null, e
 }
 
 /**
+ * Whether a Companion note may enter a prompt written for these group members. Notes made in a group chat
+ * record who heard everything they read; notes without that record, and prompts for no particular member, pass.
+ * @param {object} result Companion result
+ * @param {string[]|null|undefined} viewers Avatars of the members the prompt is for
+ * @returns {boolean}
+ */
+export function companionNoteReaches(result, viewers) {
+    const heard = result?.groupHeard?.by;
+    if (!Array.isArray(viewers) || !Array.isArray(heard)) return true;
+    return viewers.every(avatar => heard.includes(avatar));
+}
+
+/**
  * Selects the latest retained results for each Companion across the supplied candidate messages.
  * @param {object[]} messages
- * @param {{ policyMessages?: object[], policies?: Record<string, object>|null, excludedPromptIds?: Set<string> }} options
+ * @param {{ policyMessages?: object[], policies?: Record<string, object>|null, excludedPromptIds?: Set<string>, viewers?: string[]|null }} options
  * @returns {Map<object, Set<string>>}
  */
-export function selectCompanionChatHistory(messages = [], { policyMessages = messages, policies = null, excludedPromptIds } = {}) {
+export function selectCompanionChatHistory(messages = [], { policyMessages = messages, policies = null, excludedPromptIds, viewers = null } = {}) {
     const policyByAgent = collectCompanionHistoryPolicies(policyMessages, policies, excludedPromptIds);
     const candidatesByAgent = new Map();
 
@@ -812,7 +825,7 @@ export function selectCompanionChatHistory(messages = [], { policyMessages = mes
         if (!message || message.is_user) continue;
 
         for (const [agentId, result] of Object.entries(getActiveCompanionResults(message))) {
-            if (excludedPromptIds?.has(agentId) || !isRetainedCompanionResult(result)) continue;
+            if (excludedPromptIds?.has(agentId) || !isRetainedCompanionResult(result) || !companionNoteReaches(result, viewers)) continue;
 
             if (!message.is_system || result.keepInChatHistoryWhenHostHidden === true) {
                 const candidates = candidatesByAgent.get(agentId) ?? [];

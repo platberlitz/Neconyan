@@ -93,6 +93,8 @@ export function captureRoleplayAgentSet(lease, settings, { group = false, server
         appendMode: global.appendAgentsExecutionMode === 'sequential' ? 'sequential' : 'parallel',
         companionMode: global.companionExecutionMode === 'sequential' ? 'sequential' : 'parallel',
         concurrentCompanions: Boolean(global.companionConcurrentWithPostGen),
+        // Saved settings without the choice keep running Companions after every group reply.
+        ...(group && global.companionGroupCadence === 'turn' ? { groupCadence: 'turn' } : {}),
         reviewPostMain: global.postMainInterceptShowMessageFirst !== false,
         refusalGuard: global.promptTransformRefusalGuard !== false, helperPrefill, kimiPartialPrefill };
     if (global.companionAutoCleanupEnabled === true) {
