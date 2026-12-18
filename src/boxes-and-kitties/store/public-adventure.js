@@ -1,0 +1,87 @@
+import { quickState } from '../rules/adventure.js';
+
+// What the browser may see of the adventure rules. Puzzle definitions, their
+// conditions, unsolved steps, recipes and topic trees stay on the server.
+
+const text = value => (typeof value === 'string' ? value : '');
+const list = value => (Array.isArray(value) ? value : []);
+
+function publicPocketItem(item) {
+    return {
+        key: text(item?.key),
+        name: text(item?.name),
+        tags: list(item?.tags).map(String),
+    };
+}
+
+function publicPrimed(entry) {
+    return {
+        source: text(entry?.source),
+        value: Number.isInteger(entry?.value) ? entry.value : 0,
+        group: text(entry?.group) || null,
+        edge: entry?.edge === 'edge' || entry?.edge === 'setback' ? entry.edge : null,
+        left: Number.isInteger(entry?.left) ? entry.left : 0,
+    };
+}
+
+/** A lead the hero has found: what it is about, the steps already done and the hints already bought. */
+function publicLead(id, puzzle) {
+    const def = puzzle?.def ?? {};
+    const steps = list(def.steps);
+    return {
+        id,
+        title: text(def.title),
+        goal: text(def.goal),
+        solved: puzzle.status === 'solved',
+        foundTurn: Number.isInteger(puzzle.foundTurn) ? puzzle.foundTurn : null,
+        done: steps.filter(step => puzzle.steps?.[step.id]).map(step => ({ id: text(step.id), text: text(step.reveal) })),
+        hints: steps.flatMap((step, index) => {
+            const level = puzzle.hints?.[step.id];
+            if (!Number.isInteger(level) || level < 0 || puzzle.steps?.[step.id]) return [];
+            return [{ step: text(step.id), texts: list(def.hints?.[index]).slice(0, level + 1).map(text) }];
+        }),
+    };
+}
+
+function publicTalk(talk) {
+    if (!talk || typeof talk !== 'object') return null;
+    return {
+        npc: text(talk.npc),
+        exchange: Number.isInteger(talk.exchange) ? talk.exchange : 0,
+        patience: Number.isInteger(talk.patience) ? talk.patience : 0,
+        reply: talk.reply ? { topic: text(talk.reply.topic) || null, text: text(talk.reply.text) } : null,
+    };
+}
+
+export function publicAdventure(state) {
+    const adventure = state?.adventure;
+    if (!adventure || typeof adventure !== 'object') return null;
+    const quick = quickState(state, state.tierId);
+    return {
+        version: text(adventure.version),
+        pockets: list(adventure.pockets).map(publicPocketItem),
+        quick: { left: quick.left, max: quick.max },
+        primed: list(adventure.primed).map(publicPrimed),
+        leftBehind: list(adventure.leftBehind).map(item => text(item?.name)).filter(Boolean),
+        leads: Object.entries(adventure.puzzles ?? {})
+            .filter(([, puzzle]) => puzzle && puzzle.status !== 'hidden')
+            .map(([id, puzzle]) => publicLead(id, puzzle)),
+        talk: publicTalk(adventure.talk),
+    };
+}
+
+/** Item uses recorded on a narrated turn, as the story log shows them. */
+export function publicItemActs(acts) {
+    return list(acts).map(act => {
+        const out = { action: text(act?.action), key: text(act?.key), result: text(act?.result) };
+        for (const field of ['withKey', 'npc', 'object', 'made', 'line']) {
+            if (text(act?.[field])) out[field] = act[field];
+        }
+        return out;
+    });
+}
+
+export function publicTurnTalk(talk) {
+    if (!talk || typeof talk !== 'object') return null;
+    return { npc: text(talk.npc), exchanges: Number.isInteger(talk.exchanges) ? talk.exchanges : 0, reason: text(talk.reason) };
+}

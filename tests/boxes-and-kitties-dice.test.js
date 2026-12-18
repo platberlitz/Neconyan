@@ -110,7 +110,11 @@ describe('Boxes & Kitties dice', () => {
         for (const slot of ['check', 'finale', 'scar', 'loot:3', 'loot:s0c1-1', 'calamity:7', 'fallback:12', 'surprise:2']) {
             expect(isValidSlot(slot)).toBe(true);
         }
-        for (const slot of ['', 'Check', 'loot:', 'calamity:x', 'reroll', 'check ', 'fallback:1234567', null]) {
+        // Adventure rules: second dice of Edge and Setback, conversation, item and puzzle checks.
+        for (const slot of ['check:b', 'free-act:b', 'finale:b', 'talk:3', 'talk:3:b', 'item:1', 'item:12:b', 'puzzle:2', 'puzzle:2:b', 'battle:4:check:s0c1', 'battle:4:check:s0c1:b']) {
+            expect(isValidSlot(slot)).toBe(true);
+        }
+        for (const slot of ['', 'Check', 'loot:', 'calamity:x', 'reroll', 'check ', 'fallback:1234567', null, 'check:c', 'scar:b', 'loot:3:b', 'talk:', 'talk:x', 'item:12345', 'puzzle:1:b:b', 'check:b ']) {
             expect(isValidSlot(slot)).toBe(false);
         }
         expect(() => rollFor(SEED, CAMPAIGN_ID, 1, 'reroll')).toThrow(TypeError);

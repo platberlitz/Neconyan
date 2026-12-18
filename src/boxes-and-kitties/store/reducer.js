@@ -8,6 +8,7 @@ import { normaliseStorySettings } from '../prompts/story-controls.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { nextParticipation } from '../scene-cast.js';
 import { applyRegisterEvent, emptyCampaignRegister, REGISTER_EVENT_TYPES } from '../rules/register.js';
+import { ADVENTURE_HANDLERS, closeAdventureTurn, spendPrimed } from './adventure-reducer.js';
 import { isEventType } from './event-types.js';
 import { StoreError } from './paths.js';
 
@@ -51,6 +52,7 @@ function ensureShape(state) {
     state.parked ??= false;
     state.castPriority ??= null;
     state.castSeen ??= {};
+    state.adventure ??= null;
     return state;
 }
 
@@ -236,6 +238,7 @@ const HANDLERS = {
             slot: data.slot,
         });
         if (data.check && typeof data.check === 'object') state.current.check = clone(data.check);
+        if (state.adventure) spendPrimed(state, data.check);
         state.clocks.extra.actTurns += 1;
         if (data.skill) {
             state.clocks.extra.skillsUsed[data.skill] = (state.clocks.extra.skillsUsed[data.skill] ?? 0) + 1;
@@ -310,6 +313,7 @@ const HANDLERS = {
     },
     'turn.narrated'(state, data) {
         const current = state.current ?? { turn: data.turn, effects: [] };
+        const adventureTurn = state.adventure ? closeAdventureTurn(state) : {};
         state.turns.push({
             n: data.turn,
             act: state.act,
@@ -343,6 +347,7 @@ const HANDLERS = {
             ...(current.callout ? { callout: clone(current.callout) } : {}),
             ...(current.battle ? { battle: clone(current.battle) } : {}),
             ...(current.check ? { check: clone(current.check) } : {}),
+            ...adventureTurn,
         });
         if (state.turns.length > RECENT_TURNS_KEPT) {
             state.turns.splice(0, state.turns.length - RECENT_TURNS_KEPT);
@@ -680,6 +685,7 @@ const HANDLERS = {
         applyRegisterEvent(state.register, type, data);
         return state;
     }])),
+    ...ADVENTURE_HANDLERS,
 };
 
 /**

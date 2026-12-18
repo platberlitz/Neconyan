@@ -125,7 +125,7 @@ import { POWER_COMPILE_LIMIT, POWER_TEXT_MAX, cleanTyped, compilePowerSheet } fr
 import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import * as tm from './rules/turn-machine.js';
-import { battleTerms, rulesTerms } from './rules/version.js';
+import { adventureTerms, battleTerms, rulesTerms } from './rules/version.js';
 import {
     commitEvents,
     createCampaign,
@@ -2726,6 +2726,23 @@ export async function setParty(accountRoot, id, body) {
     return { status: 200, body: { seq: view.state.seq, state: view.state } };
 }
 
+// One way only: a campaign that has the adventure rules keeps them.
+export async function enableAdventure(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        if (state.adventure) return { duplicate: true, events: [] };
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        const settled = ['awaiting-choice', 'awaiting-advance'].includes(state.phase) && !state.pending
+            && !runner.liveFor(streamKey(root, id)) && !isOpeningPending(root, id, state);
+        if (!settled) throw new PlayError(409, 'not_settled', 'Wait for the table to settle, then turn the adventure rules on.');
+        return {
+            events: [{ type: 'adventure.enabled', turn: state.turn, data: { ...adventureTerms(), source: 'opt-in', requestId: input.requestId } }],
+        };
+    };
+    const { result, view } = await play(accountRoot, id, command, body);
+    return { status: 200, body: { seq: view.state.seq, enabled: true, duplicate: Boolean(result.duplicate), state: view.state } };
+}
+
 export async function getBattle(accountRoot, id) {
     const view = await getCampaign(accountRoot, id);
     if (view.state.mode !== 'battle' || !view.state.battle) {
@@ -3441,7 +3458,10 @@ function firstPlayableEvents(created, world, { frozenPowers, companion = null, p
     const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
     const game = { ...gameFor(loaded, world, at), persona };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
-    const joined = beginEvents(created.state, game, { frozenPowers, companion, leads });
+    const joined = [
+        ...(created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }]),
+        ...beginEvents(created.state, game, { frozenPowers, companion, leads }),
+    ];
     const gm = created.campaign.frozen?.gm;
     if (gm?.asNpc) {
         joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(gm, { tierId: game.tierId, genreId: genreFor(game.genreId).id }) } });

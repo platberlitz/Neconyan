@@ -54,6 +54,17 @@ export const EVENT_TYPES = Object.freeze([
     'foe.statted',
     'fact.learned',
     'item.named',
+    'adventure.enabled',
+    'item.acted',
+    'choices.resealed',
+    'puzzle.authored',
+    'puzzle.found',
+    'puzzle.advanced',
+    'puzzle.hinted',
+    'dialogue.started',
+    'dialogue.line',
+    'dialogue.replied',
+    'dialogue.ended',
 ]);
 
 const KNOWN = new Set(EVENT_TYPES);

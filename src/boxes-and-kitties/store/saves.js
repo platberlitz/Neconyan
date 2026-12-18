@@ -301,6 +301,7 @@ export function canSaveState(state, { busy = false } = {}) {
     if (busy || state.pending?.jobId) return { ok: false, reason: 'busy' };
     if (state.ending) return { ok: false, reason: 'ending' };
     if (state.mode === 'battle') return { ok: false, reason: 'in_battle' };
+    if (state.mode === 'dialogue' || state.adventure?.talk) return { ok: false, reason: 'in_dialogue' };
     if (!state.opening) return { ok: false, reason: 'before_opening' };
     if (!SAVE_PHASES.has(state.phase)) return { ok: false, reason: 'not_settled' };
     return { ok: true, reason: null };

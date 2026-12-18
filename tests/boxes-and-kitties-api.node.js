@@ -175,6 +175,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /begin',
         'POST /campaigns/:id/activate',
         'POST /campaigns/:id/advance',
+        'POST /campaigns/:id/adventure',
         'POST /campaigns/:id/assets/:assetId/cutout',
         'POST /campaigns/:id/assets/generate',
         'POST /campaigns/:id/assets/jobs/:jobId/cancel',
@@ -249,11 +250,11 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'assign', 'audio', 'cancel', 'choose', 'colours', 'cutout', 'forfeit', 'generate', 'load', 'look', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-opening', 'save', 'say-check', 'skip-narration', 'table', 'upload', 'voices']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'choose', 'colours', 'cutout', 'forfeit', 'generate', 'load', 'look', 'party', 'priority', 'remove', 'reroll', 'resume', 'retry-opening', 'save', 'say-check', 'skip-narration', 'table', 'upload', 'voices']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
-    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table', 'party', 'save', 'load', 'activate', 'castPriority']) {
+    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table', 'party', 'adventure', 'save', 'load', 'activate', 'castPriority']) {
         const fields = SCHEMAS[name].fields;
         for (const field of FORBIDDEN_BODY_FIELDS) {
             assert.equal(fields.includes(field), false, `${name} accepts ${field}`);
@@ -261,6 +262,7 @@ test('play schemas are closed and carry no free-text or rewrite fields', () => {
     }
     assert.deepEqual([...SCHEMAS.choose.fields].sort(), ['choiceId', 'freeAction', 'say', 'seq', 'stances']);
     assert.deepEqual([...SCHEMAS.reroll.fields], ['seq']);
+    assert.deepEqual([...SCHEMAS.adventure.fields].sort(), ['requestId', 'seq']);
 });
 
 test('P0-05: the Generate genre outfit body passes the real route validator with empty and written cues', () => {
@@ -324,6 +326,7 @@ test('unknown fields, bad ids and unknown query keys are refused before any work
         ['POST', `/campaigns/${id}/forfeit`, { seq, confirm: 'forfeit', say: 'Farewell.' }],
         ['POST', `/campaigns/${id}/resume`, { seq, say: 'Back again.' }],
         ['PUT', `/campaigns/${id}/table`, { seq, voice: null, say: 'Hello.' }],
+        ['POST', `/campaigns/${id}/adventure`, { seq, requestId: 'r1', source: 'begin' }],
     ];
     for (const [method, pathname, body] of cases) {
         const result = await call(server.url, method, pathname, body);

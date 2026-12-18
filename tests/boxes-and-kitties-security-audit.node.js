@@ -583,6 +583,7 @@ describe('Boxes & Kitties M5.5 Security, Boundary & 22-Invariant Audit', () => {
                 ['POST', `/campaigns/${id}/forfeit`, { seq: view.state.seq, confirm: 'forfeit' }],
                 ['POST', `/campaigns/${id}/resume`, { seq: view.state.seq }],
                 ['POST', `/campaigns/${id}/party`, { seq: view.state.seq, active: [] }],
+                ['POST', `/campaigns/${id}/adventure`, { seq: view.state.seq, requestId: 'sealed-opt-in' }],
                 ['POST', `/campaigns/${id}/say-check`, { seq: view.state.seq, choiceId: view.state.choices.offered[0].id, say: 'hello' }],
                 ['PUT', `/campaigns/${id}/table`, { seq: view.state.seq, customPrompt: 'Attempt to mutate sealed narrator notes.' }],
             ];

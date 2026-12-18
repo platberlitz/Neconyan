@@ -88,7 +88,35 @@ export function evaluateCondition(condition, state) {
     if (typeof condition.stat === 'string') {
         return compare(statValue(state, condition.stat), condition.op, condition.value);
     }
+    if (typeof condition.item === 'string') {
+        return carries(state, condition.item);
+    }
+    if (typeof condition.fact === 'string') {
+        return (state.revealedFacts || []).includes(condition.fact);
+    }
+    if (typeof condition.step === 'string') {
+        return stepDone(state, condition.step);
+    }
+    if (typeof condition.puzzle === 'string') {
+        const solved = state.adventure?.puzzles?.[condition.puzzle]?.status === 'solved';
+        return solved === (condition.solved !== false);
+    }
     return false;
+}
+
+function carries(state, key) {
+    const held = item => item?.key === key;
+    return (state.sheet?.inventory || []).some(held) || (state.adventure?.pockets || []).some(held);
+}
+
+// A step leaf is 'puzzleId:stepId', or a bare step id searched in every puzzle.
+function stepDone(state, ref) {
+    const puzzles = state.adventure?.puzzles || {};
+    const cut = ref.indexOf(':');
+    if (cut > 0) {
+        return Boolean(puzzles[ref.slice(0, cut)]?.steps?.[ref.slice(cut + 1)]);
+    }
+    return Object.values(puzzles).some(puzzle => Boolean(puzzle?.steps?.[ref]));
 }
 
 /**

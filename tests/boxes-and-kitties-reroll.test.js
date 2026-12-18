@@ -100,6 +100,22 @@ describe('one reroll per turn', () => {
         expect(again.choices).toMatchObject({ set: 1, turnRerollsUsed: 1, campaignRerollsUsed: 2 });
         expect(again.counters.rerollsUsed).toBe(2);
     });
+
+    it('choices.resealed never refunds a reroll', () => {
+        const { game, state } = newGame();
+        const rerolled = rerollOnce(state, game);
+        const before = clone(rerolled.choices);
+        const resealed = rerolled.choices.offered.map(choice => ({ id: choice.id, target: Math.min(95, choice.target + 10), chance: choice.chance, modifiers: [...choice.modifiers, { source: 'primed:whetstone', value: 10 }] }));
+        const after = commit(rerolled, [{ type: 'choices.resealed', turn: rerolled.turn, data: { turn: rerolled.turn, set: rerolled.choices.set, choices: resealed } }], game);
+        expect(after.choices).toMatchObject({ set: before.set, turnRerollsUsed: 1, campaignRerollsUsed: before.campaignRerollsUsed, burned: before.burned });
+        expect(after.choices.offered.map(choice => choice.id)).toEqual(before.offered.map(choice => choice.id));
+        expect(after.choices.offered.map(choice => choice.target)).toEqual(resealed.map(choice => choice.target));
+        expect(after.turnSets.map(entry => [entry.set, entry.burned])).toEqual([[0, true], [1, false]]);
+        expect(after.counters.rerollsUsed).toBe(rerolled.counters.rerollsUsed);
+        expectPlayError(() => tm.reroll(after, game, { seq: after.seq }), 409, 'reroll_spent');
+        const stale = commit(after, [{ type: 'choices.resealed', turn: after.turn, data: { turn: after.turn, set: 0, choices: rerolled.choices.offered } }], game);
+        expect(stale.choices.offered.map(choice => choice.target)).toEqual(resealed.map(choice => choice.target));
+    });
 });
 
 describe('tier-scaled rerolls', () => {

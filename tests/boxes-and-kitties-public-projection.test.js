@@ -3,7 +3,8 @@ import { describe, expect, it } from '@jest/globals';
 import { buildCharacter } from '../src/boxes-and-kitties/rules/character.js';
 import { seedCommitFor } from '../src/boxes-and-kitties/rules/dice.js';
 import { sealChoice } from '../src/boxes-and-kitties/rules/stakes.js';
-import { rulesTerms } from '../src/boxes-and-kitties/rules/version.js';
+import { emptyAdventure } from '../src/boxes-and-kitties/rules/adventure.js';
+import { adventureTerms, rulesTerms } from '../src/boxes-and-kitties/rules/version.js';
 import { publicCampaign, publicChoice } from '../src/boxes-and-kitties/store/public.js';
 import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
 import { CAMPAIGN_ID, SEED, makeWorld } from './boxes-and-kitties-fixtures.js';
@@ -290,5 +291,39 @@ describe('Boxes & Kitties public projection', () => {
         expect(view.state.turns[1]).not.toHaveProperty('check');
         expect(leakedMarkers(view)).toEqual([]);
         expect(JSON.stringify(view)).not.toContain('"sealed"');
+    });
+
+    it('sends the adventure rules as pockets, quick uses and found leads: no definition, condition or unsolved step leaks', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        const secret = ['MARKER-PUZZLE-HIDDEN', 'MARKER-PUZZLE-TRIGGER', 'MARKER-PUZZLE-WHEN', 'MARKER-PUZZLE-UNSOLVED', 'MARKER-PUZZLE-POINTER', 'MARKER-PUZZLE-RECIPE', 'MARKER-PUZZLE-ROUTE', 'MARKER-TOPIC', 'MARKER-TALK-OPEN'];
+        const step = (id, marker) => ({ id, trigger: { type: 'show', npc: 'ada', item: marker }, when: { flag: 'MARKER-PUZZLE-WHEN' }, effects: [{ type: 'flag.set', id: marker }], reveal: id === 'a' ? 'Ada nods at the stamped seal.' : marker });
+        const def = (id, title) => ({
+            id, title, goal: `${title} goal`, act: 1, pattern: 'fetch-and-show',
+            steps: [step('a', 'MARKER-PUZZLE-TRIGGER'), step('b', 'MARKER-PUZZLE-UNSOLVED')],
+            routes: { skill: { step: 'b', skill: 'MARKER-PUZZLE-ROUTE' } },
+            hints: [['Nudge for a', 'MARKER-PUZZLE-POINTER'], ['Look near the tide tables', 'MARKER-PUZZLE-POINTER']],
+            recipes: [{ a: 'MARKER-PUZZLE-RECIPE', b: 'oil', makes: 'torch' }],
+        });
+        state.adventure = {
+            ...emptyAdventure(adventureTerms()),
+            pockets: [{ key: 'brass-key', name: 'Brass key', tags: ['key'], secret: 'MARKER-NEW-STATE-FIELD' }],
+            primed: [{ source: 'whetstone', value: 10, group: 'combat', left: 2 }],
+            leftBehind: [{ key: 'crate', name: 'Heavy crate' }],
+            puzzles: {
+                hidden: { def: { ...def('hidden', 'MARKER-PUZZLE-HIDDEN') }, steps: {}, hints: {}, status: 'hidden', foundTurn: null },
+                seal: { def: def('seal', 'The harbour seal'), steps: { a: { turn: 1, by: 'show' } }, hints: { b: 0 }, status: 'open', foundTurn: 1 },
+            },
+            talk: { npc: 'ada', turn: 1, exchange: 1, patience: 3, open: ['MARKER-TALK-OPEN'], spent: ['MARKER-TOPIC'], reply: null },
+            topics: { ada: { spent: ['MARKER-TOPIC'] } },
+        };
+        const adventure = publicCampaign(campaignFor(), world, state).state.adventure;
+        expect(adventure).toMatchObject({ pockets: [{ key: 'brass-key', name: 'Brass key', tags: ['key'] }], quick: { left: 1, max: 1 }, leftBehind: ['Heavy crate'], talk: { npc: 'ada', exchange: 1, patience: 3 } });
+        expect(adventure.leads).toEqual([{ id: 'seal', title: 'The harbour seal', goal: 'The harbour seal goal', solved: false, foundTurn: 1, done: [{ id: 'a', text: 'Ada nods at the stamped seal.' }], hints: [{ step: 'b', texts: ['Look near the tide tables'] }] }]);
+        const text = JSON.stringify(publicCampaign(campaignFor(), world, state));
+        expect(secret.filter(marker => text.includes(marker))).toEqual([]);
+        expect(text).not.toContain('MARKER-NEW-STATE-FIELD');
+        state.adventure = null;
+        expect(publicCampaign(campaignFor(), world, state).state).not.toHaveProperty('adventure');
     });
 });

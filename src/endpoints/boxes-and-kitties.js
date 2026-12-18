@@ -468,6 +468,10 @@ export const SCHEMAS = Object.freeze({
         seq: SEQ,
         active: { required: true, check: value => Array.isArray(value) && value.length <= 6 && value.every(isString(24)), code: 'bad_party' },
     }),
+    adventure: closed({
+        seq: SEQ,
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+    }),
     table: closed({
         seq: SEQ,
         voice: { check: isAssetChoice },
@@ -1681,6 +1685,7 @@ router.get('/campaigns/:id/battle', route(QUERIES.none, async (request, response
 }));
 
 router.post('/campaigns/:id/party', playRoute(SCHEMAS.party, bk.setParty));
+router.post('/campaigns/:id/adventure', playRoute(SCHEMAS.adventure, bk.enableAdventure));
 
 router.post('/campaigns/:id/say-check', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.sayCheck(request.body);
@@ -2028,6 +2033,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/choose',
     'GET /campaigns/:id/battle',
     'POST /campaigns/:id/party',
+    'POST /campaigns/:id/adventure',
     'POST /campaigns/:id/say-check',
     'POST /campaigns/:id/reroll',
     'POST /campaigns/:id/advance',

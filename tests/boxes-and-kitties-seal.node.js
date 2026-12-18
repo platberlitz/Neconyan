@@ -22,12 +22,12 @@ function endingEvent(state) {
     };
 }
 
-function endedCampaign(t, turns = 3, { check = false } = {}) {
+function endedCampaign(t, turns = 3, { check = false, edges = [] } = {}) {
     const account = makeAccount(t, 'neconyan-bk-seal-');
     const created = newCampaign(account.root, { shadowDir: account.shadowDir });
     let state = created.state;
     for (let turn = 0; turn < turns; turn++) {
-        state = playTurn(account.root, created.id, state, { shadowDir: account.shadowDir, check });
+        state = playTurn(account.root, created.id, state, { shadowDir: account.shadowDir, check, edge: edges[turn] ?? null });
     }
     state = commitEvents(account.root, created.id, state, [endingEvent(state)], { at: AT, shadowDir: account.shadowDir });
     return { ...account, id: created.id, campaign: created.campaign, state };
@@ -290,4 +290,50 @@ test('rolls with a check record seal and verify, and older archives rebuild with
     const world = JSON.parse(fs.readFileSync(path.join(archived, 'world.json'), 'utf8'));
     const rebuilt = buildChronicle({ campaign, world, records: readLines(path.join(archived, 'events.jsonl')), seedReveal: seal.seedReveal });
     assert.equal(JSON.stringify(rebuilt), JSON.stringify(chronicle));
+});
+
+test('an Edge or Setback roll keeps both dice, verifies from the revealed seed and catches either die rewritten', (t) => {
+    const ended = endedCampaign(t, 2, { edges: ['edge', 'setback'] });
+    sealCampaign(ended.root, ended.id, { at: AT, shadowDir: ended.shadowDir });
+    const verified = verifyArchive(ended.root, ended.id);
+    assert.equal(verified.status, 'verified', JSON.stringify(verified.problems));
+
+    const file = path.join(archiveDir(ended.root, ended.id), 'events.jsonl');
+    const pristine = readLines(file);
+    const rolled = pristine.filter(record => record.type === 'roll.resolved');
+    assert.deepEqual(rolled.map(record => record.data.pair.keep), ['lower', 'higher']);
+    for (const record of rolled) {
+        const { rolls, keep } = record.data.pair;
+        assert.equal(record.data.roll, keep === 'lower' ? Math.min(...rolls) : Math.max(...rolls));
+        assert.deepEqual(record.data.check.dice, rolls);
+        assert.equal(record.data.check.dice[record.data.check.kept], record.data.roll);
+    }
+
+    const tamper = change => {
+        const records = structuredClone(pristine);
+        change(records.find(record => record.type === 'roll.resolved').data);
+        let prev = records[0].prev;
+        for (const record of records) {
+            record.prev = prev;
+            record.hash = eventHash(prev, { seq: record.seq, turn: record.turn, type: record.type, at: record.at, data: record.data });
+            prev = record.hash;
+        }
+        fs.writeFileSync(file, `${records.map(record => JSON.stringify(record)).join('\n')}\n`);
+        return verifyArchive(ended.root, ended.id);
+    };
+    const other = value => (value === 1 ? 2 : 1);
+    for (const change of [
+        data => { data.pair.rolls[1] = other(data.pair.rolls[1]); },
+        data => { data.pair.rolls[0] = other(data.pair.rolls[0]); },
+        data => { data.pair.keep = 'middle'; },
+        data => { data.pair.slots = ['check', 'check:c']; },
+    ]) {
+        const result = tamper(change);
+        assert.equal(result.status, 'altered');
+        assert.ok(result.problems.includes('roll_mismatch'), `${change} ${JSON.stringify(result.problems)}`);
+    }
+    // Swapping Edge for Setback with its kept die is a fair pair of dice, so the sealed log head catches it instead.
+    const flipped = tamper(data => { data.pair.keep = 'higher'; data.roll = Math.max(...data.pair.rolls); });
+    assert.equal(flipped.status, 'altered');
+    assert.ok(flipped.problems.includes('head_mismatch'), JSON.stringify(flipped.problems));
 });

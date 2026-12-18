@@ -11,6 +11,7 @@ import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPower
 import { publicStageProp } from '../stage-prop-html.js';
 import { isCustomWorld, styleFor } from '../genres.js';
 import { publicCheck } from '../rules/check-record.js';
+import { publicAdventure, publicItemActs, publicTurnTalk } from './public-adventure.js';
 
 /**
  * The browser-facing view of a campaign. Every field is copied by name from an
@@ -225,6 +226,9 @@ function publicTurn(turn) {
     }
     const check = publicCheck(turn.check);
     if (check) view.check = check;
+    if (Array.isArray(turn.itemActs) && turn.itemActs.length) view.itemActs = publicItemActs(turn.itemActs);
+    const talk = publicTurnTalk(turn.talk);
+    if (talk) view.talk = talk;
     return view;
 }
 
@@ -496,6 +500,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const invitedCastPortraits = invitedCastPortraitMap(campaign?.id, cast);
     const battleContext = { partyMembers: state.party?.members ?? {}, invitedCastPortraits };
     const pendingCheck = publicPendingCheck(state);
+    const adventure = publicAdventure(state);
     return {
         id: campaign.id,
         title: text(campaign.title),
@@ -596,6 +601,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 ? publicBattle(state.current.battleClose.snapshot, battleContext)
                 : null,
             ...(pendingCheck ? { pendingCheck } : {}),
+            ...(adventure ? { adventure } : {}),
             battles: (state.battles ?? []).map(publicBattleSummary),
             party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits }),
             powers: publicPowers(state.powers),

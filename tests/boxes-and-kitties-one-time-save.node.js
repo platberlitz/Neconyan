@@ -12,7 +12,7 @@ import { verifyArchive } from '../src/boxes-and-kitties/store/seal.js';
 import { archiveDir, campaignDir, campaignsDir, familyDrawsPath, familySlotManifestPath, loadIntentPath } from '../src/boxes-and-kitties/store/paths.js';
 import { armCrash, disarmCrashes } from '../src/boxes-and-kitties/store/crash-points.js';
 import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
-import { readFamily, withFamilyLock } from '../src/boxes-and-kitties/store/saves.js';
+import { canSaveState, readFamily, withFamilyLock } from '../src/boxes-and-kitties/store/saves.js';
 import { campaignLockKey, isLocked } from '../src/boxes-and-kitties/store/lock.js';
 import { campaignAssetUrl } from '../src/boxes-and-kitties/art/store.js';
 import { battleRoll } from '../src/boxes-and-kitties/rules/battle-math.js';
@@ -543,6 +543,15 @@ test('battle draws reuse the family draw for the same turn and slot and record e
     assert.equal(fresh, rollFor(ctxA.seed, ctxA.campaignId, 4, 'battle:3:enemy:foe-1'));
     assert.deepEqual(ctxA.draws, { '4:battle:3:enemy:foe-1': fresh });
     assert.equal(battleRoll({ seed: ctxA.seed, campaignId: ctxA.campaignId, turn: 4 }, 3, 'enemy', 'foe-1'), fresh, 'plain rolls are unchanged');
+});
+
+test('the one save waits while the hero is talking with someone, as it does in a battle', () => {
+    const settled = { status: 'active', mode: 'exploration', phase: 'awaiting-choice', opening: { turn: 1 }, adventure: null };
+    assert.deepEqual(canSaveState(settled), { ok: true, reason: null });
+    assert.deepEqual(canSaveState({ ...settled, mode: 'battle' }), { ok: false, reason: 'in_battle' });
+    assert.deepEqual(canSaveState({ ...settled, mode: 'dialogue' }), { ok: false, reason: 'in_dialogue' });
+    assert.deepEqual(canSaveState({ ...settled, adventure: { talk: { npc: 'ada', patience: 3 } } }), { ok: false, reason: 'in_dialogue' });
+    assert.deepEqual(canSaveState({ ...settled, adventure: { talk: null } }), { ok: true, reason: null });
 });
 
 test('a continuation points every campaign artwork slot at its own copy', async t => {

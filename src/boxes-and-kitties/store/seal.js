@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
-import { rollFor, seedCommitFor } from '../rules/dice.js';
+import { pairedRoll, rollFor, seedCommitFor } from '../rules/dice.js';
 import { RULES_HASH, RULES_VERSION } from '../rules/version.js';
 import { commitEvents, frozenHash, loadCampaign, readWorld, syncRegisterRow } from './campaign-store.js';
 import { crashPoint } from './crash-points.js';
@@ -406,7 +406,7 @@ export function verifyArchive(root, id) {
                 const slot = record.data?.slot ?? 'check';
                 let expected = null;
                 try {
-                    expected = rollFor(seal.seedReveal, id, turn, slot);
+                    expected = pairedRoll(record.data?.pair, slot, draw => rollFor(seal.seedReveal, id, turn, draw));
                 } catch {
                     expected = null;
                 }

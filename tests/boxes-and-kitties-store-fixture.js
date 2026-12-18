@@ -93,7 +93,8 @@ export function offerFor(state, world, { id, seed, set = 0 }) {
  * resolves it with the campaign seed and commits the narration.
  */
 // `check` records the roll as today's turn machine does; left off, the log matches archives sealed before check records.
-export function playTurn(root, id, state, { world = makeWorld(), at = AT, shadowDir, pick = 0, check = false } = {}) {
+// `edge` ('edge' or 'setback') rolls two dice on 'check' and 'check:b' and keeps the lower or the higher.
+export function playTurn(root, id, state, { world = makeWorld(), at = AT, shadowDir, pick = 0, check = false, edge = null } = {}) {
     const seed = campaignSeed(campaignDir(root, id));
     let next = state;
     if (!next.choices.offered.length || next.phase !== 'awaiting-choice') {
@@ -105,15 +106,19 @@ export function playTurn(root, id, state, { world = makeWorld(), at = AT, shadow
     }
     const choice = next.choices.offered[pick];
     const turn = next.turn;
-    const roll = rollFor(seed, id, turn, 'check');
+    const rolls = edge ? [rollFor(seed, id, turn, 'check'), rollFor(seed, id, turn, 'check:b')] : [rollFor(seed, id, turn, 'check')];
+    const keep = edge === 'setback' ? 'higher' : 'lower';
+    const roll = edge ? (keep === 'lower' ? Math.min(...rolls) : Math.max(...rolls)) : rolls[0];
+    const pair = edge ? { slots: ['check', 'check:b'], rolls, keep } : null;
     const outcome = bkOutcome(roll, choice.target, TIERS[next.tierId]);
     const resolved = resolveEffects(next, choice.sealed[outcomeKey(outcome)], { seed, campaignId: id, turn, world, tierId: next.tierId });
-    const record = check
+    const built = check || edge
         ? buildCheckRecord({ sheet: next.sheet, skill: choice.skill, target: choice.target, modifiers: choice.modifiers, roll, tier: TIERS[next.tierId] })
         : null;
+    const record = built && edge ? { ...built, dice: rolls, kept: rolls.indexOf(roll), edge } : built;
     next = commitEvents(root, id, next, [
         { type: 'choice.locked', turn, data: { turn, set: next.choices.set, choiceId: choice.id, spokenDialogue: null, speechGuard: null } },
-        { type: 'roll.resolved', turn, data: { turn, choiceId: choice.id, slot: 'check', roll, target: choice.target, outcome, skill: choice.skill, fallback: false, ...(record ? { check: record } : {}) } },
+        { type: 'roll.resolved', turn, data: { turn, choiceId: choice.id, slot: 'check', roll, target: choice.target, outcome, skill: choice.skill, fallback: false, ...(pair ? { pair } : {}), ...(record ? { check: record } : {}) } },
         ...resolved.events.map(event => ({ type: event.type, turn, data: event.data })),
         { type: 'effects.applied', turn, data: { effects: resolved.effects, stage: 'outcome' } },
     ], { at, shadowDir });

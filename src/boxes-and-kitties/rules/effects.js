@@ -13,6 +13,7 @@ import {
 import { clone } from './canonical.js';
 import { pickIndex, rollFor } from './dice.js';
 import { itemBonusValue } from './character.js';
+import { isKeyItem, pocketsFull } from './adventure.js';
 import {
     DISPOSITION_MAX,
     DISPOSITION_MIN,
@@ -125,8 +126,20 @@ export function applyEffect(state, effect) {
             return;
         case 'item.add': {
             if (!effect.item?.key) throw new EffectError('item.add needs an item with a key');
-            if (sheet.inventory.length >= INVENTORY_SLOTS) return;
+            const adventure = state.adventure;
+            if (adventure && isKeyItem(effect.item)) {
+                // Key items live in the pockets and are never silently dropped.
+                if (pocketsFull(state) || adventure.pockets.some(item => item.key === effect.item.key)) return;
+                adventure.pockets.push(clone(effect.item));
+                return;
+            }
             if (findItemIndex(state, effect.item.key) !== -1) return;
+            if (sheet.inventory.length >= INVENTORY_SLOTS) {
+                if (adventure && !adventure.leftBehind.some(item => item.key === effect.item.key)) {
+                    adventure.leftBehind.push(clone(effect.item));
+                }
+                return;
+            }
             sheet.inventory.push(clone(effect.item));
             return;
         }
@@ -150,6 +163,10 @@ export function applyEffect(state, effect) {
         case 'item.lose': {
             const index = findItemIndex(state, effect.key);
             if (index !== -1) sheet.inventory.splice(index, 1);
+            else if (state.adventure && effect.pocket === true) {
+                // Only a Combine or a Give names a pocket; no stake ever does.
+                state.adventure.pockets = state.adventure.pockets.filter(item => item.key !== effect.key);
+            }
             return;
         }
         case 'npc.disposition': {
@@ -216,7 +233,7 @@ export function applyEffect(state, effect) {
 
 // Effects only touch these parts of the state, so the long history (turns, journal,
 // offered choices) is shared with the original instead of being copied every check.
-const EFFECT_FIELDS = ['sheet', 'clocks', 'npcs', 'flags', 'revealedFacts', 'scene'];
+const EFFECT_FIELDS = ['sheet', 'clocks', 'npcs', 'flags', 'revealedFacts', 'scene', 'adventure'];
 
 export function effectDraft(state) {
     const draft = { ...state };
@@ -295,9 +312,11 @@ function stillMeaningful(state, effect) {
         case 'item.use':
         case 'item.damage':
         case 'item.lose':
-            return findItemIndex(state, effect.key) !== -1;
+            return findItemIndex(state, effect.key) !== -1
+                || (effect.type === 'item.lose' && effect.pocket === true && Boolean(state.adventure?.pockets?.some(item => item.key === effect.key)));
         case 'item.add':
-            return state.sheet.inventory.length < INVENTORY_SLOTS;
+            if (state.adventure && isKeyItem(effect.item)) return !pocketsFull(state);
+            return state.sheet.inventory.length < INVENTORY_SLOTS || Boolean(state.adventure);
         case 'npc.disposition':
             return Boolean(state.npcs?.[effect.npc]?.alive);
         case 'npc.kill':

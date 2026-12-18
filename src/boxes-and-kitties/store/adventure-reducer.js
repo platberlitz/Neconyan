@@ -1,0 +1,176 @@
+import { clone } from '../rules/canonical.js';
+import { emptyAdventure, touchQuick } from '../rules/adventure.js';
+import { HINT_LEVELS } from '../rules/tables/adventure-v1.js';
+
+// Reducer handlers for the adventure rules events. Every one is a no-op on a
+// campaign that never turned the rules on.
+
+const list = value => (Array.isArray(value) ? value : []);
+const text = value => (typeof value === 'string' ? value : null);
+
+function act(state, data) {
+    const out = { turn: Number.isInteger(data.turn) ? data.turn : state.turn, action: String(data.action ?? ''), key: String(data.key ?? ''), result: String(data.result ?? '') };
+    for (const field of ['withKey', 'npc', 'object', 'made', 'line']) {
+        if (text(data[field])) out[field] = data[field];
+    }
+    return out;
+}
+
+/** Primed bonuses a rolled check used up: one check each, and one Edge or Setback. */
+export function spendPrimed(state, check) {
+    const adventure = state.adventure;
+    if (!adventure || !check || typeof check !== 'object') return;
+    const sources = new Set(list(check.modifiers).map(mod => mod?.source).filter(source => typeof source === 'string' && source.startsWith('primed:')));
+    let edgeSpent = false;
+    for (const entry of adventure.primed) {
+        if (entry.edge) {
+            if (!edgeSpent && check.edge === entry.edge) {
+                entry.left -= 1;
+                edgeSpent = true;
+            }
+        } else if (sources.has(`primed:${entry.source}`)) {
+            entry.left -= 1;
+            sources.delete(`primed:${entry.source}`);
+        }
+    }
+    adventure.primed = adventure.primed.filter(entry => entry.left > 0);
+}
+
+/** The item uses and the conversation of a turn, moved onto its narrated record. */
+export function closeAdventureTurn(state) {
+    const adventure = state.adventure;
+    if (!adventure) return {};
+    const extra = {};
+    if (adventure.acts?.length) extra.itemActs = clone(adventure.acts);
+    if (adventure.lastTalk) extra.talk = clone(adventure.lastTalk);
+    adventure.acts = [];
+    adventure.lastTalk = null;
+    return extra;
+}
+
+export const ADVENTURE_HANDLERS = {
+    'adventure.enabled'(state, data) {
+        if (!state.adventure) {
+            state.adventure = emptyAdventure({ version: String(data.version ?? ''), hash: String(data.hash ?? '') });
+            state.adventure.source = data.source === 'opt-in' ? 'opt-in' : 'begin';
+            state.adventure.enabledTurn = state.turn;
+            state.adventure.requestId = text(data.requestId);
+        }
+        return state;
+    },
+    'item.acted'(state, data) {
+        const adventure = state.adventure;
+        if (!adventure) return state;
+        const quick = touchQuick(state);
+        if (data.quick === true) quick.used += 1;
+        if (data.wrong === true) quick.wrong += 1;
+        for (const entry of list(data.prime)) {
+            if (entry && typeof entry === 'object' && Number.isInteger(entry.left) && entry.left > 0) adventure.primed.push(clone(entry));
+        }
+        if (text(data.retrieve)) adventure.leftBehind = adventure.leftBehind.filter(item => item.key !== data.retrieve);
+        adventure.counters.item += 1;
+        (adventure.acts ??= []).push(act(state, data));
+        return state;
+    },
+    'choices.resealed'(state, data) {
+        // Swaps the numbers on the same cards. Never a new deal, so no reroll comes back.
+        if (data.turn !== state.turn || data.set !== state.choices?.set) return state;
+        const fresh = new Map(list(data.choices).map(choice => [choice?.id, choice]));
+        for (const card of list(state.choices?.offered)) {
+            const next = fresh.get(card.id);
+            if (!next) continue;
+            for (const field of ['target', 'chance', 'modifiers', 'sealed']) {
+                if (next[field] !== undefined) card[field] = clone(next[field]);
+            }
+        }
+        const last = state.turnSets?.[state.turnSets.length - 1];
+        for (const card of list(last?.choices)) {
+            const next = fresh.get(card.id);
+            if (Number.isInteger(next?.target)) card.target = next.target;
+        }
+        return state;
+    },
+    'puzzle.authored'(state, data) {
+        const adventure = state.adventure;
+        const id = text(data.puzzle?.id);
+        if (!adventure || !id || adventure.puzzles[id]) return state;
+        adventure.puzzles[id] = { def: clone(data.puzzle), steps: {}, hints: {}, status: 'hidden', foundTurn: null };
+        adventure.counters.puzzle += 1;
+        return state;
+    },
+    'puzzle.found'(state, data) {
+        const puzzle = state.adventure?.puzzles?.[data.id];
+        if (puzzle && puzzle.status === 'hidden') {
+            puzzle.status = 'open';
+            puzzle.foundTurn = data.turn ?? state.turn;
+        }
+        return state;
+    },
+    'puzzle.advanced'(state, data) {
+        const puzzle = state.adventure?.puzzles?.[data.id];
+        if (!puzzle || !text(data.step)) return state;
+        if (puzzle.status === 'hidden') {
+            puzzle.status = 'open';
+            puzzle.foundTurn = data.turn ?? state.turn;
+        }
+        puzzle.steps[data.step] = { turn: data.turn ?? state.turn, by: String(data.by ?? '') };
+        if (data.solved === true) {
+            puzzle.status = 'solved';
+            puzzle.solvedTurn = data.turn ?? state.turn;
+        }
+        return state;
+    },
+    'puzzle.hinted'(state, data) {
+        const puzzle = state.adventure?.puzzles?.[data.id];
+        const level = HINT_LEVELS.indexOf(data.level);
+        if (!puzzle || !text(data.step) || level === -1) return state;
+        puzzle.hints[data.step] = Math.max(puzzle.hints[data.step] ?? -1, level);
+        return state;
+    },
+    'dialogue.started'(state, data) {
+        const adventure = state.adventure;
+        if (!adventure || !text(data.npc)) return state;
+        adventure.talk = {
+            npc: data.npc,
+            turn: data.turn ?? state.turn,
+            exchange: 0,
+            patience: Number.isInteger(data.patience) ? data.patience : 3,
+            open: list(data.open).filter(text),
+            spent: [],
+            reply: null,
+            fromMode: state.mode === 'dialogue' ? 'exploration' : state.mode ?? 'exploration',
+        };
+        adventure.counters.talk += 1;
+        state.mode = 'dialogue';
+        return state;
+    },
+    'dialogue.line'(state, data) {
+        const talk = state.adventure?.talk;
+        if (!talk || !text(data.topic)) return state;
+        talk.exchange += 1;
+        talk.patience = Math.max(0, talk.patience - (Number.isInteger(data.cost) ? data.cost : 0));
+        talk.spent.push(data.topic);
+        talk.open = talk.open.filter(id => id !== data.topic && !list(data.closes).includes(id));
+        for (const id of list(data.opens).filter(text)) if (!talk.open.includes(id)) talk.open.push(id);
+        if (data.once === true) {
+            const topics = (state.adventure.topics[talk.npc] ??= { spent: [] });
+            if (!topics.spent.includes(data.topic)) topics.spent.push(data.topic);
+        }
+        talk.reply = null;
+        return state;
+    },
+    'dialogue.replied'(state, data) {
+        const talk = state.adventure?.talk;
+        if (talk) talk.reply = { topic: text(data.topic), text: String(data.text ?? '') };
+        return state;
+    },
+    'dialogue.ended'(state, data) {
+        const adventure = state.adventure;
+        const talk = adventure?.talk;
+        if (!talk) return state;
+        adventure.lastTalk = { npc: talk.npc, exchanges: talk.exchange, reason: String(data.reason ?? 'left') };
+        state.mode = talk.fromMode ?? 'exploration';
+        adventure.talk = null;
+        return state;
+    },
+};
