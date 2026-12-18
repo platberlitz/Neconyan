@@ -1,5 +1,7 @@
 import { SUPPLIES_MAX } from './constants.js';
+import { actCompletes, advanceOffers } from './arc.js';
 import { clone } from './canonical.js';
+import { evaluateEnding } from './endings.js';
 import { resolveEffects } from './effects.js';
 import { activeWard, holdsEdge, isKeyItem, quickState } from './adventure.js';
 import { healActor, removeBattleStatus } from './battle-math.js';
@@ -268,6 +270,20 @@ export function resealOffered(after, game) {
         turn: after.turn,
         data: { turn: after.turn, set, choices: changed, ...(leadsMoved ? { leads } : {}) },
     };
+}
+
+/**
+ * What an item use or a hint between turns closes at once, as a turn would:
+ * the campaign when Health, Resolve or Doom ran out, else the act when its
+ * goal is now full (the act break is offered straight away: no turn passed,
+ * so there is nothing to narrate). Battles and talks close these themselves.
+ */
+export function settleEvents(after, game) {
+    if (after.status !== 'active' || (after.mode && after.mode !== 'exploration')) return [];
+    const ending = evaluateEnding(after, game.world, { signatureId: game.signatureId ?? 'none' });
+    if (ending) return [{ type: 'ending.triggered', turn: after.turn, data: { ...ending, at: game.at ?? null } }];
+    if (after.phase !== 'awaiting-choice' || after.advance || !actCompletes(after)) return [];
+    return [{ type: 'act.completed', turn: after.turn, data: { act: after.act, offers: advanceOffers(after), settled: true } }];
 }
 
 /**

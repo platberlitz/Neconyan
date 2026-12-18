@@ -395,6 +395,11 @@ const HANDLERS = {
     },
     'act.completed'(state, data) {
         state.advance = { act: data.act, offers: clone(data.offers ?? []) };
+        // Closed between turns (an item or a hint filled the goal): the act break opens at once.
+        if (data.settled === true && state.status === 'active' && state.phase === 'awaiting-choice') {
+            state.phase = 'awaiting-advance';
+            state.pending = null;
+        }
         return state;
     },
     'advance.chosen'(state, data) {

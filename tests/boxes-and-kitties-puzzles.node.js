@@ -483,3 +483,86 @@ test('a new campaign authors its leads, and the hint route prices, replays and r
     assert.deepEqual(pointer.data.result.effects, [{ type: 'resolve', value: -1 }]);
     assert.equal(pointer.data.state.sheet.resolve.now, bought.data.state.sheet.resolve.now - 1);
 });
+
+async function lanternCampaign(srv, tier) {
+    const begun = await call(srv.url, 'POST', '/begin', {
+        scenarioId: 'the-lantern-below', tier, length: 'standard', character: { name: 'Pip', archetype: 'scout' }, accept: true,
+    });
+    assert.equal(begun.status, 201, JSON.stringify(begun.data));
+    await testing.idle();
+    return begun.data.campaignId;
+}
+
+test('an item between turns that fills the act goal opens the act break at once, and a hint that fills Doom ends the campaign at once', async t => {
+    const srv = await startServer(t);
+    const id = await lanternCampaign(srv, 'alley-cat');
+    const loaded = loadCampaign(srv.root, id);
+    const { state } = loaded;
+    assert.equal(state.phase, 'awaiting-choice');
+    const turn = state.turn;
+    const key = LANTERN_BELOW_WORLD.sealed.puzzles[0].items[0];
+    const objective = state.clocks.objective;
+    // Test seeding: the first step of the first lead done, Ada in the room, the goal three short of full.
+    const seeded = commitEvents(srv.root, id, state, [
+        { type: 'puzzle.found', turn, data: { id: 'pz-1', turn } },
+        { type: 'effects.applied', turn, data: { stage: 'outcome', effects: [
+            { type: 'item.add', item: { key: key.key, name: key.name, tags: ['key'], kind: 'key' } },
+            { type: 'objective', value: objective.max - objective.now - 3 },
+        ] } },
+        { type: 'puzzle.advanced', turn, data: { id: 'pz-1', step: 's1', by: 'arrive', solved: false, turn } },
+        { type: 'scene.updated', turn, data: { scene: { ...state.scene, location: 'harbour-office', npcsPresent: ['ada'] } } },
+    ], { campaign: loaded.campaign });
+    assert.equal(seeded.clocks.objective.now, objective.max - 3);
+
+    // Showing the log to Ada solves the lead: +1 for the step and +2 for the solve fill the goal.
+    const shown = await call(srv.url, 'POST', `/campaigns/${id}/item`, { seq: seeded.seq, requestId: 'show-1', verb: 'show', itemKey: key.key, npc: 'ada' });
+    assert.equal(shown.status, 200, JSON.stringify(shown.data));
+    assert.equal(shown.data.result.result, 'matched');
+    assert.equal(shown.data.state.clocks.objective.now, objective.max);
+    assert.equal(shown.data.state.phase, 'awaiting-advance', 'the act break opens straight after the item settles');
+    assert.equal(shown.data.state.turn, turn, 'no turn passed');
+    assert.equal(shown.data.state.advance.act, 1);
+    assert.deepEqual(shown.data.state.advance.offers.map(offer => offer.id), ['train-most', 'train-two', 'hardy']);
+    const tail = records(srv.root, id).filter(record => record.type !== 'batch.end').slice(-2);
+    assert.deepEqual(tail.map(record => record.type), ['puzzle.advanced', 'act.completed']);
+    assert.equal(tail[1].data.settled, true);
+    assert.equal(records(srv.root, id).filter(record => record.type === 'choices.resealed' && record.seq > seeded.seq).length, 0, 'no cards are sealed again for a closed act');
+    await testing.idle();
+    assert.equal(records(srv.root, id).filter(record => record.type === 'turn.narrated').length, 0, 'nothing to narrate: the item took no turn');
+    // The replayed log gives the same act break.
+    const replayed = loadCampaign(srv.root, id).state;
+    assert.equal(replayed.phase, 'awaiting-advance');
+    // The act break plays on as after any turn: the next act opens with a fresh set.
+    const next = await call(srv.url, 'POST', `/campaigns/${id}/advance`, { seq: shown.data.seq, advanceId: 'hardy' });
+    assert.equal(next.status, 200, JSON.stringify(next.data));
+    await testing.idle();
+    const act2 = (await call(srv.url, 'GET', `/campaigns/${id}`)).data.state;
+    assert.equal(act2.act, 2);
+    assert.equal(act2.phase, 'awaiting-choice');
+    assert.equal(act2.turn, turn, 'the act break took no turn either');
+    assert.ok(act2.clocks.objective.now < act2.clocks.objective.max);
+    assert.ok(act2.choices.offered.length > 0);
+
+    // Feral: the third hint costs Doom +1. Bought with Doom one short of full, it ends the campaign there and then.
+    const feral = await lanternCampaign(srv, 'feral');
+    const before = loadCampaign(srv.root, feral);
+    const doom = before.state.clocks.doom;
+    let seq = commitEvents(srv.root, feral, before.state, [
+        { type: 'puzzle.found', turn: before.state.turn, data: { id: 'pz-1', turn: before.state.turn } },
+        { type: 'effects.applied', turn: before.state.turn, data: { stage: 'outcome', effects: [{ type: 'doom', value: doom.max - doom.now - 1 }] } },
+    ], { campaign: before.campaign }).seq;
+    for (const level of ['nudge', 'pointer']) {
+        const bought = await call(srv.url, 'POST', `/campaigns/${feral}/hint`, { seq, requestId: `h-${level}`, puzzleId: 'pz-1' });
+        assert.equal(bought.status, 200, JSON.stringify(bought.data));
+        assert.equal(bought.data.state.status, 'active');
+        seq = bought.data.seq;
+    }
+    const answer = await call(srv.url, 'POST', `/campaigns/${feral}/hint`, { seq, requestId: 'h-answer', puzzleId: 'pz-1' });
+    assert.equal(answer.status, 200, JSON.stringify(answer.data));
+    assert.equal(answer.data.result.level, 'answer');
+    assert.notEqual(answer.data.state.status, 'active', 'a full Doom clock ends the campaign at once');
+    assert.equal(answer.data.state.status, 'ending');
+    assert.equal(answer.data.state.ending.class, 'defeat');
+    assert.equal(answer.data.state.ending.turn, before.state.turn, 'on the turn the hint was bought, not the next one');
+    assert.deepEqual(answer.data.state.clocks.doom, { now: doom.max, max: doom.max });
+});

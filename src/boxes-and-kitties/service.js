@@ -116,7 +116,7 @@ import { buildCharacter, CharacterError } from './rules/character.js';
 import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
-import { actOnItem, resealOffered } from './rules/items.js';
+import { actOnItem, resealOffered, settleEvents } from './rules/items.js';
 import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
 import { talkSecrets, typedTopics } from './rules/dialogue.js';
 import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
@@ -2971,6 +2971,19 @@ export async function enableAdventure(accountRoot, id, body) {
     return { status: 200, body: { seq: view.state.seq, enabled: true, duplicate: Boolean(result.duplicate), state: view.state } };
 }
 
+/**
+ * The events of an item use or a hint between turns, then what they settle:
+ * an ending or a completed act closes at once, as a turn would close it;
+ * otherwise the offered cards are sealed again when their odds moved.
+ */
+function settledItemEvents(state, game, events) {
+    const after = tm.applyPreview(state, events, game.at);
+    const tail = settleEvents(after, game);
+    if (tail.length) return [...events, ...tail];
+    const resealed = resealOffered(after, game);
+    return resealed ? [...events, resealed] : events;
+}
+
 // A quick item action between turns: free of a turn, rolls nothing, and
 // seals the offered cards again when their odds moved.
 export async function useItem(accountRoot, id, body) {
@@ -2983,8 +2996,7 @@ export async function useItem(accountRoot, id, body) {
             throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
         }
         const acted = actOnItem(state, game, input);
-        const resealed = resealOffered(tm.applyPreview(state, acted.events, game.at), game);
-        return { events: resealed ? [...acted.events, resealed] : acted.events, outcome: acted.outcome };
+        return { events: settledItemEvents(state, game, acted.events), outcome: acted.outcome };
     };
     const { result, view } = await play(accountRoot, id, command, body);
     return {
@@ -3005,8 +3017,7 @@ export async function buyHint(accountRoot, id, body) {
             throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
         }
         const bought = hintLead(state, game, input);
-        const resealed = resealOffered(tm.applyPreview(state, bought.events, game.at), game);
-        return { events: resealed ? [...bought.events, resealed] : bought.events, outcome: bought.outcome };
+        return { events: settledItemEvents(state, game, bought.events), outcome: bought.outcome };
     };
     const { result, view } = await play(accountRoot, id, command, body);
     return {
