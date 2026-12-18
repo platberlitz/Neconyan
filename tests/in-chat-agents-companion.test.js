@@ -260,6 +260,18 @@ describe('companion card ui', () => {
         expect(buildTropeGuardRewriteNotice({ status: 'done' })).toBe('');
     });
 
+    test('group notes say who heard them in British English, mark whispers Private and name who is away', async () => {
+        characters.push({ avatar: 'juniper.png', name: 'Juniper' }, { avatar: 'miso.png', name: 'Miso' }, { avatar: 'bram.png', name: 'Bram' }, { avatar: 'odette.png', name: 'Odette' });
+        const { buildCompanionHeardLine } = await importCompanionUi();
+
+        expect(buildCompanionHeardLine({ by: ['juniper.png', 'miso.png', 'bram.png'], away: ['odette.png'] }))
+            .toBe('<p class="ica--companion-heard"><span>Heard by <span data-i18n-ignore>Juniper, Miso and Bram</span></span><span aria-hidden="true"> · </span><span><span data-i18n-ignore>Odette</span> is away</span></p>');
+        const whisper = buildCompanionHeardLine({ by: ['juniper.png'], away: ['odette.png', 'miso.png'], private: true });
+        expect(whisper).toContain('<span class="ica--companion-private">Private</span>');
+        expect(whisper).toContain('Odette and Miso</span> are away');
+        expect(buildCompanionHeardLine(undefined)).toBe('');
+    });
+
     // Inline companion cards keep regenerate, repair, edit, copy and delete; tagged agents may add one purpose-built action.
     // Hiding an agent lives in the companion panel; agent settings live behind Workspace.
     test('keeps inline card actions within the documented vocabulary', () => {

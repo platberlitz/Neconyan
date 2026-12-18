@@ -343,6 +343,13 @@
                     <option value="hidden">Hidden</option>
                 </select>
             </label>
+            <label id="ica--editor-companion-groupCadence-row" style="display:none">In group chats
+                <select id="ica--editor-companion-groupCadence" class="text_pole">
+                    <option value="">Follow the group setting</option>
+                    <option value="reply">Every reply</option>
+                    <option value="turn">Once per turn</option>
+                </select>
+            </label>
             <label title="Lower numbers run first. Order matters most when agents run one at a time (see Connections &amp; defaults).">Order
                 <input type="number" id="ica--editor-companion-order" class="text_pole" min="0" max="999" value="100" />
             </label>
@@ -718,6 +725,11 @@
             <label class="checkbox_label"><input type="checkbox" id="ica--editor-type-continue" checked /><span>Continue</span></label>
             <label class="checkbox_label"><input type="checkbox" id="ica--editor-type-impersonate" checked /><span>Impersonate</span></label>
             <label class="checkbox_label"><input type="checkbox" id="ica--editor-type-quiet" /><span>Quiet</span></label>
+        </div>
+        <div class="ica--editor-row" id="ica--editor-run-for-row" style="display:none">
+            <span id="ica--editor-run-for-label">Run for <small>Pick the group members this agent runs for. Everyone is the default.</small></span>
+            <div class="ica--run-for-chips" role="group" aria-labelledby="ica--editor-run-for-label"></div>
+            <label class="checkbox_label"><input type="checkbox" id="ica--editor-run-for-skipNarrator" /><span>Skip the Narrator</span></label>
         </div>
     </div>
     </section>

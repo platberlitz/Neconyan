@@ -59,12 +59,13 @@ export function installRoleplayPreviewPostGenProgress({ documentRef = globalThis
         if (!job.finished) job.toast.finish(outcome);
     };
 
-    const startJob = (id, progress, element) => {
+    const startJob = (id, progress, element, message) => {
         const toast = showAgentProgressToast({
             ...toastOptions,
             key: `post-gen:job:${id}`,
             kind: 'post-gen',
             title: POST_GEN_PROGRESS_TITLE,
+            subject: message?.original_avatar && !message.is_user ? String(message.name || '') : '',
             agents: progress.agents.map(agent => ({ id: agent.id, name: agent.name || 'In-Chat Agent' })),
         });
         if (toast.dismissed) return null;
@@ -122,7 +123,7 @@ export function installRoleplayPreviewPostGenProgress({ documentRef = globalThis
         }
         if (!job) {
             if (!live || !isEnabled()) return;
-            job = startJob(id, progress, element);
+            job = startJob(id, progress, element, message);
             if (!job) return;
         }
         sync(job, progress);

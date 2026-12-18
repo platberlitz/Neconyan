@@ -11,6 +11,8 @@ export const ACTIVE_AUTHORS_NOTE_MACRO = 'active-authors-note';
 export const TRACKER_STATE_MACRO = 'tracker-state';
 export const SECRETS_TRACKER_MACRO = 'secrets-tracker';
 export const PRESET_PROMPTS_MACRO = 'preset-prompts';
+/** Group turn macros. Each one is empty outside a group chat. */
+export const GROUP_TURN_MACROS = Object.freeze(['speakers', 'nextSpeaker', 'isLastSpeaker', 'whisperTargets', 'directorReason']);
 /** Reply and run details every Agent prompt can read, filled by both runners. */
 export const AGENT_MESSAGE_MACROS = Object.freeze([
     'currentMessage', 'lastMessage', 'latestMessage', 'response', 'currentResponse', 'latestResponse',
@@ -19,6 +21,7 @@ export const AGENT_MESSAGE_MACROS = Object.freeze([
 const PRESET_GLOBAL_ORDER_ID = '100001';
 const PRESET_CONTENT_SLOTS = new Set(['chatHistory', 'dialogueExamples', 'worldInfoBefore', 'worldInfoAfter', 'charDescription', 'charPersonality', 'scenario', 'personaDescription']);
 const GROUP_CARD_FIELDS = [['description', 'Description'], ['personality', 'Personality'], ['scenario', 'Scenario']];
+const DEFAULT_TALKATIVENESS = 0.5;
 
 let preparedMewmory = null;
 let preparedLore = null;
@@ -86,20 +89,49 @@ function cardField(card, key) {
     return typeof value === 'string' ? value : '';
 }
 
-/** Collects the card fields {{group-cards}} needs from every member of a group chat. */
+function talkativeness(value) {
+    const number = Number(value);
+    if (value === null || value === undefined || value === '' || !Number.isFinite(number)) return null;
+    const rounded = Math.round(Math.min(1, Math.max(0, number)) * 100) / 100;
+    return rounded === DEFAULT_TALKATIVENESS ? null : rounded;
+}
+
+/**
+ * Collects the card fields {{group-cards}} needs from every member of a group chat,
+ * plus whether each one is away, is the Narrator and talks more or less than usual.
+ */
 export function captureGroupCards(members) {
-    return (Array.isArray(members) ? members : []).map(member => ({
-        name: getCharacterChatName(member?.card),
-        muted: Boolean(member?.muted),
-        fields: Object.fromEntries(GROUP_CARD_FIELDS.map(([key]) => [key, cardField(member?.card, key)])),
-    })).filter(member => member.name);
+    return (Array.isArray(members) ? members : []).map(member => {
+        const chattiness = talkativeness(member?.talkativeness);
+        return {
+            name: getCharacterChatName(member?.card),
+            muted: Boolean(member?.muted),
+            ...(member?.away ? { away: true } : {}),
+            ...(member?.narrator ? { role: 'narrator' } : {}),
+            ...(chattiness !== null ? { talkativeness: chattiness } : {}),
+            fields: Object.fromEntries(GROUP_CARD_FIELDS.map(([key]) => [key, cardField(member?.card, key)])),
+        };
+    }).filter(member => member.name);
 }
 
 function fillNames(value, name, userName) {
     return value.replace(/\{\{\s*char\s*\}\}/gi, name).replace(/\{\{\s*user\s*\}\}/gi, userName || '{{user}}');
 }
 
-/** One block per group member, in group order. Muted members are kept, because they can still appear in the scene. */
+function groupCardAttributes(member) {
+    const chattiness = talkativeness(member.talkativeness);
+    return [
+        member.role === 'narrator' ? ' role="narrator"' : '',
+        member.muted ? ' muted="true"' : '',
+        member.away ? ' away="true"' : '',
+        chattiness !== null ? ` talkativeness="${chattiness}"` : '',
+    ].join('');
+}
+
+/**
+ * One block per group member, in group order. Muted and away members are kept and marked,
+ * because they can still appear in the scene.
+ */
 export function buildGroupCardsText(cards, userName = '') {
     return (Array.isArray(cards) ? cards : []).map(member => {
         const sections = GROUP_CARD_FIELDS
@@ -107,8 +139,35 @@ export function buildGroupCardsText(cards, userName = '') {
             .filter(([, value]) => value)
             .map(([label, value]) => `${label}:\n${value}`);
         const name = member.name.replace(/"/g, '\'');
-        return `<character name="${name}"${member.muted ? ' muted="true"' : ''}>\n${sections.join('\n\n')}\n</character>`;
+        return `<character name="${name}"${groupCardAttributes(member)}>\n${sections.join('\n\n')}\n</character>`;
     }).join('\n\n');
+}
+
+function nameList(value) {
+    return (Array.isArray(value) ? value : []).map(text).filter(Boolean);
+}
+
+/** The same macros keyed by lower-case name, as the server macro environment looks them up. */
+export function lowerCaseMacroNames(macros) {
+    return Object.fromEntries(Object.entries(macros ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+}
+
+/**
+ * Who speaks in the current group turn. `groupTurn` is { speakers, index, whisperTargets,
+ * directorReason }, with speakers and whisper targets as display names in speaking order.
+ * Every macro is empty outside a group chat.
+ */
+export function buildGroupTurnMacros(groupTurn = null) {
+    const speakers = nameList(groupTurn?.speakers);
+    const index = Number.isSafeInteger(groupTurn?.index) ? groupTurn.index : -1;
+    const inTurn = speakers.length > 0 && index >= 0 && index < speakers.length;
+    return {
+        speakers: speakers.join(', '),
+        nextSpeaker: inTurn ? speakers[index + 1] ?? '' : '',
+        isLastSpeaker: inTurn ? String(index === speakers.length - 1) : '',
+        whisperTargets: speakers.length ? nameList(groupTurn?.whisperTargets).join(', ') : '',
+        directorReason: speakers.length ? text(groupTurn?.directorReason) : '',
+    };
 }
 
 /**
@@ -180,18 +239,19 @@ export function agentPromptMacroNames() {
 }
 
 /**
- * Dynamic macros that give an agent prompt its Mewmory memories, group member cards,
+ * Dynamic macros that give an agent prompt its Mewmory memories, group member cards, the group turn,
  * the lorebook entries and Author's Note in effect for the reply, the saved tracker state,
  * the latest Continuity Companion note and the enabled preset prompts.
  * Lore, the note and the preset prompts keep their own {{char}} and {{user}} names filled in.
  */
-export function buildAgentContextMacros({ mewmory = null, groupCards = null, userName = '', charName = '', lore = '', authorsNote = '', trackers = null, secretsTrackers = null, continuityNotes = '', presetPrompts = null } = {}) {
+export function buildAgentContextMacros({ mewmory = null, groupCards = null, groupTurn = null, userName = '', charName = '', lore = '', authorsNote = '', trackers = null, secretsTrackers = null, continuityNotes = '', presetPrompts = null } = {}) {
     const names = value => {
         const filled = text(value);
         return filled && charName ? fillNames(filled, charName, userName) : filled;
     };
     return {
         ...buildMewmoryMacros(mewmory),
+        ...buildGroupTurnMacros(groupTurn),
         [GROUP_CARDS_MACRO]: buildGroupCardsText(groupCards, userName),
         [ACTIVE_LORE_MACRO]: names(lore),
         [ACTIVE_AUTHORS_NOTE_MACRO]: names(authorsNote),

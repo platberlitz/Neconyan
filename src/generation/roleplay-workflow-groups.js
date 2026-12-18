@@ -175,7 +175,7 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
             return { avatar, name, modelOverride: modelOverride.trim(), contextPrompt: [contextPrompt(name, targetName), sceneLine].filter(Boolean).join('\n'),
                 audience: savedGroupReplyAudience(metadata, group.members, avatar),
                 ...(whisperNames.length ? { whisper: whisperNames } : {}), ...(hears !== null ? { hears } : {}),
-                ...(ownLines.length ? { ownLines, stops } : {}) };
+                ...(ownLines.length ? { ownLines, stops } : {}), ...(narrator ? { narrator: true } : {}) };
         });
         const value = { version: 1, groupId: source.groupId, sourceHash: roleplayHash(source),
             generationId, speakers, strategy: getGroupActivationStrategy(group) };

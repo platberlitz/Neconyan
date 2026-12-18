@@ -19,6 +19,7 @@ import {
     POST_GEN_PROGRESS_TITLE,
 } from '../public/scripts/extensions/in-chat-agents/post-gen-progress.js';
 import {
+    COMPANION_GROUP_TURN_SUBJECT,
     describeCompanionProgress,
     installRoleplayPreviewCompanionProgress,
     trackCompanionRunProgress,
@@ -456,6 +457,17 @@ describe('Agent progress toast', () => {
         expect(toast.element.querySelector('.ica--progress-title').textContent).toBe('[Agent changes]');
         expect(chipByName(toast, 'Prose Polish').getAttribute('aria-label')).toBe('Prose Polish: [Waiting]');
     });
+
+    test('names the group member it is working on after the title, and leaves the name untranslated', () => {
+        setAgentProgressToastTranslator(text => `[${text}]`);
+        const toast = open({ subject: 'Bram' });
+        expect(toast.subject).toBe('Bram');
+        expect(toast.element.querySelector('.ica--progress-title').textContent).toBe('[Agent changes] · Bram');
+        expect(toast.element.getAttribute('aria-label')).toContain('[Agent changes] · Bram');
+
+        const turn = open({ key: 'post-gen:5', subject: 'whole turn', translateSubject: true });
+        expect(turn.element.querySelector('.ica--progress-title').textContent).toBe('[Agent changes] · [whole turn]');
+    });
 });
 
 describe('Companion progress', () => {
@@ -559,6 +571,35 @@ describe('Companion progress', () => {
         });
         stopped.finish({ cancelled: true });
         expect(stopped.toast.getState()).toMatchObject({ phase: 'stopped' });
+    });
+
+    test('a group run names the speaker, or the whole turn when it runs once for the turn', () => {
+        const reply = trackCompanionRunProgress({
+            key: 'companion:7',
+            agents: [{ id: 'a', name: 'A' }],
+            readResults: () => ({}),
+            subject: 'Bram',
+            toastOptions: { toastrApi: toastr.api, documentRef },
+        });
+        expect(reply.toast.element.querySelector('.ica--progress-title').textContent).toBe('Companion agents · Bram');
+
+        const turn = trackCompanionRunProgress({
+            key: 'companion:8',
+            agents: [{ id: 'a', name: 'A' }],
+            readResults: () => ({}),
+            subject: COMPANION_GROUP_TURN_SUBJECT,
+            toastOptions: { toastrApi: toastr.api, documentRef },
+        });
+        expect(turn.toast.element.querySelector('.ica--progress-title').textContent).toBe('Companion agents · whole turn');
+
+        const uninstall = installRoleplayPreviewCompanionProgress({ documentRef, toastOptions: { toastrApi: toastr.api, documentRef } });
+        documentRef.dispatch('neconyan:roleplay-preview-rendered', {
+            jobId: 'group',
+            element: new FakeElement('div'),
+            message: { name: 'Juniper', original_avatar: 'juniper.png', extra: { inChatAgentCompanionResults: { mood: { agentName: 'Mood', status: 'pending' } } } },
+        });
+        expect(getAgentProgressToast('companion:job:group').element.querySelector('.ica--progress-title').textContent).toBe('Companion agents · Juniper');
+        uninstall();
     });
 
     test('shows nothing without Companions', () => {
@@ -823,6 +864,17 @@ describe('Server Post-Gen progress', () => {
         uninstall();
         expect(documentRef.listenerCount('neconyan:roleplay-preview-rendered')).toBe(0);
         expect(documentRef.listenerCount('neconyan:roleplay-preview-removed')).toBe(0);
+    });
+
+    test('names the group member whose server reply it is working on', () => {
+        const uninstall = install();
+        documentRef.dispatch('neconyan:roleplay-preview-rendered', {
+            jobId: 'group',
+            element: null,
+            message: { name: 'Bram', original_avatar: 'bram.png', extra: { inChatAgentPostProgress: { phase: 'running', agents: agents(['polish', 'pending']) } } },
+        });
+        expect(getAgentProgressToast('post-gen:job:group').element.querySelector('.ica--progress-title').textContent).toBe('Agent changes · Bram');
+        uninstall();
     });
 
     test('picks a run up mid-flight after a reload, and never shows a finished one', () => {

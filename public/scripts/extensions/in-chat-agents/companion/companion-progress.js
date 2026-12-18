@@ -1,6 +1,8 @@
+import { uiText } from '../../../ui-text.js';
 import { showAgentProgressToast } from '../agent-progress-toast.js';
 
 export const COMPANION_PROGRESS_TITLE = 'Companion agents';
+export const COMPANION_GROUP_TURN_SUBJECT = uiText('whole turn');
 
 /**
  * Maps a stored Companion result to a progress chip, or null while it has not settled.
@@ -42,8 +44,9 @@ const fingerprint = result => (result && typeof result === 'object'
  * @param {() => Record<string, object>|null|undefined} options.readResults
  * @param {(sync: () => void) => (() => void)|void} [options.subscribe]
  * @param {object} [options.toastOptions] Extra options for showAgentProgressToast.
+ * @param {string} [options.subject] Group member the run is for, or the whole group turn.
  */
-export function trackCompanionRunProgress({ key, agents = [], readResults, subscribe, toastOptions = {} }) {
+export function trackCompanionRunProgress({ key, agents = [], readResults, subscribe, toastOptions = {}, subject = '' }) {
     const list = [];
     const seen = new Set();
     for (const agent of agents) {
@@ -63,7 +66,15 @@ export function trackCompanionRunProgress({ key, agents = [], readResults, subsc
     };
     const initial = read();
     const before = new Map(list.map(agent => [agent.id, fingerprint(initial[agent.id])]));
-    const toast = showAgentProgressToast({ ...toastOptions, key, kind: 'companion', title: COMPANION_PROGRESS_TITLE, agents: list });
+    const toast = showAgentProgressToast({
+        ...toastOptions,
+        key,
+        kind: 'companion',
+        title: COMPANION_PROGRESS_TITLE,
+        subject,
+        translateSubject: subject === COMPANION_GROUP_TURN_SUBJECT,
+        agents: list,
+    });
     if (!toast || toast.dismissed) return null;
 
     const running = new Set();
@@ -156,6 +167,7 @@ export function installRoleplayPreviewCompanionProgress({ documentRef = globalTh
                 agents: pending.map(([agentId, result]) => ({ id: agentId, name: result?.agentName })),
                 readResults: () => created.latest,
                 toastOptions,
+                subject: message?.original_avatar ? String(message.name || '') : '',
             });
             if (created.tracker) {
                 jobs.set(id, created);

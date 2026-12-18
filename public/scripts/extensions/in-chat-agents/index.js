@@ -182,6 +182,7 @@ import { registerSettingsSetupTask } from '../../settings-setup.js';
 import { TARO_GUIDE_MAX_NEW_PICKS, chooseInstalledCopy, copiesForTemplate, getTaroUndoBlockReason } from './agent-recommendations.js';
 import { registerMacroFieldDialect } from '../../macro-field-warnings.js';
 import { agentPromptMacroNames } from './agent-context-macros.js';
+import { GROUP_CADENCE_REPLY, GROUP_CADENCE_TURN, normalizeGroupCadence, normalizeGroupMembersCondition, savedGroupCadenceSettings } from './group-agent-policy.js';
 
 const MODULE_NAME = 'in-chat-agents';
 registerMacroFieldDialect('agent', agentPromptMacroNames);
@@ -3759,6 +3760,104 @@ function flushPendingAgentListSearchRender() {
     if (agentListSearchRenderPending) renderAgentList();
 }
 
+const GROUP_CADENCE_CHOICES = Object.freeze([
+    { value: GROUP_CADENCE_TURN, label: 'Once per turn', hint: 'Waits for the last speaker, then runs one time. Also once when Let them talk ends.' },
+    { value: GROUP_CADENCE_REPLY, label: 'Every reply', hint: 'Runs after each member reply.' },
+]);
+
+function syncGroupCadenceControl(control) {
+    const cadence = normalizeGroupCadence(getGlobalSettings().companionGroupCadence);
+    for (const button of control.querySelectorAll('.ica--group-cadence-option')) {
+        button.setAttribute('aria-pressed', String(button.dataset.cadence === cadence));
+    }
+    const hint = control.querySelector('.ica--group-cadence-hint');
+    if (hint) hint.textContent = translate(GROUP_CADENCE_CHOICES.find(choice => choice.value === cadence)?.hint ?? '');
+}
+
+/** The group chat cadence for Companions, shown at the top of the Companions list while a group chat is open. */
+function buildGroupCadenceControl() {
+    if (!getContext()?.groupId) return null;
+    const control = $(`
+        <div class="ica--group-cadence" role="group" aria-labelledby="ica--group-cadence-label">
+            <span id="ica--group-cadence-label" class="ica--group-cadence-label">In group chats, run Companions</span>
+            <div class="ica--group-cadence-options">
+                ${GROUP_CADENCE_CHOICES.map(choice => `<button type="button" class="ica--group-cadence-option" data-cadence="${choice.value}" aria-pressed="false">${choice.label}</button>`).join('')}
+            </div>
+            <p class="ica--group-cadence-hint"></p>
+        </div>
+    `);
+    syncGroupCadenceControl(control[0]);
+    control.find('.ica--group-cadence-option').on('click', function () {
+        setGlobalSettings({ companionGroupCadence: this.dataset.cadence });
+        persistExtensionState();
+        syncGroupCadenceControl(control[0]);
+    });
+    return control;
+}
+
+function getOpenGroupMembers() {
+    const context = getContext();
+    if (!context?.groupId) return [];
+    const group = context.groups?.find(item => String(item.id) === String(context.groupId));
+    return (group?.members ?? []).map(avatar => {
+        const character = context.characters?.find(item => item.avatar === avatar);
+        return character ? { avatar, name: String(character.name || avatar) } : null;
+    }).filter(Boolean);
+}
+
+/**
+ * The 'Run for' chips in the Agent editor, shown while a group chat is open.
+ * Members of other groups saved in the rule are kept when this group's chips change.
+ */
+function setupRunForEditor(editorEl, savedCondition, avatarSrc) {
+    const saved = normalizeGroupMembersCondition(savedCondition);
+    const members = getOpenGroupMembers();
+    const row = editorEl.find('#ica--editor-run-for-row');
+    const chips = row.find('.ica--run-for-chips');
+    const skipNarrator = row.find('#ica--editor-run-for-skipNarrator');
+    const memberAvatars = new Set(members.map(member => member.avatar));
+    const savedAvatars = saved?.avatars ?? [];
+    const selected = new Set(saved?.mode === 'only'
+        ? savedAvatars.filter(avatar => memberAvatars.has(avatar))
+        : saved?.mode === 'except' ? members.map(member => member.avatar).filter(avatar => !savedAvatars.includes(avatar)) : []);
+    let touched = false;
+    row.toggle(members.length > 0);
+    skipNarrator.prop('checked', Boolean(saved?.skipNarrator));
+    const sync = () => {
+        chips.find('.ica--run-for-chip').each(function () {
+            const avatar = this.dataset.avatar;
+            this.setAttribute('aria-pressed', String(avatar ? selected.has(avatar) : selected.size === 0));
+        });
+    };
+    chips.empty().append(
+        $('<button type="button" class="ica--run-for-chip">Everyone</button>'),
+        ...members.map(member => {
+            const chip = $('<button type="button" class="ica--run-for-chip" data-i18n-ignore></button>').attr('data-avatar', member.avatar);
+            const src = avatarSrc(member.avatar);
+            if (src) chip.append($('<img alt="" loading="lazy" decoding="async">').attr('src', src));
+            return chip.append($('<span></span>').text(member.name));
+        }),
+    );
+    chips.find('.ica--run-for-chip').on('click', function () {
+        touched = true;
+        const avatar = this.dataset.avatar;
+        if (!avatar) selected.clear();
+        else if (selected.has(avatar)) selected.delete(avatar);
+        else selected.add(avatar);
+        if (selected.size === memberAvatars.size) selected.clear();
+        sync();
+    });
+    sync();
+    return {
+        read() {
+            const skip = skipNarrator.prop('checked') === true;
+            if (!touched || !members.length) return normalizeGroupMembersCondition(saved ? { ...saved, skipNarrator: skip } : { skipNarrator: skip });
+            const elsewhere = saved?.mode === 'only' ? savedAvatars.filter(avatar => !memberAvatars.has(avatar)) : [];
+            return normalizeGroupMembersCondition({ mode: selected.size ? 'only' : 'all', avatars: [...elsewhere, ...selected], skipNarrator: skip });
+        },
+    };
+}
+
 function renderAgentList() {
     cancelDebounce(renderAgentListDebounced);
     agentListSearchRenderPending = false;
@@ -3851,6 +3950,7 @@ function renderAgentList() {
         group.append(header);
 
         const items = $('<div class="ica--category-items"></div>');
+        if (cat === 'companion') items.append(buildGroupCadenceControl());
 
         for (const agent of catAgents) {
             const agentEnabled = isAgentEnabledForCurrentScope(agent);
@@ -4488,6 +4588,10 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     editorEl.find('#ica--editor-type-continue').prop('checked', agent.conditions.generationTypes.includes('continue'));
     editorEl.find('#ica--editor-type-impersonate').prop('checked', agent.conditions.generationTypes.includes('impersonate'));
     editorEl.find('#ica--editor-type-quiet').prop('checked', agent.conditions.generationTypes.includes('quiet'));
+    const runForEditor = setupRunForEditor(editorEl, agent.conditions.groupMembers, avatar => getChatroomOptionAvatarSrc(avatar));
+    const groupChatOpen = Boolean(getContext()?.groupId);
+    editorEl.find('#ica--editor-companion-groupCadence-row').toggle(groupChatOpen);
+    editorEl.find('#ica--editor-companion-groupCadence').val(getCompanionConfig(agent).groupCadence ?? '');
 
     function updateTrackerBuilderVisibility() {
         const category = editorEl.find('#ica--editor-category').val()?.toString() || '';
@@ -5004,6 +5108,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             dependencies: normalizeStringIdList(root.find('#ica--editor-companion-dependencies').val()),
             waitForDependencies: root.find('#ica--editor-companion-waitForDependencies').prop('checked'),
             maxTokens: Number(root.find('#ica--editor-companion-maxTokens').val()) || current.maxTokens,
+            groupCadence: root.find('#ica--editor-companion-groupCadence').val()?.toString() || undefined,
         };
     }
 
@@ -5034,6 +5139,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         editorEl.find('#ica--editor-companion-batch').prop('checked', nextCompanion.batch);
         editorEl.find('#ica--editor-companion-sendContextToCompanions').prop('checked', nextCompanion.sendContextToCompanions);
         editorEl.find('#ica--editor-companion-waitForDependencies').prop('checked', nextCompanion.waitForDependencies);
+        editorEl.find('#ica--editor-companion-groupCadence').val(nextCompanion.groupCadence ?? '');
         updateCompanionBatchAgentOptions(nextCompanion.batchAgentIds);
         updateCompanionContextRecipientOptions(nextCompanion.contextRecipientAgentIds);
         updateCompanionDependencyOptions(nextCompanion.dependencies);
@@ -5745,6 +5851,9 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         if (editorEl.find('#ica--editor-type-impersonate').prop('checked')) genTypes.push('impersonate');
         if (editorEl.find('#ica--editor-type-quiet').prop('checked')) genTypes.push('quiet');
         agent.conditions.generationTypes = genTypes;
+        const groupMembers = runForEditor.read();
+        if (groupMembers) agent.conditions.groupMembers = groupMembers;
+        else delete agent.conditions.groupMembers;
 
         return agent;
     }
@@ -7911,9 +8020,12 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
 
     const savedState = extension_settings.inChatAgents;
     let removedAutoSeededTemplateIds = false;
+    let keptEveryReplyCadence = false;
     if (savedState && typeof savedState === 'object') {
         if (savedState.globalSettings && typeof savedState.globalSettings === 'object') {
-            setGlobalSettings(savedState.globalSettings);
+            const loaded = savedGroupCadenceSettings(savedState.globalSettings);
+            keptEveryReplyCadence = loaded.changed;
+            setGlobalSettings(loaded.settings);
         }
         removedAutoSeededTemplateIds = restoreAutoSeededTemplateIds(savedState);
         if (savedState.dismissedTemplatesCallout === true) {
@@ -7940,7 +8052,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     }
     renderAgentSetupControls();
 
-    if (removedAutoSeededTemplateIds) {
+    if (removedAutoSeededTemplateIds || keptEveryReplyCadence) {
         persistExtensionState();
     }
 
