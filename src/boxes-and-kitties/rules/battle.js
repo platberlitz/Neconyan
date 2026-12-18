@@ -25,6 +25,7 @@ import {
     memberTarget,
     partyHarm,
     partyOutcome,
+    partyTier,
     pcTarget,
     ratio,
     removeBattleStatus,
@@ -57,6 +58,7 @@ import {
 import { CONSUMABLES } from './tables/v1.js';
 import { isSignatureImplemented, signatureFor } from './signature.js';
 import { SCAR_MAX_HEALTH_COST } from './constants.js';
+import { buildCheckRecord } from './check-record.js';
 
 // The battle resolver (spec 14.2 to 14.8). A battle is a plain object on
 // the campaign state. resolveRound takes the sealed card the player chose
@@ -596,13 +598,21 @@ function partyCheck(battle, actor, { skill, band, extra = [], targetActor = null
     const mods = [...extra, ...againstFoe(targetActor)];
     if (actor.coordinated) mods.push({ source: 'coordinate', value: actor.coordinated });
     const finalBand = band ?? (targetActor?.side === 'foe' ? defenceBand(targetActor, battle.frame) : 'standard');
-    const { target, modifiers } = actor.kind === 'pc'
+    const { target, modifiers, rating } = actor.kind === 'pc'
         ? pcTarget({ sheet, actor, skill, band: finalBand, tierId: ctx.tierId, extra: mods })
         : memberTarget({ actor, band: finalBand, tierId: ctx.tierId, extra: mods });
     const roll = battleRoll(ctx, battle.round, actor.kind === 'pc' ? 'check' : 'ally', slotId);
     const { outcome, key } = partyOutcome(roll, target, ctx.tierId);
     removeBattleStatus(actor, 'advantage');
-    return { roll, target, outcome, key, modifiers, band: finalBand };
+    const record = actor.kind === 'pc'
+        ? buildCheckRecord({ rating, skill, target, modifiers, roll, tier: partyTier(ctx.tierId) })
+        : null;
+    return { roll, target, outcome, key, modifiers, band: finalBand, record };
+}
+
+/** The log fields of a party check; only the player's own check carries its dice record. */
+function rolled(check) {
+    return { roll: check.roll, target: check.target, outcome: check.outcome, ...(check.record ? { check: check.record } : {}) };
 }
 
 function success(key) {
@@ -628,7 +638,7 @@ function strike(battle, actor, { targetId, style, harmBand = 'solid', extra = []
     const skill = actor.kind === 'pc' ? (style && battle.frame === 'fight' ? style : input.skill) : actor.skill;
     const check = partyCheck(battle, actor, { skill, extra: mods, targetActor: foe, sheet: input.sheet, ctx: input.ctx });
     removeBattleStatus(actor, 'hidden');
-    const entry = action(log, actor, verb || 'Strike', { targetId: foe.id, targetName: foe.name, roll: check.roll, target: check.target, outcome: check.outcome });
+    const entry = action(log, actor, verb || 'Strike', { targetId: foe.id, targetName: foe.name, ...rolled(check) });
     if (consumes) removeBattleStatus(foe, consumes);
     if (landed(check.key)) {
         const tags = [style || skill];
@@ -685,7 +695,7 @@ function usePower(battle, actor, power, targetId, log, input, extra = []) {
         sheet: input.sheet,
         ctx: input.ctx,
     });
-    const entry = action(log, actor, power.name, { targetId: target.id, targetName: target.name, roll: check.roll, target: check.target, outcome: check.outcome, powerId: power.id });
+    const entry = action(log, actor, power.name, { targetId: target.id, targetName: target.name, ...rolled(check), powerId: power.id });
     const critical = check.key === 'criticalSuccess';
     if (check.key === 'criticalFailure') {
         entry.detail = drawback(battle, actor, power, log, input.ctx);
@@ -735,7 +745,7 @@ function stabilise(battle, actor, targetId, skill, log, input) {
     const target = battle.actors[targetId];
     if (!target?.downed || !(target.downed.dying > 0) || target.out) return null;
     const check = partyCheck(battle, actor, { skill, band: 'standard', sheet: input.sheet, ctx: input.ctx, slotId: `${actor.id}-s` });
-    const entry = action(log, actor, 'Stabilise', { targetId, targetName: target.name, roll: check.roll, target: check.target, outcome: check.outcome });
+    const entry = action(log, actor, 'Stabilise', { targetId, targetName: target.name, ...rolled(check) });
     if (landed(check.key)) {
         target.downed.dying = 0;
         entry.detail = `${target.name} is stable`;
@@ -759,7 +769,7 @@ function memberMove(battle, actor, move, log, input) {
             const foe = battle.actors[move.targetId];
             if (!standing(foe)) return null;
             const check = partyCheck(battle, actor, { skill: 'notice', band: 'standard', sheet: input.sheet, ctx: input.ctx });
-            const entry = action(log, actor, 'Study', { targetId: foe.id, targetName: foe.name, roll: check.roll, target: check.target, outcome: check.outcome });
+            const entry = action(log, actor, 'Study', { targetId: foe.id, targetName: foe.name, ...rolled(check) });
             if (success(check.key) && foe.weak?.length) {
                 battle.revealed[foe.id] = [...new Set([...(battle.revealed[foe.id] || []), ...foe.weak])];
                 entry.detail = `weak to ${foe.weak.join(', ')}`;
@@ -779,13 +789,13 @@ function guardPhase(battle, plans, card, log, input) {
         const gain = check.key === 'criticalSuccess' ? DEFEND_GUARD_CRIT : check.key === 'success' ? DEFEND_GUARD : check.key === 'partial' ? Math.ceil(DEFEND_GUARD / 2) : 0;
         pc.guard += gain;
         addBattleStatus(pc, 'braced', battle.round);
-        const entry = action(log, pc, FRAMES[battle.frame].verbs.defend, { roll: check.roll, target: check.target, outcome: check.outcome, detail: `+${gain} ${FRAMES[battle.frame].guardLabel}, Braced` });
+        const entry = action(log, pc, FRAMES[battle.frame].verbs.defend, { ...rolled(check), detail: `+${gain} ${FRAMES[battle.frame].guardLabel}, Braced` });
         if (check.key === 'criticalFailure') entry.detail += `. ${fumble(battle, pc, log, input.ctx)}`;
     }
     if (card.type === 'coordinate' && standing(pc)) {
         const member = battle.actors[card.memberId];
         const check = partyCheck(battle, pc, { skill: card.skill, band: 'standard', extra: card.extra || [], sheet: input.sheet, ctx: input.ctx });
-        const entry = action(log, pc, 'Coordinate', { targetId: card.memberId, targetName: member?.name, roll: check.roll, target: check.target, outcome: check.outcome });
+        const entry = action(log, pc, 'Coordinate', { targetId: card.memberId, targetName: member?.name, ...rolled(check) });
         if (member && standing(member) && landed(check.key)) {
             const bonus = (member.loyalty ?? 0) >= 8 ? COORDINATE_LOYAL_BONUS : COORDINATE_BONUS;
             member.coordinated = check.key === 'partial' ? Math.ceil(bonus / 2) : bonus;
@@ -941,7 +951,7 @@ function pcItem(battle, pc, card, log, input) {
 function pcSituational(battle, pc, card, log, input) {
     const affordance = (battle.arena?.affordances || []).find(entry => entry.id === card.situationalId);
     const check = partyCheck(battle, pc, { skill: card.skill, band: card.band ?? 'standard', sheet: input.sheet, ctx: input.ctx });
-    const entry = action(log, pc, affordance?.label || 'Use the ground', { roll: check.roll, target: check.target, outcome: check.outcome });
+    const entry = action(log, pc, affordance?.label || 'Use the ground', { ...rolled(check) });
     if (check.key === 'criticalFailure') {
         entry.detail = fumble(battle, pc, log, input.ctx);
         return entry;
@@ -989,9 +999,7 @@ function pcImprovise(battle, pc, card, log, input) {
     const entry = action(log, pc, card.label || 'Improvise', {
         targetId: isSelf ? pc.id : foe?.id,
         targetName: isSelf ? undefined : foe?.name,
-        roll: check.roll,
-        target: check.target,
-        outcome: check.outcome,
+        ...rolled(check),
     });
     if (check.key === 'criticalFailure') {
         entry.detail = fumble(battle, pc, log, input.ctx);
@@ -1121,7 +1129,7 @@ function pcCard(battle, pc, card, log, input) {
             return pcItem(battle, pc, card, log, input);
         case 'reposition': {
             const check = partyCheck(battle, pc, { skill: card.skill, band: 'standard', extra: card.extra || [], sheet: input.sheet, ctx: input.ctx });
-            const entry = action(log, pc, FRAMES[battle.frame].verbs.reposition, { roll: check.roll, target: check.target, outcome: check.outcome });
+            const entry = action(log, pc, FRAMES[battle.frame].verbs.reposition, { ...rolled(check) });
             if (landed(check.key) && !hasBattleStatus(pc, 'pinned')) {
                 if (battle.frame === 'fight') pc.position = card.to;
                 if (success(check.key)) addBattleStatus(pc, 'advantage', battle.round);
@@ -1139,7 +1147,7 @@ function pcCard(battle, pc, card, log, input) {
         case 'objective': {
             const objective = battle.objective;
             const check = partyCheck(battle, pc, { skill: card.skill, band: card.band ?? 'standard', extra: card.extra || [], sheet: input.sheet, ctx: input.ctx });
-            const entry = action(log, pc, objective?.label || 'Objective', { roll: check.roll, target: check.target, outcome: check.outcome });
+            const entry = action(log, pc, objective?.label || 'Objective', { ...rolled(check) });
             if (objective && landed(check.key)) {
                 objective.progress += check.key === 'criticalSuccess' ? 2 : 1;
                 if (objective.progress >= (objective.need ?? 2)) objective.done = true;
@@ -1167,7 +1175,7 @@ function openingCard(battle, pc, card, log, input) {
     }
     if (card.type !== 'retreat') return null;
     const check = partyCheck(battle, pc, { skill: card.skill, band: card.band ?? battle.escape ?? 'standard', extra: card.extra || [], sheet: input.sheet, ctx: input.ctx });
-    const entry = action(log, pc, FRAMES[battle.frame].verbs.retreat, { roll: check.roll, target: check.target, outcome: check.outcome });
+    const entry = action(log, pc, FRAMES[battle.frame].verbs.retreat, { ...rolled(check) });
     const downed = sideActors(battle, 'party').filter(actor => actor.kind === 'member' && actor.downed && actor.out !== 'dead');
     const protective = standingSide(battle, 'party').some(actor => actor.kind === 'member' && actor.stance === 'protective');
     switch (check.key) {

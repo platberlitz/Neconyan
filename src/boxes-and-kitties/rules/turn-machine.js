@@ -1,5 +1,6 @@
 import { FREE_ACTION_MAX_CHARS, JOB_ATTEMPTS, MAX_REROLLS_PER_TURN } from './constants.js';
 import { rollFor } from './dice.js';
+import { buildCheckRecord, publicCheck } from './check-record.js';
 import { consumedStatusEffects, resolveEffects, turnTickEffects } from './effects.js';
 import { buildExplorationCalloutEffects, nextCalloutState } from './free-action-callout.js';
 import { combineGuardAndAdjudication } from './free-action-adjudicator.js';
@@ -197,6 +198,7 @@ function rulingFrom(current, choice) {
         ...(current.avatar ? { avatar: { ...current.avatar } } : {}),
         ...(current.callout ? { callout: { ...current.callout } } : {}),
         ...(current.freeAction ? { freeAction: publicFreeAction(current.freeAction) } : {}),
+        ...(current.check && current.outcome ? { check: publicCheck(current.check) } : {}),
     };
 }
 
@@ -298,6 +300,14 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             penalty: calloutHeatState?.penalty ?? 0,
         }));
     } else if (rollRequired) {
+        const check = buildCheckRecord({
+            sheet: state.sheet,
+            skill: choice.skill,
+            target: choice.target,
+            modifiers: choice.modifiers,
+            roll,
+            tier,
+        });
         events.push(event('roll.resolved', state.turn, {
             turn: state.turn,
             choiceId: choice.id,
@@ -307,6 +317,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             outcome,
             skill: choice.skill,
             fallback: choice.source === 'fallback',
+            ...(check ? { check } : {}),
             ...(familyDraw ? { familyDraw: true, ...(familyDrawSource ? { sourceRunId: familyDrawSource } : {}) } : {}),
         }));
     }

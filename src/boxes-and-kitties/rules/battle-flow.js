@@ -1,5 +1,6 @@
 import { actCompletes, advanceOffers } from './arc.js';
 import { buildDeck } from './battle-deck.js';
+import { publicCheck } from './check-record.js';
 import { SCAR_MAX_HEALTH_COST } from './constants.js';
 import { battleTurns, createBattle, encounterById, encounterFor, PC_ID, resolveRound, scarCost } from './battle.js';
 import { evaluateEnding } from './endings.js';
@@ -190,6 +191,7 @@ function pcRuling(state, choice, res, effects) {
         outcome: action?.outcome ?? null,
         line: action ? [action.verb, action.targetName, action.outcome, action.detail].filter(Boolean).join(': ') : null,
         effects,
+        ...(action?.check ? { check: publicCheck(action.check) } : {}),
     };
 }
 

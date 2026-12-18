@@ -235,6 +235,7 @@ const HANDLERS = {
             skill: data.skill,
             slot: data.slot,
         });
+        if (data.check && typeof data.check === 'object') state.current.check = clone(data.check);
         state.clocks.extra.actTurns += 1;
         if (data.skill) {
             state.clocks.extra.skillsUsed[data.skill] = (state.clocks.extra.skillsUsed[data.skill] ?? 0) + 1;
@@ -341,6 +342,7 @@ const HANDLERS = {
             } : {}),
             ...(current.callout ? { callout: clone(current.callout) } : {}),
             ...(current.battle ? { battle: clone(current.battle) } : {}),
+            ...(current.check ? { check: clone(current.check) } : {}),
         });
         if (state.turns.length > RECENT_TURNS_KEPT) {
             state.turns.splice(0, state.turns.length - RECENT_TURNS_KEPT);

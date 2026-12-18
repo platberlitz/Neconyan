@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { buildCharacter } from '../src/boxes-and-kitties/rules/character.js';
+import { buildCheckRecord } from '../src/boxes-and-kitties/rules/check-record.js';
 import { rollFor } from '../src/boxes-and-kitties/rules/dice.js';
 import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
 import { bkOutcome, outcomeKey } from '../src/boxes-and-kitties/rules/outcome.js';
@@ -91,7 +92,8 @@ export function offerFor(state, world, { id, seed, set = 0 }) {
  * Plays one turn the way the turn machine will: offers a set when none is open, locks the first choice,
  * resolves it with the campaign seed and commits the narration.
  */
-export function playTurn(root, id, state, { world = makeWorld(), at = AT, shadowDir, pick = 0 } = {}) {
+// `check` records the roll as today's turn machine does; left off, the log matches archives sealed before check records.
+export function playTurn(root, id, state, { world = makeWorld(), at = AT, shadowDir, pick = 0, check = false } = {}) {
     const seed = campaignSeed(campaignDir(root, id));
     let next = state;
     if (!next.choices.offered.length || next.phase !== 'awaiting-choice') {
@@ -106,9 +108,12 @@ export function playTurn(root, id, state, { world = makeWorld(), at = AT, shadow
     const roll = rollFor(seed, id, turn, 'check');
     const outcome = bkOutcome(roll, choice.target, TIERS[next.tierId]);
     const resolved = resolveEffects(next, choice.sealed[outcomeKey(outcome)], { seed, campaignId: id, turn, world, tierId: next.tierId });
+    const record = check
+        ? buildCheckRecord({ sheet: next.sheet, skill: choice.skill, target: choice.target, modifiers: choice.modifiers, roll, tier: TIERS[next.tierId] })
+        : null;
     next = commitEvents(root, id, next, [
         { type: 'choice.locked', turn, data: { turn, set: next.choices.set, choiceId: choice.id, spokenDialogue: null, speechGuard: null } },
-        { type: 'roll.resolved', turn, data: { turn, choiceId: choice.id, slot: 'check', roll, target: choice.target, outcome, skill: choice.skill, fallback: false } },
+        { type: 'roll.resolved', turn, data: { turn, choiceId: choice.id, slot: 'check', roll, target: choice.target, outcome, skill: choice.skill, fallback: false, ...(record ? { check: record } : {}) } },
         ...resolved.events.map(event => ({ type: event.type, turn, data: event.data })),
         { type: 'effects.applied', turn, data: { effects: resolved.effects, stage: 'outcome' } },
     ], { at, shadowDir });

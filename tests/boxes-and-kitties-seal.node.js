@@ -22,12 +22,12 @@ function endingEvent(state) {
     };
 }
 
-function endedCampaign(t, turns = 3) {
+function endedCampaign(t, turns = 3, { check = false } = {}) {
     const account = makeAccount(t, 'neconyan-bk-seal-');
     const created = newCampaign(account.root, { shadowDir: account.shadowDir });
     let state = created.state;
     for (let turn = 0; turn < turns; turn++) {
-        state = playTurn(account.root, created.id, state, { shadowDir: account.shadowDir });
+        state = playTurn(account.root, created.id, state, { shadowDir: account.shadowDir, check });
     }
     state = commitEvents(account.root, created.id, state, [endingEvent(state)], { at: AT, shadowDir: account.shadowDir });
     return { ...account, id: created.id, campaign: created.campaign, state };
@@ -264,4 +264,30 @@ test('the same sealed campaign rebuilds the same chronicle and seal bytes', (t) 
     const archived = archiveDir(root, id);
     assert.equal(fs.readFileSync(path.join(archived, 'chronicle.json'), 'utf8'), first.chronicle);
     assert.equal(fs.readFileSync(path.join(archived, 'seal.json'), 'utf8'), first.seal);
+});
+
+test('rolls with a check record seal and verify, and older archives rebuild without one', (t) => {
+    const fresh = endedCampaign(t, 2, { check: true });
+    sealCampaign(fresh.root, fresh.id, { at: AT, shadowDir: fresh.shadowDir });
+    assert.deepEqual(verifyArchive(fresh.root, fresh.id), { verified: true, status: 'verified', problems: [] });
+    const freshArchive = readArchive(fresh.root, fresh.id);
+    assert.equal(freshArchive.chronicle.turns.length, 2);
+    for (const turn of freshArchive.chronicle.turns) {
+        assert.equal(turn.check.die, 'd100');
+        assert.equal(turn.check.dice[0], turn.roll);
+        assert.equal(turn.check.margin, turn.target - turn.roll);
+    }
+    assert.ok(!fs.readFileSync(path.join(archiveDir(fresh.root, fresh.id), 'chronicle.json'), 'utf8').includes('"sealed"'));
+
+    const older = endedCampaign(t, 2);
+    sealCampaign(older.root, older.id, { at: AT, shadowDir: older.shadowDir });
+    assert.deepEqual(verifyArchive(older.root, older.id), { verified: true, status: 'verified', problems: [] });
+    const archived = archiveDir(older.root, older.id);
+    const text = fs.readFileSync(path.join(archived, 'chronicle.json'), 'utf8');
+    assert.ok(!text.includes('"check"'));
+    const { chronicle, seal } = readArchive(older.root, older.id);
+    const campaign = JSON.parse(fs.readFileSync(path.join(archived, 'campaign.json'), 'utf8'));
+    const world = JSON.parse(fs.readFileSync(path.join(archived, 'world.json'), 'utf8'));
+    const rebuilt = buildChronicle({ campaign, world, records: readLines(path.join(archived, 'events.jsonl')), seedReveal: seal.seedReveal });
+    assert.equal(JSON.stringify(rebuilt), JSON.stringify(chronicle));
 });

@@ -10,6 +10,7 @@ import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
 import { publicStageProp } from '../stage-prop-html.js';
 import { isCustomWorld, styleFor } from '../genres.js';
+import { publicCheck } from '../rules/check-record.js';
 
 /**
  * The browser-facing view of a campaign. Every field is copied by name from an
@@ -222,7 +223,25 @@ function publicTurn(turn) {
     if (turn.battle) {
         view.battle = publicBattleSummary(turn.battle);
     }
+    const check = publicCheck(turn.check);
+    if (check) view.check = check;
     return view;
+}
+
+/** The roll of the turn the GM is still writing, so a reload can show it as a still card. */
+function publicPendingCheck(state) {
+    const current = state?.current;
+    if (state?.phase !== 'narrating' || !current?.outcome || !Number.isInteger(current.roll)) return null;
+    const check = publicCheck(current.check);
+    if (!check) return null;
+    return {
+        turn: Number.isInteger(current.turn) ? current.turn : null,
+        choiceId: text(current.choiceId),
+        skill: text(current.skill),
+        roll: current.roll,
+        outcome: text(current.outcome),
+        ...check,
+    };
 }
 
 function castById(world) {
@@ -476,6 +495,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
     const invitedCastPortraits = invitedCastPortraitMap(campaign?.id, cast);
     const battleContext = { partyMembers: state.party?.members ?? {}, invitedCastPortraits };
+    const pendingCheck = publicPendingCheck(state);
     return {
         id: campaign.id,
         title: text(campaign.title),
@@ -575,6 +595,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             battleClose: state.phase === 'narrating' && state.current?.battleClose?.snapshot
                 ? publicBattle(state.current.battleClose.snapshot, battleContext)
                 : null,
+            ...(pendingCheck ? { pendingCheck } : {}),
             battles: (state.battles ?? []).map(publicBattleSummary),
             party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits }),
             powers: publicPowers(state.powers),
