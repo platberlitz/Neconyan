@@ -258,14 +258,26 @@ export function matchTrigger(state, action) {
     return null;
 }
 
-/** Objective +1 for the step, +2 more and the lead's rewards when it solves the lead. */
-export function stepRewards(def, solved) {
-    const objective = PUZZLE_REWARDS.step + (solved ? PUZZLE_REWARDS.solve : 0);
-    return [{ type: 'objective', value: objective }, ...(solved ? clone(list(def.rewards)) : [])];
+/** How many leads the campaign has solved so far. */
+export function solvedLeads(state) {
+    return Object.values(state?.adventure?.puzzles ?? {}).filter(entry => entry?.status === 'solved').length;
 }
 
-export function stepEffects(def, index, solved) {
-    return [...clone(list(def.steps[index]?.effects)), ...stepRewards(def, solved)];
+/**
+ * The tier's Objective for a step (none for an arrival), more when it solves
+ * the lead, plus the lead's rewards. Once the tier's paidSolves leads are
+ * solved, steps and solves give no Objective, only their rewards.
+ * @param {{by?: string|null, tierId?: string|null, solvedBefore?: number}} [options]
+ */
+export function stepRewards(def, solved, { by = null, tierId = null, solvedBefore = 0 } = {}) {
+    const rewards = PUZZLE_REWARDS[tierId] ?? PUZZLE_REWARDS['alley-cat'];
+    const paid = rewards.paidSolves === null || solvedBefore < rewards.paidSolves;
+    const objective = paid ? (by === 'arrive' ? rewards.arrive : rewards.step) + (solved ? rewards.solve : 0) : 0;
+    return [...(objective > 0 ? [{ type: 'objective', value: objective }] : []), ...(solved ? clone(list(def.rewards)) : [])];
+}
+
+export function stepEffects(def, index, solved, options = {}) {
+    return [...clone(list(def.steps[index]?.effects)), ...stepRewards(def, solved, options)];
 }
 
 function isLock(def, step) {
@@ -305,7 +317,7 @@ export function progressEvents(state, game, match, by, { stage = 'puzzle' } = {}
         const entry = after.adventure.puzzles[next.id];
         const def = entry.def;
         const solved = isLock(def, next.step);
-        const resolved = resolveEffects(after, stepEffects(def, next.index, solved), effectCtx(after, game));
+        const resolved = resolveEffects(after, stepEffects(def, next.index, solved, { by: how, tierId: game.tierId, solvedBefore: solvedLeads(after) }), effectCtx(after, game));
         const batch = [];
         if (entry.status === 'hidden') batch.push({ type: 'puzzle.found', turn: after.turn, data: { id: next.id, turn: after.turn } });
         if (resolved.effects.length) batch.push({ type: 'effects.applied', turn: after.turn, data: { stage, effects: resolved.effects } });
@@ -504,7 +516,7 @@ export function leadCards(state, game, set = 0) {
         if (lockIndex < 0 || entry.steps?.[routes.skill.step]) continue;
         if (routes.skill.site !== state.scene?.location) continue;
         if (routes.skill.when && !evaluateCondition(routes.skill.when, state)) continue;
-        const win = stepEffects(def, lockIndex, true);
+        const win = stepEffects(def, lockIndex, true, { by: 'route', tierId: game.tierId, solvedBefore: solvedLeads(state) });
         const options = Array.isArray(routes.skill.skills) && routes.skill.skills.length ? routes.skill.skills : [routes.skill.skill];
         const proposal = {
             text: routes.skill.text,

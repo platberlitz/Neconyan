@@ -86,7 +86,11 @@ export const REFUSALS = [
 export const FIDDLING_LINE = 'Fiddling wastes time';
 
 // Puzzles: the closed list of shapes, steps per puzzle, how many are built
-// with the world per length, and the Objective each step and the solve give.
+// with the world per length, and the Objective a lead gives on each tier. An
+// arrival step only finds things, so it gives none: a hero who leaves the
+// leads alone plays the game the core tables set. paidSolves (null for no
+// limit) is how many solved leads move the Objective at all; later solves
+// give their own rewards only.
 export const PUZZLE_PATTERNS = [
     'fetch-and-show',
     'trade-chain',
@@ -100,7 +104,12 @@ export const PUZZLE_PATTERNS = [
 export const PUZZLE_STEPS = { min: 2, max: 5 };
 export const PUZZLES_PER_LENGTH = { short: 1, standard: 2, long: 3, epic: 4 };
 export const PUZZLES_ADDED_PER_ACT = 1;
-export const PUZZLE_REWARDS = { step: 1, solve: 2 };
+export const PUZZLE_REWARDS = {
+    housecat: { arrive: 0, step: 1, solve: 2, paidSolves: null },
+    'alley-cat': { arrive: 0, step: 1, solve: 2, paidSolves: null },
+    feral: { arrive: 0, step: 0, solve: 1, paidSolves: 1 },
+    ironcat: { arrive: 0, step: 0, solve: 1, paidSolves: 1 },
+};
 export const TRIGGER_TYPES = ['line', 'show', 'give', 'use-on', 'combine', 'arrive'];
 
 // Hint prices per tier for the Nudge, the Pointer and the Answer. null means

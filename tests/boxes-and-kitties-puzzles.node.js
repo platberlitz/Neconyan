@@ -21,8 +21,9 @@ import {
     matchTrigger,
     nextHint,
     puzzleAuthorEvents,
+    stepRewards,
 } from '../src/boxes-and-kitties/rules/puzzles.js';
-import { HINT_PRICES, PUZZLE_PATTERNS, PUZZLE_STEPS, PUZZLES_PER_LENGTH, TRIGGER_TYPES } from '../src/boxes-and-kitties/rules/tables/adventure-v1.js';
+import { HINT_PRICES, PUZZLE_PATTERNS, PUZZLE_REWARDS, PUZZLE_STEPS, PUZZLES_PER_LENGTH, TRIGGER_TYPES } from '../src/boxes-and-kitties/rules/tables/adventure-v1.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { leadsText } from '../src/boxes-and-kitties/prompts/context.js';
 import { verifyNarration } from '../src/boxes-and-kitties/narration-verify.js';
@@ -194,6 +195,28 @@ describe('Boxes & Kitties puzzle leads', () => {
         assert.ok(carried(state, 'pz-1-k1'), 'a shown key is never used up');
         assert.equal(state.adventure.quick.used, quick.used ?? 0, 'no quick use spent');
         assert.equal(state.adventure.quick.wrong, 0, 'not a wrong try');
+    });
+
+    it('an arrival step gives no Objective, and on Feral and Ironcat only the first solved lead moves the goal, by one', () => {
+        const expected = { housecat: [3, null], 'alley-cat': [3, null], feral: [1, 0], ironcat: [1, 0] };
+        for (const [tierId, [first, second]] of Object.entries(expected)) {
+            const { game, state: start } = lantern({ tierId, seedText: `rewards-${tierId}` });
+            const arrived = settle(start, game);
+            assert.equal(arrived.adventure.puzzles['pz-1'].steps.s1?.by, 'arrive', tierId);
+            assert.ok(carried(arrived, 'pz-1-k1'), `${tierId}: the arrival still hands over its key`);
+            assert.equal(arrived.clocks.objective.now, start.clocks.objective.now, `${tierId}: a hero who leaves the lead alone gains nothing towards the goal`);
+
+            const once = solveByItems(arrived, game, 'pz-1');
+            assert.equal(once.clocks.objective.now, arrived.clocks.objective.now + first, `${tierId}: first solve`);
+            assert.equal(once.flags.ada_trusts_you, true, `${tierId}: the solve still sets its flag`);
+            if (second === null) continue;
+            const twice = solveByItems(once, game, 'pz-2');
+            assert.equal(twice.adventure.puzzles['pz-2'].status, 'solved', tierId);
+            assert.equal(twice.clocks.objective.now, once.clocks.objective.now + second, `${tierId}: a later solve gives its own rewards only`);
+        }
+        assert.deepEqual(stepRewards({ rewards: [] }, true, { by: 'item', tierId: 'feral', solvedBefore: 1 }), []);
+        assert.deepEqual(stepRewards({ rewards: [] }, false, { by: 'arrive', tierId: 'alley-cat' }), []);
+        assert.deepEqual(stepRewards({ rewards: [] }, false, { by: 'item', tierId: 'alley-cat', solvedBefore: 3 }), [{ type: 'objective', value: PUZZLE_REWARDS['alley-cat'].step }]);
     });
 
     it('a lead is found on meeting its holder, and an item shown out of order matches nothing', () => {
