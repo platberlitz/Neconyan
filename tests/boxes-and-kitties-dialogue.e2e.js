@@ -647,8 +647,11 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
                 await settleCssTransitions(page);
             };
             const check = async name => {
-                await expect(page.locator(`${ROOT} .bk-talk .bk-talk-lines`)).toBeVisible({ timeout: 15000 });
+                // Desktop Casebook Column keeps pages not yet read out of its column, so the
+                // conversation on the Choices page shows once the reader reaches it.
+                await expect(page.locator(`${ROOT} .bk-talk .bk-talk-lines`)).toBeAttached({ timeout: 15000 });
                 await goToChoicesPage(page, phone);
+                await expect(page.locator(`${ROOT} .bk-talk .bk-talk-lines`)).toBeVisible({ timeout: 15000 });
                 await settleCssTransitions(page);
                 expect(await layoutProblems(page), `${name} layout problems`).toEqual([]);
                 await screenshot(page, info, `dialogue-${device}-layout-${name}`);

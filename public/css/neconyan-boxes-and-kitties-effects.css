@@ -32,7 +32,8 @@
     #bk-root .bk-cast-role-toggle,
     #bk-root .bk-cast-picker-tool,
     #bk-root .bk-cast-picker-more,
-    #bk-root .bk-parked-resume {
+    #bk-root .bk-parked-resume,
+    #bk-root .bk-pager[data-bk-tape='true'] .bk-pages > .bk-page {
         transition: none;
     }
 }
@@ -405,6 +406,13 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
   #bk-root[data-bk-layout='casebook-column'][data-bk-flow='pages'] :is(.bk-story, .bk-story-pager, .bk-pages) { display: flex; flex: 1 1 0; min-height: 0; }
   #bk-root[data-bk-layout='casebook-column'][data-bk-flow='pages'] :is(.bk-story, .bk-story-pager) { flex-direction: column; }
 }
+/* Desktop Casebook tape: every line read so far in one column, earlier ones dimmed */
+#bk-root[data-bk-flow='pages'] .bk-pager[data-bk-tape='true'] .bk-pages { position: relative; flex-direction: column; align-items: stretch; gap: 0.75rem; overflow: hidden auto; scroll-snap-type: none; scrollbar-width: thin; }
+#bk-root .bk-pager[data-bk-tape='true'] .bk-pages > .bk-page { flex: none; max-height: none; overflow: visible; opacity: 0.55; cursor: pointer; transition: opacity 0.2s ease; }
+#bk-root .bk-pager[data-bk-tape='true'] .bk-pages > .bk-page:first-child { margin-block-start: auto; }
+#bk-root .bk-pager[data-bk-tape='true'] .bk-pages > .bk-page[data-bk-active='true'] { opacity: 1; cursor: auto; }
+#bk-root .bk-pager[data-bk-tape='true'] .bk-pages > .bk-page[hidden] { display: none; }
+body.reduced-motion #bk-root .bk-pager[data-bk-tape='true'] .bk-pages > .bk-page { transition: none; }
 /* Mine Generate */
 #bk-root .bk-scn-heading, #bk-root .bk-scn-gen-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 #bk-root .bk-scn-gen-actions { justify-content: flex-start; }

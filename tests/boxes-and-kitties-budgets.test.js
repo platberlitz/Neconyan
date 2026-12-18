@@ -103,9 +103,12 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    test('keeps every Boxes & Kitties browser file together under 1,216 KiB', () => {
+    // Raised from 1,216 KiB for the desktop Casebook Column scrolling column: pager.js and
+    // story-pages.js grew by 1,834 bytes, taking the total to 1,246,890. The entry and table
+    // ceilings above are unchanged and still met.
+    test('keeps every Boxes & Kitties browser file together under 1,218 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1216 * KIB);
+        expect(total).toBeLessThanOrEqual(1218 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

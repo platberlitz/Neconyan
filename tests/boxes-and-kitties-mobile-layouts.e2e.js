@@ -625,27 +625,79 @@ async function fillActivePage(page) {
     await settleCssTransitions(page);
 }
 
-for (const phone of [true, false]) {
-    test(`${phone ? 'phone' : 'desktop'} Casebook Column active page fills the track down to the pager`, async ({ app }, info) => {
-        test.setTimeout(240000);
-        const { page } = await openAccount(app, { phone });
-        await openMode(page);
-        await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
-        await pickPresetAndReturn(page, phone, 'casebook-column');
-        await goToFirstStoryPage(page, phone);
-        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'casebook-column');
-        await fillActivePage(page);
-        const track = await measureCasebookTrack(page);
-        await saveScreen(page, info, `${phone ? 'phone' : 'desktop'}-casebook-track`);
-        expect(track.pageGap, JSON.stringify(track)).toBeLessThanOrEqual(2);
-        expect(track.barGap, JSON.stringify(track)).toBeLessThanOrEqual(16);
-        expect(track.scrollable).toBe(true);
-        expect(track.overflowY).toBe('auto');
-        expect(await layoutProblems(page), 'casebook track problems').toEqual([]);
-        const geo = await measurePhoneGeometry(page);
-        expect(geo.scrollHeight).toBeLessThanOrEqual(geo.clientHeight + 2);
+function measureCasebookTape(page) {
+    return page.evaluate(() => {
+        const track = document.querySelector('#bk-root .bk-story-pager .bk-pages');
+        const slides = [...track.children];
+        const active = slides.findIndex(slide => slide.dataset.bkActive === 'true');
+        const box = track.getBoundingClientRect();
+        const page = slides[active].getBoundingClientRect();
+        const bar = document.querySelector('#bk-root .bk-story-pager .bk-pager-bar').getBoundingClientRect();
+        return {
+            active,
+            shown: slides.map(slide => !slide.hidden && !slide.inert),
+            opacity: slides.map(slide => Number(getComputedStyle(slide).opacity)),
+            overflowY: getComputedStyle(track).overflowY,
+            scrollTop: Math.round(track.scrollTop),
+            scrollable: track.scrollHeight > track.clientHeight + 1,
+            pageTopInTrack: page.top >= box.top - 2 && page.top < box.bottom,
+            barGap: Math.round(bar.top - box.bottom),
+        };
     });
 }
+
+test('desktop Casebook Column scrolls as one column of the lines read so far', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone: false });
+    await openMode(page);
+    await beginCampaign(page, { phone: false, tier: 'alley-cat', length: 'short' });
+    await pickPresetAndReturn(page, false, 'casebook-column');
+    await goToFirstStoryPage(page, false);
+    const pager = page.locator(`${ROOT} .bk-story-pager`);
+    await expect(pager).toHaveAttribute('data-bk-tape', 'true');
+    await fillActivePage(page);
+    await press(page, pager.locator('.bk-pager-next'), false);
+    await settleCssTransitions(page);
+    const tape = await measureCasebookTape(page);
+    await saveScreen(page, info, 'desktop-casebook-tape');
+    const detail = JSON.stringify(tape);
+    expect(tape.active, detail).toBe(1);
+    expect(tape.shown.slice(0, 2), detail).toEqual([true, true]);
+    expect(tape.shown.slice(2).every(shown => !shown), detail).toBe(true);
+    expect(tape.opacity[0], detail).toBeLessThan(0.7);
+    expect(tape.opacity[1], detail).toBe(1);
+    expect(tape.overflowY, detail).toBe('auto');
+    expect(tape.scrollable, detail).toBe(true);
+    expect(tape.scrollTop, detail).toBeGreaterThan(0);
+    expect(tape.pageTopInTrack, detail).toBe(true);
+    expect(tape.barGap, detail).toBeLessThanOrEqual(16);
+    await pager.locator('.bk-page').first().click({ position: { x: 20, y: 10 } });
+    await expect(pager.locator('.bk-page').first()).toHaveAttribute('data-bk-active', 'true');
+    await expect(pager.locator('.bk-page').nth(1)).toBeVisible();
+    expect(await layoutProblems(page), 'casebook tape problems').toEqual([]);
+});
+
+test('phone Casebook Column active page fills the track down to the pager', async ({ app }, info) => {
+    const phone = true;
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone });
+    await openMode(page);
+    await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
+    await pickPresetAndReturn(page, phone, 'casebook-column');
+    await goToFirstStoryPage(page, phone);
+    await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'casebook-column');
+    await expect(page.locator(`${ROOT} .bk-story-pager`)).toHaveAttribute('data-bk-tape', 'false');
+    await fillActivePage(page);
+    const track = await measureCasebookTrack(page);
+    await saveScreen(page, info, 'phone-casebook-track');
+    expect(track.pageGap, JSON.stringify(track)).toBeLessThanOrEqual(2);
+    expect(track.barGap, JSON.stringify(track)).toBeLessThanOrEqual(16);
+    expect(track.scrollable).toBe(true);
+    expect(track.overflowY).toBe('auto');
+    expect(await layoutProblems(page), 'casebook track problems').toEqual([]);
+    const geo = await measurePhoneGeometry(page);
+    expect(geo.scrollHeight).toBeLessThanOrEqual(geo.clientHeight + 2);
+});
 
 for (const phone of [true, false]) {
     test(`${phone ? 'phone' : 'desktop'} table stays inside the screen while art is drawing`, async ({ app }, info) => {

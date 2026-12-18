@@ -28,6 +28,10 @@ class FakeNode {
         }
     }
 
+    get firstChild() {
+        return this.childNodes[0] ?? null;
+    }
+
     removeChild(node) {
         this.childNodes = this.childNodes.filter(child => child !== node);
         node.parentNode = null;
@@ -133,8 +137,9 @@ class FakeElement extends FakeNode {
         for (const fn of this.listeners.get('click') ?? []) fn({ target: this, preventDefault() {} });
     }
 
-    scrollTo({ left }) {
+    scrollTo({ left = this.scrollLeft, top = this.scrollTop ?? 0 }) {
         this.scrollLeft = left;
+        this.scrollTop = top;
     }
 }
 
@@ -297,6 +302,47 @@ describe('components/pager', () => {
         expect(pager.index()).toBe(4);
         expect(rendered).toEqual([0, 1, 2, 3, 4]);
         expect(changed.map(c => c[0])).toEqual([1, 4]);
+        pager.destroy();
+    });
+
+    it('on tape keeps every page read so far open, picks an earlier one on focus and follows new lines', () => {
+        let tapeOn = true;
+        const changed = [];
+        const lines = (count, choices = false) => [
+            ...Array.from({ length: count }, (_, i) => ({ key: `l-${i}`, kind: 'beat', node: new FakeElement('p') })),
+            ...(choices ? [{ key: 'choices', kind: 'choices', node: new FakeElement('div') }] : []),
+        ];
+        const pager = createPager({ label: 'Tape', items: lines(4), tape: () => tapeOn, onChange: idx => changed.push(idx) });
+        const slides = () => pager.track.childNodes;
+        const open = () => slides().map(slide => !slide.hidden && !slide.inert && slide.getAttribute('aria-hidden') === 'false');
+        expect(pager.element.dataset.bkTape).toBe('true');
+        expect(open()).toEqual([true, false, false, false]);
+
+        pager.next();
+        pager.next();
+        expect(open()).toEqual([true, true, true, false]);
+        expect(slides().map(slide => slide.dataset.bkActive)).toEqual(['false', 'false', 'true', 'false']);
+        expect(slides()[0].getAttribute('tabindex')).toBe('0');
+
+        const first = slides()[0];
+        for (const fn of pager.track.listeners.get('focusin')) fn({ target: { closest: () => first } });
+        expect(pager.index()).toBe(0);
+        expect(changed).toEqual([1, 2, 0]);
+        expect(open()).toEqual([true, true, true, false]);
+
+        pager.go(3);
+        pager.setPages(lines(6, true), { jumpTo: 3, silent: true, keep: true });
+        expect(pager.index()).toBe(5);
+        expect(open()).toEqual([true, true, true, true, true, true, false]);
+
+        pager.setPages(lines(3), { jumpTo: 0, silent: true });
+        expect(open()).toEqual([true, false, false]);
+
+        tapeOn = false;
+        pager.setPages(lines(3), { jumpTo: 1, silent: true });
+        expect(pager.element.dataset.bkTape).toBe('false');
+        expect(open()).toEqual([false, true, false]);
+        expect(slides().some(slide => slide.hidden || slide.hasAttribute('tabindex'))).toBe(false);
         pager.destroy();
     });
 });

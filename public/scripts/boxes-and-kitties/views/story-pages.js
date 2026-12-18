@@ -110,11 +110,17 @@ export function createStoryPages({
         onclick: () => goToChoices(),
     });
 
+    // Desktop Casebook Column reads as one scrolling column of lines.
+    const tapeOn = () => {
+        const d = document.getElementById('bk-root')?.dataset || {};
+        return d.bkLayout === 'casebook-column' && d.bkDevice === 'desktop' && d.bkFlow === 'pages';
+    };
     let lastPage = 0;
     const pager = createPager({
         label: 'Story pages',
         className: 'bk-story-pager',
         extraControls: [logBtn, toChoicesBtn],
+        tape: tapeOn,
         onChange: (index, item) => {
             syncJumpButton(index);
             if (item?.kind === 'choices') {
@@ -296,7 +302,7 @@ export function createStoryPages({
         lastBaseKey = baseKey;
         logBtn.hidden = !turns.length && !beatsForOpening(view).length;
 
-        pager.setPages(pages, { jumpTo, instant: true, silent: true });
+        pager.setPages(pages, { jumpTo, instant: true, silent: true, keep: sameBase });
         syncJumpButton(pager.index());
         const current = pager.current();
         if (!sameContent && current?.kind === 'choices') {
@@ -313,7 +319,7 @@ export function createStoryPages({
         activeLayout = nextLayout;
         activeDevice = nextDevice;
         const nextLimit = currentPaginationLimit();
-        if (lastRenderArgs && prevLimit !== nextLimit) {
+        if (lastRenderArgs && (prevLimit !== nextLimit || String(tapeOn()) !== pager.element.dataset.bkTape)) {
             render(lastRenderArgs);
         }
     }
