@@ -2,7 +2,7 @@ import { actCompletes, advanceOffers } from './arc.js';
 import { buildDeck } from './battle-deck.js';
 import { publicCheck } from './check-record.js';
 import { SCAR_MAX_HEALTH_COST } from './constants.js';
-import { battleTurns, createBattle, encounterById, encounterFor, PC_ID, resolveRound, scarCost } from './battle.js';
+import { battleTurns, createBattle, encounterById, encounterFor, encounterTie, PC_ID, resolveRound, scarCost } from './battle.js';
 import { evaluateEnding } from './endings.js';
 import { frameFor } from './frames.js';
 import { allyMember, gmMember, GM_MEMBER_IDS } from './party.js';
@@ -136,6 +136,7 @@ function lockEvent(state, choice, say, extra = {}) {
 export function startEncounter(state, game, choice, say) {
     const encounter = encounterById(game.world, choice.encounterId);
     if (!encounter) throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
+    if (encounterTie(state, encounter.id) === 'remove') throw new PlayError(409, 'encounter_gone', 'A lead you solved already settled that fight.');
     const ctx = rollCtx(state, game);
     const battle = createBattle({
         encounter,

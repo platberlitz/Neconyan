@@ -102,11 +102,29 @@ export function encountersOf(world) {
     return world?.sealed?.encounters || [];
 }
 
+/**
+ * What solved lead steps did to an encounter (plan 5.9): 'remove' when one
+ * took it off the table, 'soften' when one has its foes start off balance.
+ */
+export function encounterTie(state, encounterId) {
+    let tie = null;
+    for (const entry of Object.values(state?.adventure?.puzzles ?? {})) {
+        for (const step of entry?.def?.steps ?? []) {
+            const named = step?.encounter;
+            if (!named || named.id !== encounterId || !entry.steps?.[step.id]) continue;
+            if (named.effect === 'remove') return 'remove';
+            if (named.effect === 'soften') tie = 'soften';
+        }
+    }
+    return tie;
+}
+
 /** The unfought encounter that fits the current act and location, if any. */
 export function encounterFor(world, state) {
     const fought = new Set((state.battles || []).map(entry => entry.encounterId));
     return encountersOf(world).find(entry => entry.act === state.act
         && (!entry.location || entry.location === state.scene?.location)
+        && encounterTie(state, entry.id) !== 'remove'
         && !(entry.once !== false && fought.has(entry.id))) || null;
 }
 
@@ -293,6 +311,10 @@ export function createBattle({ encounter, state, tierId, genreId, ctx }) {
         battle.actors[id] = actor;
     }
     for (const unit of rosterFor(encounter, { tierId, act: state.act, members: memberIds.length })) addEnemy(battle, unit, { tierId });
+    // A lead solved beforehand leaves the foes off balance: they start with Lost tempo.
+    if (encounterTie(state, encounter.id) === 'soften') {
+        for (const foe of sideActors(battle, 'foe')) addBattleStatus(foe, 'lost-tempo', battle.round);
+    }
     battle.startHp = { party: hpShare(sideActors(battle, 'party')), foe: 1 };
     declareIntents(battle, { ...ctx, tierId });
     return battle;

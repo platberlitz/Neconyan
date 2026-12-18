@@ -144,6 +144,7 @@ export function buildPuzzles(sealed, { seed = null, words = null, count = PUZZLE
     const places = new Map((Array.isArray(sealed?.locations) ? sealed.locations : []).map(place => [place?.id, text(place?.name) || place?.id]));
     const hiddenFacts = (Array.isArray(sealed?.facts) ? sealed.facts : []).filter(fact => fact?.hidden && typeof fact.id === 'string').map(fact => fact.id);
     const flags = new Set((Array.isArray(sealed?.flags) ? sealed.flags : []).map(flag => flag?.id));
+    const encounters = new Set((Array.isArray(sealed?.encounters) ? sealed.encounters : []).map(entry => entry?.id));
     if (words !== null && words !== undefined && !Array.isArray(words)) errors.push('puzzles:type');
     const wordList = Array.isArray(words) ? words : [];
     if (wordList.length > PUZZLES_MAX) errors.push('puzzles:count');
@@ -231,6 +232,12 @@ export function buildPuzzles(sealed, { seed = null, words = null, count = PUZZLE
             return [0, 1].map(level => wordText(errors, `${where}.hints.${index}.${level}`, pair[level], PUZZLE_TEXT.hint) ?? stockPair[level]);
         });
         const lock = def.steps[def.steps.length - 1];
+        // A scenario may tie the lead to one of its fights: solving it removes or softens that fight.
+        if (word?.encounter !== undefined) {
+            const tie = word.encounter;
+            if (tie && encounters.has(tie.id) && ['remove', 'soften'].includes(tie.effect)) lock.encounter = { id: tie.id, effect: tie.effect };
+            else errors.push(`${where}:encounter`);
+        }
         const routeWords = npcHolder ? ROUTE_WORDS.npc : ROUTE_WORDS.object;
         const lockSite = npcHolder ? (npcHolder.location ?? A) : (lock.trigger.type === 'use-on' ? O[0].site : lock.trigger.site ?? A);
         def.routes = {

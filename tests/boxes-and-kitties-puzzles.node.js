@@ -566,3 +566,75 @@ test('an item between turns that fills the act goal opens the act break at once,
     assert.equal(answer.data.state.ending.turn, before.state.turn, 'on the turn the hint was bought, not the next one');
     assert.deepEqual(answer.data.state.clocks.doom, { now: doom.max, max: doom.max });
 });
+
+describe('Boxes & Kitties leads and battles', () => {
+    /** The first lead tied to the quay fight, solved by its items, then back on the quay with a fresh set. */
+    function tied(effect) {
+        const def = structuredClone(LANTERN_BELOW_WORLD.sealed.puzzles[0]);
+        def.steps.at(-1).encounter = { id: 'quay-wreckers', effect };
+        assert.ok(checkPuzzle(def, LANTERN_BELOW_WORLD).ok);
+        const { game, state: start } = adventureGame();
+        let state = author(start, game, [def]);
+        const before = commit(state, [tm.offerEvent(state, game, 0)], game);
+        assert.equal(before.choices.encounter?.encounterId, 'quay-wreckers', 'the fight waits on the quay before the lead is solved');
+        state = solveByItems(state, game, def.id);
+        state = goTo(state, game, 'saltmere-quay');
+        return { game, before, state };
+    }
+
+    function fight(state, game) {
+        const offered = commit(state, [tm.offerEvent(state, game, 0)], game);
+        const chosen = tm.choose(offered, game, { seq: offered.seq, choiceId: offered.choices.encounter.id });
+        return eventOf(chosen.events, 'battle.started').data.battle;
+    }
+
+    const foes = battle => Object.values(battle.actors).filter(actor => actor.side === 'foe' || actor.kind === 'enemy');
+
+    it('a solved step can start its named fight softened: every foe begins with Lost tempo', () => {
+        const plain = adventureGame();
+        const usual = fight(goTo(plain.state, plain.game, 'saltmere-quay'), plain.game);
+        assert.ok(foes(usual).length > 0);
+        assert.ok(foes(usual).every(foe => !(foe.statuses || []).some(status => status.id === 'lost-tempo')), 'an ordinary fight starts even');
+        const { game, state } = tied('soften');
+        const softened = fight(state, game);
+        assert.deepEqual(foes(softened).map(foe => foe.id), foes(usual).map(foe => foe.id), 'the same foes');
+        for (const foe of foes(softened)) assert.ok(foe.statuses.some(status => status.id === 'lost-tempo'), `${foe.id} starts off balance`);
+    });
+
+    it('a solved step can remove its named fight: no card, a stale card is dropped, and choosing it is refused', () => {
+        const { game, before, state } = tied('remove');
+        const offered = commit(state, [tm.offerEvent(state, game, 0)], game);
+        assert.equal(offered.choices.encounter, undefined, 'the fight is off the table');
+        // Solved with the fight card already out: the item use seals the set again without it.
+        let stale = before;
+        for (const step of LANTERN_BELOW_WORLD.sealed.puzzles[0].steps) {
+            stale = settle(stale, game);
+            if (stale.adventure.puzzles['pz-1'].steps[step.id]) continue;
+            stale = goTo(stale, game, 'harbour-office', ['ada']);
+            const shown = actOnItem(stale, game, { requestId: `s-${step.id}`, verb: 'show', itemKey: step.trigger.item, npc: 'ada' });
+            stale = commit(stale, shown.events, game);
+        }
+        assert.equal(stale.adventure.puzzles['pz-1'].status, 'solved');
+        assert.ok(stale.choices.encounter, 'the old card is still in the set');
+        refused('encounter_gone', () => tm.choose(stale, game, { seq: stale.seq, choiceId: stale.choices.encounter.id }));
+        const resealed = resealOffered(stale, game);
+        assert.equal(resealed.data.encounter, null);
+        assert.equal(commit(stale, [resealed], game).choices.encounter, undefined);
+    });
+
+    it('checks a tie names a real fight and a known effect, and scenario words can lay one on a lead', () => {
+        const def = structuredClone(LANTERN_BELOW_WORLD.sealed.puzzles[0]);
+        def.steps.at(-1).encounter = { id: 'no-such-fight', effect: 'remove' };
+        assert.ok(checkPuzzle(def, LANTERN_BELOW_WORLD).errors.includes('step.s2:encounter'));
+        def.steps.at(-1).encounter = { id: 'quay-wreckers', effect: 'befriend' };
+        assert.ok(checkPuzzle(def, LANTERN_BELOW_WORLD).errors.includes('step.s2:encounter'));
+        const built = buildPuzzles(LANTERN_BELOW_WORLD.sealed, { words: [{ pattern: 'fetch-and-show', act: 1, encounter: { id: 'quay-wreckers', effect: 'soften' } }], count: 1 });
+        assert.deepEqual(built.errors, []);
+        assert.deepEqual(built.puzzles[0].steps.at(-1).encounter, { id: 'quay-wreckers', effect: 'soften' });
+        assert.ok(buildPuzzles(LANTERN_BELOW_WORLD.sealed, { words: [{ pattern: 'fetch-and-show', act: 1, encounter: { id: 'nope', effect: 'soften' } }], count: 1 }).errors.includes('puzzles.0:encounter'));
+        // The tie is a solution detail: it never reaches the browser.
+        const { game, state } = tied('soften');
+        const view = JSON.stringify(publicCampaign({ id: game.campaignId, frozen: {} }, game.world, state));
+        assert.ok(!view.includes('"effect":"soften"'), 'no tie in the view');
+    });
+});

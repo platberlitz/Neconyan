@@ -5,6 +5,7 @@ import { evaluateEnding } from './endings.js';
 import { resolveEffects } from './effects.js';
 import { activeWard, holdsEdge, isKeyItem, quickState } from './adventure.js';
 import { healActor, removeBattleStatus } from './battle-math.js';
+import { encounterTie } from './battle.js';
 import { battleItemFits } from './free-action-adjudicator.js';
 import { PlayError } from './play-error.js';
 import { applyPreview } from './preview.js';
@@ -264,11 +265,13 @@ export function resealOffered(after, game) {
     const leads = after.choices?.finale ? [] : leadCards(after, game, set);
     const leadsMoved = JSON.stringify(leads) !== JSON.stringify(held.filter(card => leadCardLive(after, card)))
         || held.some(card => !leadCardLive(after, card));
-    if (!changed.length && !leadsMoved) return null;
+    // A lead that took a fight off the table takes its card with it.
+    const fightGone = Boolean(after.choices?.encounter?.encounterId) && encounterTie(after, after.choices.encounter.encounterId) === 'remove';
+    if (!changed.length && !leadsMoved && !fightGone) return null;
     return {
         type: 'choices.resealed',
         turn: after.turn,
-        data: { turn: after.turn, set, choices: changed, ...(leadsMoved ? { leads } : {}) },
+        data: { turn: after.turn, set, choices: changed, ...(leadsMoved ? { leads } : {}), ...(fightGone ? { encounter: null } : {}) },
     };
 }
 

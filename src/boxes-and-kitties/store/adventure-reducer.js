@@ -139,6 +139,7 @@ export const ADVENTURE_HANDLERS = {
             if (next.edge === null) delete card.edge;
             else if (text(next.edge)) card.edge = next.edge;
         }
+        if (data.encounter === null) delete state.choices.encounter;
         // The lead cards are made again whole: a lead the use just moved on drops its cards.
         if (Array.isArray(data.leads)) {
             if (data.leads.length) state.choices.leads = clone(data.leads);

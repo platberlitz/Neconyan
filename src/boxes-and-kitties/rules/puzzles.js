@@ -37,6 +37,8 @@ const STEP_EFFECTS = new Set(['item.add', 'item.lose', 'fact.reveal', 'npc.dispo
 const REWARD_EFFECTS = new Set(['npc.disposition', 'flag.set', 'fact.reveal']);
 const ROUTE_STAKES = new Set(STAKES.filter(stake => !['relationship', 'gear'].includes(stake)));
 const WON = new Set(['CRITICAL SUCCESS', 'SUCCESS', 'PARTIAL SUCCESS']);
+// What a solved step may do to a named encounter (plan 5.9).
+export const ENCOUNTER_TIES = Object.freeze(['remove', 'soften']);
 // Lead route cards ride beside the offered set; these card positions keep their ids apart.
 export const LEAD_CARD_INDEX = Object.freeze({ skill: 8, costly: 9 });
 
@@ -57,6 +59,7 @@ export function checkPuzzle(raw, world) {
     const placeIds = new Set(list(sealed.locations).map(place => place?.id));
     const factIds = new Set(list(sealed.facts).map(fact => fact?.id));
     const flagIds = new Set(list(sealed.flags).map(flag => flag?.id));
+    const encounterIds = new Set(list(sealed.encounters).map(entry => entry?.id));
     if (def.schema !== PUZZLE_SCHEMA) errors.push('schema');
     if (!SLUG.test(String(def.id ?? ''))) errors.push('id');
     if (!isText(def.title, PUZZLE_TEXT.title)) errors.push('title');
@@ -125,6 +128,10 @@ export function checkPuzzle(raw, world) {
             else if (effect.type === 'npc.disposition' && (!castIds.has(effect.npc) || !Number.isInteger(effect.value) || Math.abs(effect.value) > 2)) errors.push(`${where}:npc`);
             else if (effect.type === 'flag.set' && (!FLAG.test(String(effect.id ?? '')) || !flagIds.has(effect.id))) errors.push(`${where}:flag`);
             else if (effect.type === 'scene.move' && !placeIds.has(effect.location)) errors.push(`${where}:move`);
+        }
+        if (step?.encounter !== undefined) {
+            const named = step.encounter;
+            if (!named || !encounterIds.has(named.id) || !ENCOUNTER_TIES.includes(named.effect)) errors.push(`${where}:encounter`);
         }
         if (held.size > POCKETS_MAX) errors.push(`${where}:pockets`);
         if (!isText(step?.reveal, PUZZLE_TEXT.reveal)) {
