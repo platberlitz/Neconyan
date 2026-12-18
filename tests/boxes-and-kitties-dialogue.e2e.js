@@ -204,6 +204,20 @@ async function expectPair(page) {
     expect(pair[0].top).toBe(pair[1].top);
 }
 
+// Phone layouts with a stage band above a page track: the page that scrolls reaches down to the
+// pager, so no empty band sits between clipped text and Previous / Next.
+const TRACK_LAYOUTS = new Set(['cinema-dock', 'casebook-column', 'storybook-folio', 'tactical-minimal']);
+
+async function expectPageReachesPager(page, name) {
+    const gap = await page.evaluate(root => {
+        const active = document.querySelector(`${root} .bk-story-pager .bk-page[data-bk-active='true']`);
+        const bar = document.querySelector(`${root} .bk-story-pager .bk-pager-bar`);
+        return Math.round(bar.getBoundingClientRect().top - active.getBoundingClientRect().bottom);
+    }, ROOT);
+    expect(gap, `${name} the page reaches the pager`).toBeGreaterThanOrEqual(0);
+    expect(gap, `${name} the page reaches the pager`).toBeLessThanOrEqual(8);
+}
+
 async function openTalk(page, phone, device, info) {
     await goToChoicesPage(page, phone);
     const chip = page.locator(`${ROOT} .bk-talk-row .bk-talk-chip`);
@@ -704,6 +718,15 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
                 await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
                 await back();
                 await check(preset);
+                if (phone && TRACK_LAYOUTS.has(preset)) {
+                    await expectPageReachesPager(page, `${preset} talk`);
+                    const prev = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+                    for (let i = 0; i < 12 && !(await prev.isDisabled()); i += 1) await press(page, prev, phone);
+                    await expect(page.locator(`${ROOT} .bk-page--choices`)).not.toHaveAttribute('data-bk-active', 'true');
+                    await settleCssTransitions(page);
+                    await expectPageReachesPager(page, `${preset} story page`);
+                    await goToChoicesPage(page, phone);
+                }
             }
             // Classic scroll on the device's default layout.
             await studio();
