@@ -10,6 +10,9 @@ import { beginEvents, startEncounter } from '../src/boxes-and-kitties/rules/batt
 import { buildBatch, genesisHash } from '../src/boxes-and-kitties/store/events.js';
 import { reduceAll } from '../src/boxes-and-kitties/store/reducer.js';
 import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
+import { actOnItem, itemTargets, resealOffered, settleEvents } from '../src/boxes-and-kitties/rules/items.js';
+import { currentStep, matchTrigger, puzzleAuthorEvents } from '../src/boxes-and-kitties/rules/puzzles.js';
+import { adventureTerms } from '../src/boxes-and-kitties/rules/version.js';
 
 export const CAMPAIGN_ID = 'abcdefghijklmnopqrst';
 
@@ -134,6 +137,53 @@ export function playBattle({ game, state }, { pick = battlePick, onRound = null,
     return { state, rounds };
 }
 
+/** Turns the adventure rules on and plants the campaign's leads, as Begin does. */
+export function withAdventure({ game, state }) {
+    const enabled = commit(state, [{ type: 'adventure.enabled', turn: state.turn, data: { ...adventureTerms(), source: 'begin' } }], game);
+    return { game, state: commit(enabled, puzzleAuthorEvents(enabled, game), game) };
+}
+
+/** One item action between turns, as the item route commits it: the use, then what it settles or seals again. */
+export function useItem(state, game, input) {
+    const acted = actOnItem(state, game, input);
+    const after = tm.applyPreview(state, acted.events, game.at);
+    const tail = settleEvents(after, game);
+    const resealed = tail.length ? null : resealOffered(after, game);
+    return commit(state, [...acted.events, ...tail, ...(resealed ? [resealed] : [])], game);
+}
+
+const carriedKeys = state => new Set([...(state.sheet?.inventory || []), ...(state.adventure?.pockets || [])].map(item => item.key));
+
+/**
+ * The item move that settles a lead's next step here and now, or null: the
+ * right item shown, given, used on or combined, as a player reading the
+ * Leads list would. Arrival steps settle by themselves.
+ */
+export function leadItemMove(state, game) {
+    if (!state.adventure || state.mode !== 'exploration') return null;
+    const carried = carriedKeys(state);
+    const targets = itemTargets(state, game.world);
+    for (const [id, entry] of Object.entries(state.adventure.puzzles ?? {})) {
+        if (!entry?.def || entry.status === 'solved') continue;
+        const trigger = currentStep(entry)?.step?.trigger;
+        if (!trigger || !['show', 'give', 'use-on', 'combine'].includes(trigger.type)) continue;
+        if (![trigger.item, trigger.withItem].filter(Boolean).every(key => carried.has(key))) continue;
+        if ((trigger.type === 'show' || trigger.type === 'give') && !targets.npcs.some(npc => npc.id === trigger.npc)) continue;
+        if (trigger.type === 'use-on' && !targets.objects.some(object => object.id === trigger.object)) continue;
+        const action = { type: trigger.type, item: trigger.item, withItem: trigger.withItem, npc: trigger.npc, object: trigger.object };
+        if (matchTrigger(state, action)?.id !== id) continue;
+        return {
+            requestId: `lead-${id}-${state.seq}`,
+            verb: trigger.type,
+            itemKey: trigger.item,
+            ...(trigger.withItem ? { withKey: trigger.withItem } : {}),
+            ...(trigger.npc ? { npc: trigger.npc } : {}),
+            ...(trigger.object ? { object: trigger.object } : {}),
+        };
+    }
+    return null;
+}
+
 /** Players pick a choice id (or forfeit) from the offered set. */
 export const PLAYERS = Object.freeze({
     random(state, game) {
@@ -150,6 +200,20 @@ export const PLAYERS = Object.freeze({
         const encounter = state.choices.encounter;
         if (encounter) return { choiceId: encounter.id };
         return PLAYERS.greedy(state);
+    },
+    /**
+     * Greedy, and a lead solver: settles any lead step its items can settle
+     * here between turns (see leadItemMove), and takes a lead's own route
+     * past a lock (the costly way, else a fair skill check) when one rides
+     * beside the set.
+     */
+    leads(state, game) {
+        const routes = state.choices.leads ?? [];
+        const costly = routes.find(card => card.lead?.route === 'costly');
+        if (costly) return { choiceId: costly.id };
+        const skill = routes.find(card => card.lead?.route === 'skill' && card.chance >= 50);
+        if (skill) return { choiceId: skill.id };
+        return PLAYERS.greedy(state, game);
     },
     greedy(state) {
         const offered = exploring(state);
@@ -172,6 +236,16 @@ export function playCampaign({ game, state }, player = PLAYERS.greedy, { advance
     while (state.status === 'active') {
         if (steps++ > maxSteps) throw new Error('campaign did not end');
         if (state.phase === 'awaiting-choice') {
+            // A lead solver uses items between turns first, free of a turn.
+            const move = player === PLAYERS.leads ? leadItemMove(state, game) : null;
+            if (move) {
+                try {
+                    state = useItem(state, game, move);
+                    continue;
+                } catch {
+                    // Not on offer now (no quick use or wrong tries left): play the turn instead.
+                }
+            }
             const pick = player(state, game);
             if (pick.forfeit) {
                 state = tm.forfeit(state, game, { seq: state.seq, confirm: 'forfeit' }).after;

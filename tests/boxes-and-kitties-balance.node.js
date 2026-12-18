@@ -46,6 +46,9 @@ function jobsFor(tierId) {
         { tierId, lengthId: 'standard', player: 'greedy', count: SIDE_CAMPAIGNS, cosy: true },
         { tierId, lengthId: 'standard', player: 'cautious', count: SIDE_CAMPAIGNS, cosy: true },
         { tierId, lengthId: 'standard', player: 'random', count: SIDE_CAMPAIGNS, cosy: true },
+        // Adventure rules on: a player who leaves the leads alone, and one who solves them.
+        { tierId, lengthId: 'standard', player: 'greedy', count: SIDE_CAMPAIGNS, adventure: true },
+        { tierId, lengthId: 'standard', player: 'leads', count: SIDE_CAMPAIGNS, adventure: true },
     ];
 }
 
@@ -72,7 +75,7 @@ const everything = await Promise.all([
 ]).then(lists => lists.flat());
 const results = everything.filter(r => r.genreId == null);
 const genreResults = everything.filter(r => r.genreId != null);
-const find = (tierId, lengthId, player, cosy = false) => results.find(r => r.tierId === tierId && r.lengthId === lengthId && r.player === player && r.cosy === cosy);
+const find = (tierId, lengthId, player, cosy = false, adventure = false) => results.find(r => r.tierId === tierId && r.lengthId === lengthId && r.player === player && r.cosy === cosy && r.adventure === adventure);
 const winsOf = result => WIN_CLASSES.reduce((sum, cls) => sum + (result.classes[cls] ?? 0), 0);
 
 test('every simulated campaign ends, within the turn cap plus the finale turn', () => {
@@ -135,7 +138,7 @@ test('each tier reaches the loss classes and at least one win class', () => {
 });
 
 test('greedy campaign length stays within a quarter of the target at the recommended tier', (t) => {
-    for (const result of results.filter(r => !r.cosy && (r.player !== 'greedy' || r.lengthId !== 'standard'))) {
+    for (const result of results.filter(r => !r.cosy && !r.adventure && (r.player !== 'greedy' || r.lengthId !== 'standard'))) {
         t.diagnostic(`${result.tierId} ${result.lengthId} ${result.player}: win ${winRate(result).toFixed(1)}% of ${result.count}, median turn ${result.medianTurn}, endings ${JSON.stringify(result.classes)}`);
     }
     // The Lantern Below recommends Alley Cat; gentler and harsher tiers run
@@ -172,5 +175,28 @@ test('Cosy Mystery stays non-lethal on its own stock world, and broken stays rea
     assert.ok(cosy.some(result => (result.classes.broken ?? 0) > 0), 'broken unreachable');
     for (const result of genreResults.filter(r => r.genreId !== 'cosy-mystery' && r.tierId === 'feral')) {
         assert.ok(Object.keys(result.classes).length > 1, `${result.genreId} feral has a single outcome`);
+    }
+});
+
+test('with the adventure rules on, leads ignored or solved, every campaign ends and the gentle tiers stay in their bands', (t) => {
+    const players = ['greedy', 'leads'];
+    for (const player of players) {
+        const rates = TIER_ORDER.map(tierId => winRate(find(tierId, 'standard', player, false, true)));
+        for (const [i, tierId] of TIER_ORDER.entries()) {
+            const result = find(tierId, 'standard', player, false, true);
+            const plain = winRate(find(tierId, 'standard', 'greedy'));
+            t.diagnostic(`adventure ${tierId} ${player}: win ${rates[i].toFixed(1)}% of ${result.count} (plain greedy ${plain.toFixed(1)}%, spec band ${SPEC_BANDS[tierId].join('-')}%), median turn ${result.medianTurn}, endings ${JSON.stringify(result.classes)}`);
+            assert.equal(result.unfinished, 0, `${tierId} ${player}`);
+            if (i > 0) assert.ok(rates[i] < rates[i - 1], `adventure ${player}: ${tierId} ${rates[i]}% should be below ${TIER_ORDER[i - 1]} ${rates[i - 1]}%`);
+        }
+        for (const tierId of ['housecat', 'alley-cat']) {
+            const [low, high] = SPEC_BANDS[tierId];
+            const rate = winRate(find(tierId, 'standard', player, false, true));
+            assert.ok(rate >= low && rate <= high, `adventure ${tierId} ${player} win ${rate.toFixed(1)}% outside ${low}-${high}%`);
+        }
+    }
+    // Solving leads is the faster road: the median campaign is shorter than ignoring them.
+    for (const tierId of TIER_ORDER) {
+        assert.ok(find(tierId, 'standard', 'leads', false, true).medianTurn < find(tierId, 'standard', 'greedy', false, true).medianTurn, tierId);
     }
 });
