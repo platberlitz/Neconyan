@@ -7,9 +7,20 @@
 }
 
 .highlighted {
-    color: black;
-    background-color: var(--color-warning, yellow);
     text-shadow: none !important;
+}
+
+.highlighted:not(button, [role='button'], .menu_button, .menu_button_icon, .right_menu_button) {
+    border-radius: 3px;
+    background-color: color-mix(in srgb, var(--neco-ginger, var(--color-warning, gold)) 28%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--neco-ginger, var(--color-warning, gold)) 28%, transparent);
+    color: var(--neco-ink, inherit);
+    opacity: 1;
+}
+
+:is(button, [role='button'], .menu_button, .menu_button_icon, .right_menu_button).highlighted {
+    outline: 2px solid var(--neco-ginger, var(--color-warning, gold));
+    outline-offset: 2px;
 }
 
 .m-t-0 {
