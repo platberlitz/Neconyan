@@ -291,6 +291,10 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
                 await expect(page.locator(`${ROOT} .bk-talk-row .bk-talk-chip`)).toHaveCount(3);
                 await expect(page.locator(`${ROOT} .bk-plaques .bk-plaque`)).toHaveCount(5);
                 await expect(page.locator(`${ROOT} .bk-encounter .bk-plaque`)).toHaveCount(1);
+                await page.evaluate(root => {
+                    const slide = document.querySelector(`${root} .bk-page--choices`);
+                    if (slide) slide.scrollTop = 0;
+                }, ROOT);
                 await screenshot(page, info, `dialogue-${device}-talk-row-worst-${width}x${height}-top`);
                 // The choices page scrolls on phones with five cards and an encounter card, Talk row or not;
                 // at the end of that one scroll the encounter card clears the tab bar.
