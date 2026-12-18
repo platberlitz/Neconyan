@@ -3,6 +3,8 @@ import { h } from '../ui.js';
 import { storytellerField } from './storyteller.js';
 import { decisionPickerField } from './decision-picker.js';
 
+const bkRoot = () => document.getElementById('bk-root');
+
 const POLISH_OPTIONS = [
     ['auto', 'Auto (follows tier)'],
     ['off', 'Off (fastest, 1 call)'],
@@ -49,7 +51,7 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
     stField = storytellerField({ api, read, adopt, say, id: 'bk-mp-storyteller' });
     decField = decisionPickerField({ api, read, adopt, decisionRules: () => rules?.decision ?? null, say, id: 'bk-mp-decision' });
 
-    const polishSelect = h('select', { id: 'bk-mp-polish-mode', class: 'bk-field-select' },
+    const polishSelect = h('select', { id: 'bk-mp-polish-mode', class: 'text_pole bk-input' },
         POLISH_OPTIONS.map(([value, label]) => h('option', { value }, [label])));
     polishSelect.value = snap?.values?.prose?.polishMode || 'auto';
     const polishMsg = h('span', { class: 'bk-models-popup-status', role: 'status', 'aria-live': 'polite' });
@@ -74,7 +76,7 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
         const input = h('textarea', { id, class: 'bk-models-popup-textarea', rows: max > 400 ? '3' : '2', maxlength: String(max), placeholder });
         input.value = initial;
         const msg = h('span', { class: 'bk-models-popup-status', role: 'status', 'aria-live': 'polite' });
-        const saveBtn = h('button', { type: 'button', class: 'bk-btn bk-btn-ghost' }, [btnText]);
+        const saveBtn = h('button', { type: 'button', class: 'bk-button bk-button-quiet' }, [btnText]);
         saveBtn.addEventListener('click', async () => {
             saveBtn.disabled = true;
             msg.textContent = '';
@@ -99,12 +101,13 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
     };
 
     const body = h('div', { id: 'bk-models-popup', class: 'bk-models-popup' }, [
+        h('h2', { class: 'bk-models-popup-title' }, ['Models & global settings']),
         h('p', { class: 'bk-models-popup-hint' }, ['Changes take effect on the next turn or image across active campaigns. Archived Chronicles stay untouched.']),
         h('div', { class: 'bk-models-popup-section' }, [h('h3', { class: 'bk-models-popup-heading' }, ['Storyteller and profiles']), stField.element]),
         h('div', { class: 'bk-models-popup-section' }, [h('h3', { class: 'bk-models-popup-heading' }, ['Decisions model']), decField.element]),
         h('div', { class: 'bk-models-popup-section' }, [
             h('h3', { class: 'bk-models-popup-heading' }, ['Proofreader & Dialogue Humaniser (global)']),
-            h('label', { class: 'bk-sr-only', for: 'bk-mp-polish-mode' }, ['Proofreader & Dialogue Humaniser (global)']),
+            h('label', { class: 'sr-only', for: 'bk-mp-polish-mode' }, ['Proofreader & Dialogue Humaniser (global)']),
             polishSelect,
             polishMsg,
         ]),
@@ -123,11 +126,11 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
     decField.draw();
 
     await new Popup(body, POPUP_TYPE.TEXT, null, {
-        title: 'Models & global settings',
         okButton: 'Done',
         cancelButton: false,
         wide: true,
         large: true,
+        host: bkRoot(),
     }).show();
     body.replaceChildren();
     returnFocus?.focus?.();
@@ -145,18 +148,19 @@ export async function openSceneArtDialog({ api, campaignId, say, returnFocus } =
         placeholder: globalNote || 'Optional image style note for this scene...',
     });
     const body = h('div', { id: 'bk-scene-art-popup', class: 'bk-models-popup' }, [
+        h('h2', { class: 'bk-models-popup-title' }, ['Create scene art']),
         h('p', { class: 'bk-models-popup-hint' }, [
             globalNote
                 ? `Global image instructions apply automatically: ${globalNote}. Enter a note below only to override them for this scene.`
                 : 'Optional custom instructions for this scene background. Leave blank to use your global image instructions.',
         ]),
-        h('label', { class: 'bk-sr-only', for: 'bk-scene-art-note' }, ['Per-scene image instructions (optional)']),
+        h('label', { class: 'sr-only', for: 'bk-scene-art-note' }, ['Per-scene image instructions (optional)']),
         noteInput,
     ]);
     const result = await new Popup(body, POPUP_TYPE.CONFIRM, null, {
-        title: 'Create scene art',
         okButton: 'Create scene art',
         cancelButton: 'Cancel',
+        host: bkRoot(),
     }).show();
     const styleNote = noteInput.value.trim();
     body.replaceChildren();
