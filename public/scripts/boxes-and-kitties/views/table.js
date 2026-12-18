@@ -47,6 +47,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let activeBeatExpression = '';
     let pendingRuling = null;
     let rolledShown = null;
+    let choosing = false;
     let lastSetKey = '';
     let confirmId = '';
     let sealed = false;
@@ -418,7 +419,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (said.spoken) body.say = said.spoken;
         const changed = stanceChanges();
         if (changed) body.stances = changed;
-        const result = await intent(() => api.choose(view.id, body));
+        choosing = true;
+        const result = await intent(() => api.choose(view.id, body)).finally(() => { choosing = false; });
         if (!result) {
             renderChoices();
             return;
@@ -687,7 +689,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
         if (rollHeld && turns.some(turn => turn.n === rollHeld)) rolls?.settleRoll();
-        const pc = pendingRuling || view.state.phase !== 'narrating' ? null : view.state.pendingCheck;
+        // A check from the server alone (a reload, another device); never for our own choice in flight.
+        const pc = pendingRuling || choosing || submittingFreeAction || view.state.phase !== 'narrating' ? null : view.state.pendingCheck;
         if (Number.isInteger(pc?.roll) && !turns.some(turn => turn.n === pc.turn)) {
             const { choiceId, ...check } = pc;
             pendingRuling = { ...pc, n: pc.turn, chosen: choiceId, check, cardOpen: true };

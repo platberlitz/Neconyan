@@ -130,9 +130,8 @@ const tableView = (over = {}) => ({
     },
 });
 
-function mountTable(dice, view = tableView()) {
+function mountTable(dice, view = tableView(), api = { choose: async () => ({ seq: 10, ruling: ruling() }) }) {
     const root = rootWith(dice);
-    const api = { choose: async () => ({ seq: 10, ruling: ruling() }) };
     const table = createTable({ api, view, setBusy() {}, actions: { ensurePlayStyles: () => Promise.resolve(), back() {}, sealed() {} } });
     root.append(table.element);
     const announce = () => table.element.querySelector('.bk-announce').textContent;
@@ -178,6 +177,24 @@ describe('Boxes & Kitties table roll gate', () => {
         expect(lastRender().rolledShown).toBe(4);
         await new Promise(resolve => setTimeout(resolve, 20));
         expect(root.querySelector('.bk-theatre')).toBe(null);
+        table.destroy();
+    });
+
+    test('a live update that beats our own choose reply never stands in for the roll we just made', async () => {
+        let reply;
+        const api = { choose: () => new Promise(resolve => { reply = resolve; }) };
+        const { table } = mountTable('quick-die', tableView(), api);
+        await waitFor(() => table.element.querySelector('.bk-choices .bk-plaque'));
+        table.element.querySelector('.bk-choices .bk-plaque').click();
+        await waitFor(() => reply);
+        const pendingCheck = { turn: 4, choiceId: 't4-s0-c0', skill: 'sneak', roll: 42, outcome: 'SUCCESS', ...check };
+        follow.onView(tableView({ seq: 10, phase: 'narrating', choices: { set: 0, offered: [] }, pendingCheck }));
+        expect(lastRender().pendingRuling).toBe(null);
+        expect(lastRender().rolledShown).not.toBe(4);
+        reply({ seq: 10, ruling: ruling() });
+        await waitFor(() => lastRender()?.pendingRuling?.n === 4);
+        expect(lastRender().pendingRuling.cardOpen).toBeUndefined();
+        expect(lastRender().pendingRuling.check).toEqual(check);
         table.destroy();
     });
 });
