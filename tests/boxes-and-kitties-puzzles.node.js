@@ -134,7 +134,7 @@ describe('Boxes & Kitties puzzle leads', () => {
         for (const def of campaignPuzzles(LANTERN_BELOW_WORLD, { lengthId: 'epic' })) assert.ok(checkPuzzle(def, LANTERN_BELOW_WORLD).ok, def.id);
     });
 
-    it('The Lantern Below and two bundled scenario files carry their own lead words; the rest get stock leads', () => {
+    it('every bundled scenario carries its own words for its first two leads; later leads get stock words', () => {
         const { entries, rejected } = loadBundledScenarios();
         assert.deepEqual(rejected, []);
         const titles = id => entries[id].world.sealed.puzzles.map(def => def.title);
@@ -143,6 +143,15 @@ describe('Boxes & Kitties puzzle leads', () => {
         assert.deepEqual(titles('the-ninth-bell').slice(0, 2), ['What the Gate Counts', 'Bandages for Marta']);
         assert.equal(entries['crown-of-thistles'].world.sealed.puzzles[0].holder.npc, 'wil-harrow');
         assert.deepEqual(entries['the-ninth-bell'].world.sealed.puzzles[0].rewards.at(-1), { type: 'flag.set', id: 'ilse_varrow_trusts_you' });
+        assert.deepEqual(titles('murder-at-wren-cottage').slice(0, 2), ['Winifred\'s Doubts', 'The Roof Fund Accounts']);
+        const stockTitles = /^(Proof for |A Trade for |What .* Should Know$|The Locked Hatch$|Past |The Barred Door$|A Deed for |Three Pieces of a Key$)/;
+        for (const [id, entry] of Object.entries(entries)) {
+            const [first, second] = entry.world.sealed.puzzles;
+            for (const def of [first, second]) assert.doesNotMatch(def.title, stockTitles, `${id} ${def.id} has its own words`);
+            // The first lead wins over the person whose trust the story's endings and recruits ask for.
+            const trust = entry.world.sealed.flags.find(flag => /_trusts_you$/.test(flag.id))?.id;
+            if (id !== 'the-lantern-below') assert.ok(first.rewards.some(effect => effect.type === 'flag.set' && effect.id === trust), `${id} first lead sets ${trust}`);
+        }
         for (const [id, entry] of Object.entries(entries)) {
             assert.equal(entry.world.sealed.puzzles.length, 4, id);
             for (const def of entry.world.sealed.puzzles) {

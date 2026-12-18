@@ -283,6 +283,68 @@
                 "title": "Rival Crew on the Dance Floor",
                 "prompt": "A rival crew in matching tuxedos spots you heading for the vault stairs and races through the waltzing guests to get there first."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "fetch-and-show",
+                "holder": "Vivienne Marchetti",
+                "title": "Vivienne's Terms",
+                "goal": "Vivienne Marchetti drives the getaway car, and she will not start the engine for anyone she does not trust.",
+                "items": [
+                    "Signed marker from Rosa Kline"
+                ],
+                "reveals": [
+                    "At the Velvet Lounge Rosa Kline handed you a signed marker vouching for you.",
+                    "Vivienne read Rosa's marker, tossed you the spare keys and told you to sit in the back."
+                ],
+                "hints": [
+                    [
+                        "Rosa Kline holds court at the Velvet Lounge.",
+                        "Look around the Velvet Lounge for someone to vouch for you."
+                    ],
+                    [
+                        "Vivienne trusts Rosa more than she trusts you.",
+                        "Show Vivienne something from Rosa."
+                    ]
+                ],
+                "skill": "Talk Vivienne into the job over the roar of the garage",
+                "costly": "Cut Vivienne in for a bigger share of the take",
+                "flag": "vivienne_marchetti_trusts_you"
+            },
+            {
+                "pattern": "trade-chain",
+                "holder": "Dot Callahan",
+                "title": "Dot's Paste",
+                "goal": "Dot Callahan made the paste copy of the Halcyon Diamond, and she will talk about it only for something worth her while.",
+                "items": [
+                    "Ballroom cloakroom ticket",
+                    "Mink stole from the cloakroom"
+                ],
+                "objects": [
+                    "Cloakroom counter"
+                ],
+                "reveals": [
+                    "At the Monroe Ballroom you lifted a cloakroom ticket from a guest who had drunk too much.",
+                    "The cloakroom girl swapped the ticket for a mink stole without looking up.",
+                    "Dot wrapped the mink round her shoulders and told you exactly where the paste diamond went."
+                ],
+                "hints": [
+                    [
+                        "Ballroom guests leave more than coats behind.",
+                        "Look around the Monroe Ballroom."
+                    ],
+                    [
+                        "The cloakroom girl never checks a face.",
+                        "Something you found pays at the cloakroom counter."
+                    ],
+                    [
+                        "Dot has always wanted a mink.",
+                        "Give Dot something fine to wear."
+                    ]
+                ],
+                "skill": "Bluff Dot into thinking you already know about the paste",
+                "costly": "Pay Dot in cash and favours you can ill afford"
+            }
         ]
     }
 }

@@ -283,6 +283,68 @@
                 "title": "Sharks in the Shoals",
                 "prompt": "A longboat run through the Siren Shoals turns into a race as reef sharks circle the splashing oars."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "fetch-and-show",
+                "holder": "Peg Hawkins",
+                "title": "Word of the Merry Lark",
+                "goal": "Peg Hawkins runs the Drowned Anchor and lost a brother on the Merry Lark. She will help only someone with proof of the ship.",
+                "items": [
+                    "Merry Lark's brass bell clapper"
+                ],
+                "reveals": [
+                    "On the Port Mercy quay you bought a brass bell clapper engraved with the Merry Lark's name.",
+                    "Peg turned the clapper in her scarred hands, wept once, and swore you would have her help."
+                ],
+                "hints": [
+                    [
+                        "The quay at Port Mercy sells wreckage to anyone with coin.",
+                        "Look around Port Mercy for something from the Lark."
+                    ],
+                    [
+                        "Peg needs proof the Lark is more than a story.",
+                        "Show Peg something that came off the Merry Lark."
+                    ]
+                ],
+                "skill": "Persuade Peg Hawkins with a sailor's oath alone",
+                "costly": "Stand Peg's whole tavern a round and a night's supplies",
+                "flag": "peg_hawkins_trusts_you"
+            },
+            {
+                "pattern": "trade-chain",
+                "holder": "Nell Saltmarsh",
+                "title": "Nell's Price",
+                "goal": "Nell Saltmarsh survived the Lark and hides on Skull Key. She trades what she knows only for something she can use.",
+                "items": [
+                    "Pouch of shoal pearls",
+                    "Barrel of fresh water"
+                ],
+                "objects": [
+                    "Smuggler's cache"
+                ],
+                "reveals": [
+                    "On the Siren Shoals you prised a pouch of pearls from the wreck rocks.",
+                    "The smugglers' cache took your pearls and left you a barrel of fresh water.",
+                    "Nell drank deep from the barrel and finally told you how the Lark went down."
+                ],
+                "hints": [
+                    [
+                        "The shoals give up treasure at low tide.",
+                        "Search the Siren Shoals."
+                    ],
+                    [
+                        "Pearls are no good to a castaway, but the smugglers want them.",
+                        "Something you found trades at the smugglers' cache."
+                    ],
+                    [
+                        "Nell has had no fresh water in years.",
+                        "Give Nell what she needs most."
+                    ]
+                ],
+                "skill": "Win Nell's story with a shared tale of shipwreck",
+                "costly": "Leave Nell most of your supplies for her silence to break"
+            }
         ]
     }
 }

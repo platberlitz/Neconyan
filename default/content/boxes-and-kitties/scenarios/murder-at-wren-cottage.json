@@ -283,6 +283,60 @@
                 "title": "The Pemberton Sisters Bolt",
                 "prompt": "Two sharp-tongued Pemberton sisters snatch the vestry papers and hurry off through the churchyard with them."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "learn-and-tell",
+                "holder": "Winifred Crane",
+                "title": "Winifred's Doubts",
+                "goal": "Winifred Crane runs the reading room and suspects foul play, but she will not gossip without something in writing.",
+                "items": [
+                    "Page torn from the show programme"
+                ],
+                "reveals": [
+                    "In the tea tent you found a page torn from the show programme with a note pencilled on the back.",
+                    "Winifred read the pencilled note, pursed her lips and said she had thought as much."
+                ],
+                "hints": [
+                    [
+                        "Someone left more than crumbs in the tea tent.",
+                        "Look around the Tea Tent for a scrap of paper."
+                    ],
+                    [
+                        "Winifred only trusts what is written down.",
+                        "Show Winifred the note you found."
+                    ]
+                ],
+                "skill": "Win Winifred round over a pot of tea with nothing to show her",
+                "costly": "Volunteer for Winifred's cake stall for the whole afternoon",
+                "flag": "winifred_crane_trusts_you"
+            },
+            {
+                "pattern": "distract-and-take",
+                "holder": "Reverend Alder",
+                "title": "The Roof Fund Accounts",
+                "goal": "Reverend Alder keeps the church roof fund accounts locked in the vestry and will not let them out of his sight.",
+                "items": [
+                    "Jar of Arthur Finch's plum wine",
+                    "Roof fund accounts"
+                ],
+                "reveals": [
+                    "At St Bride's you were pressed to take a jar of Arthur Finch's famous plum wine.",
+                    "The vicar accepted the plum wine gladly, and while he poured you slipped the roof fund accounts into your bag."
+                ],
+                "hints": [
+                    [
+                        "The church fete never lacks for home-made drink.",
+                        "Find something the vicar would enjoy at St Bride's Church."
+                    ],
+                    [
+                        "Reverend Alder is fond of a glass after evensong.",
+                        "Give the vicar something to distract him."
+                    ]
+                ],
+                "skill": "Talk the vicar into showing you the accounts",
+                "costly": "Make a generous donation to the roof fund"
+            }
         ]
     }
 }

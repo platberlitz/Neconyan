@@ -283,6 +283,89 @@
                 "title": "Razors on the Pier",
                 "prompt": "Two Chrome Razors on screaming bikes chase you down the flooded Saltline pier."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "trade-chain",
+                "holder": "Sable Okafor",
+                "title": "A Favour for Sable",
+                "goal": "Sable Okafor will not open her houseboat to anyone who has not done her a favour first.",
+                "items": [
+                    "Handful of arcade tokens",
+                    "Sable's pawned locket"
+                ],
+                "objects": [
+                    "Pawn kiosk"
+                ],
+                "reveals": [
+                    "In the flooded arcade you scooped a handful of old tokens out of a drowned machine.",
+                    "The pawn kiosk took your tokens and coughed up the locket Sable pawned last winter.",
+                    "Sable held the locket to the light, said nothing for a long moment, then let you aboard."
+                ],
+                "hints": [
+                    [
+                        "The arcade machines still hold what people fed them.",
+                        "Search the Flooded Arcade for tokens."
+                    ],
+                    [
+                        "The kiosk in the arcade still trades tokens for pledges.",
+                        "Something you found pays at the pawn kiosk."
+                    ],
+                    [
+                        "Sable lost something dear to the kiosk.",
+                        "Give Sable back what she pawned."
+                    ]
+                ],
+                "skill": "Talk your way past Sable's door chain",
+                "costly": "Pay Sable's mooring debts with your supplies",
+                "flag": "sable_okafor_trusts_you"
+            },
+            {
+                "pattern": "three-part-key",
+                "title": "The Relay Church Override",
+                "goal": "The relay church's altar terminal is locked with a three-part override key, broken up when the network fell.",
+                "items": [
+                    "First override chip",
+                    "Second override chip",
+                    "Third override chip",
+                    "Paired override chips",
+                    "Whole override key"
+                ],
+                "objects": [
+                    "Altar terminal"
+                ],
+                "reveals": [
+                    "At the Saltline Docks you found the first override chip in a drowned courier's jacket.",
+                    "Inside the Relay Church you found two more override chips taped under a pew.",
+                    "You slotted the first two chips together.",
+                    "The last chip clicked home, and the override key was whole again.",
+                    "The altar terminal woke at the touch of the override key and spilled its relay logs."
+                ],
+                "hints": [
+                    [
+                        "The docks swallowed a courier with something valuable on him.",
+                        "Search the Saltline Docks."
+                    ],
+                    [
+                        "The church has hidden more than one piece.",
+                        "Search the Relay Church as well."
+                    ],
+                    [
+                        "Two chips you carry fit edge to edge.",
+                        "Put the first two override chips together."
+                    ],
+                    [
+                        "The last chip belongs with the pair.",
+                        "Add the third chip to the paired ones."
+                    ],
+                    [
+                        "The altar terminal waits for a whole key.",
+                        "Use the override key on the altar terminal."
+                    ]
+                ],
+                "skill": "Hotwire the altar terminal with a stripped cable",
+                "costly": "Burn supplies and hours brute-forcing the altar terminal"
+            }
         ]
     }
 }

@@ -283,6 +283,60 @@
                 "title": "Enforcers on the Roof",
                 "prompt": "Two Railroad Enforcers chase you over the sleeper car roofs as the train thunders across the flats."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "distract-and-take",
+                "holder": "Hattie Moss",
+                "title": "Hattie's Logbook",
+                "goal": "Hattie Moss keeps the footplate log close and her mouth shut. Get her to look away long enough to read last year's run.",
+                "items": [
+                    "Flask of dining car whiskey",
+                    "Hattie's footplate log"
+                ],
+                "reveals": [
+                    "In the dining car you talked the steward out of a flask of good whiskey.",
+                    "Hattie took the flask with a crooked smile, and while she drank you lifted her footplate log."
+                ],
+                "hints": [
+                    [
+                        "The dining car never runs short of something strong.",
+                        "Find something to drink in the Dining Car."
+                    ],
+                    [
+                        "Hattie has not had a kind word or a drink all night.",
+                        "Give Hattie something to warm her up."
+                    ]
+                ],
+                "skill": "Charm Hattie Moss into letting you read the log",
+                "costly": "Shovel coal for Hattie until she lets you read it",
+                "flag": "hattie_moss_trusts_you"
+            },
+            {
+                "pattern": "learn-and-tell",
+                "holder": "Judge Amos Bridger",
+                "title": "A Word with the Judge",
+                "goal": "Judge Amos Bridger rides the sleeper car and believes only in evidence. Bring him something he cannot dismiss.",
+                "items": [
+                    "Torn passenger list"
+                ],
+                "reveals": [
+                    "In the Pullman sleeper you found a torn passenger list stuffed behind a berth curtain.",
+                    "The judge studied the torn list, set down his glass and agreed the railroad had lied."
+                ],
+                "hints": [
+                    [
+                        "Someone in the sleeper car hid paper in a hurry.",
+                        "Search the Pullman Sleeper for something torn."
+                    ],
+                    [
+                        "Judge Bridger weighs evidence, not stories.",
+                        "Show the judge written proof of what you learned."
+                    ]
+                ],
+                "skill": "Argue your case before the judge without evidence",
+                "costly": "Buy the judge's attention with supplies and a sleepless hour"
+            }
         ]
     }
 }

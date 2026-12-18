@@ -283,6 +283,59 @@
                 "title": "Snipers over Salt Hollow",
                 "prompt": "Snipers on Salt Hollow's old grain silos open fire as you run the handcart for the salt bank."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "learn-and-tell",
+                "holder": "Sparrow",
+                "title": "What Sparrow Saw at the Dam",
+                "goal": "Sparrow watches the road from Rustwater Dam and trusts nobody. Bring her proof that you know what is really killing the wells.",
+                "items": [
+                    "Old Tom's water log"
+                ],
+                "reveals": [
+                    "In the ruins of Ashfall you dug Old Tom's water log out of a collapsed pump shed.",
+                    "Sparrow read the log by lamplight, swore under her breath and finally lowered her crossbow."
+                ],
+                "hints": [
+                    [
+                        "The ruins of Ashfall kept their records somewhere dry.",
+                        "Search the Ruins of Ashfall for what Old Tom wrote down."
+                    ],
+                    [
+                        "Sparrow will not take a stranger's word about the water.",
+                        "Sparrow needs to see written proof about the wells."
+                    ]
+                ],
+                "skill": "Talk Sparrow down from the dam wall without any proof",
+                "costly": "Pay Sparrow's toll in water and lost daylight",
+                "flag": "sparrow_trusts_you"
+            },
+            {
+                "pattern": "fetch-and-show",
+                "holder": "Juniper",
+                "title": "A Pass Across the Glass",
+                "goal": "Juniper guides people over the Glass Flats, but only those carrying a settlement's mark.",
+                "items": [
+                    "Salt Hollow trade token"
+                ],
+                "reveals": [
+                    "In Salt Hollow you were handed a trade token stamped with the settlement's mark.",
+                    "Juniper turned the token over twice, grinned, and promised to walk you across the glass."
+                ],
+                "hints": [
+                    [
+                        "Salt Hollow trades in more than salt.",
+                        "Look around Salt Hollow for something with its mark."
+                    ],
+                    [
+                        "Juniper only guides people who carry a mark.",
+                        "Juniper wants to see a settlement token."
+                    ]
+                ],
+                "skill": "Persuade Juniper you know the Glass Flats well enough already",
+                "costly": "Hire Juniper with spare supplies and a long wait"
+            }
         ]
     }
 }

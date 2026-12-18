@@ -283,6 +283,68 @@
                 "title": "Hunters in the Wheat",
                 "prompt": "Two hired hunters, promised the first berth at landfall for every stray waker, chase you through the arboretum."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "learn-and-tell",
+                "holder": "Orla Tess",
+                "title": "Orla's Hidden Burns",
+                "goal": "Orla Tess runs the drive spine and is hiding something about the ship's course. She will only open up to someone who already knows.",
+                "items": [
+                    "Copied burn log"
+                ],
+                "reveals": [
+                    "In Wake Bay Nine you copied a burn log from a navigation panel left running.",
+                    "Orla read the burn log, shut the workshop door and told you everything she had been hiding."
+                ],
+                "hints": [
+                    [
+                        "Wake Bay Nine still has a panel that remembers.",
+                        "Search Wake Bay Nine for the ship's records."
+                    ],
+                    [
+                        "Orla will not admit what she cannot deny.",
+                        "Show Orla proof of the hidden burns."
+                    ]
+                ],
+                "skill": "Press Orla Tess about the course until she cracks",
+                "costly": "Trade Orla your spare cells and a full shift of work",
+                "flag": "orla_tess_trusts_you"
+            },
+            {
+                "pattern": "combine-and-use",
+                "title": "The Coolant Hatch",
+                "goal": "A sealed hatch in the Coolant Cathedral leads to the reactor crawlway, and its access card was snapped in two.",
+                "items": [
+                    "Half an access card",
+                    "Other half of the access card",
+                    "Mended access card"
+                ],
+                "objects": [
+                    "Sealed coolant hatch"
+                ],
+                "reveals": [
+                    "In the Long Arboretum you found both halves of a snapped access card under a planter.",
+                    "You bonded the two halves into one working access card.",
+                    "The mended card turned the coolant hatch light green, and the crawlway opened."
+                ],
+                "hints": [
+                    [
+                        "Someone hid something among the arboretum planters.",
+                        "Search the Long Arboretum."
+                    ],
+                    [
+                        "Two things you carry were one card once.",
+                        "Put the two halves of the access card together."
+                    ],
+                    [
+                        "The coolant hatch reads cards, not muscle.",
+                        "The mended card fits the coolant hatch."
+                    ]
+                ],
+                "skill": "Override the coolant hatch from its service panel",
+                "costly": "Burn supplies and hours cutting through the coolant hatch"
+            }
         ]
     }
 }

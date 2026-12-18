@@ -283,6 +283,70 @@
                 "title": "The Wailing in the Orchard",
                 "prompt": "Two drowned heirs rise wailing from the flooded orchard and chase you through the crooked trees."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "proof-of-deed",
+                "holder": "Miss Cecily Aldridge",
+                "title": "The Name on the Lychgate",
+                "goal": "Miss Cecily Aldridge will speak of the old heirs only to someone who has read their names on the lychgate stone.",
+                "items": [
+                    "Stub of chalk and tracing paper",
+                    "Tracing of the heirs' names"
+                ],
+                "objects": [
+                    "Lychgate memorial stone"
+                ],
+                "reveals": [
+                    "At the lychgate you found a stub of chalk and tracing paper tucked behind the notice board.",
+                    "You traced the worn names of every drowned heir from the lychgate memorial stone.",
+                    "Miss Cecily read the tracing, went white to the lips, and told you how the heirs truly died."
+                ],
+                "hints": [
+                    [
+                        "The lychgate at Fenwick keeps a record in stone.",
+                        "Look around the lychgate for something to copy with."
+                    ],
+                    [
+                        "The memorial stone is too worn to read by eye.",
+                        "Take a tracing from the lychgate memorial stone."
+                    ],
+                    [
+                        "Miss Cecily will not believe the names until she sees them.",
+                        "Miss Cecily needs to see what the stone says."
+                    ]
+                ],
+                "skill": "Coax Miss Cecily into talking about the heirs without proof",
+                "costly": "Sit with Miss Cecily through a long, cold night of tea and silence",
+                "flag": "miss_cecily_aldridge_trusts_you"
+            },
+            {
+                "pattern": "password",
+                "title": "The Gallery Door",
+                "goal": "A barred door at the end of the Long Gallery hides the family records, and it opens only to the old family word.",
+                "items": [
+                    "Gardener's note with the family word"
+                ],
+                "objects": [
+                    "Barred gallery door"
+                ],
+                "reveals": [
+                    "In the drowned orchard you found a gardener's note with the old family word scratched inside the lid of a tin.",
+                    "You spoke the family word, and the barred gallery door swung open on its own."
+                ],
+                "hints": [
+                    [
+                        "The orchard flooded before anyone could clear the gardener's things.",
+                        "Search the Drowned Orchard for what the gardener left."
+                    ],
+                    [
+                        "The gallery door listens rather than yields.",
+                        "The word from the orchard opens the gallery door."
+                    ]
+                ],
+                "skill": "Break the bar on the gallery door with a poker and your shoulder",
+                "costly": "Spend supplies and a long night prising the gallery door off its hinges"
+            }
         ]
     }
 }

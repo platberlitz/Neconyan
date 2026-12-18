@@ -283,6 +283,68 @@
                 "title": "Masks in the Smoke",
                 "prompt": "Two masked assassins burst from the forge smoke and chase you across iron chains and pitched roofs."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "proof-of-deed",
+                "holder": "Shen Lan",
+                "title": "The Shrine Stele",
+                "goal": "Shen Lan guards the shrine and speaks only to a student who has read the founder's words on the old stele.",
+                "items": [
+                    "Rice paper and ink stone",
+                    "Rubbing of the founder's words"
+                ],
+                "objects": [
+                    "Moss-covered stele"
+                ],
+                "reveals": [
+                    "At the Drunken Pine Gate a pilgrim pressed rice paper and an ink stone into your hands.",
+                    "You took a careful rubbing of the founder's words from the moss-covered stele.",
+                    "Shen Lan read the rubbing, bowed low and told you what she carried up the stair."
+                ],
+                "hints": [
+                    [
+                        "Pilgrims at the gate carry what a scholar needs.",
+                        "Look around the Drunken Pine Gate for paper and ink."
+                    ],
+                    [
+                        "The old stele is too worn to read by eye alone.",
+                        "Take a rubbing from the moss-covered stele."
+                    ],
+                    [
+                        "Shen Lan honours the founder above all.",
+                        "Show Shen Lan the founder's words."
+                    ]
+                ],
+                "skill": "Prove your training to Shen Lan with a form of the old style",
+                "costly": "Kneel at the shrine through a night of rain and fasting",
+                "flag": "shen_lan_trusts_you"
+            },
+            {
+                "pattern": "fetch-and-show",
+                "holder": "Bai Yue",
+                "title": "The Smith's Seal",
+                "goal": "Bai Yue forges needles for whoever pays, and she names her buyers only to someone carrying a master's seal.",
+                "items": [
+                    "Bronze seal of the Fourth Landing"
+                ],
+                "reveals": [
+                    "In the forge yard you found a bronze seal of the Fourth Landing dropped among the cinders.",
+                    "Bai Yue saw the seal, set down her hammer and named who bought the poisoned needles."
+                ],
+                "hints": [
+                    [
+                        "The forge yard swallows whatever falls into it.",
+                        "Search the Fourth Landing Forge."
+                    ],
+                    [
+                        "Bai Yue answers only to a master's authority.",
+                        "Show Bai Yue a master's seal."
+                    ]
+                ],
+                "skill": "Out-stare Bai Yue across her own anvil",
+                "costly": "Pay Bai Yue for a week of work you will never collect"
+            }
         ]
     }
 }
