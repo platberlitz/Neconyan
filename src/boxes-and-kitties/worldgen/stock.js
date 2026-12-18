@@ -8,6 +8,9 @@ import { canonicalJson, deepFreeze, sha256Hex } from '../rules/canonical.js';
 import { memberIdFor } from '../rules/party.js';
 import { ENEMY_TEMPLATES } from '../rules/tables/battle-v1.js';
 import { complicationPool, genreFor } from '../genres.js';
+import { stockPuzzles } from './puzzles.js';
+
+export { buildPuzzles, stockPuzzles } from './puzzles.js';
 
 export const STOCK_LOCATIONS = 6;
 export const STOCK_CAST = 6;
@@ -619,9 +622,12 @@ export function stockParts(input) {
     };
 }
 
-/** Joins parts into a bk.world/1 record; cast slot markers are dropped. */
+/**
+ * Joins parts into a bk.world/1 record; cast slot markers are dropped. The
+ * world's puzzle leads are drawn last, from the finished places and people.
+ */
 export function assembleWorld(parts, { source = 'stock', stockUsed = [], madeBy = { kind: 'stock' } } = {}) {
-    return {
+    const world = {
         schema: 'bk.world/1',
         public: { ...parts.core.public },
         sealed: {
@@ -643,6 +649,8 @@ export function assembleWorld(parts, { source = 'stock', stockUsed = [], madeBy 
         checks: { source, stockUsed: [...stockUsed] },
         madeBy,
     };
+    world.sealed.puzzles = Array.isArray(parts.puzzles) ? parts.puzzles : stockPuzzles(world.sealed);
+    return world;
 }
 
 /** A whole world from stock parts only: deterministic for the same input. */

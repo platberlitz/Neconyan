@@ -283,6 +283,68 @@
                 "title": "Wolf Riders on the Silverrun",
                 "prompt": "Two wolf riders run you down along the river path below the forge, howling for the crown."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "fetch-and-show",
+                "holder": "Wil Harrow",
+                "title": "A Fresh Horse",
+                "goal": "Wil Harrow keeps the waystation stables, and he lends horses only to true servants of the crown.",
+                "items": [
+                    "Letter under the late queen's seal"
+                ],
+                "reveals": [
+                    "Out on Greyheather Moor you found a dead rider's satchel holding a letter under the late queen's seal.",
+                    "Wil Harrow saw the queen's seal, knelt in the straw, and swore to see you to the river."
+                ],
+                "hints": [
+                    [
+                        "Riders have fallen on the moor this week, and not all of them were robbed.",
+                        "Search Greyheather Moor for a fallen rider's things."
+                    ],
+                    [
+                        "Wil Harrow trusts a seal more than a stranger's word.",
+                        "Wil needs to see proof that the late queen sent you."
+                    ]
+                ],
+                "skill": "Convince Wil Harrow on your word alone that you serve the crown",
+                "costly": "Buy a horse from Wil Harrow with supplies and lost time",
+                "flag": "wil_harrow_trusts_you"
+            },
+            {
+                "pattern": "combine-and-use",
+                "title": "The Sealed Barrow",
+                "goal": "The old road to the river runs through the Thornwood Barrow, and someone has sealed its door with runes.",
+                "items": [
+                    "Rune-stone shard",
+                    "Second rune-stone shard",
+                    "Whole rune stone"
+                ],
+                "objects": [
+                    "Rune-sealed barrow door"
+                ],
+                "reveals": [
+                    "In the scrap heap at the Silverrun Forge you found two halves of a carved rune stone.",
+                    "You fitted the two shards together into one whole rune stone.",
+                    "The rune stone settled into the door, and the barrow's old road opened towards the river."
+                ],
+                "hints": [
+                    [
+                        "The smiths keep more old stone than iron at the forge.",
+                        "Search the Silverrun Forge for carved stone."
+                    ],
+                    [
+                        "Two things you carry were cut from one stone.",
+                        "Put the two rune-stone shards together."
+                    ],
+                    [
+                        "The barrow door answers to its own runes, not to force.",
+                        "The whole rune stone fits the barrow door."
+                    ]
+                ],
+                "skill": "Heave the rune-sealed barrow door aside by main strength",
+                "costly": "Spend supplies and a day digging round the barrow door"
+            }
         ]
     }
 }

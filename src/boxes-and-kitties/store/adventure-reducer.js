@@ -31,13 +31,25 @@ export function spendPrimed(state, check, ward = null) {
     adventure.primed = adventure.primed.filter(entry => entry.left > 0);
 }
 
+const held = entry => Number.isInteger(entry?.left) && entry.left > 0;
+
 function spendCheck(adventure, check) {
     const sources = new Set(list(check.modifiers).map(mod => mod?.source).filter(source => typeof source === 'string' && source.startsWith('primed:')));
+    // An Edge and a Setback held together cancel on a one-die check: one of each is spent.
+    const cancel = !check.edge
+        && adventure.primed.some(entry => held(entry) && entry.edge === 'edge')
+        && adventure.primed.some(entry => held(entry) && entry.edge === 'setback');
+    const cancelled = new Set();
     let edgeSpent = false;
     for (const entry of adventure.primed) {
         if (entry.ward) continue;
         if (entry.edge) {
-            if (!edgeSpent && check.edge === entry.edge) {
+            if (cancel) {
+                if (held(entry) && !cancelled.has(entry.edge)) {
+                    entry.left -= 1;
+                    cancelled.add(entry.edge);
+                }
+            } else if (!edgeSpent && check.edge === entry.edge) {
                 entry.left -= 1;
                 edgeSpent = true;
             }
@@ -100,6 +112,12 @@ export const ADVENTURE_HANDLERS = {
             if (next.edge === null) delete card.edge;
             else if (text(next.edge)) card.edge = next.edge;
         }
+        // The lead cards are made again whole: a lead the use just moved on drops its cards.
+        if (Array.isArray(data.leads)) {
+            if (data.leads.length) state.choices.leads = clone(data.leads);
+            else delete state.choices.leads;
+            for (const card of data.leads) if (card?.id) fresh.set(card.id, card);
+        }
         const last = state.turnSets?.[state.turnSets.length - 1];
         for (const card of list(last?.choices)) {
             const next = fresh.get(card.id);
@@ -138,10 +156,23 @@ export const ADVENTURE_HANDLERS = {
         return state;
     },
     'puzzle.hinted'(state, data) {
-        const puzzle = state.adventure?.puzzles?.[data.id];
+        const adventure = state.adventure;
+        const puzzle = adventure?.puzzles?.[data.id];
         const level = HINT_LEVELS.indexOf(data.level);
         if (!puzzle || !text(data.step) || level === -1) return state;
         puzzle.hints[data.step] = Math.max(puzzle.hints[data.step] ?? -1, level);
+        if (data.auto === true) adventure.autoNudgeTurn = Number.isInteger(data.turn) ? data.turn : state.turn;
+        if (text(data.requestId)) adventure.requests = [...list(adventure.requests), data.requestId].slice(-16);
+        return state;
+    },
+    'puzzle.setback'(state, data) {
+        // A failed skill route past a lock: the next check rolls two dice and keeps the higher.
+        const adventure = state.adventure;
+        if (!adventure || !text(data.id)) return state;
+        const source = `puzzle:${data.id}`;
+        if (!adventure.primed.some(entry => entry.source === source && entry.edge === 'setback' && held(entry))) {
+            adventure.primed.push({ source, edge: 'setback', left: 1 });
+        }
         return state;
     },
     'dialogue.started'(state, data) {

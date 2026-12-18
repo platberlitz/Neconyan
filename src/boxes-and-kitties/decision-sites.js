@@ -94,6 +94,14 @@ export const J3_QUESTIONS = Object.freeze({
         true: 'The narration contradicts an established fact.',
         false: 'The narration agrees with every established fact.',
     },
+    no_invented_progress: {
+        hard: true,
+        minThreshold: 0.6,
+        fails: 'yes',
+        instructions: 'Judge only the NARRATION against the SETTLED RULING, the OPEN LEADS and the LEAD ITEMS NOT CARRIED.',
+        true: 'The narration hands the player character an item listed under LEAD ITEMS NOT CARRIED, or shows a lead listed under OPEN LEADS finished, unlocked or solved.',
+        false: 'Every lead listed under OPEN LEADS stays unsolved in the narration, and no item listed under LEAD ITEMS NOT CARRIED changes hands.',
+    },
     callout_obeyed: {
         hard: true,
         minThreshold: 0.6,
@@ -115,7 +123,14 @@ const J3_HINTS = Object.freeze({
     persona_action: 'Lines for the player character are colour and reaction only: do not choose, attempt, promise or refuse a new action beyond the chosen card.',
     persona_full: 'The player character may talk, move and think, but never makes the next consequential choice, invents a roll or success, or changes the RULING.',
     callout_obeyed: 'A GM call-out is active: call out the impossible attempt directly in-character, do not grant it, and show every listed consequence.',
+    no_invented_progress: 'Leads move only by the rules: keep every open lead unsolved and give the player character no lead item the RULING does not list.',
 });
+
+function openLeadLines(ctx) {
+    const open = (ctx?.leads?.open ?? []).map(lead => lead.title).filter(Boolean);
+    const items = (ctx?.leads?.items ?? []).filter(item => !item.carried).map(item => item.name).filter(Boolean);
+    return { open, items };
+}
 
 /** The J3 questions this step asks: rescue on a loss, death on a death, speech when a line was said, callout when active, dead actors when any are dead. */
 export function narrationQuestions(ctx) {
@@ -125,6 +140,8 @@ export function narrationQuestions(ctx) {
     if (ctx?.spoken) keys.push('speech_obeyed');
     if (ctx?.callout) keys.push('callout_obeyed');
     if (Array.isArray(ctx?.deadNames) && ctx.deadNames.length) keys.push('dead_acting');
+    const leads = openLeadLines(ctx);
+    if (leads.open.length || leads.items.length) keys.push('no_invented_progress');
     keys.push(ctx?.personaMode === 'full' ? 'persona_full' : ctx?.writeForPlayer ? 'persona_action' : 'agency');
     if (ctx?.history?.summary) keys.push('contradiction');
     return keys.map(key => ({ key, ...J3_QUESTIONS[key] }));
@@ -142,12 +159,15 @@ export function narrationState(ctx, text) {
     const freeRaw = typeof ctx?.freeAction === 'string'
         ? ctx.freeAction
         : (ctx?.freeAction?.rawText ?? ctx?.freeAction?.text ?? '');
+    const leads = openLeadLines(ctx);
     return lines([
         `SETTLED RULING: ${ruling.outcome ?? 'NO ROLL'}${skill}${ruling.line ? ` - ${ruling.line}` : ''}`.trim(),
         `CHOSEN ACTION: ${ruling.action || '(none)'}`,
         `MUST DEPICT: ${mustShow.join(' ') || '(none)'}`,
         callout ? `GM CALLOUT: level ${callout.level ?? 1} (${callout.category ?? 'deus_ex_machina'}, ${callout.severity ?? 'minor'}) - ${callout.reason ?? 'Impossible or rule-breaking attempt refused.'}` : '',
         dead.length ? `DEAD CHARACTERS: ${dead.join(', ')}` : '',
+        leads.open.length ? `OPEN LEADS: ${leads.open.join('; ')}` : '',
+        leads.items.length ? `LEAD ITEMS NOT CARRIED: ${leads.items.join('; ')}` : '',
         ctx?.personaMode === 'full'
             ? 'PERSONA VOICE: full character. The Game Master may write the player character\'s dialogue, movement and thoughts, but never a new choice, roll, success, cost or move to a new place.'
             : ctx?.writeForPlayer ? 'PERSONA VOICE: on. The Game Master may write short spoken lines and small physical reactions for the player character.' : '',

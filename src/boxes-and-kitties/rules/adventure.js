@@ -1,4 +1,4 @@
-import { EDGE_KEEP, POCKETS_MAX, QUICK_USES, WRONG_TRIES_PER_TURN } from './tables/adventure-v1.js';
+import { POCKETS_MAX, QUICK_USES, WRONG_TRIES_PER_TURN } from './tables/adventure-v1.js';
 import { SKILLS } from './tables/v1.js';
 
 /**
@@ -47,9 +47,26 @@ export function primedModifiers(state, skill) {
         .map(entry => ({ source: `primed:${entry.source}`, value: entry.value }));
 }
 
-/** 'edge' or 'setback' when the next check rolls two dice, else null. */
+/** Whether a live primed entry of this kind ('edge' or 'setback') is held. */
+export function holdsEdge(state, kind) {
+    return (state?.adventure?.primed || []).some(entry => live(entry) && entry.edge === kind);
+}
+
+/**
+ * 'edge' or 'setback' when the next check rolls two dice, else null. An Edge
+ * and a Setback held together cancel: the check rolls one die, and one of
+ * each is spent by it.
+ */
 export function activeEdge(state) {
-    return (state?.adventure?.primed || []).find(entry => live(entry) && EDGE_KEEP[entry.edge])?.edge ?? null;
+    const edge = holdsEdge(state, 'edge');
+    const setback = holdsEdge(state, 'setback');
+    if (edge && setback) return null;
+    return edge ? 'edge' : setback ? 'setback' : null;
+}
+
+/** True when an Edge and a Setback are both held, so the next check cancels them. */
+export function edgesCancel(state) {
+    return holdsEdge(state, 'edge') && holdsEdge(state, 'setback');
 }
 
 /** The source of a held ward, if any. */

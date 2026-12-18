@@ -1,10 +1,12 @@
 import { SUPPLIES_MAX } from './constants.js';
 import { clone } from './canonical.js';
 import { resolveEffects } from './effects.js';
-import { activeEdge, activeWard, isKeyItem, quickState } from './adventure.js';
+import { activeWard, holdsEdge, isKeyItem, quickState } from './adventure.js';
 import { healActor, removeBattleStatus } from './battle-math.js';
 import { battleItemFits } from './free-action-adjudicator.js';
 import { PlayError } from './play-error.js';
+import { applyPreview } from './preview.js';
+import { leadCardLive, leadCards, matchTrigger, progressEvents, puzzleObjects } from './puzzles.js';
 import { signatureFor } from './signature.js';
 import { sealChoice } from './stakes.js';
 import {
@@ -12,6 +14,7 @@ import {
     BOOST_PRIMER,
     FIDDLING_LINE,
     REFUSALS,
+    SCENE_OBJECTS_MAX,
     STOCK_RECIPES,
     V1_CONSUMABLE_KINDS,
 } from './tables/adventure-v1.js';
@@ -54,6 +57,9 @@ export function itemTargets(state, world) {
     const objects = (state.scene?.objects || [])
         .filter(entry => entry && typeof entry.id === 'string')
         .map(entry => ({ id: entry.id, name: String(entry.name || entry.id) }));
+    for (const entry of puzzleObjects(state)) {
+        if (objects.length < SCENE_OBJECTS_MAX && !objects.some(seen => seen.id === entry.id)) objects.push(entry);
+    }
     return { npcs, objects };
 }
 
@@ -104,7 +110,7 @@ function useReason(state, item, { tierId, world }) {
         if (battle) return battleRemedyUseful(state, item.consumable) ? null : 'No use in this fight right now';
         return remedyUseful(state, item.consumable) ? null : 'You do not need it now';
     }
-    if (kind === 'luck' && activeEdge(state)) return 'You already hold an Edge';
+    if (kind === 'luck' && holdsEdge(state, 'edge')) return 'You already hold an Edge';
     if (kind === 'ward' && activeWard(state)) return 'You already carry a ward';
     if (kind === 'insight' && !nextHiddenFact(state, world)) return 'Nothing more to learn from it here';
     if (kind === 'shortcut') {
@@ -181,8 +187,23 @@ function battleUse(state, item) {
     return { effects, battle };
 }
 
+// Show, Give, Use on and Combine first try every lead's next step; a match
+// is never a wrong try and never uses the item up unless the step says so.
+function puzzleMatch(state, input) {
+    if (!['show', 'give', 'use-on', 'combine'].includes(input.verb)) return null;
+    return matchTrigger(state, {
+        type: input.verb,
+        item: input.item.key,
+        ...(input.verb === 'combine' ? { withItem: input.other?.key } : {}),
+        ...(input.verb === 'show' || input.verb === 'give' ? { npc: input.npc } : {}),
+        ...(input.verb === 'use-on' ? { object: input.object } : {}),
+    });
+}
+
 function act(state, input, outcome) {
     const kind = itemKind(input.item);
+    const lead = puzzleMatch(state, input);
+    if (lead) return { result: 'matched', lead, line: lead.step.reveal };
     if (input.verb === 'use') {
         if (state.mode === 'battle' && kind === 'remedy') return { result: 'applied', quick: true, ...battleUse(state, input.item) };
         return { result: 'applied', quick: true, ...useEffects(state, input.item, input.world) };
@@ -236,7 +257,16 @@ export function resealOffered(after, game) {
         const same = SEALED_FIELDS.every(key => JSON.stringify(fresh[key]) === JSON.stringify(card[key])) && edge === (card.edge ?? null);
         if (!same) changed.push({ id: card.id, target: fresh.target, chance: fresh.chance, modifiers: fresh.modifiers, sealed: fresh.sealed, edge });
     }
-    return changed.length ? { type: 'choices.resealed', turn: after.turn, data: { turn: after.turn, set, choices: changed } } : null;
+    const held = after.choices?.leads ?? [];
+    const leads = after.choices?.finale ? [] : leadCards(after, game, set);
+    const leadsMoved = JSON.stringify(leads) !== JSON.stringify(held.filter(card => leadCardLive(after, card)))
+        || held.some(card => !leadCardLive(after, card));
+    if (!changed.length && !leadsMoved) return null;
+    return {
+        type: 'choices.resealed',
+        turn: after.turn,
+        data: { turn: after.turn, set, choices: changed, ...(leadsMoved ? { leads } : {}) },
+    };
 }
 
 /**
@@ -293,6 +323,15 @@ export function actOnItem(state, game, input) {
         requestId: input.requestId,
     };
     const events = [{ type: 'item.acted', turn: state.turn, data: acted }];
+    if (outcome.lead) {
+        // The lead step's own effects and rewards, then any arrival step it leads straight into.
+        const moved = progressEvents(applyPreview(state, events, game.at), game, outcome.lead, 'item', { stage: 'item' });
+        events.push(...moved.events);
+        return {
+            events,
+            outcome: { action: input.verb, result: outcome.result, line: outcome.line ?? null, made: null, effects: moved.effects, lead: { id: outcome.lead.id, step: outcome.lead.step.id } },
+        };
+    }
     if (resolved.effects.length) {
         events.push({ type: 'effects.applied', turn: state.turn, data: { stage: 'item', effects: resolved.effects } });
     }

@@ -354,6 +354,8 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
         bestiary: parts.bestiary,
         allies: ownWorld ? [] : stockAllies(ctx),
         endings: parts.endings,
+        // The player's own world never runs on stock parts, so it has no stock leads.
+        ...(ownWorld ? { puzzles: [] } : {}),
     }, {
         source: 'worldgen',
         stockUsed,

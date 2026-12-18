@@ -9,6 +9,8 @@ import { WORLD_FLAGS_MAX } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { isMemberId, MAX_STARTERS } from '../rules/party.js';
 import { ROLES } from '../rules/tables/battle-v1.js';
+import { checkPuzzle } from '../rules/puzzles.js';
+import { PUZZLES_MAX } from './puzzles.js';
 
 export const CAST_MIN = 6;
 export const CAST_MAX = 8;
@@ -60,6 +62,8 @@ function affordanceErrors(entry, where, castIds) {
     for (const key of ['flagOnSuccess', 'flagOnFailure']) {
         if (entry?.[key] !== undefined && !FLAG.test(String(entry[key]))) errors.push(`${where}:${key}`);
     }
+    // An optional gate: the card is offered only while its condition holds.
+    if (entry?.when !== undefined) errors.push(...conditionErrors(entry.when, where));
     return errors;
 }
 
@@ -298,6 +302,19 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         textOk(errors, `ally.${ally.id}`, ally.name, TEXT_CAPS.name);
         if (!isMemberId(ally.id)) errors.push(`ally.${ally.id}:id`);
         if (!Number.isInteger(ally.joinsAct) || ally.joinsAct < 1 || ally.joinsAct > 3) errors.push(`ally.${ally.id}:joins`);
+    }
+
+    if (sealed.puzzles !== undefined) {
+        // Optional leads: each one is checked against this world, with hint words repaired.
+        if (!Array.isArray(sealed.puzzles) || sealed.puzzles.length > PUZZLES_MAX) errors.push('puzzles:count');
+        else {
+            unique(errors, 'puzzles', sealed.puzzles.map(entry => entry?.id));
+            sealed.puzzles = sealed.puzzles.map(entry => {
+                const verdict = checkPuzzle(entry, out);
+                errors.push(...verdict.errors.map(error => `puzzle.${entry?.id}:${error}`));
+                return verdict.puzzle ?? entry;
+            });
+        }
     }
 
     const dropped = [];

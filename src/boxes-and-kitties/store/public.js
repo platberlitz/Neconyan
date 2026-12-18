@@ -83,6 +83,14 @@ function publicChoice(choice) {
         view.encounterId = choice.encounterId;
         view.frame = choice.frame ?? null;
     }
+    if (choice.lead) {
+        // Which lead and which way past its lock; never what the lock needs.
+        view.lead = {
+            id: text(choice.lead.id),
+            route: choice.lead.route === 'costly' ? 'costly' : 'skill',
+            ...(Array.isArray(choice.lead.costs) ? { costs: choice.lead.costs.map(cost => ({ type: text(cost.type), value: Number(cost.value) || 0 })) } : {}),
+        };
+    }
     return view;
 }
 
@@ -497,6 +505,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const choosing = state.phase === 'awaiting-choice';
     const offered = choosing ? (state.choices?.offered ?? []).map(publicChoice) : [];
     const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
+    const leads = choosing ? (state.choices?.leads ?? []).map(publicChoice) : [];
     const invitedCastPortraits = invitedCastPortraitMap(campaign?.id, cast);
     const battleContext = { partyMembers: state.party?.members ?? {}, invitedCastPortraits };
     const pendingCheck = publicPendingCheck(state);
@@ -542,6 +551,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 finale: !!state.choices?.finale,
                 offered,
                 encounter,
+                ...(leads.length ? { leads } : {}),
                 turnRerollsUsed: state.choices?.turnRerollsUsed ?? 0,
                 campaignRerollsUsed: state.choices?.campaignRerollsUsed ?? 0,
                 rerollsLeft: rerollsLeft(state, campaign),

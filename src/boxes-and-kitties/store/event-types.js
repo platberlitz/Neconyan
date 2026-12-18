@@ -61,6 +61,7 @@ export const EVENT_TYPES = Object.freeze([
     'puzzle.found',
     'puzzle.advanced',
     'puzzle.hinted',
+    'puzzle.setback',
     'dialogue.started',
     'dialogue.line',
     'dialogue.replied',

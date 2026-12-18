@@ -283,6 +283,68 @@
                 "title": "Tithe Collectors in the Ash",
                 "prompt": "Two Tithe Collectors spot you leaving a sealed district and chase you through the burned streets."
             }
+        ],
+        "puzzles": [
+            {
+                "pattern": "learn-and-tell",
+                "holder": "Ilse Varrow",
+                "title": "What the Gate Counts",
+                "goal": "Ilse Varrow suspects the dead are being miscounted. Bring her proof from the Plague Gate.",
+                "items": [
+                    "Gatekeeper's death roll"
+                ],
+                "reveals": [
+                    "At the Plague Gate you copied the gatekeeper's death roll, and the numbers did not add up.",
+                    "Ilse read the death roll, swore under her breath, and agreed to work with you."
+                ],
+                "hints": [
+                    [
+                        "Every body leaving the Low Quarter is counted at the gate.",
+                        "Look for the gatekeeper's records at the Plague Gate."
+                    ],
+                    [
+                        "Ilse trusts numbers more than rumours.",
+                        "Ilse needs to see the gate's own count of the dead."
+                    ]
+                ],
+                "skill": "Talk Ilse Varrow round with what you saw at the gate",
+                "costly": "Pay for medicine for the hospice with supplies and lost time",
+                "flag": "ilse_varrow_trusts_you"
+            },
+            {
+                "pattern": "trade-chain",
+                "holder": "Marta Kell",
+                "title": "Bandages for Marta",
+                "goal": "Marta Kell knows every cistern tunnel, but she will not guide anyone while her patients go without.",
+                "items": [
+                    "Unburned saint's medal",
+                    "Bundle of clean bandages"
+                ],
+                "objects": [
+                    "Mortuary cart"
+                ],
+                "reveals": [
+                    "Among the ashes of the Burned Districts you found a saint's medal the fire never touched.",
+                    "The mortuary cart's driver traded you a bundle of clean bandages for the medal.",
+                    "Marta Kell took the bandages for her patients and showed you the dry tunnel under Saint Drogo's."
+                ],
+                "hints": [
+                    [
+                        "Not everything in the Burned Districts burned.",
+                        "Search the Burned Districts for something the fire spared."
+                    ],
+                    [
+                        "The mortuary cart trades in more than bodies.",
+                        "The cart's driver would swap something useful for the medal."
+                    ],
+                    [
+                        "Marta cares for her patients before herself.",
+                        "Marta needs supplies for the sick, not money."
+                    ]
+                ],
+                "skill": "Persuade Marta Kell that the cisterns cannot wait",
+                "costly": "Give Marta your own supplies for her patients and lose the hour"
+            }
         ]
     }
 }

@@ -28,6 +28,7 @@ import { signatureFor } from './signature.js';
 import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
 import { activeEdge, activeWard } from './adventure.js';
+import { leadCardLive, leadCards, leadOutcomeEvent, puzzleAuthorEvents, puzzleSceneEvents } from './puzzles.js';
 import { genreFor } from '../content/genres.js';
 import {
     battleContinues,
@@ -93,6 +94,7 @@ export function offerEvent(state, game, set = 0) {
         ? buildFinaleChoices(state, game.world, ctx)
         : buildFallbackChoices(state, game.world, ctx);
     const encounter = finale ? null : encounterChoice(state, game, set);
+    const leads = finale ? [] : leadCards(state, game, set);
     return event('choices.offered', state.turn, {
         turn: state.turn,
         set,
@@ -100,7 +102,16 @@ export function offerEvent(state, game, set = 0) {
         finale,
         choices,
         ...(encounter ? { encounter } : {}),
+        ...(leads.length ? { leads } : {}),
     });
+}
+
+/** Leads for the settled scene (found, arrivals, the automatic Nudge), added before the next offer. */
+function withLeadEvents(events, after, game) {
+    if (!after.adventure) return after;
+    const leads = puzzleSceneEvents(after, game);
+    events.push(...leads.events);
+    return leads.after;
 }
 
 function locationName(world, id) {
@@ -220,7 +231,7 @@ export function turnRuling(state) {
     return ruling ? { ...ruling, action: choice?.text ?? '' } : null;
 }
 
-function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired = true, callout = null, calloutHeatState = null }) {
+function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired = true, fixed = null, callout = null, calloutHeatState = null }) {
     const tier = TIERS[game.tierId];
     const finale = choice.kind === 'finale';
     const effectCtx = {
@@ -278,6 +289,8 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             else if (outcomeList[at].value > 1) outcomeList = outcomeList.map((effect, index) => (index === at ? { ...effect, value: effect.value - 1 } : effect));
             else outcomeList = outcomeList.filter((_, index) => index !== at);
         }
+    } else if (Array.isArray(fixed)) {
+        outcomeList = [...fixed];
     }
 
     const first = resolveEffects(state, outcomeList, effectCtx);
@@ -305,6 +318,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             speechGuard: say.speechGuard,
             ...(choice.origin === 'free-action' ? { origin: 'free-action', freeAction: choice } : {}),
             ...(calloutHeatState ? { calloutHeatState } : {}),
+            ...(Array.isArray(fixed) && !callout ? { noRoll: true } : {}),
         }),
     ];
 
@@ -352,6 +366,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         event('effects.applied', state.turn, { effects, stage: callout ? 'callout' : 'outcome' }),
         ...winds.map(entry => event('secondwind.spent', state.turn, entry.data)),
         ...(rollRequired && !callout ? avatarEvents(state, choice, { outcome, tierId: game.tierId, turn: state.turn }) : []),
+        ...(choice.lead && !callout ? [leadOutcomeEvent(state, choice, outcome)] : []),
     );
 
     let after = applyPreview(state, events, game.at);
@@ -501,9 +516,12 @@ export function choose(state, game, body = {}) {
     }
 
     const encounter = state.mode === 'battle' ? null : state.choices?.encounter;
+    const lead = state.mode === 'battle' ? null : (state.choices?.leads ?? []).find(entry => entry.id === body.choiceId);
     const choice = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId)
-        ?? (encounter && encounter.id === body.choiceId ? encounter : null);
+        ?? (encounter && encounter.id === body.choiceId ? encounter : null)
+        ?? lead ?? null;
     if (!choice) throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
+    if (choice.lead && !leadCardLive(state, choice)) throw new PlayError(409, 'lead_settled', 'That lead has already moved on.');
     const stances = checkStances(state, body.stances);
     const cleanHeatState = nextCalloutState({
         heat: prevHeat,
@@ -517,6 +535,16 @@ export function choose(state, game, body = {}) {
         return battleRound(state, game, choice, say, stances, { calloutHeatState: cleanHeatState });
     }
     if (choice.kind === 'encounter') return startEncounter(state, game, choice, say);
+    if (choice.lead?.route === 'costly') {
+        // The costly way past a lock never rolls: its sealed costs and the step land as they are.
+        return resolveExplorationTurn(state, game, choice, say, {
+            slot: 'check',
+            rollRequired: false,
+            fixed: choice.sealed.success,
+            callout: null,
+            calloutHeatState: cleanHeatState,
+        });
+    }
 
     const finale = choice.kind === 'finale';
     return resolveExplorationTurn(state, game, choice, say, {
@@ -585,6 +613,7 @@ export function turnJob(state, game) {
             events.push(scene);
             previewed = applyPreview(previewed, [scene], game.at);
         }
+        previewed = withLeadEvents(events, previewed, game);
         events.push(offerEvent(previewed, game, 0));
     }
     return { events, after: applyPreview(state, events, game.at) };
@@ -705,6 +734,13 @@ export function advance(state, game, body = {}) {
         events.push(...arrivals);
         after = applyPreview(after, arrivals, game.at);
     }
+    // A new act authors any of the campaign's leads the state does not hold yet.
+    const authored = puzzleAuthorEvents(after, game);
+    if (authored.length) {
+        events.push(...authored);
+        after = applyPreview(after, authored, game.at);
+    }
+    after = withLeadEvents(events, after, game);
     const offered = offerEvent(after, game, 0);
     events.push(offered);
     return { events, after: applyPreview(after, [offered], game.at) };

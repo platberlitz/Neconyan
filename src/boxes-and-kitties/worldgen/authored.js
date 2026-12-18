@@ -12,6 +12,7 @@ import {
 } from '../modules/worldgen.js';
 import { checkWorld } from './checks.js';
 import { applyCast, applyCore, applyParts, skeletonOf, worldgenInput } from './run.js';
+import { buildPuzzles } from './puzzles.js';
 import {
     assembleWorld,
     stockAllies,
@@ -71,7 +72,7 @@ function authoredEncounters(ctx, locations, list, errors) {
 /**
  * Lays authored words over the worldgen skeleton.
  * @param {object} input worldgenInput() fields: genreId, secondaryId, premise, title, pitch, seed, intensity, cover
- * @param {object} words {core, cast, places, loot, calamities, finale, endings, facts, ally, encounters}
+ * @param {object} words {core, cast, places, loot, calamities, finale, endings, facts, ally, encounters, puzzles?}
  * @returns {{ok: boolean, errors: string[], dropped: string[], world: object|null}}
  */
 export function authoredWorld(input, words) {
@@ -108,6 +109,12 @@ export function authoredWorld(input, words) {
         endings: parts.endings,
     }, { source: 'bundled', stockUsed: [], madeBy: { kind: 'bundled' } });
     world.checks.inputHash = named.hash;
+    if (words?.puzzles !== undefined) {
+        // The scenario's own lead words, laid over the same puzzle shapes.
+        const leads = buildPuzzles(world.sealed, { words: words.puzzles });
+        errors.push(...leads.errors);
+        world.sealed.puzzles = leads.puzzles;
+    }
     const verdict = checkWorld(world);
     errors.push(...verdict.errors);
     if (errors.length) return { ok: false, errors, dropped: verdict.dropped, world: null };

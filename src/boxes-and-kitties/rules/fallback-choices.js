@@ -5,6 +5,7 @@
 import { rollFor } from './dice.js';
 import { isOverBudget } from './effects.js';
 import { actFor, finaleBand } from './arc.js';
+import { evaluateCondition } from './endings.js';
 import { skillRating } from './character.js';
 import { intentKey, sealChoice, validateChoice, validateChoiceSet } from './stakes.js';
 import { assistAvailable, assistProposal } from './gm-avatar.js';
@@ -141,6 +142,7 @@ export function proposeChoices(state, world, ctx) {
 
     const local = (location?.affordances ?? [])
         .filter(line => !recent.has(line.text))
+        .filter(line => !line.when || evaluateCondition(line.when, state))
         .map(line => proposalFrom(line))
         .filter(usable);
     const candidates = ordered(local, ctx, ctx.set * 100);

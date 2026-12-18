@@ -224,9 +224,47 @@ function sceneText(state, world, pcName = '', mains = []) {
     if (pcName) lines.push(`Player character: ${pcName} (speaker id pc)`);
     const facts = (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean);
     if (facts.length) lines.push(`Known so far: ${facts.slice(-6).join(' ')}`);
+    const leads = leadsText(state);
+    if (leads) lines.push(leads);
     const avatar = avatarText(state, world);
     if (avatar) lines.push(avatar);
     return lines.join('\n');
+}
+
+function foundLeads(state) {
+    return Object.values(state?.adventure?.puzzles ?? {}).filter(entry => entry?.def && entry.status !== 'hidden');
+}
+
+/**
+ * Leads (plan 5.8): each found lead's title, goal and the rules' verdict,
+ * with what moved this turn. An unsolved step's answer is never given.
+ */
+export function leadsText(state) {
+    const entries = foundLeads(state).slice(0, 4);
+    if (!entries.length) return '';
+    const lines = entries.map(entry => {
+        const steps = Array.isArray(entry.def.steps) ? entry.def.steps : [];
+        const done = steps.filter(step => entry.steps?.[step.id]).length;
+        const now = steps.filter(step => entry.steps?.[step.id]?.turn === state.turn).map(step => step.reveal).filter(Boolean);
+        const verdict = entry.status === 'solved'
+            ? (entry.solvedTurn === state.turn ? 'solved this turn' : 'solved')
+            : `not solved yet, ${done} of ${steps.length} steps done`;
+        return `- ${entry.def.title}: ${entry.def.goal} (${verdict})${now.length ? ` This turn: ${now.join(' ')}` : ''}`;
+    });
+    return ['Leads (settled by the rules; a lead is finished only when it says solved):', ...lines].join('\n');
+}
+
+/** Known lead item names and unsolved leads, for the invented item and invented solve checks. */
+export function leadsNet(state) {
+    const adventure = state?.adventure;
+    if (!adventure) return null;
+    const carried = new Set([...(state.sheet?.inventory ?? []), ...(adventure.pockets ?? [])].map(item => String(item?.name ?? '').toLowerCase()));
+    const items = foundLeads(state).flatMap(entry => (entry.def.items ?? []).map(item => ({ name: String(item.name ?? ''), carried: carried.has(String(item.name ?? '').toLowerCase()) })));
+    const open = foundLeads(state).filter(entry => entry.status !== 'solved').map(entry => ({
+        title: String(entry.def.title ?? ''),
+        objects: (entry.def.objects ?? []).map(object => String(object.name ?? '')).filter(Boolean),
+    }));
+    return items.length || open.length ? { items, open } : null;
 }
 
 // Where the story is heading: the current act's goal and beats, so the
@@ -453,6 +491,7 @@ export function turnContext(loaded, ruling, template) {
         loreScan: loreScanText(state, world, loaded.lore),
         lastWords: death,
         template,
+        ...(leadsNet(state) ? { leads: leadsNet(state) } : {}),
     };
 }
 

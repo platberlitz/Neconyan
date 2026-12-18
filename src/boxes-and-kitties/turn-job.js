@@ -9,6 +9,7 @@ import { clone } from './rules/canonical.js';
 import { applyPreview, event } from './rules/preview.js';
 import { battleSummaryLine } from './rules/battle-flow.js';
 import { choiceCtx, turnRuling } from './rules/turn-machine.js';
+import { leadCards, puzzleSceneEvents } from './rules/puzzles.js';
 import { resolveConcurrency, runParallelSteps } from './concurrency.js';
 import battleNarrationModule from './modules/battle-narration.js';
 import choicesModule, { composeSet, resealChoices } from './modules/choices.js';
@@ -1012,12 +1013,25 @@ export async function narrateJobEvents(options) {
                 const scene = event('scene.updated', item.turn, { scene: patch, source: 'model' });
                 out.push(scene);
                 state = applyPreview(state, [scene], at);
+                if (settings.game && state.adventure) {
+                    // The model's scene may bring the hero to a lead's place or its holder into view.
+                    const leads = puzzleSceneEvents(state, { ...settings.game, at });
+                    out.push(...leads.events);
+                    state = leads.after;
+                }
             }
             if (settings.game && modelOffer(item.data)) {
                 next = {
                     ...item,
                     data: pending.prefetchedOffer ?? await offerChoices(jobContext, settings, state, clone(item.data)),
                 };
+            }
+            if (settings.game && state.adventure && !next.data.finale && state.mode !== 'battle') {
+                const leads = leadCards(state, { ...settings.game, at }, next.data.set ?? 0);
+                const data = { ...next.data };
+                delete data.leads;
+                if (leads.length) data.leads = leads;
+                next = { ...next, data };
             }
             pending = null;
         } else if (item.type === 'turn.narrated' && state.current?.battleClose && state.current.turn === item.data.turn) {

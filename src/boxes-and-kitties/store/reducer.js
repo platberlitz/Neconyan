@@ -162,7 +162,11 @@ const HANDLERS = {
         state.choices.offered = clone(data.choices);
         if (data.encounter) state.choices.encounter = clone(data.encounter);
         else delete state.choices.encounter;
-        state.turnSets.push({ set: data.set, source: state.choices.source, burned: false, choices: data.choices.map(brief) });
+        // Lead route cards ride beside the set, as the encounter card does.
+        const leads = Array.isArray(data.leads) ? data.leads : [];
+        if (leads.length) state.choices.leads = clone(leads);
+        else delete state.choices.leads;
+        state.turnSets.push({ set: data.set, source: state.choices.source, burned: false, choices: [...data.choices, ...leads].map(brief) });
         if (data.battleDeck && state.battle) {
             state.battle.deck = clone(data.battleDeck);
         }
@@ -204,7 +208,7 @@ const HANDLERS = {
             if (Number.isInteger(data.calloutHeatState.cleanTurns)) state.clocks.extra.calloutCleanTurns = data.calloutHeatState.cleanTurns;
             if (Number.isInteger(data.calloutHeatState.penalty)) state.clocks.extra.calloutPenalty = data.calloutHeatState.penalty;
         }
-        if (data.freeAction && (data.freeAction.kind === 'safe' || data.freeAction.kind === 'callout')) {
+        if ((data.freeAction && (data.freeAction.kind === 'safe' || data.freeAction.kind === 'callout')) || data.noRoll === true) {
             state.clocks.extra.actTurns += 1;
         }
         state.phase = 'narrating';

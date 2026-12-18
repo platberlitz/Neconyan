@@ -1,5 +1,6 @@
 import { quickState } from '../rules/adventure.js';
 import { itemKind, itemTargets, itemVerbs } from '../rules/items.js';
+import { hintTexts, nextHint } from '../rules/puzzles.js';
 
 // What the browser may see of the adventure rules. Puzzle definitions, their
 // conditions, unsolved steps, recipes and topic trees stay on the server.
@@ -25,8 +26,15 @@ function publicPrimed(entry) {
     };
 }
 
+/** The price of the next hint before it is paid, or null when no more is offered. */
+function publicNextHint(puzzle, tierId) {
+    const offer = nextHint(puzzle, tierId);
+    if (!offer) return null;
+    return { level: offer.level, costs: offer.costs.map(cost => ({ type: text(cost.type), value: Number(cost.value) || 0 })), free: offer.free };
+}
+
 /** A lead the hero has found: what it is about, the steps already done and the hints already bought. */
-function publicLead(id, puzzle) {
+function publicLead(id, puzzle, tierId) {
     const def = puzzle?.def ?? {};
     const steps = list(def.steps);
     return {
@@ -39,8 +47,9 @@ function publicLead(id, puzzle) {
         hints: steps.flatMap((step, index) => {
             const level = puzzle.hints?.[step.id];
             if (!Number.isInteger(level) || level < 0 || puzzle.steps?.[step.id]) return [];
-            return [{ step: text(step.id), texts: list(def.hints?.[index]).slice(0, level + 1).map(text) }];
+            return [{ step: text(step.id), texts: hintTexts(def, index, level).map(text) }];
         }),
+        nextHint: publicNextHint(puzzle, tierId),
     };
 }
 
@@ -82,7 +91,7 @@ export function publicAdventure(state, world = null) {
         leftBehind: list(adventure.leftBehind).map(item => text(item?.name)).filter(Boolean),
         leads: Object.entries(adventure.puzzles ?? {})
             .filter(([, puzzle]) => puzzle && puzzle.status !== 'hidden')
-            .map(([id, puzzle]) => publicLead(id, puzzle)),
+            .map(([id, puzzle]) => publicLead(id, puzzle, state.tierId)),
         talk: publicTalk(adventure.talk),
     };
 }

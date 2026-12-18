@@ -2,6 +2,7 @@
 // campaign can start and finish without any model calls.
 
 import { deepFreeze } from '../rules/canonical.js';
+import { buildPuzzles } from '../worldgen/puzzles.js';
 
 export const LANTERN_BELOW_SCENARIO = deepFreeze({
     schema: 'bk.scenario/1',
@@ -370,6 +371,114 @@ const ENDINGS = [
     },
 ];
 
+// The words of the world's four leads (bk.puzzle/1); the structure comes from
+// the stock puzzle shapes. A standard story plays the first two.
+export const LANTERN_BELOW_PUZZLE_WORDS = [
+    {
+        pattern: 'learn-and-tell',
+        holder: 'ada',
+        title: 'The Other Key',
+        goal: 'Ada Marsh holds the only other key to the lighthouse. Give her a reason to trust you with the truth.',
+        items: ['Keeper\'s last tide log'],
+        reveals: [
+            'Tangled in a net on the quay you found the keeper\'s last tide log, still legible.',
+            'Ada read the tide log twice, went pale, and finally believed you about the lamp.',
+        ],
+        hints: [
+            ['The quay has been collecting more than fish this week.', 'Search the nets on Saltmere Quay for something of the keeper\'s.'],
+            ['Ada will not trust an assessor on their word alone.', 'Ada needs to see the keeper\'s own record of those nights.'],
+        ],
+        skill: 'Win Ada round with a frank account of the burning lamp',
+        costly: 'Pay for Ada\'s silence and her trust with supplies and lost time',
+        flag: 'ada_trusts_you',
+    },
+    {
+        pattern: 'combine-and-use',
+        title: 'The Hatch on the Stair',
+        goal: 'Someone locked the iron hatch halfway up the lighthouse stair. Find a way through it.',
+        items: ['Brass key bow', 'Barnacled key blade', 'Mended stair key'],
+        objects: ['Iron hatch on the stair'],
+        reveals: [
+            'In the tide caves you found a brass key bow and a barnacled key blade among the wrack.',
+            'You fitted the blade into the bow and made a stair key that turns.',
+            'The mended key turned. Behind the hatch lay the keeper\'s journal, and you read it through.',
+        ],
+        hints: [
+            ['The tide leaves odd things in the caves below the cliff.', 'Search the Tide Caves for pieces of brass and iron.'],
+            ['Two of the things you carry were once one thing.', 'Put the key bow and the key blade together.'],
+            ['The hatch on the stair is locked, not stuck.', 'A key you made yourself fits the hatch.'],
+        ],
+        skill: 'Prise the iron hatch open with the keeper\'s own tools',
+        costly: 'Spend supplies and the night\'s best hours breaking the hatch',
+        flag: 'journal_read',
+    },
+    {
+        pattern: 'proof-of-deed',
+        holder: 'martin',
+        title: 'The Names in the Font',
+        goal: 'Martin Crane only helps someone who honours the drowned. Bring him proof that you do.',
+        items: ['Chalk and wax paper', 'Rubbing of the drowned names'],
+        objects: ['Drowned names on the font'],
+        reveals: [
+            'In the chapel porch you found chalk and wax paper left by a pilgrim.',
+            'You took a careful rubbing of every name cut into the font.',
+            'Martin read the drowned names aloud, one by one, and then he listened to you.',
+        ],
+        hints: [
+            ['The chapel keeps its own records of the drowned.', 'Look around the Drowned Chapel for something to copy with.'],
+            ['The font remembers everyone the sea has taken.', 'Copy the names cut into the font.'],
+            ['Martin wants proof that the dead matter to you.', 'Martin needs to see the names of the drowned in your hand.'],
+        ],
+        skill: 'Recite the drowned you know of until Martin hears you out',
+        costly: 'Pay for candles and masses for the drowned with your supplies',
+    },
+    {
+        pattern: 'password',
+        title: 'The Oil Store',
+        goal: 'Lamp oil keeps going missing from the harbour office stores. Get into the store room and see why.',
+        items: ['Harbour signal card'],
+        objects: ['Barred store-room door'],
+        reveals: [
+            'A dockhand dropped a signal card on the quay with the store-room knock pencilled on it.',
+            'You knocked the signal, the bar lifted, and the oil drums inside were nearly empty.',
+        ],
+        hints: [
+            ['The dockhands on the quay come and go from the stores.', 'Watch the quay for something a dockhand drops.'],
+            ['The store room opens to the right knock, not to force.', 'The signal card tells you how to knock.'],
+        ],
+        skill: 'Work the bar on the store-room door loose with a knife',
+        costly: 'Bribe a dockhand with supplies and wait for the store to open',
+    },
+];
+
+const SEALED = {
+    digest: 'A lighthouse lamp that lures the town into the sea, kept alight by what is left of its drowned keeper.',
+    locations: LOCATIONS,
+    cast: CAST,
+    acts: ACTS,
+    flags: [
+        { id: 'lamp_extinguished', label: 'The lamp is out' },
+        { id: 'ada_trusts_you', label: 'Ada trusts you' },
+        { id: 'journal_read', label: 'You read the keeper\'s journal' },
+        { id: 'keeper_seen', label: 'You have seen the Keeper' },
+        { id: 'wreckers_scattered', label: 'The wreckers are scattered' },
+        { id: 'wreckers_yielded', label: 'The wreckers surrendered' },
+        { id: 'taken_by_wreckers', label: 'The wreckers took you' },
+        { id: 'faithful_stood_aside', label: 'The faithful stood aside' },
+    ],
+    allies: ALLIES,
+    encounters: ENCOUNTERS,
+    endings: ENDINGS,
+    calamities: CALAMITIES,
+    finale: FINALE,
+    facts: FACTS,
+    loreDigest: '',
+    researchDigest: '',
+};
+
+const LEADS = buildPuzzles(SEALED, { words: LANTERN_BELOW_PUZZLE_WORDS });
+if (LEADS.errors.length) throw new Error(`The Lantern Below leads: ${LEADS.errors.join(', ')}`);
+
 export const LANTERN_BELOW_WORLD = deepFreeze({
     schema: 'bk.world/1',
     public: {
@@ -381,30 +490,7 @@ export const LANTERN_BELOW_WORLD = deepFreeze({
         cover: LANTERN_BELOW_SCENARIO.cover,
         genreLabel: 'Cosmic Horror',
     },
-    sealed: {
-        digest: 'A lighthouse lamp that lures the town into the sea, kept alight by what is left of its drowned keeper.',
-        locations: LOCATIONS,
-        cast: CAST,
-        acts: ACTS,
-        flags: [
-            { id: 'lamp_extinguished', label: 'The lamp is out' },
-            { id: 'ada_trusts_you', label: 'Ada trusts you' },
-            { id: 'journal_read', label: 'You read the keeper\'s journal' },
-            { id: 'keeper_seen', label: 'You have seen the Keeper' },
-            { id: 'wreckers_scattered', label: 'The wreckers are scattered' },
-            { id: 'wreckers_yielded', label: 'The wreckers surrendered' },
-            { id: 'taken_by_wreckers', label: 'The wreckers took you' },
-            { id: 'faithful_stood_aside', label: 'The faithful stood aside' },
-        ],
-        allies: ALLIES,
-        encounters: ENCOUNTERS,
-        endings: ENDINGS,
-        calamities: CALAMITIES,
-        finale: FINALE,
-        facts: FACTS,
-        loreDigest: '',
-        researchDigest: '',
-    },
+    sealed: { ...SEALED, puzzles: LEADS.puzzles },
     checks: { source: 'bundled' },
     madeBy: { kind: 'bundled' },
 });

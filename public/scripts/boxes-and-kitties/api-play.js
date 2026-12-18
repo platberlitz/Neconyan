@@ -13,4 +13,5 @@ export function requestId() {
 }
 
 export const item = (api, id, body) => api.call('POST', path(id, 'item'), body);
+export const hint = (api, id, body) => api.call('POST', path(id, 'hint'), body);
 export const adventureOn = (api, id, body) => api.call('POST', path(id, 'adventure'), body);

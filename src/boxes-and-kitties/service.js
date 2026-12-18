@@ -117,6 +117,7 @@ import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CH
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered } from './rules/items.js';
+import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
 import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
 import { sheetSummary } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
@@ -2736,9 +2737,9 @@ export async function enableAdventure(accountRoot, id, body) {
         const settled = ['awaiting-choice', 'awaiting-advance'].includes(state.phase) && !state.pending
             && !runner.liveFor(streamKey(root, id)) && !isOpeningPending(root, id, state);
         if (!settled) throw new PlayError(409, 'not_settled', 'Wait for the table to settle, then turn the adventure rules on.');
-        return {
-            events: [{ type: 'adventure.enabled', turn: state.turn, data: { ...adventureTerms(), source: 'opt-in', requestId: input.requestId } }],
-        };
+        const enabled = [{ type: 'adventure.enabled', turn: state.turn, data: { ...adventureTerms(), source: 'opt-in', requestId: input.requestId } }];
+        // Leads are planted for this act and the acts still ahead.
+        return { events: [...enabled, ...puzzleAuthorEvents(tm.applyPreview(state, enabled, game.at), game)] };
     };
     const { result, view } = await play(accountRoot, id, command, body);
     return { status: 200, body: { seq: view.state.seq, enabled: true, duplicate: Boolean(result.duplicate), state: view.state } };
@@ -2758,6 +2759,28 @@ export async function useItem(accountRoot, id, body) {
         const acted = actOnItem(state, game, input);
         const resealed = resealOffered(tm.applyPreview(state, acted.events, game.at), game);
         return { events: resealed ? [...acted.events, resealed] : acted.events, outcome: acted.outcome };
+    };
+    const { result, view } = await play(accountRoot, id, command, body);
+    return {
+        status: 200,
+        body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
+    };
+}
+
+// Buys the next hint for a lead: free of a turn, priced by tier, and never
+// sold twice for one requestId.
+export async function buyHint(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        if (!state.adventure) throw new PlayError(409, 'adventure_off', 'This campaign plays without the adventure rules.');
+        if ((state.adventure.requests || []).includes(input.requestId)) return { duplicate: true, events: [] };
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
+            throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
+        }
+        const bought = hintLead(state, game, input);
+        const resealed = resealOffered(tm.applyPreview(state, bought.events, game.at), game);
+        return { events: resealed ? [...bought.events, resealed] : bought.events, outcome: bought.outcome };
     };
     const { result, view } = await play(accountRoot, id, command, body);
     return {
@@ -3481,8 +3504,10 @@ function firstPlayableEvents(created, world, { frozenPowers, companion = null, p
     const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
     const game = { ...gameFor(loaded, world, at), persona };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
+    const enabled = created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }];
     const joined = [
-        ...(created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }]),
+        ...enabled,
+        ...puzzleAuthorEvents(tm.applyPreview(created.state, enabled, at), game),
         ...beginEvents(created.state, game, { frozenPowers, companion, leads }),
     ];
     const gm = created.campaign.frozen?.gm;

@@ -319,7 +319,7 @@ describe('Boxes & Kitties public projection', () => {
         };
         const adventure = publicCampaign(campaignFor(), world, state).state.adventure;
         expect(adventure).toMatchObject({ pockets: [{ key: 'brass-key', name: 'Brass key', tags: ['key'] }], quick: { left: 1, max: 1 }, leftBehind: ['Heavy crate'], talk: { npc: 'ada', exchange: 1, patience: 3 } });
-        expect(adventure.leads).toEqual([{ id: 'seal', title: 'The harbour seal', goal: 'The harbour seal goal', solved: false, foundTurn: 1, done: [{ id: 'a', text: 'Ada nods at the stamped seal.' }], hints: [{ step: 'b', texts: ['Look near the tide tables'] }] }]);
+        expect(adventure.leads).toEqual([{ id: 'seal', title: 'The harbour seal', goal: 'The harbour seal goal', solved: false, foundTurn: 1, done: [{ id: 'a', text: 'Ada nods at the stamped seal.' }], hints: [{ step: 'b', texts: ['Look near the tide tables'] }], nextHint: { level: 'pointer', costs: [{ type: 'resolve', value: -2 }], free: false } }]);
         const text = JSON.stringify(publicCampaign(campaignFor(), world, state));
         expect(secret.filter(marker => text.includes(marker))).toEqual([]);
         expect(text).not.toContain('MARKER-NEW-STATE-FIELD');

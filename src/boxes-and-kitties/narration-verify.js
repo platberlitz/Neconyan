@@ -348,6 +348,39 @@ export function findPersonaOverreachLines(parsed, ctx = {}) {
     return bad;
 }
 
+// Leads (plan 5.8): the prose may not hand over a lead's item or finish a
+// lead the rules have not. Both match known names only, so they are a net.
+const GAIN_VERB = /\b(?:hands?|handed|gives?|gave|passes|passed|slips|slipped|presses|pressed|finds?|found|picks?\s+up|picked\s+up|pockets?|pocketed|takes?|took|receives?|received|grabs?|grabbed|retrieves?|retrieved|tucks?|tucked)\b/i;
+const SOLVE_WORD = /\b(?:solved|cracked|finished|completed?|settled|resolved|done)\b/i;
+const OPENS = /\b(?:swings?|swung|creaks?|creaked|clicks?|clicked|springs?|sprang|falls?|fell|grinds?|ground)\s+open\b|\b(?:unlocks?|unlocked|gives?\s+way|gave\s+way|yields?|yielded)\b/i;
+const NEGATED = /\b(?:not|never|no|won't|will\s+not|cannot|can't|doesn't|does\s+not|didn't|did\s+not|refuses?|refused|yet\s+to|still\s+(?:locked|shut|closed|barred|sealed))\b/i;
+
+/** True when prose hands the hero a lead item they do not carry. */
+export function findInventedItem(text, ctx = {}) {
+    const names = (ctx?.leads?.items ?? []).filter(item => !item.carried && String(item.name ?? '').trim().length >= 4);
+    if (!names.length) return false;
+    return sentencesOf(stripQuotedSpeech(text)).some(sentence => {
+        if (!GAIN_VERB.test(sentence) || NEGATED.test(sentence)) return false;
+        const lower = sentence.toLowerCase();
+        return names.some(item => lower.includes(item.name.toLowerCase()));
+    });
+}
+
+/** True when prose declares an unsolved lead finished, or its lock opened. */
+export function findInventedSolve(text, ctx = {}) {
+    const open = ctx?.leads?.open ?? [];
+    if (!open.length) return false;
+    return sentencesOf(stripQuotedSpeech(text)).some(sentence => {
+        if (NEGATED.test(sentence)) return false;
+        const lower = sentence.toLowerCase();
+        return open.some(lead => {
+            const title = String(lead.title ?? '').toLowerCase();
+            if (title.length >= 6 && lower.includes(title) && SOLVE_WORD.test(sentence)) return true;
+            return (lead.objects ?? []).some(name => name.length >= 4 && lower.includes(name.toLowerCase()) && OPENS.test(sentence));
+        });
+    });
+}
+
 function normaliseInput(parsedOrText, ctx) {
     if (typeof parsedOrText === 'string') {
         const raw = parsedOrText;
@@ -415,6 +448,8 @@ export function verifyNarration(parsedOrText, ctx = {}) {
         if (bad && avatarRescues(text, ctx.avatar.name)) errors.push('avatar-rescue');
     }
 
+    if (findInventedItem(text, ctx)) errors.push('invented-item');
+    if (findInventedSolve(text, ctx)) errors.push('invented-solve');
     if (findSpokenActionObeyed(text, ctx)) errors.push('speech-obeyed');
     if (findPersonaOverreachLines(parsed, ctx).length > 0) errors.push('persona-overreach');
     if (findPersonaSpeechInNarration(parsed, ctx)) errors.push('persona-speech-in-narration');
@@ -461,6 +496,8 @@ const HINTS = Object.freeze({
     'speech-obeyed': 'The player\'s spoken line is words only, never a performed action or settled outcome. Narrate only the chosen card and the settled ruling.',
     'persona-overreach': 'Lines for the player character (@say pc) are colour and brief reaction only: never choose, attempt, promise, refuse or change the settled action or ruling.',
     'persona-speech-in-narration': 'Never quote the player character speaking inside @narrate: lines (for example "You say, ..."). Put player character speech on its own @say pc (expression): line when permitted, or leave it out.',
+    'invented-item': 'Items change hands only by the rules. The player character gains no lead item this turn unless the RULING lists it.',
+    'invented-solve': 'A lead is finished only when the Leads list says solved. Show the lead still open, its lock still shut.',
     'missing-main-character': 'Bring every main character named in MUST SHOW into the scene by name, each with a spoken line or a clear action of their own.',
     'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',
 });
