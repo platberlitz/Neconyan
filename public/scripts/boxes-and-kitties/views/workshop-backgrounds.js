@@ -1,4 +1,4 @@
-import { setImageSource } from '../../loaded-images.js';
+import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { createWorkingCard } from '../components/working.js';
 import { errText, fileInput, keepFocus, patchTable, readImage } from './asset-studio.js';
@@ -16,7 +16,6 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
     let pending = '';
     let pendingName = '';
     let busy = false;
-    let version = 0;
     let pollTimer = 0;
     let watch = '';
     let settingsRev = 0;
@@ -44,7 +43,6 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
     const qig = () => data.qig || { available: false, reason: 'Quick Image Gen status could not be checked.' };
     const assigned = () => data.slots?.[slot] || null;
     const jobs = () => (data.artJobs?.jobs || []).filter(job => job.status === 'queued' || job.status === 'running');
-    const withVersion = url => url ? `${url}${url.includes('?') ? '&' : '?'}v=${version}` : '';
 
     function loadFocal() {
         const a = assigned();
@@ -54,7 +52,6 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
 
     async function refresh() {
         data = await api.campaignAssets(campaignId);
-        version += 1;
     }
 
     async function run(label, task) {
@@ -129,7 +126,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
 
     function paint() {
         const a = assigned();
-        const url = pending && source === 'upload' ? pending : a?.url ? withVersion(a.url) : (data.packDefaults?.sceneBg || '');
+        const url = pending && source === 'upload' ? pending : a?.url || data.packDefaults?.sceneBg || '';
         for (const { bg } of frames) {
             if (url) setImageSource(bg, url); else bg.removeAttribute('src');
             bg.hidden = !url;
@@ -312,6 +309,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
     }
 
     function renderGallery() {
+        const old = [...gallery.children];
         clear(gallery);
         const saved = (data.assets || []).filter(asset => asset.kind === 'background');
         gallery.append(sectionTitle('Saved campaign backgrounds'));
@@ -322,7 +320,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
         gallery.append(h('div', { class: 'bk-as-lib-grid' }, saved.map(asset => {
             const isAssigned = assigned()?.assetId === asset.id;
             const img = h('img', { class: 'bk-as-thumb', alt: asset.label || 'Saved background', loading: 'lazy', decoding: 'async' });
-            setImageSource(img, withVersion(asset.url));
+            setImageSource(img, asset.url);
             return h('div', { class: 'bk-as-card', dataset: { bkAssetId: asset.id, bkAssigned: String(isAssigned) } }, [
                 h('div', { class: 'bk-as-thumb-wrap', dataset: { bkKind: 'background' } }, [img]),
                 h('p', { class: 'bk-as-card-meta', text: [sourceLabel(asset.source), asset.width && asset.height ? `${asset.width} x ${asset.height}` : ''].filter(Boolean).join(' · ') }),
@@ -341,6 +339,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                 ]) : null,
             ]);
         })));
+        keepLoadedImages(old, gallery);
     }
 
     function draw() {

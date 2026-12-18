@@ -30,15 +30,20 @@ export function frameFace(img, head, fill, top) {
 }
 
 // Saved box, bundled GM head or a standing cutout's scanned head; busts keep the cover crop.
+export function refit(img) {
+    const [saved, fill, top] = JSON.parse(img.dataset.bkFit);
+    const url = img.getAttribute('src');
+    let head = saved?.headH ? { top: (saved.headTop || 0) / 100, h: saved.headH / 100, cx: (saved.x ?? 50) / 100 } : coreHeadFor(url);
+    const scan = head ? null : readImageBounds(img, url);
+    const b = scan?.bounds;
+    head ||= b && (b.maxY - b.minY) * scan.nh > 1.8 * (b.maxX - b.minX) * scan.nw ? estimateHeadBox(scan.rows, scan.nw, scan.nh) : null;
+    img.dataset.bkFaceFit = head ? 'head' : 'cover';
+    if (head) frameFace(img, head, fill, top);
+}
+
 export function fitFace(img, url, saved, fill, top) {
-    img.addEventListener('load', () => {
-        let head = saved?.headH ? { top: (saved.headTop || 0) / 100, h: saved.headH / 100, cx: (saved.x ?? 50) / 100 } : coreHeadFor(url);
-        const scan = head ? null : readImageBounds(img, url);
-        const b = scan?.bounds;
-        head ||= b && (b.maxY - b.minY) * scan.nh > 1.8 * (b.maxX - b.minX) * scan.nw ? estimateHeadBox(scan.rows, scan.nw, scan.nh) : null;
-        img.dataset.bkFaceFit = head ? 'head' : 'cover';
-        if (head) frameFace(img, head, fill, top);
-    });
+    img.dataset.bkFit = JSON.stringify([saved, fill, top]);
+    img.addEventListener('load', () => refit(img));
     setImageSource(img, url);
 }
 

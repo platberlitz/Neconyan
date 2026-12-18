@@ -1,6 +1,6 @@
-import { setImageSource } from '../../loaded-images.js';
+import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
-import { avatar, errText, fileInput, fitFace, frameFace, keepFocus, patchTable, readImage, readiness, sourceOf } from './asset-studio.js';
+import { avatar, errText, fileInput, fitFace, frameFace, keepFocus, patchTable, readImage, readiness, refit, sourceOf } from './asset-studio.js';
 
 const ACTIVE = new Set(['queued', 'running', 'saving']);
 const OUTFITS = { 'pack-genre': 'Downloaded genre outfit', saved: 'Saved genre outfit', manual: 'Manual GM art' };
@@ -29,11 +29,11 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     let fails = 0;
     let polls = 0;
     let seen = null;
+    let shown = '';
     let pickFor = face;
     const frames = {};
     const heads = {};
     let gmData = null;
-    let standImg = null;
     const faces = roster.faces || [];
     const core = roster.core || faces.slice(0, 6);
     const cid = p.base ? campaignId : '';
@@ -56,10 +56,13 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         return own(f) ? 'Custom' : p.faces?.[f] ? 'Using Default' : p.defaults?.[f] ? 'Default' : 'Missing';
     }
 
-    async function sync() {
+    // Polls redraw only on a change, so sprites do not blink.
+    async function sync(poll) {
         const mine = ++polls;
         clearTimeout(timer);
         let res = null;
+        let fresh = !poll;
+        let sig = shown;
         try {
             res = await api.workshopJobs(campaignId);
             fails = 0;
@@ -71,15 +74,20 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         if (res) {
             jobs = (res.jobs || []).filter(job => job.person === p.key);
             const done = jobs.filter(job => !ACTIVE.has(job.status)).map(job => job.jobId + job.status).join();
+            sig = JSON.stringify(jobs.map(job => [job.jobId, job.status, job.paused, job.error]));
             if (seen !== null && done !== seen) {
                 await reload();
                 gmData = null;
+                fresh = true;
             }
             seen = done;
             if (mine !== polls || !root.isConnected) return;
         }
-        if (!root.querySelector('.bk-ws-adjust input:active')) draw();
-        if (active().length || fails) timer = setTimeout(sync, Math.min(15000, 1500 * 2 ** fails));
+        if ((fresh || sig !== shown) && !root.querySelector('.bk-ws-adjust input:active')) {
+            draw();
+            shown = sig;
+        }
+        if (active().length || fails) timer = setTimeout(sync, Math.min(15000, 1500 * 2 ** fails), 1);
     }
 
     async function run(label, task, done) {
@@ -135,7 +143,6 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         const { x, y } = frameOf();
         const img = h('img', { class: 'bk-ws-stand-img', alt: `${p.name}, ${faceLabel(face)}`, decoding: 'async', style: `object-position: ${x}% ${y}%` });
         if (url) setImageSource(img, url);
-        standImg = img;
         const children = [h('figure', { class: 'bk-ws-stand' }, [url ? img : avatar(p, 'bk-ws-stand-empty'), h('figcaption', { text: `${faceLabel(face)} · ${stateOf(face)}` })])];
         const row = h('div', { class: 'bk-as-actions' });
         if (canEdit) {
@@ -151,7 +158,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             children.push(kept);
         } else if (cid && canEdit && p.faces?.[face]) {
             const range = h('input', { type: 'range', class: 'bk-as-range bk-ws-frame', min: '0', max: '100', value: String(y), 'aria-label': 'Vertical framing percentage' });
-            range.addEventListener('input', () => { frames[p.faces[face].assetId] = Number(range.value); standImg.style.objectPosition = `${x}% ${range.value}%`; });
+            range.addEventListener('input', () => { frames[p.faces[face].assetId] = Number(range.value); root.querySelector('.bk-ws-stand-img').style.objectPosition = `${x}% ${range.value}%`; });
             children.push(h('details', { class: 'bk-ws-adjust', dataset: { bkKey: key } }, [h('summary', { text: 'Adjust frame' }), range, faceBox(url, x),
                 button('Save framing', { iconName: 'fa-check', className: 'bk-as-save-focal', disabled: busy, onclick: saveFrame })]));
         }
@@ -263,6 +270,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
 
     function draw() {
         const kept = root.querySelector('.bk-ws-adjust[open]');
+        const old = [...root.children];
         const live = active();
         const todo = missing();
         const has = cid ? Boolean(p.faces?.[face]) : own(face);
@@ -301,6 +309,8 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                 ]),
             ]),
         ));
+        keepLoadedImages(old, root, { selector: '.bk-ws-stand-img, [data-bk-fit]' });
+        for (const img of root.querySelectorAll('[data-bk-fit]')) if (img.naturalWidth) refit(img);
     }
 
     draw();
