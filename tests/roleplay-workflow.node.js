@@ -486,6 +486,28 @@ for (const uncertain of [false, true]) {
     });
 }
 
+test('a stopped workflow keeps the protected-file reason of its failed child', async t => {
+    const f = prepared(t);
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    const { childJobId } = await runRoleplayWorkflowJob(f.context());
+    updateJob(f.dirs, childJobId, { state: 'failed', recoverability: 'resumable',
+        error: { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'protected-file', message: 'A protected Roleplay resource changed.', status: 409 } });
+    recoverWaitingRoleplayWorkflow(f.context());
+    const root = getJob(f.dirs, f.jobId);
+    assert.equal(root.error.code, 'ROLEPLAY_WORKFLOW_CHILD');
+    assert.equal(root.error.reason, 'protected-file');
+});
+
+test('a stopped workflow whose child lost a race carries no protected-file reason', async t => {
+    const f = prepared(t);
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    const { childJobId } = await runRoleplayWorkflowJob(f.context());
+    updateJob(f.dirs, childJobId, { state: 'failed', recoverability: 'resumable',
+        error: { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'chat-saved', message: 'The chat was saved by another change.', status: 409 } });
+    recoverWaitingRoleplayWorkflow(f.context());
+    assert.equal(getJob(f.dirs, f.jobId).error.reason, undefined);
+});
+
 test('a stopped workflow with no child explanation uses plain language', async t => {
     const f = prepared(t);
     updateJob(f.dirs, f.jobId, { state: 'running' });

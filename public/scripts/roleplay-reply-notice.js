@@ -9,6 +9,16 @@ import { SUBMISSION_UNCONFIRMED, isUnconfirmedSubmission } from './submission-ou
  */
 const STORAGE_TERMS = /\b(protected|evidence|transaction|reconcile|receipt|candidate|incarnation|lease|ledger|accepted record|bound workflow)\b/i;
 
+const REPAIR_TRANSFERRED_DATA = () => t`This chat's saved files need recovery. Open Settings → Account & data → Import & Restore → Repair transferred data.`;
+
+/**
+ * A saved file differs from the record Neconyan keeps of it, usually because it was edited or copied outside the app.
+ * Trying again cannot fix that, unlike a chat that moved on while the reply was running.
+ */
+function isProtectedFileChange(error) {
+    return typeof error === 'object' && error !== null && (error.reason ?? error.body?.reason) === 'protected-file';
+}
+
 function codeMessage(code) {
     switch (code) {
         case SUBMISSION_UNCONFIRMED:
@@ -29,7 +39,7 @@ function codeMessage(code) {
         case 'ROLEPLAY_ACCOUNT_UNAVAILABLE':
             return t`This account is still being prepared or repaired. Reload the page, then try again.`;
         case 'ROLEPLAY_FOREIGN_SOURCE':
-            return t`This chat's saved files need recovery. Open Settings → Account & data → Import & Restore → Repair transferred data.`;
+            return REPAIR_TRANSFERRED_DATA();
         case 'ROLEPLAY_SOURCE_MISSING':
             return t`The chat or character for this reply is missing, so the reply was not saved.`;
         case 'ROLEPLAY_JOB_REJECTED':
@@ -54,6 +64,7 @@ function stateTitle(state) {
 function keptReason(error) {
     const raw = typeof error === 'string' ? error : String(error?.message ?? '');
     const code = typeof error === 'object' && error ? String(error.code ?? error.body?.code ?? '') : '';
+    if (isProtectedFileChange(error)) return REPAIR_TRANSFERRED_DATA();
     if (code === 'ROLEPLAY_SOURCE_CHANGED') return t`The chat changed while the reply was being written.`;
     if (code === 'ROLEPLAY_STORE_FULL') return t`Neconyan ran out of room while it was finishing this reply.`;
     if (['ROLEPLAY_RECOVERY_REQUIRED', 'ROLEPLAY_STORE_UNCERTAIN', 'ROLEPLAY_WRITE_UNCERTAIN'].includes(code)) {
@@ -73,7 +84,7 @@ function keptReason(error) {
 export function roleplayReplyNotice(error, state, { kept = false } = {}) {
     const raw = typeof error === 'string' ? error : String(error?.message ?? '');
     const code = typeof error === 'object' && error ? String(error.code ?? error.body?.code ?? '') : '';
-    let message = codeMessage(code);
+    let message = isProtectedFileChange(error) ? REPAIR_TRANSFERRED_DATA() : codeMessage(code);
     if (kept) {
         const reason = keptReason(error);
         const saved = t`The text written so far was saved in this chat.`;
