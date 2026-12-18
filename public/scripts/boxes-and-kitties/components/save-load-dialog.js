@@ -13,7 +13,7 @@ function el(tag, { className, attrs, ...rest } = {}, children = []) {
 
 let requestCounter = 0;
 
-export function makeRequestId(prefix = 'bk') {
+function makeRequestId(prefix = 'bk') {
     requestCounter += 1;
     if (typeof globalThis.crypto?.randomUUID === 'function') {
         return `${prefix}-${globalThis.crypto.randomUUID()}`;

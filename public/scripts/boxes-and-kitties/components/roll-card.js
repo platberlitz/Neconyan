@@ -4,7 +4,7 @@ import { chipText, marginLine, rollFace, targetLine } from '../shared/check-labe
 import { setRollCard, stamp } from './tray.js';
 
 /* The still roll card: rating, modifiers, target, roll, margin and stamp. Also what reduced motion and Lite show. */
-export function rollCard(check, outcome, { kittyless = false, items = null } = {}) {
+function rollCard(check, outcome, { kittyless = false, items = null } = {}) {
     if (!check || !Number.isInteger(check.target)) return null;
     const roll = check.dice?.[check.kept ?? 0];
     return h('div', { class: 'bk-roll-card', dataset: { bkOutcome: outcomeKey(outcome) } }, [

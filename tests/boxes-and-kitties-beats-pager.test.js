@@ -2,7 +2,6 @@
 import { beforeAll, describe, expect, it } from '@jest/globals';
 
 import {
-    beatsForEpilogue,
     beatsForOpening,
     beatsForTurn,
     collectPortraitUrls,
@@ -259,7 +258,6 @@ describe('shared/beats', () => {
             'npc:line:say:',
             'player:line:player:Written by the Game Master',
         ]);
-        expect(beatsForEpilogue(view)).toHaveLength(1);
         expect(collectPortraitUrls(turnBeats, view)).toEqual(expect.arrayContaining([
             '/api/boxes-and-kitties/campaigns/abcdefghijklmnopqrst/portrait?v=abc123',
             '/img/boxes-and-kitties/gms/miso/neutral.webp',

@@ -7,7 +7,7 @@ const ACT_SPEAK_LABEL = 'Act or speak';
 const OWN_ACTION_LABEL = 'Own action';
 const ACTION_HELP = 'Server dice still rule every move. Impossible stunts earn a GM call-out.';
 
-export function checkFreeAction(raw) {
+function checkFreeAction(raw) {
     const text = String(raw ?? '').replace(/\s+/g, ' ').trim();
     if (!text) {
         return { ok: false, empty: true, text: '', reason: 'Describe what your character attempts.' };
@@ -108,7 +108,7 @@ function freeActionField({ value, multiline = false, disabled = false, onSubmit,
     return { input, parts: multiline ? [row, help, reason, actions] : [row, actions, reason] };
 }
 
-export function createActionComposer({ root, speech, onSubmit, onChange }) {
+function createActionComposer({ root, speech, onSubmit, onChange }) {
     let draft = '';
     let open = false;
     let busy = false;

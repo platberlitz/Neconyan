@@ -9,7 +9,7 @@ const OUTCOMES = Object.freeze([
     ['FAIL', 'fail', 'Misses'],
 ]);
 
-export const REPORT_PHONE_LINES = 3;
+const REPORT_PHONE_LINES = 3;
 
 function outcomeOf(text) {
     const value = String(text ?? '').toUpperCase();

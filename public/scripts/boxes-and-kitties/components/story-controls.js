@@ -16,7 +16,7 @@ function whole(value, min, max) {
     return Number.isInteger(n) && n >= min && n <= max ? n : null;
 }
 
-export function turnLengthText(targetWords, minExchanges) {
+function turnLengthText(targetWords, minExchanges) {
     const floor = minExchanges * 20;
     const words = targetWords ? Math.max(targetWords, floor) : floor;
     return [

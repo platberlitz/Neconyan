@@ -4,7 +4,6 @@
 
 export const SPOTIFY_KINDS = Object.freeze(['track', 'playlist', 'album']);
 export const SPOTIFY_LINK_HINT = 'Paste a Spotify track, playlist or album link.';
-export const SPOTIFY_NAME_MAX = 120;
 
 const ID = /^[A-Za-z0-9]{22}$/;
 const URI = /^spotify:(track|playlist|album):([A-Za-z0-9]{22})$/;

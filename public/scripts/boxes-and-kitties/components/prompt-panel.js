@@ -2,7 +2,7 @@ import { button, h, icon } from '../ui.js';
 
 export const CUSTOM_PROMPT_MAX_CHARS = 1200;
 
-export const FALLBACK_HARD_RULES = Object.freeze([
+const FALLBACK_HARD_RULES = Object.freeze([
     Object.freeze({
         id: 'fair-free-actions',
         title: 'Fair free actions under server dice',
@@ -39,7 +39,7 @@ const RULE_OVERRIDE_HINT_PATTERNS = [
     /<\s*\/?\s*(?:hard_rules|roll_result|authoritative_roll|battle_round_outcome|player_spoken_dialogue|player_free_action|gm_callout|chosen_action|world_lore|web_search_results|data)\b/i,
 ];
 
-export function looksLikeRuleOverride(text) {
+function looksLikeRuleOverride(text) {
     const sample = String(text ?? '');
     if (!sample.trim()) return false;
     return RULE_OVERRIDE_HINT_PATTERNS.some(pattern => pattern.test(sample));

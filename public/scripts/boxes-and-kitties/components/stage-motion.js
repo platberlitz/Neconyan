@@ -1,6 +1,6 @@
 import { finishUiMotion, prefersReducedUiMotion, revealUi, setUiVisibility } from '../../ui-motion.js';
 
-export const TIMING = Object.freeze({
+const TIMING = Object.freeze({
     speakerEnterMs: 380,
     speakerFocusMs: 260,
     expressionFadeMs: 180,

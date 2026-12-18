@@ -1,7 +1,7 @@
 import { button, h, sectionTitle } from '../ui.js';
 import { roleLabel, stanceLabel } from '../shared/labels.js';
 
-export const PARTY_ACTIVE_MAX = 3;
+const PARTY_ACTIVE_MAX = 3;
 
 function memberLine(member) {
     const hpMax = Number(member.hpMax) || 0;

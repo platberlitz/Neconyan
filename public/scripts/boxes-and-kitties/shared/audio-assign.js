@@ -5,7 +5,6 @@ import { SFX_CUE_MAP } from './audio-slots.js';
 // everywhere; a campaign can override single slots. A slot only refers to a
 // Library id, so a deleted sound quietly falls back to the default.
 export const AUDIO_LIBRARY_ID = /^aud-[a-z2-7]{12}$/;
-export const AUDIO_SLOT_TYPES = Object.freeze(['default', 'library', 'off', 'spotify']);
 export const AUDIO_SLOT_GROUPS = Object.freeze(['music', 'sfx']);
 
 const MOOD_SET = new Set(AUDIO_MOODS);

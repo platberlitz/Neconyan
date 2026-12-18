@@ -29,7 +29,7 @@ const KIND_ICONS = {
     ruins: 'fa-ghost', camp: 'fa-signs-post', street: 'fa-route', interior: 'fa-door-open',
 };
 
-export function inferPlaceKind(name) {
+function inferPlaceKind(name) {
     const s = String(name || '');
     for (const [kind, re] of KIND_RULES) if (re.test(s)) return kind;
     return 'interior';
@@ -391,7 +391,7 @@ function listOrEmpty(items, empty) {
 
 const LORE_LABELS = { constant: 'Always on', keyword: 'Keyword', pathfinder: 'Pawthfinder', jev: 'Jev' };
 
-export function collectLoreHits(state) {
+function collectLoreHits(state) {
     const byKey = new Map();
     const record = (hits, turn) => {
         if (!Array.isArray(hits)) return;
@@ -419,7 +419,7 @@ function loreSection(view) {
     return h('div', { class: 'bk-journal-lore bk-jr-card', dataset: { bkWidget: 'journal-lore' } }, [sectionTitle('Lore triggered'), body]);
 }
 
-export function collectWebSources(state) {
+function collectWebSources(state) {
     const byUrl = new Map();
     const record = (sources, turn) => {
         if (!Array.isArray(sources)) return;

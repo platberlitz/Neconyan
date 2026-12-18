@@ -226,12 +226,6 @@ export function beatsForTurn(turn, view) {
     });
 }
 
-export function beatsForEpilogue(view) {
-    const epilogue = view?.state?.epilogue;
-    if (!epilogue) return [];
-    return beatsForLines(epilogue.lines, epilogue.text, view, { source: epilogue.source || '' });
-}
-
 export function collectPortraitUrls(beats, view) {
     const urls = new Set();
     const pcSprite = personaSpriteOf(view);

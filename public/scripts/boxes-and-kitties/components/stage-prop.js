@@ -122,7 +122,7 @@ function isValidClientProp(prop) {
     );
 }
 
-export function renderStagePropSurface(prop, { plain = false, preview = false, compact = false, win = typeof window !== 'undefined' ? window : null, doc = typeof document !== 'undefined' ? document : null } = {}) {
+function renderStagePropSurface(prop, { plain = false, preview = false, compact = false, win = typeof window !== 'undefined' ? window : null, doc = typeof document !== 'undefined' ? document : null } = {}) {
     if (!doc || !isValidClientProp(prop)) return null;
     const kind = String(prop.kind || 'poster');
     const skin = String(prop.skin || 'paper');
