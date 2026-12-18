@@ -4,35 +4,18 @@ import { h } from '../ui.js';
 import { stamp } from './tray.js';
 import { chipText, marginLine, rollFace, targetLine } from '../shared/check-labels.js';
 import { dicePath, tensFace } from '../shared/dice-path.js';
+import { dieShape } from './dice-shape.js';
 import { outcomeKey, skillLabel } from '../shared/labels.js';
 
-const SVG = 'http://www.w3.org/2000/svg';
-const FULL = Object.freeze({ count: 260, shake: 300, land: 1200, stamp: 1400, close: 2300 });
+const FULL = Object.freeze({ count: 260, shake: 300, land: 1200, stamp: 1400, close: 3700 });
 const COMPACT = Object.freeze({ count: 0, shake: 100, land: 600, stamp: 700, close: 900 });
-const HARD_STOP = 3000;
+const HARD_STOP = 4800;
 const SKIP_HOLD = 500;
 const SKIP_KEYS = new Set(['Enter', ' ', 'Escape']);
 
-function svg(tag, attrs, children = []) {
-    const node = document.createElementNS(SVG, tag);
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-    node.append(...children);
-    return node;
-}
-
-function kite() {
-    return svg('svg', { class: 'bk-dt-shape', viewBox: '0 0 100 100', 'aria-hidden': 'true' }, [
-        svg('polygon', { class: 'bk-dt-body', points: '50,3 95,38 88,66 50,97 12,66 5,38' }),
-        svg('polyline', { class: 'bk-dt-edge', points: '5,38 24,44 50,14 76,44 95,38' }),
-        svg('polyline', { class: 'bk-dt-edge', points: '12,66 24,44 50,70 76,44 88,66' }),
-        svg('polyline', { class: 'bk-dt-edge', points: '50,3 50,14' }),
-        svg('polyline', { class: 'bk-dt-edge', points: '50,70 50,97' }),
-    ]);
-}
-
 function die(kind, faces, spin, path) {
     const node = h('div', { class: 'bk-dt-die', dataset: { bkDie: kind } }, [
-        kite(),
+        dieShape(),
         h('div', { class: 'bk-dt-window' }, [h('div', { class: 'bk-dt-strip' }, faces.map(face => h('span', { text: face })))]),
     ]);
     node.style.setProperty('--bk-dt-spin', `${spin}deg`);
@@ -61,7 +44,7 @@ function edgeChip(check) {
  */
 export function playGrandRoll({ host, ruling, names = {}, kittyless = false, compact = false, cue = () => {} }) {
     const check = ruling?.check;
-    if (!host || !check || !Number.isInteger(check.target)) return { done: Promise.resolve(false), skip() {}, settle() {}, close() {} };
+    if (!host || !check || !Number.isInteger(check.target)) return { done: Promise.resolve(false), skip() {}, close() {} };
     const time = compact ? COMPACT : FULL;
     const turn = Number(ruling.turn ?? ruling.n) || 0;
     const dice = (check.dice || []).filter(Number.isInteger);
@@ -133,10 +116,6 @@ export function playGrandRoll({ host, ruling, names = {}, kittyless = false, com
         later(HARD_STOP, close);
     }
 
-    function settle() {
-        if (state === 'running') skip();
-    }
-
     function onKey(event) {
         if (!SKIP_KEYS.has(event.key) || event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
         event.preventDefault();
@@ -171,5 +150,5 @@ export function playGrandRoll({ host, ruling, names = {}, kittyless = false, com
         });
     });
     later(HARD_STOP, close);
-    return { done, skip, settle, close, panel };
+    return { done, skip, close, panel };
 }

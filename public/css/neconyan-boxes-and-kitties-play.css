@@ -28,6 +28,9 @@
 #bk-root .bk-dt-die[data-bk-die='units'] .bk-dt-window { color: var(--bk-ink); }
 #bk-root .bk-dt-strip { display: grid; translate: 0 -87.5%; }
 #bk-root .bk-dt-strip span { display: block; height: 1.2em; }
+#bk-root .bk-dt-ear { stroke: none; opacity: 0.5; }
+#bk-root .bk-dt-die[data-bk-die='tens'] .bk-dt-ear { fill: var(--bk-on-accent); }
+#bk-root .bk-dt-die[data-bk-die='units'] .bk-dt-ear { fill: var(--bk-accent); }
 #bk-root .bk-dt-total { font-family: var(--sb-font-display, inherit); font-size: 2.5rem; line-height: 1; font-variant-numeric: tabular-nums; }
 #bk-root .bk-dt-margin { color: var(--bk-ink-quiet); font-size: 0.875rem; }
 #bk-root .bk-dt-card .bk-stamp { padding: 0.125rem 0.625rem; font-size: 1rem; }
@@ -79,6 +82,8 @@ body.reduced-motion #bk-root .bk-theatre .bk-dt-pair::after { animation: none; }
 #bk-root :is(.bk-roll-rating, .bk-roll-margin) { color: var(--bk-ink-quiet); font-size: 0.8125rem; }
 #bk-root .bk-roll-line { font-weight: 700; }
 #bk-root .bk-roll-face { font-family: var(--sb-font-display, inherit); font-size: 1.25rem; }
+#bk-root .bk-roll-dice { --bk-dt-size: 2.75rem; display: inline-flex; gap: 0.25rem; }
+#bk-root .bk-roll-dice .bk-dt-window { text-align: center; }
 
 /* The item bag: four slots a row, gear first, then pockets. */
 #bk-root .bk-bag { display: grid; gap: 0.5rem; min-width: 0; }

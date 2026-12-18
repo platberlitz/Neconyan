@@ -463,14 +463,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
     }
 
-    // The grand roll plays first; the strip, story and announcer wait, never longer than the GM writes.
+    // The grand roll plays first; the strip, story and announcer wait for it.
     async function showRuling(n, ruling, choice, pending) {
         pendingRuling = pending;
         if (pending.check && grand()) {
             rollHeld = n;
             await roll(pending, {
                 stop: () => destroyed,
-                done: () => (view.state.turns || []).some(turn => turn.n === n),
                 onStart: () => { rolledShown = n; announcer.textContent = 'Rolling'; },
             });
             rollHeld = 0;
@@ -714,7 +713,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function renderStory() {
         const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
-        if (rollHeld && turns.some(turn => turn.n === rollHeld)) rolls?.settleRoll();
         // A check from the server alone (a reload, another device); never for our own choice in flight.
         const pc = pendingRuling || choosing || submittingFreeAction || view.state.phase !== 'narrating' ? null : view.state.pendingCheck;
         if (Number.isInteger(pc?.roll) && !turns.some(turn => turn.n === pc.turn)) {
@@ -724,7 +722,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const held = rollHeld > 0;
         const shared = {
-            view,
+            view: held ? { ...view, state: { ...view.state, turns: turns.filter(turn => turn.n !== rollHeld) } } : view,
             names: namesFor(view),
             pendingRuling: held ? null : pendingRuling,
             rolledShown,

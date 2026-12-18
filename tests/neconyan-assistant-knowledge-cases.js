@@ -1048,6 +1048,7 @@ export const refreshedKnowledgeCases = [
     ['Where did the Animated die setting go in Boxes & Kitties?', 'bk.dice-theatre', 'Grand roll (the default, which replaced Animated die)'],
     ['Does the dice animation change my roll result in Boxes & Kitties?', 'bk.dice-theatre', 'The animation never changes the result'],
     ['What do I see for a Boxes & Kitties roll with Reduced Motion on?', 'bk.dice-theatre', 'show a still roll card with the same numbers'],
+    ['Why do the Boxes & Kitties dice stay on screen after the stamp instead of vanishing when the story arrives?', 'bk.dice-theatre', 'a story that arrives early waits for the dice'],
     ['How do I use an item in Boxes & Kitties without spending my turn?', 'bk.items', 'Using an item is free of a turn'],
     ['Where is the Items tab item bag in Boxes & Kitties on my phone?', 'bk.items', 'the Items tab on a phone'],
     ['What does an Edge or Setback do in Boxes & Kitties?', 'bk.items', 'roll twice and keep the lower'],

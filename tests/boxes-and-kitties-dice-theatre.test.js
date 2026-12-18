@@ -77,7 +77,7 @@ describe('Boxes & Kitties grand roll', () => {
         expect(cues).toEqual(['roll-shake', 'roll-land']);
         jest.advanceTimersByTime(200);
         expect(cues).toEqual(['roll-shake', 'roll-land', 'roll-stamp']);
-        jest.advanceTimersByTime(899);
+        jest.advanceTimersByTime(2299);
         expect(roll.panel.parentNode).toBe(root);
         jest.advanceTimersByTime(1);
         expect(roll.panel.parentNode).toBe(null);
@@ -119,19 +119,15 @@ describe('Boxes & Kitties grand roll', () => {
         expect(document.listenerCount('keydown')).toBe(0);
     });
 
-    test('settle only cuts a running roll to its final frame, and the hard stop closes after 3 seconds', async () => {
+    test('nothing but a tap or key cuts a roll short, and the hard stop closes after 4.8 seconds', async () => {
         const root = host();
         const roll = playGrandRoll({ host: root, ruling: ruling(), cue: () => {} });
-        roll.settle();
-        expect(roll.panel.dataset.bkRoll).toBe('done');
-        roll.settle();
+        expect(roll.settle).toBeUndefined();
+        jest.advanceTimersByTime(4799);
         expect(roll.panel.parentNode).toBe(root);
-        const stuck = playGrandRoll({ host: root, ruling: ruling(), cue: () => {} });
-        jest.advanceTimersByTime(2999);
-        expect(stuck.panel.parentNode).toBe(root);
         jest.advanceTimersByTime(1);
-        expect(stuck.panel.parentNode).toBe(null);
-        await expect(stuck.done).resolves.toBe(true);
+        expect(roll.panel.parentNode).toBe(null);
+        await expect(roll.done).resolves.toBe(true);
     });
 
     test('Edge rolls a second pair beside the first and rings the kept one', () => {

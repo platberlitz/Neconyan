@@ -245,14 +245,18 @@ async function grandRoll(page, info, { phone, device }) {
     expect(landed.margin).toMatch(/^(Under by \d+|Right on the target|Over by \d+)$/);
     expect(await scrollState(page), `${device} the roll adds no scroll`).toEqual(before);
     await screenshot(page, info, `dice-theatre-${device}-landed`);
-    await expect(panel).toHaveCount(0, { timeout: 3500 });
-    expect(Date.now() - opened, 'the panel closes by itself within the 3 s hard stop').toBeLessThan(3600);
+    await expect(panel.locator('.bk-dt-die .bk-dt-ear'), 'both dice have two cat ears').toHaveCount(4);
+    await expect(panel).toHaveCount(0, { timeout: 5000 });
+    const shown = Date.now() - opened;
+    expect(shown, 'the result lingers about two seconds after the stamp').toBeGreaterThan(3000);
+    expect(shown, 'the panel closes by itself within the 4.8 s hard stop').toBeLessThan(5000);
 
     // The strip and the announcer pick up once the dice are done.
     await expect(page.locator(`${ROOT} .bk-announce`)).toContainText(String(ruling.roll), { timeout: 30000 });
     const card = page.locator(`${ROOT} .bk-tray .bk-roll-card`).first();
     await expect(card).toHaveCount(1, { timeout: 30000 });
     await expect(card.locator('.bk-roll-face')).toHaveText(`Rolled ${String(ruling.roll).padStart(2, '0')}`);
+    await expect(card.locator('.bk-roll-dice .bk-dt-ear')).toHaveCount(4);
     await expect(card.locator('.bk-roll-line')).toHaveText(`Roll ${ruling.check.target} or under`);
 
     // A tap cuts to the final frame, a second tap closes.
@@ -310,6 +314,9 @@ async function stillCard(page, info, name, phone) {
     await press(page, tray.locator('summary'), phone);
     await expect(tray.locator('.bk-roll-card')).toBeVisible();
     await expect(tray.locator('.bk-roll-face')).toHaveText(`Rolled ${String(ruling.roll).padStart(2, '0')}`);
+    const digits = String(ruling.roll % 100).padStart(2, '0');
+    await expect(tray.locator('.bk-roll-dice .bk-dt-window'), 'two small cat-eared dice show the same roll').toHaveText([`${digits[0]}0`, digits[1]]);
+    await expect(tray.locator('.bk-roll-dice .bk-dt-ear')).toHaveCount(4);
     const running = await page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running'
         && document.querySelector('#bk-root .bk-tray')?.contains(animation.effect?.target)).length);
     expect(running, 'the roll card runs no animation').toBe(0);
@@ -431,7 +438,7 @@ test('WebKit phone: the dice tumble from their first frame and land on the serve
         expect(first, 'the first frame starts at the beginning').toBeLessThan(50);
         await expect.poll(() => inspectPanel(page).then(result => result.total), { timeout: 4000 }).toBe(String(ruling.roll).padStart(2, '0'));
         await screenshot(page, info, 'dice-theatre-webkit-phone-landed');
-        await expect(page.locator(`${ROOT} .bk-theatre`)).toHaveCount(0, { timeout: 4000 });
+        await expect(page.locator(`${ROOT} .bk-theatre`)).toHaveCount(0, { timeout: 6000 });
     } finally {
         await browser.close();
     }

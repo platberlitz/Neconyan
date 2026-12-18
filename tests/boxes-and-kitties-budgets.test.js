@@ -114,7 +114,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(size(path.join('shared', 'dice-path.js'))).toBeLessThanOrEqual(1.5 * KIB);
         expect(size(path.join('shared', 'check-labels.js'))).toBeLessThanOrEqual(2 * KIB);
         const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
-        for (const file of ['components/dice-theatre.js', 'shared/dice-path.js', 'shared/check-labels.js', 'views/roll-gate.js', 'components/roll-card.js']) {
+        for (const file of ['components/dice-theatre.js', 'shared/dice-path.js', 'components/dice-shape.js', 'shared/check-labels.js', 'views/roll-gate.js', 'components/roll-card.js']) {
             expect(eager.has(path.join(modeRoot, file))).toBe(false);
         }
         const table = fs.readFileSync(path.join(modeRoot, 'views', 'table.js'), 'utf8');

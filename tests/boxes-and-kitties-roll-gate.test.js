@@ -88,27 +88,19 @@ describe('Boxes & Kitties roll gate', () => {
         expect(await again).toBe(true);
     });
 
-    test('plays one roll at a time, never one without a check or once stopped, and cuts to the end when the story landed', async () => {
+    test('plays one roll at a time, never one without a check or once stopped, and never cuts a roll short on its own', async () => {
         const root = rootWith();
         const ensureStyles = () => Promise.resolve();
         expect(await gate.playRoll(root, ruling({ check: undefined }), { ensureStyles })).toBe(false);
         expect(await gate.playRoll(root, ruling(), { ensureStyles, stop: () => true })).toBe(false);
-        expect(await gate.playRoll(root, ruling(), { ensureStyles, compact: true, done: () => true })).toBe(false);
         expect(root.querySelector('.bk-theatre')).toBe(null);
-        const landed = gate.playRoll(root, ruling(), { ensureStyles, cue() {}, done: () => true });
-        const final = await waitFor(() => root.querySelector('.bk-theatre'));
-        expect(final.dataset.bkRoll).toBe('done');
-        expect(final.querySelector('.bk-dt-total').textContent).toBe('42');
-        gate.cancelRoll();
-        expect(await landed).toBe(true);
-        expect(root.querySelector('.bk-theatre')).toBe(null);
+        expect(gate.settleRoll).toBeUndefined();
         let started = 0;
         const playing = gate.playRoll(root, ruling(), { ensureStyles, cue() {}, onStart: () => { started += 1; } });
         const panel = await waitFor(() => root.querySelector('.bk-theatre'));
         expect(started).toBe(1);
+        expect(panel.dataset.bkRoll).not.toBe('done');
         expect(await gate.playRoll(root, ruling(), { ensureStyles })).toBe(false);
-        gate.settleRoll();
-        expect(panel.dataset.bkRoll).toBe('done');
         gate.cancelRoll();
         expect(await playing).toBe(true);
         expect(root.querySelector('.bk-theatre')).toBe(null);
@@ -141,7 +133,7 @@ function mountTable(dice, view = tableView(), api = { choose: async () => ({ seq
 const lastRender = () => renders.at(-1);
 
 describe('Boxes & Kitties table roll gate', () => {
-    test('holds the roll strip, the story and the announcer while the grand roll plays, and cuts it short when the story lands', async () => {
+    test('holds the roll strip, the story and the announcer while the grand roll plays, even when the story lands early', async () => {
         const { root, table, announce } = mountTable('grand-roll');
         await waitFor(() => table.element.querySelector('.bk-choices .bk-plaque'));
         table.element.querySelector('.bk-choices .bk-plaque').click();
@@ -151,10 +143,16 @@ describe('Boxes & Kitties table roll gate', () => {
         expect(lastRender().pendingRuling).toBe(null);
         expect(lastRender().liveStory).toBe(null);
         follow.onView(tableView({ seq: 12, turns: [{ n: 3, narration: 'The quay is quiet.' }, { n: 4, roll: 42, target: 55, outcome: 'SUCCESS', check, narration: 'You slip past.' }] }));
+        expect(panel.dataset.bkRoll).not.toBe('done');
+        expect(announce()).toBe('Rolling');
+        // The early turn waits behind the dice.
+        expect(lastRender().view.state.turns.map(turn => turn.n)).toEqual([3]);
+        panel.click();
         expect(panel.dataset.bkRoll).toBe('done');
         panel.click();
         await waitFor(() => !root.querySelector('.bk-theatre') && announce() !== 'Rolling');
         expect(announce()).toMatch(/42/);
+        expect(lastRender().view.state.turns.map(turn => turn.n)).toEqual([3, 4]);
         table.destroy();
     });
 

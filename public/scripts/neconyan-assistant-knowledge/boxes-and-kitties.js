@@ -328,7 +328,7 @@ export default [
     {
         id: 'bk.dice-theatre',
         title: 'Boxes & Kitties: Dice theatre, the grand roll and the roll card',
-        keys: ['Dice theatre', 'Grand roll', 'Quick die', 'Crisp stamp', 'Animated die', 'dice animation', 'skip the dice animation', 'roll card', 'percentile dice', 'roll or under', 'roll with Reduced Motion', 'dice roll', 'Under by', 'Rating'],
+        keys: ['Dice theatre', 'Grand roll', 'Quick die', 'Crisp stamp', 'Animated die', 'dice animation', 'skip the dice animation', 'roll card', 'cat-eared dice', 'percentile dice', 'roll or under', 'roll with Reduced Motion', 'dice roll', 'Under by', 'Rating'],
         sources: [
             bk + 'views/table-studio.js',
             bk + 'components/dice-theatre.js',
@@ -337,7 +337,7 @@ export default [
             bk + 'views/table.js',
         ],
         anchors: ['Dice theatre', 'Grand roll', 'Quick die', 'Crisp stamp', 'Skip', 'This result is final.', 'or under', 'Under by', 'Rating', 'Rolling'],
-        content: 'Every Boxes & Kitties check is a percentile roll: roll the target or under to succeed, and low is good. Dice theatre in Table Studio picks how a roll shows. Grand roll (the default, which replaced Animated die) opens a short panel: your skill Rating, the modifier chips that build the target, the line Roll 55 or under, then two ten-sided dice (tens and units) tumble and land on the number the server already rolled, followed by Under by or Over by and the outcome stamp. Tap the panel, press Enter, Space or Escape, or use Skip to jump to the final frame; it closes by itself after about two seconds. Quick die keeps the older short spin, Crisp stamp only stamps the outcome and Instant shows the result at once. The animation never changes the result: the server decides first, and This result is final. Reduced Motion and Lite performance show a still roll card with the same numbers in the roll strip instead, and reloading while the GM writes shows that card rather than replaying the dice.',
+        content: 'Every Boxes & Kitties check is a percentile roll: roll the target or under to succeed, and low is good. Dice theatre in Table Studio picks how a roll shows. Grand roll (the default, which replaced Animated die) opens a short panel: your skill Rating, the modifier chips that build the target, the line Roll 55 or under, then two ten-sided dice (tens and units) tumble and land on the number the server already rolled, followed by Under by or Over by and the outcome stamp. Both dice have cat ears. Tap the panel, press Enter, Space or Escape, or use Skip to jump to the final frame; otherwise the result stays up for about two seconds after the stamp, and a story that arrives early waits for the dice rather than cutting them short. Quick die keeps the older short spin, Crisp stamp only stamps the outcome and Instant shows the result at once. The animation never changes the result: the server decides first, and This result is final. Reduced Motion and Lite performance show a still roll card with the same numbers and two small cat-eared dice in the roll strip instead, and reloading while the GM writes shows that card rather than replaying the dice.',
     },
     {
         id: 'bk.items',
