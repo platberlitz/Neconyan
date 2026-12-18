@@ -1011,6 +1011,9 @@
         width: 34px;
         height: 34px;
     }
+    #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-table-view:not([data-bk-page-kind='choices']) .bk-manuscript:has([data-bk-notice='no_connection']) {
+        max-height: min(100%, 48% + 8.5rem);
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {

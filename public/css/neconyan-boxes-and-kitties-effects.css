@@ -255,8 +255,8 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 
 /* Wave 3: Modifiable Dialogue Colours (runtime + Table Studio panel) */
 #bk-root:is([data-bk-dialogue-mode='names'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key] .bk-bubble-name { color: var(--bk-speaker-colour, var(--neco-ink)); }
-#bk-root:is([data-bk-dialogue-mode='speech'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key] .bk-bubble-quote, #bk-root:is([data-bk-dialogue-mode='speech'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key][data-bk-kind='speech'] .bk-bubble-text { color: var(--bk-speaker-colour, var(--neco-ink)); }
-#bk-root[data-bk-dialogue-highlight='on']:is([data-bk-dialogue-mode='speech'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key] .bk-bubble-quote, #bk-root[data-bk-dialogue-highlight='on']:is([data-bk-dialogue-mode='speech'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key][data-bk-kind='speech'] .bk-bubble-text { background: var(--bk-speaker-bg, transparent); border-radius: 0.25rem; padding-inline: 0.2rem; }
+#bk-root:is([data-bk-dialogue-mode='speech'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key][data-bk-kind='speech'] .bk-bubble-text { color: var(--bk-speaker-colour, var(--neco-ink)); }
+#bk-root[data-bk-dialogue-highlight='on']:is([data-bk-dialogue-mode='speech'], [data-bk-dialogue-mode='both']) .bk-bubble[data-bk-speaker-key][data-bk-kind='speech'] .bk-bubble-text { background: var(--bk-speaker-bg, transparent); border-radius: 0.25rem; padding-inline: 0.2rem; }
 #bk-root[data-bk-dialogue-narrator='on']:not([data-bk-dialogue-mode='off']) .bk-bubble:is([data-bk-tag='narrate'], [data-bk-speaker-key='narrator']) .bk-bubble-text { color: var(--bk-narrator-colour, var(--neco-ink)); }
 #bk-root .bk-dialogue-panel { display: flex; flex-direction: column; gap: 0.7rem; margin-top: 0.65rem; padding-top: 0.7rem; border-top: 1px solid var(--neco-border); }
 #bk-root .bk-dialogue-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; align-items: start; }
@@ -384,6 +384,10 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
   #bk-root .bk-topbar > .bk-badge { display: block; min-width: 0; overflow: hidden; line-height: calc(1.5rem - 2px); text-overflow: ellipsis; }
   #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript:has(> .bk-table-notice:not(:empty)) { overflow: hidden; }
   #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript > .bk-table-notice { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-manuscript > .bk-table-notice:has([data-bk-notice='no_connection']) { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
+  #bk-root[data-bk-flow='pages']:is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-left:has(.bk-table-notice > [data-bk-notice='no_connection']) { grid-template-rows: min(var(--bk-stage-h, 30dvh), max(7rem, 100dvh - 31.5rem)) minmax(0, 1fr); }
+  #bk-root[data-bk-layout='storybook-folio'] { --bk-stage-h: 40dvh; }
+  #bk-root[data-bk-layout='tactical-minimal'] { --bk-stage-h: 32dvh; }
   #bk-root .bk-aside-box { width: 100%; }
   #bk-root .bk-aside-box .bk-bubble-head { flex-wrap: nowrap; }
   #bk-root .bk-aside-box .bk-bubble-role { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

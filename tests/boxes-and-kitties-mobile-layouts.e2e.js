@@ -235,7 +235,8 @@ test('phone zero-scroll layouts, elevated sprites, wireframes, Casebook inline c
     // Verify distinct preset geometry on phone (stage height & manuscript placement genuinely differ).
     expect(measured['phantom-stage'].stageRect.height).toBeGreaterThan(measured['cinema-dock'].stageRect.height + 120);
     expect(measured['cinema-dock'].stageRect.height).toBeGreaterThan(measured['casebook-column'].stageRect.height + 30);
-    expect(measured['phantom-stage'].manuscriptRect.top).toBeGreaterThan(measured['casebook-column'].manuscriptRect.top + 80);
+    // The no-model notice sits in the manuscript here, so compare where the story itself starts.
+    expect(measured['phantom-stage'].bubbleRect.top).toBeGreaterThan(measured['casebook-column'].bubbleRect.top + 80);
 
     // 3. Test compact phone viewport (360x780) zero-scroll on Phantom Stage.
     await pickPresetAndReturn(page, true, 'phantom-stage');
@@ -741,3 +742,46 @@ for (const phone of [true, false]) {
         await saveScreen(page, info, `${phone ? 'phone' : 'desktop'}-art-badge-topbar`);
     });
 }
+
+test('phone no-model notice leaves names, titles and the story in sight in every layout', async ({ app }, info) => {
+    test.setTimeout(480000);
+    const { page } = await openAccount(app, {
+        phone: true,
+        configureSettings: saved => {
+            saved.main_api = 'openai';
+            saved.oai_settings = { ...saved.oai_settings, chat_completion_source: 'custom', custom_url: '', custom_model: '' };
+        },
+    });
+    await openMode(page);
+    await beginCampaign(page, { phone: true, tier: 'alley-cat', length: 'short' });
+    await waitForChoices(page);
+    await expect(page.locator(`${ROOT} .bk-table-notice [data-bk-notice='no_connection']`)).toBeVisible({ timeout: 15000 });
+    for (const preset of PHONE_GAME_PRESETS) {
+        await page.setViewportSize({ width: 393, height: 852 });
+        await pickPresetAndReturn(page, true, preset);
+        await goToFirstStoryPage(page, true);
+        for (const height of [852, 660, 560]) {
+            await page.setViewportSize({ width: 393, height });
+            await settleCssTransitions(page);
+            const covered = await page.evaluate(() => [...document.querySelectorAll('#bk-root *')].filter(el => {
+                if (el.children.length || !el.textContent.trim() || el.closest('.bk-table-notice')) return false;
+                const r = el.getBoundingClientRect();
+                if (!r.width || !r.height) return false;
+                return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.bk-table-notice');
+            }).map(el => `${el.className}|${el.textContent.trim().slice(0, 24)}`));
+            expect(covered, `${preset} at 393x${height}`).toEqual([]);
+            // The notice must not push the speaker's name or the story itself out of sight.
+            const inSight = await page.evaluate(() => {
+                const active = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
+                return ['.bk-bubble-name', '.bk-bubble-text'].map(selector => {
+                    const el = active?.querySelector(selector);
+                    if (!el) return selector === '.bk-bubble-name';
+                    const r = el.getBoundingClientRect();
+                    return Boolean(active.contains(document.elementFromPoint(r.x + Math.min(24, r.width / 2), r.y + Math.min(8, r.height / 2))));
+                });
+            });
+            expect(inSight, `${preset} speaker name and story text visible at 393x${height}`).toEqual([true, true]);
+        }
+    }
+    await saveScreen(page, info, 'phone-no-model-notice');
+});
