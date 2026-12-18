@@ -140,9 +140,10 @@ test('the speaker menu regenerates as another member and each swipe keeps its na
     expect((await readSceneChat(page)).at(-1)).toMatchObject({ name: 'Scene Mira', original_avatar: group.members[1], swipe_id: 1 });
     await page.locator('.group_speaker_avatar').filter({ hasText: 'Scene Mira' }).click({ button: 'right' });
     await page.getByRole('button', { name: 'Mute', exact: true }).click();
-    await expect(page.locator('.group_speaker_avatar').filter({ hasText: 'Scene Mira' })).toHaveCount(0);
+    // Muted members stay on the rail, greyed out, so they can be unmuted from there.
+    await expect(page.locator('.group_speaker_avatar').filter({ hasText: 'Scene Mira' })).toHaveClass(/\bis-muted\b/);
     await page.locator('#group_scene_open').click();
     await page.locator('.group_scene_member').filter({ hasText: 'Scene Mira' }).click({ button: 'right' });
     await page.getByRole('button', { name: 'Unmute', exact: true }).click();
-    await expect(page.locator('.group_speaker_avatar').filter({ hasText: 'Scene Mira' })).toHaveCount(1);
+    await expect(page.locator('.group_speaker_avatar').filter({ hasText: 'Scene Mira' })).not.toHaveClass(/\bis-muted\b/);
 });

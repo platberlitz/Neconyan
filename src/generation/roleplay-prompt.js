@@ -69,7 +69,8 @@ export function prepareRoleplayHistoryContent(records, snapshot, environment, ag
             }).filter(Boolean).join('\n');
         global.characterDescription = collect('description', 'Description');
         global.characterPersonality = collect('personality', 'Personality');
-        if (!snapshot.metadata.scenario?.trim()) global.scenario = collect('scenario', 'Scenario');
+        // The chat's own scenario, then the group's, replace the members' joined scenarios, as on the page.
+        if (!snapshot.metadata.scenario?.trim() && !group.scenario?.trim()) global.scenario = collect('scenario', 'Scenario');
         if (!snapshot.metadata.mes_example?.trim()) characterExamples = collect('mes_example', 'Example Messages');
         depthPrompts = group.members.filter(member => member.selected || !member.disabled).flatMap(member =>
             [member.depth, ...(member.purrkDepths ?? [])].map(item => ({

@@ -396,7 +396,7 @@ durableTest.describe('Group name localisation', () => {
         await expect(nextUp).toHaveText('Flüstern an Work in progress');
         await whisper.selectOption('');
         await roster(workAvatar).click();
-        await expect(speaker(workAvatar)).toHaveCount(0);
+        await expect(speaker(workAvatar)).toHaveClass(/\bis-away\b/);
         await roster(workAvatar).click();
         await checkRosterAndSpeakers();
 

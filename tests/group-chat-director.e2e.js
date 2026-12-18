@@ -96,6 +96,8 @@ test('a stuck director model respects the configured timeout and falls back to t
     await page.evaluate(async id => {
         (await import('/scripts/group-chats.js')).select_group_chats(id, false);
     }, group.id);
+    // The Scene Director settings live on the editor's Turns tab.
+    await page.locator('#rm_group_tab_turns').click();
     const timeoutInput = page.locator('#rm_group_director_timeout');
     await expect(timeoutInput).toBeVisible();
     await expect(timeoutInput).toHaveValue('30');

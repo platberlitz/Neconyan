@@ -50,6 +50,21 @@ function memoryChoice(avatar) {
     return $('<div class="group_speaker_memory"></div>').append(label, options, hint);
 }
 
+/** Mutes or unmutes a member of the open group, as the member menu and member card do. */
+export async function toggleGroupMemberMute(avatar) {
+    const group = groups.find(item => item.id === selected_group);
+    if (!group?.members.includes(avatar) || !handlers) return false;
+    if (is_send_press || is_group_generating) {
+        toastr.info(t`Wait for the current reply to finish.`);
+        return false;
+    }
+    const muted = group.disabled_members?.includes(avatar);
+    group.disabled_members = muted ? (group.disabled_members || []).filter(member => member !== avatar) : [...(group.disabled_members || []), avatar];
+    await handlers.saveGroup(group.id);
+    updateGroupSpeakerControls();
+    return true;
+}
+
 export async function openGroupSpeakerMenu(avatar) {
     const group = groups.find(item => item.id === selected_group);
     const chid = characters.findIndex(character => character.avatar === avatar);
@@ -91,9 +106,7 @@ export async function openGroupSpeakerMenu(avatar) {
         return;
     }
     if (action === 2) {
-        group.disabled_members = muted ? (group.disabled_members || []).filter(member => member !== avatar) : [...(group.disabled_members || []), avatar];
-        await handlers.saveGroup(group.id);
-        updateGroupSpeakerControls();
+        await toggleGroupMemberMute(avatar);
     } else if (action === 7) {
         group.member_roles = { ...group.member_roles, [avatar]: narrator ? 'character' : 'narrator' };
         await handlers.saveGroup(group.id);

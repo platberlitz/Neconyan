@@ -473,6 +473,33 @@ for (const generationMode of [1, 2]) test(`joined-cards mode ${generationMode} l
     assert.ok(!apart.includes('Second member'), 'an away member\'s card should stay out of the joined prompt');
 });
 
+for (const generationMode of [0, 1]) test(`a server group reply in mode ${generationMode} uses the chat's scenario, then the group's, then the card's`, async t => {
+    const cards = { prompts: [...controls.prompts, { identifier: 'scenario', marker: true, system_prompt: true }],
+        prompt_order: [{ character_id: 100001, order: [...controls.prompt_order[0].order, { identifier: 'scenario', enabled: true }] }] };
+    const promptOf = options => options.messages.map(message => String(message.content)).join('\n');
+    const replyPrompt = async (groupSettings, chatScenario = '') => {
+        const f = prepared(t, { generationMode, promptControls: cards, forcedAvatars: ['Nova.png'], groupSettings,
+            novaCard: { name: 'Nova', scenario: 'Nova card scenario', data: { name: 'Nova', scenario: 'Nova card scenario' } },
+            otherCard: { name: 'Other', scenario: 'Other card scenario', data: { name: 'Other', scenario: 'Other card scenario' } },
+            scene: records => { if (chatScenario) records[0].chat_metadata = { scenario: chatScenario }; } });
+        updateJob(f.dirs, f.jobId, { state: 'running' });
+        assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+        let prompt = '';
+        await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.',
+            check: options => { prompt = promptOf(options); } }, { value: 0 });
+        return prompt;
+    };
+    const card = await replyPrompt({});
+    assert.ok(card.includes('Nova card scenario'));
+    assert.equal(card.includes('Other card scenario'), generationMode === 1, 'joined cards still join scenarios without a group scenario');
+    const group = await replyPrompt({ scenario: 'A harbour tavern in late autumn.' });
+    assert.ok(group.includes('A harbour tavern in late autumn.'));
+    assert.ok(!group.includes('card scenario'), 'the group scenario replaces the cards');
+    const chat = await replyPrompt({ scenario: 'A harbour tavern in late autumn.' }, 'This chat moves to the lighthouse.');
+    assert.ok(chat.includes('This chat moves to the lighthouse.'));
+    assert.ok(!chat.includes('harbour tavern') && !chat.includes('card scenario'), 'the chat scenario wins over the group and the cards');
+});
+
 for (const generationMode of [0, 1]) test(`a dual card in a server group reply mode ${generationMode} fills the cast macros from each speaker card`, async t => {
     const cards = { prompts: [...controls.prompts, { identifier: 'charDescription', marker: true, system_prompt: true }],
         prompt_order: [{ character_id: 100001, order: [...controls.prompt_order[0].order, { identifier: 'charDescription', enabled: true }] }] };

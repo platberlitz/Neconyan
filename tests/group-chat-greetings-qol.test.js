@@ -15,7 +15,7 @@ describe('group chat greetings QoL', () => {
         expect(groupChatSource).toContain('function buildGroupGreetingMessage(avatarId)');
         expect(groupChatSource).toContain('force_avatar: getThumbnailUrl(\'avatar\', character.avatar),');
         expect(groupChatSource).toContain('original_avatar: character.avatar,');
-        expect(groupChatSource).toContain('const greeting = getGroupGreetingMember(group, selectedGroupSpeakerAvatar);');
+        expect(groupChatSource).toContain('const greeting = getGroupGreetingMember(group, getSelectedGroupSpeakerAvatar());');
         expect(getGroupChatBody).toContain('freshGroupGreetingMessageId = addFreshGroupGreeting(group);');
         expect(getGroupChatBody.indexOf('freshGroupGreetingMessageId = addFreshGroupGreeting(group);'))
             .toBeLessThan(getGroupChatBody.indexOf('const savedFreshGroupChat = await saveGroupChat(groupId, false);'));
@@ -77,50 +77,50 @@ describe('group chat greetings QoL', () => {
             .toBeLessThan(createNewGroupChatBody.indexOf('await getGroupChat(group.id, false, { newlyCreated: true });'));
     });
 
-    test('wires the Add New Greeting button into desktop and mobile speaker controls', async () => {
+    test('puts Add greeting and Hide bar in the Scene drawer footer', async () => {
         const indexSource = await fs.readFile(fileURLToPath(new URL('../public/index.html', import.meta.url)), 'utf8');
-        const styleSource = await fs.readFile(fileURLToPath(new URL('../public/style.css', import.meta.url)), 'utf8');
-        const mobileStyleSource = await fs.readFile(fileURLToPath(new URL('../public/css/mobile-styles.css', import.meta.url)), 'utf8');
+        const groupStyles = await fs.readFile(fileURLToPath(new URL('../public/css/neconyan-groups.css', import.meta.url)), 'utf8');
         const groupChatSource = await fs.readFile(fileURLToPath(new URL('../public/scripts/group-chats.js', import.meta.url)), 'utf8');
+        const footer = indexSource.slice(indexSource.indexOf('<div class="group_scene_footer">'));
+        const footerMarkup = footer.slice(0, footer.indexOf('</div>'));
 
-        expect(indexSource).toContain('id="group_add_greeting"');
-        expect(indexSource).toContain('class="fa-solid fa-hand-sparkles"');
-        expect(indexSource).toContain('Add New Greeting');
-        expect(groupChatSource).toContain('container.on(\'click\', \'#group_add_greeting\', addSelectedGroupGreeting);');
-        expect(styleSource).toContain('grid-template-areas: "typing typing typing typing typing typing" "avatars greeting talk speak scene hide";');
-        expect(styleSource).toContain('#group_speaker_controls>.menu_button span {');
-        expect(styleSource).toMatch(/#group_add_greeting\s*\{[\s\S]*?grid-area:\s*greeting;\s*}/);
-        expect(mobileStyleSource).toContain('grid-template-areas: "avatars greeting talk speak scene hide" !important;');
-        expect(mobileStyleSource).toContain('#group_add_greeting span,');
-        expect(mobileStyleSource).toMatch(/#group_add_greeting\s*\{[\s\S]*?grid-area:\s*greeting\s*!important;\s*}/);
+        expect(footerMarkup).toContain('id="group_add_greeting"');
+        expect(footerMarkup).toContain('class="fa-solid fa-hand-sparkles"');
+        expect(footerMarkup).toContain('<span data-i18n="Add greeting">Add greeting</span>');
+        expect(footerMarkup).toContain('id="group_speaker_hide"');
+        expect(footerMarkup).toContain('<span data-i18n="Hide bar">Hide bar</span>');
+        // The drawer sits outside the bar, so its buttons bind on the document.
+        expect(groupChatSource).toContain('$(document).on(\'click\', \'#group_add_greeting\', addSelectedGroupGreeting);');
+        // Labels show on every viewport: the old rule that hid them on phones is gone.
+        expect(groupStyles).toMatch(/#group_scene_panel \.group_scene_footer\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/);
     });
 
-    test('hides the speaker controls from the bar and restores them from the wand menu', async () => {
+    test('hides the speaker controls behind a Show group bar row and the wand menu', async () => {
         const indexSource = await fs.readFile(fileURLToPath(new URL('../public/index.html', import.meta.url)), 'utf8');
         const wandMenuSource = await fs.readFile(fileURLToPath(new URL('../public/scripts/templates/wandMenu.html', import.meta.url)), 'utf8');
         const styleSource = await fs.readFile(fileURLToPath(new URL('../public/style.css', import.meta.url)), 'utf8');
-        const mobileStyleSource = await fs.readFile(fileURLToPath(new URL('../public/css/mobile-styles.css', import.meta.url)), 'utf8');
         const groupChatSource = await fs.readFile(fileURLToPath(new URL('../public/scripts/group-chats.js', import.meta.url)), 'utf8');
 
         expect(indexSource).toContain('id="group_speaker_hide"');
+        expect(indexSource).toMatch(/<div id="group_speaker_hidden_row"[^>]*class="displayNone"/);
+        expect(indexSource).toContain('id="group_speaker_show"');
+        expect(indexSource).toContain('Show group bar');
         expect(wandMenuSource).toContain('id="wand_group_speaker_controls"');
 
-        // Hiding persists per account, and both directions run through the same setter.
+        // Hiding persists per account, and every way back runs through the same setter.
         expect(groupChatSource).toContain('const GROUP_SPEAKER_CONTROLS_HIDDEN_KEY = \'GroupSpeakerControlsHidden\';');
-        expect(groupChatSource).toContain('container.on(\'click\', \'#group_speaker_hide\', () => setGroupSpeakerControlsHidden(true));');
+        expect(groupChatSource).toContain('$(document).on(\'click\', \'#group_speaker_hide\', () => {');
+        expect(groupChatSource).toContain('setGroupSpeakerControlsHidden(true);');
+        expect(groupChatSource).toContain('$(document).on(\'click\', \'#group_speaker_show\', () => {');
         expect(groupChatSource).toContain('$(document).on(\'click\', \'#wand_group_speaker_controls\', () => setGroupSpeakerControlsHidden(false));');
         expect(groupChatSource).toContain('container.toggleClass(\'displayNone\', !isAvailable || isHidden);');
+        // Simple Mode hides the wand, so the in-chat row is the way back that always exists.
+        expect(groupChatSource).toContain('$(\'#group_speaker_hidden_row\').toggleClass(\'displayNone\', !isAvailable || !isHidden);');
         expect(groupChatSource).toContain('document.body.classList.toggle(\'groupSpeakerControlsHidden\', isHidden);');
 
         // The wand entry only exists while a hidden bar is waiting to come back.
         expect(styleSource).toMatch(/#extensionsMenu>#wand_group_speaker_controls\s*\{\s*display:\s*none;\s*}/);
         expect(styleSource).toMatch(/body\.groupSpeakerControlsHidden\s+#extensionsMenu>#wand_group_speaker_controls\s*\{\s*display:\s*flex;\s*}/);
-
-        // The mobile grids reserve a column for the new button instead of overlapping the avatars.
-        expect(styleSource).toContain('grid-template-columns: minmax(0, 1fr) repeat(5, 34px);');
-        expect(styleSource).toContain('grid-template-columns: minmax(0, 1fr) repeat(5, 30px);');
-        expect(styleSource).toMatch(/#group_speaker_hide\s*\{[\s\S]*?grid-area:\s*hide;\s*}/);
-        expect(mobileStyleSource).toMatch(/#group_speaker_hide\s*\{[\s\S]*?grid-area:\s*hide\s*!important;\s*}/);
     });
 
     test('clears a stale typing indicator when generation finishes', async () => {
@@ -144,6 +144,7 @@ describe('group chat greetings QoL', () => {
         expect(setterEnd).toBeGreaterThan(setterStart);
         vm.runInNewContext(`let activeGroupTypingName = '';\n${setterSource}\nsetGroupTypingIndicator('');`, {
             $: selector => elements[selector],
+            syncGroupSpeakingFace: () => {},
         });
 
         expect(state).toEqual({ text: '', displayNone: true, isTyping: false });

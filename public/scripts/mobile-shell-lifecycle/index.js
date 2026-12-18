@@ -1025,6 +1025,7 @@ const MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR = [
     '.img_enlarged_container pre code',
     '.select2-results__options',
     '.notes-property-table-scroll',
+    '#rm_group_editor_tabs',
     '.sbpl-tabs',
     '.sbwil-tabs',
 ].join(', ');

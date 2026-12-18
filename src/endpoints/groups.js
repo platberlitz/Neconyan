@@ -6,6 +6,7 @@ import express from 'express';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { getGroupActivationStrategy, getGroupDirectorTimeoutSeconds } from '../../public/scripts/group-chat-scene.js';
+import { sanitizeGroupOpening, sanitizeMemberChattiness } from '../../public/scripts/group-chat-options.js';
 
 import { color, getConfigValue, tryParse } from '../util.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
@@ -272,10 +273,13 @@ router.post('/create', (request, response) => {
             hideMutedSprites: body.hideMutedSprites === true,
             member_roles: Object.fromEntries(Object.entries(body.member_roles || {}).filter(([avatar, role]) => (body.members || []).includes(avatar) && ['character', 'narrator'].includes(role))),
             member_models: Object.fromEntries(Object.entries(body.member_models || {}).filter(([avatar, model]) => (body.members || []).includes(avatar) && typeof model === 'string' && model.length <= 256)),
+            member_talkativeness: sanitizeMemberChattiness(body.member_talkativeness, body.members || []),
             activation_strategy: getGroupActivationStrategy(body),
             director_profile: typeof body.director_profile === 'string' ? body.director_profile : '',
             director_timeout: getGroupDirectorTimeoutSeconds(body),
             talk_burst: Math.min(8, Math.max(1, Math.round(Number(body.talk_burst)) || 3)),
+            list_rotate: body.list_rotate === true,
+            ...sanitizeGroupOpening(body),
             generation_mode: body.generation_mode ?? 0,
             disabled_members: body.disabled_members ?? [],
             fav: body.fav,

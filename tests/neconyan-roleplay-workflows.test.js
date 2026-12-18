@@ -1915,7 +1915,7 @@ function groupWrapperHarness({
         setCharacterName: () => {},
         setCharacterId: () => {},
         getGroupEnabledMembers: () => ['nova.png'],
-        getSelectedGroupSpeakerChid: () => 0,
+        getQueuedGroupSpeakerChids: () => [0], reportBlockedGroupSpeakers: () => false,
         findDirectlyAddressedMember: () => -1,
         isAddressedToEntireGroup: () => false,
         getGroupActivationStrategy: group => Number(group.activation_strategy),

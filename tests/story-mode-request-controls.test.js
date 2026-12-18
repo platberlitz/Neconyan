@@ -804,7 +804,7 @@ describe('owned host generation flow', () => {
             group_generation_id: null, groupChatQueueOrder: new Map(),
             group_activation_strategy: { NATURAL: 0, LIST: 1, MANUAL: 2, POOLED: 3 },
             getGroupEnabledMembers: group => group.members,
-            getSelectedGroupSpeakerChid: () => -1,
+            getQueuedGroupSpeakerChids: () => [], reportBlockedGroupSpeakers: () => false,
             findDirectlyAddressedMember: jest.fn(() => -1),
             isAddressedToEntireGroup: () => false,
             getGroupActivationStrategy: () => 0,

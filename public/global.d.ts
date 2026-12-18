@@ -38,8 +38,18 @@ declare global {
         director_timeout?: number;
         keep_own_lines?: boolean;
         talk_burst?: number;
+        /** List order carries on from the last speaker on a plain send. Missing means off. */
+        list_rotate?: boolean;
+        /** How new chats open: the group's own greeting or a member's card greeting (the default). */
+        greeting_mode?: 'group' | 'member';
+        /** The group's own greeting, used when greeting_mode is 'group'. */
+        greeting?: string;
+        /** Scenario for every chat in the group, unless a chat sets its own. */
+        scenario?: string;
         ensemble_replies?: boolean;
         member_roles?: Record<string, 'character' | 'narrator'>;
+        /** Chattiness per member avatar in this group, 0 to 1; overrides the card's talkativeness. */
+        member_talkativeness?: Record<string, number>;
         allow_self_responses?: boolean;
         avatar_url?: string;
         hideMutedSprites?: boolean;

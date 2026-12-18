@@ -60,13 +60,25 @@ test('a group create keeps muted sprites, member models and the saved reply orde
         return JSON.parse(fs.readFileSync(path.join(f.scope.directories.groups, `${result.body.id}.json`), 'utf8'));
     };
     const group = await saved('create-settings', { hideMutedSprites: true, activation_strategy: 0,
-        member_models: { 'Other.png': 'fixture-override', 'Stranger.png': 'leaked', 'Nova.png': 7 } });
+        member_models: { 'Other.png': 'fixture-override', 'Stranger.png': 'leaked', 'Nova.png': 7 },
+        member_talkativeness: { 'Other.png': 0.7, 'Nova.png': 1.5, 'Stranger.png': 0.2 } });
     assert.equal(group.hideMutedSprites, true);
     assert.deepEqual(group.member_models, { 'Other.png': 'fixture-override' });
+    assert.deepEqual(group.member_talkativeness, { 'Other.png': 0.7 }, 'only current members with a 0 to 1 chattiness are kept');
+    assert.equal(group.list_rotate, false, 'list rotation stays off unless the page asks for it');
+    assert.equal((await saved('create-rotate', { list_rotate: true })).list_rotate, true);
+    assert.equal((await saved('create-rotate-text', { list_rotate: 'yes' })).list_rotate, false);
+    assert.deepEqual([group.greeting, group.greeting_mode, group.scenario], ['', 'member', ''], 'a group opens as before unless told otherwise');
+    const opening = await saved('create-opening', { greeting: 'The storm rolls in.', greeting_mode: 'group', scenario: 'A harbour tavern.' });
+    assert.deepEqual([opening.greeting, opening.greeting_mode, opening.scenario], ['The storm rolls in.', 'group', 'A harbour tavern.']);
+    const junk = await saved('create-opening-junk', { greeting: { text: 'x' }, greeting_mode: 'everyone', scenario: ['x'] });
+    assert.deepEqual([junk.greeting, junk.greeting_mode, junk.scenario], ['', 'member', '']);
     assert.equal(group.activation_strategy, 0, 'an explicit Natural order stays Natural');
     const plain = await saved('create-defaults', {});
     assert.equal(plain.hideMutedSprites, false);
     assert.deepEqual(plain.member_models, {});
+    assert.deepEqual(plain.member_talkativeness, {});
+    assert.deepEqual((await saved('create-bad-chattiness', { member_talkativeness: ['Nova.png'] })).member_talkativeness, {});
     assert.equal(plain.activation_strategy, 4, 'a group saved without a reply order uses Scene Director');
 });
 
