@@ -942,6 +942,8 @@ export async function openWorldInfoNaturalActivation() {
     const toggle = drawer.querySelector(':scope > .inline-drawer-toggle');
     const content = drawer.querySelector(':scope > .inline-drawer-content');
     if (content instanceof HTMLElement && getComputedStyle(content).display === 'none' && toggle instanceof HTMLElement) toggle.click();
+    // Its controls load with their module on first open; a choice made before they are wired would be lost.
+    await waitUntilCondition(() => drawer.getAttribute('data-natural-ready') === 'true', 10000, 50).catch(() => {});
     drawer.scrollIntoView({ block: 'start' });
     if (toggle instanceof HTMLElement) toggle.focus({ preventScroll: true });
     return true;

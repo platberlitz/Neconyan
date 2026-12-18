@@ -1,4 +1,4 @@
-/* global document, window */
+/* global document, globalThis, window */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
@@ -81,6 +81,7 @@ async function openNaturalActivation(page) {
     await page.evaluate(async () => (await import('/scripts/world-info.js')).openWorldInfoNaturalActivation());
     const drawer = page.locator('#wiNaturalActivation');
     await expect(drawer.locator('.wi-natural')).toBeVisible();
+    await expect(drawer).toHaveAttribute('data-natural-ready', 'true');
     return drawer;
 }
 
@@ -142,8 +143,9 @@ for (const phone of [false, true]) {
 
         // After a reload the saved choices come back, and Pawthfinder's card reports them.
         await page.reload();
-        await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
-        await page.waitForFunction(() => Boolean(window.SillyTavern?.getContext?.()?.characters?.length));
+        // The same readiness allowance the fixture gives a first open.
+        await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'), undefined, { timeout: 60000 });
+        await page.waitForFunction(() => Boolean(window.SillyTavern?.getContext?.()?.characters?.length), undefined, { timeout: 60000 });
         const reopened = await openNaturalActivation(page);
         await expect(reopened.locator('input[name="wi_natural_mode"][value="ai"]')).toBeChecked();
         await expect(reopened.locator('#wi_natural_decision_preset')).toHaveValue('jev-1.14');
@@ -155,7 +157,9 @@ for (const phone of [false, true]) {
         await expect(page.locator('#wiNaturalActivation .wi-natural')).toBeInViewport();
     });
 
-    for (const pathfinder of [false, true]) {
+    // With Pawthfinder on, it retrieves every visible entry, so natural activation has nothing left to add.
+    // Without it, 'Kaveh and Alhaitham' (keyword 'roommates') and the keyless Akademiya are the lore left to introduce.
+    for (const [pathfinder, naturalUids] of [[false, ['3', '4']], [true, []]]) {
         test(`${viewport} excluded entries stay out of the reply with Pawthfinder ${pathfinder ? 'on' : 'off'}`, async ({ app }) => {
             app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: 'They keep arguing.' }, finish_reason: 'stop' }] };
             const { account, page, avatar } = await prepare(app, { phone, pathfinder,
@@ -179,32 +183,26 @@ for (const phone of [false, true]) {
             const prompt = promptText(mainCalls(app)[0]);
             for (const hidden of SOLO) expect(prompt).not.toContain(hidden);
             for (const shown of ['SUMERU-LORE', 'PAIR-LORE', 'AKADEMIYA-LORE']) expect(prompt.split(shown).length - 1).toBe(1);
-            if (pathfinder) {
-                expect(retrievals.length).toBeGreaterThan(0);
-                for (const request of retrievals) {
-                    const offered = JSON.stringify(request);
-                    for (const hidden of SOLO) expect(offered).not.toContain(hidden);
-                }
-            } else {
-                expect(retrievals).toHaveLength(0);
+            expect(retrievals.length > 0).toBe(pathfinder);
+            for (const request of retrievals) {
+                const offered = JSON.stringify(request);
+                for (const hidden of SOLO) expect(offered).not.toContain(hidden);
             }
             const record = await page.evaluate(async () => (await import('/script.js')).chat.at(-1).extra?.neconyan_natural_lore);
             expect(record.version).toBe(1);
             expect(record.entries.some(([book, uid]) => book === BOOK && ['0', '1'].includes(uid))).toBe(false);
-            if (pathfinder) expect(record.entries).toEqual([]);
-            // 'Kaveh and Alhaitham' (keyword 'roommates') and the keyless Akademiya are the only lore left to introduce.
-            else expect(record.entries.map(([, uid]) => uid).sort()).toEqual(['3', '4']);
+            expect(record.entries.map(([, uid]) => uid).sort()).toEqual(naturalUids);
         });
     }
 
     test(`${viewport} Let AI choose adds its pick, and Cancel lets the reply go ahead with its keywords`, async ({ app }) => {
         let chooserReplies = 0;
-        app.provider.mode.reply = body => {
-            if (body.model !== 'chooser-model') return { choices: [{ message: { role: 'assistant', content: 'They keep arguing.' }, finish_reason: 'stop' }] };
+        const chooserAnswer = body => {
             chooserReplies++;
-            const id = body.messages.at(-1).content.match(/\[(c\d+)\] Akademiya/)?.[1];
-            return { choices: [{ message: { role: 'assistant', content: JSON.stringify(id ? [id] : []) }, finish_reason: 'stop' }] };
+            return JSON.stringify([body.messages.at(-1).content.match(/\[(c\d+)\] Akademiya/)?.[1]].filter(Boolean));
         };
+        app.provider.mode.reply = body => ({ choices: [{ message: { role: 'assistant',
+            content: body.model === 'chooser-model' ? chooserAnswer(body) : 'They keep arguing.' }, finish_reason: 'stop' }] });
         const { page } = await prepare(app, { phone,
             natural: { mode: 'ai', keywordMode: 'replace', maxEntries: 1, modelSource: 'profile', profileId: 'chooser', gentleIntroduction: false },
             profiles: [{ id: 'chooser', name: 'Lore chooser', api: 'custom', mode: 'cc', model: 'chooser-model', 'api-url': app.provider.url }] });
@@ -227,7 +225,8 @@ for (const phone of [false, true]) {
         try {
             await send(page, 'And what about Sumeru now?');
             const toast = page.locator('#toast-container .neconyan-natural-choice-toast');
-            await expect(toast).toContainText('Choosing lore for this reply...');
+            // The toast appears once the reply reaches its lorebook scan, like the reply waits above.
+            await expect(toast).toContainText('Choosing lore for this reply...', { timeout: 60000 });
             await toast.getByRole('button', { name: 'Cancel' }).click();
             await expect.poll(() => mainCalls(app).length, { timeout: 60000 }).toBe(2);
             await expect(toast).toHaveCount(0);

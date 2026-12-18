@@ -179,6 +179,9 @@ export function mountNaturalActivationControls(root) {
     root.addEventListener('inline-drawer-toggle', () => renderNaturalActivationControls(root));
     globalThis.addEventListener?.(NATURAL_SETTINGS_LOADED_EVENT, () => renderNaturalActivationControls(root));
     renderNaturalActivationControls(root);
+    // The form ships inert, so nothing can be chosen before it is wired and its choices saved.
+    root.querySelector('.wi-natural')?.removeAttribute('inert');
+    root.closest('#wiNaturalActivation')?.setAttribute('data-natural-ready', 'true');
 }
 
 // --- Excluded entries picker -----------------------------------------------------------------
