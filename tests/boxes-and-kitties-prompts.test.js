@@ -363,7 +363,7 @@ describe('budget trimming', () => {
     });
 
     it('sends the whole persona description and every Scenario Note to every call that carries the player', () => {
-        const description = `${'Wren keeps a ledger of every lantern she has ever lit. '.repeat(400)}PERSONA-TAIL-MARKER`;
+        const description = `${'Wren keeps a diary of every lantern she has ever lit. '.repeat(400)}PERSONA-TAIL-MARKER`;
         const notes = [{ name: 'Blade', text: `${'She duels left-handed. '.repeat(300)}NOTE-TAIL-MARKER` }];
         const persona = { ...PERSONA, description, notes };
         const carrying = Object.entries(LAYER_TABLE).filter(([, row]) => row.player).map(([id]) => id);
@@ -376,7 +376,7 @@ describe('budget trimming', () => {
     });
 
     it('refuses with measured detail when the actual context cannot hold the whole persona', () => {
-        const description = 'Wren keeps a ledger of every lantern she has ever lit. '.repeat(4000);
+        const description = 'Wren keeps a diary of every lantern she has ever lit. '.repeat(4000);
         let caught = null;
         try {
             compile('narration', { persona: { ...PERSONA, description }, limits: { context: 32768 } });

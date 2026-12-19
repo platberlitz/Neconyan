@@ -15,6 +15,7 @@ import { bkOutcome } from '../src/boxes-and-kitties/rules/outcome.js';
 import { choose as chooseRule } from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { checkSay } from '../src/boxes-and-kitties/rules/speech.js';
 import { TIERS } from '../src/boxes-and-kitties/rules/tables/v1.js';
+import { FREE_ACTION_MAX_CHARS } from '../src/boxes-and-kitties/rules/constants.js';
 import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
 import { compilePrompt } from '../src/boxes-and-kitties/prompts/compiler.js';
 import { RULES_CORE, RULES_RECAP } from '../src/boxes-and-kitties/prompts/rules-core.js';
@@ -272,10 +273,10 @@ describe('Boxes & Kitties M5.5 Security, Boundary & 22-Invariant Audit', () => {
             assert.equal(neitherRes.status, 400);
             assert.equal(neitherRes.json?.error, 'bad_choose_payload');
 
-            // Oversized freeAction (> 400 chars) is rejected.
+            // Oversized freeAction (> FREE_ACTION_MAX_CHARS) is rejected.
             const oversizedRes = await srv.req('POST', `/campaigns/${id}/choose`, {
                 seq,
-                freeAction: 'a'.repeat(401),
+                freeAction: 'a'.repeat(FREE_ACTION_MAX_CHARS + 1),
             });
             assert.equal(oversizedRes.status, 400);
             assert.equal(oversizedRes.json?.error, 'bad_free_action');

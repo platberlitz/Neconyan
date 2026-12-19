@@ -162,7 +162,7 @@ test('the repair transcript carries a long first draft whole instead of the old 
 test('a persona too large for the actual context window asks for a larger context instead of cutting it', async () => {
     const job = createStepContext();
     const { calls, generate } = scripted([GOOD]);
-    const persona = { name: 'Pip', role: 'Scout', description: 'Pip keeps a ledger of every lock she has ever opened. '.repeat(4000) };
+    const persona = { name: 'Pip', role: 'Scout', description: 'Pip keeps a diary of every lock she has ever opened. '.repeat(4000) };
     const ctx = narrationCtx({ persona, limits: { context: 32768 } });
     const artifact = await runBkModelStep(job, { module: narrationModule, ctx, binding: PROFILE, namespace: 'bk:t:too-big', generate });
     assert.equal(artifact.source, 'fallback');

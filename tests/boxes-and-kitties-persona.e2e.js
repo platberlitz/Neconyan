@@ -57,6 +57,7 @@ function configureSettings(saved) {
                 { id: 'blade', name: 'Old duellist', description: BLADE },
                 { id: 'masked', name: 'Masked ball', description: 'Wren wears a blue mask to the harbour ball.', avatar: `data:image/png;base64,${solidPng(48, 64, BLUE).toString('base64')}` },
                 { id: 'long', name: 'Tide tables', description: LONG_NOTE },
+                { id: 'debts', name: 'Harbour debts', description: 'Wren owes three captains a song each.' },
             ],
             activeAppendices: [],
         },
@@ -141,12 +142,26 @@ for (const device of ['phone', 'desktop']) {
         await expect(portrait).toHaveAttribute('data-bk-portrait-from', 'persona');
         await press(page, detail.locator('label.bk-persona-note:has(#bk-persona-note-masked)'), phone);
         await expect(page.locator('#bk-persona-note-masked')).toBeChecked();
-        await expect(detail.locator('.bk-persona-note-count')).toHaveText('2 of 3 chosen');
+        await expect(detail.locator('.bk-persona-note-count')).toHaveText('2 chosen');
         await expect(portrait).toHaveAttribute('data-bk-portrait-from', 'note');
         await expect.poll(async () => near(await centrePixel(page, `${ROOT} .bk-persona-portrait`), BLUE)).toBe(true);
+        // There is no note count limit: a fourth note can be ticked beside the others.
+        await press(page, detail.locator('label.bk-persona-note:has(#bk-persona-note-long)'), phone);
+        await press(page, detail.locator('label.bk-persona-note:has(#bk-persona-note-debts)'), phone);
+        await expect(page.locator('#bk-persona-note-debts')).toBeChecked();
+        await expect(page.locator('#bk-persona-note-debts')).toBeEnabled();
+        await expect(detail.locator('.bk-persona-note-count')).toHaveText('4 chosen');
 
-        await page.locator('#bk-setup-campaign-notes').fill('Wren owes the harbour master a favour.');
-        await expect(detail.locator('.bk-notes-count')).toHaveText('38 / 1200');
+        // Campaign notes are sent whole, so the box has no maxlength and counts characters only.
+        const campaignNotes = page.locator('#bk-setup-campaign-notes');
+        await expect(campaignNotes).not.toHaveAttribute('maxlength');
+        await campaignNotes.fill('Wren owes the harbour master a favour.');
+        await expect(detail.locator('.bk-notes-count')).toHaveText('38 characters');
+        const longNotes = 'Wren keeps a diary of every favour. '.repeat(40);
+        await campaignNotes.fill(longNotes);
+        await expect(campaignNotes).toHaveValue(longNotes);
+        await expect(detail.locator('.bk-notes-count')).toHaveText(`${longNotes.length} characters`);
+        await campaignNotes.fill('Wren owes the harbour master a favour.');
 
         // The suggestion picks an archetype in the archetype group and says why.
         await press(page, detail.locator('.bk-suggest-go'), phone);
