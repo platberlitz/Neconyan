@@ -1074,4 +1074,5 @@ export const refreshedKnowledgeCases = [
     ['Is my persona description cut off in Boxes & Kitties?', 'bk.whole-story', 'sends your whole Persona description and every ticked Scenario Note, frozen at Begin'],
     ['How many campaigns can I have open at once in Boxes & Kitties?', 'bk.whole-story', 'up to 12 campaigns can be open at once'],
     ['How long can a free action be in Boxes & Kitties?', 'bk.free-actions', 'write a free action up to 2,000 characters'],
+    ['How long can a typed line inside Talk be compared to Add a spoken line in Boxes & Kitties?', 'bk.whole-story', 'free actions and typed lines inside Talk take up to 2,000 characters, Add a spoken line beside a choice card up to 280'],
 ];
