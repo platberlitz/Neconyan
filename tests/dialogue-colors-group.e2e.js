@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { openSceneGroup } from './group-chat-fixture.js';
 import {
-    ACCENTS, createCard, editColor, entries, measureButton, openSection, press, savedColor, setAccent, startDialogueColors,
+    ACCENTS, createCard, editColor, entries, extension, measureButton, openSection, press, savedColor, setAccent, startDialogueColors,
 } from './dialogue-colors-e2e-helpers.js';
 
 // eslint-disable-next-line playwright/no-skipped-test -- This fixture must use an explicitly disposable server.
@@ -24,15 +24,43 @@ async function createGroup(account, members) {
         roleplay: { account: stamp, operationKey: randomUUID() } });
 }
 
+// Each quote in the chat with the member who said it, for example 'Alice:#e0679f'.
 async function paint(page) {
-    return page.evaluate(() => [...document.querySelectorAll('#chat .mes .mes_text font')].map(font => ({
-        text: font.textContent, color: font.getAttribute('color'),
-    })));
+    return page.evaluate(() => [...document.querySelectorAll('#chat .mes .mes_text font')].map(font =>
+        `${font.closest('.mes')?.getAttribute('ch_name')}:${font.getAttribute('color')}`));
+}
+
+// A new group chat opens with one member's greeting, painted in that member's colour.
+async function expectGreetingPainted(page) {
+    const colors = await entries(page);
+    await expect.poll(async () => (await paint(page)).map(quote => {
+        const [name, color] = quote.split(':');
+        return color === colors[name.toLowerCase()]?.color;
+    })).toEqual([true]);
+}
+
+// The member who did not greet answers the way a reply arrives: in the colour Dialogue Colors
+// asks the model to use, which is the colour their own card gave them.
+async function addOtherMemberLine(page) {
+    const colors = await entries(page);
+    await expect.poll(() => page.evaluate(async extension => (await import(`${extension}/prompts.js`)).buildMinimalPromptInstruction(), extension))
+        .toEqual(expect.stringMatching(new RegExp(`(?=[\\s\\S]*${colors.alice.color})(?=[\\s\\S]*${colors.bram.color})`, 'i')));
+    await page.evaluate(async ({ colors, lines }) => {
+        const core = await import('/script.js');
+        const greeter = core.chat.find(message => !message.is_user)?.name;
+        const other = lines.find(line => line.name !== greeter);
+        const color = colors[other.name.toLowerCase()].color;
+        core.chat.push({ name: other.name, original_avatar: `${other.name}.png`, is_user: false, is_system: false,
+            send_date: new Date().toISOString(), extra: {},
+            mes: `${other.name} smiled. <font color="${color}">"${other.line}"</font>\n\n[COLORS:${other.name}=${color}]` });
+        await core.saveChatConditional();
+        await core.reloadCurrentChat();
+    }, { colors, lines: [{ name: 'Alice', line: 'Milk first, always.' }, { name: 'Bram', line: 'The kettle is on.' }] });
 }
 
 async function expectMembersPainted(page) {
     const colors = await entries(page);
-    await expect.poll(async () => (await paint(page)).map(quote => quote.color)).toEqual([colors.alice.color, colors.bram.color]);
+    await expect.poll(async () => (await paint(page)).sort()).toEqual([`Alice:${colors.alice.color}`, `Bram:${colors.bram.color}`]);
     return colors;
 }
 
@@ -70,12 +98,14 @@ for (const phone of [true, false]) {
         await startDialogueColors(page);
         await openSceneGroup(page, group);
         await expect.poll(async () => (await entries(page)).bram?.baseColor, { timeout: 15000 }).toBe(GREEN);
+        await expectGreetingPainted(page);
+        await addOtherMemberLine(page);
         let colors = await expectMembersPainted(page);
         expect(colors.alice.baseColor).toBe(PINK);
         await openSection(page.locator('#dc-page-characters'), phone);
         await expect(castRow(page)).toBeVisible();
-        await expect(page.locator('#dc-refresh-cast-colors')).toHaveText('Refresh member colours');
-        await expect(page.locator('#dc-cast-note')).toHaveText('Copies each member\'s colour from their own card.');
+        await expect(page.locator('#dc-refresh-cast-colors > :not([hidden])')).toHaveText('Refresh member colours');
+        await expect(page.locator('#dc-cast-note > :not([hidden])')).toHaveText('Copies each member\'s colour from their own card.');
         await castRow(page).scrollIntoViewIfNeeded();
         await page.screenshot({ path: shot('first-sight') });
 
