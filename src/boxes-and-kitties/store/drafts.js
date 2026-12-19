@@ -10,7 +10,10 @@ import { StoreError, draftDir, isCampaignId } from './paths.js';
 import { POWERS_SCHEMA } from './schemas.js';
 
 export const DRAFT_SCHEMA = 'bk.draft/1';
-export const MAX_DRAFTS = 5;
+// Setups open at once (was 5). Only a setup nobody touched for DRAFT_IDLE_MS
+// makes room for a new one; a fresher one is never removed behind the player.
+export const MAX_DRAFTS = 24;
+export const DRAFT_IDLE_MS = 6 * 60 * 60 * 1000;
 
 function draftsRoot(root) {
     return path.join(root, 'drafts');

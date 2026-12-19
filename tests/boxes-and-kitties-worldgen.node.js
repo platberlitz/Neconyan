@@ -23,7 +23,7 @@ import { clone } from '../src/boxes-and-kitties/rules/canonical.js';
 import { GENRE_AVATAR_SCALE, avatarSkillsFor } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
 import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
-import { MAX_DRAFTS, listDraftIds } from '../src/boxes-and-kitties/store/drafts.js';
+import { DRAFT_IDLE_MS, MAX_DRAFTS, listDraftIds, readDraft, writeDraft } from '../src/boxes-and-kitties/store/drafts.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { checkWorld, settableFlags } from '../src/boxes-and-kitties/worldgen/checks.js';
 import { WORLDGEN_PARTS, WORLDGEN_TOTAL, runWorldgen, worldgenInput } from '../src/boxes-and-kitties/worldgen/run.js';
@@ -326,17 +326,27 @@ test('a bundled draft is ready at once until its premise changes', async t => {
     await assert.rejects(putDraft(accountRoot, body.draft.id, { revision: changed.draft.revision, intensity: 'cosy' }), error => error.code === 'bad_intensity');
 });
 
-test('setup rejects unknown genres and keeps at most five drafts', async t => {
+test('setup rejects unknown genres and never deletes a fresh draft to make room', async t => {
     const { accountRoot, root } = setup(t);
     await assert.rejects(createDraft(accountRoot, { genre: 'space-western' }), error => error.code === 'unknown_genre');
     await assert.rejects(createDraft(accountRoot, { genre: 'cosy-mystery', intensity: 'grim' }), error => error.code === 'bad_intensity');
+    assert.ok(MAX_DRAFTS > 5, 'more than the old five setups can be open');
     const ids = [];
-    for (let i = 0; i < MAX_DRAFTS + 2; i += 1) ids.push((await createDraft(accountRoot, { genre: 'wuxia' })).body.draft.id);
+    for (let i = 0; i < MAX_DRAFTS; i += 1) ids.push((await createDraft(accountRoot, { genre: 'wuxia' })).body.draft.id);
+    // The old code silently deleted the oldest setup here; now the new one is refused and says why.
+    await assert.rejects(createDraft(accountRoot, { genre: 'wuxia' }), error => error.code === 'too_many_drafts'
+        && error.status === 409 && error.message.includes(`${MAX_DRAFTS} setups open`));
+    assert.deepEqual(listDraftIds(root).sort(), [...ids].sort(), 'every fresh setup is kept');
+    // A setup nobody touched for the idle window makes room, and only that one goes.
+    const stale = readDraft(root, ids[3]);
+    writeDraft(root, { ...stale, updatedAt: new Date(Date.now() - DRAFT_IDLE_MS - 1000).toISOString() });
+    const next = (await createDraft(accountRoot, { genre: 'wuxia' })).body.draft.id;
     const kept = listDraftIds(root);
     assert.equal(kept.length, MAX_DRAFTS);
-    assert.ok(kept.includes(ids.at(-1)), 'the newest draft is kept');
-    const removed = await deleteDraft(accountRoot, ids.at(-1));
-    assert.deepEqual(removed, { removed: true, id: ids.at(-1) });
+    assert.ok(!kept.includes(ids[3]), 'the stale setup made room');
+    assert.ok(kept.includes(ids[0]) && kept.includes(next), 'the oldest fresh setup and the newest are kept');
+    const removed = await deleteDraft(accountRoot, next);
+    assert.deepEqual(removed, { removed: true, id: next });
 });
 
 test('beginning the bundled scenario scales the in-story GM for its genre', async t => {

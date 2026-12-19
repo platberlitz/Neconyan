@@ -145,6 +145,7 @@ import {
 } from './store/campaign-store.js';
 import { crashPoint } from './store/crash-points.js';
 import {
+    DRAFT_IDLE_MS,
     MAX_DRAFTS,
     dropDraftWorld,
     listDraftIds,
@@ -4261,16 +4262,18 @@ function checkRevision(draft, revision) {
     }
 }
 
-// Keeps at most MAX_DRAFTS: the oldest idle draft makes room for a new one.
-function makeRoomForDraft(root) {
+// Keeps at most MAX_DRAFTS. Only setups untouched for DRAFT_IDLE_MS make room;
+// a setup still on someone's screen is refused room rather than deleted.
+function makeRoomForDraft(root, at = Date.now()) {
     const drafts = listDraftIds(root).map(id => readDraft(root, id)).filter(Boolean);
     if (drafts.length < MAX_DRAFTS) return;
     const idle = drafts
         .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)) && !runner.liveFor(powersJobKey(root, draft.id)))
+        .filter(draft => at - (Date.parse(draft.updatedAt) || 0) >= DRAFT_IDLE_MS)
         .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)));
     const surplus = drafts.length - MAX_DRAFTS + 1;
     if (idle.length < surplus) {
-        throw new StoreError(409, 'too_many_drafts', `Finish a setup first: ${MAX_DRAFTS} can be open at once.`);
+        throw new StoreError(409, 'too_many_drafts', `You have ${MAX_DRAFTS} setups open. Begin one first; setups left untouched for six hours are cleared to make room.`);
     }
     for (const draft of idle.slice(0, surplus)) removeDraft(root, draft.id);
 }
