@@ -1,7 +1,8 @@
 import { POPUP_RESULT, POPUP_TYPE, Popup } from '../../popup.js';
 import { h } from '../ui.js';
 
-const requestId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+let sent = 0;
+const requestId = () => globalThis.crypto?.randomUUID?.() || `workshop-${Date.now()}-${++sent}`;
 
 function editor(face, kind, value, limit) {
     const count = h('span', { class: 'bk-prompt-count' });
