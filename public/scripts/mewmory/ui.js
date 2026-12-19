@@ -3284,7 +3284,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261219-bk-ui-polish-batch-one';
+        style.href = 'css/mewmory.css?v=20261219-bk-batch-two';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
