@@ -128,6 +128,7 @@
 - In group chats, **Companions** can now run **Once per turn** after the last member replies instead of after every reply (new installs start there, and each Companion can override it), Agents gain **Run for** to pick which members they run for with **Skip the Narrator**, Companion notes say who heard them and keep whispers away from members who did not, progress cards name the member, and Agent prompts get group turn macros such as **{{nextSpeaker}}** and **{{isLastSpeaker}}**.
 - Searching your settings now highlights matches with a soft accent tint that stays readable in every theme and **Shell Style**, and the repair buttons in **Repair transferred data** now use the accent fill, with a visible edge on secondary buttons in **Slate Flat**.
 - A reply that fails because a character card, group or chat was edited outside Neconyan now points you to **Settings** → **Account & data** → **Import & Restore** → **Repair transferred data** instead of saying the chat changed and to try again.
+- When a chat, character card or group file was changed outside Neconyan, the error now has a **Review changed files** button that lists just the changed files with their names, types, reasons and sizes, lets you tick the ones to keep and backs up only those before **Back up selected and repair** accepts them, without blocking chats while it checks; damaged or missing files are listed under **Needs attention** with what to do, and the old whole-library repair stays under **Repair the whole library instead**.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -282,6 +283,7 @@
 - PR #1269 (2026-12-18) `feat(agents): make Agents and Companions group-chat aware`
 - PR #1271 (2026-12-18) `fix(settings): readable search highlight and primary repair buttons`
 - PR #1272 (2026-12-18) `fix(roleplay): send edited protected files to repair instead of retry`
+- PR #1273 (2026-12-19) `feat(roleplay): repair only the transferred files I choose`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
