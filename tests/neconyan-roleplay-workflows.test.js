@@ -1958,6 +1958,40 @@ test('group send submits without awaiting requestAnimationFrame in a hidden tab'
     expect(result).toEqual({ accepted: true, state: 'closed' });
 });
 
+test('a Scene Director turn goes to the server with the speakers and note the Director chose', async () => {
+    const routing = { prefersServerReplies: () => true, requiresServerReply: jest.fn(async () => false) };
+    const setGroupTypingIndicator = jest.fn();
+    const beginGroupTurn = jest.fn();
+    const runGroupSceneDirector = jest.fn(async () => ({ chids: [1, 0], reason: 'Mira holds the map.' }));
+    const { runtime, submitRoleplayGroupTurn } = groupWrapperHarness({ routing, overrides: {
+        groups: [{ id: 'group-1', members: ['nova.png', 'mira.png'], activation_strategy: 4 }],
+        characters: [{ name: 'Nova', avatar: 'nova.png' }, { name: 'Mira', avatar: 'mira.png' }],
+        group_activation_strategy: { NATURAL: 0, LIST: 1, MANUAL: 2, POOLED: 3, DIRECTOR: 4 },
+        getGroupEnabledMembers: () => ['nova.png', 'mira.png'], getQueuedGroupSpeakerChids: () => [],
+        activateNaturalOrder: () => [0], runGroupSceneDirector, unshallowGroupMembers: async () => {},
+        setGroupDirectorChoosingIndicator: () => {}, throwIfAborted: () => {}, updateGroupNextUp: () => {},
+        GROUP_DIRECTOR_MAX_SPEAKERS: 3, groupDirectorFailure: null, setGroupTypingIndicator, beginGroupTurn,
+    } });
+    await runtime.generateGroupWrapper(false, 'normal', {});
+    expect(runGroupSceneDirector).toHaveBeenCalledTimes(1);
+    expect(beginGroupTurn).toHaveBeenCalledWith(expect.objectContaining({ directorReason: 'Mira holds the map.' }));
+    expect(submitRoleplayGroupTurn).toHaveBeenCalledWith(expect.objectContaining({
+        groupId: 'group-1', forcedAvatars: ['mira.png', 'nova.png'], directorReason: 'Mira holds the map.',
+    }));
+    expect(setGroupTypingIndicator).toHaveBeenCalledWith('Mira', 'Mira holds the map.');
+});
+
+test('a group turn with a Narrator speaking goes to the server like any other turn', async () => {
+    const routing = { prefersServerReplies: () => true, requiresServerReply: jest.fn(async () => false) };
+    const { runtime, submitRoleplayGroupTurn } = groupWrapperHarness({ routing, overrides: {
+        getGroupMemberRole: () => 'narrator',
+    } });
+    await runtime.generateGroupWrapper(false, 'normal', {});
+    expect(submitRoleplayGroupTurn).toHaveBeenCalledWith(expect.objectContaining({
+        groupId: 'group-1', forcedAvatars: ['nova.png'], directorReason: '',
+    }));
+});
+
 test('an explicit group background request keeps its server path without a page capture', async () => {
     const groupPagePromptsBlocked = jest.fn(async () => true);
     const { runtime, submitRoleplayGroupTurn } = groupWrapperHarness({ workflowModule: { groupPagePromptsBlocked } });
