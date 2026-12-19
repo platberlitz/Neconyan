@@ -8,9 +8,25 @@ import { buildGroupSpeakerStops, buildOwnLinesReminder, getGroupActivationStrate
 import { buildNarratorReminder, getGroupMemberRole } from '../../public/scripts/group-chat-roles.js';
 import { getListRotateNextAvatar, getMemberChattiness } from '../../public/scripts/group-chat-options.js';
 import { MAX_DIRECTOR_REASON_LENGTH } from '../../public/scripts/group-chat-turn-state.js';
+import { captureChatProfile } from './profiles.js';
 
 const invalid = message => { throw roleplayError('ROLEPLAY_WORKFLOW_INVALID', message, 409); };
 const MAX_SPEAKERS = 64;
+
+/** A member's saved Chat Completion profile, frozen for this turn; never a silent fallback to the chat's connection. */
+function memberConnection(directories, group, avatar, name) {
+    const profileId = group.member_profiles?.[avatar];
+    if (profileId === undefined || profileId === null || profileId === '') return null;
+    if (typeof profileId !== 'string' || profileId.length > 256) invalid('A saved group connection profile is invalid.');
+    let binding;
+    try {
+        binding = captureChatProfile(directories, profileId.trim());
+    } catch (error) {
+        invalid(`${name}'s connection profile is unavailable: ${error?.message || 'it could not be read.'} Pick another profile or the chat's connection.`);
+    }
+    if (binding.backend === 'text') invalid(`${name}'s connection profile uses Text Completion. Member profiles need Chat Completion.`);
+    return { kind: 'profile', ...binding };
+}
 
 function draw(random) {
     const value = random();
@@ -173,12 +189,13 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
             const narrator = getGroupMemberRole(group, { avatar, data: cards.get(avatar).card.data }) === 'narrator';
             const ownLines = memberNames.length && !narrator ? getOtherMemberNames(memberNames, name) : [];
             const stops = ownLines.length ? buildGroupSpeakerStops(group, memberNames, name) : [];
-            const modelOverride = group.member_models?.[avatar] ?? '';
+            const connection = memberConnection(base.directories, group, avatar, name);
+            const modelOverride = connection ? '' : group.member_models?.[avatar] ?? '';
             if (typeof modelOverride !== 'string' || modelOverride.length > 256) invalid('A saved group model override is invalid.');
             // Only the first speaker can answer a line they missed; each later one answers the reply before them.
             const hears = index === 0 && effect === 'append' && group.hear_reply_target !== false
                 ? savedGroupReplyTarget(saved.records, avatar) : null;
-            return { avatar, name, modelOverride: modelOverride.trim(),
+            return { avatar, name, modelOverride: modelOverride.trim(), ...(connection ? { connection } : {}),
                 contextPrompt: [narrator ? '' : contextPrompt(name, targetName), sceneLine].filter(Boolean).join('\n'),
                 audience: savedGroupReplyAudience(metadata, group.members, avatar),
                 ...(whisperNames.length ? { whisper: whisperNames } : {}), ...(hears !== null ? { hears } : {}),

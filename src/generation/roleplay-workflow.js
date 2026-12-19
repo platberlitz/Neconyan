@@ -68,6 +68,10 @@ export function captureRoleplayWorkflowRequest(base, account, source, { avatar, 
     const group = source.locator.group ? captureRoleplayGroupSpeakers(base, account, source,
         { effect, forcedAvatars, selectedSpeakerAvatar, random, generationId, directorReason }) : null;
     if (group && group.speakers.length > MAX_TURNS) throw error('The saved group needs more bounded speaker turns.', 'ROLEPLAY_WORKFLOW_CAPACITY');
+    const profiled = group?.speakers.find(speaker => speaker.connection);
+    if (profiled && binding.backend && binding.backend !== 'chat') {
+        throw error(`${profiled.name} has their own connection profile, which needs the chat on Chat Completion. Switch the chat's API or pick the chat's connection for this member.`, 'ROLEPLAY_WORKFLOW_INVALID');
+    }
     const selectedAvatar = group?.speakers[0]?.avatar ?? avatar;
     if (source.locator.group ? avatar && avatar !== selectedAvatar : avatar !== source.locator.avatar) {
         throw error('The selected speaker differs from the protected source.', 'ROLEPLAY_WORKFLOW_INVALID');
@@ -192,6 +196,8 @@ function childRequest(job, turn = 0, history = [], lineage = null, decision = nu
         ...(request.stream !== undefined ? { stream: request.stream } : {}),
         characterName: worldInfo.speakerNames.character, worldInfo, messages: [],
         ...(speaker?.modelOverride ? { modelOverride: speaker.modelOverride } : {}),
+        // A member's own profile sends the request; the prompt still follows the chat's binding.
+        ...(speaker?.connection ? { connectionBinding: speaker.connection } : {}),
         // Chat Completion stops at the other members' lines, as the page does; Text Completion keeps its own name stops.
         ...(speaker?.stops?.length && (!request.binding.backend || request.binding.backend === 'chat') ? { ephemeralStops: speaker.stops } : {}),
         workflowCandidate: candidate };
