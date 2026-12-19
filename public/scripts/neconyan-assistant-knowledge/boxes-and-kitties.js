@@ -68,8 +68,8 @@ export default [
             bk + 'views/workshop-backgrounds.js',
             bk + 'views/hall.js',
         ],
-        anchors: ['Lorebooks (optional)', 'Web Search (optional)', 'Default campaign Web Search', 'Art Packs', 'Use downloaded art', 'Draw the first scene (Quick Image Gen)', 'Create missing art as I play (up to 4 images, never delays turns)', 'Workshop', 'Backgrounds', 'Generate scene background'],
-        content: 'Before starting a campaign you can attach Lorebooks (optional) for world background and choose Web Search (optional) to let the narrator check real-world facts (you can also set Default campaign Web Search and whether spoken lines wake lore entries in Table Studio). Art Packs, now the Packs tab inside the Workshop (open Workshop from the Hall, the table menu or Table Studio; it replaced the old Sprite & Background Studio), downloads optional chapter scene and portrait collections for bundled genres, and Use downloaded art matches installed pack backgrounds and portraits by default (untick it in setup to opt out). Optional Quick Image Gen automation (Draw the first scene (Quick Image Gen), which never redraws Beau, Bella or Mecha-Kris, and Create missing art as I play (up to 4 images, never delays turns)) fills missing art only in a background queue capped at 4 images per campaign without blocking turns. In a running campaign the Workshop Backgrounds tab can Generate scene background, upload your own picture and adjust its framing.',
+        anchors: ['Lorebooks (optional)', 'Web Search (optional)', 'Default campaign Web Search', 'Art Packs', 'Use downloaded art', 'Draw the first scene (Quick Image Gen)', 'Create missing art as I play (up to 4 backgrounds plus up to 3 sprite expressions per turn; uses your Quick Image Gen provider, never delays turns)', 'Workshop', 'Backgrounds', 'Generate scene background'],
+        content: 'Before starting, attach Lorebooks (optional) or Web Search (optional) (plus Default campaign Web Search and spoken-line lore in Table Studio). Art Packs, now the Packs tab inside the Workshop (it replaced the old Sprite & Background Studio), downloads chapter art; Use downloaded art matches pack art by default. Quick Image Gen automation (Draw the first scene (Quick Image Gen), never redrawing house GMs, and Create missing art as I play (up to 4 backgrounds plus up to 3 sprite expressions per turn; uses your Quick Image Gen provider, never delays turns)) caps backgrounds at 4 per campaign and draws missing requested sprite expressions (Library first, up to 3 new per turn separately) without blocking turns. Workshop sprites read server-sourced Persona, Note, card and NPC descriptions; Backgrounds can Generate scene background, upload and frame art.',
     },
     {
         id: 'bk.streaming-roles-delete',
@@ -191,7 +191,7 @@ export default [
     {
         id: 'bk.gm-outfits',
         title: 'Boxes & Kitties: Game Master genre outfits and the Workshop outfit generator',
-        keys: ['Match GM outfit to genre', 'GM genre outfit', 'GM genre outfits', 'Game Master outfit', 'Game Master genre outfit', 'Generate genre outfit', 'Download genre pack', 'Use downloaded outfit', 'Use saved outfit', 'Restore my GM art', 'butler outfit', 'Cyberpunk outfit'],
+        keys: ['Match GM outfit to genre', 'wear a genre outfit', 'genre outfit', 'GM genre outfit', 'GM genre outfits', 'Game Master outfit', 'Game Master genre outfit', 'Generate genre outfit', 'Download genre pack', 'Use downloaded outfit', 'Use saved outfit', 'Restore my GM art', 'butler outfit', 'Cyberpunk outfit'],
         sources: [
             bk + 'views/setup.js',
             bk + 'views/workshop-person.js',
@@ -230,14 +230,15 @@ export default [
     {
         id: 'bk.setup-generate-surprise',
         title: 'Boxes & Kitties: Generate in Make your own scenario, Surprise Me briefs and main characters',
-        keys: ['Make your own scenario', 'Generate a scenario field', 'Generate button in the scenario editor', 'Use suggestion', 'Generated suggestion', 'Surprise Me brief', 'What kind of world, fandom or premise do you want?', 'Any / Custom world', 'Use an offline adventure', 'surprise from a fandom', 'Main character', 'main characters', 'three main characters', 'start with my characters in the party'],
+        keys: ['Make your own scenario', 'Generate a scenario field', 'Generate button in the scenario editor', 'Use suggestion', 'Generated suggestion', 'Surprise Me brief', 'What kind of world, fandom or premise do you want?', 'Any / Custom world', 'Use an offline adventure', 'surprise from a fandom', 'Main character', 'main characters', 'three main characters', 'unlimited main characters', 'more than three main characters', 'start with my characters in the party', 'starting ally', 'Starts with:'],
         sources: [
             bk + 'views/scenario-editor.js',
             bk + 'views/surprise-panel.js',
             bk + 'components/cast-picker.js',
+            bk + 'views/scenario-gallery.js',
         ],
-        anchors: ['Generate', 'Generate uses your current connection.', 'Generated suggestion', 'Use suggestion', 'Discard', 'What kind of world, fandom or premise do you want?', 'Any / Custom world', 'Random genre', 'Use an offline adventure', 'Retry', 'Main character', 'Guest'],
-        content: 'In Make your own scenario every field, from Title and Pitch to Places and People, has a small Generate button. Generate uses your current connection: it reads the other fields and drafts only that one, shows it as a Generated suggestion you can edit, and nothing changes until you tap Use suggestion (or Discard). Tap Stop while it works to cancel. If the model fails you see its real error with Retry. On the Surprise Me tab you can type What kind of world, fandom or premise do you want? (up to 2,000 characters), such as a harbour mystery in Liyue; pick Any / Custom world, where the model chooses the closest built-in rules set, or let a random one be drawn. While the Surprise Me tab is open, Lorebooks (optional) and the library character drawer sit right there, so the surprise respects attached lore and writes your chosen characters in. Mark up to three characters as Main character (two when the Game Master joins the party): they join your party as playable members from the first turn, while everyone else stays a rotating Guest. If a brief cannot be written, your brief stays in the box with the real error, Retry and Use an offline adventure, which draws a classic surprise from the built-in tables instead.',
+        anchors: ['Generate', 'Generate uses your current connection.', 'Generated suggestion', 'Use suggestion', 'Discard', 'What kind of world, fandom or premise do you want?', 'Any / Custom world', 'Random genre', 'Use an offline adventure', 'Retry', 'Main character', 'Guest', 'Starts with:'],
+        content: 'In Make your own scenario every field has a small Generate button that reads the other fields and drafts a Generated suggestion you can edit; nothing changes until you tap Use suggestion (or Discard). On the Surprise Me tab, type What kind of world, fandom or premise do you want? (up to 2,000 characters), pick Any / Custom world or Random genre, and attach Lorebooks (optional) or library characters right there; if a brief fails, Retry or Use an offline adventure stays available. Bundled scenario cards preview any Act 1 ally under Starts with:. Mark as many library characters as Main character as you like: every main character travels in the story from turn 1, while Guests rotate in automatically. Above three main characters a warning notes the higher prompt token cost and recommends a state-of-the-art model; in battle, three allies fight beside you while the rest wait at camp, swappable at act breaks.',
     },
     {
         id: 'bk.sound-packs',
@@ -383,6 +384,30 @@ export default [
         ],
         anchors: ['Talk', 'Patience', 'Show an item', 'Leave', 'Banter', 'New', 'Thinking', 'Dialogue replies', 'Written', 'Quick', 'Written asks the storyteller for each reply in a talk. Quick shows the prepared reply at once.', 'Save once', 'in_dialogue', '{name} does not follow.'],
         content: 'With adventure rules on, someone present who has something to say gets a Talk chip with their name above the choice plaques (up to three, never in a Battle or a finale). A conversation costs one turn however long it runs. The conversation view shows the person, a Patience row of pips (two to five) and up to four line plaques. Ask and Tell lines spend one pip; a Tell line appears only after you learn its fact elsewhere, and New marks a line you have not seen. Banter lines are jokes that cost nothing, at most two per person. A line with odds plays the grand roll like a choice card. Show an item opens your bag: the right item costs nothing and can move a lead on, a wrong one costs a pip and earns a refusal. A typed line that matches nothing costs a pip with no roll (the person does not follow). The talk ends when you press Leave, when patience runs out, when a lead is solved or when nothing is left to say; the Game Master then narrates the wrap-up. Saves are refused while talking: Save once stays greyed out until the talk ends. In Table Studio, Story & prose, Dialogue replies picks Written (the default: the storyteller writes each reply, shown with Thinking while it arrives) or Quick (the prepared reply at once, with no model call).',
+    },
+    {
+        id: 'bk.campaign-length-edit',
+        title: 'Boxes & Kitties: changing Campaign length mid-campaign, expressions and battle banter',
+        keys: ['Campaign length', 'change campaign length', 'edit campaign length', 'mid-campaign length', 'Short Standard Long Epic', 'past the new turn cap', 'Feral rerolls', 'varied expressions', '12 expressions', 'battle banter', 'battle dialogue'],
+        sources: [
+            bk + 'components/story-controls.js',
+            bk + 'views/table-studio.js',
+            bk + 'views/table-side.js',
+        ],
+        anchors: ['Campaign length', 'Story & prose', 'Between turns only', 'Sealed in the archive.'],
+        content: 'During an active campaign, Table Studio (Notes tab, Story & prose) includes Campaign length alongside Turn length and Dialogue depth. You can switch between Short, Standard, Long and Epic between turns only (never mid-turn, during battle or talk, or on a sealed campaign). Frozen starting terms and hashes stay intact: the change is logged as a live override, shrinking never causes an instant Doom loss or act completion (a clear warning appears when you are past the new turn cap), and spent Feral rerolls stay spent rather than refilling if you toggle lengths. Story, dialogue, opening, epilogue and battle prompts encourage nuanced expressions across the 12 supported faces and brief in-character banter from standing fighters.',
+    },
+    {
+        id: 'bk.desktop-casebook-scroll',
+        title: 'Boxes & Kitties: scrolling desktop Casebook Column',
+        keys: ['desktop Casebook Column', 'Casebook Column layout', 'scroll the story on desktop', 'Casebook Column scroll', 'Casebook scroll', 'cannot scroll Casebook', 'Casebook Column choices', 'Casebook Column prose', 'Casebook reading'],
+        sources: [
+            bk + 'views/table.js',
+            bk + 'views/table-studio.js',
+            bk + 'shared/ui-schema.js',
+        ],
+        anchors: ['Casebook Column', 'Book pages', 'Classic scroll'],
+        content: 'In the desktop Casebook Column layout, the narrow reading column scrolls independently beside the fixed portrait stage. Move the pointer over the Casebook prose or choices pane and scroll with the mouse wheel, trackpad or keyboard Page Down/Space keys to reach choices and earlier beats in Classic scroll, or switch Reading flow to Book pages in Table Studio to step through one beat at a time.',
     },
     {
         id: 'bk.leads-hints',
