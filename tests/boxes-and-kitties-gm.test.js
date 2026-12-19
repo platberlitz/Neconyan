@@ -149,6 +149,25 @@ describe('Boxes & Kitties house Game Masters', () => {
         }
     });
 
+    it('keeps every house GM\'s sample lines in the rendered voice, and Mecha-Kris\'s casual cadence', () => {
+        for (const id of ['beau', 'bella', 'mecha-kris']) {
+            const sheet = HOUSE_GMS[id].voiceSheet;
+            const rendered = renderVoiceSheet(sheet);
+            expect(rendered).toContain('Sample lines:');
+            for (const line of sheet.sampleLines) expect(rendered).toContain(`- ${line}`);
+        }
+        const mecha = HOUSE_GMS['mecha-kris'].voiceSheet;
+        expect(mecha.register).toMatch(/blunt/);
+        expect(mecha.register).toMatch(/casual contractions/);
+        expect(mecha.humour).toMatch(/deadpan, obviously absurd claims about himself/);
+        expect(mecha.humour).toMatch(/never lies about rules or odds/);
+        expect(mecha.onPlayerSuccess).toMatch(/genuine hype/);
+        expect(mecha.kaomoji).toBe('none');
+        for (const line of [...mecha.sampleLines, ...mecha.calloutLines, ...mecha.speechNudges]) {
+            expect(line).not.toMatch(/\b(?:do not|does not|is not|I am|That is)\b/);
+        }
+    });
+
     it('hashes packs stably and differently per GM', () => {
         expect(packHash(HOUSE_GMS.beau)).toMatch(/^[0-9a-f]{64}$/);
         expect(packHash(HOUSE_GMS.beau)).toBe(packHash(structuredClone(HOUSE_GMS.beau)));
