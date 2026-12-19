@@ -14,7 +14,7 @@ import {
     shortfallErrors,
     shortfallOf,
 } from '../src/boxes-and-kitties/narrative-policy.js';
-import { NARRATION_LIMITS, parseNarration } from '../src/boxes-and-kitties/prompts/narration-format.js';
+import { NARRATION_CEILING_CHARS, NARRATION_LIMITS, parseNarration } from '../src/boxes-and-kitties/prompts/narration-format.js';
 import { STORY_DEFAULTS, isStoryPatchValid, normaliseStorySettings } from '../src/boxes-and-kitties/prompts/story-controls.js';
 import { BK_OUTPUT_FLOOR, createStepContext, runBkModelStep } from '../src/boxes-and-kitties/run-step.js';
 import { PLAIN_VOICE } from '../src/boxes-and-kitties/prompts/voice.js';
@@ -89,8 +89,9 @@ test('20 back-and-forths mean 20 full exchanges and at least 40 spoken lines', (
     // A dialogue floor raises a conflicting word target: 20 exchanges x 20 words.
     assert.equal(policy.targetWords, 400);
     assert.deepEqual([...policy.wordRange], [320, 480]);
-    assert.equal(policy.maxChars, Math.max(2250, (400 * 12) + (40 * 20)));
-    assert.equal(policy.maxLines, 128);
+    // Length is asked for in the prompt; the parser only keeps a runaway guard.
+    assert.equal(policy.maxChars, NARRATION_CEILING_CHARS);
+    assert.equal(policy.maxLines, NARRATION_CEILING_CHARS);
     const text = policyInstruction(policy);
     assert.match(text, /Write about 400 words\./);
     assert.match(text, /at least 20 complete exchanges/);
@@ -99,21 +100,20 @@ test('20 back-and-forths mean 20 full exchanges and at least 40 spoken lines', (
     assert.ok(Object.isFrozen(policy));
 });
 
-test('standard pace keeps the old limits and the longest turn stays under 24,000 characters', () => {
+test('every pace shares the runaway guard instead of a per-length character cut', () => {
     const standard = narrativePolicy({ kind: 'turn', story: STORY_DEFAULTS });
     assert.equal(standard.custom, false);
     assert.equal(standard.targetWords, null);
     assert.equal(standard.maxChars, NARRATION_LIMITS.maxChars);
-    assert.equal(standard.maxLines, Infinity);
+    assert.equal(standard.maxLines, NARRATION_CEILING_CHARS);
     assert.equal(lengthPhrase(standard), 'about 120 to 200 words');
     assert.equal(policyInstruction(standard), '');
     const huge = narrativePolicy({ kind: 'turn', story: { targetWords: 1600, minExchanges: 30 } });
     assert.equal(huge.targetWords, 1600);
-    assert.equal(huge.maxChars, (1600 * 12) + (40 * 30));
-    assert.ok(huge.maxChars <= 24000);
+    assert.equal(huge.maxChars, NARRATION_CEILING_CHARS);
     const concise = narrativePolicy({ kind: 'opening', story: { targetWords: 100 } });
     assert.equal(lengthPhrase(concise), 'about 100 words');
-    assert.equal(concise.maxChars, 2250);
+    assert.equal(concise.maxChars, NARRATION_CEILING_CHARS);
     // Battle rounds and the epilogue keep their own pace.
     assert.equal(narrativePolicy({ kind: 'battle', story: { targetWords: 800, minExchanges: 20 } }).custom, false);
     assert.equal(narrativePolicy({ kind: 'epilogue', story: { targetWords: 800 } }).custom, false);
@@ -123,7 +123,7 @@ test('standard pace keeps the old limits and the longest turn stays under 24,000
     assert.equal(piece.minExchanges, 6);
 });
 
-test('Write for me reads legacy booleans and caps lines per mode', () => {
+test('Write for me reads legacy booleans and only Off removes player lines', () => {
     assert.deepEqual([...PERSONA_MODES], ['off', 'brief', 'full']);
     assert.equal(personaModeOf({ writeForPlayer: true }), 'brief');
     assert.equal(personaModeOf({ writeForPlayer: false }), 'off');
@@ -137,8 +137,8 @@ test('Write for me reads legacy booleans and caps lines per mode', () => {
     assert.equal(off.playerLineLimit, 0);
     assert.equal(brief.playerLineLimit, NARRATION_LIMITS.playerLinesPerTurn);
     assert.equal(brief.playerLineChars, NARRATION_LIMITS.playerLineChars);
-    assert.equal(full.playerLineLimit, 14);
-    assert.equal(full.playerLineChars, 600);
+    assert.equal(full.playerLineLimit, NARRATION_LIMITS.playerLinesPerTurn);
+    assert.equal(full.playerLineChars, NARRATION_LIMITS.playerLineChars);
     assert.equal(full.allowInteriority, true);
     assert.match(policyInstruction(full), /co-protagonist/);
     assert.match(policyInstruction(full), /never invent a roll, a success, an attack result, a cost/);
@@ -146,7 +146,7 @@ test('Write for me reads legacy booleans and caps lines per mode', () => {
     assert.equal(narrativePolicy({ kind: 'epilogue', personaMode: 'full' }).personaMode, 'brief');
     assert.deepEqual(parseLimitsFor({ kind: 'turn', writeForPlayer: true }), {
         maxChars: NARRATION_LIMITS.maxChars,
-        maxLines: Infinity,
+        maxLines: NARRATION_CEILING_CHARS,
         playerLinesPerTurn: NARRATION_LIMITS.playerLinesPerTurn,
         playerLineChars: NARRATION_LIMITS.playerLineChars,
     });
@@ -183,11 +183,13 @@ test('story settings keep turn length and reject fractions, strings and out-of-r
     }
 });
 
-test('the parser honours the policy line caps instead of the old 1800 character cut', () => {
+test('the parser keeps every beat of a long reply instead of the old 1800 character cut', () => {
     const text = `@narrate:${reply(30, { pc: 8 })}`;
+    assert.ok(text.length > 1800);
     const brief = parseNarration(text, { speakers: SPEAKERS, names: { beau: 'Beau', mina: 'Mina' }, writeForPlayer: true });
-    assert.ok(brief.flags.includes('too-long'));
-    assert.ok(brief.flags.includes('pc-over-limit'));
+    assert.equal(brief.flags.includes('too-long'), false);
+    assert.equal(brief.flags.includes('pc-over-limit'), false);
+    assert.equal(brief.lines.filter(line => line.tag === 'player').length, 8);
     const policy = narrativePolicy({ kind: 'turn', story: { minExchanges: 30 }, personaMode: 'full' });
     const full = parseNarration(text, {
         speakers: SPEAKERS,

@@ -93,13 +93,18 @@ describe('parseNarration', () => {
         expect(EXPRESSIONS).toHaveLength(12);
     });
 
-    it('drops asides over the limit and kaomoji outside asides', () => {
+    it('keeps every aside by default, honours an explicit aside limit and drops kaomoji outside asides', () => {
         const parsed = parseNarration('@narrate: You step in (・_・;) quietly.\n@aside: One.\n@aside: Two.', { speakers: SPEAKERS });
         expect(parsed.lines).toEqual([
             { tag: 'narrate', text: 'You step in quietly.' },
             { tag: 'aside', text: 'One.' },
+            { tag: 'aside', text: 'Two.' },
         ]);
-        expect(parsed.flags).toEqual(expect.arrayContaining(['kaomoji', 'aside-over-limit']));
+        expect(parsed.flags).toContain('kaomoji');
+        expect(parsed.flags).not.toContain('aside-over-limit');
+        const limited = parseNarration('@narrate: You step in.\n@aside: One.\n@aside: Two.', { speakers: SPEAKERS, asidesPerTurn: 1 });
+        expect(limited.lines.filter(line => line.tag === 'aside')).toHaveLength(1);
+        expect(limited.flags).toContain('aside-over-limit');
         const none = parseNarration('@narrate: Fine.\n@aside: Oh dear (・_・;)', { kaomoji: 'none' });
         expect(none.lines[1].text).toBe('Oh dear');
     });
@@ -164,12 +169,12 @@ describe('parseNarration', () => {
             { tag: 'say', speaker: 'npc-mira', expression: 'neutral', text: 'Something moved by the pilings.' },
         ]);
     });
-    it('parses @say pc into player lines only when writeForPlayer is on, enforcing limits and echo drop', () => {
+    it('parses @say pc into player lines only when writeForPlayer is on, keeping every line whole and dropping echoes', () => {
         const text = [
             '@narrate: Rain rattles against the shutters.',
             '@say pc (thinking): "Hold the lantern higher."',
             '@say pc (pleased): "Not a step further."',
-            '@say pc (grim): "Third line should drop."',
+            '@say pc (grim): "Third line stays too."',
         ].join('\n');
         const off = parseNarration(text, { speakers: SPEAKERS, writeForPlayer: false });
         expect(off.lines.every(line => line.tag !== 'player')).toBe(true);
@@ -178,8 +183,12 @@ describe('parseNarration', () => {
         expect(on.lines.filter(line => line.tag === 'player')).toEqual([
             { tag: 'player', speaker: 'pc', expression: 'thinking', text: '"Hold the lantern higher."' },
             { tag: 'player', speaker: 'pc', expression: 'pleased', text: '"Not a step further."' },
+            { tag: 'player', speaker: 'pc', expression: 'grim', text: '"Third line stays too."' },
         ]);
-        expect(on.flags).toContain('pc-over-limit');
+        expect(on.flags).not.toContain('pc-over-limit');
+        const limited = parseNarration(text, { speakers: SPEAKERS, writeForPlayer: true, playerLinesPerTurn: 2 });
+        expect(limited.lines.filter(line => line.tag === 'player')).toHaveLength(2);
+        expect(limited.flags).toContain('pc-over-limit');
 
         const echoed = parseNarration(
             '@narrate: The door creaks.\n@say pc: "Hold the boat!"\n@say pc (worried): "Watch the pier."',
@@ -195,7 +204,8 @@ describe('parseNarration', () => {
             { speakers: SPEAKERS, writeForPlayer: true },
         );
         const pcLine = clipped.lines.find(line => line.tag === 'player');
-        expect(pcLine.text.length).toBeLessThanOrEqual(200);
+        expect(pcLine.text).toBe(`"${'word '.repeat(60)}"`);
+        expect(pcLine.text.length).toBeGreaterThan(200);
     });
 
     it('parses NPC asides with speaker + expression, reversed form, separate GM/NPC caps, dead/unknown/pc guards, and round-trips cleanly', () => {
@@ -203,7 +213,7 @@ describe('parseNarration', () => {
             '@narrate: Rain rattles the brass lantern over the pier.',
             '@aside: Bold choice, checking the latch in a gale.',
             '@aside npc-mira (smug): Nobody remembers the cellar bolt.',
-            '@aside (worried) Mira: Second character aside should be capped.',
+            '@aside (worried) Mira: Second character aside stays.',
             '@aside ghost (grim): Unknown speaker demotes to narrate.',
             '@aside npc-hob (grim): Dead speaker drops.',
             '@aside pc (wry): Player aside only when writeForPlayer is on.',
@@ -217,11 +227,12 @@ describe('parseNarration', () => {
         expect(parsed.ok).toBe(true);
         expect(parsed.flags).toContain('aside-unknown-speaker');
         expect(parsed.flags).toContain('dead-speaker');
-        expect(parsed.flags).toContain('aside-over-limit');
+        expect(parsed.flags).not.toContain('aside-over-limit');
         expect(parsed.lines).toEqual([
             { tag: 'narrate', text: 'Rain rattles the brass lantern over the pier.' },
             { tag: 'aside', text: 'Bold choice, checking the latch in a gale.' },
             { tag: 'aside', speaker: 'npc-mira', expression: 'smug', text: 'Nobody remembers the cellar bolt.' },
+            { tag: 'aside', speaker: 'npc-mira', expression: 'worried', text: 'Second character aside stays.' },
             { tag: 'narrate', text: 'Unknown speaker demotes to narrate.' },
         ]);
 

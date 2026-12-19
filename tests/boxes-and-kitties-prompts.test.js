@@ -342,7 +342,7 @@ describe('budget trimming', () => {
         expect(off.messages[0].content).not.toContain('Persona voice is on.');
         expect(on.messages[0].content).toContain('Persona voice is on.');
         expect(on.messages[0].content).toContain('@say pc (expression): "words"');
-        expect(on.messages[1].content).toContain('You may add at most one further short line for Pip as @say pc.');
+        expect(on.messages[1].content).toContain('You may add further short lines for Pip as @say pc.');
         expect(off.messages[1].content).toContain('Do not repeat them and do not write new words for Pip.');
         const structOn = compile('choices', { writeForPlayer: true });
         expect(structOn.messages[0].content).not.toContain('Persona voice is on.');

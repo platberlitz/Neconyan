@@ -112,14 +112,20 @@ export function normaliseExpression(raw, fallback = 'neutral') {
     return fallback;
 }
 
+// The 16,384-token output floor holds about this many characters. It is a
+// runaway guard, not a length target: length comes from the turn length
+// setting and the prompt, so a normal reply is never cut. Finite so it
+// survives JSON in saved policies (Infinity would serialise to null).
+export const NARRATION_CEILING_CHARS = 65536;
+
 export const NARRATION_LIMITS = Object.freeze({
     minChars: 60,
-    maxChars: 1800,
+    maxChars: NARRATION_CEILING_CHARS,
     epitaphChars: 120,
-    asidesPerTurn: 1,
-    characterAsidesPerTurn: 1,
-    playerLinesPerTurn: 2,
-    playerLineChars: 200,
+    asidesPerTurn: NARRATION_CEILING_CHARS,
+    characterAsidesPerTurn: NARRATION_CEILING_CHARS,
+    playerLinesPerTurn: NARRATION_CEILING_CHARS,
+    playerLineChars: NARRATION_CEILING_CHARS,
 });
 
 function normaliseForEcho(text) {
@@ -345,7 +351,7 @@ export function parseNarration(text, options = {}) {
         newSpeakers = false,
         playerLinesPerTurn = NARRATION_LIMITS.playerLinesPerTurn,
         playerLineChars = NARRATION_LIMITS.playerLineChars,
-        maxLines = Infinity,
+        maxLines = NARRATION_CEILING_CHARS,
     } = options;
     const hostSpeakers = new Set(Array.isArray(hostSpeakerIds) ? hostSpeakerIds : []);
     const flags = [];

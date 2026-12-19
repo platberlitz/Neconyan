@@ -56,7 +56,7 @@ function agencyLine(writeForPlayer, personaMode) {
         return 'Write the player character as a co-protagonist: their speech MUST use @say pc (expression):, their actions and inner thought go in @narrate:; NEVER quote the player character speaking inside @narrate:, and never invent a roll, a success, a cost or a new attempt for them, commit them to the next choice, or contradict what they chose or spoke.';
     }
     return writeForPlayer
-        ? 'Player character speech MUST use @say pc (expression): (at most two brief lines, colour only); NEVER quote the player character speaking inside @narrate: or attribute their words to the Game Master, and never decide their actions, invent new attempts, or contradict what they chose or spoke.'
+        ? 'Player character speech MUST use @say pc (expression): (brief lines, colour only); NEVER quote the player character speaking inside @narrate: or attribute their words to the Game Master, and never decide their actions, invent new attempts, or contradict what they chose or spoke.'
         : 'Leave the player character\'s dialogue, decisions, unchosen actions, and inner monologue to the player; NEVER quote the player character speaking inside @narrate: or attribute their words to the Game Master, and narrate only what they chose and how the scene answers it.';
 }
 

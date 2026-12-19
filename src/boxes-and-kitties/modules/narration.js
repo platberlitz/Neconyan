@@ -10,8 +10,8 @@ const FORMAT = [
     'Write every line with a tag:',
     '@narrate: or @narrate (expression): story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a line spoken by someone in the PRESENT list (or @say pc for the player character only when permitted below)',
-    '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
-    '@aside speakerId (expression): an optional brief mutter, whisper, or aside from someone in the PRESENT list (at most one)',
+    '@aside: or @aside (expression): one short remark in your own Game Master voice, used sparingly',
+    '@aside speakerId (expression): an optional brief mutter, whisper, or aside from someone in the PRESENT list (sparingly)',
     EXPRESSION_GUIDANCE,
     'Example:',
     '@narrate (thinking): The lock gives with a click that sounds far too loud. Then the floor gives as well.',
@@ -28,7 +28,7 @@ function task(ctx, policy) {
             ? `Short paragraphs, ${lengthPhrase(policy)} in total. Stop at the moment the next decision is needed.`
             : 'Two to four short paragraphs, about 120 to 200 words. Stop at the moment the next decision is needed.',
         FORMAT,
-        ctx?.writeForPlayer && policy?.personaMode !== 'full' ? '@say pc (expression): an optional short spoken line or brief reaction for the player character (at most two, colour only, never choosing or attempting an action)' : '',
+        ctx?.writeForPlayer && policy?.personaMode !== 'full' ? '@say pc (expression): an optional short spoken line or brief reaction for the player character (sparingly, colour only, never choosing or attempting an action)' : '',
         STAGE_PROP_INSTRUCTION,
         ctx?.story?.styledObjects === false ? '' : PROP_DESIGN_INSTRUCTION,
     ].filter(Boolean);

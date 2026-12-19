@@ -12,7 +12,7 @@ function task(ctx) {
             ? 'Write every line with a tag: @narrate: or @narrate (expression): for story text (never quote the player character speaking inside @narrate:), @say speakerId (expression): for a present character.'
             : 'Write every line with a tag: @narrate: or @narrate (expression): for story text (never quote the player character speaking inside @narrate:), @say speakerId (expression): for a present character, @aside (expression): for one remark in your own Game Master voice, and @aside speakerId (expression): for an optional quiet aside from a present character (example: @aside npc-bren (pleased): We made it after all.).',
         EXPRESSION_GUIDANCE,
-        ctx?.writeForPlayer && !ctx.death ? 'Player character speech MUST use @say pc (expression): (at most two short lines, colour only).' : 'Do not write spoken dialogue for the player character.',
+        ctx?.writeForPlayer && !ctx.death ? 'Player character speech MUST use @say pc (expression): (short lines, colour only).' : 'Do not write spoken dialogue for the player character.',
         'Finish with one last line that starts @epitaph: and holds a single short sentence for the record.',
     ].filter(Boolean).join('\n');
 }

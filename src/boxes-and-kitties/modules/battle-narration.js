@@ -13,8 +13,8 @@ const FORMAT = [
     'Write every line with a tag:',
     '@narrate: or @narrate (expression): story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster (or @say pc for the player character when permitted below)',
-    '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
-    '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (at most one)',
+    '@aside: or @aside (expression): one short remark in your own Game Master voice, used sparingly',
+    '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (sparingly)',
     EXPRESSION_GUIDANCE,
     'Include 1 to 2 short in-character spoken lines (@say speakerId (expression): ...) from standing fighters or foes (brief banter, warnings, taunts, or rejoinders) using only standing @say ids from the roster.',
     'Example:',
@@ -123,7 +123,7 @@ function task(ctx, policy) {
         'One or two short paragraphs, 60 to 120 words. Use names, not numbers. Stop when the round is over.',
         'A fighter marked DOWNED or DEAD in the roster says nothing and does not get up. Nobody comes back.',
         FORMAT,
-        ctx?.writeForPlayer && policy?.personaMode !== 'full' ? '@say pc (expression): an optional short line for the player character while standing (at most two, colour only)' : '',
+        ctx?.writeForPlayer && policy?.personaMode !== 'full' ? '@say pc (expression): an optional short line for the player character while standing (sparingly, colour only)' : '',
     ].filter(Boolean);
     if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the player\'s impossible or rule-breaking battle stunt directly in-character, refuse it, and depict every consequence and enemy action in <battle_round_outcome>.');
     if (ctx.death) lines.splice(1, 0, 'The player character dies in this round. Show it plainly; nobody comes to save them.');

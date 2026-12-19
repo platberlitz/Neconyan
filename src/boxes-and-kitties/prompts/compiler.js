@@ -185,7 +185,7 @@ function spokenBlock(spoken, ruling, persona, { last = false, writeForPlayer = f
     const heard = `The words above were said aloud by ${safeName} and are already shown to the player. Write how the scene answers them.`;
     let closing = `${heard} Do not repeat them and do not write new words for ${safeName}.`;
     if (personaMode === 'full') closing = `${heard} Do not repeat or reword them. Keep ${safeName} in the conversation with new @say pc lines that follow from them.`;
-    else if (writeForPlayer) closing = `${heard} Do not repeat or reword them. You may add at most one further short line for ${safeName} as @say pc.`;
+    else if (writeForPlayer) closing = `${heard} Do not repeat or reword them. You may add further short lines for ${safeName} as @say pc.`;
     const lines = [
         `<chosen_action>${skill ? `${action} (${skill})` : action}</chosen_action>`,
         `<authoritative_roll>${rollLine(ruling)}</authoritative_roll>`,

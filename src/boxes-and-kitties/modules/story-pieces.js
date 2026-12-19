@@ -14,8 +14,8 @@ const TURN_FORMAT = [
     'Write every line with a tag:',
     '@narrate: or @narrate (expression): story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a line spoken by someone in the PRESENT list (or @say pc for the player character only when permitted below)',
-    '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
-    '@aside speakerId (expression): an optional quiet aside or mutter from a present character (at most one)',
+    '@aside: or @aside (expression): one short remark in your own Game Master voice, used sparingly',
+    '@aside speakerId (expression): an optional quiet aside or mutter from a present character (sparingly)',
     EXPRESSION_GUIDANCE,
 ].join('\n');
 
@@ -23,8 +23,8 @@ const BATTLE_FORMAT = [
     'Write every line with a tag:',
     '@narrate: or @narrate (expression): story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster (or @say pc for the player character when permitted below)',
-    '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
-    '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (at most one)',
+    '@aside: or @aside (expression): one short remark in your own Game Master voice, used sparingly',
+    '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (sparingly)',
     'Include 1 to 2 short in-character spoken lines (@say speakerId (expression): ...) from standing fighters or foes across the exchange (brief banter, warnings, taunts, or rejoinders) using only standing @say ids from the roster.',
     EXPRESSION_GUIDANCE,
 ].join('\n');
@@ -53,7 +53,7 @@ function reactionTask(ctx, policy) {
         'Write Part 1 of 2 (Reaction): show what the player character just did and the immediate result stated in the RULING.',
         size(policy, 'One or two short paragraphs, about 60 to 100 words.', 'Land the immediate physical consequence cleanly and stop before the room settles.'),
         TURN_FORMAT,
-        pcLine(ctx, policy, '@say pc (expression): an optional short reaction for the player character (at most one, colour only, never choosing an action)'),
+        pcLine(ctx, policy, '@say pc (expression): an optional short reaction for the player character (sparingly, colour only, never choosing an action)'),
     ].filter(Boolean);
     if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the player\'s impossible or rule-breaking attempt directly in-character, refuse it, and depict every consequence in MUST SHOW.');
     if (ctx.critical) lines.splice(1, 0, 'This is a critical failure. Make the immediate blow land hard on the page.');
@@ -67,7 +67,7 @@ function continuationTask(ctx, policy) {
         size(policy, 'One or two short paragraphs, about 60 to 100 words.', 'Do not repeat Part 1 or contradict any settled fact in the RULING.'),
         priorPieceBlock(ctx.priorPiece),
         TURN_FORMAT,
-        pcLine(ctx, policy, '@say pc (expression): an optional short spoken line for the player character (at most one, colour only)'),
+        pcLine(ctx, policy, '@say pc (expression): an optional short spoken line for the player character (sparingly, colour only)'),
     ].filter(Boolean);
     return lines.join('\n');
 }
@@ -77,7 +77,7 @@ function openingArrivalTask(ctx, policy) {
         'Write Part 1 of 2 (Arrival): open the story with where the player character stands right now and the immediate sensory setting.',
         size(policy, 'One or two short paragraphs, about 50 to 90 words.', 'Ground it in the premise and setting in the Game Master voice.'),
         TURN_FORMAT,
-        pcLine(ctx, policy, '@say pc (expression): at most one short line for the player character (colour only).'),
+        pcLine(ctx, policy, '@say pc (expression): short lines for the player character, sparingly (colour only).'),
     ].filter(Boolean).join('\n');
 }
 
@@ -87,7 +87,7 @@ function openingSceneTask(ctx, policy) {
         size(policy, 'One or two short paragraphs, about 50 to 90 words.', 'Do not repeat Part 1.'),
         priorPieceBlock(ctx.priorPiece),
         TURN_FORMAT,
-        pcLine(ctx, policy, '@say pc (expression): at most one short line for the player character (colour only).'),
+        pcLine(ctx, policy, '@say pc (expression): short lines for the player character, sparingly (colour only).'),
     ].filter(Boolean).join('\n');
 }
 
@@ -96,7 +96,7 @@ function battleImpactTask(ctx, policy) {
         'Write Part 1 of 2 (Impact): narrate every action in ORDER and depict every MUST SHOW item plainly from the battle_round_outcome block.',
         'One short paragraph, about 40 to 70 words. Include 1 short in-character spoken line (@say speakerId (expression): ...) from a standing fighter or foe when it fits the blow. Use names, not numbers. Fighters marked DOWNED or DEAD stay silent and stay down.',
         BATTLE_FORMAT,
-        pcLine(ctx, policy, '@say pc (expression): optional short line while standing (at most one, colour only)'),
+        pcLine(ctx, policy, '@say pc (expression): optional short line while standing (sparingly, colour only)'),
     ].filter(Boolean);
     if (ctx.callout) lines.splice(1, 0, 'A <gm_callout> is active: call out the impossible battle stunt in-character, refuse it, and depict every consequence and enemy action.');
     if (ctx.death) lines.splice(1, 0, 'The player character dies in this round. Show it plainly; nobody comes to save them.');

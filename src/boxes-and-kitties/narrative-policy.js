@@ -17,8 +17,8 @@ const STANDARD_WORDS = Object.freeze({
 });
 // Battle rounds and the epilogue keep their own pace; turn length shapes story turns and the opening.
 const SHAPED_KINDS = new Set(['turn', 'opening']);
-const MAX_CHARS_CEILING = 24000;
-const MAX_TYPED_LINES = 128;
+// Length is steered by the prompt and the short-turn check, never by cutting
+// the reply: the only character and line ceilings are the runaway guard.
 const SHORT_WORDS_SHARE = 0.7;
 
 /** 'off' | 'brief' | 'full' from a table, reading the legacy writeForPlayer boolean. */
@@ -69,13 +69,11 @@ export function narrativePolicy({ kind = 'turn', story = null, personaMode = 'of
             ? [Math.round(lo * share), Math.round(hi * share)]
             : [Math.round(targetWords * 0.8), Math.round(targetWords * 1.2)]),
         minExchanges,
-        maxChars: effective === null
-            ? NARRATION_LIMITS.maxChars
-            : Math.min(MAX_CHARS_CEILING, Math.max(2250, (effective * 12) + (40 * exchanges))),
-        maxLines: custom ? MAX_TYPED_LINES : Infinity,
+        maxChars: NARRATION_LIMITS.maxChars,
+        maxLines: NARRATION_LIMITS.maxChars,
         personaMode: mode,
-        playerLineLimit: mode === 'off' ? 0 : full ? Math.max(8, minExchanges + 2) : NARRATION_LIMITS.playerLinesPerTurn,
-        playerLineChars: full ? 600 : NARRATION_LIMITS.playerLineChars,
+        playerLineLimit: mode === 'off' ? 0 : NARRATION_LIMITS.playerLinesPerTurn,
+        playerLineChars: NARRATION_LIMITS.playerLineChars,
         allowInteriority: full,
         piece: piece || null,
         version: NARRATIVE_POLICY_VERSION,
