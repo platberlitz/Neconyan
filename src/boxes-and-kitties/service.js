@@ -148,6 +148,7 @@ import {
     DRAFT_IDLE_MS,
     MAX_DRAFTS,
     dropDraftWorld,
+    isDisposableDraft,
     listDraftIds,
     readDraft,
     readDraftPowers,
@@ -1270,6 +1271,7 @@ const KNOWN_STORYTELLER_REASONS = new Set([
     'skipped',
     'stopped',
     'checks_failed',
+    'context_too_small',
     'context_trimmed',
 ]);
 
@@ -1289,11 +1291,25 @@ function noteStoryteller(root, id, notice) {
     else storytellerNotices.delete(key);
 }
 
+// Records or clears a non-blocking side-step notice (talk reply, play lead)
+// without overriding a retryable turn hold.
+function noteSideNotice(root, id, notice, clearStep = null) {
+    const key = streamKey(root, id);
+    if (notice) {
+        sideNotices.set(key, notice);
+        if (!storytellerNotices.get(key)?.retry) storytellerNotices.delete(key);
+        return;
+    }
+    if (!clearStep || sideNotices.get(key)?.step === clearStep) sideNotices.delete(key);
+}
+
 // Why the storyteller did not tell a step, for the table, or null.
 function storytellerNotice(root, id, state = null, openingPending = false) {
     if (openingPending) return null;
     const notice = storytellerNotices.get(streamKey(root, id));
     if (notice) return { ...notice };
+    const side = sideNotices.get(streamKey(root, id));
+    if (side) return { ...side };
     if (isInitialTemplateOpening(state)) {
         if (!narratorOverride) {
             const setting = narratorSetting(root);
@@ -1302,8 +1318,6 @@ function storytellerNotice(root, id, state = null, openingPending = false) {
         }
         return { step: 'opening', reason: 'opening_fallback' };
     }
-    const side = sideNotices.get(streamKey(root, id));
-    if (side) return { ...side };
     if (!narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
     return null;
 }
@@ -2578,14 +2592,20 @@ async function waitForTactics(root, id) {
     return entry ? entry.promise : null;
 }
 
-// The spoken line's choice text and scene title for J13, read without a lock.
+// The spoken line's choice text, scene title and full Persona for J13, read without a lock.
 function speechContext(root, id, choiceId) {
     try {
         const loaded = loadCampaign(root, id);
         const state = loaded.state;
+        const world = readWorld(loaded.dir);
         const choice = (state.choices?.offered ?? []).find(entry => entry.id === choiceId)
             ?? (state.choices?.encounter?.id === choiceId ? state.choices.encounter : null);
-        return { choiceText: choice?.text ?? '', sceneTitle: state.scene?.title ?? '', campaign: loaded.campaign };
+        return {
+            choiceText: choice?.text ?? '',
+            sceneTitle: state.scene?.title ?? '',
+            campaign: loaded.campaign,
+            persona: personaFor(state, world, readPersona(loaded.dir)),
+        };
     } catch {
         return null;
     }
@@ -2631,10 +2651,11 @@ function freeActionSnapshot(root, id, body) {
     const { state } = loaded;
     if (state.status !== 'active' || state.phase !== 'awaiting-choice' || body?.seq !== state.seq) return null;
     if (state.current && state.current.turn === state.turn && state.current.choiceId) return null;
+    const world = readWorld(loaded.dir);
     return {
         campaign: loaded.campaign,
-        world: readWorld(loaded.dir),
-        persona: readPersona(loaded.dir),
+        world,
+        persona: personaFor(state, world, readPersona(loaded.dir)),
         state,
     };
 }
@@ -2674,6 +2695,7 @@ async function adjudicateFreeActionForChoose(root, id, body, decision, concurren
             powers: names(scene.powers),
             npcs: names(scene.npcs),
             foes: names(scene.foes),
+            persona,
             limit: 'choose',
         })
         : Promise.resolve(null));
@@ -2827,7 +2849,7 @@ async function talkAdjudication(root, id, snap, rawText) {
             ctx: {
                 campaign: snap.loaded.campaign,
                 world: snap.world,
-                persona: readPersona(snap.loaded.dir),
+                persona: personaFor(snap.state, snap.world, readPersona(snap.loaded.dir)),
                 state: snap.state,
                 rawText,
                 topics,
@@ -2865,9 +2887,11 @@ function talkReplyJob(state, result) {
 /**
  * Lands a written reply under the lock when its exchange is still the one on
  * the table, then tells open tables. A stale, slow or failed reply leaves the
- * authored gist, which was already committed with the exchange.
+ * authored gist (which was already committed with the exchange) and surfaces a
+ * non-blocking notice when the model could not write it (for example when the
+ * context window could not hold the Persona).
  */
-function landTalkReply(root, id, job, reply) {
+function landTalkReply(root, id, job, outcome) {
     const key = streamKey(root, id);
     return withLock(campaignLockKey(root, id), () => {
         if (talkReplies.get(key) === job) talkReplies.delete(key);
@@ -2881,6 +2905,8 @@ function landTalkReply(root, id, job, reply) {
         if (!replyLands(loaded.state, job)) return;
         const world = readWorld(loaded.dir);
         let state = loaded.state;
+        const reply = outcome && typeof outcome === 'object' && ('reply' in outcome || 'failure' in outcome) ? outcome.reply : outcome;
+        const failure = outcome && typeof outcome === 'object' && 'failure' in outcome ? outcome.failure : null;
         const replyText = typeof reply === 'string' ? reply : reply?.text;
         const replyExpression = typeof reply === 'object' && reply?.expression ? String(reply.expression) : null;
         if (typeof replyText === 'string' && replyText) {
@@ -2893,7 +2919,10 @@ function landTalkReply(root, id, job, reply) {
                 ...(replyExpression ? { expression: replyExpression } : {}),
             };
             state = commitEvents(root, id, state, [{ type: 'dialogue.replied', turn: state.turn, data }], { at: now(), campaign: loaded.campaign });
+            noteSideNotice(root, id, null, 'talk');
             if (replyExpression && state.status === 'active') scheduleAutoArtCheck(root, id);
+        } else if (failure && failure.reason !== 'offline_mode') {
+            noteSideNotice(root, id, { step: 'talk', ...failure });
         }
         publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
     });
@@ -2913,12 +2942,12 @@ function writeTalkReply(root, id, job) {
             namespace: `bk-talk:${id}:${job.seq}`,
             allowRetry: false,
         });
-        if (step.source !== 'model') return null;
-        if (typeof step.value === 'string') return { text: step.value, expression: null };
-        if (step.value && typeof step.value === 'object' && typeof step.value.text === 'string') return step.value;
-        return null;
+        if (step.source !== 'model') return { reply: null, failure: stepFailure(step) };
+        if (typeof step.value === 'string') return { reply: { text: step.value, expression: null }, failure: null };
+        if (step.value && typeof step.value === 'object' && typeof step.value.text === 'string') return { reply: step.value, failure: null };
+        return { reply: null, failure: stepFailure(step) };
     }, { attemptTimeoutMs: DIALOGUE_REPLY_TIMEOUT_MS, deadlineAt: Date.now() + DIALOGUE_REPLY_TIMEOUT_MS })
-        .then(reply => landTalkReply(root, id, job, reply))
+        .then(outcome => landTalkReply(root, id, job, outcome))
         .catch(() => landTalkReply(root, id, job, null))
         .catch(() => undefined)
         .finally(() => talkReplyWork.delete(job.promise));
@@ -3000,7 +3029,7 @@ export async function choose(accountRoot, id, body) {
             const context = speechContext(root, id, body.choiceId);
             speechVoice = context ? gmVoiceFor(context.campaign).voiceSheet : null;
             return context
-                ? guardSpeech(decision, { spoken, choiceText: body.freeAction.trim(), sceneTitle: context.sceneTitle, limit: 'choose' })
+                ? guardSpeech(decision, { spoken, choiceText: body.freeAction.trim(), sceneTitle: context.sceneTitle, persona: context.persona, limit: 'choose' })
                 : Promise.resolve(null);
         };
         if (concurrency === 'single-slot') {
@@ -3028,12 +3057,12 @@ export async function choose(accountRoot, id, body) {
         speechVoice = context ? gmVoiceFor(context.campaign).voiceSheet : null;
         if (concurrency === 'single-slot') {
             speechVerdict = context
-                ? await guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, limit: 'choose' })
+                ? await guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, persona: context.persona, limit: 'choose' })
                 : null;
             tactics = await waitForTactics(root, id);
         } else {
             [speechVerdict, tactics] = await Promise.all([
-                context ? guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, limit: 'choose' }) : null,
+                context ? guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, persona: context.persona, limit: 'choose' }) : null,
                 waitForTactics(root, id),
             ]);
         }
@@ -3200,9 +3229,12 @@ function draftPlayPuzzle(root, id) {
             namespace: `bk-puzzle-draft:${id}:${plan.id}`,
             allowRetry: false,
         });
-        return step.source === 'model' && step.value?.def ? step.value.def : null;
+        if (step.source === 'model' && step.value?.def) return { def: step.value.def, failure: null };
+        return { def: null, failure: stepFailure(step) };
     }, { attemptTimeoutMs: PUZZLE_DRAFT_TIMEOUT_MS, deadlineAt: Date.now() + PUZZLE_DRAFT_TIMEOUT_MS })
-        .then(written => withLock(campaignLockKey(root, id), () => {
+        .then(outcome => withLock(campaignLockKey(root, id), () => {
+            const written = outcome?.def ?? null;
+            const failure = outcome?.failure ?? null;
             const def = written ?? stockPlayPuzzle(plan, world);
             if (!def || isCampaignFenced(root, id)) return;
             const fresh = openLive(root, id, { write: true });
@@ -3210,6 +3242,8 @@ function draftPlayPuzzle(root, id) {
             if (state.status !== 'active' || state.act !== plan.act || state.adventure?.puzzles?.[plan.id]) return;
             if (playLeads(state, plan.act).length >= PUZZLES_ADDED_PER_ACT) return;
             const next = commitEvents(root, id, state, [playPuzzleEvent(plan, def, written ? 'model' : 'stock')], { at: now(), campaign: fresh.campaign });
+            if (written) noteSideNotice(root, id, null, 'lead');
+            else if (failure && failure.reason !== 'offline_mode') noteSideNotice(root, id, { step: 'lead', ...failure });
             publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state: next }, world) });
         }))
         .catch(() => undefined)
@@ -3600,13 +3634,19 @@ export async function sayCheck(accountRoot, id, body) {
         }
         const choice = body.choiceId ? (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId)
             ?? (state.choices?.encounter?.id === body.choiceId ? state.choices.encounter : null) : null;
-        return { ...checkSay(body.say), choiceText: choice?.text ?? '', sceneTitle: state.scene?.title ?? '', campaign: loaded.campaign };
+        return {
+            ...checkSay(body.say),
+            choiceText: choice?.text ?? '',
+            sceneTitle: state.scene?.title ?? '',
+            campaign: loaded.campaign,
+            persona: personaFor(state, readWorld(loaded.dir), readPersona(loaded.dir)),
+        };
     });
     const { spoken } = checked;
     let speechGuard = checked.speechGuard;
     let nudge = null;
     if (spoken) {
-        const verdict = await guardSpeech(await decisionFor(root), { spoken, choiceText: checked.choiceText, sceneTitle: checked.sceneTitle, limit: 'sayCheck' });
+        const verdict = await guardSpeech(await decisionFor(root), { spoken, choiceText: checked.choiceText, sceneTitle: checked.sceneTitle, persona: checked.persona, limit: 'sayCheck' });
         speechGuard = { status: verdict.status, flags: verdict.flags };
         if (verdict.status === 'flagged') nudge = speechNudge(gmVoiceFor(checked.campaign).voiceSheet, spoken);
     }
@@ -4476,18 +4516,20 @@ function checkRevision(draft, revision) {
     }
 }
 
-// Keeps at most MAX_DRAFTS. Only setups untouched for DRAFT_IDLE_MS make room;
-// a setup still on someone's screen is refused room rather than deleted.
+// Keeps at most MAX_DRAFTS. Only untouched quick-start shells idle for
+// DRAFT_IDLE_MS make room; user-authored, edited and legacy setups are never
+// deleted silently.
 function makeRoomForDraft(root, at = Date.now()) {
     const drafts = listDraftIds(root).map(id => readDraft(root, id)).filter(Boolean);
     if (drafts.length < MAX_DRAFTS) return;
     const idle = drafts
+        .filter(draft => isDisposableDraft(root, draft))
         .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)) && !runner.liveFor(powersJobKey(root, draft.id)))
         .filter(draft => at - (Date.parse(draft.updatedAt) || 0) >= DRAFT_IDLE_MS)
         .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)));
     const surplus = drafts.length - MAX_DRAFTS + 1;
     if (idle.length < surplus) {
-        throw new StoreError(409, 'too_many_drafts', `You have ${MAX_DRAFTS} setups open. Begin one first; setups left untouched for six hours are cleared to make room.`);
+        throw new StoreError(409, 'too_many_drafts', `You have ${MAX_DRAFTS} setups open. Begin or delete one first; only untouched quick-start shells left idle for six hours are cleared automatically.`);
     }
     for (const draft of idle.slice(0, surplus)) removeDraft(root, draft.id);
 }
@@ -4566,6 +4608,7 @@ export async function createDraft(accountRoot, body) {
             worldInputHash: null,
             worldJobId: null,
             stockUsed: [],
+            ...(body.scenarioId !== undefined ? { disposable: true } : {}),
             createdAt: at,
             updatedAt: at,
         });
@@ -4615,6 +4658,7 @@ export async function putDraft(accountRoot, id, body) {
             scenario.content = { intensity: body.intensity };
         }
         const next = { ...draft, scenario, revision: draft.revision + 1, updatedAt: now() };
+        delete next.disposable;
         if (reshaped && draft.prebuilt) {
             next.prebuilt = false;
             scenario.prebuiltWorld = null;
@@ -4670,6 +4714,7 @@ export async function requestWorld(accountRoot, id, body) {
         if (live && live !== job) live.abandoned = true;
         const rest = { ...draft, worldJobId: job.id };
         delete rest.worldFailed;
+        delete rest.disposable;
         const next = writeDraft(root, rest);
         return { status: 202, body: { jobId: job.id, ...draftView(root, next) } };
     });

@@ -34,8 +34,9 @@ import { reduceAll } from '../src/boxes-and-kitties/store/reducer.js';
 import { canSaveState } from '../src/boxes-and-kitties/store/saves.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { buildChronicle } from '../src/boxes-and-kitties/store/seal.js';
-import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, writePersona } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, campaignFile, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { reasonText } from '../public/scripts/boxes-and-kitties/components/storyteller.js';
 import { commit, newGame } from './boxes-and-kitties-play-harness.js';
 import { adventureGame, goTo, settle } from './boxes-and-kitties-puzzle-helpers.js';
 
@@ -642,4 +643,84 @@ test('talk replies and play leads give a reasoning model the full step time, not
     assert.equal(DIALOGUE_REPLY_TIMEOUT_MS, DEFAULT_ATTEMPT_TIMEOUT_MS);
     assert.equal(PUZZLE_DRAFT_TIMEOUT_MS, DEFAULT_ATTEMPT_TIMEOUT_MS);
     assert.ok(DEFAULT_ATTEMPT_TIMEOUT_MS >= 120_000);
+});
+
+test('when a talk reply cannot fit the context window, the prepared reply stays and the table surfaces a clear notice', async t => {
+    const srv = await startServer(t);
+    const begun = await call(srv.url, 'POST', '/begin', {
+        scenarioId: 'the-lantern-below', tier: 'alley-cat', length: 'standard', character: { name: 'Pip', archetype: 'scout' }, accept: true,
+    });
+    assert.equal(begun.status, 201, JSON.stringify(begun.data));
+    const id = begun.data.campaignId;
+    await testing.idle();
+
+    const longDesc = `${'Wren keeps a quiet harbour diary of every lantern shift. '.repeat(1300)}TALK-PERSONA-TAIL`;
+    const longNote = `${'Every bell on the pier owes Wren a coin at high tide. '.repeat(80)}TALK-NOTE-TAIL`;
+    writePersona(campaignDir(srv.root, id), {
+        id: 'wren',
+        name: 'Wren Hollow',
+        pronouns: 'she/her',
+        description: longDesc,
+        campaignNotes: 'TALK-CAMPAIGN-NOTES-TAIL',
+        notes: [{ id: 'bells', name: 'Pier bells', description: longNote }],
+    });
+
+    const talkRequests = [];
+    const setMock = limits => testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'talk-ctx-mock', fingerprint: 'fp-talk-ctx' },
+        orchestration: 'off',
+        streamStory: false,
+        storyCalls: 'single',
+        limits,
+        generate: async request => {
+            if (String(request.stepNamespace || '').includes('bk-talk:')) {
+                talkRequests.push(request);
+                return { text: '"You still carry the smell of pier brass," Ada murmurs.', model: 'mock' };
+            }
+            return { text: '@narrate: The lantern flickers while the quay settles.', model: 'mock' };
+        },
+    });
+    setMock({ context: 32_768, configured: 4096 });
+
+    const loaded = loadCampaign(srv.root, id);
+    const turn = loaded.state.turn;
+    const chip = { id: `t${turn}s0k0`, text: 'Talk: Ada Marsh', kind: 'talk', npc: 'ada', skill: null, band: null, risk: 'low', stakes: [], reward: [], target: null, chance: null, modifiers: [], talk: { npc: 'ada', new: false } };
+    const seeded = commitEvents(srv.root, id, loaded.state, [
+        { type: 'scene.updated', turn, data: { scene: { ...loaded.state.scene, location: 'harbour-office', npcsPresent: ['ada'] } } },
+        { type: 'choices.offered', turn, data: { turn, set: 0, source: 'template', finale: false, choices: loaded.state.choices.offered, talks: [chip] } },
+    ], { campaign: loaded.campaign });
+
+    const opened = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: seeded.seq, choiceId: chip.id });
+    assert.equal(opened.status, 202, JSON.stringify(opened.data));
+    const firstTopic = viewLines(opened.data).find(card => card.kind === 'banter') || viewLines(opened.data)[0];
+    const picked = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: opened.data.state.seq, choiceId: firstTopic.id });
+    assert.equal(picked.status, 202, JSON.stringify(picked.data));
+    await testing.replies();
+
+    assert.equal(talkRequests.length, 0, 'the persona is never silently cut to squeeze into 32k context');
+    const afterTight = await call(srv.url, 'GET', `/campaigns/${id}`);
+    assert.equal(afterTight.data.state.adventure.talk.lines.length, 1, 'the prepared reply stays playable');
+    const notice = afterTight.data.storyteller?.notice;
+    assert.equal(notice?.step, 'talk');
+    assert.equal(notice?.reason, 'context_too_small');
+    assert.match(notice?.detail || '', /16384 kept for the reply.*context window is 32768; raise the context size or pick a larger model/);
+    assert.match(reasonText(notice.reason, notice.detail, false, notice.step), /prepared reply was used/);
+
+    // With enough context, the whole Persona + Scenario Notes + higher profile output limit are sent and the talk notice clears.
+    setMock({ context: 1_000_000, configured: 24_576 });
+    const secondTopic = viewLines(afterTight.data)[0];
+    const picked2 = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: afterTight.data.state.seq, choiceId: secondTopic.id });
+    assert.equal(picked2.status, 202, JSON.stringify(picked2.data));
+    await testing.replies();
+
+    assert.equal(talkRequests.length, 1);
+    const bodyText = talkRequests[0].messages.map(m => m.content).join('\n');
+    assert.ok(bodyText.includes('TALK-PERSONA-TAIL'), 'full Persona description tail reaches the talk reply call');
+    assert.ok(bodyText.includes('TALK-CAMPAIGN-NOTES-TAIL'), 'campaign notes reach the talk reply call');
+    assert.ok(bodyText.includes('TALK-NOTE-TAIL'), 'full Scenario Note tail reaches the talk reply call');
+    assert.equal(talkRequests[0].maxTokens, 24_576, 'higher profile output limit above the 16,384 floor is honoured');
+
+    const afterFit = await call(srv.url, 'GET', `/campaigns/${id}`);
+    assert.notEqual(afterFit.data.storyteller?.notice?.step, 'talk', 'a succeeding model reply clears the talk fallback notice');
+    assert.ok(afterFit.data.state.adventure.talk.lines.at(-1).reply.includes('pier brass'));
 });

@@ -28,8 +28,9 @@ import { buildChronicle } from '../src/boxes-and-kitties/store/seal.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { buildBatch, genesisHash, STORY_SAFE_EVENT_TYPES } from '../src/boxes-and-kitties/store/events.js';
 import { reduceAll } from '../src/boxes-and-kitties/store/reducer.js';
-import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, writePersona } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, campaignFile, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { reasonText } from '../public/scripts/boxes-and-kitties/components/storyteller.js';
 import { commit } from './boxes-and-kitties-play-harness.js';
 import { adventureGame } from './boxes-and-kitties-puzzle-helpers.js';
 
@@ -335,4 +336,75 @@ test('a new act drafts its lead after the act break answers: model words, else s
     await testing.idle();
     assert.equal(asked.length, calls);
     assert.equal(authoredInPlay(srv.root, offline.id)[0]?.data.words, 'stock');
+});
+
+test('when a play lead cannot fit the context window, the stock lead stays and the table surfaces a clear notice', async t => {
+    const srv = await startServer(t);
+    const leadRequests = [];
+    const setMock = limits => testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'lead-ctx-mock', fingerprint: 'fp-lead-ctx' },
+        orchestration: 'off',
+        streamStory: false,
+        storyCalls: 'single',
+        limits,
+        generate: async request => {
+            if (String(request.stepNamespace || '').includes('bk-puzzle-draft')) {
+                leadRequests.push(request);
+                return {
+                    text: [`title: ${TITLE}`, `goal: ${GOAL}`, 'hint1: Look where the tide leaves things. | Something washed up matters.'].join('\n'),
+                    model: 'mock',
+                };
+            }
+            return {
+                text: '@narrate: The tide turns under the lighthouse while the brass lamp burns steady over the slick harbour stones and distant gulls.',
+                model: 'mock',
+            };
+        },
+    });
+    setMock({ context: 32_768, configured: 4096 });
+
+    const longPersona = {
+        id: 'wren',
+        name: 'Wren Hollow',
+        pronouns: 'she/her',
+        description: `${'Wren charts every fog bell along the breakwater. '.repeat(1400)}LEAD-PERSONA-TAIL`,
+        campaignNotes: 'LEAD-CAMPAIGN-NOTES-TAIL',
+        notes: [{ id: 'bells', name: 'Fog bells', description: `${'The southern bell tolls twice for smugglers. '.repeat(80)}LEAD-NOTE-TAIL` }],
+    };
+
+    // Tight 32k context cannot hold the whole Persona + 16,384 output floor: stock lead lands and a non-blocking notice explains why.
+    const tight = await atActBreak(srv);
+    writePersona(campaignDir(srv.root, tight.id), longPersona);
+    const advTight = await call(srv.url, 'POST', `/campaigns/${tight.id}/advance`, { seq: tight.seq, advanceId: 'hardy' });
+    assert.equal(advTight.status, 200, JSON.stringify(advTight.data));
+    await testing.idle();
+
+    assert.equal(leadRequests.length, 0, 'the persona is never silently truncated for a play lead');
+    assert.equal(authoredInPlay(srv.root, tight.id)[0]?.data.words, 'stock', 'the stock lead still lands safely');
+    const tightView = await call(srv.url, 'GET', `/campaigns/${tight.id}`);
+    const notice = tightView.data.storyteller?.notice;
+    assert.equal(notice?.step, 'lead');
+    assert.equal(notice?.reason, 'context_too_small');
+    assert.match(notice?.detail || '', /16384 kept for the reply.*context window is 32768; raise the context size or pick a larger model/);
+    assert.match(reasonText(notice.reason, notice.detail, false, notice.step), /stock lead was used/);
+    await close(srv, tight.id);
+
+    // Wide context sends the full Persona + Scenario Notes and honours a profile output limit above the 16,384 floor.
+    setMock({ context: 1_000_000, configured: 24_576 });
+    const wide = await atActBreak(srv);
+    writePersona(campaignDir(srv.root, wide.id), longPersona);
+    const advWide = await call(srv.url, 'POST', `/campaigns/${wide.id}/advance`, { seq: wide.seq, advanceId: 'hardy' });
+    assert.equal(advWide.status, 200, JSON.stringify(advWide.data));
+    await testing.idle();
+
+    assert.equal(leadRequests.length, 1);
+    const promptText = leadRequests[0].messages.map(m => m.content).join('\n');
+    assert.ok(promptText.includes('LEAD-PERSONA-TAIL'), 'full Persona description tail reaches the play lead call');
+    assert.ok(promptText.includes('LEAD-CAMPAIGN-NOTES-TAIL'), 'campaign notes reach the play lead call');
+    assert.ok(promptText.includes('LEAD-NOTE-TAIL'), 'full Scenario Note tail reaches the play lead call');
+    assert.equal(leadRequests[0].maxTokens, 24_576, 'higher profile output limit above the 16,384 floor is honoured');
+    assert.equal(authoredInPlay(srv.root, wide.id)[0]?.data.words, 'model');
+    const wideView = await call(srv.url, 'GET', `/campaigns/${wide.id}`);
+    assert.equal(wideView.data.storyteller?.notice ?? null, null, 'no fallback notice when the model drafts the lead');
+    await close(srv, wide.id);
 });

@@ -181,6 +181,7 @@ async function groundSheet({ decision, result, ctx, scenario, narrator, jobConte
         allowedDomains: ctx.allowedDomains,
         setting: settingText(scenario),
         powerNote: ctx.powerNote,
+        persona: ctx.persona ?? null,
         signal: jobContext.signal,
     });
     let sheet = result;

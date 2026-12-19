@@ -10,10 +10,25 @@ import { StoreError, draftDir, isCampaignId } from './paths.js';
 import { POWERS_SCHEMA } from './schemas.js';
 
 export const DRAFT_SCHEMA = 'bk.draft/1';
-// Setups open at once (was 5). Only a setup nobody touched for DRAFT_IDLE_MS
-// makes room for a new one; a fresher one is never removed behind the player.
+// Setups open at once (was 5). Only untouched quick-start shells left idle for
+// DRAFT_IDLE_MS make room; user-authored, edited and legacy setups are never
+// silently removed.
 export const MAX_DRAFTS = 24;
 export const DRAFT_IDLE_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * True only for a freshly opened, untouched quick-start shell from a catalog
+ * scenarioId. Custom setups, Surprise Me draws, edited setups, drafts with
+ * generated worlds or compiled powers, and legacy drafts without the explicit
+ * disposable marker return false and are never auto-deleted.
+ */
+export function isDisposableDraft(root, draft) {
+    if (!draft || draft.disposable !== true) return false;
+    if ((draft.revision ?? 1) !== 1) return false;
+    if (draft.surprise || draft.worldJobId || draft.worldInputHash) return false;
+    if (readDraftPowers(root, draft.id) || readDraftWorld(root, draft.id)) return false;
+    return true;
+}
 
 function draftsRoot(root) {
     return path.join(root, 'drafts');

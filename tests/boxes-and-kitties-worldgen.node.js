@@ -23,7 +23,7 @@ import { clone } from '../src/boxes-and-kitties/rules/canonical.js';
 import { GENRE_AVATAR_SCALE, avatarSkillsFor } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
 import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
-import { DRAFT_IDLE_MS, MAX_DRAFTS, listDraftIds, readDraft, writeDraft } from '../src/boxes-and-kitties/store/drafts.js';
+import { DRAFT_IDLE_MS, MAX_DRAFTS, isDisposableDraft, listDraftIds, readDraft, writeDraft, writeDraftPowers } from '../src/boxes-and-kitties/store/drafts.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { checkWorld, settableFlags } from '../src/boxes-and-kitties/worldgen/checks.js';
 import { WORLDGEN_PARTS, WORLDGEN_TOTAL, runWorldgen, worldgenInput } from '../src/boxes-and-kitties/worldgen/run.js';
@@ -326,25 +326,65 @@ test('a bundled draft is ready at once until its premise changes', async t => {
     await assert.rejects(putDraft(accountRoot, body.draft.id, { revision: changed.draft.revision, intensity: 'cosy' }), error => error.code === 'bad_intensity');
 });
 
-test('setup rejects unknown genres and never deletes a fresh draft to make room', async t => {
+test('setup rejects unknown genres and never deletes user-authored or legacy drafts on age or cap', async t => {
     const { accountRoot, root } = setup(t);
     await assert.rejects(createDraft(accountRoot, { genre: 'space-western' }), error => error.code === 'unknown_genre');
     await assert.rejects(createDraft(accountRoot, { genre: 'cosy-mystery', intensity: 'grim' }), error => error.code === 'bad_intensity');
     assert.ok(MAX_DRAFTS > 5, 'more than the old five setups can be open');
+
+    const oldTime = new Date(Date.now() - DRAFT_IDLE_MS * 8).toISOString();
     const ids = [];
-    for (let i = 0; i < MAX_DRAFTS; i += 1) ids.push((await createDraft(accountRoot, { genre: 'wuxia' })).body.draft.id);
-    // The old code silently deleted the oldest setup here; now the new one is refused and says why.
+    // 1. User-authored custom drafts (never disposable, even after 48h).
+    for (let i = 0; i < MAX_DRAFTS - 4; i += 1) {
+        ids.push((await createDraft(accountRoot, { genre: 'wuxia' })).body.draft.id);
+    }
+    // 2. A legacy draft on disk with no disposable marker (must be treated as user-authored).
+    const legacyId = (await createDraft(accountRoot, { scenarioId: 'the-lantern-below' })).body.draft.id;
+    const legacyRaw = readDraft(root, legacyId);
+    delete legacyRaw.disposable;
+    writeDraft(root, { ...legacyRaw, updatedAt: oldTime });
+    assert.equal(isDisposableDraft(root, readDraft(root, legacyId)), false, 'legacy drafts are never disposable');
+    ids.push(legacyId);
+
+    // 3. A prebuilt draft that the player edited (putDraft clears disposable).
+    const editedRes = await createDraft(accountRoot, { scenarioId: 'the-lantern-below' });
+    const editedId = editedRes.body.draft.id;
+    await putDraft(accountRoot, editedId, { revision: editedRes.body.draft.revision, premise: { objective: 'Keep the lamp lit' } });
+    writeDraft(root, { ...readDraft(root, editedId), updatedAt: oldTime });
+    assert.equal(isDisposableDraft(root, readDraft(root, editedId)), false, 'edited drafts are never disposable');
+    ids.push(editedId);
+
+    // 4. A prebuilt draft that had powers compiled (powers on disk protect it).
+    const poweredId = (await createDraft(accountRoot, { scenarioId: 'the-lantern-below' })).body.draft.id;
+    writeDraftPowers(root, poweredId, { cards: [{ id: 'p1', name: 'Tide Step' }] });
+    writeDraft(root, { ...readDraft(root, poweredId), updatedAt: oldTime });
+    assert.equal(isDisposableDraft(root, readDraft(root, poweredId)), false, 'drafts with compiled powers are never disposable');
+    ids.push(poweredId);
+
+    // 5. A genuinely empty untouched quick-start shell, still fresh (< 6h).
+    const shellId = (await createDraft(accountRoot, { scenarioId: 'the-lantern-below' })).body.draft.id;
+    assert.equal(isDisposableDraft(root, readDraft(root, shellId)), true, 'untouched quick-start shell is disposable');
+    ids.push(shellId);
+
+    // Age every user-authored draft past 6h too: NONE of them may be silently deleted.
+    for (const id of ids.slice(0, -1)) {
+        writeDraft(root, { ...readDraft(root, id), updatedAt: oldTime });
+    }
+
     await assert.rejects(createDraft(accountRoot, { genre: 'wuxia' }), error => error.code === 'too_many_drafts'
-        && error.status === 409 && error.message.includes(`${MAX_DRAFTS} setups open`));
-    assert.deepEqual(listDraftIds(root).sort(), [...ids].sort(), 'every fresh setup is kept');
-    // A setup nobody touched for the idle window makes room, and only that one goes.
-    const stale = readDraft(root, ids[3]);
-    writeDraft(root, { ...stale, updatedAt: new Date(Date.now() - DRAFT_IDLE_MS - 1000).toISOString() });
+        && error.status === 409
+        && error.message.includes(`${MAX_DRAFTS} setups open`)
+        && error.message.includes('untouched quick-start shells'));
+    assert.deepEqual(listDraftIds(root).sort(), [...ids].sort(), 'neither aged user/legacy/edited/powered drafts nor fresh shells are deleted');
+
+    // Only once the genuinely empty untouched quick-start shell ages past 6h can it make room.
+    writeDraft(root, { ...readDraft(root, shellId), updatedAt: oldTime });
     const next = (await createDraft(accountRoot, { genre: 'wuxia' })).body.draft.id;
     const kept = listDraftIds(root);
     assert.equal(kept.length, MAX_DRAFTS);
-    assert.ok(!kept.includes(ids[3]), 'the stale setup made room');
-    assert.ok(kept.includes(ids[0]) && kept.includes(next), 'the oldest fresh setup and the newest are kept');
+    assert.ok(!kept.includes(shellId), 'only the aged empty quick-start shell was cleared');
+    assert.ok(kept.includes(ids[0]) && kept.includes(legacyId) && kept.includes(editedId) && kept.includes(poweredId) && kept.includes(next),
+        'every aged user-authored, legacy, edited and powered draft is preserved');
     const removed = await deleteDraft(accountRoot, next);
     assert.deepEqual(removed, { removed: true, id: next });
 });

@@ -29,8 +29,11 @@ import {
     checkNarration,
     checkVoiceSheet,
     checkWeaknesses,
+    groundPowers,
+    guardFreeAction,
     guardSpeech,
     narrationQuestions,
+    reviewChoices,
     speechNudge,
 } from '../src/boxes-and-kitties/decision-sites.js';
 import { RULES_PROMPT_VERSION } from '../src/boxes-and-kitties/prompts/rules-core.js';
@@ -46,7 +49,7 @@ import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
 import { beginCampaign, choose, getCampaign, getSettings, putSettings, sayCheck, testing } from '../src/boxes-and-kitties/service.js';
 import { startEncounter } from '../src/boxes-and-kitties/rules/battle-flow.js';
-import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, readWorld, writePersona } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
 import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
@@ -991,4 +994,108 @@ test('J3, J9 and J13 sharpened criteria, per-question minThreshold and includeAn
     assert.equal(j13Res.answers.outcome_claim.score, 0.09);
     assert.ok(j13Calls.some(question => question.criteria.false.includes('future plan')));
     assert.ok(j13Calls.some(question => question.criteria.false.includes('another character can still disbelieve')));
+});
+
+test('decision.js uses the classifier protocol (no max_tokens) and every player-bearing site sends the full Persona and selected Scenario Notes', async () => {
+    const persona = {
+        name: 'Wren Hollow',
+        role: 'Harbour Cartographer',
+        pronouns: 'she/her',
+        description: `${'Wren spent twelve winters mapping drowned bells and carries a brass lockpick sewn into her hem. '.repeat(180)}DECISION-PERSONA-TAIL`,
+        notes: [
+            { name: 'Harbour Guild', text: `${'Wren holds a sealed harbour guild pass signed by the old warden. '.repeat(40)}DECISION-NOTE-1-TAIL` },
+            { name: 'Old Debt', text: `${'Captain Hale owes Wren one safe passage before frost. '.repeat(40)}DECISION-NOTE-2-TAIL` },
+        ],
+    };
+
+    const { calls, decision } = fakeDecision({ score: () => 0.12 });
+
+    // J3: narration check
+    await checkNarration(decision, {
+        outcome: 'success',
+        persona,
+        ruling: { action: 'Pick the boathouse lock', skillLabel: 'Tinker', line: 'Pick the boathouse lock (Tinker): rolled 70 vs 50 - success.', outcome: 'success' },
+    }, 'Wren slips her brass pick into the rusted padlock and hears the tumblers give.');
+
+    // J4: choices review
+    await reviewChoices(decision, {
+        scene: 'The Fog Quay',
+        persona,
+        proposals: [
+            { text: 'Show the guild pass to the watchman', skill: 'persuade', difficulty: 'normal', risk: 'low' },
+            { text: 'Slip through the tide gate at dusk', skill: 'sneak', difficulty: 'hard', risk: 'medium' },
+        ],
+    });
+
+    // J13: spoken line guard
+    await guardSpeech(decision, {
+        spoken: 'The warden signed my pass himself. Check the seal.',
+        choiceText: 'Ask the watchman to step aside',
+        sceneTitle: 'The Fog Quay',
+        persona,
+    });
+
+    // J13: free action guard
+    await guardFreeAction(decision, {
+        freeAction: 'I draw the brass pick sewn into my hem and open the padlock.',
+        sceneTitle: 'The Fog Quay',
+        persona,
+        items: ['Lantern'],
+        powers: [],
+        npcs: ['Ada Marsh'],
+        foes: [],
+    });
+
+    // J14: power grounding
+    await groundPowers(decision, {
+        setting: 'A rain-washed harbour town of fog bells and salt secrets.',
+        genre: 'cosy-mystery',
+        persona,
+        cards: [{ name: 'Tide Memory', domain: 'perception', summary: 'Reads the salt stains on old wood.' }],
+    });
+
+    assert.equal(calls.length, 5, 'all five player-bearing decision sites made one classifier request');
+    for (const [index, entry] of calls.entries()) {
+        assert.equal(Object.hasOwn(entry.body, 'max_tokens'), false, `site ${index} sends no max_tokens (classifier protocol)`);
+        assert.equal(Object.hasOwn(entry.body, 'maxTokens'), false, `site ${index} sends no maxTokens (classifier protocol)`);
+        assert.ok(entry.body.state.includes('DECISION-PERSONA-TAIL'), `site ${index} carries full unabridged Persona description`);
+        assert.ok(entry.body.state.includes('DECISION-NOTE-1-TAIL'), `site ${index} carries selected Scenario Note 1 unabridged`);
+        assert.ok(entry.body.state.includes('DECISION-NOTE-2-TAIL'), `site ${index} carries selected Scenario Note 2 unabridged`);
+    }
+});
+
+test('service sayCheck and free-action choose forward frozen Persona, campaign notes and Scenario Notes to J13', async t => {
+    const { root: accountRoot } = directoriesFor(t);
+    const { calls, decision } = fakeDecision({ score: () => 0.08 });
+    testing.setDecision(decision);
+    t.after(async () => {
+        await testing.idle();
+        testing.setDecision(null);
+        testing.restart();
+    });
+    const begun = await beginCampaign(accountRoot, {
+        scenarioId: 'the-lantern-below', tier: 'alley-cat', length: 'short', character: { name: 'Pip', archetype: 'scout' }, accept: true,
+    });
+    const id = begun.body.campaignId;
+    await testing.idle();
+    writePersona(campaignDir(featureRoot(accountRoot), id), {
+        id: 'wren',
+        name: 'Wren Hollow',
+        pronouns: 'she/her',
+        description: `${'Wren carries a brass harbour pass in her boot lining. '.repeat(120)}SVC-DECISION-PERSONA-TAIL`,
+        campaignNotes: 'SVC-DECISION-CAMPAIGN-NOTE-TAIL',
+        notes: [{ id: 'pass', name: 'Harbour Pass', description: 'Signed by the old warden SVC-DECISION-SCENARIO-NOTE-TAIL.' }],
+    });
+    const state = loadCampaign(featureRoot(accountRoot), id).state;
+    await sayCheck(accountRoot, id, { seq: state.seq, say: 'Check the warden seal.', choiceId: state.choices.offered[0].id });
+    await choose(accountRoot, id, { seq: state.seq, freeAction: 'I show the brass pass from my boot lining.' });
+    await testing.idle();
+
+    assert.ok(calls.length >= 2, 'sayCheck and free-action choose both called J13');
+    for (const entry of calls) {
+        assert.equal(Object.hasOwn(entry.body, 'max_tokens'), false);
+        assert.ok(entry.body.state.includes('SVC-DECISION-PERSONA-TAIL'));
+        assert.ok(entry.body.state.includes('SVC-DECISION-CAMPAIGN-NOTE-TAIL'));
+        assert.ok(entry.body.state.includes('SVC-DECISION-SCENARIO-NOTE-TAIL'));
+    }
 });

@@ -275,7 +275,7 @@ async function reviewedChoices(jobContext, options, ctx, namespace, artifact) {
         return result;
     };
     const written = value.proposals.slice(0, value.modelCount);
-    const verdict = await reviewChoices(decision, { scene: ctx.history?.scene ?? '', proposals: written }, { signal: jobContext.signal });
+    const verdict = await reviewChoices(decision, { scene: ctx.history?.scene ?? '', proposals: written, persona: ctx.persona ?? null }, { signal: jobContext.signal });
     if (!verdict.ok || !verdict.drop.size) return save(null);
     const kept = written.filter((_proposal, index) => !verdict.drop.has(index));
     const set = kept.length ? composeSet(kept, ctx.offer) : null;

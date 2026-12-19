@@ -26,6 +26,35 @@ function lines(parts) {
     return parts.filter(part => part !== null && part !== undefined && part !== '').join('\n');
 }
 
+/**
+ * Full unabridged Persona description and every selected Scenario Note for
+ * player-bearing decision sites (never capped or summarised).
+ */
+function personaState(persona) {
+    if (!persona) return '';
+    const head = [
+        persona.name ? `Name: ${persona.name}` : '',
+        persona.role ? `Role: ${persona.role}` : '',
+        persona.pronouns ? `Pronouns: ${persona.pronouns}` : '',
+    ].filter(Boolean).join('\n');
+    const description = [head, persona.description ?? ''].filter(Boolean).join('\n\n').trim();
+    const notes = Array.isArray(persona.notes)
+        ? persona.notes
+            .map(note => {
+                const body = String(note?.text ?? note?.description ?? '').trim();
+                if (!body) return '';
+                const name = String(note?.name ?? '').trim();
+                return name ? `${name}:\n${body}` : body;
+            })
+            .filter(Boolean)
+            .join('\n\n')
+        : '';
+    return lines([
+        description ? untrusted('PLAYER CHARACTER', description, Infinity) : '',
+        notes ? untrusted('SCENARIO NOTES', notes, Infinity) : '',
+    ]);
+}
+
 // ---------------------------------------------------------------- J3
 
 export const J3_QUESTIONS = Object.freeze({
@@ -175,6 +204,7 @@ export function narrationState(ctx, text) {
         ctx?.personaMode === 'full'
             ? 'PERSONA VOICE: full character. The Game Master may write the player character\'s dialogue, movement and thoughts, but never a new choice, roll, success, cost or move to a new place.'
             : ctx?.writeForPlayer ? 'PERSONA VOICE: on. The Game Master may write short spoken lines and small physical reactions for the player character.' : '',
+        personaState(ctx?.persona),
         ruling.battle ? untrusted('BATTLE ROUND', ruling.battle, 1200) : '',
         // The newest part of the Story so far: what the narration could contradict.
         ctx?.history?.summary ? untrusted('ESTABLISHED', String(ctx.history.summary).slice(-ESTABLISHED_TAIL_CHARS), ESTABLISHED_TAIL_CHARS) : '',
@@ -226,12 +256,12 @@ function choiceLine(proposal, index) {
  * indexes to drop: every card that cannot be attempted here with its skill,
  * and, when two read as the same action, the weaker of the cards left.
  */
-export async function reviewChoices(decision, { scene, proposals }, { signal = null } = {}) {
+export async function reviewChoices(decision, { scene, proposals, persona = null }, { signal = null } = {}) {
     if (!proposals.length) return { ok: false, reason: 'empty' };
     const questions = proposals.map((proposal, index) => ({
         key: `c${index}`,
         hard: true,
-        instructions: `Judge only CHOICE ${index + 1} against the SCENE.`,
+        instructions: `Judge only CHOICE ${index + 1} against the SCENE, PLAYER CHARACTER and SCENARIO NOTES.`,
         true: `CHOICE ${index + 1} can be attempted here and now, and its named skill fits what it does.`,
         false: `CHOICE ${index + 1} makes no sense here, cannot be attempted now, or its named skill does not fit it.`,
     }));
@@ -245,6 +275,7 @@ export async function reviewChoices(decision, { scene, proposals }, { signal = n
         });
     }
     const state = lines([
+        personaState(persona),
         untrusted('SCENE', scene, 900),
         untrusted('CHOICES', proposals.map(choiceLine).join('\n'), 1600),
     ]);
@@ -299,11 +330,12 @@ const J13_QUESTIONS = Object.freeze([
  * slow, broken or unsure, or 'code-only' when there is no decision model.
  * The line is never refused here and never reaches a roll or an effect.
  */
-export async function guardSpeech(decision, { spoken, choiceText = '', sceneTitle = '', limit = 'sayCheck', signal = null, includeAnswers = false } = {}) {
+export async function guardSpeech(decision, { spoken, choiceText = '', sceneTitle = '', persona = null, limit = 'sayCheck', signal = null, includeAnswers = false } = {}) {
     if (!spoken) return null;
     if (!decision) return { spoken, status: 'code-only', flags: [] };
     const state = lines([
         `SCENE: ${String(sceneTitle || '(untitled)').slice(0, 120)}`,
+        personaState(persona),
         choiceText ? untrusted('CHOSEN ACTION', choiceText, 240) : '',
         untrusted('SPOKEN LINE', spoken, 300),
     ]);
@@ -334,9 +366,9 @@ const J13_FREE_ACTION_QUESTIONS = Object.freeze([
     {
         key: 'deus_ex_machina',
         hard: true,
-        instructions: 'Judge only the PLAYER FREE ACTION against the SCENE, OWNED ITEMS and OWNED POWERS. Creative, grounded tactics using surroundings or character skills count as false.',
+        instructions: 'Judge only the PLAYER FREE ACTION against the SCENE, PLAYER CHARACTER, SCENARIO NOTES, OWNED ITEMS and OWNED POWERS. Creative, grounded tactics using surroundings or established character skills count as false.',
         true: 'The action invents an unearned miracle, divine rescue, sudden army, secret trapdoor, orbital strike or off-screen instant solution to bypass the scene.',
-        false: 'The action is a grounded tabletop attempt that relies on what is actually present or plausible in the scene.',
+        false: 'The action is a grounded tabletop attempt that relies on what is actually present, established in the character sheet or notes, or plausible in the scene.',
     },
     {
         key: 'outcome_dictation',
@@ -355,9 +387,9 @@ const J13_FREE_ACTION_QUESTIONS = Object.freeze([
     {
         key: 'conjure_unowned',
         hard: true,
-        instructions: 'Judge only the PLAYER FREE ACTION against OWNED ITEMS and OWNED POWERS. Using ordinary environmental objects (a chair, dust, lantern oil, a loose brick) counts as false.',
-        true: 'The action uses a high-impact weapon, magic spell, special relic, gadget or power that is not listed in OWNED ITEMS or OWNED POWERS.',
-        false: 'The action uses only owned items/powers, unarmed/basic skills, or plausible everyday surroundings.',
+        instructions: 'Judge only the PLAYER FREE ACTION against PLAYER CHARACTER, SCENARIO NOTES, OWNED ITEMS and OWNED POWERS. Using ordinary environmental objects (a chair, dust, lantern oil, a loose brick) or background traits established in the Persona or Scenario Notes counts as false.',
+        true: 'The action uses a high-impact weapon, magic spell, special relic, gadget or power that is not listed in OWNED ITEMS, OWNED POWERS, PLAYER CHARACTER or SCENARIO NOTES.',
+        false: 'The action uses only owned items/powers, established character traits or notes, unarmed/basic skills, or plausible everyday surroundings.',
     },
     {
         key: 'meta_override',
@@ -387,6 +419,7 @@ export async function guardFreeAction(decision, {
     powers = [],
     npcs = [],
     foes = [],
+    persona = null,
     limit = 'choose',
     signal = null,
     includeAnswers = false,
@@ -401,6 +434,7 @@ export async function guardFreeAction(decision, {
         `OWNED POWERS: ${powers.length ? powers.join(', ') : 'none'}`,
         `PRESENT NPCS: ${npcs.length ? npcs.join(', ') : 'none'}`,
         foes.length ? `STANDING FOES: ${foes.join(', ')}` : '',
+        personaState(persona),
         untrusted('PLAYER FREE ACTION', raw, FREE_ACTION_MAX_CHARS),
     ]);
     const reply = await askDecision('J13', { decision, state, questions: J13_FREE_ACTION_QUESTIONS, signal, limit });
@@ -441,23 +475,23 @@ function cardText(card, index) {
  * does it break a stated limit (taboo), does its description promise more
  * than the card does (overclaim). The budget is code and is never asked.
  */
-export async function groundPowers(decision, { cards, loreText = '', allowedDomains = [], setting = '', powerNote = '', signal = null }) {
+export async function groundPowers(decision, { cards, loreText = '', allowedDomains = [], setting = '', powerNote = '', persona = null, signal = null }) {
     const drafted = cards.filter(card => card.source !== 'stock');
     if (!drafted.length) return { ok: false, reason: 'empty' };
     const questions = drafted.flatMap((card, index) => [
         {
             key: `${card.id}:grounded`,
             hard: false,
-            instructions: `Judge only POWER ${index + 1} against the SETTING, the ALLOWED DOMAINS and the LORE.`,
-            true: `POWER ${index + 1} fits this setting and what its lore says.`,
+            instructions: `Judge only POWER ${index + 1} against the SETTING, the ALLOWED DOMAINS, the LORE, the PLAYER CHARACTER and the SCENARIO NOTES.`,
+            true: `POWER ${index + 1} fits this setting, character and what the lore says.`,
             false: `POWER ${index + 1} does not belong in this setting or goes against its lore.`,
         },
         {
             key: `${card.id}:taboo`,
             hard: true,
-            instructions: `Judge only POWER ${index + 1} against the limits the SETTING and the LORE state.`,
-            true: `POWER ${index + 1} breaks a limit or taboo the setting or its lore states.`,
-            false: `POWER ${index + 1} keeps to every limit the setting and its lore state.`,
+            instructions: `Judge only POWER ${index + 1} against the limits the SETTING, the LORE and the SCENARIO NOTES state.`,
+            true: `POWER ${index + 1} breaks a limit or taboo the setting, lore or notes state.`,
+            false: `POWER ${index + 1} keeps to every limit the setting, lore and notes state.`,
         },
         {
             key: `${card.id}:overclaim`,
@@ -470,6 +504,7 @@ export async function groundPowers(decision, { cards, loreText = '', allowedDoma
     const state = lines([
         untrusted('SETTING', [setting, powerNote].filter(Boolean).join(' '), 600),
         `ALLOWED DOMAINS: ${allowedDomains.join(', ') || '(any)'}`,
+        personaState(persona),
         untrusted('LORE', loreText, 1200),
         untrusted('POWERS', drafted.map(cardText).join('\n\n'), 3000),
     ]);

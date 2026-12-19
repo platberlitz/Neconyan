@@ -1,9 +1,17 @@
+/* global window */
+import fs from 'node:fs/promises';
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, chooseBest, currentTurnNumber, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, chooseBest, currentTurnNumber, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
+import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
+import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 
 // Optional AI-written Story so far: automatic summary stays the default with zero
 // extra model calls; opening Story so far offers an explicit Write with AI control
@@ -198,3 +206,139 @@ test('Story so far disables Write with AI cleanly when no Storyteller model is c
     await expect(summarySection.locator('.bk-relog-ai-btn')).toBeDisabled();
     await expect(summarySection).toContainText('No Storyteller model is connected. Pick one in Connections to write a Story so far with AI.');
 });
+
+const TINY_PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+    'base64',
+);
+
+async function seedPresentTalk(app, page, phone) {
+    const root = featureRoot(path.join(app.dataRoot, 'default-user'));
+    const ids = readdirSync(campaignsDir(root), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+    expect(ids).toHaveLength(1);
+    const id = ids[0];
+    const loaded = loadCampaign(root, id);
+    const world = readWorld(loaded.dir);
+    const ada = world.sealed.cast.find(member => member.id === 'ada');
+    expect(ada?.name).toBe('Ada Marsh');
+    const game = {
+        campaignId: loaded.campaign.id,
+        seed: campaignSeed(loaded.dir),
+        tierId: loaded.campaign.frozen.tier,
+        lengthId: loaded.campaign.frozen.length,
+        signatureId: loaded.campaign.frozen.signature ?? 'none',
+        genreId: loaded.campaign.frozen.genre,
+        world,
+        at: new Date().toISOString(),
+    };
+    const turn = loaded.state.turn;
+    let state = commitEvents(root, id, loaded.state, [
+        { type: 'scene.updated', turn, data: { scene: { ...loaded.state.scene, location: ada.location, npcsPresent: ['ada'] } } },
+    ], { campaign: loaded.campaign });
+    state = commitEvents(root, id, state, [tm.offerEvent(state, game, 0)], { campaign: loaded.campaign });
+    expect(state.choices.talks?.length).toBeGreaterThan(0);
+    await page.evaluate(async () => { await window.NeconyanShell.activateMode('roleplay'); });
+    await expect(page.locator(ROOT)).toHaveCount(0);
+    await openMode(page);
+    await press(page, page.locator(`${ROOT} .bk-hall .bk-card`).first(), phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await goToChoicesPage(page, phone);
+    await waitForChoices(page);
+    await settleCssTransitions(page);
+}
+
+for (const device of ['phone', 'desktop']) {
+    test(`Talk fallback shows a non-blocking context notice when the Persona exceeds the model context on ${device}`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        const phone = device === 'phone';
+        const seenTalkRequests = [];
+        const avatars = path.join(app.dataRoot, 'default-user', 'User Avatars');
+        await fs.mkdir(avatars, { recursive: true });
+        await fs.writeFile(path.join(avatars, 'bk-huge.png'), TINY_PNG);
+        app.provider.mode.reply = body => {
+            const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
+            if (/dialogue|conversation|spoken sentences/i.test(prompt)) seenTalkRequests.push(prompt);
+            return {
+                id: 'bk-talk-tight',
+                object: 'chat.completion',
+                model: body.model || 'mewmory-writer',
+                choices: [{ index: 0, message: { role: 'assistant', content: 'The clerk nods once.' }, finish_reason: 'stop' }],
+            };
+        };
+
+        try {
+            const account = await app.account({
+                phone,
+                seedConversation: false,
+                activeConnection: true,
+                configureSettings: saved => {
+                    saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+                    saved.oai_settings.openai_max_tokens = 300;
+                    saved.oai_settings.openai_max_context = 32768;
+                    saved.power_user.personas = { ...saved.power_user.personas, 'bk-huge.png': 'Wren Tidekeeper' };
+                    saved.power_user.persona_descriptions = {
+                        ...saved.power_user.persona_descriptions,
+                        'bk-huge.png': {
+                            description: `${'Wren remembers every tide mark and lantern signal along the quay. '.repeat(1300)}HUGE-PERSONA-TAIL.`,
+                            title: 'Harbour Archivist',
+                            position: 0,
+                            appendices: [],
+                            activeAppendices: [],
+                        },
+                    };
+                },
+            });
+            const page = await account.open({ workspace: false, timeout: 30000 });
+            await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+            await openMode(page);
+
+            await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+            await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+            await goToSetupStep(page, 'character', phone);
+            await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='bk-huge.png']`), phone);
+            await goToSetupStep(page, 'rules', phone);
+            await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='alley-cat']`), phone);
+            await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
+            await goToSetupStep(page, 'terms', phone);
+            await press(page, page.locator('#bk-setup-accept'), phone);
+            await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+            await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+            await goToChoicesPage(page, phone);
+            await waitForChoices(page);
+            await seedPresentTalk(app, page, phone);
+
+            const talkChip = page.locator(`${ROOT} .bk-talk-chip`).first();
+            await expect(talkChip).toBeVisible({ timeout: 15000 });
+            await press(page, talkChip, phone);
+            const firstLine = page.locator(`${ROOT} .bk-talk-line`).first();
+            await expect(firstLine).toBeVisible({ timeout: 15000 });
+            await press(page, firstLine, phone);
+
+            // Wait for the server's non-blocking context_too_small notice to land over SSE.
+            const notice = page.locator(`${ROOT} .bk-storyteller-notice[data-bk-notice='context_too_small']`);
+            await expect(notice).toBeVisible({ timeout: 30000 });
+            await expect(notice).toContainText('This talk reply');
+            await expect(notice).toContainText('raise the context size or pick a larger model');
+            await expect(notice).toContainText('so the prepared reply was used.');
+            await expect(notice.locator('.bk-storyteller-settings')).toBeVisible();
+            await expect(notice.locator('.bk-storyteller-connect')).toBeVisible();
+            // The prepared fallback reply lands cleanly (no stuck Thinking state) and Talk stays playable.
+            await expect(page.locator(`${ROOT} .bk-talk-wait`)).toBeHidden({ timeout: 15000 });
+            await expect(page.locator(`${ROOT} .bk-talk-log`)).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-talk-log .bk-bubble`)).toHaveCount(2);
+            await expect(page.locator(`${ROOT} .bk-talk-leave`)).toBeEnabled();
+            expect(seenTalkRequests).toHaveLength(0);
+            expect(await layoutProblems(page)).toEqual([]);
+            await settleCssTransitions(page);
+            await notice.scrollIntoViewIfNeeded();
+            await screenshot(page, info, `talk-context-notice-${device}`);
+            await fs.mkdir(path.resolve('..', 'screenshots', 'batch3', 'after'), { recursive: true });
+            await page.screenshot({ path: path.resolve('..', 'screenshots', 'batch3', 'after', `talk-context-notice-${device}.png`) });
+
+            await press(page, page.locator(`${ROOT} .bk-talk-leave`), phone);
+            await waitForChoices(page);
+        } finally {
+            app.provider.mode.reply = null;
+        }
+    });
+}

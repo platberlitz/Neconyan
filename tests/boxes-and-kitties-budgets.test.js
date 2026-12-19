@@ -103,13 +103,14 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    // Raised from 1,218 KiB (and table + act-break from 161.5 KiB to 164 KiB) for Batch 2:
-    // mid-campaign length controls, flicker-free expression sprite preloading, unlimited main
-    // characters (+N table badge and large-cast warning), Act 1 ally previews, battle speaker
-    // expressions, and worldgen failure handling. Entry, battle, and all lazy CSS budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,232 KiB', () => {
+    // Raised from 1,218 KiB (and table + act-break from 161.5 KiB to 164 KiB) for Batch 2,
+    // and from 1,232 KiB to 1,244 KiB for Batch 3: lazy-loaded Write with AI Story so far
+    // draft/review/accept/discard controls in relog.js and non-blocking context/talk/lead
+    // fallback notices in storyteller.js. Entry/Hall, table, battle, and all 8 lazy CSS
+    // budgets are unchanged.
+    test('keeps every Boxes & Kitties browser file together under 1,244 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1232 * KIB);
+        expect(total).toBeLessThanOrEqual(1244 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

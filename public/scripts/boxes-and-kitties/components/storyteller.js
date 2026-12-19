@@ -50,6 +50,13 @@ const STEPS = Object.freeze({
     turn: 'This turn',
     battle: 'This round',
     ending: 'The ending',
+    talk: 'This talk reply',
+    lead: 'This play lead',
+});
+
+const STEP_FALLBACKS = Object.freeze({
+    talk: 'so the prepared reply was used',
+    lead: 'so the stock lead was used',
 });
 
 const SPECIALIST_ROLES = Object.freeze([
@@ -113,12 +120,20 @@ export function openConnections() {
     return Boolean(toggle);
 }
 
-export function reasonText(reason, detail = '', retry = false) {
+export function reasonText(reason, detail = '', retry = false, step = '') {
     const why = String(detail || '').slice(0, 200);
     if (reason === 'context_trimmed') {
         return why ? `To fit the model context window, this part left out ${why}. Raise the context size or pick a larger model to send everything.` : REASONS.context_trimmed;
     }
     if (retry) return [`${LEADS[reason] || LEADS.model_error}${why ? ` (${why})` : ''}.`, 'Your roll stands.'].join(' ');
+    const fallback = STEP_FALLBACKS[step];
+    if (fallback && reason !== 'offline_mode') {
+        const lead = LEADS[reason] || LEADS.model_error;
+        if (why) return `${lead} (${why}), ${fallback}.`;
+        return reason === 'context_too_small'
+            ? `${lead}, ${fallback}. Raise the context size or pick a larger model.`
+            : `${lead}, ${fallback}.`;
+    }
     return why ? `${LEADS[reason] || LEADS.model_error} (${why}), so the house template told this part.` : REASONS[reason] || REASONS.model_error;
 }
 
@@ -455,7 +470,7 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 export function storytellerNotice(notice, { onSettings, onRetry, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode') ? '' : (label || STEPS[notice.step] || 'This part');
-    const text = wording || reasonText(notice.reason, notice.detail, notice.retry);
+    const text = wording || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
     return h('div', { class: 'bk-storyteller-notice', role: 'status', dataset: { bkNotice: notice.reason } }, [
         h('span', { class: 'bk-storyteller-notice-mark', 'aria-hidden': 'true' }, [icon('fa-feather')]),
         h('p', { class: 'bk-storyteller-notice-text' }, [
