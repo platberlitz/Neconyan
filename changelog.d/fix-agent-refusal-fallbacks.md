@@ -1,1 +1,0 @@
-**Agents** and **Companion Agents** now treat a reply that opens with 'I can't', 'I cannot', 'I won't' or a similar refusal as a refusal and move on to your next fallback connection instead of showing it as a note or rewrite; if every connection refuses, the previous note or the original text is kept.
