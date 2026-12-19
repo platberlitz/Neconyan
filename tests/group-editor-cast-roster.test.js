@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { getMemberChattiness, getMemberChattinessOverride } from '../public/scripts/group-chat-options.js';
 import { getGroupMemberRole } from '../public/scripts/group-chat-roles.js';
+import { describeMemberConnection } from '../public/scripts/chat-request-connection.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readSource = (...parts) => readFileSync(path.join(repoRoot, ...parts), 'utf8').replace(/\r\n/g, '\n');
@@ -42,7 +43,10 @@ describe('cast roster rows', () => {
         expect(row).toContain('<button type="button" class="menu_button sb-cast-reset" data-action="chattiness-reset"><span data-i18n="Use card value">Use card value</span></button>');
         expect(row).toContain('data-action="role" data-role="character" aria-pressed="true"><span data-i18n="Character">Character</span>');
         expect(row).toContain('data-action="role" data-role="narrator" aria-pressed="false"><span data-i18n="Narrator / GM">Narrator / GM</span>');
-        expect(row).toContain('<input class="group_member_model_input text_pole" type="text" placeholder="Chat model"');
+        expect(row).toContain('<label class="sb-cast-connection-label" data-i18n="Connection">Connection</label>');
+        expect(row).toContain('<select class="group_member_connection_select text_pole"></select>');
+        expect(row).toContain('<span class="sb-cast-connection-hint"></span>');
+        expect(row).not.toContain('group_member_model_input');
         const actions = row.slice(row.indexOf('<div class="sb-cast-actions">'));
         expect([...actions.matchAll(/data-action="(\w+)"/g)].map(match => match[1])).toEqual(['up', 'down', 'view', 'remove']);
         for (const label of ['Move up', 'Move down', 'View card', 'Remove']) {
@@ -61,16 +65,23 @@ describe('cast roster rows', () => {
         expect(groupsSource).toContain('.find(\'span\').text(muted ? t`Muted` : t`Mute`);');
     });
 
-    test('the meta line names the role, the chattiness source and the model', () => {
+    test('the meta line names the role, the chattiness source and the connection', () => {
         const context = vm.createContext({
-            t, getMemberChattiness, getMemberChattinessOverride, getGroupMemberRole, talkativeness_default: 0.5,
+            t, getMemberChattiness, getMemberChattinessOverride, getGroupMemberRole, talkativeness_default: 0.5, describeMemberConnection,
             getGroupMemberModel: (group, avatar) => String(group?.member_models?.[avatar] ?? ''),
+            getGroupMemberProfile: (group, avatar) => String(group?.member_profiles?.[avatar] ?? ''),
+            extension_settings: { connectionManager: { profiles: [{ id: 'fast', name: 'Fast replies', mode: 'cc', api: 'openai', model: 'small' }] } },
+            main_api: 'openai',
+            CONNECT_API_MAP: { openai: { selected: 'openai', source: 'openai' } },
         });
         vm.runInContext('const toPercent = value => Math.round(Number(value) * 100);', context);
-        loadFunctions(context, ['getRosterMetaLine', 'getRosterChattinessHint']);
+        loadFunctions(context, ['getRosterMetaLine', 'getRosterChattinessHint', 'getGroupMemberConnectionChoice', 'getRosterConnectionLabel']);
         const kit = { avatar: 'kit.png', talkativeness: '0.5' };
         const group = { member_talkativeness: { 'kit.png': 0.7 }, member_roles: { 'kit.png': 'narrator' }, member_models: { 'kit.png': 'small-model' } };
         expect(context.getRosterMetaLine(group, kit)).toBe('Narrator · Chattiness 70% (this group) · small-model');
+        // A saved profile is named, not its model id, and wins over a typed model.
+        expect(context.getRosterMetaLine({ ...group, member_profiles: { 'kit.png': 'fast' } }, kit)).toBe('Narrator · Chattiness 70% (this group) · Fast replies');
+        expect(context.getRosterMetaLine({ member_profiles: { 'kit.png': 'gone' } }, kit)).toBe('Chattiness 50% · Missing profile');
         expect(context.getRosterMetaLine({}, kit)).toBe('Chattiness 50%');
         expect(context.getRosterMetaLine(undefined, kit)).toBe('Chattiness 50%');
         expect(context.getRosterChattinessHint(group, kit)).toBe('Card value is 50%. Used by Natural order.');

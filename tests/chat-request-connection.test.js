@@ -5,6 +5,7 @@ import {
     buildTextRequestConnection,
     chatCompletionModelKey,
     chatSettingsForSave,
+    describeMemberConnection,
     resolveMemberConnectionProfile,
     runWithChatRequestConnection,
     textCompletionModelKey,
@@ -127,5 +128,32 @@ describe('a group member\'s saved connection profile', () => {
             expect(chatSettingsForSave(textgen)).toStrictEqual(chat);
         }));
         expect(textgen).toStrictEqual(chat);
+    });
+});
+
+describe('the cast row Connection picker', () => {
+    const describeFor = (overrides = {}) => describeMemberConnection({
+        profileId: '', model: '', profiles: [chatProfile, textProfile, { id: 'old', mode: 'cc', api: 'kobold' }], disabled: false, mainApi: 'openai', apiMap, ...overrides,
+    });
+
+    test('profiles are listed by kind and a member starts on the chat\'s connection', () => {
+        expect(describeFor()).toEqual({ chat: [{ id: 'cc', name: 'cc' }], text: [{ id: 'tc', name: 'tc' }], value: '', state: 'chat', label: '' });
+        expect(describeFor({ profiles: [] })).toMatchObject({ chat: [], text: [], state: 'empty' });
+    });
+
+    test('a typed model stays as-is until a saved profile replaces it', () => {
+        expect(describeFor({ model: 'typed-model' })).toMatchObject({ value: 'model', state: 'typed', label: 'typed-model' });
+        expect(describeFor({ model: 'typed-model', profileId: 'cc' })).toMatchObject({ value: 'profile:cc', state: 'profile', label: 'cc' });
+    });
+
+    test.each([
+        ['a deleted profile', { profileId: 'gone' }, 'missing'],
+        ['Connection Manager turned off', { profileId: 'cc', disabled: true }, 'disabled'],
+        ['a chat on another API', { profileId: 'cc', mainApi: 'kobold' }, 'chat-api'],
+        ['a Text Completion profile on a Chat Completion chat', { profileId: 'tc' }, 'text-on-chat'],
+        ['a Chat Completion profile on a Text Completion chat', { profileId: 'cc', mainApi: 'textgenerationwebui' }, 'chat-on-text'],
+        ['a profile without a model', { profileId: 'cc', profiles: [{ ...chatProfile, model: '' }] }, 'incomplete'],
+    ])('%s is a state that stops the member\'s turn', (_name, overrides, state) => {
+        expect(describeFor(overrides)).toMatchObject({ value: `profile:${overrides.profileId}`, state });
     });
 });

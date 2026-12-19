@@ -94,26 +94,38 @@ export function textCompletionModelKey(type) {
  * @returns {{ profile: object, backend: 'chat'|'text', source: string }}
  */
 export function resolveMemberConnectionProfile({ name, profileId, profiles, disabled, mainApi, apiMap }) {
-    const unavailable = reason => new Error(`${name}'s connection profile is unavailable: ${reason} Pick another profile or the chat's connection.`);
+    const unavailable = (problem, detail) => Object.assign(
+        new Error(`${name}'s connection profile is unavailable: ${detail} Pick another profile or the chat's connection.`), { problem });
     const chatBackend = { openai: 'chat', textgenerationwebui: 'text' }[mainApi];
     if (!chatBackend) {
-        throw new Error(`${name} has their own connection profile, which needs the chat on Chat Completion or Text Completion. Switch the chat's API or pick the chat's connection for this member.`);
+        throw Object.assign(new Error(`${name} has their own connection profile, which needs the chat on Chat Completion or Text Completion. Switch the chat's API or pick the chat's connection for this member.`), { problem: 'chat-api' });
     }
-    if (disabled) throw unavailable('Connection Manager is disabled.');
+    if (disabled) throw unavailable('disabled', 'Connection Manager is disabled.');
     const profile = (Array.isArray(profiles) ? profiles : []).find(item => item?.id === profileId);
-    if (!profile) throw unavailable('The saved connection profile no longer exists.');
+    if (!profile) throw unavailable('missing', 'The saved connection profile no longer exists.');
     const api = apiMap?.[profile.api];
-    const backend = { openai: 'chat', textgenerationwebui: 'text' }[api?.selected];
-    if (!backend || (profile.mode === 'tc') !== (backend === 'text')) throw unavailable(`Its API (${profile.api}) cannot send group replies.`);
+    const backend = profileBackend(profile, apiMap);
+    const cannotSend = () => unavailable('incomplete', `Its API (${profile.api}) cannot send group replies.`);
+    if (!backend || (profile.mode === 'tc') !== (backend === 'text')) throw cannotSend();
     if (backend !== chatBackend) throw mismatch(name, backend);
     if (backend === 'text') {
-        if (!api.type) throw unavailable(`Its API (${profile.api}) cannot send group replies.`);
-        if (!TEXT_FIXED_SERVERS.has(api.type) && !String(profile['api-url'] ?? '').trim()) throw unavailable('Save a server address in this connection profile.');
+        if (!api.type) throw cannotSend();
+        if (!TEXT_FIXED_SERVERS.has(api.type) && !String(profile['api-url'] ?? '').trim()) throw unavailable('incomplete', 'Save a server address in this connection profile.');
         return { profile, backend, source: api.type };
     }
-    if (!chatCompletionModelKey(api.source)) throw unavailable(`Its API (${profile.api}) cannot send group replies.`);
-    if (!String(profile.model ?? '').trim()) throw unavailable('Save a model in this connection profile.');
+    if (!chatCompletionModelKey(api.source)) throw cannotSend();
+    if (!String(profile.model ?? '').trim()) throw unavailable('incomplete', 'Save a model in this connection profile.');
     return { profile, backend, source: api.source };
+}
+
+/**
+ * Whether a saved profile is a Chat Completion or Text Completion connection.
+ * @param {object} profile Connection Manager profile
+ * @param {Record<string, { selected?: string }>} apiMap Connection Manager API map
+ * @returns {'chat'|'text'|''}
+ */
+function profileBackend(profile, apiMap) {
+    return { openai: 'chat', textgenerationwebui: 'text' }[apiMap?.[profile?.api]?.selected] ?? '';
 }
 
 /**
@@ -124,7 +136,43 @@ export function resolveMemberConnectionProfile({ name, profileId, profiles, disa
  */
 function mismatch(name, backend) {
     const [own, chat] = backend === 'text' ? ['Text Completion', 'Chat Completion'] : ['Chat Completion', 'Text Completion'];
-    return new Error(`${name}'s connection profile uses ${own}, but the chat uses ${chat}. Pick a ${chat} profile for this member or switch the chat's API.`);
+    return Object.assign(new Error(`${name}'s connection profile uses ${own}, but the chat uses ${chat}. Pick a ${chat} profile for this member or switch the chat's API.`),
+        { problem: backend === 'text' ? 'text-on-chat' : 'chat-on-text' });
+}
+
+/**
+ * What a cast row's Connection picker shows for one member: the profiles to list, the choice and its state.
+ * A typed model from before profiles stays listed as-is; a saved profile wins over it.
+ * @param {object} options
+ * @param {string} options.profileId The member's saved profile id, or ''
+ * @param {string} options.model The member's typed model, or ''
+ * @param {object[]} options.profiles Connection Manager profiles
+ * @param {boolean} options.disabled Whether Connection Manager is turned off
+ * @param {string} options.mainApi The chat's API family
+ * @param {Record<string, { selected?: string, source?: string, type?: string }>} options.apiMap Connection Manager API map
+ * @returns {{ chat: { id: string, name: string }[], text: { id: string, name: string }[], value: string, state: string, label: string }}
+ * `value` is '' (the chat's connection), `profile:<id>` or `model`. `state` is 'chat', 'empty' (no profiles saved),
+ * 'profile', 'typed', or a problem that stops the member's turn: 'missing', 'disabled', 'chat-api', 'text-on-chat',
+ * 'chat-on-text' or 'incomplete'. `label` names the choice for the cast row's summary line.
+ */
+export function describeMemberConnection({ profileId, model, profiles, disabled, mainApi, apiMap }) {
+    const saved = (Array.isArray(profiles) ? profiles : []).filter(profile => profile && typeof profile.id === 'string' && profile.id);
+    const listed = kind => saved.filter(profile => profileBackend(profile, apiMap) === kind && (profile.mode === 'tc') === (kind === 'text'))
+        .map(profile => ({ id: profile.id, name: String(profile.name || profile.id) }));
+    const chat = listed('chat');
+    const text = listed('text');
+    if (profileId) {
+        const profile = saved.find(item => item.id === profileId);
+        const label = profile ? String(profile.name || profile.id) : profileId;
+        try {
+            resolveMemberConnectionProfile({ name: label, profileId, profiles: saved, disabled, mainApi, apiMap });
+            return { chat, text, value: `profile:${profileId}`, state: 'profile', label };
+        } catch (error) {
+            return { chat, text, value: `profile:${profileId}`, state: error?.problem || 'incomplete', label };
+        }
+    }
+    if (model) return { chat, text, value: 'model', state: 'typed', label: model };
+    return { chat, text, value: '', state: chat.length || text.length ? 'chat' : 'empty', label: '' };
 }
 
 /**

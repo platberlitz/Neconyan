@@ -101,6 +101,7 @@ import {
     name1,
     name2,
     main_api,
+    CONNECT_API_MAP,
     generateRawData,
     extractMessageFromData,
     stopGeneration,
@@ -126,11 +127,13 @@ import {
     buildChatRequestConnection,
     buildTextRequestConnection,
     chatCompletionModelKey,
+    describeMemberConnection,
     resolveMemberConnectionProfile,
     runWithChatRequestConnection,
     textCompletionModelKey,
 } from './chat-request-connection.js';
 import { textgenerationwebui_settings } from './textgen-settings.js';
+import { extension_settings } from './extensions.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import {
     buildDirectorPrompt,
@@ -377,6 +380,22 @@ function getGroupMemberProfiles(group) {
 
 function getGroupMemberProfile(group, avatarId) {
     return String(getGroupMemberProfiles(group)[avatarId] ?? '').trim();
+}
+
+/** A saved profile replaces any typed model, so one member never carries both. */
+function setGroupMemberProfile(group, avatarId, profileId) {
+    if (!group || !avatarId) {
+        return;
+    }
+
+    const profiles = getGroupMemberProfiles(group);
+    const value = String(profileId ?? '').trim();
+    if (value) {
+        profiles[avatarId] = value;
+        delete getGroupMemberModels(group)[avatarId];
+    } else {
+        delete profiles[avatarId];
+    }
 }
 
 /** Connection Manager pieces a member profile needs, loaded only when a member has one. */
@@ -3844,6 +3863,7 @@ async function modifyGroupMember(groupId, groupMember, isDelete) {
             membersArray.splice(membersArray.indexOf(id), 1);
             if (thisGroup) {
                 setGroupMemberModel(thisGroup, id, '');
+                setGroupMemberProfile(thisGroup, id, '');
                 setMemberChattinessOverride(thisGroup, id, null);
             }
         }
@@ -4374,7 +4394,7 @@ let rosterDetailsId = 0;
 const toPercent = value => Math.round(Number(value) * 100);
 
 /**
- * The muted line under a cast member's name: role, chattiness and model.
+ * The muted line under a cast member's name: role, chattiness and connection.
  * @param {Group|undefined} group Open group, or undefined while creating one
  * @param {Character} character Member card
  * @returns {string}
@@ -4386,8 +4406,80 @@ function getRosterMetaLine(group, character) {
     return [
         getGroupMemberRole(group, character) === 'narrator' ? t`Narrator` : '',
         overridden ? t`Chattiness ${chattiness}% (this group)` : t`Chattiness ${chattiness}%`,
-        group ? getGroupMemberModel(group, avatar) : '',
+        group ? getRosterConnectionLabel(getGroupMemberConnectionChoice(group, avatar)) : '',
     ].filter(Boolean).join(' · ');
+}
+
+/**
+ * The member's Connection choice, read from their saved profile or typed model and the profiles saved now.
+ * @param {Group} group Open group
+ * @param {string} avatarId Member avatar
+ * @returns {ReturnType<typeof describeMemberConnection>}
+ */
+function getGroupMemberConnectionChoice(group, avatarId) {
+    return describeMemberConnection({
+        profileId: getGroupMemberProfile(group, avatarId),
+        model: getGroupMemberModel(group, avatarId),
+        profiles: extension_settings.connectionManager?.profiles,
+        disabled: extension_settings.disabledExtensions?.includes('connection-manager') === true,
+        mainApi: main_api,
+        apiMap: CONNECT_API_MAP,
+    });
+}
+
+function getRosterConnectionLabel(choice) {
+    return choice.state === 'missing' ? t`Missing profile` : choice.label;
+}
+
+/** Choices that stop the member's turn with an error rather than use the chat's connection. */
+const BLOCKED_CONNECTION_STATES = new Set(['missing', 'disabled', 'chat-api', 'text-on-chat', 'chat-on-text', 'incomplete']);
+
+function getRosterConnectionHint(state) {
+    switch (state) {
+        case 'empty': return t`Save a connection profile in Connection Manager to give this member their own model.`;
+        case 'profile': return t`This member's replies use this profile's API, model and key. The prompt follows the chat.`;
+        case 'typed': return t`This member uses this model on the chat's connection. Pick a profile to replace it.`;
+        case 'missing': return t`This profile no longer exists, so this member's turns stop with an error. Pick another profile or the chat's connection.`;
+        case 'disabled': return t`Connection Manager is turned off, so this member's turns stop with an error. Turn it on or pick the chat's connection.`;
+        case 'chat-api': return t`Member profiles need the chat on Chat Completion or Text Completion. Switch the chat's API or pick the chat's connection.`;
+        case 'text-on-chat': return t`This Text Completion profile can't send a Chat Completion chat's prompt, so this member's turns stop with an error. Pick a Chat Completion profile or switch the chat's API.`;
+        case 'chat-on-text': return t`This Chat Completion profile can't send a Text Completion chat's prompt, so this member's turns stop with an error. Pick a Text Completion profile or switch the chat's API.`;
+        case 'incomplete': return t`This profile has no model or server address saved, so this member's turns stop with an error. Finish it in Connection Manager or pick another profile.`;
+        default: return t`This member replies through the same API and model as the chat.`;
+    }
+}
+
+/**
+ * Fills a cast row's Connection picker: the chat's connection, saved profiles by kind, and a typed model or missing profile as-is.
+ * @param {JQuery<HTMLElement>} row Cast row
+ * @param {Group|undefined} group Open group, or undefined while creating one
+ * @param {Character} character Member card
+ */
+function renderGroupMemberConnection(row, group, character) {
+    const select = row.find('.group_member_connection_select');
+    if (!select.length || !group) {
+        return;
+    }
+
+    const choice = getGroupMemberConnectionChoice(group, character.avatar);
+    // A profile name or typed model is data; the captions around it are built with t.
+    const option = (value, text) => $('<option></option>').val(value).text(text).attr('data-i18n-ignore', '');
+    const options = [$('<option value=""></option>').text(t`Use the chat's connection`)];
+    if (choice.value === 'model') {
+        options.push(option('model', t`Typed model: ${choice.label}`));
+    }
+    const listed = [...choice.chat, ...choice.text].some(profile => `profile:${profile.id}` === choice.value);
+    if (choice.value.startsWith('profile:') && !listed) {
+        options.push(option(choice.value, getRosterConnectionLabel(choice)));
+    }
+    for (const [label, profiles] of [[t`Chat Completion profiles`, choice.chat], [t`Text Completion profiles`, choice.text]]) {
+        if (profiles.length) {
+            options.push($('<optgroup></optgroup>').attr('label', label).append(profiles.map(profile => option(`profile:${profile.id}`, profile.name))));
+        }
+    }
+    const blocked = BLOCKED_CONNECTION_STATES.has(choice.state);
+    select.empty().append(options).val(choice.value).toggleClass('is-blocked', blocked).attr('aria-invalid', String(blocked));
+    row.find('.sb-cast-connection-hint').text(getRosterConnectionHint(choice.state)).toggleClass('is-blocked', blocked);
 }
 
 function getRosterChattinessHint(group, character) {
@@ -4430,7 +4522,7 @@ function setGroupRosterRowExpanded(row, expanded) {
 }
 
 /**
- * Creates a cast row: drag handle, avatar, name with role, chattiness and model, Mute, and a details section.
+ * Creates a cast row: drag handle, avatar, name with role, chattiness and connection, Mute, and a details section.
  * @param {Character} character Member card
  * @returns {JQuery<HTMLElement>}
  */
@@ -4451,6 +4543,9 @@ function getGroupRosterBlock(character) {
     template.find('[data-action="details"]').attr('aria-controls', detailsId);
     template.find('.sb-cast-role-label').attr('id', `${detailsId}_role`);
     template.find('.sb-cast-segmented').attr('aria-labelledby', `${detailsId}_role`);
+    template.find('.sb-cast-connection-label').attr('for', `${detailsId}_connection`);
+    template.find('.group_member_connection_select').attr({ 'id': `${detailsId}_connection`, 'aria-describedby': `${detailsId}_connection_hint` });
+    template.find('.sb-cast-connection-hint').attr('id', `${detailsId}_connection_hint`);
 
     const queuePosition = groupChatQueueOrder.get(character.avatar);
     if (queuePosition) {
@@ -4459,9 +4554,9 @@ function getGroupRosterBlock(character) {
         template.toggleClass('is_active', queuePosition === 1);
     }
 
-    // Chattiness, role, model and Mute belong to a saved group; a group being created only orders its cast.
+    // Chattiness, role, connection and Mute belong to a saved group; a group being created only orders its cast.
     template.find('.sb-cast-group-only, .sb-cast-mute').toggleClass('displayNone', !thisGroup);
-    template.find('.group_member_model_input').val(getGroupMemberModel(thisGroup, character.avatar));
+    renderGroupMemberConnection(template, thisGroup, character);
     const chattiness = toPercent(getMemberChattiness(thisGroup, character.avatar, character, talkativeness_default));
     template.find('.sb-cast-chattiness').val(chattiness).attr('aria-valuetext', `${chattiness}%`);
     syncGroupRosterRow(template, thisGroup, character);
@@ -4822,6 +4917,11 @@ async function onGroupActionClick(event) {
             setGroupRosterRowExpanded($(this), false);
         });
         expandedRosterAvatar = expanded ? avatar : '';
+        const { group, character } = getRosterRowContext(member);
+        if (expanded && character) {
+            // Profiles or the chat's API may have changed since the cast was drawn.
+            renderGroupMemberConnection(member, group, character);
+        }
         setGroupRosterRowExpanded(member, expanded);
         return;
     }
@@ -5074,18 +5174,20 @@ async function createQuickGroupFromSelectedMembers() {
     await createGroup();
 }
 
-async function onGroupMemberModelInput() {
-    if (!openGroupId) {
+async function onGroupMemberConnectionChange() {
+    const { row, avatar, character, group } = getRosterRowContext(this);
+    const value = String($(this).val() ?? '');
+    // A typed model is kept until the member gets a profile or the chat's connection.
+    if (!group || !character || value === 'model') {
         return;
     }
 
-    const group = groups.find(x => x.id === openGroupId);
-    const member = $(this).closest('.group_member');
-    setGroupMemberModel(group, member.data('id'), $(this).val());
-    const character = characters.find(x => x.avatar === member.data('id'));
-    if (character && member.hasClass('sb-cast-row')) {
-        syncGroupRosterRow(member, group, character);
+    setGroupMemberProfile(group, avatar, value.startsWith('profile:') ? value.slice('profile:'.length) : '');
+    if (!value) {
+        setGroupMemberModel(group, avatar, '');
     }
+    renderGroupMemberConnection(row, group, character);
+    syncGroupRosterRow(row, group, character);
     await editGroup(openGroupId, false, false);
 }
 
@@ -5669,7 +5771,7 @@ jQuery(() => {
     $(document).on('change', '#rm_group_chats_block .sb-cast-chattiness', onGroupRosterChattinessChange);
     $(document).on('keydown', '#rm_group_chats_block .sb-cast-grip', onGroupRosterGripKeydown);
     $(document).on('click', '#rm_group_add_members .group_member', onGroupCandidateRowClick);
-    $(document).on('change', '.group_member_model_input', onGroupMemberModelInput);
+    $(document).on('change', '.group_member_connection_select', onGroupMemberConnectionChange);
     eventSource.on(event_types.CHAT_CHANGED, updateGroupSpeakerControls);
     eventSource.on(event_types.GROUP_UPDATED, updateGroupSpeakerControls);
 });
