@@ -1,0 +1,213 @@
+/* global document */
+import fs from 'node:fs';
+import { expect } from '@playwright/test';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { createMewmoryProvider } from './mewmory-provider.js';
+import {
+    ROOT, goToSetupStep, layoutProblems, openMode, openStudioTab, press, waitForChoices,
+} from './boxes-and-kitties-e2e-helpers.js';
+
+// Wave 1 LLM fixes, end to end against mock providers: the Storyteller profile
+// switcher keeps the chosen saved connection across screens and a reload and
+// real generation goes to that connection; every Boxes & Kitties request ends
+// on a user message; a failing provider's own words reach the table notice.
+
+test.describe.configure({ mode: 'serial' });
+
+const SHOTS = process.env.NECONYAN_BK_SCREENS_DIR || '/tmp/opencode/bk-wave1-workshop-screens';
+const SECOND_OPENING = 'Second-profile lanterns sway above the thistle court while the steward waits for your word.';
+const PC_POWERS = ['Mockingbird Feint', 'Saltglass Ward', 'Tidecaller Mend'];
+const RATE_LIMIT = 'Rate limit reached for requests (fixture-429)';
+
+function isStoryRequest(body) {
+    return (body.messages || []).some(message => /Boxes & Kitties/.test(String(message?.content || '')));
+}
+
+function storyReply(seen, opening) {
+    return body => {
+        if (isStoryRequest(body)) seen.push(body);
+        const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
+        let content = '{}';
+        if (/starting powers/.test(prompt)) {
+            content = PC_POWERS.map((name, index) => `${index + 1} | ${['attack', 'guard', 'heal'][index]} | ${['melee', 'defence', 'medicine'][index]} | light | ${index ? 'ally' : 'single'} | close | 1 | 1 | none | fatigue | martial | name=${name} | from=player | text=${name} in one breath.`).join('\n');
+        } else if (/Open the story\./.test(prompt)) {
+            content = `${opening} Pippa Briar breathes in cut briar and cold rain as the gate clicks shut.`;
+        } else if (/Narrate this turn:/.test(prompt)) {
+            content = 'The garden lanterns dip toward the flagstones as the court weighs the move.';
+        }
+        return { id: `bk-${seen.length}`, object: 'chat.completion', model: body.model, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] };
+    };
+}
+
+function savedNarrator(page) {
+    return page.evaluate(async () => {
+        const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+        return (await createApi().settings())?.values?.narrator;
+    });
+}
+
+async function shot(page, name) {
+    fs.mkdirSync(SHOTS, { recursive: true });
+    await settleCssTransitions(page);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: `${SHOTS}/${name}.png` });
+}
+
+async function openAccount(app, phone, extra = () => {}) {
+    const account = await app.account({
+        phone,
+        seedConversation: false,
+        activeConnection: true,
+        configureSettings: saved => {
+            saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+            saved.oai_settings.openai_max_tokens = 300;
+            saved.oai_settings.openai_max_context = 256000;
+            extra(saved);
+        },
+    });
+    const page = await account.open({ workspace: false, timeout: 30000 });
+    await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+    await openMode(page);
+    return page;
+}
+
+async function pickCrown(page, phone) {
+    await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+    await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+    const pick = page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-scenario-id='crown-of-thistles'] .bk-scn-pick`);
+    await pick.scrollIntoViewIfNeeded();
+    await press(page, pick, phone);
+    await expect(pick).toHaveAttribute('aria-checked', 'true');
+}
+
+async function beginCrown(page, phone) {
+    await goToSetupStep(page, 'character', phone);
+    await page.locator('#bk-setup-name').fill('Pippa Briar');
+    await goToSetupStep(page, 'rules', phone);
+    await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='alley-cat']`), phone);
+    await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
+    await goToSetupStep(page, 'terms', phone);
+    await press(page, page.locator('#bk-setup-accept'), phone);
+    const begin = page.locator(`${ROOT} .bk-begin`);
+    await expect(begin).toBeEnabled();
+    await press(page, begin, phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 45000 });
+    await waitForChoices(page);
+}
+
+async function studioPicker(page, phone) {
+    await press(page, page.locator(`${ROOT} .bk-studio-open`), phone);
+    await openStudioTab(page, 'table', phone);
+    const picker = page.locator('#bk-studio-storyteller');
+    await picker.scrollIntoViewIfNeeded();
+    await expect(picker).toBeVisible();
+    return picker;
+}
+
+for (const device of ['phone', 'desktop']) {
+    test(`the Storyteller profile switcher keeps the chosen profile and generation goes to it on ${device}`, async ({ app }) => {
+        test.setTimeout(300000);
+        const phone = device === 'phone';
+        const second = await createMewmoryProvider();
+        const mainStory = [];
+        const secondStory = [];
+        app.provider.mode.reply = storyReply(mainStory, 'The main connection told this opening.');
+        second.mode.reply = storyReply(secondStory, SECOND_OPENING);
+        try {
+            const page = await openAccount(app, phone, saved => {
+                saved.extension_settings.connectionManager.profiles.push({ id: 'second', name: 'Second fixture', api: 'custom', mode: 'cc', model: 'second-model', 'api-url': second.url });
+            });
+
+            // Setup saves the choice.
+            await pickCrown(page, phone);
+            await goToSetupStep(page, 'gm', phone);
+            const setupPicker = page.locator('#bk-setup-storyteller');
+            await setupPicker.scrollIntoViewIfNeeded();
+            await expect(setupPicker).toHaveValue('active');
+            await setupPicker.selectOption('profile:second');
+            await expect(page.locator(`${ROOT} .bk-storyteller-status`)).toHaveText('Storyteller model saved.');
+            await expect.poll(() => savedNarrator(page)).toEqual({ kind: 'profile', profileId: 'second' });
+
+            // Table Studio used to show the stale boot-time choice and refuse the next save.
+            await press(page, page.locator(`${ROOT} .bk-back`), phone);
+            let picker = await studioPicker(page, phone);
+            await expect(picker).toHaveValue('profile:second');
+            await picker.selectOption('active');
+            await expect.poll(() => savedNarrator(page)).toEqual({ kind: 'active' });
+            await expect(picker).toHaveValue('active');
+            await picker.selectOption('profile:second');
+            await expect.poll(() => savedNarrator(page)).toEqual({ kind: 'profile', profileId: 'second' });
+            await expect(picker).toHaveValue('profile:second');
+            expect(await layoutProblems(page)).toEqual([]);
+            await picker.evaluate(node => node.scrollIntoView({ block: 'center' }));
+            await shot(page, `profile-switcher-${device}`);
+
+            // The choice survives a reload.
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'), undefined, { timeout: 60000 });
+            await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+            await openMode(page);
+            picker = await studioPicker(page, phone);
+            await expect(picker).toHaveValue('profile:second');
+            await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+            await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 15000 });
+
+            // Real generation goes to the chosen profile, powers included, and never ends on an assistant turn.
+            await pickCrown(page, phone);
+            await goToSetupStep(page, 'gm', phone);
+            await expect(page.locator('#bk-setup-storyteller')).toHaveValue('profile:second');
+            await beginCrown(page, phone);
+            // The powers panel drafted the sheet with the model before Begin; the campaign froze it.
+            expect(secondStory.some(body => body.messages.some(message => /player character's starting powers/.test(String(message.content))))).toBe(true);
+            const frozen = await page.evaluate(async () => {
+                const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+                const api = createApi();
+                const overview = await api.overview();
+                const view = await api.campaign(overview.active[0].id);
+                return (view.state?.powers?.cards || []).map(card => card.name);
+            });
+            expect(frozen.length).toBeGreaterThan(1);
+            expect(frozen.every(name => PC_POWERS.includes(name))).toBe(true);
+            await expect(page.locator(`${ROOT} .bk-story`)).toContainText(SECOND_OPENING, { timeout: 30000 });
+            expect(secondStory.length).toBeGreaterThan(0);
+            expect(mainStory).toEqual([]);
+            for (const body of secondStory) {
+                expect(body.messages.at(-1).role).toBe('user');
+                expect(body.max_tokens).toBeGreaterThanOrEqual(16384);
+            }
+            expect(await layoutProblems(page)).toEqual([]);
+        } finally {
+            app.provider.mode.reply = null;
+            second.server.closeAllConnections();
+            await new Promise(resolve => second.server.close(resolve));
+        }
+    });
+
+    test(`a failing provider's own error shows in the table notice on ${device}`, async ({ app }) => {
+        test.setTimeout(240000);
+        const phone = device === 'phone';
+        app.provider.mode.httpError = { status: 429, body: { error: { message: RATE_LIMIT, type: 'rate_limit' } } };
+        try {
+            const page = await openAccount(app, phone);
+            await pickCrown(page, phone);
+            await beginCrown(page, phone);
+            const notice = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`);
+            await expect(notice).toBeVisible({ timeout: 30000 });
+            await expect(notice).toHaveAttribute('data-bk-notice', 'model_error');
+            await expect(notice).toContainText(`The model returned an error (HTTP 429: ${RATE_LIMIT}), so the house template told this part.`);
+            await expect(notice).not.toContainText('did not answer');
+            const fits = await notice.evaluate(node => {
+                const text = node.querySelector('.bk-storyteller-notice-text');
+                const box = node.getBoundingClientRect();
+                return text.scrollWidth <= text.clientWidth + 1 && box.right <= document.documentElement.clientWidth + 1;
+            });
+            expect(fits).toBe(true);
+            expect(await layoutProblems(page)).toEqual([]);
+            await notice.scrollIntoViewIfNeeded();
+            await shot(page, `llm-error-${device}`);
+        } finally {
+            app.provider.mode.httpError = null;
+        }
+    });
+}

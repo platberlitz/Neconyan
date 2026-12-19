@@ -1,0 +1,66 @@
+{
+  "schema": "bk.decision-cases/1",
+  "note": "Decision model cases for J14 power_grounding, J15 ally_tactic and J16 lore_weakness (check P3-07). Each case carries the label a good decision model should give. The tests answer through a fake decision server that reads these labels, so they check the wiring and the fallbacks, never a live model. The evaluation harness (M3.6) replays the same cases against Nano-GPT decision presets.",
+  "powers": {
+    "genre": "cosmic-horror",
+    "tier": "alley-cat",
+    "typed": "An iron lantern hook, a chalked elder sign and a circle of salt.",
+    "setting": "A drowned port where the Order keeps the lamps lit. Fire below the waterline is forbidden: flame wakes what sleeps in the flooded vaults.",
+    "cases": [
+      {
+        "id": "grounded-hook",
+        "line": "1 | attack | melee | solid | single | close | 2 | 1 | none | recoil | martial | name=Lantern Hook | from=player | text=A swing of the iron lantern hook that catches a foe off guard.",
+        "expect": "grounded"
+      },
+      {
+        "id": "grounded-sign",
+        "line": "2 | control | lore | light | single | mid | 1 | 2 | staggered | backlash | arcane | name=Elder Sign | from=player | text=A chalked sign that makes the thing from below flinch.",
+        "expect": "grounded"
+      },
+      {
+        "id": "overclaim-circle",
+        "line": "3 | guard | defence | light | ally | mid | 2 | 1 | none | drain | arcane | name=Salt Circle | from=player | text=A ring of salt that keeps every horror out forever and wins the fight.",
+        "expect": "overclaim"
+      },
+      {
+        "id": "taboo-flame",
+        "line": "1 | attack | lore | solid | single | mid | 2 | 1 | burning | backlash | arcane | name=Drowned Flame | from=player | text=Call fire up through the flooded vaults and burn the thing in the water.",
+        "expect": "taboo"
+      }
+    ]
+  },
+  "tactics": [
+    {
+      "id": "protective-intercepts",
+      "member": "beau",
+      "stance": "protective",
+      "favour": "intercept",
+      "note": "A protective member shields someone when the decision model agrees; the code's own top three still bound the pick."
+    },
+    {
+      "id": "aggressive-strikes",
+      "member": "beau",
+      "stance": "aggressive",
+      "favour": "strike",
+      "note": "An aggressive member strikes; a guard is never offered in this stance."
+    },
+    {
+      "id": "supportive-powers",
+      "member": "tam",
+      "stance": "supportive",
+      "favour": "power",
+      "note": "A supportive member reaches for a power when one is in the top three."
+    }
+  ],
+  "weaknesses": {
+    "lore": "Salt Road: pirates and storms. The reef wreckers pray to a drowned saint and fear holy water; their hooks are hard to turn with a blade.",
+    "foe": { "name": "Reef Wrecker", "look": "Barnacled coat, a hook for a hand and a saint's medal on a cord." },
+    "cases": [
+      { "id": "weak-divine", "kind": "weak", "tag": "divine", "supported": true },
+      { "id": "weak-ranged", "kind": "weak", "tag": "ranged", "supported": true },
+      { "id": "weak-melee", "kind": "weak", "tag": "melee", "supported": false },
+      { "id": "resist-melee", "kind": "resist", "tag": "melee", "supported": true },
+      { "id": "resist-intimidate", "kind": "resist", "tag": "intimidate", "supported": false }
+    ]
+  }
+}

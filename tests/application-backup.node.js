@@ -102,6 +102,25 @@ test('secret exposure policy is frozen before archive generation', async t => {
     assert.equal(fs.readFileSync(path.join(p.base.directories.root, 'secrets.json'), 'utf8'), '{"api":"private"}');
 });
 
+test('backups with keys still leave the Spotify sign-in out', async t => {
+    const p = setup(t, 'spotify-owner');
+    const secretsFile = path.join(p.base.directories.root, 'secrets.json');
+    const saved = JSON.stringify({
+        api_key_openai: [{ id: 'a', value: 'sk-kept', label: 'Main', active: true }],
+        spotify_refresh_token: [{ id: 'b', value: 'SPOTIFY-REFRESH-SECRET', label: 'Spotify', active: true }],
+    }, null, 4);
+    fs.writeFileSync(secretsFile, saved);
+    const plan = captureAccountBackup(p.base, p.f.scope, { handle: p.base.owner }, { includeSecrets: true });
+    const accepted = admitOperation(p.base, p.f.scope, { key: 'with-keys', kind: 'account-backup', input: {}, plan, label: 'Test backup' });
+    await runOperation(p.context(accepted.job));
+    const files = await unzip(readDownload(p.base, 'with-keys').bytes);
+    const copied = JSON.parse(files['secrets.json'].toString('utf8'));
+    assert.equal(copied.api_key_openai[0].value, 'sk-kept');
+    assert.equal('spotify_refresh_token' in copied, false);
+    assert.equal(Object.values(files).some(bytes => bytes.includes('SPOTIFY-REFRESH-SECRET')), false);
+    assert.equal(fs.readFileSync(secretsFile, 'utf8'), saved);
+});
+
 test('binary downloads are account-bound and reset invalidates old download authority', async t => {
     const alice = setup(t, 'alice'); const bob = setup(t, 'bob');
     await assert.rejects(acceptApplicationOperation(alice.request, { key: 'foreign', kind: 'account-backup', handle: 'bob' }), /administrator/);
@@ -111,6 +130,35 @@ test('binary downloads are account-bound and reset invalidates old download auth
     resetRoleplayAccount(alice.base, alice.f.scope, 'reset');
     assert.equal(fs.existsSync(filename), true);
     assert.throws(() => openSavedBinary(alice.base, 'owned'), /earlier state of your account/);
+});
+
+test('full backups carry the Boxes & Kitties audio Library without keys and reset wipes it', async t => {
+    const { addAudioToLibrary, updateAccountAssignments } = await import('../src/boxes-and-kitties/audio/library.js');
+    const { featureRoot } = await import('../src/boxes-and-kitties/store/paths.js');
+    const p = setup(t, 'audio-owner');
+    const account = p.base.directories.root;
+    const root = featureRoot(account);
+    const mp3 = Buffer.concat([Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x00', 'latin1'), Buffer.alloc(2048, 7)]);
+    const added = await addAudioToLibrary(root, mp3, { kind: 'music', name: 'Backup theme', contentType: 'audio/mpeg' });
+    await updateAccountAssignments(root, 0, { music: { hall: { type: 'library', id: added.id } } });
+    fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ revision: 2, audio: { master: 0.5 } }));
+    const KEY = 'backup-audio-key-8813';
+    fs.writeFileSync(path.join(account, 'secrets.json'), JSON.stringify({ api_key_bk_audio_custom: KEY }));
+
+    const plan = captureAccountBackup(p.base, p.f.scope, { handle: p.base.owner }, { includeSecrets: false });
+    const accepted = admitOperation(p.base, p.f.scope, { key: 'audio-backup', kind: 'account-backup', input: {}, plan, label: 'Audio backup' });
+    await runOperation(p.context(accepted.job));
+    const files = await unzip(readDownload(p.base, 'audio-backup').bytes);
+    for (const relative of ['audio-library/index.json', 'audio-library/assignments.json', `audio-library/objects/${added.id}.mp3`, 'settings.json']) {
+        assert.deepEqual(files[`boxes-and-kitties/${relative}`], fs.readFileSync(path.join(root, relative)), relative);
+    }
+    assert.deepEqual(files[`boxes-and-kitties/audio-library/objects/${added.id}.mp3`], mp3);
+    assert.equal(files['secrets.json'], undefined);
+    for (const [name, bytes] of Object.entries(files)) assert.equal(bytes.includes(KEY), false, `${name} must not hold the key`);
+
+    resetRoleplayAccount(p.base, p.f.scope, 'reset');
+    assert.equal(fs.existsSync(path.join(account, 'boxes-and-kitties')), false, 'reset wipes the audio Library, assignments and settings');
+    assert.equal(fs.existsSync(path.join(account, 'secrets.json')), false);
 });
 
 test('allocation corruption refuses another backup and preserves all previous binary evidence', async t => {

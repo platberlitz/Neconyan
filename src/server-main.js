@@ -100,6 +100,7 @@ import { checkForNewContent, PRESET_CONTENT_TYPES } from './endpoints/content-ma
 import { init as settingsInit } from './endpoints/settings.js';
 import { ServerStartup, setupPrivateEndpoints } from './server-startup.js';
 import { router as storyStudioRouter } from './endpoints/story-studio.js';
+import { router as boxesAndKittiesRouter, useBodyParsers as useBoxesAndKittiesBodyParsers } from './endpoints/boxes-and-kitties.js';
 import { writeStartupNote } from './startup-note.js';
 import { diskCache } from './endpoints/characters.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
@@ -443,6 +444,7 @@ app.get('/lorebooks', cacheBuster.middleware, (request, response) => redirectNec
 app.get('/extensions', cacheBuster.middleware, (request, response) => redirectNeconyanView(request, response, 'extensions'));
 app.get('/connections', cacheBuster.middleware, (request, response) => redirectNeconyanView(request, response, 'connections'));
 app.get('/settings', cacheBuster.middleware, (request, response) => redirectNeconyanView(request, response, 'settings'));
+app.get('/boxes-and-kitties', cacheBuster.middleware, (request, response) => redirectNeconyanView(request, response, 'boxes-and-kitties'));
 
 app.get('/', cacheBuster.middleware, (request, response) => {
     if (shouldRedirectToLogin(request)) {
@@ -532,7 +534,7 @@ app.use('/api/device-sync/import', express.json({ limit: '60mb', inflate: false 
 app.use('/api/device-sync', express.json({ limit: '32kb', inflate: false }));
 app.use('/api/in-chat-agents', express.json({ limit: AGENT_STORAGE_LIMITS.presetBytes }), express.urlencoded({ extended: false, limit: AGENT_STORAGE_LIMITS.presetBytes }));
 // A job intent is bounded before the general parser so one account cannot feed
-// the dispatcher a ledger-sized body that would later break the read limit.
+// the dispatcher a store-sized body that would later break the read limit.
 app.use('/api/jobs', express.json({ limit: JOB_INTENT_LIMIT_BYTES }), express.urlencoded({ extended: false, limit: JOB_INTENT_LIMIT_BYTES }));
 // A named Roleplay workflow carries one instruction, one Story or Guided prompt
 // and the chat revisions it answers, so it stays far below the job intent size.
@@ -548,6 +550,8 @@ app.use('/api/roleplay', express.json({ limit: '256kb' }), express.urlencoded({ 
 app.use('/api/notebooks', express.json({ limit: '8mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/scratchpad', express.json({ limit: '4mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/story-studio', express.json({ limit: '4mb' }));
+// Picture uploads (campaign art and Workshop faces) take 10 MiB, scenarios 512 KiB, the rest 256 KiB.
+useBoxesAndKittiesBodyParsers(app);
 app.use('/api/creator', express.json({ limit: '24mb' }));
 app.use('/api/meower', express.json({ limit: '32kb' }), express.urlencoded({ extended: false, limit: '32kb' }));
 app.use('/api/labs', express.json({ limit: '32mb' }), express.urlencoded({ extended: false, limit: '32mb' }));
@@ -629,6 +633,7 @@ app.get('/api/whats-new', async function (_, response) {
 
 setupPrivateEndpoints(app);
 app.use('/api/story-studio', storyStudioRouter);
+app.use('/api/boxes-and-kitties', boxesAndKittiesRouter);
 
 /**
  * Tasks that need to be run before the server starts listening.
@@ -910,6 +915,7 @@ async function postSetupTasks(result) {
     await import('./operations/raw-generation.js');
     await import('./operations/time-machine.js');
     await import('./labs/jobs.js');
+    await import('./boxes-and-kitties/generation-handler.js');
     const { recoverWaitingRoleplayWorkflow } = await import('./generation/roleplay-workflow.js');
     const { recoverWaitingRoleplayVectors } = await import('./generation/roleplay-vectors.js');
     const [{ startJobsRunner }, { getUserDirectories, getAllUserHandles }, { recoverJobApproval }] = await Promise.all([

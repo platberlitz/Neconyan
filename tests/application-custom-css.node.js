@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fixture } from './roleplay-transactions-fixture.js';
-import { CUSTOM_CSS_AI_SYSTEM_PROMPT } from '../public/scripts/neconyan-custom-css-core.js';
+import { CUSTOM_CSS_AI_PALETTE_VARIABLES, CUSTOM_CSS_AI_SYSTEM_PROMPT } from '../public/scripts/neconyan-custom-css-core.js';
 
 const { acceptApplicationOperation, runOperation } = await import('../src/operations/jobs.js');
 await import('../src/operations/custom-css.js');
@@ -106,4 +106,16 @@ authoringRenameTest('a lost acknowledgement after saving finishes without overwr
     await runOperation(p.context(accepted.job), { generate: async () => { throw new Error('must not ask again'); } });
     assert.equal(p.settings().power_user.custom_css, '.later {}');
     assert.equal(readOperation(p.base, 'lost').state, 'completed');
+});
+
+test('Custom CSS AI prompt and palette snapshot expose Boxes & Kitties hooks and tokens', () => {
+    assert.ok(CUSTOM_CSS_AI_SYSTEM_PROMPT.includes('#bk-root'));
+    assert.ok(CUSTOM_CSS_AI_SYSTEM_PROMPT.includes('Table Studio'));
+    for (const preset of ['phantom-stage', 'cinema-dock', 'standing-stage', 'casebook-column', 'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'storybook-folio', 'tactical-minimal']) {
+        assert.ok(CUSTOM_CSS_AI_SYSTEM_PROMPT.includes(preset), `Missing preset ${preset}`);
+    }
+    for (const token of ['--bk-table', '--bk-page', '--bk-plaque', '--bk-accent', '--bk-on-accent', '--bk-stage-height', '--bk-stage-dark', '--bk-actor-scale']) {
+        assert.ok(CUSTOM_CSS_AI_PALETTE_VARIABLES.includes(token), `Missing palette variable ${token}`);
+        assert.ok(CUSTOM_CSS_AI_SYSTEM_PROMPT.includes(token), `Missing prompt token ${token}`);
+    }
 });

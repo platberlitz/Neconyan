@@ -1,0 +1,20 @@
+{
+  "schema": "bk-voice-defaults/1",
+  "sample": "Well met. Shall we begin?",
+  "providers": {
+    "elevenlabs": {
+      "gm:beau": "pNInz6obpgDQGcFmaJgB",
+      "gm:bella": "EXAVITQu4vr4xnSDxMaL",
+      "gm:mecha-kris": "VR6AewLTigWG4xSOukaG",
+      "narrator": "21m00Tcm4TlvDq8ikWAM",
+      "pc": "ErXwobaYiN019PkySvjV"
+    },
+    "openai": {
+      "gm:beau": "onyx",
+      "gm:bella": "coral",
+      "gm:mecha-kris": "echo",
+      "narrator": "fable",
+      "pc": "alloy"
+    }
+  }
+}

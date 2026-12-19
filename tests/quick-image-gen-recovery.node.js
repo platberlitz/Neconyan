@@ -126,3 +126,37 @@ test('provider errors and malformed caption JSON cannot expose credentials throu
         }
     }
 });
+
+test('optional sizeOverride overrides account QIG width/height without breaking default callers', async t => {
+    const f = prepared(t, { width: 512, height: 512 });
+    const capturedBodies = [];
+    const fakeFetch = async (_url, init) => {
+        capturedBodies.push(JSON.parse(String(init?.body || '{}')));
+        return json({ data: [{ b64_json: png.toString('base64') }] });
+    };
+
+    // Omitted sizeOverride preserves the saved account 512x512 settings.
+    await f.run({ effectId: 'default-size', fetch: fakeFetch });
+    assert.equal(capturedBodies[0].width, 512);
+    assert.equal(capturedBodies[0].height, 512);
+
+    // Explicit landscape background override replaces the saved 512x512 defaults.
+    await f.run({
+        effectId: 'bk-bg',
+        settingsFingerprint: quickImageGenSettingsFingerprint({ ...f.settings, width: 1344, height: 768, aspectRatio: '16:9' }),
+        sizeOverride: { width: 1344, height: 768, aspectRatio: '16:9' },
+        fetch: fakeFetch,
+    });
+    assert.equal(capturedBodies[1].width, 1344);
+    assert.equal(capturedBodies[1].height, 768);
+
+    // Explicit portrait sprite override replaces the saved 512x512 defaults.
+    await f.run({
+        effectId: 'bk-sprite',
+        settingsFingerprint: quickImageGenSettingsFingerprint({ ...f.settings, width: 768, height: 1152, aspectRatio: '2:3' }),
+        sizeOverride: { width: 768, height: 1152, aspectRatio: '2:3' },
+        fetch: fakeFetch,
+    });
+    assert.equal(capturedBodies[2].width, 768);
+    assert.equal(capturedBodies[2].height, 1152);
+});

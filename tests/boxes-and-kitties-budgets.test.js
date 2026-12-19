@@ -1,0 +1,294 @@
+import { parse } from '@adobe/css-tools';
+import { describe, expect, test } from '@jest/globals';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const modeRoot = path.join(repoRoot, 'public', 'scripts', 'boxes-and-kitties');
+const stylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties.css');
+const panelsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-panels.css');
+const layoutsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-layouts.css');
+const studioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-studio.css');
+const effectsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-effects.css');
+const battleStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-battle.css');
+const audioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-audio.css');
+const playStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-play.css');
+const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
+const panelsStylesheet = fs.readFileSync(panelsStylesheetPath, 'utf8');
+const layoutsStylesheet = fs.readFileSync(layoutsStylesheetPath, 'utf8');
+const studioStylesheet = fs.readFileSync(studioStylesheetPath, 'utf8');
+const effectsStylesheet = fs.readFileSync(effectsStylesheetPath, 'utf8');
+const battleStylesheet = fs.readFileSync(battleStylesheetPath, 'utf8');
+const audioStylesheet = fs.readFileSync(audioStylesheetPath, 'utf8');
+const playStylesheet = fs.readFileSync(playStylesheetPath, 'utf8');
+const allStylesheets = [
+    { name: 'neconyan-boxes-and-kitties.css', source: stylesheet, ast: parse(stylesheet, { source: 'neconyan-boxes-and-kitties.css' }) },
+    { name: 'neconyan-boxes-and-kitties-panels.css', source: panelsStylesheet, ast: parse(panelsStylesheet, { source: 'neconyan-boxes-and-kitties-panels.css' }) },
+    { name: 'neconyan-boxes-and-kitties-layouts.css', source: layoutsStylesheet, ast: parse(layoutsStylesheet, { source: 'neconyan-boxes-and-kitties-layouts.css' }) },
+    { name: 'neconyan-boxes-and-kitties-studio.css', source: studioStylesheet, ast: parse(studioStylesheet, { source: 'neconyan-boxes-and-kitties-studio.css' }) },
+    { name: 'neconyan-boxes-and-kitties-effects.css', source: effectsStylesheet, ast: parse(effectsStylesheet, { source: 'neconyan-boxes-and-kitties-effects.css' }) },
+    { name: 'neconyan-boxes-and-kitties-battle.css', source: battleStylesheet, ast: parse(battleStylesheet, { source: 'neconyan-boxes-and-kitties-battle.css' }) },
+    { name: 'neconyan-boxes-and-kitties-audio.css', source: audioStylesheet, ast: parse(audioStylesheet, { source: 'neconyan-boxes-and-kitties-audio.css' }) },
+    { name: 'neconyan-boxes-and-kitties-play.css', source: playStylesheet, ast: parse(playStylesheet, { source: 'neconyan-boxes-and-kitties-play.css' }) },
+];
+const audioCoreRoot = path.join(repoRoot, 'public', 'audio', 'boxes-and-kitties', 'core');
+const KIB = 1024;
+
+function walk(directory) {
+    return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(directory, entry.name);
+        return entry.isDirectory() ? walk(full) : [full];
+    });
+}
+
+function staticImports(file) {
+    const source = fs.readFileSync(file, 'utf8');
+    return [...source.matchAll(/\bimport\s+(?:[^'"()]*?\s+from\s+)?['"](\.[^'"]+)['"]/g)]
+        .map(match => path.resolve(path.dirname(file), match[1]))
+        .filter(target => target.startsWith(modeRoot + path.sep));
+}
+
+function graphFiles(entry) {
+    const seen = new Set();
+    const queue = [path.join(modeRoot, entry)];
+    while (queue.length) {
+        const file = queue.pop();
+        if (seen.has(file)) {
+            continue;
+        }
+        seen.add(file);
+        queue.push(...staticImports(file));
+    }
+    return seen;
+}
+
+function graphBytes(entry) {
+    return [...graphFiles(entry)].reduce((total, file) => total + fs.statSync(file).size, 0);
+}
+
+function rules(nodes, visit, media = '') {
+    for (const node of nodes) {
+        if (node.type === 'rule') {
+            visit(node, media);
+        }
+        if (Array.isArray(node.rules)) {
+            rules(node.rules, visit, node.type === 'media' ? node.media : media);
+        }
+    }
+}
+
+describe('Boxes & Kitties budgets', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 28 KiB, layouts <= 42 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 22 KiB)', () => {
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
+        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(28 * KIB);
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42 * KIB);
+        expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
+        expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40 * KIB);
+        expect(Buffer.byteLength(battleStylesheet)).toBeLessThanOrEqual(28 * KIB);
+        expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14.5 * KIB);
+        expect(Buffer.byteLength(playStylesheet)).toBeLessThanOrEqual(22 * KIB);
+    });
+
+    test('keeps the entry module and the Hall under 60.5 KiB', () => {
+        expect(graphBytes('index.js')).toBeLessThanOrEqual(60.5 * KIB);
+    });
+
+    test('keeps the table view and its components under 164 KiB', () => {
+        expect(graphBytes(path.join('views', 'table.js')) + fs.statSync(path.join(modeRoot, 'views', 'act-break.js')).size)
+            .toBeLessThanOrEqual(164 * KIB);
+    });
+
+    test('keeps the lazy battle view and its imports under 90 KiB', () => {
+        expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
+    });
+
+    // Raised from 1,218 KiB (and table + act-break from 161.5 KiB to 164 KiB) for Batch 2,
+    // and from 1,232 KiB to 1,244 KiB for Batch 3: lazy-loaded Write with AI Story so far
+    // draft/review/accept/discard controls in relog.js and non-blocking context/talk/lead
+    // fallback notices in storyteller.js. Entry/Hall, table, battle, and all 8 lazy CSS
+    // budgets are unchanged.
+    test('keeps every Boxes & Kitties browser file together under 1,244 KiB', () => {
+        const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
+        expect(total).toBeLessThanOrEqual(1244 * KIB);
+    });
+
+    test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('components', 'dice-theatre.js'))).toBeLessThanOrEqual(10 * KIB);
+        expect(size(path.join('shared', 'dice-path.js'))).toBeLessThanOrEqual(1.5 * KIB);
+        expect(size(path.join('shared', 'check-labels.js'))).toBeLessThanOrEqual(2 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['components/dice-theatre.js', 'shared/dice-path.js', 'components/dice-shape.js', 'shared/check-labels.js', 'views/roll-gate.js', 'components/roll-card.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        const table = fs.readFileSync(path.join(modeRoot, 'views', 'table.js'), 'utf8');
+        expect(table).toMatch(/import\('\.\/roll-gate\.js'\)/);
+        expect(table).toMatch(/import\('\.\.\/components\/roll-card\.js'\)/);
+    });
+
+    test('keeps the item bag lazy and small (bag <= 14 KiB, item labels <= 3 KiB, play api <= 1.5 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('components', 'item-bag.js'))).toBeLessThanOrEqual(14 * KIB);
+        expect(size(path.join('shared', 'item-labels.js'))).toBeLessThanOrEqual(3 * KIB);
+        expect(size('api-play.js')).toBeLessThanOrEqual(1.5 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['components/item-bag.js', 'shared/item-labels.js', 'api-play.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/item-bag\.js'\)/);
+    });
+
+    test('keeps the Leads list lazy and small (leads <= 5 KiB, lead labels <= 2 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('components', 'leads.js'))).toBeLessThanOrEqual(5 * KIB);
+        expect(size(path.join('shared', 'lead-labels.js'))).toBeLessThanOrEqual(2 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['components/leads.js', 'shared/lead-labels.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/leads\.js'\)/);
+    });
+
+    test('keeps the talk view lazy and small (talk view <= 10 KiB, talk labels <= 2 KiB)', () => {
+        const size = file => fs.statSync(path.join(modeRoot, file)).size;
+        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(10 * KIB);
+        expect(size(path.join('shared', 'talk-labels.js'))).toBeLessThanOrEqual(2 * KIB);
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        for (const file of ['views/table-talk.js', 'shared/talk-labels.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'table.js'), 'utf8')).toMatch(/import\('\.\/table-talk\.js'\)/);
+    });
+
+    test('keeps the lazy story request follower under 3.25 KiB and out of every eager graph', () => {
+        const follower = path.join(modeRoot, 'generation-follow.js');
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
+        const added = [...graphFiles('generation-follow.js')]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(added).toBeLessThanOrEqual(3.25 * KIB);
+        expect(loaded.has(follower)).toBe(false);
+        expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
+    });
+
+    test('keeps the lazy sound runtime and its imports under 26 KiB', () => {
+        const runtime = graphBytes(path.join('audio', 'runtime.js'));
+        expect(runtime).toBeLessThanOrEqual(26 * KIB);
+        const entry = fs.readFileSync(path.join(modeRoot, 'index.js'), 'utf8');
+        expect(entry).toMatch(/import\('\.\/audio\/runtime\.js'\)/);
+        expect(staticImports(path.join(modeRoot, 'index.js')).filter(file => file.includes(`${path.sep}audio${path.sep}`))).toEqual([]);
+    });
+
+    test('keeps the lazy voice module under 18 KiB and out of the sound runtime graph', () => {
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
+        const added = [...graphFiles(path.join('audio', 'voice.js'))]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(added).toBeLessThanOrEqual(18 * KIB);
+        const runtime = fs.readFileSync(path.join(modeRoot, 'audio', 'runtime.js'), 'utf8');
+        expect(runtime).toMatch(/import\('\.\/voice\.js'\)/);
+        expect(loaded.has(path.join(modeRoot, 'audio', 'voice.js'))).toBe(false);
+        expect([...graphFiles(path.join('views', 'table.js'))].some(file => file.includes('voice'))).toBe(false);
+    });
+
+    test('keeps what the lazy Workshop Audio tab adds under 36 KiB', () => {
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
+        const added = [...graphFiles(path.join('views', 'workshop-audio.js')), path.join(modeRoot, 'views', 'workshop-audio-ai.js')]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(added).toBeLessThanOrEqual(36 * KIB);
+        const studio = fs.readFileSync(path.join(modeRoot, 'views', 'asset-studio.js'), 'utf8');
+        expect(studio).toMatch(/import\('\.\/workshop-audio\.js'\)/);
+        expect(staticImports(path.join(modeRoot, 'views', 'asset-studio.js')).some(file => file.includes('workshop-audio'))).toBe(false);
+        expect(staticImports(path.join(modeRoot, 'index.js')).some(file => file.includes('workshop-audio'))).toBe(false);
+    });
+
+    test('keeps the lazy Spotify player under 12 KiB and the Workshop Spotify tab under 14 KiB, out of every eager graph', () => {
+        const loaded = new Set([...graphFiles('index.js'), ...graphFiles(path.join('audio', 'runtime.js'))]);
+        const added = entry => [...graphFiles(entry)]
+            .filter(file => !loaded.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(added(path.join('audio', 'spotify.js'))).toBeLessThanOrEqual(12 * KIB);
+        const workshop = new Set([...loaded, ...graphFiles(path.join('views', 'workshop-audio.js'))]);
+        const tab = [...graphFiles(path.join('views', 'workshop-spotify.js'))]
+            .filter(file => !workshop.has(file))
+            .reduce((total, file) => total + fs.statSync(file).size, 0);
+        expect(tab).toBeLessThanOrEqual(14 * KIB);
+        const eager = [...loaded, ...graphFiles(path.join('views', 'table.js')), ...graphFiles(path.join('views', 'workshop-audio.js'))];
+        expect(eager.some(file => /spotify/.test(path.basename(file)))).toBe(false);
+        const overrides = fs.readFileSync(path.join(modeRoot, 'audio', 'overrides.js'), 'utf8');
+        expect(overrides).toMatch(/import\('\.\/spotify\.js'\)/);
+        const panel = fs.readFileSync(path.join(modeRoot, 'components', 'audio-panel.js'), 'utf8');
+        expect(panel).toMatch(/import\('\.\.\/audio\/spotify\.js'\)/);
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'workshop-audio.js'), 'utf8')).toMatch(/import\('\.\/workshop-spotify\.js'\)/);
+    });
+
+    test('keeps the bundled sounds to MP3 files within 2.5 MiB', () => {
+        const files = walk(audioCoreRoot);
+        const sounds = files.filter(file => file.endsWith('.mp3'));
+        expect(sounds.length).toBeGreaterThan(0);
+        expect(files.filter(file => !/\.(?:mp3|md)$/.test(file))).toEqual([]);
+        const total = sounds.reduce((sum, file) => sum + fs.statSync(file).size, 0);
+        expect(total).toBeLessThanOrEqual(2.5 * KIB * KIB);
+    });
+
+    test('loads only from the mode, never at startup', () => {
+        const indexHtml = fs.readFileSync(path.join(repoRoot, 'public', 'index.html'), 'utf8');
+        expect(indexHtml).not.toMatch(/neconyan-boxes-and-kitties(?:-[a-z-]+)?\.css|scripts\/boxes-and-kitties\//);
+    });
+
+    test('uses no !important, no root body:has() and no backdrop-filter', () => {
+        for (const sheet of allStylesheets) {
+            expect(sheet.source).not.toMatch(/!\s*important/i);
+            expect(sheet.source).not.toMatch(/backdrop-filter/i);
+            expect(sheet.source).not.toMatch(/(^|[\s,}])body:has\(/m);
+            expect(sheet.source).not.toMatch(/(^|[^:])\/\/[^*\n]*$/m);
+        }
+    });
+
+    test('uses only the shared 768 and 1001 pixel breakpoints', () => {
+        const combined = allStylesheets.map(sheet => sheet.source).join('\n');
+        const widths = [...combined.matchAll(/(\d+(?:\.\d+)?)px\)/g)]
+            .filter(match => /(?:min|max)-width:\s*$/.test(combined.slice(Math.max(0, match.index - 12), match.index)))
+            .map(match => Number(match[1]));
+        expect(widths.length).toBeGreaterThan(0);
+        expect([...new Set(widths)].sort((a, b) => a - b)).toEqual(expect.arrayContaining([768]));
+        for (const width of widths) {
+            expect([768, 1001]).toContain(width);
+        }
+    });
+
+    test('starts every selector at #bk-root or body.bk-open', () => {
+        const problems = [];
+        for (const sheet of allStylesheets) {
+            rules(sheet.ast.stylesheet.rules, (rule) => {
+                for (const selector of rule.selectors) {
+                    if (!/^(?::root\[[^\]]+\]\s+|body\.reduced-motion\s+)*(?:#bk-root|body\.bk-open)\b/.test(selector.trim())) {
+                        problems.push(`${sheet.name}: ${selector}`);
+                    }
+                }
+            });
+        }
+        expect(problems).toEqual([]);
+    });
+
+    test('puts no hex colour on a button and never restyles the shell button radius', () => {
+        const problems = [];
+        for (const sheet of allStylesheets) {
+            expect(sheet.source).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
+            rules(sheet.ast.stylesheet.rules, (rule) => {
+                const touchesMenuButton = rule.selectors.some(selector => /\.menu_button/.test(selector));
+                if (!touchesMenuButton) {
+                    return;
+                }
+                for (const declaration of rule.declarations ?? []) {
+                    if (declaration.property === '--neconyan-control-radius' || declaration.property === 'border-radius') {
+                        problems.push(`${sheet.name}: ${rule.selectors.join(', ')} sets ${declaration.property}`);
+                    }
+                }
+            });
+        }
+        expect(problems).toEqual([]);
+    });
+});

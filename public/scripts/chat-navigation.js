@@ -196,7 +196,7 @@ function copyAvailability() {
 function captureVisibleTarget() {
     if (document.body.classList.contains('neconyan-home-visible')) return { kind: 'home' };
     const mode = getActualNeconyanMode();
-    if (mode === 'meower') return { kind: 'other' };
+    if (mode === 'meower' || mode === 'boxes-and-kitties') return { kind: 'other' };
     if (mode === 'conversation') {
         const avatar = conversationState.conversationSelectedAvatar;
         const groupId = conversationState.conversationSelectedGroupId || '';

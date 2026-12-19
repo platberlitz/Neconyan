@@ -3,6 +3,9 @@ import { captureUserResetContent } from '../endpoints/content-manager.js';
 import { acceptApplicationOperation, registerOperation } from './jobs.js';
 import { operationError, withOperation } from './store.js';
 import { accountResetOperationKey, accountResetResult } from './account-reset-proof.js';
+import { clearVoiceCache } from '../boxes-and-kitties/audio/voice-cache.js';
+import { forgetSpotify } from '../boxes-and-kitties/audio/spotify.js';
+import { interruptAccountGenerations } from '../boxes-and-kitties/generation-jobs.js';
 
 const authorisedRequests = new WeakSet();
 
@@ -26,7 +29,18 @@ export function runAccountReset(context, plan, { afterAccountReset = () => {} } 
     });
     const base = { owner: context.owner, directories: context.directories };
     const operationKey = accountResetOperationKey(value);
+    try {
+        interruptAccountGenerations(context.directories?.root, context.directories, 'account_reset');
+    } catch (error) {
+        console.warn('[account-reset] Could not stop Boxes & Kitties story requests:', error?.code ?? error?.message);
+    }
     resetRoleplayAccount(base, plan.account, 'reset', { operationKey, contentHash: plan.contentHash });
+    try {
+        clearVoiceCache(context.directories?.root);
+        forgetSpotify(context.directories?.root);
+    } catch (error) {
+        console.warn('[account-reset] Could not clear the Boxes & Kitties voice cache:', error?.code ?? error?.message);
+    }
     afterAccountReset();
     const receipt = readRoleplayAccountReset(base, plan.account, operationKey);
     if (receipt?.phase !== 'complete') throw operationError('The reset completion needs recovery.');

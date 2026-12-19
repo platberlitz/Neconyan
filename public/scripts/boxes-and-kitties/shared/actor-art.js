@@ -1,0 +1,174 @@
+import { personaPortraitOf, personaSpriteArtOf, safePortraitUrl, spriteFor } from './gm-face.js';
+
+const CAT_RE = /(?:^|\/)(?:gm|ally|enemy|villain|cast|npcs?|pc|custom)-[a-z0-9-]+\.(?:png|webp|jpe?g)(?:$|[?#])/i;
+const CORE = { beau: 'gm-beau', bella: 'gm-bella', 'mecha-kris': 'gm-mecha-kris' };
+const F_STAND = { x: 50, y: 20, framing: 'standing' };
+const F_PORT = { x: 50, y: 25, framing: 'portrait' };
+const F_MONO = { x: 50, y: 50, framing: 'monogram' };
+const FRAMINGS = new Set(['standing', 'bust', 'creature', 'portrait', 'custom', 'monogram']);
+const clamp = (v, fb) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(100, Math.round(Number(v)))) : fb);
+const mono = (monogram, source = 'monogram') => ({ url: '', focal: { ...F_MONO }, source, monogram, isCatArt: false });
+
+export const isCatArtUrl = u => typeof u === 'string' && CAT_RE.test(u);
+
+export function monogramOf(name) {
+    const w = String(name || '').trim().split(/\s+/).filter(Boolean);
+    return !w.length ? '?' : w.length === 1 ? w[0].slice(0, 2).toUpperCase() : `${w[0][0] || ''}${w[1][0] || ''}`.toUpperCase();
+}
+
+export function partyLookup(view, id) {
+    if (!id) return null;
+    const p = view?.state?.party, m = Array.isArray(p) ? p : p?.members || [...(p?.active || []), ...(p?.reserve || [])];
+    if (Array.isArray(m)) return m.find(e => e && (e.id === id || e.npcId === id)) || null;
+    return m && typeof m === 'object' ? (m[id] || Object.values(m).find(e => e && (e.id === id || e.npcId === id)) || null) : null;
+}
+
+export function castLookup(view, id) {
+    if (!id) return null;
+    const list = view?.cast?.members || view?.state?.cast || [];
+    const hit = Array.isArray(list) ? (list.find(e => e && (e.id === id || e.slug === id)) || null) : (list && typeof list === 'object' ? (list[id] || null) : null);
+    return hit || invitedOf(view, id);
+}
+
+const invitedOf = (v, id) => (id && Array.isArray(v?.invitedCast?.members) ? (v.invitedCast.members.find(e => e?.id === id) || null) : null);
+
+function focusFor(v, s, fb = F_STAND) {
+    const f = s ? v?.art?.actorFocus?.[s] : null;
+    if (!f || typeof f !== 'object') return { ...fb };
+    return { x: clamp(f.x ?? f.focalX, fb.x), y: clamp(f.y ?? f.focalY, fb.y), framing: FRAMINGS.has(f.framing) ? f.framing : fb.framing };
+}
+
+function pack(url, source, monogram, focal) {
+    const clean = safePortraitUrl(url);
+    if (!clean) return mono(monogram);
+    const cat = isCatArtUrl(clean);
+    const f = focal || (cat ? F_STAND : F_PORT);
+    return { url: clean, focal: { x: f.x, y: f.y, framing: f.framing }, source, monogram, isCatArt: cat };
+}
+
+const slotArt = (v, s, m, src) => {
+    const u = safePortraitUrl(v?.art?.actorSprites?.[s]);
+    return u ? pack(u, src, m, focusFor(v, s)) : null;
+};
+
+function assigned(v, slots, m) {
+    const map = v?.art?.assignedSlots;
+    if (!map || typeof map !== 'object') return null;
+    for (const s of slots) {
+        const e = s ? map[s] : null;
+        if (!e) continue;
+        const hit = slotArt(v, s, m, 'override');
+        if (hit) return hit;
+        if (typeof e === 'object' && e.url) return pack(e.url, 'override', m, focusFor(v, s, { x: clamp(e.focalX, 50), y: clamp(e.focalY, 20), framing: 'custom' }));
+    }
+    return null;
+}
+
+const isOutfitSrc = s => s === 'pack-genre' || s === 'saved';
+
+function gmCombat(v, gmId, struck, expr, m) {
+    const sp = v?.art?.actorSprites || {};
+    const gmObj = v?.frozen?.gm || v?.gm;
+    const a = struck ? 'combat-struck' : 'combat-ready';
+    const b = struck ? 'combat-ready' : 'combat-struck';
+    const key = gmId || gmObj?.id || '';
+    const same = !gmId || gmId === gmObj?.id;
+    const keys = key ? [`gm:${key}:${a}`, `gm:${key}:${b}`] : [];
+    if (same) keys.push(`gm:${a}`, `gm:${b}`, 'gm:battle');
+    for (const k of keys) if (safePortraitUrl(sp[k])) return slotArt(v, k, m, 'gm-combat');
+    const bc = same ? v?.art?.battleSprites?.gmCombat : null;
+    const bUrl = safePortraitUrl(struck ? (bc?.struck || bc?.ready) : (bc?.ready || bc?.struck));
+    if (bUrl) return pack(bUrl, 'gm-combat', m, focusFor(v, `gm:${a}`, F_STAND));
+    if (same) {
+        const d = spriteFor(gmObj?.sprites, expr || (struck ? 'wince' : 'grim'));
+        if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
+        if (isOutfitSrc(v?.art?.gmAppearance?.source)) return null;
+    }
+    return CORE[key] ? pack(`img/boxes-and-kitties/core/${CORE[key]}-neutral.webp`, 'gm-sprite', m, F_STAND) : null;
+}
+
+function inferKind(w, v) {
+    const k = String(w?.kind || w?.role || '').toLowerCase();
+    if (k === 'pc' || k === 'player') return 'pc';
+    if (k === 'foe' || k === 'enemy' || w?.side === 'foe' || w?.side === 'enemy') return 'foe';
+    if (k === 'gm' || k === 'avatar' || w?.id === 'gm') return 'gm';
+    if (w?.gm) return 'house';
+    const m = w?.id ? partyLookup(v, w.id) : null;
+    return m?.gm ? 'house' : m ? 'party' : (k === 'member' || k === 'party' || k === 'ally' ? 'party' : 'cast');
+}
+
+export function resolveActorArt(view, actor, opts = {}) {
+    const w = actor && typeof actor === 'object' ? actor : {};
+    const id = String(w.id || '').trim();
+    const mem = id ? partyLookup(view, id) : null;
+    const cid = String(w.npcId || w.castId || mem?.npcId || mem?.castId || id).trim();
+    const m = monogramOf(w.name || mem?.name || castLookup(view, cid)?.name || invitedOf(view, cid)?.name || id);
+    const kind = inferKind(w, view);
+    const expr = String(opts.expression || w.expression || '').trim();
+    const hpNow = Number(w.health?.now ?? w.hp);
+    const hpMax = Number(w.health?.max ?? w.hpMax);
+    const ex = b => (expr && b ? `${b}:${expr}` : '');
+    const struck = Boolean(opts.struck || w.alive === false || w.downed || (Number.isFinite(hpNow) && Number.isFinite(hpMax) && hpMax > 0 && hpNow <= hpMax * 0.4));
+
+    if (kind === 'pc') {
+        if (opts.respectStagePersona && view?.stage?.persona === 'hide') return mono(m, 'hidden');
+        const ov = assigned(view, [expr ? `pc:${expr}` : '', 'pc:neutral'], m);
+        if (ov) return ov;
+        const want = expr || (opts.battle ? 'grim' : 'neutral');
+        const sp = personaSpriteArtOf(view, want);
+        if (safePortraitUrl(sp)) return pack(sp, 'persona-sprite', m, focusFor(view, 'pc:neutral', F_STAND));
+        const por = personaPortraitOf(view);
+        return safePortraitUrl(por) ? pack(por, 'persona-portrait', m, focusFor(view, 'pc:neutral', F_PORT)) : mono(m);
+    }
+
+    if (kind === 'gm' || kind === 'house') {
+        const gmObj = view?.frozen?.gm || view?.gm;
+        const gmId = String(w.gm || mem?.gm || gmObj?.id || '').trim();
+        const same = !gmId || gmId === gmObj?.id;
+        const ov = assigned(view, [id && id !== 'gm' ? `party:${id}` : '', ...(same && opts.battle ? [struck ? 'gm:combat-struck' : 'gm:combat-ready', 'gm:combat-ready', 'gm:battle'] : [])], m);
+        if (ov) return ov;
+        if (opts.battle) {
+            const c = gmCombat(view, gmId, struck, expr, m);
+            if (c) return c;
+        }
+        if (same) {
+            const d = spriteFor(gmObj?.sprites, expr || 'neutral');
+            if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
+            if (isOutfitSrc(view?.art?.gmAppearance?.source)) return mono(m);
+        }
+        return CORE[gmId] ? pack(`img/boxes-and-kitties/core/${CORE[gmId]}-neutral.webp`, 'gm-sprite', m, F_STAND) : mono(m);
+    }
+
+    if (kind === 'foe') {
+        const s = id ? `enemy:${id}` : '';
+        const dir = w.portraitUrl || w.spriteUrl || w.portrait;
+        return assigned(view, [ex(s), s], m) || (safePortraitUrl(dir) ? pack(dir, 'foe-direct', m, focusFor(view, s)) : null) || (s ? slotArt(view, s, m, 'foe-matched') : null) || mono(m);
+    }
+
+    const slots = [id ? `party:${id}` : '', id ? `cast:${id}` : '', cid && cid !== id ? `cast:${cid}` : ''];
+    const ov = assigned(view, [ex(id && `party:${id}`), ex(`cast:${cid}`), ...slots], m);
+    if (ov) return ov;
+
+    const inv = invitedOf(view, cid) || (id && id !== cid ? invitedOf(view, id) : null);
+    const cst = castLookup(view, cid) || (id && id !== cid ? castLookup(view, id) : null);
+    const dir = safePortraitUrl(w.portraitUrl || w.spriteUrl || w.portrait || mem?.portraitUrl || mem?.spriteUrl || mem?.portrait || inv?.portraitUrl || inv?.portrait || cst?.portraitUrl || cst?.spriteUrl || cst?.portrait);
+    const fSlot = id ? `party:${id}` : `cast:${cid}`;
+    if (dir) return pack(dir, (inv?.portraitUrl === dir || (w.portraitUrl === dir && w.npcId)) ? 'invited-cast' : 'member-portrait', m, focusFor(view, fSlot, isCatArtUrl(dir) ? F_STAND : F_PORT));
+
+    const assets = view?.assets;
+    if (assets && typeof assets === 'object') {
+        for (const aid of [id, cid]) {
+            if (!aid) continue;
+            for (const k of [`party:${aid}`, `cast:${aid}`]) {
+                const u = safePortraitUrl(assets[k]?.url || assets[k]);
+                if (u) return pack(u, 'asset', m, focusFor(view, fSlot));
+            }
+        }
+    }
+
+    for (const s of slots) {
+        const hit = s ? slotArt(view, s, m, 'matched') : null;
+        if (hit) return hit;
+    }
+    return mono(m);
+}

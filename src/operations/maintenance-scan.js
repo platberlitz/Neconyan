@@ -23,7 +23,7 @@ export function captureMaintenanceFiles(base) {
     const root = path.resolve(base.directories.root);
     const files = [];
     const directories = [];
-    const skip = new Set(['jobs', 'vectors', 'secrets.json']);
+    const skip = new Set(['jobs', 'vectors', 'secrets.json', 'boxes-and-kitties']);
     const walk = (folder, depth) => {
         if (depth > 32 || files.length + directories.length > 100000) throw operationError('The maintenance inventory exceeds its saved-work limit.', 413);
         readRoleplayFile(path.join(folder, '.maintenance-path-check'), 1, { allowMissingParent: true });

@@ -92,6 +92,38 @@ const stylesheets = [
         url: new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/style.css', import.meta.url),
     },
     {
+        name: 'Boxes & Kitties',
+        url: new URL('../public/css/neconyan-boxes-and-kitties.css', import.meta.url),
+    },
+    {
+        name: 'Boxes & Kitties Panels',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-panels.css', import.meta.url),
+    },
+    {
+        name: 'Boxes & Kitties Layouts',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-layouts.css', import.meta.url),
+    },
+    {
+        name: 'Boxes & Kitties Studio',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-studio.css', import.meta.url),
+    },
+    {
+        name: 'Boxes & Kitties Effects',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-effects.css', import.meta.url),
+    },
+    {
+        name: 'Boxes & Kitties Battle',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-battle.css', import.meta.url),
+    },
+    {
+        name: 'Boxes & Kitties Audio',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-audio.css', import.meta.url),
+    },
+    {
+        name: 'Boxes & Kitties Play',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-play.css', import.meta.url),
+    },
+    {
         name: 'Story Mode Workshop',
         url: new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/workshop.css', import.meta.url),
     },

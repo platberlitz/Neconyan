@@ -11,7 +11,7 @@ const groups = {
     lore: ['persona', 'expressions', 'quick-image-gen', 'botsearcher', 'pathfinder', 'world-info-lab', 'lorebook-distiller', 'time-machine'],
     appearance: ['background', 'dialogue-colors', 'termeownal-ui', 'css-snippets', 'regex-agent-themes'],
     finer: ['server', 'console-logs', 'debugger', 'reload-workspace', 'report-issue'],
-    modes: ['roleplay', 'conversation', 'meower', 'story'],
+    modes: ['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties'],
 };
 const previousGroup = { advanced: 'primary', lore: 'advanced', appearance: 'lore', finer: 'appearance' };
 const selector = name => `[data-neconyan-${name === 'modes' ? 'mode' : name}-nav]`;

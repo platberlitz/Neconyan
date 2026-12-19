@@ -4,6 +4,7 @@ import { readResponseText, MAX_PROVIDER_RESPONSE_BYTES } from '../../public/scri
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
+import { a1111BaseUrl } from './quick-image-gen-config.js';
 
 const SAMPLERS = { euler_a: 'Euler a', euler: 'Euler', 'dpm++_2m': 'DPM++ 2M', 'dpm++_sde': 'DPM++ SDE',
     'dpm++_2m_sde': 'DPM++ 2M SDE', 'dpm++_3m_sde': 'DPM++ 3M SDE', 'dpm++_2s_ancestral': 'DPM++ 2S a',
@@ -12,14 +13,7 @@ const SAMPLERS = { euler_a: 'Euler a', euler: 'Euler', 'dpm++_2m': 'DPM++ 2M', '
     uni_pc_bh2: 'UniPC BH2', lcm: 'LCM', deis: 'DEIS', restart: 'Restart', er_sde: 'ER SDE' };
 const invalid = (message, code = 'QIG_INVALID_A1111') => roleplayError(code, message, 409);
 
-export function a1111BaseUrl(settings) {
-    let url;
-    try { url = new URL(settings.localUrl); } catch { throw invalid('The saved A1111 URL is invalid.'); }
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-        throw invalid('The saved A1111 URL must be an explicit HTTP address without credentials or a query.');
-    }
-    return url.href.replace(/\/+$/, '');
-}
+export { a1111BaseUrl };
 
 /** A1111, Forge and their extensions consume the same saved controls as the bundled browser caller. */
 export function buildA1111ImageRequest(s, input, { reference = '', controlReference = '', scriptKey = 'ControlNet', subseed = -1 } = {}) {

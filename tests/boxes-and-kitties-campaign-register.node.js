@@ -1,0 +1,104 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+    REGISTER_EVENT_TYPES,
+    checkRegisterEvent,
+    checkedRegisterEvents,
+    emptyCampaignRegister,
+    foeStats,
+    implicitIntroductions,
+    parseRegisterLines,
+    registerId,
+} from '../src/boxes-and-kitties/rules/register.js';
+import { EVENT_TYPES } from '../src/boxes-and-kitties/store/event-types.js';
+import { applyPreview, event } from '../src/boxes-and-kitties/rules/preview.js';
+import { ENEMY_TEMPLATES } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
+import { parseNarration } from '../src/boxes-and-kitties/prompts/narration-format.js';
+
+const SAMPLE = [
+    { type: 'npc.introduced', data: { name: 'Nahida', role: 'Dendro Archon', look: 'small, white hair', manner: 'gentle' } },
+    { type: 'place.revealed', data: { name: 'The Akademiya', description: 'A tower of scholars', kind: 'indoors', mood: 'hushed' } },
+    { type: 'scene.moved', data: { place: 'the-akademiya', people: ['nahida'] } },
+    { type: 'clock.started', data: { label: 'Sages close the gates', size: 6, direction: 'up' } },
+    { type: 'clock.ticked', data: { id: 'sages-close-the-gates', amount: 2 } },
+    { type: 'foe.statted', data: { name: 'Fatui Agent', look: 'masked', role: 'elite', hp: 999, accuracy: 100 } },
+    { type: 'fact.learned', data: { text: 'The Sages hid the Irminsul records.' } },
+    { type: 'item.named', data: { name: 'Akasha Terminal', kind: 'device' } },
+    { type: 'npc.updated', data: { id: 'nahida', manner: 'worried now' } },
+];
+
+test('every Campaign Register entry type is a logged event', () => {
+    for (const type of REGISTER_EVENT_TYPES) assert.ok(EVENT_TYPES.includes(type), type);
+    assert.equal(registerId('Lady Nahida!'), 'lady-nahida');
+});
+
+test('the Register accepts good entries and refuses bad ones', () => {
+    const { events, dropped, register } = checkedRegisterEvents(emptyCampaignRegister(), SAMPLE, { tier: 'alley-cat', act: 1 });
+    assert.equal(events.length, SAMPLE.length, JSON.stringify(dropped));
+    assert.equal(register.people.nahida.manner, 'worried now');
+    assert.deepEqual(register.here, { place: 'the-akademiya', people: ['nahida'] });
+    assert.equal(register.clocks['sages-close-the-gates'].filled, 2);
+
+    const fail = (type, data, ctx = {}) => checkRegisterEvent(register, type, data, ctx).errors[0];
+    assert.equal(fail('npc.introduced', { name: 'Nahida' }), 'duplicate-id');
+    assert.equal(fail('npc.introduced', { name: 'GM' }), 'reserved-id');
+    assert.equal(fail('npc.introduced', { name: 'Jack Marlowe' }, { banned: ['Jack Marlowe'] }), 'banned-name');
+    assert.equal(fail('npc.introduced', { name: 'Tighnari' }, { taken: ['tighnari'] }), 'already-known');
+    assert.equal(fail('npc.introduced', { name: '' }), 'no-name');
+    assert.equal(fail('npc.updated', { id: 'nobody', manner: 'x' }), 'unknown-person');
+    assert.equal(fail('place.revealed', { name: 'the akademiya' }), 'duplicate-place');
+    assert.equal(fail('scene.moved', { place: 'nowhere', people: [] }), 'unknown-place');
+    assert.equal(fail('scene.moved', { place: 'the-akademiya', people: ['ghost'] }), 'unknown-person');
+    assert.equal(fail('clock.started', { label: 'Flood', size: 5 }), 'bad-size');
+    assert.equal(fail('clock.ticked', { id: 'missing' }), 'unknown-clock');
+    assert.equal(fail('clock.ticked', { id: 'sages-close-the-gates', amount: 3 }), 'bad-amount');
+    assert.equal(fail('fact.learned', { text: 'the sages hid the irminsul records.' }), 'duplicate-fact');
+    assert.equal(fail('item.named', { name: 'Akasha Terminal' }), 'duplicate-item');
+    assert.equal(fail('mystery.type', {}), 'unknown-type');
+});
+
+test('foe numbers come from the rules tables, never from the model', () => {
+    const { events } = checkedRegisterEvents(emptyCampaignRegister(), [SAMPLE[5]], { tier: 'feral', act: 2 });
+    const foe = events[0].data;
+    assert.deepEqual(foe.stats, foeStats('elite', { tier: 'feral', act: 2 }));
+    assert.notEqual(foe.stats.hp, 999);
+    assert.equal(foe.stats.guard, ENEMY_TEMPLATES.elite.guard);
+    assert.equal(foe.hp, undefined);
+    assert.equal(foe.accuracy, undefined);
+});
+
+test('replaying the logged entries rebuilds the same Register', () => {
+    const { events, register } = checkedRegisterEvents(emptyCampaignRegister(), SAMPLE, { tier: 'alley-cat' });
+    const logged = events.map(entry => event(entry.type, 3, entry.data));
+    const once = applyPreview({ turn: 3, seq: 1, clocks: {} }, logged);
+    const twice = applyPreview({ turn: 3, seq: 1, clocks: {} }, logged);
+    assert.deepEqual(once.register, register);
+    assert.deepEqual(twice.register, once.register);
+});
+
+test('tail lines and new speakers become Register entries', () => {
+    const tail = [
+        'location: the-akademiya',
+        'newPerson: Alhaitham | Scribe of the Akademiya | grey hair, green eyes | blunt',
+        'newPlace: Grand Bazaar | Busy market | outdoors | lively',
+        'movedTo: Grand Bazaar | Alhaitham',
+        'fact: Alhaitham reads in the library at noon.',
+    ].join('\n');
+    const proposals = parseRegisterLines(tail);
+    assert.deepEqual(proposals.map(entry => entry.type), ['npc.introduced', 'place.revealed', 'scene.moved', 'fact.learned']);
+    const { events, register } = checkedRegisterEvents(emptyCampaignRegister(), proposals);
+    assert.equal(events.length, 4);
+    assert.deepEqual(register.here, { place: 'grand-bazaar', people: ['alhaitham'] });
+
+    const text = '@narrate: The bazaar hums.\n@say Dehya (happy): Keep up, little scholar.';
+    const strict = parseNarration(text, { speakers: {}, names: {} });
+    assert.equal(strict.lines.some(line => line.tag === 'say'), false, 'pack worlds still drop unknown speakers');
+    const open = parseNarration(text, { speakers: {}, names: {}, newSpeakers: true });
+    const said = open.lines.find(line => line.tag === 'say');
+    assert.equal(said?.speaker, 'dehya');
+    assert.equal(said?.speakerName, 'Dehya');
+    const intros = implicitIntroductions(open.lines, register);
+    assert.deepEqual(intros, [{ type: 'npc.introduced', data: { id: 'dehya', name: 'Dehya', implicit: true } }]);
+    assert.deepEqual(implicitIntroductions([{ tag: 'say', speaker: 'gm', speakerName: 'Gm' }], register), []);
+});

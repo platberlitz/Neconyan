@@ -249,7 +249,7 @@ export const RETIRED_CONTENT_ITEMS = Object.freeze([
 // Neconyan divergence: reconcile only the bundled Memory Sharding quick reply
 // during the existing default content pass. Hash-gating keeps user-authored or
 // edited files untouched, repeated runs stay idempotent, and staleHashes is a
-// migration ledger for future bundled prompt updates.
+// migration record for future bundled prompt updates.
 const MANAGED_BUNDLED_QUICK_REPLIES = Object.freeze([
     {
         bundledPath: 'presets/quick-replies/Memory Sharding.json',

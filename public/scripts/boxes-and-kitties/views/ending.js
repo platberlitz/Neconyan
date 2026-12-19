@@ -1,0 +1,146 @@
+import { setImageSource } from '../../loaded-images.js';
+import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { tray } from '../components/tray.js';
+import { storytellerNotice } from '../components/storyteller.js';
+import { paragraphs } from '../shared/narration-format.js';
+import { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel } from '../shared/labels.js';
+
+const ENDING_ICONS = Object.freeze({
+    triumph: 'fa-crown',
+    victory: 'fa-flag-checkered',
+    pyrrhic: 'fa-scale-balanced',
+    defeat: 'fa-flag',
+    broken: 'fa-heart-crack',
+    death: 'fa-skull',
+    forfeit: 'fa-door-open',
+    continued: 'fa-rotate-left',
+});
+
+export function sealCode(seal) {
+    const hash = String(seal?.headHash || '');
+    return hash ? hash.slice(0, 8).toUpperCase() : '';
+}
+
+export function namesFor(chronicle) {
+    const names = {};
+    for (const item of chronicle?.character?.inventory || []) names[item.key] = item.name;
+    for (const npc of chronicle?.npcs || []) names[npc.id] = npc.name;
+    return names;
+}
+
+function verificationBadge(result) {
+    const verified = result?.verified === true || result?.verification === 'verified';
+    return h('span', {
+        class: 'bk-badge bk-verification',
+        dataset: { bkVerified: verified ? 'true' : 'false' },
+    }, [icon(verified ? 'fa-circle-check' : 'fa-triangle-exclamation'), h('span', { text: verified ? 'Verified' : 'Altered' })]);
+}
+
+function personaVoiceLabel(mode) {
+    if (mode === 'on') return 'Game Master wrote short lines for your persona (choices and rules stayed locked)';
+    if (mode === 'mixed') return 'Mixed: turned on for part of the campaign (choices and rules stayed locked)';
+    return 'Off (only your own spoken lines)';
+}
+
+export function colophon(result, { kittyless = false } = {}) {
+    const chronicle = result?.chronicle || {};
+    const continuedFromSave = Boolean(chronicle.origin?.continuedFromSave || result?.continuedFromSave);
+    const rows = [
+        ['Title', chronicle.title || chronicle.world?.title],
+        ['Game Master', chronicle.gm?.displayName || 'The House'],
+        ['Scenario', chronicle.world?.title || chronicle.scenario?.id],
+        ['Played on', tierDisplayLabel(chronicle.difficulty, { kittyless, continuedFromSave })],
+        ['Length', chronicle.startingLength && chronicle.startingLength !== chronicle.length
+            ? `${lengthLabel(chronicle.length)} (started ${lengthLabel(chronicle.startingLength)})`
+            : lengthLabel(chronicle.length)],
+        ['Persona voice', personaVoiceLabel(chronicle.rulesMeta?.personaVoice)],
+        ['Started', formatDate(chronicle.startedAt)],
+        ['Ended', formatDate(chronicle.endedAt)],
+        ['Turns', chronicle.summary?.turns ?? chronicle.turns?.length],
+        ['Seal', sealCode(chronicle.seal)],
+    ].filter(([, value]) => value !== undefined && value !== null && value !== '');
+    return h('section', { class: 'bk-colophon', 'aria-label': 'Colophon' }, [
+        h('dl', { class: 'bk-colophon-list' }, rows.flatMap(([label, value]) => [
+            h('dt', { text: label }),
+            h('dd', { class: label === 'Seal' ? 'bk-seal-code' : '', text: String(value) }),
+        ])),
+        verificationBadge(result),
+    ]);
+}
+
+export function renderEnding({ result, kittyless = false, actions }) {
+    const chronicle = result?.chronicle || {};
+    const ending = chronicle.ending || {};
+    const cls = ending.class || 'defeat';
+    const turns = Array.isArray(chronicle.turns) ? chronicle.turns : [];
+    const lastTurn = turns[turns.length - 1];
+    const lastTray = lastTurn ? tray(lastTurn, namesFor(chronicle), { open: true }) : null;
+    const epilogue = paragraphs(chronicle.epilogue?.text);
+    const epitaph = chronicle.epitaph || chronicle.epilogue?.epitaph || '';
+
+    return h('section', {
+        class: 'bk-ending',
+        dataset: { bkEnding: cls },
+        'aria-label': 'The ending',
+    }, [
+        h('header', { class: 'bk-page-head' }, [
+            button('Back to the Hall', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
+        ]),
+        h('div', { class: 'bk-folio bk-ending-folio' }, [
+            lastTray ? h('div', { class: 'bk-ending-ruling' }, [lastTray]) : null,
+            h('div', { class: 'bk-ending-plate', dataset: { bkHasArt: result?.art?.plateUrl ? 'true' : 'false' } }, [
+                (() => {
+                    if (!result?.art?.plateUrl) return null;
+                    const img = h('img', { class: 'bk-ending-art', alt: '', decoding: 'async', draggable: 'false' });
+                    setImageSource(img, result.art.plateUrl);
+                    return img;
+                })(),
+                h('span', { class: 'bk-ending-mark' }, [icon(ENDING_ICONS[cls] || 'fa-book')]),
+                h('span', { class: 'bk-ending-class', text: endingClassLabel(cls) }),
+                heading(ending.title || chronicle.title || 'The end', 2, 'bk-heading bk-ending-title'),
+                ending.cause ? h('p', { class: 'bk-quiet bk-ending-cause', text: ending.cause }) : null,
+            ]),
+            epilogue.length
+                ? h('div', { class: 'bk-narration bk-epilogue', dataset: { i18nIgnore: '' } }, epilogue.map(text => h('p', { text })))
+                : null,
+            epitaph ? h('p', { class: 'bk-epitaph', dataset: { i18nIgnore: '' }, text: epitaph }) : null,
+            storytellerNotice(chronicle.epilogue?.notice),
+            h('div', { class: 'bk-ceremony' }, [
+                h('div', { class: 'bk-wax', role: 'img', 'aria-label': `${endingClassLabel(cls)} seal` }, [
+                    icon(ENDING_ICONS[cls] || 'fa-book'),
+                    h('span', { class: 'bk-wax-class', text: endingClassLabel(cls) }),
+                    h('span', { class: 'bk-wax-meta', text: formatDate(chronicle.endedAt) }),
+                    h('span', { class: 'bk-wax-meta', text: tierDisplayLabel(chronicle.difficulty, { kittyless, continuedFromSave: Boolean(chronicle.origin?.continuedFromSave || result?.continuedFromSave) }) }),
+                ]),
+                sectionTitle('Colophon'),
+                colophon(result, { kittyless }),
+            ]),
+            h('p', { class: 'bk-quiet bk-finished', text: 'This story is finished. You can read it, and you can start a new one.' }),
+            result?.save?.damaged
+                ? h('p', { class: 'bk-quiet bk-save-damaged', text: 'Save unavailable. Restore the original backup.' })
+                : null,
+            h('div', { class: 'bk-ending-actions' }, [
+                button('Open the Chronicle', {
+                    variant: 'primary',
+                    iconName: 'fa-book-open',
+                    className: 'bk-open-chronicle',
+                    onclick: () => actions.openChronicle(),
+                }),
+                result?.save?.canLoad && actions.loadSave
+                    ? button('Load save', {
+                        variant: 'menu',
+                        iconName: 'fa-rotate-left',
+                        className: 'bk-load-save-btn',
+                        onclick: event => actions.loadSave({
+                            id: chronicle.campaignId || result?.campaignId,
+                            title: chronicle.title || chronicle.world?.title || 'Untitled',
+                            tier: chronicle.tier || chronicle.difficulty || '',
+                            save: result.save,
+                            isEnded: true,
+                        }, event.currentTarget),
+                    })
+                    : null,
+            ].filter(Boolean)),
+        ]),
+    ]);
+}
