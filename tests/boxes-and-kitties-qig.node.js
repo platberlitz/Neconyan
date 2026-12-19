@@ -22,7 +22,11 @@ import {
     buildSceneBackgroundPrompt,
     buildSpritePrompt,
     getQigStatus,
+    prepareLibraryQigRequest,
+    resolveLibrarySpriteDetails,
+    resolveSlotPromptContext,
 } from '../src/boxes-and-kitties/art/qig.js';
+import { HOUSE_GMS, wardrobeEntryFor } from '../src/boxes-and-kitties/content/gm-packs.js';
 import { supportsQuickImageEditing } from '../src/generation/quick-image-gen-edit.js';
 import { DIRECT_IMAGE_PROVIDERS, QUEUED_IMAGE_PROVIDERS } from '../src/generation/quick-image-gen-config.js';
 import {
@@ -112,13 +116,14 @@ async function makeMagentaSpriteWithInteriorPocketPng() {
     return img.getBuffer(JimpMime.png);
 }
 
-async function beginCampaign(baseUrl) {
+async function beginCampaign(baseUrl, extra = {}) {
     const res = await call(baseUrl, 'POST', '/begin', {
         scenarioId: 'the-lantern-below',
         tier: 'alley-cat',
         length: 'standard',
         character: { name: 'Mochi', archetype: 'scout' },
         accept: true,
+        ...extra,
     });
     assert.equal(res.status, 201, JSON.stringify(res.data));
     await bk.testing.idle();
@@ -555,5 +560,78 @@ describe('Workshop image capability and framing (Wave 3)', () => {
             bk.testing.setQig(null);
             await server.close();
         }
+    });
+
+    test('a text-only provider still hears that Mecha-Kris is a man and how he looks, in every outfit', async () => {
+        const identity = /Mecha-Kris is a man \(he\/him\)/;
+        const looks = [/flat male chest/, /heart-shaped birthmark on his forehead/, /dark-green rounded rectangular glasses/,
+            /four glowing cyan light bars/, /bronze mechanical hands/, /cooling fans in vents along his ribs/, /mechanical ankles/];
+        const expectLook = (prompt, label) => {
+            assert.match(prompt, identity, label);
+            for (const pattern of looks) assert.match(prompt, pattern, label);
+            assert.doesNotMatch(prompt, /android chassis|\bher\b|\bshe\b|woman|female/i, label);
+        };
+        const voiceBefore = JSON.stringify(HOUSE_GMS['mecha-kris']);
+        // A Nano-GPT Flux model cannot take a reference picture, so words are all it gets.
+        const textOnly = { enabled: true, provider: 'nanogpt', nanogptKey: 'k', nanogptModel: 'flux-schnell' };
+        assert.equal(getQigStatus({ settingsOverride: textOnly }).supportsEditing, false);
+
+        const root = makeAccount();
+        const server = await startServer(root);
+        try {
+            const sent = [];
+            const qigRunner = async ({ prompt, editReference }) => {
+                sent.push({ prompt, editReference });
+                return { base64: (await makeMagentaSpriteWithInteriorPocketPng()).toString('base64'), format: 'png' };
+            };
+            const kris = await beginCampaign(server.url, { gm: 'mecha-kris' });
+            const beau = await beginCampaign(server.url);
+            const draw = (id, body) => bk.generateCampaignArtAsset(root, id, body, { settingsOverride: textOnly, qigRunner });
+
+            await draw(kris, { kind: 'sprite', slot: 'gm:neutral' });
+            // The Lantern Below is a Cosmic Horror scenario, so he wears that outfit.
+            const genre = 'cosmic-horror';
+            const wearing = wardrobeEntryFor('mecha-kris', genre).wearing;
+            for (const genreKey of ['cyberpunk', 'cosy-mystery', 'wuxia']) {
+                await draw(kris, { purpose: 'gm-outfit', genre: genreKey });
+            }
+            await draw(beau, { kind: 'sprite', slot: 'gm:neutral' });
+            await draw(beau, { purpose: 'gm-outfit', genre: 'cyberpunk' });
+
+            assert.equal(sent.length, 6);
+            assert.ok(sent.every(call => !call.editReference), 'no reference picture goes to a text-only provider');
+            expectLook(sent[0].prompt, 'Asset Studio sprite');
+            assert.ok(sent[0].prompt.includes(wearing.slice(0, 40)), sent[0].prompt);
+            ['cyberpunk', 'cosy-mystery', 'wuxia'].forEach((genreKey, index) => {
+                const prompt = sent[index + 1].prompt;
+                expectLook(prompt, `outfit ${genreKey}`);
+                assert.ok(prompt.includes(wardrobeEntryFor('mecha-kris', genreKey).wearing.slice(0, 40)), prompt);
+            });
+            // Beau keeps exactly the words he had before.
+            for (const { prompt } of sent.slice(4)) {
+                assert.doesNotMatch(prompt, /Mecha-Kris|he\/him|heart-shaped/);
+            }
+            assert.match(sent[4].prompt, new RegExp(wardrobeEntryFor('beau', genre)?.wearing?.slice(0, 30) || 'Beau'));
+
+            // A Workshop library sprite of the house GM.
+            const details = await resolveLibrarySpriteDetails({ root, directories: null, kind: 'gm', owner: 'mecha-kris' });
+            const library = prepareLibraryQigRequest({ root, name: details.name, role: details.role, actorDetails: details.actorDetails, settingsOverride: textOnly });
+            assert.equal(library.editReference, null);
+            expectLook(library.promptSpec.prompt, 'Workshop library');
+            assert.match(library.promptSpec.prompt, /forest-green pullover hoodie/);
+
+            // Mecha-Kris travelling as a companion in someone else's game.
+            const party = resolveSlotPromptContext(
+                { frozen: { genre: 'steampunk', gm: { id: 'beau', kind: 'bundled' } } },
+                {},
+                { party: { members: { 'mecha-kris': { id: 'mecha-kris', name: 'Mecha-Kris', gm: 'mecha-kris' } } } },
+                'party:mecha-kris',
+            );
+            expectLook(party.actorTraits, 'companion');
+            assert.ok(party.actorTraits.includes(wardrobeEntryFor('mecha-kris', 'steampunk').wearing.slice(0, 40)), party.actorTraits);
+        } finally {
+            await server.close();
+        }
+        assert.equal(JSON.stringify(HOUSE_GMS['mecha-kris']), voiceBefore, 'his storytelling voice is untouched');
     });
 });

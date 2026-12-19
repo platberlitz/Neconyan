@@ -62,6 +62,17 @@ export const HOUSE_GM_BASE_WEARING = Object.freeze({
     'mecha-kris': 'a compact bronze-and-slate android chassis with oversized dark-green glasses, a glowing cyan neck seam, and visible glowing cyan cooling rib fans',
 });
 
+// Image prompts only. Mecha-Kris's outfits say nothing about his body or face,
+// so a prompt without a reference image needs this to draw him as himself.
+// Taken from his Home card and the approved classic sprite.
+export const HOUSE_GM_LOOK = Object.freeze({
+    'mecha-kris': 'Mecha-Kris is a man (he/him): a short, very chubby young adult male android about 147 cm tall, with a soft flat male chest, a pudgy belly, wide hips and thick thighs. His face is warm medium-brown human skin with soft boyish features and a small heart-shaped birthmark on his forehead, framed by messy shoulder-length black hair in loose clumps with long bangs and huge dark-green rounded rectangular glasses. Below the face he is a machine: a bronze mechanical neck with four glowing cyan light bars, smooth warm-brown synthetic skin with visible articulated joints at the wrists and elbows, bronze mechanical hands with tiny cyan-lit knuckles, glowing cyan cooling fans in vents along his ribs, and mechanical ankles.',
+});
+
+const HOUSE_GM_CLASSIC_CLOTHES = Object.freeze({
+    'mecha-kris': 'a baggy forest-green pullover hoodie with the sleeves pushed up, loose charcoal trousers cropped above his mechanical ankles, and chunky dark-green trainers',
+});
+
 function entry(wearing, opts = {}) {
     return Object.freeze({
         wearing,
@@ -194,6 +205,15 @@ export function normaliseGmExpression(expression) {
 
 export function houseGmBaseWearing(gmId) {
     return isHouseGmIdentity(gmId) ? HOUSE_GM_BASE_WEARING[gmId] : null;
+}
+
+// What an image prompt says a house GM looks like in one outfit, or null
+// when the GM keeps the older wearing-only description.
+export function houseGmPromptLook(gmId, genreKey = '') {
+    const look = isHouseGmIdentity(gmId) ? HOUSE_GM_LOOK[gmId] : null;
+    if (!look) return null;
+    const wearing = (genreKey ? wardrobeEntryFor(gmId, genreKey)?.wearing : null) || HOUSE_GM_CLASSIC_CLOTHES[gmId];
+    return `${look} He is wearing ${wearing}`;
 }
 
 export function wardrobeEntryFor(gmId, genreKey) {
