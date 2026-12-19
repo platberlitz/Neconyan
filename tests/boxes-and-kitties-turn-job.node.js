@@ -320,7 +320,11 @@ function battleNarrator({ hostile = false } = {}) {
 async function playFirstBattle(accountRoot, id) {
     const rounds = [];
     let ended = false;
+    let sealed = false;
+    let lastView = null;
     const stop = subscribe(accountRoot, id, event => {
+        if (event.type === 'sealed') sealed = true;
+        if (event.view) lastView = event.view;
         const battle = event.view?.state?.battle;
         if (battle?.narration && !rounds.some(entry => entry.round === battle.round && entry.narration === battle.narration)) {
             rounds.push({ round: battle.round, narration: battle.narration, source: battle.narrationSource, lines: battle.lines });
@@ -328,9 +332,21 @@ async function playFirstBattle(accountRoot, id) {
         if ((event.view?.state?.battles ?? []).length) ended = true;
     });
     try {
-        for (let step = 0; step < 200 && !ended; step += 1) {
+        for (let step = 0; step < 200 && !ended && !sealed; step += 1) {
             await testing.idle();
-            const { state } = await getCampaign(accountRoot, id);
+            if (ended || sealed) break;
+            let view;
+            try {
+                view = await getCampaign(accountRoot, id);
+            } catch (error) {
+                if (error?.code === 'campaign_sealed') {
+                    sealed = true;
+                    break;
+                }
+                throw error;
+            }
+            lastView = view;
+            const { state } = view;
             if (state.status !== 'active' || state.battles.length) break;
             if (state.phase === 'awaiting-choice') {
                 const pick = state.choices.encounter ?? state.choices.offered[0];
@@ -345,8 +361,14 @@ async function playFirstBattle(accountRoot, id) {
     } finally {
         stop();
     }
-    const view = await getCampaign(accountRoot, id);
-    return { rounds, view };
+    if (sealed && lastView) return { rounds, view: lastView };
+    try {
+        const view = await getCampaign(accountRoot, id);
+        return { rounds, view };
+    } catch (error) {
+        if (error?.code === 'campaign_sealed' && lastView) return { rounds, view: lastView };
+        throw error;
+    }
 }
 
 test('battle rounds are narrated from the sealed battle block, one model call per round', async t => {

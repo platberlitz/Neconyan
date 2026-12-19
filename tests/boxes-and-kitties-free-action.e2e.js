@@ -410,7 +410,7 @@ test('desktop Table Studio toggles pill and bar without hiding free actions, pas
         await press(page, page.locator(`${ROOT} .bk-ws-tabs [data-bk-tab='backgrounds']`), phone);
         await press(page, page.locator(`${ROOT} .bk-as-tab[data-bk-source='qig']`), phone);
         await expect(page.locator(`${ROOT} .bk-asset-studio`)).toContainText('Drawing 1 image in background');
-        await expect(page.locator(`${ROOT} .bk-asset-studio`)).toContainText('1 / 4 used');
+        await expect(page.locator(`${ROOT} .bk-asset-studio`)).toContainText('1 / 4 backgrounds');
         const autoBgCheck = page.locator(`${ROOT} .bk-as-check`, { hasText: 'Fill missing scene backgrounds automatically' }).locator('input[type="checkbox"]');
         await expect(autoBgCheck).toBeVisible();
         await autoBgCheck.check();
