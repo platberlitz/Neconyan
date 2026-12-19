@@ -24,7 +24,6 @@ function memberConnection(directories, group, avatar, name) {
     } catch (error) {
         invalid(`${name}'s connection profile is unavailable: ${error?.message || 'it could not be read.'} Pick another profile or the chat's connection.`);
     }
-    if (binding.backend === 'text') invalid(`${name}'s connection profile uses Text Completion. Member profiles need Chat Completion.`);
     return { kind: 'profile', ...binding };
 }
 

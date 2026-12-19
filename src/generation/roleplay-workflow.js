@@ -68,9 +68,16 @@ export function captureRoleplayWorkflowRequest(base, account, source, { avatar, 
     const group = source.locator.group ? captureRoleplayGroupSpeakers(base, account, source,
         { effect, forcedAvatars, selectedSpeakerAvatar, random, generationId, directorReason }) : null;
     if (group && group.speakers.length > MAX_TURNS) throw error('The saved group needs more bounded speaker turns.', 'ROLEPLAY_WORKFLOW_CAPACITY');
-    const profiled = group?.speakers.find(speaker => speaker.connection);
-    if (profiled && binding.backend && binding.backend !== 'chat') {
-        throw error(`${profiled.name} has their own connection profile, which needs the chat on Chat Completion. Switch the chat's API or pick the chat's connection for this member.`, 'ROLEPLAY_WORKFLOW_INVALID');
+    // The prompt is built in the chat's format, so a member's profile must be the same kind of API.
+    const chatKind = { chat: 'Chat Completion', text: 'Text Completion' }[binding.backend || 'chat'];
+    for (const speaker of group?.speakers.filter(item => item.connection) ?? []) {
+        if (!chatKind) {
+            throw error(`${speaker.name} has their own connection profile, which needs the chat on Chat Completion or Text Completion. Switch the chat's API or pick the chat's connection for this member.`, 'ROLEPLAY_WORKFLOW_INVALID');
+        }
+        const ownKind = speaker.connection.backend === 'text' ? 'Text Completion' : 'Chat Completion';
+        if (ownKind !== chatKind) {
+            throw error(`${speaker.name}'s connection profile uses ${ownKind}, but the chat uses ${chatKind}. Pick a ${chatKind} profile for this member or switch the chat's API.`, 'ROLEPLAY_WORKFLOW_INVALID');
+        }
     }
     const selectedAvatar = group?.speakers[0]?.avatar ?? avatar;
     if (source.locator.group ? avatar && avatar !== selectedAvatar : avatar !== source.locator.avatar) {

@@ -703,7 +703,8 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         || (request.modelOverride !== undefined && (typeof request.modelOverride !== 'string' || request.modelOverride.length > 256))
         || (request.connectionBinding !== undefined && (request.connectionBinding?.kind !== 'profile'
             || typeof request.connectionBinding.profileId !== 'string' || typeof request.connectionBinding.fingerprint !== 'string'
-            || request.connectionBinding.backend !== undefined || (request.binding.backend && request.binding.backend !== 'chat')))
+            || (request.connectionBinding.backend ?? 'chat') !== (request.binding.backend ?? 'chat')
+            || !['chat', 'text'].includes(request.binding.backend ?? 'chat')))
         || Buffer.byteLength(JSON.stringify(request)) > 2 * 1024 * 1024) {
         throw roleplayError('ROLEPLAY_INVALID', 'The accepted Roleplay generation input is invalid.', 400);
     }
