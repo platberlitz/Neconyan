@@ -1,17 +1,18 @@
 // Storyteller picker and fallback notices; it never sees a key.
 
 import { button, h, icon } from '../ui.js';
-import { settingsFailure } from './settings-patch.js';
+import { putSettingsPatch, settingsFailure } from './settings-patch.js';
 
+const TOLD = ', so the house template told this part.';
 const REASONS = Object.freeze({
-    no_connection: 'No model is connected, so the house template told this part.',
-    model_error: 'The model did not answer, so the house template told this part.',
-    provider_error: 'The model returned an error, so the house template told this part.',
-    empty_reply: 'The model sent back an empty reply, so the house template told this part.',
-    timeout: 'The model took too long, so the house template told this part.',
-    context_too_small: 'The model context window was too small for this step, so the house template told this part.',
+    no_connection: `No model is connected${TOLD}`,
+    model_error: `The model did not answer${TOLD}`,
+    provider_error: `The model returned an error${TOLD}`,
+    empty_reply: `The model sent back an empty reply${TOLD}`,
+    timeout: `The model took too long${TOLD}`,
+    context_too_small: `The model context window was too small for this step${TOLD}`,
     context_trimmed: 'To fit the model context window, this part left some story out. Raise the context size or pick a larger model to send everything.',
-    checks_failed: 'The reply did not follow the table rules twice, so the house template told this part.',
+    checks_failed: `The reply did not follow the table rules twice${TOLD}`,
     skipped: 'You switched to the house template for this part.',
     offline_mode: 'Offline preview is on. Sample table: built-in text, no model.',
     opening_fallback: 'The opening fell back to the house template.',
@@ -60,55 +61,17 @@ const STEP_FALLBACKS = Object.freeze({
 });
 
 const SPECIALIST_ROLES = Object.freeze([
-    {
-        key: 'adjudicator',
-        slug: 'adjudicator',
-        label: 'Roll and action checks',
-        primaryLabel: 'Roll and action checks model',
-        fb1Label: 'Roll and action checks fallback',
-        fb2Label: 'Roll and action checks second fallback',
-    },
-    {
-        key: 'turnChecks',
-        slug: 'turn-checks',
-        label: 'Scene planning and choices',
-        primaryLabel: 'Scene planning and choices model',
-        fb1Label: 'Scene planning fallback',
-        fb2Label: 'Scene planning second fallback',
-    },
-    {
-        key: 'proofreader',
-        slug: 'proof',
-        label: 'Proofreader',
-        primaryLabel: 'Proofreader model',
-        fb1Label: 'Proofreader fallback profile',
-        fb2Label: 'Proofreader second fallback',
-    },
-    {
-        key: 'humaniser',
-        slug: 'human',
-        label: 'Dialogue humaniser',
-        primaryLabel: 'Dialogue humaniser model',
-        fb1Label: 'Dialogue humaniser fallback profile',
-        fb2Label: 'Dialogue humaniser second fallback',
-    },
-    {
-        key: 'preparation',
-        slug: 'prep',
-        label: 'Scenario and character prep',
-        primaryLabel: 'Scenario and character prep model',
-        fb1Label: 'Scenario prep fallback',
-        fb2Label: 'Scenario prep second fallback',
-    },
-    {
-        key: 'tropeGuardRoute',
-        slug: 'trope',
-        label: 'Trope Guard',
-        primaryLabel: 'Trope Guard model',
-        fb1Label: 'Trope Guard fallback',
-        fb2Label: 'Trope Guard second fallback',
-    },
-]);
+    ['adjudicator', 'adjudicator', 'Roll and action checks', 'Roll and action checks'],
+    ['turnChecks', 'turn-checks', 'Scene planning and choices', 'Scene planning'],
+    ['proofreader', 'proof', 'Proofreader', 'Proofreader', ' profile', 'Proofreader model'],
+    ['humaniser', 'human', 'Dialogue humaniser', 'Dialogue humaniser', ' profile', 'Dialogue humaniser model'],
+    ['preparation', 'prep', 'Scenario and character prep', 'Scenario prep', '', 'Scenario and character prep model'],
+    ['tropeGuardRoute', 'trope', 'Trope Guard', 'Trope Guard'],
+].map(([key, slug, label, fb, suf = '', primaryLabel = `${label} model`]) => ({
+    key, slug, label, primaryLabel,
+    fb1Label: `${fb} fallback${suf}`,
+    fb2Label: `${fb} second fallback`,
+})));
 
 export function openConnections() {
     if (typeof globalThis.NeconyanShell?.openTab === 'function') {
@@ -142,81 +105,61 @@ export function reasonClause(reason, detail = '') {
     return detail ? `${clause} (${String(detail).slice(0, 200)})` : clause;
 }
 
-function choiceValue(choice, { allowStory = false, allowNone = false } = {}) {
-    if (allowStory && choice?.kind === 'story') return 'story';
-    if (allowNone && choice?.kind === 'none') return 'none';
-    if (choice?.kind === 'profile' && choice.profileId) return `profile:${choice.profileId}`;
-    if (choice?.kind === 'active') return 'active';
-    return allowStory ? 'story' : '';
+function choiceValue(c, { allowStory = false, allowNone = false } = {}) {
+    if (allowStory && c?.kind === 'story') return 'story';
+    if (allowNone && c?.kind === 'none') return 'none';
+    if (c?.kind === 'profile' && c.profileId) return `profile:${c.profileId}`;
+    return c?.kind === 'active' ? 'active' : (allowStory ? 'story' : '');
 }
 
-function choiceForValue(value) {
-    if (!value) return null;
-    if (value === 'story') return { kind: 'story' };
-    if (value === 'none') return { kind: 'none' };
-    if (value === 'active') return { kind: 'active' };
-    if (value.startsWith('profile:')) return { kind: 'profile', profileId: value.slice('profile:'.length) };
-    return null;
+function choiceForValue(v) {
+    if (!v) return null;
+    if (v === 'story' || v === 'none' || v === 'active') return { kind: v };
+    return v.startsWith('profile:') ? { kind: 'profile', profileId: v.slice(8) } : null;
 }
 
-function activeText(storyteller) {
-    const label = storyteller?.active?.label;
-    return label ? `Current Neconyan connection (${label})` : 'Current Neconyan connection (none connected yet)';
-}
+const activeText = st => st?.active?.label
+    ? `Current Neconyan connection (${st.active.label})`
+    : 'Current Neconyan connection (none connected yet)';
 
-function hintText(value, storyteller) {
-    if (value === 'none') return 'Offline preview plays with template text and never calls a model.';
-    if (value === 'active' && !storyteller?.active) return 'Connect a model in Connections and the Game Master will narrate with it.';
-    if (value === 'active') return 'The Game Master narrates with the model you chat with. Your roleplay chat is left as it is.';
+function hintText(v, st) {
+    if (v === 'none') return 'Offline preview plays with template text and never calls a model.';
+    if (v === 'active' && !st?.active) return 'Connect a model in Connections and the Game Master will narrate with it.';
+    if (v === 'active') return 'The Game Master narrates with the model you chat with. Your roleplay chat is left as it is.';
     return 'The Game Master narrates with this saved connection.';
 }
 
 export const MERGE_NOTE = 'Boxes & Kitties runs this profile with Merge so story instructions stay intact.';
 
-// True when the chosen connection uses Single user message, which B&K swaps
-// for Merge on its own calls.
-export function usesSingleMessage(value, storyteller) {
-    if (value === 'active') return storyteller?.active?.single === true;
-    if (!value?.startsWith?.('profile:')) return false;
-    const id = value.slice('profile:'.length);
-    return (storyteller?.profiles || []).some(profile => profile.id === id && profile.single === true);
+export function usesSingleMessage(value, st) {
+    if (value === 'active') return st?.active?.single === true;
+    return Boolean(value?.startsWith?.('profile:') && (st?.profiles || []).some(p => p.id === value.slice(8) && p.single === true));
 }
 
 export function fillProfileSelect(select, current, storyteller, { allowStory = false, allowEmpty = false, allowNone = false, emptyText = 'None', exclude = new Set() } = {}) {
     const profiles = Array.isArray(storyteller?.profiles) ? storyteller.profiles : [];
-    const option = (value, text, extra = {}) => h('option', { value, text, selected: value === current, ...extra });
-    const known = !current
-        || current === 'active'
-        || current === 'story'
-        || current === 'none'
-        || profiles.some(profile => `profile:${profile.id}` === current);
-    const availableProfiles = profiles.filter(profile => {
-        const val = `profile:${profile.id}`;
-        return val === current || !exclude.has(val);
-    });
-    const showActive = current === 'active' || !exclude.has('active');
-    const children = [
-        allowEmpty ? option('', emptyText) : null,
-        allowStory ? option('story', 'Same as Storyteller') : null,
-        showActive ? option('active', activeText(storyteller)) : null,
-        availableProfiles.length ? h('optgroup', { label: 'Saved connections' }, availableProfiles.map(profile => h('option', {
-            value: `profile:${profile.id}`,
-            text: profile.model ? `${profile.name} (${profile.model})` : profile.name,
-            selected: `profile:${profile.id}` === current,
+    const opt = (value, text) => h('option', { value, text, selected: value === current });
+    const known = !current || current === 'active' || current === 'story' || current === 'none' || profiles.some(p => `profile:${p.id}` === current);
+    const avail = profiles.filter(p => `profile:${p.id}` === current || !exclude.has(`profile:${p.id}`));
+    select.replaceChildren(...[
+        allowEmpty ? opt('', emptyText) : null,
+        allowStory ? opt('story', 'Same as Storyteller') : null,
+        (current === 'active' || !exclude.has('active')) ? opt('active', activeText(storyteller)) : null,
+        avail.length ? h('optgroup', { label: 'Saved connections' }, avail.map(p => h('option', {
+            value: `profile:${p.id}`,
+            text: p.model ? `${p.name} (${p.model})` : p.name,
+            selected: `profile:${p.id}` === current,
             'data-i18n-ignore': 'true',
         }))) : null,
-        known ? null : option(current, 'Unavailable (saved connection missing)'),
-        allowNone ? option('none', 'Offline preview (no model)') : null,
-    ].filter(Boolean);
-    select.replaceChildren(...children);
+        known ? null : opt(current, 'Unavailable (saved connection missing)'),
+        allowNone ? opt('none', 'Offline preview (no model)') : null,
+    ].filter(Boolean));
 }
 
 function uniqueFallbacks(list, excludeValues) {
-    const seen = new Set(excludeValues);
-    const out = [];
+    const seen = new Set(excludeValues), out = [];
     for (const item of list) {
-        if (!item) continue;
-        const val = choiceValue(item);
+        const val = item && choiceValue(item);
         if (!val || seen.has(val)) continue;
         seen.add(val);
         out.push(item);
@@ -226,75 +169,73 @@ function uniqueFallbacks(list, excludeValues) {
 }
 
 // One select that saves at once, plus specialist roles and fallbacks.
-export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-storyteller' }) {
+export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-storyteller', split = false }) {
     const select = h('select', { id, class: 'text_pole bk-input bk-storyteller-select', dataset: { bkStoryteller: 'select' } });
     const hint = h('p', { class: 'bk-quiet bk-storyteller-hint' });
     const mergeNote = h('p', { class: 'bk-quiet', dataset: { bkMergeNote: '' }, text: MERGE_NOTE, hidden: true });
 
-    const storyFb1 = h('select', { id: `${id}-fb1`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'story-fb1' } });
-    const storyFb2 = h('select', { id: `${id}-fb2`, class: 'text_pole bk-input', dataset: { bkRoleSelect: 'story-fb2' } });
+    const sel = (sid, role) => h('select', { id: sid, class: 'text_pole bk-input', dataset: { bkRoleSelect: role } });
+    const storyFb1 = sel(`${id}-fb1`, 'story-fb1');
+    const storyFb2 = sel(`${id}-fb2`, 'story-fb2');
 
     const roleGroups = SPECIALIST_ROLES.map(spec => ({
         spec,
-        primary: h('select', { id: `${id}-${spec.slug}-primary`, class: 'text_pole bk-input', dataset: { bkRoleSelect: `${spec.key}-primary` } }),
-        fb1: h('select', { id: `${id}-${spec.slug}-fb1`, class: 'text_pole bk-input', dataset: { bkRoleSelect: `${spec.key}-fb1` } }),
-        fb2: h('select', { id: `${id}-${spec.slug}-fb2`, class: 'text_pole bk-input', dataset: { bkRoleSelect: `${spec.key}-fb2` } }),
+        primary: sel(`${id}-${spec.slug}-primary`, `${spec.key}-primary`),
+        fb1: sel(`${id}-${spec.slug}-fb1`, `${spec.key}-fb1`),
+        fb2: sel(`${id}-${spec.slug}-fb2`, `${spec.key}-fb2`),
     }));
 
-    const streamToggle = h('input', {
-        type: 'checkbox',
-        id: `${id}-stream-story`,
-        dataset: { bkSetting: 'streamStory' },
-    });
-    const piecesToggle = h('input', {
-        type: 'checkbox',
-        id: `${id}-story-calls`,
-        dataset: { bkSetting: 'storyCalls' },
-    });
-
-    const roleSelects = roleGroups.flatMap(group => [group.primary, group.fb1, group.fb2]);
+    const streamToggle = h('input', { type: 'checkbox', id: `${id}-stream-story`, dataset: { bkSetting: 'streamStory' } });
+    const piecesToggle = h('input', { type: 'checkbox', id: `${id}-story-calls`, dataset: { bkSetting: 'storyCalls' } });
+    const roleSelects = roleGroups.flatMap(g => [g.primary, g.fb1, g.fb2]);
     const allControls = [select, streamToggle, piecesToggle, storyFb1, storyFb2, ...roleSelects];
 
     const fieldRow = (labelText, control) => h('div', { class: 'bk-field' }, [
         h('label', { class: 'bk-field-label', for: control.id, text: labelText }),
         control,
     ]);
-
-    const streamRow = h('label', { class: 'bk-check', for: streamToggle.id }, [
-        streamToggle,
-        h('span', { text: 'Show the story as it arrives' }),
-    ]);
-    const piecesRow = h('label', { class: 'bk-check', for: piecesToggle.id }, [
-        piecesToggle,
-        h('span', { text: 'Write in smaller parts' }),
+    const chkRow = (box, text) => h('label', { class: 'bk-check', for: box.id }, [box, h('span', { text })]);
+    const extraBox = (kind, title, kids) => h('details', { class: 'bk-setup-extra', dataset: { bkStoryteller: kind } }, [
+        h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: title }), icon('fa-chevron-down')]),
+        h('div', { class: 'bk-setup-extra-body' }, kids),
     ]);
 
-    const rolesDetails = h('details', { class: 'bk-setup-extra', dataset: { bkStoryteller: 'roles' } }, [
-        h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: 'Model roles and fallbacks' }), icon('fa-chevron-down')]),
-        h('div', { class: 'bk-setup-extra-body' }, [
-            h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, and Trope Guard, or set up to two backup connections per role.' }),
-            fieldRow('Storyteller fallback profile', storyFb1),
-            fieldRow('Storyteller second fallback', storyFb2),
-            ...roleGroups.flatMap(({ spec, primary, fb1, fb2 }) => [
-                fieldRow(spec.primaryLabel, primary),
-                fieldRow(spec.fb1Label, fb1),
-                fieldRow(spec.fb2Label, fb2),
-            ]),
+    const rolesDetails = extraBox('roles', split ? 'Specialist roles' : 'Model roles and fallbacks', split ? [
+        h('p', { class: 'bk-quiet', text: 'Optional connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, and Trope Guard.' }),
+        ...roleGroups.map(({ spec, primary }) => fieldRow(spec.primaryLabel, primary)),
+    ] : [
+        h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, and Trope Guard, or set up to two backup connections per role.' }),
+        fieldRow('Storyteller fallback profile', storyFb1),
+        fieldRow('Storyteller second fallback', storyFb2),
+        ...roleGroups.flatMap(({ spec, primary, fb1, fb2 }) => [
+            fieldRow(spec.primaryLabel, primary),
+            fieldRow(spec.fb1Label, fb1),
+            fieldRow(spec.fb2Label, fb2),
         ]),
     ]);
 
+    const fallbacksElement = split ? h('div', { class: 'bk-field bk-storyteller-fallbacks', dataset: { bkStoryteller: 'fallbacks' } }, [
+        fieldRow('Storyteller fallback profile', storyFb1),
+        fieldRow('Storyteller second fallback', storyFb2),
+        extraBox('specialist-fallbacks', 'Specialist role fallbacks', roleGroups.flatMap(({ spec, fb1, fb2 }) => [
+            fieldRow(spec.fb1Label, fb1),
+            fieldRow(spec.fb2Label, fb2),
+        ])),
+    ]) : null;
+
     const element = h('div', { class: 'bk-field bk-storyteller', dataset: { bkField: 'storyteller' } }, [
-        h('label', { class: 'bk-field-label', for: id, text: 'Storyteller model' }),
+        h('label', { class: 'bk-field-label', for: id, text: split ? 'Storyteller (and Story so far)' : 'Storyteller model' }),
         h('div', { class: 'bk-storyteller-row' }, [
             select,
             button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connections', onclick: () => openConnections() }),
         ]),
+        split ? h('p', { class: 'bk-quiet', text: 'Story so far shares this Storyteller model across your whole account.' }) : null,
         hint,
         mergeNote,
-        streamRow,
-        piecesRow,
+        chkRow(streamToggle, 'Show the story as it arrives'),
+        chkRow(piecesToggle, 'Write in smaller parts'),
         rolesDetails,
-    ]);
+    ].filter(Boolean));
 
     let saving = false;
 
@@ -309,25 +250,18 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
         hint.textContent = hintText(current, storyteller);
         mergeNote.hidden = !usesSingleMessage(current, storyteller);
 
-        const sFbs = Array.isArray(values.narratorFallbacks) ? values.narratorFallbacks : [];
-        const sFb1Val = choiceValue(sFbs[0]);
-        const sFb2Val = choiceValue(sFbs[1]);
-        const storyExcl1 = new Set(current && current !== 'none' ? [current] : []);
-        fillProfileSelect(storyFb1, sFb1Val, storyteller, { allowEmpty: true, exclude: storyExcl1 });
-        const storyExcl2 = new Set([...storyExcl1, ...(sFb1Val ? [sFb1Val] : [])]);
-        fillProfileSelect(storyFb2, sFb2Val, storyteller, { allowEmpty: true, exclude: storyExcl2 });
-
+        const fillFbs = (f1, f2, list, main, skip) => {
+            const v1 = choiceValue(list?.[0]), v2 = choiceValue(list?.[1]);
+            const ex1 = new Set(main && main !== skip ? [main] : []);
+            fillProfileSelect(f1, v1, storyteller, { allowEmpty: true, exclude: ex1 });
+            fillProfileSelect(f2, v2, storyteller, { allowEmpty: true, exclude: new Set([...ex1, ...(v1 ? [v1] : [])]) });
+        };
+        fillFbs(storyFb1, storyFb2, values.narratorFallbacks, current, 'none');
         for (const { spec, primary, fb1, fb2 } of roleGroups) {
-            const roleVal = values[spec.key] || { primary: { kind: 'story' }, fallbacks: [] };
-            const pVal = choiceValue(roleVal.primary, { allowStory: true });
-            const fbs = Array.isArray(roleVal.fallbacks) ? roleVal.fallbacks : [];
-            const fb1Val = choiceValue(fbs[0]);
-            const fb2Val = choiceValue(fbs[1]);
+            const rv = values[spec.key] || {};
+            const pVal = choiceValue(rv.primary, { allowStory: true });
             fillProfileSelect(primary, pVal, storyteller, { allowStory: true });
-            const excl1 = new Set(pVal && pVal !== 'story' ? [pVal] : []);
-            fillProfileSelect(fb1, fb1Val, storyteller, { allowEmpty: true, exclude: excl1 });
-            const excl2 = new Set([...excl1, ...(fb1Val ? [fb1Val] : [])]);
-            fillProfileSelect(fb2, fb2Val, storyteller, { allowEmpty: true, exclude: excl2 });
+            fillFbs(fb1, fb2, rv.fallbacks, pVal, 'story');
         }
 
         streamToggle.checked = values.streamStory !== false;
@@ -339,18 +273,11 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
         }
     }
 
-    // A conflict reapplies the choice on the latest copy.
     async function savePatch(change, message) {
         saving = true;
         for (const ctl of allControls) ctl.disabled = true;
-        const send = () => api.putSettings(read()?.revision ?? 0, typeof change === 'function' ? change() : change);
         try {
-            const saved = await send().catch(error => {
-                if (error?.code !== 'settings_conflict' || !error.data?.settings) throw error;
-                adopt(error.data.settings);
-                return send();
-            });
-            adopt(saved);
+            adopt(await putSettingsPatch(api, read(), typeof change === 'function' ? change() : change));
             say(message);
         } catch (error) {
             settingsFailure(error, adopt, say);
@@ -414,7 +341,7 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     }
 
     draw();
-    return { element, draw, focus: () => select.focus({ preventScroll: false }) };
+    return { element, fallbacksElement, draw, focus: () => select.focus({ preventScroll: false }) };
 }
 
 function concurrencyValue(value) {
@@ -448,11 +375,9 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
     }
 
     select.addEventListener('change', async () => {
-        const concurrency = concurrencyValue(select.value);
         select.disabled = true;
         try {
-            const saved = await api.putSettings(read()?.revision ?? 0, { concurrency });
-            adopt(saved);
+            adopt(await putSettingsPatch(api, read(), { concurrency: concurrencyValue(select.value) }));
             say('Step concurrency saved.');
         } catch (error) {
             settingsFailure(error, adopt, say);

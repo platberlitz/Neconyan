@@ -33,6 +33,19 @@ const PERSONA_MODES = [
     ['full', 'Full character', 'Full character: write my dialogue, actions and thoughts until my next choice.'],
 ];
 
+export function campaignLengthState(view) {
+    const st = view?.state;
+    if (!st) return null;
+    return {
+        current: st.length || view?.frozen?.length || 'standard',
+        starting: view?.frozen?.length || null,
+        canEdit: Boolean(st.canEditLength),
+        pastTurnCap: Boolean(st.pastTurnCap),
+        turn: Number(st.turn) || 0,
+        turnCap: Number(st.limits?.turnCap ?? view?.frozen?.limits?.turnCap) || 30,
+    };
+}
+
 export function personaModeOf(source) {
     if (PERSONA_MODES.some(m => m[0] === source?.personaMode)) return source.personaMode;
     return source?.writeForPlayer === true ? 'brief' : 'off';
@@ -117,6 +130,7 @@ export function createStoryControls({
     toneDefaults = null,
     mode = 'campaign',
     readOnly = false,
+    lengthOnly = false,
     idPrefix = 'bk-story',
     campaignLength = null,
     onChange = null,
@@ -617,6 +631,12 @@ export function createStoryControls({
         h('p', { class: 'bk-quiet bk-studio-note', text: 'NSFW Mode, Gooner Mode, scene focus, story switches, and active tones are chosen per campaign and always start off on new campaigns.' }),
         editorBody,
         status,
+    ] : (lengthOnly ? [
+        readOnly ? h('p', { class: 'bk-quiet bk-studio-note', text: 'This campaign is sealed in the archive. Story settings can no longer be changed.' }) : null,
+        campaignLengthNode,
+        h('div', { class: 'bk-story-modes-grid' }, [lengthControl.node, depthControl.node]),
+        paceNote,
+        status,
     ] : [
         readOnly ? h('p', { class: 'bk-quiet bk-studio-note', text: 'This campaign is sealed in the archive. Story settings can no longer be changed.' }) : null,
         campaignLengthNode,
@@ -649,7 +669,7 @@ export function createStoryControls({
             h('div', { class: 'bk-setup-extra-body' }, [editorBody]),
         ]),
         status,
-    ].filter(Boolean));
+    ]).filter(Boolean));
 
     syncUi();
 

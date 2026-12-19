@@ -5,7 +5,7 @@ import { button } from '../ui.js';
  * so its items stay out of the table's first download.
  */
 export function fillTableMenu(menu, ctx) {
-    const { actions, api, say, snd, menuButton, getView, getComposer, toggleMenu, openStoryLog, forfeit, doSafeLook, refetch } = ctx;
+    const { actions, api, say, snd, menuButton, getView, onViewUpdate, onSaved, toggleMenu, openStoryLog, forfeit, doSafeLook, refetch } = ctx;
     const mi = (label, iconName, cls, onclick) => button(label, {
         iconName,
         className: cls ? `bk-menu-item ${cls}` : 'bk-menu-item',
@@ -45,7 +45,7 @@ export function fillTableMenu(menu, ctx) {
         actions.studio ? mi('Table Studio', 'fa-palette', 'bk-studio-open', actions.studio) : null,
         actions.assetStudio ? mi('Workshop', 'fa-wand-magic-sparkles', 'bk-asset-studio-open', actions.assetStudio) : null,
         actions.assetStudio ? mi('Persona sprite', 'fa-user-pen', 'bk-menu-persona-sprite', () => actions.assetStudio('pc:neutral')) : null,
-        mi('Models & profiles', 'fa-sliders', 'bk-menu-models', () => mp(m => m.openModelsProfiles({ api, onSaved: () => getComposer()?.resetChecks(), say, returnFocus: menuButton }))),
+        mi('Models & profiles', 'fa-sliders', 'bk-menu-models', () => mp(m => m.openModelsProfiles({ api, getView, onViewUpdate, onSaved, say, returnFocus: menuButton }))),
         mi('Create scene art', 'fa-image', '', () => mp(m => m.openSceneArtDialog({ api, campaignId: getView().id, say, returnFocus: menuButton }))),
         actions.artPacks ? mi('Art Packs', 'fa-images', 'bk-art-open', () => actions.artPacks(getView().art?.sceneBgChapter || '')) : null,
         actions.audio ? mi('Sound', 'fa-music', 'bk-sound-open', () => snd(a => a.openPanel(menuButton, { openPacks: () => actions.artPacks?.('credits') }))) : null,

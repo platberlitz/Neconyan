@@ -10,7 +10,7 @@ import { decisionPickerField } from '../components/decision-picker.js';
 import { createPerfControl } from '../components/perf-control.js';
 import { createPromptPanel } from '../components/prompt-panel.js';
 import { createProseControls } from '../components/prose-controls.js';
-import { createStoryControls, personaModeField, personaModeOf } from '../components/story-controls.js';
+import { campaignLengthState, createStoryControls, personaModeField, personaModeOf } from '../components/story-controls.js';
 import { createTropeGuardControls } from '../components/trope-guard-controls.js';
 import { createLookEditor } from '../components/look-editor.js';
 import { createDialogueColoursPanel } from '../components/dialogue-colours.js';
@@ -1542,24 +1542,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
 
     let storyPanel = null;
 
-    function campaignLengthState() {
-        const st = activeCampaign?.state;
-        if (!st) return null;
-        return {
-            current: st.length || activeCampaign?.frozen?.length || 'standard',
-            starting: activeCampaign?.frozen?.length || null,
-            canEdit: Boolean(st.canEditLength),
-            pastTurnCap: Boolean(st.pastTurnCap),
-            turn: Number(st.turn) || 0,
-            turnCap: Number(st.limits?.turnCap ?? activeCampaign?.frozen?.limits?.turnCap) || 30,
-        };
-    }
-
     async function saveCampaignLength(next) {
         if (!campaignId || !api.putTable) return null;
         await putCampaignTable({ length: next });
         say('Campaign length updated.');
-        return campaignLengthState();
+        return campaignLengthState(activeCampaign);
     }
 
     function mountStoryPanel(savedSettings) {
@@ -1571,7 +1558,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             mode: isCampaign ? 'campaign' : 'defaults',
             readOnly: isSealed,
             idPrefix: 'bk-studio-story',
-            campaignLength: isCampaign ? { ...campaignLengthState(), onSave: saveCampaignLength } : null,
+            campaignLength: isCampaign ? { ...campaignLengthState(activeCampaign), onSave: saveCampaignLength } : null,
             onSaveCampaign: isCampaign ? saveCampaignStory : null,
             onSaveToneDefault: saveToneDefault,
         });

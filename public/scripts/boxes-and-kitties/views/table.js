@@ -150,12 +150,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true });
     let menuLoading = null;
     let menuOpening = false;
+    const onViewUpdate = next => { if (!destroyed && next?.state) update(next); };
+    const onModelsSaved = async () => { composer?.resetChecks(); if (!destroyed) await refetch(); };
     const buildMenu = () => (menuLoading ??= import('./table-menu.js').then(({ fillTableMenu }) => {
         if (destroyed) return;
         Object.assign(menuItems, fillTableMenu(menu, {
             actions, api, say, snd, menuButton, toggleMenu, openStoryLog, forfeit, doSafeLook, refetch,
-            getView: () => view,
-            getComposer: () => composer,
+            getView: () => view, onViewUpdate, onSaved: onModelsSaved,
         }));
         syncSaveMenuItems();
     }).catch(() => {
@@ -673,20 +674,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function openStoryLog(trigger) {
         import('./relog.js').then(({ openRelog }) => {
-            if (!destroyed) {
-                openRelog({
-                    view,
-                    getView: () => view,
-                    names: namesFor(view),
-                    kittyless,
-                    trigger,
-                    root: document.getElementById('bk-root'),
-                    older: n => api.turns(view.id, 30, n),
-                    onDraftSummary: stop => api.draftStorySummary(view.id, stop),
-                    onAcceptSummary: body => api.acceptStorySummary(view.id, body),
-                    onViewUpdate: next => { if (!destroyed && next?.state) update(next); },
-                });
-            }
+            if (destroyed) return;
+            openRelog({
+                api, say, view, getView: () => view, names: namesFor(view), kittyless, trigger,
+                root: document.getElementById('bk-root'), older: n => api.turns(view.id, 30, n),
+                onDraftSummary: stop => api.draftStorySummary(view.id, stop),
+                onAcceptSummary: body => api.acceptStorySummary(view.id, body),
+                onViewUpdate, onModelsSaved,
+            });
         }).catch(() => {});
     }
 

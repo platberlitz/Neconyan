@@ -2,6 +2,8 @@ import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
 import { h } from '../ui.js';
 import { storytellerField } from './storyteller.js';
 import { decisionPickerField } from './decision-picker.js';
+import { createStoryControls, campaignLengthState } from './story-controls.js';
+import { putSettingsPatch } from './settings-patch.js';
 
 const bkRoot = () => document.getElementById('bk-root');
 
@@ -13,22 +15,13 @@ const POLISH_OPTIONS = [
     ['both', 'Proofreader + Dialogue Humaniser (+2 calls)'],
 ];
 
-async function patchGlobal(api, read, adopt, patch) {
-    try {
-        const res = await api.putSettings(read()?.revision ?? 0, patch);
-        adopt(res);
-        return res;
-    } catch (err) {
-        if (err?.code !== 'settings_conflict') throw err;
-        const fresh = err.data?.settings || await api.settings();
-        adopt(fresh);
-        const res = await api.putSettings(fresh?.revision ?? 0, patch);
-        adopt(res);
-        return res;
-    }
-}
+const patchGlobal = async (api, read, adopt, patch) => {
+    const res = await putSettingsPatch(api, read(), patch);
+    adopt(res);
+    return res;
+};
 
-export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}) {
+export async function openModelsProfiles({ api, getView = null, onViewUpdate = null, onSaved, say, returnFocus, focusSection = '' } = {}) {
     let snap;
     let rules = null;
     try {
@@ -48,8 +41,54 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
         decField?.draw();
     };
 
-    stField = storytellerField({ api, read, adopt, say, id: 'bk-mp-storyteller' });
+    stField = storytellerField({ api, read, adopt, say, id: 'bk-mp-storyteller', split: true });
     decField = decisionPickerField({ api, read, adopt, decisionRules: () => rules?.decision ?? null, say, id: 'bk-mp-decision' });
+
+    let liveView = typeof getView === 'function' ? getView() : null;
+    const sec = (title, hint, kids, name) => h('div', {
+        class: 'bk-models-popup-section',
+        ...(name ? { dataset: { bkMpSection: name } } : {}),
+    }, [
+        h('h3', { class: 'bk-models-popup-heading' }, [title]),
+        hint ? h('p', { class: 'bk-models-popup-hint' }, [hint]) : null,
+        ...kids,
+    ].filter(Boolean));
+
+    const storyLengthSection = liveView?.id && liveView?.state && api.putTable ? (() => {
+        const campaignId = liveView.id;
+        const adoptCampaign = next => { if (next?.state) { liveView = next; onViewUpdate?.(next); } };
+        const putTable = async patch => {
+            try {
+                adoptCampaign(await api.putTable(campaignId, { seq: liveView.state.seq, ...patch }));
+            } catch (e) {
+                if (e?.code !== 'stale_seq') throw e;
+                adoptCampaign(await api.campaign(campaignId));
+                adoptCampaign(await api.putTable(campaignId, { seq: liveView.state.seq, ...patch }));
+            }
+        };
+        const sc = createStoryControls({
+            catalog: rules?.story ?? null,
+            initial: liveView.state?.table?.story,
+            mode: 'campaign',
+            readOnly: liveView.state?.status === 'archived',
+            lengthOnly: true,
+            idPrefix: 'bk-mp-story',
+            campaignLength: {
+                ...campaignLengthState(liveView),
+                onSave: async next => {
+                    await putTable({ length: next });
+                    say?.('Campaign length updated.');
+                    return campaignLengthState(liveView);
+                },
+            },
+            onSaveCampaign: async next => {
+                await putTable({ story: next });
+                say?.('Story settings saved for this campaign.');
+                return 'Saved for this campaign; applies from the next turn.';
+            },
+        });
+        return sec('Story length', 'Campaign, turn and dialogue length for this campaign. Also in Table Studio.', [sc.element], 'story-length');
+    })() : null;
 
     const polishSelect = h('select', { id: 'bk-mp-polish-mode', class: 'text_pole bk-input' },
         POLISH_OPTIONS.map(([value, label]) => h('option', { value }, [label])));
@@ -59,15 +98,13 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
         polishSelect.disabled = true;
         polishMsg.textContent = '';
         try {
-            const curProse = read()?.values?.prose || {};
-            await patchGlobal(api, read, adopt, { prose: { ...curProse, polishMode: polishSelect.value } });
+            await patchGlobal(api, read, adopt, { prose: { ...(read()?.values?.prose || {}), polishMode: polishSelect.value } });
             polishMsg.textContent = 'Saved global Proofreader and Dialogue Humaniser setting.';
-            say?.(polishMsg.textContent);
         } catch (err) {
             polishSelect.value = read()?.values?.prose?.polishMode || 'auto';
             polishMsg.textContent = err?.message || 'That polish setting could not be saved.';
-            say?.(polishMsg.textContent);
         } finally {
+            say?.(polishMsg.textContent);
             polishSelect.disabled = false;
         }
     });
@@ -84,29 +121,25 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
                 const res = await patchGlobal(api, read, adopt, { [key]: input.value });
                 input.value = res?.values?.[key] ?? input.value;
                 msg.textContent = okText;
-                say?.(okText);
             } catch (err) {
                 msg.textContent = err?.message || failText;
-                say?.(msg.textContent);
             } finally {
+                say?.(msg.textContent);
                 saveBtn.disabled = false;
             }
         });
-        return h('div', { class: 'bk-models-popup-section' }, [
-            h('h3', { class: 'bk-models-popup-heading' }, [title]),
-            h('p', { class: 'bk-models-popup-hint' }, [hint]),
-            input,
-            h('div', { class: 'bk-models-popup-actions' }, [saveBtn, msg]),
-        ]);
+        return sec(title, hint, [input, h('div', { class: 'bk-models-popup-actions' }, [saveBtn, msg])]);
     };
+
+    const modelsSection = sec('Models', null, [stField.element, decField.element], 'models');
 
     const body = h('div', { id: 'bk-models-popup', class: 'bk-models-popup' }, [
         h('h2', { class: 'bk-models-popup-title' }, ['Models & global settings']),
         h('p', { class: 'bk-models-popup-hint' }, ['Changes take effect on the next turn or image across active campaigns. Archived Chronicles stay untouched.']),
-        h('div', { class: 'bk-models-popup-section' }, [h('h3', { class: 'bk-models-popup-heading' }, ['Storyteller and profiles']), stField.element]),
-        h('div', { class: 'bk-models-popup-section' }, [h('h3', { class: 'bk-models-popup-heading' }, ['Decisions model']), decField.element]),
-        h('div', { class: 'bk-models-popup-section' }, [
-            h('h3', { class: 'bk-models-popup-heading' }, ['Proofreader & Dialogue Humaniser (global)']),
+        storyLengthSection,
+        modelsSection,
+        sec('Fallbacks', 'Backup connections tried in order when a primary model fails or times out.', [stField.fallbacksElement], 'fallbacks'),
+        sec('Proofreader & Dialogue Humaniser (global)', null, [
             h('label', { class: 'sr-only', for: 'bk-mp-polish-mode' }, ['Proofreader & Dialogue Humaniser (global)']),
             polishSelect,
             polishMsg,
@@ -121,17 +154,25 @@ export async function openModelsProfiles({ api, onSaved, say, returnFocus } = {}
             'Style or rendering cues for Quick Image Gen (e.g. watercolour ink wash, warm candlelight)...',
             snap?.values?.artInstructions || '', Number(rules?.artInstructionsMaxChars) || 240,
             'Save image instructions', 'artInstructions', 'Saved global image generation instructions.', 'Image generation instructions could not be saved.'),
-    ]);
+    ].filter(Boolean));
     stField.draw();
     decField.draw();
 
-    await new Popup(body, POPUP_TYPE.TEXT, null, {
+    const popup = new Popup(body, POPUP_TYPE.TEXT, null, {
         okButton: 'Done',
         cancelButton: false,
         wide: true,
         large: true,
         host: bkRoot(),
-    }).show();
+    });
+    const shown = popup.show();
+    if (focusSection === 'models') {
+        requestAnimationFrame(() => {
+            modelsSection.scrollIntoView?.({ block: 'start' });
+            stField.focus();
+        });
+    }
+    await shown;
     body.replaceChildren();
     returnFocus?.focus?.();
 }

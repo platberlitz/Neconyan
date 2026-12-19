@@ -388,14 +388,15 @@ export default [
     {
         id: 'bk.campaign-length-edit',
         title: 'Boxes & Kitties: changing Campaign length mid-campaign, expressions and battle banter',
-        keys: ['Campaign length', 'change campaign length', 'edit campaign length', 'mid-campaign length', 'Short Standard Long Epic', 'past the new turn cap', 'Feral rerolls', 'varied expressions', '12 expressions', 'battle banter', 'battle dialogue'],
+        keys: ['Campaign length', 'change campaign length', 'edit campaign length', 'mid-campaign length', 'where is Campaign length', 'where is Story length', 'Story length', 'Short Standard Long Epic', 'past the new turn cap', 'Feral rerolls', 'varied expressions', '12 expressions', 'battle banter', 'battle dialogue'],
         sources: [
             bk + 'components/story-controls.js',
+            bk + 'components/models-profiles.js',
             bk + 'views/table-studio.js',
             bk + 'views/table-side.js',
         ],
-        anchors: ['Campaign length', 'Story & prose', 'Between turns only', 'Sealed in the archive.'],
-        content: 'During an active campaign, Table Studio (Notes tab, Story & prose) includes Campaign length alongside Turn length and Dialogue depth. You can switch between Short, Standard, Long and Epic between turns only (never mid-turn, during battle or talk, or on a sealed campaign). Frozen starting terms and hashes stay intact: the change is logged as a live override, shrinking never causes an instant Doom loss or act completion (a clear warning appears when you are past the new turn cap), and spent Feral rerolls stay spent rather than refilling if you toggle lengths. Story, dialogue, opening, epilogue and battle prompts encourage nuanced expressions across the 12 supported faces and brief in-character banter from standing fighters.',
+        anchors: ['Campaign length', 'Story length', 'Story & prose', 'Between turns only', 'Sealed in the archive.'],
+        content: 'During an active campaign, Story length (Campaign length, Turn length and Dialogue depth) sits at the top of Models & profiles in the table menu and in Table Studio (Notes tab, Story & prose); both edit the same saved campaign settings. You can switch Campaign length between Short, Standard, Long and Epic between turns only (never mid-turn, during battle or talk, or on a sealed campaign). Frozen starting terms and hashes stay intact: the change is logged as a live override, shrinking never causes an instant Doom loss or act completion (a clear warning appears when you are past the new turn cap), and spent Feral rerolls stay spent. Prompts also encourage nuanced expressions across the 12 supported faces and brief in-character battle banter.',
     },
     {
         id: 'bk.desktop-casebook-scroll',
@@ -440,14 +441,16 @@ export default [
     },
     {
         id: 'bk.ai-story-summary',
-        title: 'Boxes & Kitties: Write with AI in Story so far',
-        keys: ['Write with AI', 'Rewrite with AI', 'AI Story so far', 'write Story so far with AI', 'AI summary Boxes & Kitties', 'Accept summary', 'Automatic summary is on'],
+        title: 'Boxes & Kitties: Write with AI in Story so far and Models & profiles layout',
+        keys: ['Write with AI', 'Rewrite with AI', 'AI Story so far', 'write Story so far with AI', 'which model writes Story so far', 'Story so far model', 'Storyteller model', 'AI summary Boxes & Kitties', 'Accept summary', 'Automatic summary is on', 'Models & profiles'],
         sources: [
             bk + 'views/relog.js',
+            bk + 'components/models-profiles.js',
+            bk + 'components/storyteller.js',
             bkServer + 'modules/story-summary.js',
             bkServer + 'service.js',
         ],
-        anchors: ['Write with AI', 'Accept summary', 'Automatic summary is on. No extra model calls are made unless you ask.', 'Accept replaces the Story so far sent to the storyteller. Your turns and outcomes do not change.'],
-        content: 'By default, Story so far is kept automatically with no extra model calls. Inside the Story so far dialog, you can press Write with AI (or Rewrite with AI) to send the played turns, journal entries and revealed facts (never unrevealed secrets) to your configured Storyteller model in one extra call. The note under the button names the model when connected and reminds you that your provider may charge. You review the draft first and press Accept summary or Discard; nothing changes if you discard, stop, fail, or if the story moves on while it writes. Accepting replaces the Story so far without changing turns or outcomes, stays saved across reloads, informs later turns, and folds newer turns in automatically after it.',
+        anchors: ['Write with AI', 'Change model', 'Accept summary', 'Automatic summary is on. No extra model calls are made unless you ask.', 'Story so far shares your Storyteller model across your whole account.', 'Storyteller (and Story so far)', 'Specialist roles', 'Fallbacks'],
+        content: 'By default, Story so far is kept automatically with no extra model calls. Story so far shares your account-wide Storyteller model (never a separate per-campaign summary model). Inside the Story so far dialog, press Write with AI (or Rewrite with AI) to send the played turns, journal entries and revealed facts (never unrevealed secrets) in one extra call, or press Change model to open Models & profiles directly. Models & profiles groups Story length (Campaign length, Turn length, Dialogue depth), Models (Storyteller (and Story so far), Specialist roles and Decisions model) and Fallbacks (Storyteller fallbacks and Specialist role fallbacks). You review every draft and press Accept summary or Discard before anything changes.',
     },
 ];

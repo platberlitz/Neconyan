@@ -41,6 +41,8 @@ function lockReasonFor(view) {
 }
 
 export function openRelog({
+    api = null,
+    say = () => {},
     view,
     getView = null,
     names,
@@ -51,6 +53,8 @@ export function openRelog({
     onDraftSummary = null,
     onAcceptSummary = null,
     onViewUpdate = null,
+    onModelsSaved = null,
+    onOpenModels = null,
 } = {}) {
     const host = root || document.getElementById('bk-root') || document.body;
     const existing = host.querySelector('dialog.bk-relog');
@@ -162,13 +166,37 @@ export function openRelog({
                 ? `Uses your Storyteller model (${summary.modelLabel}) in one extra call and sends the played story so far. Your model provider may charge for this call. You review the draft before anything changes.`
                 : 'Uses your Storyteller model in one extra call and sends the played story so far. Your model provider may charge for this call. You review the draft before anything changes.');
             summaryCard.append(h('p', { class: 'bk-quiet bk-relog-summary-note', text: callInfo }));
-            summaryCard.append(button(hasModelSummary ? 'Rewrite with AI' : 'Write with AI', {
+            summaryCard.append(h('p', {
+                class: 'bk-quiet bk-relog-summary-note',
+                dataset: { bkRelogModelNote: 'true' },
+                text: 'Story so far shares your Storyteller model across your whole account.',
+            }));
+            const writeBtn = button(hasModelSummary ? 'Rewrite with AI' : 'Write with AI', {
                 variant: 'menu',
                 iconName: 'fa-wand-magic-sparkles',
                 className: 'bk-relog-ai-btn',
                 disabled: Boolean(lockReason),
                 onclick: () => void startDraft(),
-            }));
+            });
+            const openModelsHandler = onOpenModels || (api ? async btn => {
+                const m = await import('../components/models-profiles.js');
+                await m.openModelsProfiles({ api, getView, onViewUpdate, onSaved: onModelsSaved, say, returnFocus: btn, focusSection: 'models' });
+                await onModelsSaved?.();
+            } : null);
+            if (openModelsHandler) {
+                const modelBtn = button('Change model', {
+                    variant: 'menu',
+                    iconName: 'fa-sliders',
+                    className: 'bk-relog-model-btn',
+                    onclick: async () => {
+                        await openModelsHandler(modelBtn);
+                        if (!closed) renderSummaryCard();
+                    },
+                });
+                summaryCard.append(h('div', { class: 'bk-relog-summary-actions' }, [writeBtn, modelBtn]));
+            } else {
+                summaryCard.append(writeBtn);
+            }
         }
 
         if (feedback) {
