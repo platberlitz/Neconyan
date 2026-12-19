@@ -177,6 +177,63 @@ describe('cast colour planning (pure)', () => {
         ]);
     });
 
+    test('group members take their own card colour, then their cast members', () => {
+        const { kaveh, alhaitham, dual } = library();
+        const tighnari = soloCard('Tighnari', 'Tighnari.png', { data: { nickname: 'Nari', extensions: {} } });
+        const characters = [kaveh, alhaitham, dual, tighnari];
+        const group = { id: 'g1', members: ['Tighnari.png', 'Kaveh & Alhaitham.png', 'Missing.png', 'Tighnari.png'] };
+        const members = cast.getGroupColorMembers(group, characters);
+        expect(members.map(({ member, sources }) => [member.name, member.aliases, sources.map(source => source.card.avatar)])).toEqual([
+            ['Tighnari', ['Nari'], ['Tighnari.png']],
+            ['Kaveh & Alhaitham', undefined, ['Kaveh & Alhaitham.png']],
+            ['Kaveh', undefined, ['Kaveh & Alhaitham.png', 'Kaveh.png']],
+            ['Alhaitham', ['Haitham'], ['Kaveh & Alhaitham.png', 'Alhaitham.png']],
+        ]);
+
+        const colorStore = {
+            'dc_char_Tighnari.png': { colors: { nari: colorEntry('Nari', TEAL, { style: 'bold' }) } },
+            'dc_char_Kaveh & Alhaitham.png': { colors: { kaveh: colorEntry('Kaveh', DUAL_RED) } },
+            'dc_char_Kaveh.png': { colors: { kaveh: colorEntry('Kaveh', AMBER) } },
+            'dc_char_Alhaitham.png': { colors: { alhaitham: colorEntry('Alhaitham', '#445566') } },
+        };
+        const registry = { alhaitham: colorEntry('Alhaitham', '#999999') };
+        const plan = cast.planCastColorSync({ members, colorStore, registry, mode: 'refresh' });
+        expect(plan.map(item => [item.member.name, item.action, item.fields?.color, item.reason])).toEqual([
+            ['Tighnari', 'create', TEAL, undefined],
+            ['Kaveh & Alhaitham', 'skip', undefined, 'no-colour'],
+            ['Kaveh', 'create', DUAL_RED, undefined],
+            ['Alhaitham', 'update', '#445566', undefined],
+        ]);
+        expect(plan[0].fields.style).toBe('bold');
+        expect(cast.planCastColorSync({ members, colorStore, registry, mode: 'seed' })[3]).toMatchObject({ action: 'keep', key: 'alhaitham' });
+    });
+
+    test('a cast member another member already brings stays with the first one', () => {
+        const { kaveh, dual } = library();
+        const members = cast.getGroupColorMembers({ members: ['Kaveh.png', 'Kaveh & Alhaitham.png'] }, [kaveh, dual]);
+        expect(members.map(({ member }) => member.name)).toEqual(['Kaveh', 'Kaveh & Alhaitham', 'Alhaitham']);
+        expect(cast.getGroupColorMembers(null, [kaveh])).toEqual([]);
+    });
+
+    test('group speaker matching prefers a member name, then one alias owner', () => {
+        const { kaveh, alhaitham, dual } = library();
+        const tighnari = soloCard('Tighnari', 'Tighnari.png', { data: { nickname: 'Nari', extensions: {} } });
+        const members = cast.getGroupColorMembers({ members: ['Tighnari.png', 'Kaveh & Alhaitham.png'] }, [kaveh, alhaitham, dual, tighnari]);
+        expect(cast.matchColorMember(members, 'nari')?.member.name).toBe('Tighnari');
+        expect(cast.matchColorMember(members, 'Haitham')?.member.name).toBe('Alhaitham');
+        expect(cast.matchColorMember(members, 'Kaveh & Alhaitham')?.member.name).toBe('Kaveh & Alhaitham');
+        expect(cast.matchColorMember(members, 'Collei')).toBeNull();
+        expect(cast.matchColorMember(members, '')).toBeNull();
+    });
+
+    test('shallow group member cards are read unless their own table has the colour', () => {
+        const tighnari = soloCard('Tighnari', 'Tighnari.png', { top: { shallow: true } });
+        const collei = soloCard('Collei', 'Collei.png', { top: { shallow: true } });
+        const members = cast.getGroupColorMembers({ members: ['Tighnari.png', 'Collei.png'] }, [tighnari, collei]);
+        const colorStore = { 'dc_char_Tighnari.png': { colors: { tighnari: colorEntry('Tighnari', TEAL) } } };
+        expect(cast.getSoloCardsToLoad({ members, colorStore })).toEqual(['Collei.png']);
+    });
+
     test('the speaker resolver hook is optional and contained', () => {
         expect(cast.resolveCastSpeaker('Haitham', TEAL)).toBeNull();
         cast.setCastSpeakerResolver(() => {
@@ -306,7 +363,7 @@ describe('cast colour sync (runtime)', () => {
         expect(state.characterColors.alhaitham).toBeUndefined();
     });
 
-    test('ordinary cards and group chats are untouched', async () => {
+    test('ordinary cards and group chats without members are untouched', async () => {
         const kaveh = soloCard('Kaveh', 'Kaveh.png');
         openCard(kaveh, [kaveh]);
         colorStore['dc_char_Kaveh.png'] = { colors: { kaveh: colorEntry('Kaveh', AMBER) } };
@@ -320,6 +377,60 @@ describe('cast colour sync (runtime)', () => {
         expect(sync.seedCastColorsForActiveCard().changed).toBe(false);
         expect(state.characterColors).toEqual({});
         expect(mocks.saveData).not.toHaveBeenCalled();
+    });
+
+    function openGroup(cards, memberAvatars = cards.map(card => card.avatar)) {
+        context.characters = cards;
+        context.characterId = '0';
+        context.groupId = 'g1';
+        context.groups = [{ id: 'g1', members: memberAvatars }];
+    }
+
+    test('group members start in their own card colour without replacing saved ones', async () => {
+        const tighnari = soloCard('Tighnari', 'Tighnari.png');
+        const collei = soloCard('Collei', 'Collei.png');
+        const cyno = soloCard('Cyno', 'Cyno.png');
+        openGroup([tighnari, collei, cyno]);
+        colorStore['dc_char_Tighnari.png'] = { colors: { tighnari: colorEntry('Tighnari', TEAL, { font: 'Lora' }) } };
+        colorStore['dc_char_Collei.png'] = { colors: { collei: colorEntry('Collei', AMBER) } };
+        state.characterColors.collei = colorEntry('Collei', DUAL_RED);
+
+        expect(sync.activeCardHasCast()).toBe(true);
+        expect(sync.getActiveColorScopeKind()).toBe('group');
+        const result = sync.seedCastColorsForActiveCard();
+
+        expect(result).toMatchObject({ changed: true, seeded: ['Tighnari'], seededKeys: ['tighnari'], pending: false });
+        expect(state.characterColors.tighnari).toMatchObject({ color: TEAL, font: 'Lora' });
+        expect(state.characterColors.collei.color).toBe(DUAL_RED);
+        expect(state.characterColors.cyno).toBeUndefined();
+
+        expect(cast.resolveCastSpeaker('Cyno', '#777777')).toMatchObject({ key: 'cyno', created: true });
+        colorStore['dc_char_Cyno.png'] = { colors: { cyno: colorEntry('Cyno', '#5b3fa8') } };
+        const refreshed = await sync.refreshCastColorsForActiveCard();
+        expect(refreshed).toEqual({ status: 'updated', kind: 'group', updated: ['Tighnari', 'Collei', 'Cyno'], skipped: [] });
+        expect(state.characterColors.collei.color).toBe(AMBER);
+        expect(state.characterColors.cyno.color).toBe('#5b3fa8');
+    });
+
+    test('a reply naming a group member takes that member card colour', async () => {
+        const tighnari = soloCard('Tighnari', 'Tighnari.png', { top: { shallow: true } });
+        openGroup([tighnari]);
+        const originalFetch = global.fetch;
+        global.fetch = jest.fn(async () => ({
+            ok: true,
+            json: async () => ({ ...soloCard('Tighnari', 'Tighnari.png'), data: { extensions: { dialogueColors: { colors: { tighnari: colorEntry('Tighnari', TEAL) } } } } }),
+        }));
+        try {
+            expect(sync.seedCastColorsForActiveCard().pending).toBe(true);
+            expect(cast.resolveCastSpeaker('Tighnari', '#777777')).toMatchObject({ key: 'tighnari', created: true });
+            expect(state.characterColors.tighnari.color).toBe('#777777');
+            expect(await sync.loadCastSoloCards()).toBe(true);
+            expect(sync.seedCastColorsForActiveCard().seeded).toEqual(['Tighnari']);
+            expect(state.characterColors.tighnari.color).toBe(TEAL);
+            expect(cast.resolveCastSpeaker('Nahida', '#777777')).toBeNull();
+        } finally {
+            global.fetch = originalFetch;
+        }
     });
 
     test('an alias line takes the member colour instead of a new entry', () => {
@@ -354,7 +465,7 @@ describe('cast colour sync (runtime)', () => {
 
         const result = await sync.refreshCastColorsForActiveCard();
 
-        expect(result).toEqual({ status: 'updated', updated: ['Kaveh'], skipped: ['Alhaitham'] });
+        expect(result).toEqual({ status: 'updated', kind: 'cast', updated: ['Kaveh'], skipped: ['Alhaitham'] });
         expect(state.characterColors.kaveh).toMatchObject({ color: AMBER, baseColor: AMBER, locked: true, dialogueCount: 7 });
         expect(state.characterColors.kaveh.gradient).toEqual({ stops: ['#000', '#fff'] });
         expect(state.characterColors.alhaitham.color).toBe('#445566');
@@ -382,7 +493,7 @@ describe('cast colour sync (runtime)', () => {
         openDual();
         state.characterColors.kaveh = colorEntry('Kaveh', DUAL_RED);
 
-        expect(await sync.refreshCastColorsForActiveCard()).toEqual({ status: 'no-colours', updated: [], skipped: ['Kaveh', 'Alhaitham'] });
+        expect(await sync.refreshCastColorsForActiveCard()).toEqual({ status: 'no-colours', kind: 'cast', updated: [], skipped: ['Kaveh', 'Alhaitham'] });
         expect(state.characterColors.kaveh.color).toBe(DUAL_RED);
         expect(mocks.saveData).not.toHaveBeenCalled();
     });
@@ -496,7 +607,7 @@ describe('cast colour sync (runtime)', () => {
 
             const result = await sync.refreshCastColorsForActiveCard();
 
-            expect(result).toEqual({ status: 'card-changed', updated: [], skipped: [] });
+            expect(result).toEqual({ status: 'card-changed', kind: 'cast', updated: [], skipped: [] });
             expect(JSON.stringify(state.characterColors)).toBe(before);
             expect(mocks.saveData).not.toHaveBeenCalled();
         });
@@ -540,5 +651,15 @@ describe('cast colour wiring', () => {
         const ui = read('ui.js');
         expect(ui).toContain('id="dc-refresh-cast-colors" class="menu_button menu_button_primary"');
         expect(ui).toContain('$(\'dc-refresh-cast-colors\').onclick = refreshCastColorsFromButton;');
+    });
+
+    test('group chats relabel the refresh button for members', () => {
+        const ui = read('ui.js');
+        expect(ui).toContain('<span data-dc-cast-scope="cast">Refresh cast colours</span><span data-dc-cast-scope="group" hidden>Refresh member colours</span>');
+        expect(ui).toContain('<span data-dc-cast-scope="group" hidden>Copies each member\'s colour from their own card.</span>');
+        const sync = ui.slice(ui.indexOf('function syncCastRefreshButton'), ui.indexOf('async function refreshCastColorsFromButton'));
+        expect(sync).toContain('const kind = getActiveColorScopeKind();');
+        expect(sync).toContain('label.hidden = label.dataset.dcCastScope !== (kind === \'group\' ? \'group\' : \'cast\');');
+        expect(ui).toContain('`Refreshed ${result.updated.length} member colours.`');
     });
 });

@@ -1,6 +1,7 @@
-// Applies cast colour inheritance (cast-colors.js) to the live registry of the open card.
+// Applies cast colour inheritance (cast-colors.js) to the live registry of the open card, or
+// of the open group chat, whose members take the colours their own cards already use.
 import { clearSpeakerRegexCache } from './attribution.js';
-import { CAST_INHERITED_FIELDS, findRegistryKeyForMember, findSoloColorEntry, getCastMembers, getMissingCastAliases, getNewMemberAliases, getSoloCardsToLoad, matchCastSpeaker, pickInheritedFields, planCastColorSync, resolveCastSolo, setCastSpeakerResolver } from './cast-colors.js';
+import { CAST_INHERITED_FIELDS, findMemberColorEntry, findRegistryKeyForMember, getCastColorMembers, getCastMembers, getGroupColorMembers, getMissingCastAliases, getNewMemberAliases, getSoloCardsToLoad, matchCastSpeaker, matchColorMember, pickInheritedFields, planCastColorSync, setCastSpeakerResolver } from './cast-colors.js';
 import { saveHistory } from './history.js';
 import { applyLiveColorChangesFromSnapshot, captureEffectiveColorSnapshot, repaintDomAfterCharacterDataChange } from './live-colors.js';
 import { buildCharacterEntry } from './palettes.js';
@@ -14,7 +15,7 @@ import { normalizeAliases } from './utils.js';
 // files are read on demand. Avatar -> full card, or null when it could not be read.
 const soloCardFiles = new Map();
 // Member entries made from a reply's colour while their solo card file was still being read.
-// Key -> { card, color, baseColor }; they take the solo colour once it arrives, unless edited.
+// Key -> { scope, color, baseColor }; they take the solo colour once it arrives, unless edited.
 const provisionalEntries = new Map();
 
 function readCardColors(payload) {
@@ -34,20 +35,49 @@ function getLibrary(context) {
     return characters.map(character => (character?.shallow && soloCardFiles.get(character.avatar)) || character);
 }
 
-function isProvisional(key, card) {
+function isProvisional(key, scope) {
     const mark = provisionalEntries.get(key);
     const entry = characterColors[key];
-    return !!mark && !!entry && mark.card === card?.avatar && entry.color === mark.color && entry.baseColor === mark.baseColor;
+    return !!mark && !!entry && mark.scope === scope?.key && entry.color === mark.color && entry.baseColor === mark.baseColor;
 }
 
-function needsSoloColour(member, card) {
+function needsSoloColour(member, scope) {
     const key = findRegistryKeyForMember(characterColors, member);
-    return !key || isProvisional(key, card);
+    return !key || isProvisional(key, scope);
 }
 
-function getPendingSoloCards(character, characters, skipMember) {
-    return getSoloCardsToLoad({ character, characters, colorStore: readColorStore(), skipMember })
+function getPendingSoloCards(scope, skipMember) {
+    return getSoloCardsToLoad({ members: scope.members, colorStore: readColorStore(), skipMember })
         .filter(avatar => !soloCardFiles.has(avatar));
+}
+
+function hasGroup(context) {
+    return context?.groupId !== undefined && context?.groupId !== null && context?.groupId !== '';
+}
+
+/**
+ * Whose colours the open chat inherits: a cast card's members (`cast`), or a group chat's
+ * member cards and their casts (`group`). `characters` defaults to the library with every
+ * solo card file read so far.
+ * @returns {{ kind: 'cast'|'group', key: string, members: Array<{ member: object, sources: object[] }> }|null}
+ */
+function getColorScope(context = getContext(), characters = getLibrary(context)) {
+    if (hasGroup(context)) {
+        const group = Array.isArray(context.groups) ? context.groups.find(item => String(item?.id) === String(context.groupId)) : null;
+        const members = group ? getGroupColorMembers(group, characters) : [];
+        return members.length ? { kind: 'group', key: `group:${group.id}`, members } : null;
+    }
+    const character = getActiveCastCard(context);
+    return character ? { kind: 'cast', key: character.avatar, members: getCastColorMembers(character, characters) } : null;
+}
+
+/** 'cast' on a cast card, 'group' in a group chat with members, otherwise null. */
+export function getActiveColorScopeKind() {
+    try {
+        return getColorScope()?.kind ?? null;
+    } catch {
+        return null;
+    }
 }
 
 async function readCardFile(avatar) {
@@ -66,17 +96,17 @@ async function readCardFile(avatar) {
 }
 
 /**
- * Reads the solo card files the open cast card still needs. With `reload`, every linked solo
- * card without a colour in its own saved table is read again, so Refresh sees a newer file.
+ * Reads the solo card files the open cast card or group chat still needs. With `reload`, every
+ * linked card without a colour in its own saved table is read again, so Refresh sees a newer file.
  * @returns {Promise<boolean>} Whether any file was read.
  */
 export async function loadCastSoloCards({ reload = false } = {}) {
     const context = getContext();
-    const character = getActiveCastCard(context);
-    if (!character) return false;
+    const scope = reload ? getColorScope(context, context.characters) : getColorScope(context);
+    if (!scope) return false;
     const avatars = reload
-        ? getSoloCardsToLoad({ character, characters: context.characters, colorStore: readColorStore() })
-        : getPendingSoloCards(character, getLibrary(context), member => !needsSoloColour(member, character));
+        ? getSoloCardsToLoad({ members: scope.members, colorStore: readColorStore() })
+        : getPendingSoloCards(scope, member => !needsSoloColour(member, scope));
     if (!avatars.length) return false;
     const cards = await Promise.all(avatars.map(readCardFile));
     avatars.forEach((avatar, index) => soloCardFiles.set(avatar, cards[index]));
@@ -84,21 +114,17 @@ export async function loadCastSoloCards({ reload = false } = {}) {
 }
 
 /**
- * The open single-character card when it declares a cast, otherwise null. Group chats keep
- * their own member colours.
+ * The open single-character card when it declares a cast, otherwise null. Group chats take
+ * their colours from getColorScope() instead.
  */
 export function getActiveCastCard(context = getContext()) {
-    if (context?.groupId !== undefined && context?.groupId !== null && context?.groupId !== '') return null;
+    if (hasGroup(context)) return null;
     const character = context?.characters?.[context?.characterId];
     return getCastMembers(character).length ? character : null;
 }
 
 export function activeCardHasCast() {
-    try {
-        return !!getActiveCastCard();
-    } catch {
-        return false;
-    }
+    return getActiveColorScopeKind() !== null;
 }
 
 function buildMemberEntry(member, fields, aliases, color, colorMode = 'base') {
@@ -138,24 +164,21 @@ function copyInheritedFields(target, source) {
 }
 
 /**
- * First sight of a cast card: members the card has no colour for take their solo card's
- * colour, and every member entry learns the cast aliases. Saved member colours are never
- * replaced. Members whose solo card file is still unread wait (`pending`); read it with
+ * First sight of a cast card or group chat: members it has no colour for take their own
+ * card's colour, and every member entry learns the cast aliases. Saved member colours are never
+ * replaced. Members whose card file is still unread wait (`pending`); read it with
  * loadCastSoloCards() and seed again. `live` repaints messages already on screen.
  * @returns {{ changed: boolean, seeded: string[], seededKeys: string[], pending: boolean }}
  */
 export function seedCastColorsForActiveCard({ persist = true, live = false } = {}) {
-    const context = getContext();
-    const character = getActiveCastCard(context);
-    if (!character) return { changed: false, seeded: [], seededKeys: [], pending: false };
+    const scope = getColorScope();
+    if (!scope) return { changed: false, seeded: [], seededKeys: [], pending: false };
     for (const [key, mark] of provisionalEntries) {
-        if (mark.card !== character.avatar) provisionalEntries.delete(key);
+        if (mark.scope !== scope.key) provisionalEntries.delete(key);
     }
-    const characters = getLibrary(context);
-    const pendingAvatars = new Set(getPendingSoloCards(character, characters, member => !needsSoloColour(member, character)));
+    const pendingAvatars = new Set(getPendingSoloCards(scope, member => !needsSoloColour(member, scope)));
     const plan = planCastColorSync({
-        character,
-        characters,
+        members: scope.members,
         colorStore: readColorStore(),
         registry: characterColors,
         mode: 'refresh',
@@ -175,7 +198,7 @@ export function seedCastColorsForActiveCard({ persist = true, live = false } = {
             seeded.push(item.member.name);
             seededKeys.push(built.key);
             changed = true;
-        } else if (item.action === 'update' && isProvisional(item.key, character)) {
+        } else if (item.action === 'update' && isProvisional(item.key, scope)) {
             const built = buildMemberEntry(item.member, item.fields, item.aliases);
             if (!built) continue;
             copyInheritedFields(characterColors[item.key], built.entry);
@@ -198,22 +221,20 @@ export function seedCastColorsForActiveCard({ persist = true, live = false } = {
 }
 
 /**
- * The Refresh cast colours button: every member whose solo card has a colour takes it again,
- * overwriting the card's copy. Members without a solo colour keep what they have.
- * @returns {Promise<{ status: 'no-cast'|'no-colours'|'updated', updated: string[], skipped: string[] }>}
+ * The Refresh cast colours and Refresh member colours buttons: every member whose own card has
+ * a colour takes it again, overwriting the open chat's copy. Members without one keep theirs.
+ * @returns {Promise<{ status: 'no-cast'|'card-changed'|'no-colours'|'updated', kind?: 'cast'|'group', updated: string[], skipped: string[] }>}
  */
 export async function refreshCastColorsForActiveCard() {
-    const startCard = getActiveCastCard();
-    if (!startCard) return { status: 'no-cast', updated: [], skipped: [] };
+    const start = getColorScope();
+    if (!start) return { status: 'no-cast', updated: [], skipped: [] };
     await loadCastSoloCards({ reload: true });
-    const context = getContext();
-    const character = getActiveCastCard(context);
-    if (!character) return { status: 'no-cast', updated: [], skipped: [] };
-    // The card the button was pressed on was closed while its solo cards were read.
-    if (character.avatar !== startCard.avatar) return { status: 'card-changed', updated: [], skipped: [] };
+    const scope = getColorScope();
+    if (!scope) return { status: 'no-cast', kind: start.kind, updated: [], skipped: [] };
+    // The card or group the button was pressed on was closed while its cards were read.
+    if (scope.key !== start.key) return { status: 'card-changed', kind: start.kind, updated: [], skipped: [] };
     const plan = planCastColorSync({
-        character,
-        characters: getLibrary(context),
+        members: scope.members,
         colorStore: readColorStore(),
         registry: characterColors,
         mode: 'refresh',
@@ -221,7 +242,7 @@ export async function refreshCastColorsForActiveCard() {
     });
     const updates = plan.filter(item => item.action === 'create' || item.action === 'update');
     const skipped = plan.filter(item => item.action === 'keep' || item.action === 'skip').map(item => item.member.name);
-    if (!updates.length) return { status: 'no-colours', updated: [], skipped };
+    if (!updates.length) return { status: 'no-colours', kind: scope.kind, updated: [], skipped };
 
     const previousKeys = Object.keys(characterColors);
     const snapshot = captureEffectiveColorSnapshot(previousKeys);
@@ -252,19 +273,26 @@ export async function refreshCastColorsForActiveCard() {
     saveData({ preserveEffectiveColors: true });
     injectPrompt();
     repaintDomAfterCharacterDataChange(0);
-    return { status: 'updated', updated, skipped };
+    return { status: 'updated', kind: scope.kind, updated, skipped };
+}
+
+function matchSpeaker(scope, context, name) {
+    if (scope.kind === 'group') return matchColorMember(scope.members, name);
+    const member = matchCastSpeaker(getActiveCastCard(context), name, context.characters);
+    return member ? scope.members.find(item => item.member.name === member.name) ?? null : null;
 }
 
 /**
- * Detected speaker -> cast member. A reply that names a member by alias or by the linked solo
+ * Detected speaker -> cast or group member. A reply that names a member by alias or by its own
  * card's name joins that member's entry instead of starting a second colour.
  */
 function resolveCastSpeakerEntry(name, color, options = {}) {
     const context = getContext();
-    const character = getActiveCastCard(context);
-    if (!character) return null;
-    const member = matchCastSpeaker(character, name, context.characters);
-    if (!member) return null;
+    const scope = getColorScope(context);
+    if (!scope) return null;
+    const matched = matchSpeaker(scope, context, name);
+    if (!matched) return null;
+    const { member, sources } = matched;
     const existingKey = findRegistryKeyForMember(characterColors, member);
     const extraNames = [name];
     if (existingKey) {
@@ -272,16 +300,15 @@ function resolveCastSpeakerEntry(name, color, options = {}) {
         addAliases(existingKey, aliases);
         return { key: existingKey, entry: characterColors[existingKey], created: false };
     }
-    const characters = getLibrary(context);
-    const solo = resolveCastSolo(member, character, characters);
-    const pending = !!solo && getPendingSoloCards(character, characters, other => other.name !== member.name).includes(solo.avatar);
-    const found = solo && !pending ? findSoloColorEntry({ member, solo, colorStore: readColorStore(), readCardColors }) : null;
+    const pendingAvatars = getPendingSoloCards(scope, other => other.name !== member.name);
+    const pending = sources.some(source => pendingAvatars.includes(source.card?.avatar));
+    const found = sources.length && !pending ? findMemberColorEntry({ sources, colorStore: readColorStore(), readCardColors }) : null;
     const fields = found ? pickInheritedFields(found.entry) : null;
     const aliases = getNewMemberAliases(characterColors, member, extraNames);
     const built = buildMemberEntry(member, fields, aliases, color, options.colorMode);
     if (!built) return null;
     characterColors[built.key] = built.entry;
-    if (pending) provisionalEntries.set(built.key, { card: character.avatar, color: built.entry.color, baseColor: built.entry.baseColor });
+    if (pending) provisionalEntries.set(built.key, { scope: scope.key, color: built.entry.color, baseColor: built.entry.baseColor });
     return { key: built.key, entry: built.entry, created: true };
 }
 
