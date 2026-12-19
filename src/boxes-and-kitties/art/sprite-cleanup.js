@@ -14,7 +14,10 @@ export const MAX_IMAGE_PIXELS = 16_777_216;
 export const DEFAULT_BG_MAX_WIDTH = 1600;
 export const DEFAULT_BG_MAX_HEIGHT = 1080;
 export const DEFAULT_BG_QUALITY = 90;
+// Sprites fit a 1024 x 1536 box turned to match the picture, so a native
+// 2:3 sprite (1024x1536) keeps every pixel and larger uploads stay bounded.
 export const DEFAULT_SPRITE_MAX_DIM = 1024;
+export const DEFAULT_SPRITE_MAX_LONG = 1536;
 
 export const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
@@ -374,13 +377,13 @@ export async function cleanAndEncodeSpriteWebp(inputBuffer, {
     forceCutout = false,
     trimPadding = 'excess',
     maxWidth = DEFAULT_SPRITE_MAX_DIM,
-    maxHeight = DEFAULT_SPRITE_MAX_DIM,
+    maxHeight = DEFAULT_SPRITE_MAX_LONG,
     quality = 90,
     declaredMime = null,
 } = {}) {
     const { buffer } = validateImageBuffer(inputBuffer, { declaredMime });
     const image = await decodeJimp(buffer);
-    fitDimensions(image, maxWidth, maxHeight);
+    fitDimensions(image, maxWidth, maxHeight, { orientationAware: true });
 
     let cutoutApplied = false;
     let interiorPocketsCleaned = false;

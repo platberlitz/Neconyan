@@ -46,6 +46,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
     const root = stage.closest('#bk-root');
     const phoneQuery = globalThis.matchMedia?.('(max-width: 768px)');
     const imgs = slots.map(slot => slot.querySelector('img')).filter(Boolean);
+    const plateEl = stage.querySelector('.bk-stage-plate');
 
     const measure = () => {
         if (frame) cancelAnimationFrame(frame);
@@ -75,17 +76,16 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const index = slot.classList.contains('bk-actor-secondary') ? 1 : 0;
             const speaker = d.bkSpeaker || '';
             const r = slot.getBoundingClientRect();
-            const sig = [layout, phone, duo, index, bias, size, Math.round(r.width), Math.round(r.height), url, speaker].join('|');
+            const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;
+            const plate = p?.width && p.bottom - r.top < r.height / 2 ? { left: p.left - r.left, right: p.right - r.left, bottom: p.bottom - r.top } : null;
+            const sig = [layout, phone, duo, index, bias, size, Math.round(r.width), Math.round(r.height), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
             if (d.bkFitSig === sig && d.bkFit === 'head') continue;
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
-            const fit = fitFigure({ layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds });
+            const fit = fitFigure({ layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate });
             if (!fit) continue;
             if (d.bkFit === 'head' && d.bkFitSig?.endsWith(`|${speaker}`)) d.bkFitGlide = '';
             else delete d.bkFitGlide;
-            slot.style.setProperty('--bk-x', `${fit.left}px`);
-            slot.style.setProperty('--bk-y', `${fit.top}px`);
-            slot.style.setProperty('--bk-w', `${fit.width}px`);
-            slot.style.setProperty('--bk-h', `${fit.height}px`);
+            [fit.left, fit.top, fit.width, fit.height].forEach((v, i) => slot.style.setProperty(VARS[i], `${v}px`));
             d.bkCutout = String(fit.cutout);
             d.bkFitSig = sig;
             d.bkFit = 'head';
@@ -96,6 +96,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
     };
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
     observer?.observe(stage);
+    if (plateEl) observer?.observe(plateEl);
     const looks = root && typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     looks?.observe(root, { attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-sprite-bias', 'style'] });
     const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;

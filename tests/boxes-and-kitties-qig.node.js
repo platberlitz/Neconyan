@@ -18,6 +18,7 @@ import { router } from '../src/endpoints/boxes-and-kitties.js';
 import * as bk from '../src/boxes-and-kitties/service.js';
 import {
     applyAspectSettings,
+    buildGmGenreOutfitPrompt,
     buildSceneBackgroundPrompt,
     buildSpritePrompt,
     getQigStatus,
@@ -177,6 +178,41 @@ describe('Boxes & Kitties M4.4 Quick Image Gen integration', () => {
         });
         assert.match(editSp.prompt, /reference/i);
         assert.match(editSp.prompt, /dramatic/);
+    });
+
+    test('new stage sprites ask for the whole standing figure, and expressions keep the reference framing', () => {
+        const sp = buildSpritePrompt({ actorName: 'Keeper', expression: 'neutral' });
+        assert.match(sp.prompt, /full-figure/);
+        assert.match(sp.prompt, /head to toe with both feet in frame/);
+        assert.doesNotMatch(sp.prompt, /upper-body|waist-up/i);
+        assert.match(sp.negative, /bust portrait/);
+        assert.match(sp.negative, /cut-off feet/);
+
+        const expression = buildSpritePrompt({ actorName: 'Keeper', expression: 'worried', editMode: true });
+        assert.match(expression.prompt, /same framing, figure size and crop as the reference/);
+        assert.match(expression.prompt, /head to toe/);
+
+        for (const hasReference of [false, true]) {
+            const outfit = buildGmGenreOutfitPrompt({ gmName: 'Beau', genreKey: 'cyberpunk', genreLabel: 'Cyberpunk', expression: 'neutral', hasReference });
+            assert.match(outfit.prompt, /Whole standing figure from head to toe/);
+            assert.doesNotMatch(outfit.prompt, /waist-up|three-quarter figure/i);
+            assert.match(outfit.negative, /cropped legs/);
+        }
+    });
+
+    test('sprite cleanup keeps native 1024x1536 detail and bounds larger art', async () => {
+        const encode = async (width, height) => cleanAndEncodeSpriteWebp(
+            await new Jimp({ width, height, color: 0x8a5a3cff }).getBuffer(JimpMime.png),
+            { removeBackground: false },
+        );
+        const native = await encode(1024, 1536);
+        assert.deepEqual([native.width, native.height], [1024, 1536], 'a 1024x1536 sprite keeps every pixel');
+        const pilot = await encode(832, 1248);
+        assert.deepEqual([pilot.width, pilot.height], [832, 1248], 'smaller art is never enlarged');
+        const huge = await encode(2048, 3072);
+        assert.deepEqual([huge.width, huge.height], [1024, 1536], 'oversized art is bounded to 1024x1536');
+        const wide = await encode(1536, 1024);
+        assert.deepEqual([wide.width, wide.height], [1536, 1024], 'a landscape creature keeps 1536x1024');
     });
 
     test('generates scene background and chroma-key sprite with interior-pocket cut-out, provenance, and safe asset serving', async () => {

@@ -339,6 +339,7 @@ export function buildSpritePrompt({
             `Keep the exact character identity, outfit, colours and proportions from the reference sprite of ${actor}${roleLabel ? ` (${roleLabel})` : ''}.`,
             detailLine,
             `Update the pose and facial expression to look clearly ${mood}.`,
+            'Keep the same framing, figure size and crop as the reference, so the whole figure still shows from head to toe.',
             extraStyle,
             `Place the character cleanly isolated against a ${keySpec} with crisp silhouette edges, no floor, no cast shadows, no gradients, no scenery and no text.`,
         ];
@@ -349,7 +350,8 @@ export function buildSpritePrompt({
     }
 
     const parts = [
-        `Crisp upper-body visual-novel character sprite portrait of ${actor}${roleLabel ? ` (${roleLabel})` : ''}, expression: ${mood}.`,
+        `Crisp full-figure visual-novel character sprite of ${actor}${roleLabel ? ` (${roleLabel})` : ''}, expression: ${mood}.`,
+        'Show the whole standing figure from head to toe with both feet in frame, centred, filling most of the picture height, small even margin above the head.',
         detailLine,
         worldLine(campaign, world, '', 'Setting'),
         extraStyle,
@@ -358,7 +360,7 @@ export function buildSpritePrompt({
     ];
     return {
         prompt: parts.filter(Boolean).join(' '),
-        negative: 'scenery, detailed background, floor, drop shadow, glow halo, gradient background, text, watermark, border, multiple characters',
+        negative: 'scenery, detailed background, floor, drop shadow, glow halo, gradient background, text, watermark, border, multiple characters, close-up, bust portrait, cropped legs, cut-off feet',
     };
 }
 
@@ -396,14 +398,14 @@ export function buildGmGenreOutfitPrompt({
             ? `Keep the exact face, hair, species, build, and character identity of ${actor} from the reference image, while replacing their clothing with a full ${genre} outfit.`
             : `Crisp standing visual-novel Game Master character sprite of ${actor} dressed for a ${genre} campaign.`,
         outfit ? `Outfit details: ${outfit}.` : `Dress them in authentic, cohesive ${genre} attire matching the setting.`,
-        `Expression: ${mood}. Standing waist-up to three-quarter figure facing slightly towards the viewer.`,
+        `Expression: ${mood}. Whole standing figure from head to toe with both feet in frame, facing slightly towards the viewer, filling most of the picture height.`,
         title ? `Campaign world: ${title} (${genre}).` : '',
         extraStyle,
         `Isolated on a single ${keySpec} with crisp clean silhouette edges, no floor, no cast shadows, no gradients, no scenery, no text, and no borders.`,
     ];
     return {
         prompt: parts.filter(Boolean).join(' '),
-        negative: 'scenery, detailed background, floor, drop shadow, glow halo, gradient background, text, watermark, frame, border, multiple characters',
+        negative: 'scenery, detailed background, floor, drop shadow, glow halo, gradient background, text, watermark, frame, border, multiple characters, close-up, bust portrait, cropped legs, cut-off feet',
     };
 }
 

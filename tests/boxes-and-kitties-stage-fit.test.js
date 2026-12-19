@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, fitFigure, manualHeadBox, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
+import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, fitFigure, floorReference, manualHeadBox, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
 import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { stageFocusFor } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
@@ -82,10 +82,13 @@ function guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW,
     if (crop) return failures;
     // G1: opaque width share.
     check(span * s <= maxW + 0.5, 'G1 width share');
-    // G2: at least 30% of the figure above the dialogue box reference.
+    // G2: at least 30% of the figure above the dialogue box reference, where it is drawn.
     check(0.3 * figH * s <= room + 0.5, 'G2 visible body');
-    // G4: the head bottom clears the dialogue box by 12 px.
-    check(anchorTop + headPx * s <= dock - 12 + 0.5, 'G4 head above dock');
+    check(fit.top + b.minY * art.nh * s + 0.3 * figH * s <= dock + 0.5, 'G2 drawn body above dock');
+    // G4: the drawn head bottom clears the dialogue box by 12 px, and never rises above its spot.
+    const headTop = fit.top + head.top * art.nh * s;
+    check(headTop + headPx * s <= dock - 12 + 0.5, 'G4 head above dock');
+    check(headTop >= anchorTop - 0.5, 'G4 head at or below its spot');
     // G7: the opaque figure stays inside 2% to 98% of the stage (its own side for a duo).
     if (span * s <= (hi - lo) * stageW) {
         check(fit.left + from * s >= lo * stageW - 0.5, 'G7 left');
@@ -205,6 +208,75 @@ describe('Boxes & Kitties guarded stage fit', () => {
     test('a framed face from the art editor wins over guesses', () => {
         expect(manualHeadBox({ headTop: 10, headH: 20, x: 40 })).toEqual({ top: 0.1, h: 0.2, cx: 0.4 });
         expect(manualHeadBox({ headTop: 10 })).toBeNull();
+    });
+
+    const BUST = outline(683, 1024, y => y < 0.04 ? null : y < 0.34 ? [0.36, 0.64] : y < 0.38 ? [0.42, 0.58] : [0.04, 0.96]);
+    const STOCKY = outline(768, 1024, y => y < 0.04 ? null : y < 0.2 ? [0.4, 0.62] : y < 0.22 ? [0.44, 0.58] : y < 0.9 ? [0.08, 0.92] : [0.15, 0.85]);
+    const PHONE_STAGE = { layout: 'standing-stage', phone: true, stageW: 393, stageH: 714 };
+
+    test('only a chest-up crop cut by the image foot counts as a bust', () => {
+        expect(estimateHeadBox(BUST.rows, BUST.nw, BUST.nh).bust).toBe(true);
+        expect(OUTLINES['half-body 512x768'].rows && headOf(OUTLINES['half-body 512x768']).bust).toBe(true);
+        for (const name of ['full-body 512x768', 'full-body 1024x1536', 'wide crouching creature 768x512']) expect(headOf(OUTLINES[name]).bust).toBeUndefined();
+        expect(estimateHeadBox(STOCKY.rows, STOCKY.nw, STOCKY.nh).bust).toBeUndefined();
+        expect(manualHeadBox({ headTop: 4, headH: 30, x: 50 }).bust).toBeUndefined();
+    });
+
+    test('an automatic bust beside Beau is held near his head size, not drawn close up', () => {
+        const beau = CORE_HEADS.beau;
+        const sizes = [];
+        for (const stage of [PHONE_STAGE, { layout: 'storybook-folio', phone: false, stageW: 584, stageH: 361 }, { layout: 'standing-stage', phone: false, stageW: 1280, stageH: 900 }]) {
+            const gm = fitFigure({ ...stage, duo: true, index: 1, nw: 512, nh: 768, head: beau, bounds: beau.bounds });
+            const head = estimateHeadBox(BUST.rows, BUST.nw, BUST.nh);
+            const npc = fitFigure({ ...stage, duo: true, index: 0, nw: BUST.nw, nh: BUST.nh, head, bounds: BUST.bounds });
+            const npcHead = Math.min(Math.max(head.h * BUST.nh, (BUST.bounds.maxY - BUST.bounds.minY) * BUST.nh / 8.5), 0.7 * BUST.nh) * npc.scale;
+            sizes.push(npcHead / (beau.h * 768 * gm.scale));
+        }
+        for (const ratio of sizes) expect(ratio).toBeLessThanOrEqual(1.25 * 1.06);
+    });
+
+    // Pack and Workshop figures carry a framed head box, as the Hill Troll does.
+    const STOCKY_HEAD = manualHeadBox({ headTop: 4, headH: 16, x: 51 });
+
+    test('a wide figure that fits by width stands on the stage floor instead of floating', () => {
+        const head = STOCKY_HEAD;
+        const fit = fitFigure({ ...PHONE_STAGE, duo: true, index: 0, nw: STOCKY.nw, nh: STOCKY.nh, head, bounds: STOCKY.bounds });
+        const floor = floorReference('standing-stage', true, 714);
+        expect(floor).toBeGreaterThan(dockReference('standing-stage', true, 714));
+        expect(fit.top + STOCKY.bounds.maxY * STOCKY.nh * fit.scale).toBeGreaterThanOrEqual(floor - 0.5);
+        // Beau already reaches past the floor, so he keeps his spot.
+        const beau = CORE_HEADS.beau;
+        const gm = fitFigure({ ...PHONE_STAGE, duo: true, index: 1, nw: 512, nh: 768, head: beau, bounds: beau.bounds });
+        expect(gm.top + beau.top * 768 * gm.scale).toBeCloseTo(stageSpot('standing-stage', true, true, 1).ay * 714, 0);
+    });
+
+    test('a head under the location plaque drops below it, other heads keep their spot', () => {
+        const head = STOCKY_HEAD;
+        const stage = { layout: 'storybook-folio', phone: false, stageW: 584, stageH: 361, duo: true, nw: STOCKY.nw, nh: STOCKY.nh, head, bounds: STOCKY.bounds };
+        const plate = { left: 6, right: 222, bottom: 67 };
+        const free = fitFigure({ ...stage, index: 0 });
+        const under = fitFigure({ ...stage, index: 0, plate });
+        expect(free.top + head.top * STOCKY.nh * free.scale).toBeLessThan(plate.bottom);
+        expect(under.top + head.top * STOCKY.nh * under.scale).toBeGreaterThanOrEqual(plate.bottom + 6 - 0.5);
+        expect(under.top + Math.min(head.top, STOCKY.bounds.minY) * STOCKY.nh * under.scale).toBeGreaterThanOrEqual(plate.bottom + 6 - 0.5);
+        expect(under.scale).toBe(free.scale);
+        const right = fitFigure({ ...stage, index: 1, plate });
+        expect(right).toEqual(fitFigure({ ...stage, index: 1 }));
+    });
+
+    test('a native 1024x1536 sprite has a source pixel for every physical pixel on a 3x phone, the old 1024 cap did not', () => {
+        const dpr = 3;
+        const physical = art => {
+            const head = estimateHeadBox(art.rows, art.nw, art.nh);
+            return fitFigure({ ...PHONE_STAGE, duo: true, index: 0, nw: art.nw, nh: art.nh, head, bounds: art.bounds }).scale * dpr;
+        };
+        const native = OUTLINES['full-body 1024x1536'];
+        const capped = outline(683, 1024, fullBodyShape);
+        expect(physical(native)).toBeLessThanOrEqual(1);
+        expect(physical(capped)).toBeGreaterThan(1);
+        // Same figure, same drawn size: only the source detail differs.
+        const css = art => physical(art) / dpr * art.nh;
+        expect(Math.abs(css(native) - css(capped))).toBeLessThan(1);
     });
 
     test('every layout has a solo spot for phone and desktop, duo spots mirror with the side setting', () => {
