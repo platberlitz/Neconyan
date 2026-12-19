@@ -599,19 +599,47 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         return { ok: true, asset: result?.asset ?? null };
     }
 
+    /**
+     * Clears one face (`expression`) or several (`expressions`) of one person in one
+     * sprite set: a Library set (its own outfit or Scenario Note key) or one
+     * campaign's assigned slots. Clearing marks each face written, so a drawing
+     * still waiting or in progress for it is superseded and never lands.
+     * Downloaded and built-in art is never touched: a cleared campaign slot
+     * falls back to it. Each face succeeds or fails on its own, and the result
+     * lists both.
+     */
     async function clear(accountRoot, body = {}) {
         const root = await ready(accountRoot);
-        const face = cleanFaces([body.expression])[0];
+        const faces = cleanFaces(Array.isArray(body.expressions) ? body.expressions : [body.expression]);
         const campaignId = campaignOf(body);
+        const cleared = [];
+        const failed = [];
         if (!campaignId) {
             const target = cleanTarget(body.target);
-            return clearLibraryFace(root, target.kind, target.owner, target.outfit || '', face);
+            for (const face of faces) {
+                try {
+                    await clearLibraryFace(root, target.kind, target.owner, target.outfit || '', face);
+                    cleared.push(face);
+                } catch {
+                    failed.push(face);
+                }
+            }
+            return { ok: !failed.length, key: targetLibraryKey(target), cleared, failed };
         }
         assertCampaignId(campaignId);
         const base = cleanBase(body.target?.base);
-        await withCampaignLock(root, campaignId, () => assignCampaignSlot(root, campaignId, { slot: faceSlot(base, face), assetId: null }));
+        await withCampaignLock(root, campaignId, async () => {
+            for (const face of faces) {
+                try {
+                    await assignCampaignSlot(root, campaignId, { slot: faceSlot(base, face), assetId: null });
+                    cleared.push(face);
+                } catch {
+                    failed.push(face);
+                }
+            }
+        });
         publishFresh(root, campaignId);
-        return { ok: true };
+        return { ok: !failed.length, cleared, failed };
     }
 
     const describeCopy = ({ copied, unchanged, unavailable }, verb) => [

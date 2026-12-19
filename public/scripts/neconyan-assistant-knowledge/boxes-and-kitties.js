@@ -315,6 +315,17 @@ export default [
         content: 'Each Scenario Note on a Persona can have its own sprite set, for example a Catboy note with catboy sprites. In Workshop, open the Persona and pick the note from Sprite set above the expressions; uploads and generated faces then save to that note set, and faces the note set lacks show Using Default because they borrow the Persona\'s Default set. In setup, under Scenario Notes, the game picks the first ticked note that has its own sprites (Auto) and shows which set it will use; pick Default or another ticked note to override. During a game, Workshop in the table menu switches the campaign between sets. Missing faces use Default, so a partial set never shows a blank sprite. Note sets stay in your Library and survive full backup, import and campaign reset.',
     },
     {
+        id: 'bk.workshop-select-clear',
+        title: 'Boxes & Kitties: clear or redraw several Workshop sprites at once',
+        keys: ['Clear all', 'Select...', 'Clear selected', 'Redo selected', 'clear all sprites', 'delete several sprites', 'redraw several expressions', 'redo expressions', 'remove sprites', 'clear expressions'],
+        sources: [
+            bk + 'views/workshop-person.js',
+            bkServer + 'workshop.js',
+        ],
+        anchors: ['Select...', 'Clear all', 'Clear selected', 'Redo selected', 'Nothing to clear here.', 'Other people and other sprite sets stay as they are.'],
+        content: 'In Workshop, open a person and look above the expressions. Clear all removes every picture you made or uploaded for that person in the sprite set you are looking at, after asking how many it will clear. Select... lets you tap faces to pick them, shows how many are selected, and offers Clear selected, Redo selected and Cancel. Clearing drops any drawing still under way for those faces. Other people and other sprite sets stay as they are: a Scenario Note set and the Default set are cleared separately, Library and campaign sprites are separate, and downloaded or built-in art is never deleted; in a campaign it shows again where you cleared. Redo selected warns that your image provider may charge for each picture, and each current picture stays until its new one is ready. If some faces cannot be cleared, they stay selected so you can try again.',
+    },
+    {
         id: 'bk.styled-clues',
         title: 'Boxes & Kitties: styled interactive clues and objects',
         keys: ['Style clues and objects', 'styled clues', 'styled objects', 'interactive clue', 'interactive letter', 'Styled view', 'clue plain text', 'Turn over', 'HTML clue', 'sandboxed clue'],

@@ -1077,4 +1077,6 @@ export const refreshedKnowledgeCases = [
     ['How long can a typed line inside Talk be compared to Add a spoken line in Boxes & Kitties?', 'bk.whole-story', 'free actions and typed lines inside Talk take up to 2,000 characters, Add a spoken line beside a choice card up to 280'],
     ['Where can I find Story length, Campaign length, Turn length and Dialogue depth in Boxes & Kitties?', 'bk.campaign-length-edit', 'Models & profiles'],
     ['Which model writes Story so far in Boxes & Kitties and where do I change it?', 'bk.ai-story-summary', 'Storyteller model'],
+    ['How do I clear all the sprites of one person in the Boxes & Kitties Workshop?', 'bk.workshop-select-clear', 'Clear all removes every picture you made or uploaded'],
+    ['Can I redraw several expressions at once in the Workshop with Select...?', 'bk.workshop-select-clear', 'Redo selected warns that your image provider may charge'],
 ];

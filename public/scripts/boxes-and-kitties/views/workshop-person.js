@@ -1,4 +1,5 @@
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
+import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../../popup.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { avatar, errText, fileInput, fitFace, frameFace, keepFocus, patchTable, readImage, readiness, refit, sourceOf } from './asset-studio.js';
 
@@ -49,6 +50,13 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const scopeFaces = () => (scope === 'core' ? core : faces);
     const own = f => p.faces?.[f] && !p.faces[f].inherited;
     const missing = () => scopeFaces().filter(f => !own(f) && !active().some(job => job.expression === f));
+    // Select... keeps a selection for this person and sprite set only.
+    let picking = false;
+    const picked = new Set();
+    const clearable = f => (cid ? Boolean(p.faces?.[f]) : own(f));
+    const drawing = f => active().some(job => job.expression === f);
+    const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const pickMode = on => { picking = on; picked.clear(); draw(); };
 
     function stateOf(f) {
         const job = jobFor(f);
@@ -108,6 +116,33 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
 
     const generate = list => run('Queuing sprites...', () => api.workshopDo('generate', body({ expressions: list, details: details.value.trim() })),
         list.length > 1 ? `Queued ${list.length} expressions. You can keep working while they draw.` : 'Queued that expression. You can keep working while it draws.');
+    const ask = async (title, text, okButton) => await callGenericPopup(h('div', { class: 'bk-confirm' }, [h('h3', { text: title }), h('p', { text })]),
+        POPUP_TYPE.CONFIRM, '', { okButton, cancelButton: 'Cancel' }) === POPUP_RESULT.AFFIRMATIVE;
+
+    // Lists are checked again at click time, so a stale selection only acts on what is still there.
+    async function clearFaces(list) {
+        const todo = list.filter(f => clearable(f) || drawing(f));
+        if (!todo.length) return say('Nothing to clear here.');
+        const where = cid ? 'this campaign. Downloaded or built-in art shows in their place where there is some' : `the ${p.lib?.noteName || 'Default'} sprite set in your Library`;
+        if (!await ask(`Clear ${many(todo.length, 'picture')} of ${p.name}?`, `This removes them from ${where}. Any drawing still under way for them is dropped. Other people and other sprite sets stay as they are.`, 'Clear')) return;
+        await run('Clearing...', async () => {
+            const res = await api.workshopDo('clear', body({ expressions: todo }));
+            const failed = res?.failed || [];
+            picked.clear();
+            failed.forEach(f => picked.add(f));
+            picking = picking && failed.length > 0;
+            return { message: failed.length ? `Cleared ${many(res.cleared?.length || 0, 'picture')}. ${many(failed.length, 'picture')} could not be cleared and stay selected. Try again.` : `Cleared ${many(todo.length, 'picture')} of ${p.name}.` };
+        });
+    }
+
+    async function redo(list) {
+        const todo = list.filter(f => !drawing(f));
+        if (!todo.length) return say('Those faces are already drawing.');
+        const count = todo.length + (cid && p.base !== 'gm' && !p.faces?.neutral && !todo.includes('neutral') ? 1 : 0);
+        if (!await ask(`Redraw ${many(todo.length, 'picture')} of ${p.name}?`, `Your image provider may charge for each picture, so this asks for ${many(count, 'new picture')}. Each current picture stays until its new one is ready.`, 'Redraw')) return;
+        pickMode(false);
+        await generate(todo);
+    }
     const picker = fileInput(file => {
         const f = pickFor;
         return readImage(file, say).then(data => data && root.isConnected && run('Uploading your picture...', () => api.workshopDo('upload', body({ expression: f, data, cutout: true })), 'Uploaded your picture.'));
@@ -175,10 +210,12 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             type: 'button',
             class: 'bk-ws-face',
             dataset: { bkFace: f, bkState: state.toLowerCase() },
-            'aria-pressed': String(face === f),
+            'aria-pressed': String(picking ? picked.has(f) : face === f),
             'aria-label': `${faceLabel(f)}, ${state}`,
-            onclick: () => { face = f; draw(); },
-        }, [pic, h('span', { class: 'bk-ws-face-name', text: faceLabel(f) }), h('span', { class: 'bk-ws-face-state', text: state })]);
+            onclick: () => { if (!picking) face = f; else if (!picked.delete(f)) picked.add(f); draw(); },
+        }, [pic, h('span', { class: 'bk-ws-face-name', text: faceLabel(f) }), picking && picked.has(f)
+            ? h('span', { class: 'bk-ws-face-state' }, [icon('fa-circle-check'), ' Selected'])
+            : h('span', { class: 'bk-ws-face-state', text: state })]);
     }
 
     function queuePanel() {
@@ -251,6 +288,8 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         const select = h('select', { class: 'bk-as-select bk-ws-set-select', 'aria-label': 'Sprite set', disabled: busy },
             [h('option', { value: '', text: 'Default', selected: !value }), ...notes.map(note => h('option', { value: note.id, text: note.name, selected: note.id === value, 'data-i18n-ignore': 'true' }))]);
         select.addEventListener('change', () => {
+            picking = false;
+            picked.clear();
             if (!onStage) {
                 noteId = select.value;
                 p = noteView(row, noteId);
@@ -273,7 +312,9 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         const old = [...root.children];
         const live = active();
         const todo = missing();
-        const has = cid ? Boolean(p.faces?.[face]) : own(face);
+        const has = clearable(face);
+        const all = faces.filter(f => clearable(f) || drawing(f));
+        const sel = [...picked];
         const libraryRow = h('div', { class: 'bk-as-actions bk-ws-library' });
         if (cid && canEdit && p.libraryCount) libraryRow.append(button('Use this set', { iconName: 'fa-box-open', className: 'bk-ws-use-set', disabled: busy, onclick: () => run('Copying your Library set...', () => api.workshopDo('library', body({ action: 'use', ...(row.spriteSet ? { spriteChoice: row.spriteSet.mode === 'auto' ? { mode: 'auto' } : row.spriteSet.noteId ? { mode: 'note', noteId: row.spriteSet.noteId } : { mode: 'default' } } : {}) })), 'Copied your Library set into this campaign.') }));
         if (cid && canEdit && p.have && p.lib && !p.autoSave) libraryRow.append(button('Save to Library', { iconName: 'fa-bookmark', className: 'bk-ws-save-lib', disabled: busy, onclick: () => run('Saving to your Library...', () => api.workshopDo('library', body({ action: 'save' })), 'Saved to your Library for future campaigns.') }));
@@ -297,9 +338,19 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                     gmPanel(),
                     setPanel(),
                     sectionTitle('Expressions'),
+                    canEdit ? h('div', { class: 'bk-as-actions bk-ws-pick' }, picking ? [
+                        h('span', { class: 'bk-ws-quiet bk-ws-pick-count', 'aria-live': 'polite', text: `${sel.length} selected` }),
+                        button('Cancel', { iconName: 'fa-xmark', className: 'bk-ws-pick-cancel', onclick: () => pickMode(false) }),
+                    ] : [
+                        button('Select...', { iconName: 'fa-list-check', className: 'bk-ws-select', disabled: busy, onclick: () => pickMode(true) }),
+                        button('Clear all', { iconName: 'fa-eraser', className: 'bk-ws-clear-all', disabled: busy || !all.length, onclick: () => clearFaces(all) }),
+                    ]) : null,
                     h('div', { class: 'bk-ws-grid' }, faces.map(tile)),
-                    faceRow,
-                    canEdit ? h('div', { class: 'bk-ws-batch' }, [scopeRow,
+                    picking ? h('div', { class: 'bk-as-actions bk-ws-pick-bar' }, [
+                        button('Clear selected', { iconName: 'fa-eraser', className: 'bk-ws-clear-picked', disabled: busy || !sel.some(f => clearable(f) || drawing(f)), onclick: () => clearFaces(sel) }),
+                        button('Redo selected', { iconName: 'fa-rotate-right', className: 'bk-ws-redo-picked', disabled: busy || !qigOk || !sel.some(f => !drawing(f)), onclick: () => redo(sel) }),
+                    ]) : faceRow,
+                    canEdit && !picking ? h('div', { class: 'bk-ws-batch' }, [scopeRow,
                         button(`Batch generate expressions (${todo.length})`, { variant: 'primary', iconName: 'fa-layer-group', className: 'bk-ws-batch-go', disabled: busy || !qigOk || !todo.length, onclick: () => generate(todo) })]) : null,
                     queuePanel(),
                     canEdit ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Extra art cues (optional)' }), details]) : null,
