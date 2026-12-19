@@ -64,7 +64,7 @@ import {
     prepareCampaignQigRequest,
     runCampaignQigProvider,
 } from './art/qig.js';
-import { createCampaignArtQueue } from './art/queue.js';
+import { createCampaignArtQueue, hasMatchedBackdrop } from './art/queue.js';
 import { cleanSpriteChoice, createWorkshop } from './workshop.js';
 import { libraryKey, personaNoteOutfit, readLibrary } from './art/library.js';
 import { formatStagePropText } from './stage-prop-html.js';
@@ -435,10 +435,12 @@ function scheduleAutoArtCheck(root, id) {
     });
 }
 
-export function openingArtJobs(openingArt, loaded) {
+export function openingArtJobs(openingArt, loaded, { backdropCovered = false } = {}) {
     const jobs = [];
     const locId = loaded?.state?.scene?.location;
-    if (openingArt?.background) jobs.push({ kind: 'background', slot: locId ? `location:${locId}` : 'scene', autoAssign: true });
+    if (openingArt?.background && !backdropCovered) {
+        jobs.push({ kind: 'background', slot: locId ? `location:${locId}` : 'scene', autoAssign: true });
+    }
     if (openingArt?.gm && !isBundledGm(loaded?.campaign?.frozen?.gm)) {
         jobs.push({ kind: 'sprite', slot: 'gm:neutral', cutout: true, autoAssign: true });
     }
@@ -461,9 +463,16 @@ function scheduleOpeningArt(root, id, openingArt = null, autoArt = null) {
                 const status = getQigStatus({ directories, settingsOverride: qigOverride?.settings ?? null });
                 if (!status.available) return;
                 let campaign = null;
-                try { campaign = loadCampaign(root, id); } catch { /* fall back to scene */ }
-                for (const payload of openingArtJobs(openingArt, campaign)) {
-                    await artQueue.enqueue({ root, directories, campaignId: id, auto: true, autoLimit: cap, payload });
+                let world = null;
+                try {
+                    campaign = loadCampaign(root, id);
+                    try { world = readWorld(campaign.dir); } catch { /* fall back */ }
+                } catch { /* fall back to scene */ }
+                const backdropCovered = campaign
+                    ? hasMatchedBackdrop(root, id, world, campaign.state, campaign.campaign, { dataRoot })
+                    : false;
+                for (const payload of openingArtJobs(openingArt, campaign, { backdropCovered })) {
+                    await artQueue.enqueue({ root, directories, dataRoot, campaignId: id, auto: true, autoLimit: cap, payload });
                 }
                 if (hasAuto) {
                     await artQueue.maybeQueueMissingAutoArt({
@@ -3608,6 +3617,9 @@ export async function setTable(accountRoot, id, body) {
                 }
             });
         }
+    }
+    if (Object.prototype.hasOwnProperty.call(body ?? {}, 'useArtPacks') && view?.state?.table?.useArtPacks !== false) {
+        artQueue.cancelCoveredAutoJobs(root, id, { dataRoot: resolveArtDataRoot(root) });
     }
     const autoArt = view?.state?.table?.autoArt;
     if (body?.autoArt && (autoArt?.backgrounds || autoArt?.sprites)) {

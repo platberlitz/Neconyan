@@ -15,6 +15,7 @@ import { notePortrait, personaDetail } from '../personas.js';
 import { readSafeCastCard } from '../cast-library.js';
 import { sanitiseText } from '../prompts/sanitise.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
+import { isSlotCoveredByArtPacks, resolveArtDataRoot } from './packs.js';
 import { slotKey, writtenSince } from './revisions.js';
 import { supportsQuickImageEditing } from '../../generation/quick-image-gen-edit.js';
 import { assertQuickImageGenConfigured } from '../../generation/quick-image-gen-config.js';
@@ -1257,6 +1258,7 @@ export function commitCampaignQigAsset({
     encoded,
     deferAssignIfPending = false,
     since,
+    dataRoot = null,
 } = {}) {
     assertWritableCampaign(root, campaignId);
     const loaded = loadCampaign(root, campaignId);
@@ -1271,6 +1273,22 @@ export function commitCampaignQigAsset({
     // A slot written after the request was accepted holds newer work; the late picture is discarded.
     if (effectiveSlot && prepared.autoAssign !== false && writtenSince(slotKey(root, campaignId, effectiveSlot), since)) {
         return { superseded: true, slot: effectiveSlot, asset: null, assigned: false, deferredAssignment: null };
+    }
+    // An automatic drawing must never overwrite downloaded or bundled art once
+    // 'Use downloaded art' is on (for example if it was toggled on mid-flight).
+    if (prepared.auto && effectiveSlot && prepared.autoAssign !== false) {
+        let world = null;
+        try { world = readWorld(loaded.dir); } catch { /* fall back to campaign/state */ }
+        const effectiveDataRoot = dataRoot ?? resolveArtDataRoot(root);
+        if (isSlotCoveredByArtPacks({
+            slot: effectiveSlot,
+            campaign: loaded.campaign,
+            state: loaded.state,
+            world,
+            dataRoot: effectiveDataRoot,
+        })) {
+            return { superseded: true, coveredByArtPack: true, slot: effectiveSlot, asset: null, assigned: false, deferredAssignment: null };
+        }
     }
     const saved = saveCampaignAsset(root, campaignId, {
         prefix: 'qig',
@@ -1303,6 +1321,8 @@ export function commitCampaignQigAsset({
                 focalX: prepared.focalX,
                 focalY: prepared.focalY,
                 tick: since,
+                auto: Boolean(prepared.auto),
+                dataRoot: dataRoot ?? null,
             };
         } else {
             assignment = assignCampaignAssetSlot(root, campaignId, {

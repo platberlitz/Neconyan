@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { campaignArt } from './packs.js';
+import { campaignArt, isSlotCoveredByArtPacks, resolveArtDataRoot } from './packs.js';
+import { hasRealActorArt } from './match.js';
 import { ownLook } from '../genres.js';
 import { isHouseGmIdentity } from '../content/gm-wardrobe.js';
 import { normaliseExpression } from '../prompts/narration-format.js';
@@ -38,6 +39,7 @@ import { revisionTick, slotKey, writtenSince } from './revisions.js';
 export const BK_AUTO_SPRITE_PER_TURN_MAX = 3;
 const MAX_RECENT_JOBS = 32;
 const SUPERSEDED = 'A newer picture replaced this face first, so this drawing was discarded.';
+const COVERED_BY_PACK = 'Downloaded or bundled art already covers this slot, so this automatic drawing was skipped.';
 const PENDING = new Set(['queued', 'running', 'saving']);
 const BASE_MISSING = 'The base picture did not finish, so this expression was not drawn. Retry to draw the base first.';
 
@@ -268,6 +270,11 @@ function buildActorDescriptor({ root, loaded, world, persona, cast, speaker, dir
 
 function collectRequestedSpriteTargets({ root, campaignId, loaded, world, persona, cast, dataRoot = null, directories = null }) {
     const state = loaded?.state ?? {};
+    const effectiveDataRoot = dataRoot ?? resolveArtDataRoot(root);
+    const useArtPacks = state?.table?.useArtPacks !== false;
+    const precomputedArt = useArtPacks
+        ? campaignArt(loaded?.campaign, state, { dataRoot: effectiveDataRoot, useArtPacks: true, world })
+        : null;
     const seen = new Set();
     const targets = [];
     const pushTarget = (descriptor, rawExpr) => {
@@ -276,6 +283,16 @@ function collectRequestedSpriteTargets({ root, campaignId, loaded, world, person
         if (descriptor.base === 'gm' && hasDedicatedGmSprite(descriptor.gm, expression)) return;
         const slot = packFaceSlot(descriptor.base, expression);
         if (seen.has(slot)) return;
+        // Skip characters and expressions already covered by downloaded art packs
+        // or shipped/bundled artwork so automatic QIG never overwrites them.
+        if (isSlotCoveredByArtPacks({
+            slot,
+            campaign: loaded?.campaign,
+            state,
+            world,
+            dataRoot: effectiveDataRoot,
+            precomputedArt,
+        })) return;
         seen.add(slot);
         targets.push({ descriptor, expression, slot });
     };
@@ -293,7 +310,7 @@ function collectRequestedSpriteTargets({ root, campaignId, loaded, world, person
         }
     }
 
-    const fallback = findMissingSpriteTarget(root, campaignId, world, state, loaded.campaign, { dataRoot });
+    const fallback = findMissingSpriteTarget(root, campaignId, world, state, loaded.campaign, { dataRoot: effectiveDataRoot });
     if (fallback?.slot) {
         const speaker = fallback.slot === 'pc:neutral'
             ? 'pc'
@@ -365,7 +382,8 @@ export function hasMatchedBackdrop(root, campaignId, world, state, campaign, { d
     if (locId && slots[`location:${locId}`]?.assetId) return true;
     const useArtPacks = state?.table?.useArtPacks !== false;
     if (!useArtPacks) return false;
-    const resolved = campaignArt(campaign, state, { dataRoot, useArtPacks });
+    const effectiveDataRoot = dataRoot ?? resolveArtDataRoot(root);
+    const resolved = campaignArt(campaign, state, { dataRoot: effectiveDataRoot, useArtPacks, world });
     return Boolean(resolved?.sceneBgInstalled);
 }
 
@@ -376,7 +394,8 @@ export function hasMatchedBackdrop(root, campaignId, world, state, campaign, { d
 export function findMissingSpriteTarget(root, campaignId, world, state, campaign, { dataRoot = null } = {}) {
     const slots = state?.assets && typeof state.assets === 'object' ? state.assets : {};
     const useArtPacks = state?.table?.useArtPacks !== false;
-    const resolved = useArtPacks ? campaignArt(campaign, state, { dataRoot, useArtPacks, world }) : null;
+    const effectiveDataRoot = dataRoot ?? resolveArtDataRoot(root);
+    const resolved = useArtPacks ? campaignArt(campaign, state, { dataRoot: effectiveDataRoot, useArtPacks, world }) : null;
     const actorSprites = resolved?.actorSprites || {};
 
     // Check active NPCs in the scene first, then party members.
@@ -387,6 +406,7 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
         if (slots[slot]?.assetId) continue;
         const npc = cast.find(entry => entry.id === npcId);
         if (!npc) continue;
+        if (hasRealActorArt(npc)) continue;
         if (actorSprites[npcId] || actorSprites[slot]) continue;
         return {
             kind: 'sprite',
@@ -406,7 +426,7 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
         const slot = `party:${member.id}`;
         if (slots[slot]?.assetId) continue;
         if (actorSprites[member.id] || actorSprites[slot]) continue;
-        if (member.portrait || member.portraitUrl) continue;
+        if (hasRealActorArt(member)) continue;
         if (member.id === 'beau' || member.id === 'bella' || member.id === 'mecha-kris') continue;
         return {
             kind: 'sprite',
@@ -545,6 +565,7 @@ export function createCampaignArtQueue({
     async function enqueue({
         root,
         directories = null,
+        dataRoot = null,
         campaignId,
         payload = {},
         auto = false,
@@ -564,6 +585,7 @@ export function createCampaignArtQueue({
         }
 
         const cap = Math.max(1, Math.min(BK_AUTO_ART_MAX, Number.isInteger(autoLimit) ? autoLimit : BK_AUTO_ART_MAX));
+        const effectiveDataRoot = dataRoot ?? resolveArtDataRoot(root);
 
         // Short lock: validate inputs, check cap & duplicate slot, build prompt snapshot.
         const planned = await withCampaignLock(root, campaignId, () => {
@@ -586,6 +608,23 @@ export function createCampaignArtQueue({
                 getArtInstructions: () => getArtInstructions?.(root) ?? '',
             });
 
+            if (auto && prepared.autoAssign !== false && prepared.slot) {
+                try {
+                    const loaded = loadCampaign(root, campaignId);
+                    let world = null;
+                    try { world = readWorld(loaded.dir); } catch { /* fall back */ }
+                    if (isSlotCoveredByArtPacks({
+                        slot: prepared.slot,
+                        campaign: loaded.campaign,
+                        state: loaded.state,
+                        world,
+                        dataRoot: effectiveDataRoot,
+                    })) {
+                        return { skipped: 'covered_by_art_pack', budget };
+                    }
+                } catch { /* let normal error path handle missing campaign */ }
+            }
+
             const existing = getQueue(key).find(
                 item => (item.status === 'queued' || item.status === 'running')
                     && item.slot === prepared.slot
@@ -601,6 +640,7 @@ export function createCampaignArtQueue({
                 expression: payload.expression ? normaliseExpression(payload.expression, 'neutral') : expressionOfSlot(prepared.slot),
                 root,
                 directories,
+                dataRoot: effectiveDataRoot,
                 campaignId,
                 kind: prepared.kind,
                 slot: prepared.slot,
@@ -617,6 +657,7 @@ export function createCampaignArtQueue({
                 applyOutfit: Boolean(applyOutfit) && prepared.purpose === 'gm-outfit',
                 qigRunner: qigRunner ?? getQigRunner?.() ?? null,
                 controller: new AbortController(),
+                supersededByArtPack: false,
                 assetId: null,
                 assigned: false,
                 deferred: false,
@@ -818,6 +859,24 @@ export function createCampaignArtQueue({
         return promise;
     }
 
+    function isAutoSlotCovered(root, campaignId, slot, dataRoot = null) {
+        if (!slot) return false;
+        try {
+            const loaded = loadCampaign(root, campaignId);
+            let world = null;
+            try { world = readWorld(loaded.dir); } catch { /* fall back */ }
+            return isSlotCoveredByArtPacks({
+                slot,
+                campaign: loaded.campaign,
+                state: loaded.state,
+                world,
+                dataRoot: dataRoot ?? resolveArtDataRoot(root),
+            });
+        } catch {
+            return false;
+        }
+    }
+
     async function runSingleJob(key, entry) {
         const { root, campaignId, directories, controller } = entry;
         const finish = (status, error = null) => {
@@ -827,9 +886,13 @@ export function createCampaignArtQueue({
             recordRecent(key, entry);
             emitProgress(root, campaignId, entry, entry.autoLimit);
         };
+        if (entry.supersededByArtPack) return finish('superseded', COVERED_BY_PACK);
         if (controller.signal.aborted || isFenced?.(root, campaignId)) return finish('cancelled');
         if (entry.prepared.autoAssign !== false && entry.slot && writtenSince(slotKey(root, campaignId, entry.slot), entry.tick)) {
             return finish('superseded', SUPERSEDED);
+        }
+        if (entry.auto && entry.prepared.autoAssign !== false && isAutoSlotCovered(root, campaignId, entry.slot, entry.dataRoot)) {
+            return finish('superseded', COVERED_BY_PACK);
         }
         if (entry.base && !entry.base.assetId && entry.base.status !== 'superseded') return finish('failed', BASE_MISSING);
 
@@ -854,6 +917,7 @@ export function createCampaignArtQueue({
                 signal: controller.signal,
             });
         } catch (err) {
+            if (entry.supersededByArtPack) return finish('superseded', COVERED_BY_PACK);
             const cancelled = controller.signal.aborted
                 || err?.code === 'aborted'
                 || err?.name === 'AbortError'
@@ -861,10 +925,14 @@ export function createCampaignArtQueue({
             return finish(cancelled ? 'cancelled' : 'failed', cancelled ? null : (failureDetail(err) || 'Quick Image Gen could not create that picture.'));
         }
 
+        if (entry.supersededByArtPack) return finish('superseded', COVERED_BY_PACK);
         if (controller.signal.aborted || isFenced?.(root, campaignId)) return finish('cancelled');
 
         try {
             const committed = await withCampaignLock(root, campaignId, () => {
+                if (entry.supersededByArtPack) {
+                    return { superseded: true, coveredByArtPack: true };
+                }
                 if (controller.signal.aborted || isFenced?.(root, campaignId)) {
                     return { cancelled: true };
                 }
@@ -875,11 +943,12 @@ export function createCampaignArtQueue({
                     encoded,
                     deferAssignIfPending: true,
                     since: entry.tick,
+                    dataRoot: entry.dataRoot ?? null,
                 });
             });
 
             if (committed.cancelled) return finish('cancelled');
-            if (committed.superseded) return finish('superseded', SUPERSEDED);
+            if (committed.superseded) return finish('superseded', committed.coveredByArtPack ? COVERED_BY_PACK : SUPERSEDED);
 
             if (committed.deferredAssignment) {
                 let pendingDefs = deferred.get(key);
@@ -930,6 +999,7 @@ export function createCampaignArtQueue({
         let applied = 0;
         for (const item of list) {
             if (writtenSince(slotKey(root, campaignId, item.slot), item.tick)) continue;
+            if (item.auto && isAutoSlotCovered(root, campaignId, item.slot, item.dataRoot)) continue;
             try {
                 assignCampaignAssetSlot(root, campaignId, item);
                 applied += 1;
@@ -995,6 +1065,69 @@ export function createCampaignArtQueue({
             emitProgress(root, campaignId, entry, entry.autoLimit);
         }
         return { cancelled: true, job: safePublicJob(entry) };
+    }
+
+    /**
+     * Cancels or supersedes queued, running and deferred automatic art jobs
+     * whose slots are now covered by downloaded or bundled art. Manual jobs
+     * started by the player are left untouched.
+     */
+    function cancelCoveredAutoJobs(root, campaignId, { dataRoot = null } = {}) {
+        const key = campaignKey(root, campaignId);
+        const effectiveDataRoot = dataRoot ?? resolveArtDataRoot(root);
+        let loaded;
+        let world = null;
+        try {
+            loaded = loadCampaign(root, campaignId);
+            try { world = readWorld(loaded.dir); } catch { /* fall back */ }
+        } catch {
+            return { cancelled: 0 };
+        }
+        const precomputedArt = loaded.state?.table?.useArtPacks !== false
+            ? campaignArt(loaded.campaign, loaded.state, { dataRoot: effectiveDataRoot, useArtPacks: true, world })
+            : null;
+        const covered = (slot, jobDataRoot) => isSlotCoveredByArtPacks({
+            slot,
+            campaign: loaded.campaign,
+            state: loaded.state,
+            world,
+            dataRoot: jobDataRoot ?? effectiveDataRoot,
+            precomputedArt: (!jobDataRoot || jobDataRoot === effectiveDataRoot) ? precomputedArt : null,
+        });
+
+        let cancelled = 0;
+        const pendingDefs = deferred.get(key);
+        if (pendingDefs?.length) {
+            const kept = pendingDefs.filter(item => {
+                if (!item.auto) return true;
+                if (!covered(item.slot, item.dataRoot)) return true;
+                cancelled += 1;
+                return false;
+            });
+            if (kept.length === 0) deferred.delete(key);
+            else deferred.set(key, kept);
+        }
+
+        const list = queues.get(key);
+        if (list) {
+            for (const entry of [...list]) {
+                if (!entry.auto || entry.prepared?.autoAssign === false) continue;
+                if (!covered(entry.slot, entry.dataRoot)) continue;
+                cancelled += 1;
+                entry.supersededByArtPack = true;
+                entry.controller.abort();
+                if (entry.status === 'queued') {
+                    const idx = list.indexOf(entry);
+                    if (idx >= 0) list.splice(idx, 1);
+                    entry.status = 'superseded';
+                    entry.error = COVERED_BY_PACK;
+                    entry.finishedAt = new Date().toISOString();
+                    recordRecent(key, entry);
+                    emitProgress(root, campaignId, entry, entry.autoLimit);
+                }
+            }
+        }
+        return { cancelled };
     }
 
     async function cancelCampaignJobs(root, campaignId, { waitMs = 4000 } = {}) {
@@ -1078,10 +1211,11 @@ export function createCampaignArtQueue({
         });
 
         const results = [];
+        const effectiveDataRoot = dataRoot ?? resolveArtDataRoot(root);
         const bgBudget = autoStats(root, campaignId, autoArt.limit);
 
         if (autoArt.backgrounds && status.available && bgBudget.autoRemaining > 0) {
-            if (!hasMatchedBackdrop(root, campaignId, world, loaded.state, loaded.campaign, { dataRoot })) {
+            if (!hasMatchedBackdrop(root, campaignId, world, loaded.state, loaded.campaign, { dataRoot: effectiveDataRoot })) {
                 const locId = loaded.state?.scene?.location || '';
                 const locObj = (world?.sealed?.locations ?? []).find(l => l.id === locId);
                 const locName = locObj?.name || loaded.state?.scene?.title || 'Scene';
@@ -1089,6 +1223,7 @@ export function createCampaignArtQueue({
                 const res = await enqueue({
                     root,
                     directories,
+                    dataRoot: effectiveDataRoot,
                     campaignId,
                     auto: true,
                     autoLimit: autoArt.limit,
@@ -1130,7 +1265,7 @@ export function createCampaignArtQueue({
             world,
             persona,
             cast,
-            dataRoot,
+            dataRoot: effectiveDataRoot,
             directories,
         });
 
@@ -1179,6 +1314,7 @@ export function createCampaignArtQueue({
                 const res = await enqueue({
                     root,
                     directories,
+                    dataRoot: effectiveDataRoot,
                     campaignId,
                     auto: true,
                     autoLimit: autoArt.limit,
@@ -1218,6 +1354,7 @@ export function createCampaignArtQueue({
                 const res = await enqueue({
                     root,
                     directories,
+                    dataRoot: effectiveDataRoot,
                     campaignId,
                     auto: true,
                     autoLimit: autoArt.limit,
@@ -1247,6 +1384,7 @@ export function createCampaignArtQueue({
                 const baseRes = await enqueue({
                     root,
                     directories,
+                    dataRoot: effectiveDataRoot,
                     campaignId,
                     auto: true,
                     autoLimit: autoArt.limit,
@@ -1268,6 +1406,7 @@ export function createCampaignArtQueue({
                 const res = await enqueue({
                     root,
                     directories,
+                    dataRoot: effectiveDataRoot,
                     campaignId,
                     auto: true,
                     autoLimit: autoArt.limit,
@@ -1311,6 +1450,7 @@ export function createCampaignArtQueue({
                     const res = await enqueue({
                         root,
                         directories,
+                        dataRoot: effectiveDataRoot,
                         campaignId,
                         auto: true,
                         autoLimit: autoArt.limit,
@@ -1332,6 +1472,7 @@ export function createCampaignArtQueue({
                     const res = await enqueue({
                         root,
                         directories,
+                        dataRoot: effectiveDataRoot,
                         campaignId,
                         auto: true,
                         autoLimit: autoArt.limit,
@@ -1432,6 +1573,7 @@ export function createCampaignArtQueue({
         isGroupPaused,
         listJobs,
         cancelJob,
+        cancelCoveredAutoJobs,
         cancelCampaignJobs,
         flushDeferredAssignments,
         flushDeferredAssignmentsSync,

@@ -4,6 +4,7 @@ import { normaliseProseSettings } from '../prompts/banned-names.js';
 import { cloneStorySettings } from '../prompts/story-controls.js';
 import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
 import { normaliseAutoArtSettings } from '../art/qig.js';
+import { isArtPlaceholder } from '../art/match.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
 import { canChangeCampaignLength, effectiveLengthId, effectiveLimits, isPastTurnCap } from '../rules/arc.js';
@@ -286,18 +287,23 @@ function locationName(world, id) {
     return location ? text(location.name, id) : id;
 }
 
-function publicNpcs(state, world) {
+function publicNpcs(state, world, art = null) {
     const cast = castById(world);
     const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
+    const resolvedSprites = art?.actorSprites && typeof art.actorSprites === 'object' ? art.actorSprites : {};
     return (state.scene?.npcsPresent ?? []).map(id => {
         const member = cast.get(id) ?? {};
         const npc = state.npcs?.[id] ?? {};
         const override = assigned[`cast:${id}`];
+        const resolvedSprite = resolvedSprites[`cast:${id}`];
+        const memberSprite = isArtPlaceholder(member.sprite) ? null : (member.sprite || null);
         const entry = {
             id,
             name: text(member.name, id),
             role: text(member.role),
-            sprite: (override?.url && SPRITE_PATH.test(override.url) ? override.url : null) ?? member.sprite ?? null,
+            sprite: (resolvedSprite && SPRITE_PATH.test(resolvedSprite) ? resolvedSprite : null)
+                ?? (override?.url && SPRITE_PATH.test(override.url) ? override.url : null)
+                ?? memberSprite,
             expression: state.scene?.npcExpressions?.[id] ?? null,
             disposition: dispositionWord(npc.disposition ?? 0),
             alive: npc.alive !== false,
@@ -570,7 +576,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 locationName: locationName(world, state.scene?.location),
                 artCue: state.scene?.artCue ?? null,
             },
-            npcs: publicNpcs(state, world),
+            npcs: publicNpcs(state, world, campaign.art),
             cast: publicCast(state, world, invitedCastPortraits),
             map: publicMap(state, world),
             time: { day: Number.isInteger(state.day) && state.day > 0 ? state.day : 1 },

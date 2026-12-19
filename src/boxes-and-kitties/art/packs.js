@@ -19,7 +19,7 @@ import {
     parseTestBaseUrl,
     streamArchiveToFile,
 } from '../assets/archive-stream.js';
-import { sharedCacheDir, StoreError } from '../store/paths.js';
+import { FEATURE_FOLDER, sharedCacheDir, StoreError } from '../store/paths.js';
 import {
     ART_MANIFEST,
     ART_MANIFEST_ACTUAL_SHA256,
@@ -41,7 +41,8 @@ import {
     listSavedGmOutfits,
     resolveGmAppearance,
 } from './gm-appearance.js';
-import { matchCampaignArt, matchScenarioArt } from './match.js';
+import { hasRealActorArt, matchCampaignArt, matchScenarioArt } from './match.js';
+import { isBundledGm } from './store.js';
 
 export {
     ART_MANIFEST,
@@ -468,7 +469,11 @@ export function resolveArtDataRoot(accountRoot = null) {
         return globalThis.DATA_ROOT;
     }
     if (typeof accountRoot === 'string' && accountRoot) {
-        return path.dirname(path.resolve(accountRoot));
+        const resolved = path.resolve(accountRoot);
+        if (path.basename(resolved) === FEATURE_FOLDER) {
+            return path.dirname(path.dirname(resolved));
+        }
+        return path.dirname(resolved);
     }
     return null;
 }
@@ -477,6 +482,105 @@ const GM_EXPRESSION_LIST = Object.freeze([
     'neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked',
     'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning',
 ]);
+const EXPRESSION_SUFFIX_SET = new Set(GM_EXPRESSION_LIST);
+
+function stripSlotExpression(slot) {
+    if (typeof slot !== 'string') return '';
+    const idx = slot.lastIndexOf(':');
+    if (idx <= 0) return slot;
+    const tail = slot.slice(idx + 1);
+    return EXPRESSION_SUFFIX_SET.has(tail) ? slot.slice(0, idx) : slot;
+}
+
+function findActorForSlot(group, actorId, state, world) {
+    if (!actorId) return null;
+    if (group === 'party') {
+        const members = state?.party?.members;
+        if (members && typeof members === 'object' && members[actorId]) return members[actorId];
+    }
+    if (group === 'enemy') {
+        const foes = Array.isArray(state?.battle?.foes) ? state.battle.foes : [];
+        const foe = foes.find(entry => entry?.id === actorId);
+        if (foe) return foe;
+        const actors = Array.isArray(state?.battle?.actors) ? state.battle.actors : [];
+        const battleActor = actors.find(entry => entry?.id === actorId);
+        if (battleActor) return battleActor;
+    }
+    const castObj = state?.cast;
+    if (castObj && typeof castObj === 'object' && !Array.isArray(castObj) && castObj[actorId]) {
+        return castObj[actorId];
+    }
+    const worldCast = Array.isArray(world?.sealed?.cast) ? world.sealed.cast : [];
+    return worldCast.find(entry => entry?.id === actorId) ?? null;
+}
+
+/**
+ * Reports whether an art slot is already covered by bundled artwork (such as a
+ * House GM or a cast member with a real shipped portrait) or by an installed
+ * downloaded art pack when `useArtPacks` is enabled.
+ */
+export function isSlotCoveredByArtPacks({
+    slot,
+    campaign,
+    state,
+    world = null,
+    dataRoot = globalThis.DATA_ROOT,
+    precomputedArt = null,
+} = {}) {
+    if (typeof slot !== 'string' || !slot) return false;
+    const useArtPacks = state?.table?.useArtPacks !== false;
+    if (slot.startsWith('gm:')) {
+        if (!useArtPacks) return false;
+        const gm = campaign?.frozen?.gm;
+        if (!isBundledGm(gm)) return false;
+        return Boolean(houseGmArtSprites(gm?.id, { dataRoot, useArtPacks }));
+    }
+    if (slot.startsWith('pc:')) {
+        return false;
+    }
+
+    if (slot === 'scene' || slot.startsWith('location:')) {
+        if (!useArtPacks) return false;
+        const targetLoc = slot.startsWith('location:') ? slot.slice('location:'.length) : (state?.scene?.location || '');
+        const matchesCurrentLoc = !targetLoc || targetLoc === (state?.scene?.location || '');
+        const effectiveState = matchesCurrentLoc
+            ? state
+            : { ...state, scene: { ...(state?.scene ?? {}), location: targetLoc } };
+        const resolved = (matchesCurrentLoc && precomputedArt)
+            ? precomputedArt
+            : campaignArt(campaign, effectiveState, { dataRoot, useArtPacks, world });
+        return Boolean(resolved?.sceneBgInstalled);
+    }
+
+    const colon = slot.indexOf(':');
+    if (colon <= 0) return false;
+    const group = slot.slice(0, colon);
+    if (group !== 'cast' && group !== 'party' && group !== 'enemy') return false;
+
+    const baseSlot = stripSlotExpression(slot);
+    const actorId = baseSlot.slice(group.length + 1);
+    const actor = findActorForSlot(group, actorId, state, world);
+    if (hasRealActorArt(actor)) return true;
+
+    if (!useArtPacks) return false;
+    const disclosed = new Set([
+        ...(Array.isArray(state?.met) ? state.met : []),
+        ...(Array.isArray(state?.scene?.npcsPresent) ? state.scene.npcsPresent : []),
+    ]);
+    const needsDisclose = group === 'cast' && actor && actorId && !disclosed.has(actorId);
+    const resolved = (!needsDisclose && precomputedArt)
+        ? precomputedArt
+        : campaignArt(
+            campaign,
+            needsDisclose ? { ...state, met: [...(Array.isArray(state?.met) ? state.met : []), actorId] } : state,
+            { dataRoot, useArtPacks, world },
+        );
+    const sprites = resolved?.actorSprites && typeof resolved.actorSprites === 'object' ? resolved.actorSprites : {};
+    if (sprites[slot] || sprites[baseSlot] || (actorId && sprites[actorId])) return true;
+    if (group === 'party' && actorId && sprites[`cast:${actorId}`]) return true;
+    if (group === 'cast' && actorId && sprites[`party:${actorId}`]) return true;
+    return false;
+}
 
 function assetUrl(assetId, variant = null) {
     const params = new URLSearchParams();

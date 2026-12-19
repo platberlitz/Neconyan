@@ -8,6 +8,21 @@ import {
 import { resolveGmAppearance } from './gm-appearance.js';
 import { lookKeyFor, ownLook } from '../genres.js';
 
+export function isArtPlaceholder(value) {
+    return typeof value === 'string' && value.trim().startsWith('bk-art/');
+}
+
+export function hasRealActorArt(actor) {
+    if (!actor || typeof actor !== 'object') return false;
+    for (const candidate of [actor.portrait, actor.sprite, actor.portraitUrl]) {
+        if (typeof candidate !== 'string') continue;
+        const trimmed = candidate.trim();
+        if (!trimmed || isArtPlaceholder(trimmed)) continue;
+        return true;
+    }
+    return false;
+}
+
 const STOP_WORDS = new Set([
     'a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'into', 'is', 'it',
     'of', 'on', 'or', 'out', 'over', 'the', 'their', 'this', 'through', 'to',
@@ -715,6 +730,7 @@ function collectPublicCast(state, world = null) {
         ...(Array.isArray(state?.scene?.npcsPresent) ? state.scene.npcsPresent : []),
     ]);
     const worldCast = Array.isArray(world?.sealed?.cast) ? world.sealed.cast : [];
+    // Keep hostile cast entries typed as enemies so pack boss/foe art can match them.
     for (const entry of worldCast) {
         if (!entry || typeof entry !== 'object') continue;
         const cleanId = entry.id;
@@ -732,7 +748,7 @@ function collectPublicCast(state, world = null) {
             sprite: entry.sprite || '',
             tags: Array.isArray(entry.tags) ? entry.tags : [],
             kind: 'cast',
-            side: entry.side || 'ally',
+            side: entry.side || (entry.disposition === 'hostile' ? 'enemy' : 'ally'),
         });
     }
     return out;
@@ -872,7 +888,7 @@ export function matchCampaignArt({
     const actorFocus = {};
     if (useArtPacks && !own) {
         for (const member of collectPublicParty(state)) {
-            if (member.portrait || member.portraitUrl) continue;
+            if (hasRealActorArt(member)) continue;
             const match = matchActorSprite({
                 actor: member,
                 descriptor,
@@ -887,7 +903,7 @@ export function matchCampaignArt({
             }
         }
         for (const npc of collectPublicCast(state, world)) {
-            if (npc.portrait || npc.sprite || npc.portraitUrl) continue;
+            if (hasRealActorArt(npc)) continue;
             const match = matchActorSprite({
                 actor: npc,
                 descriptor,
@@ -902,7 +918,7 @@ export function matchCampaignArt({
             }
         }
         for (const foe of collectPublicEnemies(state)) {
-            if (foe.portrait || foe.sprite) continue;
+            if (hasRealActorArt(foe)) continue;
             const match = matchActorSprite({
                 actor: foe,
                 descriptor,

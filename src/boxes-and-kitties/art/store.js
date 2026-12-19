@@ -560,9 +560,24 @@ export function deleteCampaignAsset(root, id, assetId) {
 export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearance = null, gm = null, assetsManifest = null }) {
     const slots = state?.assets ?? {};
     const location = state?.scene?.location;
-    const locSlot = location ? slots[`location:${location}`] : null;
-    const bgSlot = locSlot || slots.scene || null;
     const baseArt = art ?? {};
+    const useArtPacks = baseArt.useArtPacks !== false;
+    const isAutoRef = (ref) => Boolean(ref && (ref.auto || assetsManifest?.items?.[ref.assetId]?.auto));
+    const nextAssignedSlots = clone(slots);
+    const pickBgSlot = (key) => {
+        const ref = key ? slots[key] : null;
+        if (!ref) return null;
+        // Downloaded art pack backdrops win over automatic QIG drawings while
+        // 'Use downloaded art' is on; manual uploads and manual drawings still win.
+        if (useArtPacks && baseArt.sceneBgInstalled && isAutoRef(ref)) {
+            delete nextAssignedSlots[key];
+            return null;
+        }
+        return ref;
+    };
+    const locSlot = location ? pickBgSlot(`location:${location}`) : null;
+    const sceneSlot = pickBgSlot('scene');
+    const bgSlot = locSlot || sceneSlot || null;
     const baseFocal = baseArt.sceneBgFocal && typeof baseArt.sceneBgFocal === 'object'
         ? { x: clampFocal(baseArt.sceneBgFocal.x, 50), y: clampFocal(baseArt.sceneBgFocal.y, 50) }
         : { x: 50, y: 50 };
@@ -573,7 +588,7 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
         sceneBgFocal: bgSlot
             ? { x: clampFocal(bgSlot.focalX, 50), y: clampFocal(bgSlot.focalY, 50) }
             : baseFocal,
-        assignedSlots: clone(slots),
+        assignedSlots: nextAssignedSlots,
         actorSprites: { ...(baseArt.actorSprites ?? {}) },
         actorFocus: { ...(baseArt.actorFocus ?? {}) },
     };
@@ -606,6 +621,12 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
             continue;
         }
         if (slotKey.startsWith('party:') || slotKey.startsWith('cast:') || slotKey.startsWith('enemy:')) {
+            const parts = slotKey.split(':');
+            const baseActorSlot = parts.length >= 2 ? `${parts[0]}:${parts[1]}` : slotKey;
+            if (useArtPacks && baseArt.actorSprites?.[baseActorSlot] && isAutoRef(ref)) {
+                delete nextArt.assignedSlots[slotKey];
+                continue;
+            }
             nextArt.actorSprites[slotKey] = ref.url;
             if (ref.focalX !== undefined || ref.focalY !== undefined || ref.focal) {
                 nextArt.actorFocus[slotKey] = focusFromSlot(ref);
