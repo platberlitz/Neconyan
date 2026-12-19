@@ -32,6 +32,39 @@ const WORDS = {
     locals: [{ name: 'Old Shen', role: 'lantern maker' }, { name: 'Lady Wen', role: 'harbour official' }],
 };
 
+const WORLDGEN_REPLIES = {
+    'Write the world core': {
+        digest: 'Smugglers move contraband under Lantern Pier while the lantern bells draw the watch away.',
+        places: ['Lantern Pier', 'Customs House', 'Chiwang Terrace', 'Feiyun Slope', 'Yujing Dock', 'Jade Store'],
+        acts: [1, 2, 3].map(n => ({ title: `Night ${n}`, goal: `Trace the lantern crates ${n}`, beats: ['A crate leaks oil', 'A tally goes missing', 'A signal flares'] })),
+    },
+    'Name and describe the six people': {
+        people: ['Old Shen', 'Lady Wen', 'Clerk Bao', 'Ferryman Lin', 'Guard Hui', 'Tallyman Zhou'].map(name => ({ name, role: 'harbour local', secret: 'Saw the false seal.' })),
+    },
+    'Name the things': { items: Array.from({ length: 14 }, (_, i) => `Harbour seal ${i + 1}`) },
+    'five ways': { actions: ['Cut the crane rope', 'Sound the customs bell', 'Expose the forged manifest', 'Block the lower sluice', 'Call the Millelith watch'] },
+    'how each ending reads': { endings: [1, 2, 3, 4].map(n => ({ title: `Lantern Dawn ${n}`, epilogue: 'The harbour lights settle over quiet water.' })) },
+    'complication card': { cards: Array.from({ length: 10 }, (_, i) => ({ title: `Harbour Snag ${i + 1}`, mustDepict: 'Lantern smoke drifts across the pier.' })) },
+    'what the player can try at each place': { places: Array.from({ length: 6 }, () => ({ actions: Array.from({ length: 5 }, (_, i) => `Check the manifest ${i + 1}`) })) },
+    'Name and set each battle': [
+        ' title=Ambush Under Lantern Pier | prompt=Smugglers step out between the wet pilings. | foes=Crate Boss, Pier Runner',
+        '2 | title=Customs Yard Scuffle | prompt=Lantern thieves bar the warehouse gate. | foes=Ledger Bruiser, Pier Runner',
+        '3. | **title**=Barge Showdown | prompt=The smuggling skiff casts off in the mist. | foes=Dock Lookout',
+    ].join('\n'),
+    'Describe each kind of foe': Array.from({ length: 6 }, (_, i) => `${i ? `${i + 1} |` : ''} look=Oiled cloak and brass hook, smuggler ${i + 1}. | weak=ranged, divine, melee | resist=ranged, intimidate`).join('\n'),
+};
+
+function worldgenReply(body, prompt) {
+    const prefill = body.messages?.at(-1)?.role === 'assistant' ? String(body.messages.at(-1)?.content || '') : '';
+    for (const [marker, value] of Object.entries(WORLDGEN_REPLIES)) {
+        if (!prompt.includes(marker)) continue;
+        if (typeof value === 'string') return reply(body, value);
+        const json = JSON.stringify(value);
+        return reply(body, prefill.trim().startsWith('{') ? json.slice(1) : json);
+    }
+    return null;
+}
+
 function promptOf(body) {
     return (body.messages || []).map(message => String(message?.content || '')).join('\n');
 }
@@ -93,9 +126,13 @@ for (const device of ['phone', 'desktop']) {
         const briefs = [];
         app.provider.mode.reply = body => {
             const prompt = promptOf(body);
-            if (!prompt.includes('from the player\'s brief')) return reply(body, 'not json');
-            briefs.push(body);
-            return reply(body, JSON.stringify(WORDS));
+            if (prompt.includes('from the player\'s brief')) {
+                briefs.push(body);
+                return reply(body, JSON.stringify(WORDS));
+            }
+            const worldPart = worldgenReply(body, prompt);
+            if (worldPart) return worldPart;
+            return reply(body, '@narrate: Paper lanterns float above Lantern Pier while harbour bells ring out over the water.');
         };
 
         await openMode(page);
@@ -144,7 +181,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${PANEL} .bk-cast-large-warn`)).toBeVisible();
         await press(page, rowOf(EXTRA).locator('.bk-cast-role-toggle'), phone);
         await expect(rowOf(EXTRA).locator('.bk-cast-role-toggle')).toHaveText('Guest');
-        await expect(page.locator(`${PANEL} .bk-cast-large-warn`)).toHaveCount(0);
+        await expect(page.locator(`${PANEL} .bk-cast-large-warn`)).toBeHidden();
         expect(await layoutProblems(page)).toEqual([]);
         await page.evaluate(() => document.querySelector('#bk-root .bk-srp-extras')?.scrollIntoView({ block: 'start' }));
         await screenshot(page, info, `${device}-surprise-brief-setup`);
@@ -214,3 +251,85 @@ for (const device of ['phone', 'desktop']) {
         expect(errors).toEqual([]);
     });
 }
+
+test('Invalid custom-world generation shows a recoverable error, stops polling and avoids stock fallback', async ({ app }) => {
+    test.setTimeout(180000);
+    const { account, page } = await openAccount(app, {
+        phone: true,
+        activeConnection: true,
+        configureSettings: saved => {
+            saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+            saved.oai_settings.openai_max_tokens = 300;
+        },
+    });
+    const errors = [];
+    page.on('pageerror', error => errors.push(String(error?.message || error)));
+
+    let draftId = '';
+    let draftPollCount = 0;
+    page.on('request', req => {
+        const pathname = new URL(req.url()).pathname;
+        const match = pathname.match(/^\/api\/boxes-and-kitties\/drafts\/([^/]+)$/);
+        if (match && req.method() === 'GET') {
+            draftId = match[1];
+            draftPollCount += 1;
+        }
+    });
+
+    let allowValidWorldgen = false;
+    app.provider.mode.reply = body => {
+        const prompt = promptOf(body);
+        if (prompt.includes('from the player\'s brief')) return reply(body, JSON.stringify(WORDS));
+        if (!allowValidWorldgen) return reply(body, 'not json');
+        const worldPart = worldgenReply(body, prompt);
+        if (worldPart) return worldPart;
+        return reply(body, '@narrate: Paper lanterns float above Lantern Pier while harbour bells ring out over the water.');
+    };
+
+    await openMode(page);
+    await press(page, page.locator(`${ROOT} .bk-new-game`), true);
+    await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+    await press(page, page.locator(`${GALLERY} .bk-gm-tab[data-bk-scn-tab='surprise']`), true);
+    await expect(page.locator(PANEL)).toBeVisible();
+    await page.locator(`${PANEL} [data-bk-surprise-instructions]`).fill(BRIEF);
+    await expect(page.locator(`${PANEL} [data-bk-surprise-genre]`)).toHaveValue('custom');
+    await press(page, page.locator(`${PANEL} .bk-srp-draw`), true);
+    await expect(page.locator(`${PANEL} .bk-srp-card .bk-scn-title`)).toHaveText(WORDS.title, { timeout: 60000 });
+
+    await goToSetupStep(page, 'character', true);
+    await page.locator('#bk-setup-name').fill('Lin Qiao');
+    await goToSetupStep(page, 'terms', true);
+    await press(page, page.locator('#bk-setup-accept'), true);
+
+    const begin = page.locator(`${ROOT} .bk-begin`);
+    await press(page, begin, true);
+
+    // Invalid worldgen must show a visible error alert and re-enable Begin rather than polling forever.
+    const alert = page.locator(`${ROOT} .bk-setup-step > .bk-error[role="alert"]`);
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(alert).not.toBeEmpty();
+    await expect(begin).toBeEnabled({ timeout: 15000 });
+
+    // Confirm draft polling stopped cleanly.
+    const countAfterError = draftPollCount;
+    await page.waitForTimeout(2500);
+    expect(draftPollCount).toBe(countAfterError);
+
+    // Confirm the server draft recorded worldFailed with no stock fallback.
+    expect(draftId).not.toBe('');
+    const draftRes = await account.context.request.get(`/api/boxes-and-kitties/drafts/${encodeURIComponent(draftId)}`, {
+        headers: account.headers,
+    });
+    expect(draftRes.ok()).toBe(true);
+    const draftBody = await draftRes.json();
+    expect(draftBody.draft.worldReady).toBe(false);
+    expect(draftBody.draft.worldFailed).toBeTruthy();
+    expect(draftBody.draft.stockUsed ?? []).toEqual([]);
+
+    // Recover by returning valid world parts and pressing Begin again.
+    allowValidWorldgen = true;
+    await press(page, begin, true);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 90000 });
+    await waitForChoices(page);
+    expect(errors).toEqual([]);
+});
