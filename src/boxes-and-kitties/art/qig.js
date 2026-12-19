@@ -15,7 +15,7 @@ import { notePortrait, personaDetail } from '../personas.js';
 import { readSafeCastCard } from '../cast-library.js';
 import { sanitiseText } from '../prompts/sanitise.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
-import { isSlotCoveredByArtPacks, resolveArtDataRoot } from './packs.js';
+import { HOME_CHAR_IMG_DIR, isSlotCoveredByArtPacks, resolveArtDataRoot } from './packs.js';
 import { slotKey, writtenSince } from './revisions.js';
 import { supportsQuickImageEditing } from '../../generation/quick-image-gen-edit.js';
 import { assertQuickImageGenConfigured } from '../../generation/quick-image-gen-config.js';
@@ -818,10 +818,7 @@ function readGmReferenceBytes(root, gm) {
     if (!gm || typeof gm !== 'object') return null;
     if (isHouseGmIdentity(gm)) {
         const candidates = gm.id === 'mecha-kris'
-            ? [
-                path.resolve('public/img/neconyan-assistant/mecha-kris/mecha-kris-home-neutral.webp'),
-                path.resolve('public/img/boxes-and-kitties/core/gm-mecha-kris-neutral.webp'),
-            ]
+            ? [path.join(HOME_CHAR_IMG_DIR, 'mecha-kris', 'expressions', 'neutral.webp')]
             : [path.resolve(`public/img/boxes-and-kitties/core/gm-${gm.id}-neutral.webp`)];
         for (const candidate of candidates) {
             try {

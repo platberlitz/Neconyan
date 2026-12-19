@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { applyCampaignAssetOverrides, isBundledGm, subjectIdForSlot } from '../src/boxes-and-kitties/art/store.js';
-import { prepareCampaignQigRequest } from '../src/boxes-and-kitties/art/qig.js';
+import { hasGmReferenceBytes, prepareCampaignQigRequest } from '../src/boxes-and-kitties/art/qig.js';
 import { openingArtJobs } from '../src/boxes-and-kitties/service.js';
 
 const SHIPPED = Object.freeze({
@@ -95,6 +95,12 @@ describe('Boxes & Kitties art identity', () => {
         }
         const custom = openingArtJobs({ gm: true }, { campaign: { frozen: { gm: { id: 'gm-abc', kind: 'custom' } } } });
         assert.deepEqual(custom, [{ kind: 'sprite', slot: 'gm:neutral', cutout: true, autoAssign: true }]);
+    });
+
+    it('gives every house GM a real identity reference for generated scenes', () => {
+        for (const id of ['beau', 'bella', 'mecha-kris']) {
+            for (const kind of ['house', 'bundled']) assert.equal(hasGmReferenceBytes('/nowhere', { id, kind }), true, `${id} (${kind})`);
+        }
     });
 
     it('rejects an auto-assigned sprite that names no subject', () => {
