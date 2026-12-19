@@ -48,7 +48,7 @@ import {
     strictReplySanitizerOverrides,
     stripForeignPortraitUrls,
 } from '../public/scripts/neconyan-conversation/reply-sanitizer.js';
-import { CONVERSATION_SAFE_TOAST_OPTIONS, escapeToastText } from '../public/scripts/neconyan-conversation/toast-options.js';
+import { CONVERSATION_SAFE_TOAST_OPTIONS } from '../public/scripts/neconyan-conversation/toast-options.js';
 
 const BUDGET_MS = 50;
 const SPACES = ' '.repeat(20000);
@@ -399,9 +399,11 @@ describe('Catelier regex preview and agent rules', () => {
 describe('Conversation toasts', () => {
     test('dynamic toasts escape their text', () => {
         expect(CONVERSATION_SAFE_TOAST_OPTIONS).toEqual({ escapeHtml: true });
-        expect(escapeToastText('<img src=x onerror=alert(1)>&')).toBe('&lt;img src=x onerror=alert(1)&gt;&amp;');
         expect(source('neconyan-conversation/chrome.js')).toMatch(/Schedule generated for \$\{character\.name\}\.`, '', SAFE_TOAST_OPTIONS/);
-        expect(source('neconyan-conversation/roleplay-workflows.js')).toContain('escapeToastText(notice.message)');
+        // The app escapes every toast by default, so notices pass plain text and are never escaped twice.
+        expect(readFileSync(new URL('../public/script.js', import.meta.url), 'utf8')).toMatch(/toastr\.options = \{[^}]*escapeHtml: true,/s);
+        expect(source('neconyan-conversation/roleplay-workflows.js')).toContain('globalThis.toastr?.error?.(notice.message, notice.title)');
+        expect(source('neconyan-conversation/roleplay-workflows.js')).not.toMatch(/escapeToastText|&amp;/);
     });
 });
 

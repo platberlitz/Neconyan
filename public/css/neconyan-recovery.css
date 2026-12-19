@@ -1,0 +1,422 @@
+/* Repair transferred data: selective review of changed files (Settings > Account & data > Import & Restore). */
+
+#sb-roleplay-recovery .sb-recovery-review {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+#sb-roleplay-recovery .sb-recovery-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+#sb-roleplay-recovery .sb-recovery-progress progress {
+    width: 100%;
+    height: 8px;
+    accent-color: var(--neco-ginger);
+}
+
+#sb-roleplay-recovery .sb-recovery-progress-label,
+#sb-roleplay-recovery .sb-recovery-hint,
+#sb-roleplay-recovery .sb-recovery-context,
+#sb-roleplay-recovery .sb-recovery-detail {
+    color: var(--neco-muted);
+    font-size: 0.9em;
+}
+
+#sb-roleplay-recovery .sb-recovery-status {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+#sb-roleplay-recovery .sb-recovery-status:empty {
+    display: none;
+}
+
+#sb-roleplay-recovery .sb-recovery-status[data-tone='error'] {
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--sb-danger, var(--neco-ginger)) 60%, var(--neco-border));
+    background: color-mix(in srgb, var(--sb-danger, var(--neco-ginger)) 12%, var(--neco-surface));
+}
+
+#sb-roleplay-recovery .sb-recovery-results,
+#sb-roleplay-recovery .sb-recovery-done {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+#sb-roleplay-recovery .sb-recovery-heading,
+#sb-roleplay-recovery .sb-recovery-subheading {
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 1em;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--neco-ink);
+}
+
+#sb-roleplay-recovery .sb-recovery-heading:focus-visible,
+#sb-roleplay-recovery .sb-recovery-confirm-title:focus-visible,
+#sb-roleplay-recovery .sb-recovery-done-title:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+
+#sb-roleplay-recovery p.sb-recovery-summary,
+#sb-roleplay-recovery p.sb-recovery-hint,
+#sb-roleplay-recovery p.sb-recovery-note,
+#sb-roleplay-recovery p.sb-recovery-path {
+    margin: 0;
+}
+
+#sb-roleplay-recovery p.sb-recovery-summary,
+#sb-roleplay-recovery p.sb-recovery-note {
+    opacity: 1;
+}
+
+#sb-roleplay-recovery .sb-recovery-note {
+    padding: 8px 12px;
+    border-radius: 8px;
+    border-inline-start: 3px solid var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 10%, var(--neco-surface));
+}
+
+#sb-roleplay-recovery .sb-recovery-group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#sb-roleplay-recovery .sb-recovery-legend {
+    padding: 0;
+    margin-bottom: 4px;
+    font-weight: 600;
+    color: var(--neco-ink);
+}
+
+#sb-roleplay-recovery .sb-recovery-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+#sb-roleplay-recovery .sb-recovery-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding-inline: 4px 8px;
+    cursor: pointer;
+}
+
+#sb-roleplay-recovery .sb-recovery-search {
+    flex: 1 1 180px;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+}
+
+#sb-roleplay-recovery .sb-recovery-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#sb-roleplay-recovery .sb-recovery-filter {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--neco-border);
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    font: inherit;
+    cursor: pointer;
+}
+
+#sb-roleplay-recovery .sb-recovery-filter:hover {
+    border-color: var(--neco-ginger-hover);
+}
+
+#sb-roleplay-recovery .sb-recovery-filter[aria-pressed='true'] {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+#sb-roleplay-recovery .sb-recovery-filter:focus-visible,
+#sb-roleplay-recovery .sb-recovery-pick:has(input:focus-visible),
+#sb-roleplay-recovery .sb-recovery-all:has(input:focus-visible) {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+
+#sb-roleplay-recovery .sb-recovery-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: min(60vh, 560px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+#sb-roleplay-recovery .sb-recovery-attention-list {
+    max-height: min(45vh, 420px);
+}
+
+#sb-roleplay-recovery .sb-recovery-row {
+    min-width: 0;
+    border-radius: 8px;
+    border: 1px solid var(--neco-border);
+    background: var(--neco-surface);
+}
+
+#sb-roleplay-recovery .sb-recovery-pick {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: inherit;
+    cursor: pointer;
+}
+
+#sb-roleplay-recovery .sb-recovery-pick input,
+#sb-roleplay-recovery .sb-recovery-all input {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    accent-color: var(--neco-ginger);
+    cursor: pointer;
+}
+
+#sb-roleplay-recovery .sb-recovery-row:has(input:checked) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 8%, var(--neco-surface));
+}
+
+#sb-roleplay-recovery .sb-recovery-row[data-stale='true'] {
+    border-style: dashed;
+}
+
+#sb-roleplay-recovery .sb-recovery-row-attention {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border-inline-start: 3px solid var(--sb-danger, var(--neco-ginger));
+}
+
+#sb-roleplay-recovery .sb-recovery-row-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+#sb-roleplay-recovery .sb-recovery-row-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+#sb-roleplay-recovery .sb-recovery-name {
+    font-weight: 600;
+    color: var(--neco-ink);
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+#sb-roleplay-recovery .sb-recovery-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--neco-border);
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+    font-size: 0.8em;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+#sb-roleplay-recovery .sb-recovery-chip-problem {
+    border-color: color-mix(in srgb, var(--sb-danger, var(--neco-ginger)) 60%, var(--neco-border));
+    background: color-mix(in srgb, var(--sb-danger, var(--neco-ginger)) 14%, var(--neco-raised));
+}
+
+#sb-roleplay-recovery .sb-recovery-reason {
+    color: var(--neco-ink);
+}
+
+#sb-roleplay-recovery .sb-recovery-step {
+    color: var(--neco-ink);
+    font-size: 0.9em;
+}
+
+#sb-roleplay-recovery .sb-recovery-detail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    min-width: 0;
+}
+
+#sb-roleplay-recovery .sb-recovery-file,
+#sb-roleplay-recovery .sb-recovery-path {
+    font-family: var(--monoFontFamily, monospace);
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+}
+
+#sb-roleplay-recovery .sb-recovery-more {
+    align-self: flex-start;
+}
+
+#sb-roleplay-recovery .sb-recovery-attention {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#sb-roleplay-recovery .sb-recovery-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--neco-border);
+    background: var(--neco-raised);
+}
+
+#sb-roleplay-recovery .sb-recovery-tally {
+    font-weight: 600;
+    color: var(--neco-ink);
+}
+
+#sb-roleplay-recovery .sb-recovery-confirm,
+#sb-roleplay-recovery .sb-recovery-done {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 8%, var(--neco-surface));
+}
+
+#sb-roleplay-recovery .sb-recovery-names {
+    margin: 0;
+    padding-inline-start: 18px;
+}
+
+#sb-roleplay-recovery .sb-recovery-confirm-actions .menu_button,
+#sb-roleplay-recovery .sb-recovery-done .menu_button {
+    min-width: 120px;
+}
+
+#sb-roleplay-recovery .sb-recovery-fallback {
+    border-top: 1px solid var(--neco-border);
+    padding-top: 8px;
+}
+
+#sb-roleplay-recovery .sb-recovery-fallback[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#sb-roleplay-recovery .sb-recovery-fallback-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--neco-ink);
+    border-radius: 6px;
+    list-style: none;
+}
+
+#sb-roleplay-recovery .sb-recovery-fallback-summary::-webkit-details-marker {
+    display: none;
+}
+
+#sb-roleplay-recovery .sb-recovery-fallback-summary::after {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-inline-end: 8px;
+    border-right: 2px solid var(--neco-muted);
+    border-bottom: 2px solid var(--neco-muted);
+    rotate: 45deg;
+}
+
+#sb-roleplay-recovery .sb-recovery-fallback[open] > .sb-recovery-fallback-summary::after {
+    rotate: -135deg;
+}
+
+#sb-roleplay-recovery .sb-recovery-fallback-summary:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+
+@container (max-width: 520px) {
+    #sb-roleplay-recovery .sb-recovery-tools {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #sb-roleplay-recovery .sb-recovery-search {
+        flex-basis: auto;
+    }
+
+    #sb-roleplay-recovery .sb-recovery-filters > .sb-recovery-filter {
+        flex: 1 1 0;
+    }
+
+    #sb-roleplay-recovery .sb-recovery-footer {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #sb-roleplay-recovery .sb-recovery-actions > .menu_button,
+    #sb-roleplay-recovery .sb-recovery-footer > .menu_button,
+    #sb-roleplay-recovery .sb-recovery-confirm-actions > .menu_button,
+    #sb-roleplay-recovery .sb-recovery-done .sb-import-action-row > .menu_button {
+        width: 100%;
+        justify-content: center;
+    }
+}

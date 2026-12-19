@@ -11,6 +11,11 @@ const STORAGE_TERMS = /\b(protected|evidence|transaction|reconcile|receipt|candi
 
 const REPAIR_TRANSFERRED_DATA = () => t`This chat's saved files need recovery. Open Settings → Account & data → Import & Restore → Repair transferred data.`;
 
+/** Whether a notice sends the reader to the transferred-data repair, so its toast can offer the review directly. */
+export function needsTransferredDataRepair(notice) {
+    return String(notice?.message ?? '').includes(REPAIR_TRANSFERRED_DATA());
+}
+
 /**
  * A saved file differs from the record Neconyan keeps of it, usually because it was edited or copied outside the app.
  * Trying again cannot fix that, unlike a chat that moved on while the reply was running.

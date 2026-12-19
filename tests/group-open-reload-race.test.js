@@ -88,7 +88,7 @@ function setup() {
             const id = loadedIds.get(records);
             return holds.has(`proof:${id}`) ? pause('proof', id) : null;
         },
-        roleplayLoadErrorMessage: error => String(error), humanizedDateTime: () => 'fresh-chat',
+        roleplayLoadErrorMessage: error => String(error), offerRoleplayRecovery: () => false, humanizedDateTime: () => 'fresh-chat',
         chatElement: { find: () => ({ remove() { visibleMessages = []; } }) },
         ensureMessageMediaIsArray() {}, importPresenceRecords() {},
         printMessages: async () => { visibleMessages = messages(); },

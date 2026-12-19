@@ -2292,7 +2292,7 @@ describe('an image refusal on the solo and group routes', () => {
                 'The chat changed while the reply was being written, so the reply was not saved. Try again.', 'Reply failed'],
             // A file edited outside Neconyan cannot be fixed by trying again.
             [{ state: 'failed', error: { message: 'A protected Roleplay resource changed.', code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'protected-file', status: 409 } },
-                'This chat\'s saved files need recovery. Open Settings → Account &amp; data → Import &amp; Restore → Repair transferred data.', 'Reply failed'],
+                'This chat\'s saved files need recovery. Open Settings → Account & data → Import & Restore → Repair transferred data.', 'Reply failed'],
             [{ state: 'interrupted', error: { message: 'The candidate is not owned by this accepted workflow.', code: 'SOMETHING_NEW', status: 409 } },
                 'The reply could not be finished, and nothing in your chat was changed. Try again.', 'Reply interrupted'],
             // Plain server wording is kept as it is.
@@ -2307,7 +2307,11 @@ describe('an image refusal on the solo and group routes', () => {
             await observers.get('job-1').onSnapshot(snapshot);
             await pending;
             expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
-            expect(globalThis.toastr.error).toHaveBeenCalledWith(message, title);
+            expect(globalThis.toastr.error.mock.calls[0].slice(0, 2)).toEqual([message, title]);
+            // Only the transferred-data notice stays up, so its Review changed files button can be reached.
+            const options = globalThis.toastr.error.mock.calls[0][2];
+            const sticky = options ? { timeOut: options.timeOut, extendedTimeOut: options.extendedTimeOut, closeButton: options.closeButton } : null;
+            expect(sticky).toEqual(message.includes('Repair transferred data') ? { timeOut: 0, extendedTimeOut: 0, closeButton: true } : null);
         }
         expect(warn).toHaveBeenCalledWith('[Roleplay] Reply ended:', { state: 'failed', code: 'ROLEPLAY_STORE_FULL', message: 'Protected Roleplay evidence has no room for another transaction.' });
         // A refused request uses the same wording.
