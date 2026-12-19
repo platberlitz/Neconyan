@@ -1,5 +1,5 @@
 import { button, h, icon } from '../ui.js';
-import { SPEECH_HELP, SPEECH_MAX_CHARS, checkSpeech, speechLeft } from '../shared/speech.js';
+import { SPEECH_HELP, checkSpeech, speechLeft } from '../shared/speech.js';
 
 const PILL_LABEL = 'Add a spoken line';
 const FLAGGED_NUDGE = 'The Game Master raises an eyebrow at that line. You can still say it.';
@@ -19,6 +19,7 @@ export function spokenLine(speaker, line) {
 
 function leftText(value) {
     const left = speechLeft(value);
+    if (left < 0) return `${-left} over`;
     return left === 1 ? '1 left' : `${left} left`;
 }
 
@@ -28,7 +29,6 @@ export function speechField({ value, onDone, onCancel, onState }) {
         type: 'text',
         id: 'bk-say-input',
         class: 'bk-say-input',
-        maxlength: String(SPEECH_MAX_CHARS),
         enterkeyhint: 'done',
         autocomplete: 'off',
         spellcheck: 'true',

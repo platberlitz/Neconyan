@@ -123,7 +123,7 @@ import freeActionAdjudicateModule, { freeActionScene } from './modules/free-acti
 import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
 import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, puzzleDraftModule, stockPlayPuzzle } from './modules/puzzle-draft.js';
 import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
-import { sheetSummary } from './prompts/context.js';
+import { personaFor, sheetSummary, wholeStoryText } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -2891,6 +2891,8 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
     const command = (state, game, input, loaded) => {
         const result = tm.choose(state, { ...game, freeActionAdjudication: adjudication }, talkSeq(loaded, input));
         job = canWrite ? talkReplyJob(state, result) : null;
+        // The person answers the hero the player made: the whole persona and its notes go along.
+        if (job) job.ctx.persona = personaFor(state, null, readPersona(loaded.dir));
         if (job) talkReplies.set(key, job);
         return result;
     };
@@ -3127,7 +3129,7 @@ function draftPlayPuzzle(root, id) {
     const promise = talkModelStep(root, id, 'turnChecks', async (jobContext, narrator) => {
         const step = await runBkModelStep(jobContext, {
             module: puzzleDraftModule,
-            ctx: { plan, world, title: loaded.campaign.title ?? '', summary: loaded.state.summary?.text ?? '' },
+            ctx: { plan, world, title: loaded.campaign.title ?? '', summary: wholeStoryText(loaded.state), persona: personaFor(loaded.state, world, readPersona(loaded.dir)) },
             binding: narrator.binding,
             generate: narrator.generate,
             namespace: `bk-puzzle-draft:${id}:${plan.id}`,

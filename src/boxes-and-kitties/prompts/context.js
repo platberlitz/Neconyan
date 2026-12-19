@@ -10,7 +10,7 @@ import { normaliseStorySettings } from './story-controls.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
 import { selectPromptGuests } from '../store/cast.js';
-import { storyTurnText } from '../store/story-so-far.js';
+import { storyNames, storyTurnText } from '../store/story-so-far.js';
 import { isCustomWorld } from '../genres.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { resolveSceneCast } from '../scene-cast.js';
@@ -377,6 +377,16 @@ function actText(state, world) {
  * The Story so far: the folded summary of turns that left the kept window,
  * then every kept turn older than the recent ones, oldest first.
  */
+/** The whole story to date: the rolling Story so far, then every turn still kept. */
+export function wholeStoryText(state) {
+    const names = storyNames(state);
+    const through = Number(state?.summary?.throughTurn) || 0;
+    const turns = (state?.turns ?? []).filter(turn => (Number(turn?.n) || 0) > through);
+    return [String(state?.summary?.text ?? '').trim(), ...turns.map(turn => storyTurnText(turn, names))]
+        .filter(Boolean)
+        .join('\n\n');
+}
+
 function storySoFar(state, names) {
     const through = Number(state?.summary?.throughTurn) || 0;
     const turns = (state?.turns ?? []).slice(0, -RECENT_TURNS).filter(turn => (Number(turn?.n) || 0) > through);

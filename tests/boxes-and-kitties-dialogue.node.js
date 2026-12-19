@@ -15,13 +15,15 @@ import {
     offerTopics,
     startPatience,
     talkCards,
+    talkSummary,
+    TALK_REPLY_MAX,
 } from '../src/boxes-and-kitties/rules/dialogue.js';
 import { puzzleAuthorEvents } from '../src/boxes-and-kitties/rules/puzzles.js';
 import { PATIENCE, TALK_COSTS, TOPICS_OFFERED_MAX } from '../src/boxes-and-kitties/rules/tables/adventure-v1.js';
 import { actOnItem } from '../src/boxes-and-kitties/rules/items.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { checkReply, cleanReply, DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from '../src/boxes-and-kitties/modules/dialogue-reply.js';
-import { PUZZLE_DRAFT_TIMEOUT_MS } from '../src/boxes-and-kitties/modules/puzzle-draft.js';
+import { PUZZLE_DRAFT_TIMEOUT_MS, puzzleDraftModule } from '../src/boxes-and-kitties/modules/puzzle-draft.js';
 import { DEFAULT_ATTEMPT_TIMEOUT_MS } from '../src/boxes-and-kitties/jobs.js';
 import freeActionAdjudicateModule from '../src/boxes-and-kitties/modules/free-action-adjudicate.js';
 import { BK_OUTPUT_FLOOR } from '../src/boxes-and-kitties/run-step.js';
@@ -272,13 +274,44 @@ describe('Boxes & Kitties conversations', () => {
         assert.equal(dialogueReplyModule.role, 'story');
         assert.equal(cleanReply('<think>plan</think>@say ada (wary): "Fine \u2014 ask, then."'), 'Fine, ask, then.');
         assert.deepEqual(checkReply('You rolled well, so I will tell you.', {}), ['game_terms']);
-        assert.deepEqual(checkReply('x'.repeat(601), {}), ['too_long']);
+        assert.deepEqual(checkReply('x'.repeat(601), {}), [], 'a reply past the old 600 characters lands whole');
+        assert.deepEqual(checkReply('x'.repeat(TALK_REPLY_MAX + 1), {}), ['too_long']);
         assert.deepEqual(checkReply('Bring me the Mended stair key.', { secrets: ['Mended stair key'] }), ['gives_away']);
         assert.deepEqual(checkReply('Bring me proof.', { secrets: ['Mended stair key'] }), []);
         assert.equal(dialogueReplyModule.fallback({ gist: 'The gist.' }), 'The gist.');
         const built = dialogueReplyModule.buildMessages({ name: 'Ada Marsh', role: 'harbourmaster', disposition: -1, place: 'Harbour office', line: 'Ask Ada', gist: 'She shrugs.', outcome: null });
         assert.match(built.messages[1].content, /Mood towards the hero: wary/);
         assert.doesNotMatch(JSON.stringify(built), /\u2014/);
+    });
+
+    it('keeps a long typed line, every exchange and every reply whole for the narrator', () => {
+        const { game, state } = startTalk('martin');
+        const long = `I lean on the counter and ask what is going on round here, ${'and I keep talking about the bell and the tide '.repeat(8)}TYPED-TAIL`;
+        assert.ok(long.length > 200);
+        const named = play(state, { ...game, freeActionAdjudication: { topic: 'ask-here' } }, { freeAction: long });
+        assert.equal(eventOf(named.result.events, 'dialogue.line').data.typed, long);
+        assert.equal(named.state.adventure.talk.log.at(-1).typed, long);
+        // More exchanges than the old twelve-entry log stay on the record.
+        const extra = Array.from({ length: 14 }, (_, index) => ({ type: 'dialogue.line', turn: named.state.turn, data: { topic: `chat-${index}`, kind: 'banter', label: `Line ${index} LINE-${index}-END`, cost: 0, opens: [], closes: [], once: false } }));
+        const chatty = commit(named.state, extra, game);
+        assert.equal(chatty.adventure.talk.log.length, named.state.adventure.talk.log.length + 14);
+        const summary = talkSummary({ npc: 'martin', reason: 'left', exchanges: chatty.adventure.talk.log.length, log: [...chatty.adventure.talk.log.slice(0, -1), { ...chatty.adventure.talk.log.at(-1), reply: `${'He talks on and on. '.repeat(20)}REPLY-TAIL` }] }, 'Martin Crane');
+        for (const marker of ['TYPED-TAIL', 'LINE-0-END', 'LINE-13-END', 'REPLY-TAIL']) assert.ok(summary.includes(marker), marker);
+    });
+
+    it('sends the whole persona and every Scenario Note to talk replies and play leads', () => {
+        const persona = {
+            name: 'Pip',
+            role: 'scout',
+            description: `${'Pip keeps a careful map of every alley and rooftop. '.repeat(120)}PERSONA-TAIL`,
+            notes: [{ name: 'Old debts', text: `${'Pip owes the harbourmaster a favour. '.repeat(40)}NOTE-TAIL` }],
+        };
+        const talkReply = dialogueReplyModule.buildMessages({ name: 'Ada Marsh', role: 'harbourmaster', disposition: 0, place: 'Harbour office', line: 'Ask Ada', gist: 'She shrugs.', outcome: null, persona });
+        const talkText = JSON.stringify(talkReply.messages);
+        assert.ok(talkText.includes('PERSONA-TAIL') && talkText.includes('NOTE-TAIL'));
+        const lead = puzzleDraftModule.buildMessages({ plan: { act: 1, places: [{ name: 'Quay' }], pattern: 'fetch', holders: [], patterns: [] }, world: { npcs: [], places: [] }, title: 'The Lantern Below', summary: `${'Turn 1 (Quay): the bell rang. '.repeat(200)}STORY-TAIL`, persona });
+        const leadText = JSON.stringify(lead.messages);
+        for (const marker of ['PERSONA-TAIL', 'NOTE-TAIL', 'STORY-TAIL']) assert.ok(leadText.includes(marker), marker);
     });
 
     it('matches a typed line by the id the Adjudicator names, else by keys, else a stock line for one patience', () => {

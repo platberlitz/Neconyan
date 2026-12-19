@@ -9,8 +9,9 @@ export const MAX_REROLLS_PER_TURN = 1;
 // INV-19: spoken dialogue is speech only, capped in characters.
 export const SPEECH_MAX_CHARS = 280;
 
-// Free-action text cap on POST /choose.
-export const FREE_ACTION_MAX_CHARS = 400;
+// Free-action text cap on POST /choose (was 400). The composer shows the count
+// and refuses a longer move in words instead of cutting it.
+export const FREE_ACTION_MAX_CHARS = 2000;
 
 export const ROLL_DOMAIN = 'bk-roll/1';
 export const CHAIN_DOMAIN = 'bk-chain/1';

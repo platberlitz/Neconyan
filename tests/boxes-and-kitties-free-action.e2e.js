@@ -164,7 +164,8 @@ test('phone unified Act or speak sheet commits grounded actions, triggers GM Cal
 
     const input = sheet.locator('#bk-free-action-input');
     await expect(input).toBeFocused();
-    await expect(input).toHaveAttribute('maxlength', '400');
+    // No maxlength: a browser would cut pasted text silently.
+    await expect(input).not.toHaveAttribute('maxlength');
     expect(parseFloat(await input.evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
 
     // Keyboard rises: host shifts modal above the keyboard.
@@ -180,7 +181,14 @@ test('phone unified Act or speak sheet commits grounded actions, triggers GM Cal
     const groundedAction = 'I crouch beside the damp cellar latch and inspect its rusted pins.';
     await input.fill(groundedAction);
     await expect(sheet.locator('#bk-free-action-reason')).toBeHidden();
-    await expect(sheet.locator('.bk-free-action-count')).toHaveText(`${groundedAction.length} / 400`);
+    const tooLong = 'I climb '.repeat(251);
+    await input.fill(tooLong);
+    await expect(input).toHaveValue(tooLong);
+    await expect(sheet.locator('#bk-free-action-reason')).toContainText('Keep your move to 2,000 characters or fewer.');
+    await expect(submit).toBeDisabled();
+    await input.fill(groundedAction);
+    await expect(sheet.locator('#bk-free-action-reason')).toBeHidden();
+    await expect(sheet.locator('.bk-free-action-count')).toHaveText(`${groundedAction.length} / 2000`);
     await expect(submit).toBeEnabled();
     await screenshot(page, info, 'phone-act-or-speak-sheet');
 

@@ -1,7 +1,7 @@
 import { button, h, icon } from '../ui.js';
 import { createSpeech, speechField } from './speech.js';
 
-export const FREE_ACTION_MAX_CHARS = 400;
+export const FREE_ACTION_MAX_CHARS = 2000;
 
 const ACT_SPEAK_LABEL = 'Act or speak';
 const OWN_ACTION_LABEL = 'Own action';
@@ -13,7 +13,7 @@ function checkFreeAction(raw) {
         return { ok: false, empty: true, text: '', reason: 'Describe what your character attempts.' };
     }
     if (text.length > FREE_ACTION_MAX_CHARS) {
-        return { ok: false, empty: false, text, reason: 'Keep your move under 400 characters.' };
+        return { ok: false, empty: false, text, reason: 'Keep your move to 2,000 characters or fewer.' };
     }
     return { ok: true, empty: false, text, reason: '' };
 }
@@ -39,7 +39,7 @@ function freeActionField({ value, multiline = false, disabled = false, onSubmit,
     const inputAttrs = {
         id: 'bk-free-action-input',
         class: multiline ? 'bk-free-action-input bk-free-action-textarea' : 'bk-free-action-input',
-        maxlength: String(FREE_ACTION_MAX_CHARS),
+        // No maxlength: a browser cuts pasted text silently; the count and reason say when it is too long.
         autocomplete: 'off',
         spellcheck: 'true',
         'aria-label': 'Write your own action',

@@ -68,7 +68,13 @@ test('a phone player adds a spoken line from a sheet above the keyboard', async 
     await expect(input).toBeFocused();
     expect(await page.locator(`${ROOT} input#bk-say-input`).count()).toBe(1);
     expect(parseFloat(await input.evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
-    await expect(input).toHaveAttribute('maxlength', '280');
+    // No maxlength: a pasted long line is kept and the count says how far over it is.
+    await expect(input).not.toHaveAttribute('maxlength');
+    await input.fill('a'.repeat(285));
+    await expect(input).toHaveValue('a'.repeat(285));
+    await expect(sheet.locator('.bk-say-count')).toHaveText('5 over');
+    await expect(sheet.locator('#bk-say-reason')).toContainText('Keep it to 280 characters.');
+    await input.fill('');
     await expect(input).toHaveAttribute('enterkeyhint', 'done');
     // The plaques cannot be pressed while the sheet is open.
     expect(await page.evaluate(() => {

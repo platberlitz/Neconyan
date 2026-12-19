@@ -141,6 +141,14 @@ function scenarioNotesBlock(persona, slice) {
     return block('# Scenario Notes', notes.map(note => dataBlock('scenario-note', note.text, { name: note.name })).join('\n'));
 }
 
+/**
+ * The whole player character and every Scenario Note for prompts written
+ * outside compilePrompt (talk replies, play leads), as untrusted data.
+ */
+export function personaBlocks(persona) {
+    return [playerBlock(persona, 'full'), scenarioNotesBlock(persona, 'full')].filter(Boolean).join('\n\n');
+}
+
 function voiceBlock(gm, genreId, style, prefixMode) {
     const sheet = gm?.voiceSheet ?? PLAIN_VOICE;
     const policy = houseVoicePolicy(gm);

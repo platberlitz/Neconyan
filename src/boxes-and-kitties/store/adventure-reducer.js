@@ -85,8 +85,6 @@ export function talkRolled(state, data) {
     return state;
 }
 
-const TALK_LOG_MAX = 12;
-
 /** The item uses and the conversation of a turn, moved onto its narrated record. */
 export function closeAdventureTurn(state) {
     const adventure = state.adventure;
@@ -246,7 +244,8 @@ export const ADVENTURE_HANDLERS = {
             cost: Number.isInteger(data.cost) ? data.cost : 0,
             reply: null,
             outcome: null,
-        }].slice(-TALK_LOG_MAX);
+            ...(text(data.typed) ? { typed: String(data.typed) } : {}),
+        }];
         return state;
     },
     'dialogue.replied'(state, data) {

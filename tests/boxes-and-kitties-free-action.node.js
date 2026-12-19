@@ -138,7 +138,7 @@ function makeBattleState({ tierId = 'alley-cat', frame = 'fight', genreId = 'fan
 
 describe('Boxes & Kitties free-action guard (Tier 1)', () => {
     it('exports updated constants and hard rules summary without legacy no-free-actions wording', () => {
-        assert.equal(FREE_ACTION_MAX_CHARS, 400);
+        assert.equal(FREE_ACTION_MAX_CHARS, 2000);
         const ids = HARD_RULES_SUMMARY.map(entry => entry.id);
         assert.ok(ids.includes('fair-free-actions'));
         assert.ok(ids.includes('speech-never-overrides-dice'));

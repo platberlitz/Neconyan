@@ -20,13 +20,16 @@ import { signatureFor } from './signature.js';
 import { partialCost, sealChoice, stakeCost } from './stakes.js';
 import { EDGE_KEEP, PATIENCE, TALK_COSTS, TOPICS_OFFERED_MAX } from './tables/adventure-v1.js';
 import { CONSUMABLES, DISPOSITION_MIN, SKILLS, TIERS } from './tables/v1.js';
+import { FREE_ACTION_MAX_CHARS } from './constants.js';
 
 export const DIALOGUE_SCHEMA = 'bk.dialogue/1';
 // At most this many people get a chip on the Talk row.
 export const TALK_ROW_MAX = 3;
 export const TALK_LABEL = Object.freeze({ min: 12, max: 140 });
 export const TALK_GIST_MAX = 280;
-export const TALK_REPLY_MAX = 600;
+// A runaway guard for a written reply (was 600): the prompt asks for a few
+// short sentences, and a longer reply in the person's voice still lands whole.
+export const TALK_REPLY_MAX = 4000;
 export const TALK_END_REASONS = Object.freeze(['left', 'patience', 'solved']);
 // A typed line that matches nothing costs what a wrong Show costs.
 export const MUDDLE_COST = TALK_COSTS['show-wrong'];
@@ -595,7 +598,7 @@ export function talkExchange(state, game, topic, { card = null, choiceId = null,
         closes: list(topic.closes),
         once: topic.once !== false,
         ...(choiceId ? { choiceId } : {}),
-        ...(typed ? { typed: String(typed).slice(0, 200) } : {}),
+        ...(typed ? { typed: String(typed).slice(0, FREE_ACTION_MAX_CHARS) } : {}),
     });
     const events = [lineEvent];
     let rolled = null;
@@ -668,7 +671,7 @@ function muddle(state, game, typed) {
     const talk = state.adventure.talk;
     const text = pick(MUDDLES, state, npcName(game.world, talk.npc));
     const events = [
-        event('dialogue.line', state.turn, { topic: 'muddle', kind: 'muddle', label: '', cost: MUDDLE_COST, opens: [], closes: [], once: false, typed: String(typed).slice(0, 200) }),
+        event('dialogue.line', state.turn, { topic: 'muddle', kind: 'muddle', label: '', cost: MUDDLE_COST, opens: [], closes: [], once: false, typed: String(typed).slice(0, FREE_ACTION_MAX_CHARS) }),
         event('dialogue.replied', state.turn, { topic: 'muddle', text, source: 'gist', exchange: talk.exchange + 1 }),
     ];
     const closed = closeOrOffer(events, applyPreview(state, events, game.at), game);
@@ -758,7 +761,7 @@ export function talkDuplicate(state, body) {
     const talk = state?.adventure?.talk;
     const last = state?.adventure?.lastTalk;
     const choiceId = typeof body?.choiceId === 'string' ? body.choiceId : null;
-    const typed = typeof body?.freeAction === 'string' ? body.freeAction.trim().slice(0, 200) : '';
+    const typed = typeof body?.freeAction === 'string' ? body.freeAction.trim().slice(0, FREE_ACTION_MAX_CHARS) : '';
     if (talk) return Boolean((choiceId && talk.lastChoiceId === choiceId) || (typed && talk.lastTyped === typed));
     if (!last || state.phase === 'awaiting-choice') return false;
     return Boolean((choiceId && last.lastChoiceId === choiceId) || (typed && last.lastTyped === typed));
@@ -796,14 +799,17 @@ export function talkSecrets(state) {
 /** One line for the narrator: who was talked to, what was said, how it ended. */
 export function talkSummary(lastTalk, name = lastTalk?.npc) {
     if (!lastTalk?.npc) return '';
-    const said = list(lastTalk.log).slice(-6).map(entry => {
-        const asked = entry.label
-            ? `You: '${clip(entry.label, 100)}'`
-            : entry.kind === 'muddle' ? 'You said something they did not follow' : `You tried to ${entry.kind} them something`;
-        const answer = entry.reply ? ` Reply: '${clip(entry.reply, 160)}'` : '';
+    // Every exchange, whole: the narrator retells the talk it was given.
+    const said = list(lastTalk.log).map(entry => {
+        const typedWords = entry.typed ? clip(entry.typed, Infinity) : '';
+        const asked = typedWords
+            ? `You: '${typedWords}'${entry.label ? ` (meaning: ${clip(entry.label, Infinity)})` : entry.kind === 'muddle' ? ', which they did not follow' : ''}`
+            : entry.label ? `You: '${clip(entry.label, Infinity)}'`
+                : entry.kind === 'muddle' ? 'You said something they did not follow' : `You tried to ${entry.kind} them something`;
+        const answer = entry.reply ? ` Reply: '${clip(entry.reply, Infinity)}'` : '';
         return `${asked}${entry.outcome ? ` (${entry.outcome.toLowerCase()})` : ''}.${answer}`;
     });
     const why = { left: 'you said goodbye', patience: `${name} ran out of patience`, solved: 'it settled what you came for' }[lastTalk.reason] ?? 'it ended';
     const count = lastTalk.exchanges === 1 ? '1 exchange' : `${lastTalk.exchanges} exchanges`;
-    return clip(`You talked with ${name} (${count}; ${why}). ${said.join(' ')}`, 900);
+    return clip(`You talked with ${name} (${count}; ${why}). ${said.join(' ')}`, Infinity);
 }

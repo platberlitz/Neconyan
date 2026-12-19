@@ -15,6 +15,7 @@ import { askDecision, untrusted } from './decision.js';
 import { stripKaomoji } from './prompts/house-voice.js';
 import { renderVoiceSheet } from './prompts/voice.js';
 import { tacticCandidates } from './rules/battle-ai.js';
+import { FREE_ACTION_MAX_CHARS } from './rules/constants.js';
 import { standing } from './rules/battle-math.js';
 import { SKILLS } from './rules/tables/v1.js';
 
@@ -178,7 +179,7 @@ export function narrationState(ctx, text) {
         // The newest part of the Story so far: what the narration could contradict.
         ctx?.history?.summary ? untrusted('ESTABLISHED', String(ctx.history.summary).slice(-ESTABLISHED_TAIL_CHARS), ESTABLISHED_TAIL_CHARS) : '',
         ctx?.spoken ? untrusted('SPOKEN LINE', ctx.spoken, 300) : '',
-        freeRaw ? untrusted('PLAYER FREE ACTION', freeRaw, 400) : '',
+        freeRaw ? untrusted('PLAYER FREE ACTION', freeRaw, FREE_ACTION_MAX_CHARS) : '',
         untrusted('NARRATION', text, 2400),
     ]);
 }
@@ -396,11 +397,11 @@ export async function guardFreeAction(decision, {
     const state = lines([
         `MODE: ${mode}`,
         `SCENE: ${String(sceneTitle || '(untitled)').slice(0, 120)}`,
-        `OWNED ITEMS: ${inventory.length ? inventory.slice(0, 12).join(', ') : 'none'}`,
-        `OWNED POWERS: ${powers.length ? powers.slice(0, 10).join(', ') : 'none'}`,
-        `PRESENT NPCS: ${npcs.length ? npcs.slice(0, 10).join(', ') : 'none'}`,
-        foes.length ? `STANDING FOES: ${foes.slice(0, 8).join(', ')}` : '',
-        untrusted('PLAYER FREE ACTION', raw, 400),
+        `OWNED ITEMS: ${inventory.length ? inventory.join(', ') : 'none'}`,
+        `OWNED POWERS: ${powers.length ? powers.join(', ') : 'none'}`,
+        `PRESENT NPCS: ${npcs.length ? npcs.join(', ') : 'none'}`,
+        foes.length ? `STANDING FOES: ${foes.join(', ')}` : '',
+        untrusted('PLAYER FREE ACTION', raw, FREE_ACTION_MAX_CHARS),
     ]);
     const reply = await askDecision('J13', { decision, state, questions: J13_FREE_ACTION_QUESTIONS, signal, limit });
     if (!reply.ok) return { freeAction: raw, status: 'unchecked', flags: [], creativeTactic: false };
