@@ -130,34 +130,34 @@
       {
         "id": "gm-beau-grim",
         "file": "gm-beau-grim.webp",
-        "w": 512,
-        "h": 768,
-        "bytes": 40456,
-        "sha256": "5880871a4d62c126a4c7eb70f81272311c58aa245f615c30fb1a39c096da0bec"
+        "w": 803,
+        "h": 1205,
+        "bytes": 58654,
+        "sha256": "ae4e57b79de74a32c032548183f6d46c68e84400c12a38c3161a03ad98641e3f"
       },
       {
         "id": "gm-beau-neutral",
         "file": "gm-beau-neutral.webp",
-        "w": 512,
-        "h": 768,
-        "bytes": 40896,
-        "sha256": "65d7f77e50d7466654bfbf814d0f71c1c23f3c7e6b8bdbccb700b62a4c8cc789"
+        "w": 803,
+        "h": 1205,
+        "bytes": 59982,
+        "sha256": "b1ec3d9ed4e281ffb6a8e1321356b0dab51ab028fa5b75ab4d4f0e90ee349a89"
       },
       {
         "id": "gm-beau-pleased",
         "file": "gm-beau-pleased.webp",
-        "w": 512,
-        "h": 768,
-        "bytes": 40624,
-        "sha256": "566080d30f3fa73b7199ea1d6f0a838542739b360d23479e6bdc3815b0886b08"
+        "w": 803,
+        "h": 1205,
+        "bytes": 60602,
+        "sha256": "f19a7a72679e282af0903833fdc95b0cc9cbbf62e191351550d3efa4ad2973e2"
       },
       {
         "id": "gm-beau-worried",
         "file": "gm-beau-worried.webp",
-        "w": 512,
-        "h": 768,
-        "bytes": 35446,
-        "sha256": "2c1168efd08f3027445cace6a7f17b35b497586acb2f914471917dc86b889a45"
+        "w": 803,
+        "h": 1205,
+        "bytes": 53268,
+        "sha256": "9535435c5597a89932e847957203bd6e52e3e8d444e308e49711d13c776e55df"
       },
       {
         "id": "gm-bella-grim",
@@ -8772,10 +8772,10 @@
       "file": "gm-beau-neutral.webp",
       "coreFile": "gm-beau-neutral.webp",
       "core": {
-        "w": 512,
-        "h": 768,
-        "bytes": 40896,
-        "sha256": "65d7f77e50d7466654bfbf814d0f71c1c23f3c7e6b8bdbccb700b62a4c8cc789"
+        "w": 803,
+        "h": 1205,
+        "bytes": 59982,
+        "sha256": "b1ec3d9ed4e281ffb6a8e1321356b0dab51ab028fa5b75ab4d4f0e90ee349a89"
       },
       "renditions": [],
       "w": 512,
@@ -8837,10 +8837,10 @@
       "file": "gm-beau-pleased.webp",
       "coreFile": "gm-beau-pleased.webp",
       "core": {
-        "w": 512,
-        "h": 768,
-        "bytes": 40624,
-        "sha256": "566080d30f3fa73b7199ea1d6f0a838542739b360d23479e6bdc3815b0886b08"
+        "w": 803,
+        "h": 1205,
+        "bytes": 60602,
+        "sha256": "f19a7a72679e282af0903833fdc95b0cc9cbbf62e191351550d3efa4ad2973e2"
       },
       "renditions": [],
       "w": 512,
@@ -9001,10 +9001,10 @@
       "file": "gm-beau-worried.webp",
       "coreFile": "gm-beau-worried.webp",
       "core": {
-        "w": 512,
-        "h": 768,
-        "bytes": 35446,
-        "sha256": "2c1168efd08f3027445cace6a7f17b35b497586acb2f914471917dc86b889a45"
+        "w": 803,
+        "h": 1205,
+        "bytes": 53268,
+        "sha256": "9535435c5597a89932e847957203bd6e52e3e8d444e308e49711d13c776e55df"
       },
       "renditions": [],
       "w": 512,
@@ -9165,10 +9165,10 @@
       "file": "gm-beau-grim.webp",
       "coreFile": "gm-beau-grim.webp",
       "core": {
-        "w": 512,
-        "h": 768,
-        "bytes": 40456,
-        "sha256": "5880871a4d62c126a4c7eb70f81272311c58aa245f615c30fb1a39c096da0bec"
+        "w": 803,
+        "h": 1205,
+        "bytes": 58654,
+        "sha256": "ae4e57b79de74a32c032548183f6d46c68e84400c12a38c3161a03ad98641e3f"
       },
       "renditions": [],
       "w": 512,

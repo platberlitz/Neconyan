@@ -401,7 +401,7 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
     await openMode(page);
     await assertAllVisibleImagesHealthy('Hall');
 
-    // Verify upgraded core GM sprites (512x768) and core backgrounds (1280x720) served live.
+    // Verify core GM sprites (Beau at his original 803x1205, Bella 512x768) and core backgrounds (1280x720) served live.
     const coreDims = await page.evaluate(async () => {
         const probe = src => new Promise((resolve, reject) => {
             const img = new window.Image();
@@ -416,7 +416,7 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
             probe('img/boxes-and-kitties/core/bg-cm-tea-shop.webp'),
         ]);
     });
-    expect(coreDims[0]).toMatchObject({ w: 512, h: 768 });
+    expect(coreDims[0]).toMatchObject({ w: 803, h: 1205 });
     expect(coreDims[1]).toMatchObject({ w: 512, h: 768 });
     expect(coreDims[2]).toMatchObject({ w: 1280, h: 720 });
     expect(coreDims[3]).toMatchObject({ w: 1280, h: 720 });
@@ -486,15 +486,15 @@ test('images load cleanly without distortion or clipping across Hall, Setup, Tab
     expect(fitX).toBeGreaterThanOrEqual(30);
     expect(fitX).toBeLessThanOrEqual(70);
     expect(fitY).toBeLessThanOrEqual(30);
-    expect(medallionCheck.natW).toBe(512);
-    expect(medallionCheck.natH).toBe(768);
+    expect(medallionCheck.natW).toBe(803);
+    expect(medallionCheck.natH).toBe(1205);
 
     // 5. Table Studio (zero 404 preview sprite!)
     await openStudioFromTable(page, true);
     await assertAllVisibleImagesHealthy('Table Studio');
     const studioSpriteLoaded = await page.evaluate(() => {
         const actorImg = document.querySelector('#bk-root .bk-studio-actor-img');
-        return Boolean(actorImg && actorImg.complete && actorImg.naturalWidth === 512 && actorImg.naturalHeight === 768);
+        return Boolean(actorImg && actorImg.complete && actorImg.naturalWidth === 803 && actorImg.naturalHeight === 1205);
     });
     expect(studioSpriteLoaded).toBe(true);
 
