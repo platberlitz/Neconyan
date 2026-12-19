@@ -10,12 +10,16 @@ import { normaliseStorySettings } from './story-controls.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
 import { selectPromptGuests } from '../store/cast.js';
+import { storyTurnText } from '../store/story-so-far.js';
 import { isCustomWorld } from '../genres.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { resolveSceneCast } from '../scene-cast.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
-const RECENT_TURNS = 2;
+// Whole recent turns sent as they were told; older ones reach the prompt
+// through the Story so far, so continuity survives past the kept window.
+const RECENT_TURNS = 8;
+const LORE_SCAN_TURNS = 2;
 
 function humanise(key) {
     return String(key ?? 'item').replace(/[-_]+/g, ' ').trim();
@@ -218,7 +222,7 @@ function avatarText(state, world) {
     const avatar = state?.avatar;
     if (!avatar) return '';
     if (avatar.alive === false) return `The Game Master's character, ${avatar.name}, is dead. ${avatar.name} does not speak or act.`;
-    const known = avatarKnows(state, world).map(fact => fact.text).filter(Boolean).slice(-6);
+    const known = avatarKnows(state, world).map(fact => fact.text).filter(Boolean);
     return [
         `The Game Master's character: ${avatar.name} (speaker id ${avatar.id}), travelling with the player character.`,
         `${avatar.name} knows only what the player character has seen or learned${known.length ? `: ${known.join(' ')}` : '.'}`,
@@ -312,7 +316,7 @@ function sceneText(state, world, pcName = '', mains = [], cast = null) {
     if (mains.length) lines.push(`Main characters with you: ${mains.map(main => `${main.name} (speaker id ${main.id})`).join('; ')}`);
     if (pcName) lines.push(`Player character: ${pcName} (speaker id pc)`);
     const facts = (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean);
-    if (facts.length) lines.push(`Known so far: ${facts.slice(-6).join(' ')}`);
+    if (facts.length) lines.push(`Known so far: ${facts.join(' ')}`);
     const leads = leadsText(state);
     if (leads) lines.push(leads);
     const avatar = avatarText(state, world);
@@ -329,7 +333,7 @@ function foundLeads(state) {
  * with what moved this turn. An unsolved step's answer is never given.
  */
 export function leadsText(state) {
-    const entries = foundLeads(state).slice(0, 4);
+    const entries = foundLeads(state);
     if (!entries.length) return '';
     const lines = entries.map(entry => {
         const steps = Array.isArray(entry.def.steps) ? entry.def.steps : [];
@@ -361,12 +365,24 @@ export function leadsNet(state) {
 function actText(state, world) {
     const act = (world?.sealed?.acts ?? []).find(entry => entry.n === state?.act);
     if (!act) return '';
-    const beats = (Array.isArray(act.beats) ? act.beats : []).filter(Boolean).slice(0, 4);
+    const beats = (Array.isArray(act.beats) ? act.beats : []).filter(Boolean);
     return [
         `Act ${act.n}${act.title ? `: ${act.title}` : ''}`,
         act.goal ? `Goal: ${act.goal}` : '',
         beats.length ? `Beats to move towards: ${beats.join(' / ')}` : '',
     ].filter(Boolean).join('\n');
+}
+
+/**
+ * The Story so far: the folded summary of turns that left the kept window,
+ * then every kept turn older than the recent ones, oldest first.
+ */
+function storySoFar(state, names) {
+    const through = Number(state?.summary?.throughTurn) || 0;
+    const turns = (state?.turns ?? []).slice(0, -RECENT_TURNS).filter(turn => (Number(turn?.n) || 0) > through);
+    return [String(state?.summary?.text ?? '').trim(), ...turns.map(turn => storyTurnText(turn, names))]
+        .filter(Boolean)
+        .join('\n\n');
 }
 
 function recentTurns(state, names) {
@@ -385,7 +401,7 @@ function recentTurns(state, names) {
  */
 export function loreScanText(state, world, { spokenLinesWakeLore = true } = {}) {
     const cast = castById(world);
-    const parts = (state?.turns ?? []).slice(-RECENT_TURNS).map(turn => String(turn.narration ?? ''));
+    const parts = (state?.turns ?? []).slice(-LORE_SCAN_TURNS).map(turn => String(turn.narration ?? ''));
     if (state?.scene?.location) parts.push(locationName(world, state.scene.location));
     for (const tag of Array.isArray(state?.scene?.tags) ? state.scene.tags : []) parts.push(String(tag));
     for (const id of state?.scene?.npcsPresent ?? []) parts.push(cast.get(id)?.name ?? state?.npcs?.[id]?.name ?? humanise(id));
@@ -545,7 +561,8 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         speakerAliases: { ...mainAliases, ...personaAliases, ...(avatarInfo.speakerAliases ?? {}) },
         sceneCast,
         history: {
-            summary: state?.summary?.text ?? '',
+            summary: storySoFar(state, names),
+            journal: (state?.journal ?? []).map(String).filter(line => line.trim()),
             recent,
             scene: sceneLine,
             act: actText(state, world),
@@ -590,8 +607,6 @@ export function turnContext(loaded, ruling, template) {
         ...(leadsNet(state) ? { leads: leadsNet(state) } : {}),
     };
 }
-
-const BATTLE_PREVIOUS_CHARS = 600;
 
 /** Speaker ids for battle actors: a member speaks as their cast entry, a foe by its actor id. */
 function battleSpeakerId(state, actor) {
@@ -680,7 +695,7 @@ export function battleContext(loaded, round, template) {
             skillLabel: null,
             mustShow: [],
             battle: round.report,
-            previous: String(round.previous ?? '').slice(0, BATTLE_PREVIOUS_CHARS),
+            previous: String(round.previous ?? ''),
             roster: rosterFor(round.actors ?? [], speakerIds, pcName),
             sheet: sheetSummary(state),
         },

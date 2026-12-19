@@ -115,7 +115,7 @@ describe('compilePrompt layers', () => {
             summary: ['L0', 'L3b', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
             worldgen: ['L0', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L1', 'L6'],
             'gm-voice': ['L0', 'L4', 'L1', 'L6'],
-            surprise: ['L0', 'L5d', 'L3b', 'L1', 'L6'],
+            surprise: ['L0', 'L5d', 'L3b', 'L4', 'L1', 'L6'],
             'pc-card': ['L0', 'L3b', 'L1', 'L6'],
             'pc-suggest': ['L0', 'L5d', 'L3b', 'L1', 'L6'],
             'setup-field': ['L0', 'L5d', 'L1', 'L6'],
@@ -305,7 +305,7 @@ describe('Standard prose craft, grounded prose, banned names and context-scaled 
 });
 
 describe('budget trimming', () => {
-    it('trims lore, web, older turns, the summary and the player card in that order', () => {
+    it('trims lore, web, the oldest story, then older turns, and never the persona', () => {
         const long = 'Words about the town and its bells. '.repeat(60);
         const compiled = compile('narration', {
             evidence: {
@@ -316,13 +316,34 @@ describe('budget trimming', () => {
             persona: { ...PERSONA, description: `${long}\n${long}\n${long}` },
             budget: 1400,
         });
-        expect(compiled.trimmed.slice(0, 4)).toEqual(['lore', 'lore', 'web', 'recent-turn']);
-        expect(compiled.trimmed).toContain('summary');
+        expect(compiled.trimmed.slice(0, 4)).toEqual(['lore', 'lore', 'web', 'summary']);
+        expect(compiled.trimmed).not.toContain('player-card');
+        const player = compiled.layers.find(layer => layer.id === 'L3b');
+        expect(player.chars).toBeGreaterThan(long.length * 3);
         const text = allText(compiled);
         expect(text).toContain('# RULING');
         expect(text).toContain('# MUST SHOW');
         expect(text).toContain('# Your task');
         expect(text).toContain('# Remember');
+    });
+
+    it('sends the Story so far and journal, dropping the oldest entries first with a visible note', () => {
+        const turns = Array.from({ length: 12 }, (_, i) => `Turn ${i + 1} (The quay): ${'Salt and bells. '.repeat(30)}STORY-${i + 1}-END`);
+        const history = { summary: turns.join('\n\n'), journal: ['The ferryman owes Pip a favour.'], recent: ['Turn 13: The bell rang.'], scene: 'Location: The quay' };
+        const whole = compile('narration', { history, limits: { context: 1_000_000 } });
+        const wholeText = allText(whole);
+        expect(wholeText).toContain('# Story so far');
+        expect(wholeText).toContain('STORY-1-END');
+        expect(wholeText).toContain('STORY-12-END');
+        expect(wholeText).toContain('The ferryman owes Pip a favour.');
+        expect(whole.trimmed).not.toContain('summary');
+        const tight = compile('narration', { history, limits: { context: 1_000_000 }, budget: whole.tokens - 300 });
+        const tightText = allText(tight);
+        expect(tight.trimmed).toContain('summary');
+        expect(tightText).not.toContain('STORY-1-END');
+        expect(tightText).toContain('STORY-12-END');
+        expect(tightText).toContain('Turn 13: The bell rang.');
+        expect(tightText).toMatch(/\(The \d+ oldest entries were left out to fit this model's context window\.\)/);
     });
 
     it('drops the lowest scored lore first', () => {

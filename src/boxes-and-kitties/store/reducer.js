@@ -10,6 +10,7 @@ import { nextParticipation } from '../scene-cast.js';
 import { applyRegisterEvent, emptyCampaignRegister, REGISTER_EVENT_TYPES } from '../rules/register.js';
 import { ADVENTURE_HANDLERS, closeAdventureTurn, spendPrimed, talkRolled } from './adventure-reducer.js';
 import { isEventType } from './event-types.js';
+import { foldTurns, storyNames } from './story-so-far.js';
 import { StoreError } from './paths.js';
 
 export const STATE_SCHEMA = 'bk.state/1';
@@ -360,7 +361,8 @@ const HANDLERS = {
             ...adventureTurn,
         });
         if (state.turns.length > RECENT_TURNS_KEPT) {
-            state.turns.splice(0, state.turns.length - RECENT_TURNS_KEPT);
+            const leaving = state.turns.splice(0, state.turns.length - RECENT_TURNS_KEPT);
+            state.summary = foldTurns(state.summary, leaving, storyNames(state));
         }
         state.turnSets = [];
         state.current = null;

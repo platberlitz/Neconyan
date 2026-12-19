@@ -18,6 +18,9 @@ import { tacticCandidates } from './rules/battle-ai.js';
 import { standing } from './rules/battle-math.js';
 import { SKILLS } from './rules/tables/v1.js';
 
+// The classifier sees a bounded state; it reads the latest established story.
+const ESTABLISHED_TAIL_CHARS = 2400;
+
 function lines(parts) {
     return parts.filter(part => part !== null && part !== undefined && part !== '').join('\n');
 }
@@ -172,7 +175,8 @@ export function narrationState(ctx, text) {
             ? 'PERSONA VOICE: full character. The Game Master may write the player character\'s dialogue, movement and thoughts, but never a new choice, roll, success, cost or move to a new place.'
             : ctx?.writeForPlayer ? 'PERSONA VOICE: on. The Game Master may write short spoken lines and small physical reactions for the player character.' : '',
         ruling.battle ? untrusted('BATTLE ROUND', ruling.battle, 1200) : '',
-        ctx?.history?.summary ? untrusted('ESTABLISHED', ctx.history.summary, 800) : '',
+        // The newest part of the Story so far: what the narration could contradict.
+        ctx?.history?.summary ? untrusted('ESTABLISHED', String(ctx.history.summary).slice(-ESTABLISHED_TAIL_CHARS), ESTABLISHED_TAIL_CHARS) : '',
         ctx?.spoken ? untrusted('SPOKEN LINE', ctx.spoken, 300) : '',
         freeRaw ? untrusted('PLAYER FREE ACTION', freeRaw, 400) : '',
         untrusted('NARRATION', text, 2400),

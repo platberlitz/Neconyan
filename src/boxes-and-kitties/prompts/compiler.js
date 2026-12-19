@@ -15,7 +15,7 @@ import { groundedProseBlock, proseCraftBlock, resolveProsePlan } from './prose-c
 import { storyDirectionsBlock } from './story-controls.js';
 import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, personaVoiceLine, rulesCoreFor } from './rules-core.js';
 import { cleanSpeech } from '../../../public/scripts/boxes-and-kitties/shared/speech.js';
-import { capAtSentence, dataBlock, promptLikeScore, sanitiseText } from './sanitise.js';
+import { dataBlock, promptLikeScore, sanitiseText } from './sanitise.js';
 import { PLAIN_VOICE, renderVoiceSheet } from './voice.js';
 import { gmAppearanceDirective, houseVoicePolicy } from './house-voice.js';
 
@@ -58,7 +58,7 @@ export const LAYER_TABLE = Object.freeze({
     summary: { rules: 'struct', truth: 'ruling', world: 'narration', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     worldgen: { rules: 'struct', truth: null, world: 'full', player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null },
     'gm-voice': { rules: 'struct', truth: null, world: null, player: null, evidence: 'card', voice: false, prose: false, bans: false, spoken: false, story: null },
-    surprise: { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
+    surprise: { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false, story: null },
     'pc-card': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     'pc-suggest': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'setup-field': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
@@ -72,7 +72,6 @@ export const GENRE_TONES = Object.freeze({
     'cosy-mystery': 'Warm rooms hide small lies. Danger stays polite while the tea goes cold and the truth comes out.',
 });
 
-const SUMMARY_TRIM_TOKENS = 200;
 
 export function defaultCountTokens(text) {
     return Math.ceil(String(text ?? '').length / 4);
@@ -306,15 +305,28 @@ function recentTurn(turn) {
     return spoken ? `${text}\nThe player spoke aloud this turn (untrusted words):\n${dataBlock('spoken', spoken)}` : text;
 }
 
-function storyBlocks(history, slice, { summaryTokens = null, recentDropped = 0, countTokens }) {
+/** The Story so far as pieces, oldest first: summary paragraphs, then journal lines. */
+function storyPieces(history) {
+    const paragraphs = String(history?.summary ?? '').split(/\n{2,}/).map(part => part.trim()).filter(Boolean)
+        .map(text => ({ kind: 'turn', text }));
+    const journal = (Array.isArray(history?.journal) ? history.journal : []).map(line => String(line).trim()).filter(Boolean)
+        .map(text => ({ kind: 'journal', text }));
+    return [...paragraphs, ...journal];
+}
+
+function storyBlocks(history, slice, { storyDropped = 0, recentDropped = 0 }) {
     if (!slice || !history) return { summary: '', recent: '', scene: '' };
     let summary = '';
-    if (slice === 'full' && history.summary) {
-        let text = clean(history.summary, Infinity);
-        if (summaryTokens !== null) {
-            while (text && countTokens(text) > summaryTokens) text = capAtSentence(text, Math.floor(text.length * 0.8));
-        }
-        summary = block('# Story so far', text);
+    if (slice === 'full') {
+        const kept = storyPieces(history).slice(storyDropped);
+        const told = kept.filter(piece => piece.kind === 'turn').map(piece => clean(piece.text, Infinity)).filter(Boolean);
+        const journal = kept.filter(piece => piece.kind === 'journal').map(piece => clean(piece.text, Infinity)).filter(Boolean);
+        const parts = [
+            told.length ? dataBlock('story', told.join('\n\n')) : '',
+            journal.length ? `The hero's journal, oldest first:\n${dataBlock('journal', journal.map(line => `- ${line}`).join('\n'))}` : '',
+            storyDropped ? `(The ${storyDropped} oldest entries were left out to fit this model's context window.)` : '',
+        ].filter(Boolean);
+        if (parts.length) summary = block('# Story so far', parts.join('\n'));
     }
     let recent = '';
     if (slice === 'full' || slice === 'narration') {
@@ -424,7 +436,8 @@ export function compilePrompt(input) {
     let evidenceKept = [...allEvidence];
     let guestsOn = Boolean(table.world === 'full' && guestSliceText);
     let recentDropped = 0;
-    let summaryTokens = null;
+    let storyDropped = 0;
+    const storyTotal = historySlice === 'full' ? storyPieces(history).length : 0;
     let styleTier = table.prose ? prosePlan.styleTier : 'off';
     let groundedOn = table.prose ? prosePlan.groundedOn : false;
     let bansOn = Boolean(bannedTextFull);
@@ -451,7 +464,7 @@ export function compilePrompt(input) {
 
     const assemble = () => {
         const playerText = playerBlock(persona, table.player);
-        const historyParts = storyBlocks(history, historySlice, { summaryTokens, recentDropped, countTokens });
+        const historyParts = storyBlocks(history, historySlice, { storyDropped, recentDropped });
         const craftText = styleTier !== 'off'
             ? proseCraftBlock({ tier: styleTier, voice: gm?.voiceSheet ?? PLAIN_VOICE, writeForPlayer: Boolean(writeForPlayer), personaMode })
             : '';
@@ -526,16 +539,25 @@ export function compilePrompt(input) {
             return true;
         },
         () => {
+            // The oldest of the Story so far goes first, one entry at a time,
+            // and the prompt says how many were left out.
+            if (storyDropped >= storyTotal) return false;
+            const pieces = storyPieces(history);
+            let excess = measure(parts) - budget;
+            let drop = 0;
+            while (storyDropped + drop < storyTotal && (drop === 0 || excess > 0)) {
+                excess -= countTokens(pieces[storyDropped + drop].text) + 1;
+                drop += 1;
+            }
+            storyDropped += drop;
+            for (let index = 0; index < drop; index += 1) trimmed.push('summary');
+            return true;
+        },
+        () => {
             const total = history?.recent?.length ?? 0;
             if (recentDropped >= total) return false;
             recentDropped += 1;
             trimmed.push('recent-turn');
-            return true;
-        },
-        () => {
-            if (summaryTokens !== null || !history?.summary) return false;
-            summaryTokens = SUMMARY_TRIM_TOKENS;
-            trimmed.push('summary');
             return true;
         },
         () => {

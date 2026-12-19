@@ -11,6 +11,7 @@ import { readLog, truncateTorn } from './events.js';
 import { readJson, writeJsonAtomic } from './files.js';
 import { StoreError, campaignFile } from './paths.js';
 import { STATE_SCHEMA, reduceAll } from './reducer.js';
+import { needsStoryBackfill } from './story-so-far.js';
 
 export { STATE_SCHEMA };
 
@@ -166,7 +167,9 @@ export function loadState(dir, campaignId, { repair = true } = {}) {
         // state.json is only a cache of the verified log: a damaged copy is rebuilt.
         if (error?.code !== 'bad_json') throw error;
     }
-    if (matchesLog(saved, log)) {
+    // A campaign saved before the Story so far was written is replayed once so
+    // the turns that left the kept window come back into it.
+    if (matchesLog(saved, log) && !needsStoryBackfill(saved, log.events)) {
         return { state: saved, log, rebuilt: false, truncated };
     }
     const state = reduceAll(log.events);
