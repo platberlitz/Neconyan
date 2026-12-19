@@ -7821,5 +7821,131 @@
                 "regenerate"
             ]
         }
+    },
+    {
+        "id": "tpl-group-scene-recap-companion",
+        "name": "Group Scene Recap",
+        "description": "Once each group turn ends, a short recap of who spoke, what they did, who heard a whisper and why the Scene Director chose them",
+        "icon": "fa-people-group",
+        "category": "companion",
+        "subcategory": "story-notes",
+        "tags": [
+            "group chat",
+            "recap",
+            "notes"
+        ],
+        "version": 1,
+        "author": "Neconyan",
+        "prompt": "Write a quick recap of the group turn that just finished, for the user to read at a glance.\n\n<group_turn>\nSpeakers in order: {{speakers}}\nWhispered to: {{whisperTargets}}\nScene Director's reason: {{directorReason}}\nLast speaker reached: {{isLastSpeaker}}\nUp next when the turn stopped: {{nextSpeaker}}\n</group_turn>\n\nGive one bullet per speaker, in speaking order: the character's name in bold, then what they said or did and who they spoke to, in one sentence.\nWhen Whispered to lists names, start with a line that reads Whisper: followed by those names, since only they heard this turn.\nWhen the Scene Director gave a reason, end with a line that starts with Director: and restates that reason in a few words.\nWhen Last speaker reached reads false, the turn stopped early: end with a line that starts with Stopped before: and names the speaker from Up next.\nWhen Speakers in order is empty, this is a one-on-one chat: recap the latest reply in two or three bullets.\nStick to what happened on the page and stay under 120 words.",
+        "phase": "post",
+        "execution": "companion",
+        "companion": {
+            "trigger": "auto",
+            "displayMode": "panel",
+            "format": "markdown",
+            "groupCadence": "turn",
+            "contextMessages": 12,
+            "includeCharacterCard": false,
+            "includePersona": false,
+            "includeWorldInfo": false,
+            "includeHistory": false,
+            "historyDepth": 1,
+            "feedback": {
+                "enabled": false,
+                "depth": 2
+            },
+            "batch": false,
+            "maxTokens": 64000,
+            "chatHistoryPlacement": "block"
+        },
+        "injection": {
+            "position": 0,
+            "depth": 4,
+            "role": 0,
+            "order": 100,
+            "scan": false
+        },
+        "postProcess": {
+            "enabled": false,
+            "type": "regex",
+            "regexFind": "",
+            "regexReplace": "",
+            "regexFlags": "g",
+            "appendText": "",
+            "extractPattern": "",
+            "extractVariable": ""
+        },
+        "enabled": false,
+        "conditions": {
+            "triggerKeywords": [],
+            "triggerProbability": 100,
+            "generationTypes": [
+                "normal",
+                "continue"
+            ]
+        }
+    },
+    {
+        "id": "tpl-group-spotlight-companion",
+        "name": "Group Spotlight",
+        "description": "Once each group turn ends, notes who has had the floor, who has gone quiet and who could speak next",
+        "icon": "fa-bullhorn",
+        "category": "companion",
+        "subcategory": "story-notes",
+        "tags": [
+            "group chat",
+            "spotlight",
+            "notes"
+        ],
+        "version": 1,
+        "author": "Neconyan",
+        "prompt": "Keep track of who has had the floor in this group chat, so the user can see who has gone quiet.\n\n<group_turn>\nMembers: {{groupNotMuted}}\nSpoke this turn: {{speakers}}\nWhispered to: {{whisperTargets}}\nScene Director's reason: {{directorReason}}\n</group_turn>\n\nRead the recent messages and your earlier notes, then write three short parts:\n- **Spoke this turn:** the names from Spoke this turn, in order.\n- **Quiet lately:** members from Members who have said little or nothing in the recent messages, each with a few words on what they last did.\n- **Bring in next:** one quiet member with a clear reason to speak, and that reason in one sentence taken from the scene.\nWhen Whispered to lists names, add that the rest of the group missed this turn.\nWhen Spoke this turn is empty, this is a one-on-one chat: write one line saying the spotlight note is meant for group chats.\nStay under 100 words.",
+        "phase": "post",
+        "execution": "companion",
+        "companion": {
+            "trigger": "auto",
+            "displayMode": "panel",
+            "format": "markdown",
+            "groupCadence": "turn",
+            "contextMessages": 20,
+            "includeCharacterCard": false,
+            "includePersona": false,
+            "includeWorldInfo": false,
+            "includeHistory": true,
+            "historyDepth": 2,
+            "feedback": {
+                "enabled": false,
+                "depth": 2
+            },
+            "batch": false,
+            "maxTokens": 64000,
+            "chatHistoryPlacement": "block"
+        },
+        "injection": {
+            "position": 0,
+            "depth": 4,
+            "role": 0,
+            "order": 100,
+            "scan": false
+        },
+        "postProcess": {
+            "enabled": false,
+            "type": "regex",
+            "regexFind": "",
+            "regexReplace": "",
+            "regexFlags": "g",
+            "appendText": "",
+            "extractPattern": "",
+            "extractVariable": ""
+        },
+        "enabled": false,
+        "conditions": {
+            "triggerKeywords": [],
+            "triggerProbability": 100,
+            "generationTypes": [
+                "normal",
+                "continue"
+            ]
+        }
     }
 ]

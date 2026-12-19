@@ -122,3 +122,36 @@ test('a whispered group turn is written by the server for the members the whispe
     assert.deepEqual(speaker.whisper, ['Nova']);
     assert.deepEqual(speaker.audience, { present: ['Nova.png', 'Other.png'], whisper_to: ['Nova.png'] });
 });
+
+function directed(t) {
+    const s = saved(t);
+    const group = path.join(s.dirs.groups, 'group.json');
+    fs.writeFileSync(group, JSON.stringify({ ...JSON.parse(fs.readFileSync(group, 'utf8')), activation_strategy: 4 }));
+    return s;
+}
+
+test('a Scene Director turn is accepted with the Director\'s note for every chosen speaker', async t => {
+    const s = directed(t);
+    for (const [index, directorReason] of [7, ['note'], 'x'.repeat(1001)].entries()) {
+        await assert.rejects(acceptRoleplayGroupTurn(s.request(), s.body({ key: `bad-director-${index}`, directorReason })),
+            error => error.status === 400, String(directorReason).slice(0, 20));
+    }
+    const job = getJob(s.dirs, (await acceptRoleplayGroupTurn(s.request(),
+        s.body({ key: 'director', directorReason: ' Other heard the question first. ' }))).jobId);
+    assert.equal(job.intent.request.group.directorReason, 'Other heard the question first.');
+    assert.deepEqual(job.intent.request.group.speakers.map(speaker => speaker.worldInfo.groupTurn.directorReason),
+        ['Other heard the question first.', 'Other heard the question first.']);
+    const b = directed(t);
+    const blank = getJob(b.dirs, (await acceptRoleplayGroupTurn(b.request(), b.body({ key: 'director-blank', directorReason: '  ' }))).jobId);
+    assert.equal(Object.hasOwn(blank.intent.request.group, 'directorReason'), false);
+});
+
+test('a group turn with a Narrator is accepted for the server and the Narrator keeps its role', async t => {
+    const s = saved(t);
+    const group = path.join(s.dirs.groups, 'group.json');
+    fs.writeFileSync(group, JSON.stringify({ ...JSON.parse(fs.readFileSync(group, 'utf8')), member_roles: { 'Other.png': 'narrator' } }));
+    const job = getJob(s.dirs, (await acceptRoleplayGroupTurn(s.request(), s.body({ key: 'narrator' }))).jobId);
+    assert.deepEqual(job.intent.request.group.speakers.map(speaker => [speaker.avatar, speaker.narrator ?? false]),
+        [['Other.png', true], ['Nova.png', false]]);
+    assert.equal(job.intent.request.group.speakers[0].worldInfo.groupTurn.narrator, true);
+});

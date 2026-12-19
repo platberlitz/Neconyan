@@ -36,6 +36,7 @@ import { activeRoleplayAuthorNote, isWorldInfoAuthorNoteActive, selectRoleplayPr
 import { evaluateCharacterPurrks } from '../purrks.js';
 import { blankUnheardGroupRecords, groupViewerMissedLines } from './roleplay-group-scene.js';
 import { groupSceneCardMembers } from '../../public/scripts/group-chat-visibility.js';
+import { MAX_DIRECTOR_REASON_LENGTH } from '../../public/scripts/group-chat-turn-state.js';
 import { getGroupScenario, resolveGroupScenario } from '../../public/scripts/group-chat-options.js';
 import { getCharacterChatName } from '../character-names.js';
 import { getCastNames } from '../../public/scripts/character-cast.js';
@@ -363,7 +364,8 @@ const isNameList = value => Array.isArray(value) && value.every(name => typeof n
 function isRoleplayGroupTurn(value) {
     return Boolean(value) && typeof value === 'object' && isNameList(value.speakers) && isNameList(value.whisperTargets)
         && Number.isSafeInteger(value.index) && value.index >= 0 && value.index < value.speakers.length
-        && (value.narrator === undefined || value.narrator === true);
+        && (value.narrator === undefined || value.narrator === true)
+        && (value.directorReason === undefined || typeof value.directorReason === 'string' && value.directorReason.length <= MAX_DIRECTOR_REASON_LENGTH);
 }
 
 /** Capture the actual saved book selection before private job admission. */

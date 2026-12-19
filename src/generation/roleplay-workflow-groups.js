@@ -5,8 +5,9 @@ import { savedGroupAwayMembers, savedGroupReplyAudience, savedGroupReplyTarget }
 import { groupScenePrompt, readGroupScene } from '../../public/scripts/group-chat-visibility.js';
 import { buildGroupSpeakerStops, buildOwnLinesReminder, getGroupActivationStrategy, getOtherMemberNames,
     isAddressedToEntireGroup, isKeepOwnLinesEnabled } from '../../public/scripts/group-chat-scene.js';
-import { getGroupMemberRole } from '../../public/scripts/group-chat-roles.js';
+import { buildNarratorReminder, getGroupMemberRole } from '../../public/scripts/group-chat-roles.js';
 import { getListRotateNextAvatar, getMemberChattiness } from '../../public/scripts/group-chat-options.js';
+import { MAX_DIRECTOR_REASON_LENGTH } from '../../public/scripts/group-chat-turn-state.js';
 
 const invalid = message => { throw roleplayError('ROLEPLAY_WORKFLOW_INVALID', message, 409); };
 const MAX_SPEAKERS = 64;
@@ -38,12 +39,14 @@ function contextPrompt(name, targetName = '') {
 
 /**
  * The saved group context for one speaker, with the Keep own lines sentence that names the user once their persona is known.
- * @param {{ contextPrompt?: string, ownLines?: string[], name?: string }} speaker Captured speaker
+ * @param {{ contextPrompt?: string, ownLines?: string[], name?: string, narrator?: true }} speaker Captured speaker
  * @param {string} userName The user's persona name
  * @returns {string}
  */
 export function groupSpeakerContextPrompt(speaker, userName) {
     const prompt = typeof speaker?.contextPrompt === 'string' ? speaker.contextPrompt : '';
+    // The Narrator gets the page's Narrator / GM reminder in place of the member context.
+    if (speaker?.narrator === true) return [buildNarratorReminder(userName), prompt].filter(Boolean).join('\n');
     if (!Array.isArray(speaker?.ownLines) || !speaker.ownLines.length) return prompt;
     const reminder = buildOwnLinesReminder(speaker.name, speaker.ownLines, userName);
     const end = prompt.indexOf(']\n') >= 0 ? prompt.indexOf(']\n') : prompt.length - 1;
@@ -69,9 +72,12 @@ function groupSceneLine(lease, metadata, members, cards) {
 
 /** Freeze the exact enabled member order and model selection before paying for any speaker. */
 export function captureRoleplayGroupSpeakers(base, account, source, { effect, forcedAvatars, selectedSpeakerAvatar,
-    random = Math.random, generationId = Date.now() } = {}) {
+    random = Math.random, generationId = Date.now(), directorReason = '' } = {}) {
     if (!source.locator?.group || !source.groupId || !['append', 'continue', 'swipe', 'replace'].includes(effect)
         || !Number.isSafeInteger(generationId) || generationId < 0) invalid('The accepted group turn is invalid.');
+    if (typeof directorReason !== 'string' || directorReason.length > MAX_DIRECTOR_REASON_LENGTH
+        || directorReason && (forcedAvatars === undefined || effect !== 'append')) invalid('The Scene Director note is invalid.');
+    const reason = directorReason.trim();
     return withRoleplayAccount(base, account, lease => {
         const saved = assertRoleplaySourceLocked(lease, source, { effect });
         const group = readRoleplayEntityLocked(lease, 'group', source.groupId).data;
@@ -172,13 +178,14 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
             // Only the first speaker can answer a line they missed; each later one answers the reply before them.
             const hears = index === 0 && effect === 'append' && group.hear_reply_target !== false
                 ? savedGroupReplyTarget(saved.records, avatar) : null;
-            return { avatar, name, modelOverride: modelOverride.trim(), contextPrompt: [contextPrompt(name, targetName), sceneLine].filter(Boolean).join('\n'),
+            return { avatar, name, modelOverride: modelOverride.trim(),
+                contextPrompt: [narrator ? '' : contextPrompt(name, targetName), sceneLine].filter(Boolean).join('\n'),
                 audience: savedGroupReplyAudience(metadata, group.members, avatar),
                 ...(whisperNames.length ? { whisper: whisperNames } : {}), ...(hears !== null ? { hears } : {}),
                 ...(ownLines.length ? { ownLines, stops } : {}), ...(narrator ? { narrator: true } : {}) };
         });
         const value = { version: 1, groupId: source.groupId, sourceHash: roleplayHash(source),
-            generationId, speakers, strategy: getGroupActivationStrategy(group) };
+            generationId, speakers, strategy: getGroupActivationStrategy(group), ...(reason ? { directorReason: reason } : {}) };
         return { ...value, hash: roleplayHash(value) };
     });
 }

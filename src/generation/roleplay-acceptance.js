@@ -24,6 +24,7 @@ import { readNativeMediaJobPublicationForOwner, readNativeMediaJobResultForOwner
 import { captureRoleplayNamedWorkflow, ROLEPLAY_WORKFLOW_NAMES } from './roleplay-workflow-named.js';
 import { admitRoleplayWorkflowJob, captureRoleplayWorkflowRequest, MAX_WORKFLOW_TOKENS } from './roleplay-workflow.js';
 import { closeUnstartedRoleplayWorkflow } from './roleplay-workflow-cancellation.js';
+import { MAX_DIRECTOR_REASON_LENGTH } from '../../public/scripts/group-chat-turn-state.js';
 import { admitAgentJob, captureAgentRequest } from './agent-jobs.js';
 import { normalizeBrowserMacroNames } from '../macros/browser-only.js';
 import { getRoleplaySourceMessageRevision } from '../../public/scripts/neconyan-conversation/roleplay-source.js';
@@ -388,7 +389,7 @@ export async function acceptRoleplayNamedWorkflow(request, body = {}) {
         write: { instanceId: captured.source.instanceId, revision: captured.source.revision } };
 }
 
-const GROUP_SUBMISSION = ['key', 'name', 'source', 'messageCount', 'forcedAvatars', 'generationId', 'maxTokens', 'account', 'acknowledgement', 'bundledMacros', 'browserMacros', 'mewmoryCatchUpOverride'];
+const GROUP_SUBMISSION = ['key', 'name', 'source', 'messageCount', 'forcedAvatars', 'generationId', 'maxTokens', 'account', 'acknowledgement', 'bundledMacros', 'browserMacros', 'mewmoryCatchUpOverride', 'directorReason'];
 
 /**
  * One whole group turn. The page names the saved group chat, how many messages it
@@ -413,6 +414,8 @@ export function normalizeRoleplayGroupSubmission(body = {}) {
         throw invalid('A group turn needs its chosen speakers.');
     }
     if (!Number.isSafeInteger(body.generationId) || body.generationId < 0) throw invalid('Invalid group generation id.');
+    const directorReason = body.directorReason ?? '';
+    if (typeof directorReason !== 'string' || directorReason.length > MAX_DIRECTOR_REASON_LENGTH) throw invalid('Invalid Scene Director note.');
     const maxTokens = body.maxTokens === undefined || body.maxTokens === null ? null : body.maxTokens;
     if (maxTokens !== null && (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_WORKFLOW_TOKENS)) throw invalid('Invalid workflow token limit.');
     const settingsRevision = body.acknowledgement?.settingsRevision;
@@ -421,6 +424,7 @@ export function normalizeRoleplayGroupSubmission(body = {}) {
         forcedAvatars: [...forcedAvatars], generationId: body.generationId, maxTokens, bundledMacros: bundledMacros(body.bundledMacros),
         browserMacros: browserMacros(body.browserMacros), account: accountStamp(body.account),
         ...(body.mewmoryCatchUpOverride ? { mewmoryCatchUpOverride: body.mewmoryCatchUpOverride } : {}),
+        ...(directorReason.trim() ? { directorReason: directorReason.trim() } : {}),
         acknowledgement: replyAcknowledgement(body.acknowledgement, settingsRevision) };
 }
 
@@ -463,7 +467,7 @@ export async function acceptRoleplayGroupTurn(request, body = {}) {
     const maxTokens = workflowTokenLimit(directories, binding, submission.maxTokens);
     const workflow = captureRoleplayWorkflowRequest(base, submission.account, source, { binding, maxTokens, effect: 'append',
         forcedAvatars: submission.forcedAvatars, generationId: submission.generationId, mewmoryCatchUpOverride: submission.mewmoryCatchUpOverride,
-        bundledMacros: submission.bundledMacros, browserMacros: submission.browserMacros });
+        bundledMacros: submission.bundledMacros, browserMacros: submission.browserMacros, directorReason: submission.directorReason });
     const accepted = admitRoleplayWorkflowJob(base, submission.account, { operationKey: submission.key, source, request: workflow });
     if (accepted.jobId) releaseJob(directories, accepted.jobId);
     return { key: submission.key, name: 'group.reply', jobId: accepted.jobId ?? null,

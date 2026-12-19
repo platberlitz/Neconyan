@@ -3125,9 +3125,9 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
 
         const ensembleTurn = group.ensemble_replies === true && activatedMembers.length > 1
             && !['quiet', 'swipe', 'continue', 'impersonate'].includes(type);
-        // Scene-specific turns use the browser's prompt and visibility rules.
-        const ordinaryTurn = !ensembleTurn && !usesGroupSceneVisibility(activatedMembers) && activationStrategy !== group_activation_strategy.DIRECTOR
-            && !activatedMembers.some(chid => getGroupMemberRole(group, characters[chid]) === 'narrator')
+        // Scene-specific turns use the browser's prompt and visibility rules. The Scene Director
+        // picks in the page; the server then writes the speakers it chose, Narrator included.
+        const ordinaryTurn = !ensembleTurn && !usesGroupSceneVisibility(activatedMembers)
             && !['quiet', 'swipe', 'continue', 'impersonate'].includes(type) && !params?.quiet_prompt && getCurrentChatId();
         const automaticRouting = ordinaryTurn && params?.skipNativeRoleplay === undefined;
         const routing = automaticRouting ? await import('./browser-reply-routing.js') : null;
@@ -3169,11 +3169,11 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         let sceneRefused = false;
         if (useGroupServer) {
             deactivateSendButtons();
-            setGroupTypingIndicator(characters[activatedMembers[0]]?.name || '');
+            setGroupTypingIndicator(characters[activatedMembers[0]]?.name || '', directorNote);
             await eventSource.emit(event_types.GROUP_WRAPPER_STARTED, { selected_group, type, nativeRoleplay: true });
             try {
                 textResult = await groupWorkflows.submitRoleplayGroupTurn({ groupId: selected_group, forcedAvatars,
-                    generationId: group_generation_id, signal: params?.signal ?? null });
+                    generationId: group_generation_id, directorReason: directorNote, signal: params?.signal ?? null });
             } catch (error) {
                 // The saved scene needs the page for this turn and nothing was started, so write it here.
                 sceneRefused = error?.body?.code === 'roleplay_group_scene' && !params?.signal?.aborted && !await serverMustOwn();

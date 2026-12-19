@@ -5,6 +5,8 @@
 
 /** @type {{groupId: string, chatId: string, startIndex: number, speakers: {avatar: string, name: string}[], whisperTargets: string[], directorReason: string, index: number, open: boolean}|null} */
 let currentTurn = null;
+/** The longest Scene Director note a turn keeps for {{directorReason}}, in the page and on the server. */
+export const MAX_DIRECTOR_REASON_LENGTH = 1000;
 let talkBurstDepth = 0;
 const burstEndListeners = new Set();
 
@@ -26,7 +28,7 @@ export function beginGroupTurn({ groupId = '', chatId = '', startIndex = 0, spea
             .filter(speaker => speaker && typeof speaker.avatar === 'string')
             .map(speaker => ({ avatar: speaker.avatar, name: text(speaker.name) || speaker.avatar })),
         whisperTargets: (Array.isArray(whisperTargets) ? whisperTargets : []).map(text).filter(Boolean),
-        directorReason: text(directorReason),
+        directorReason: text(directorReason).slice(0, MAX_DIRECTOR_REASON_LENGTH),
         index: -1,
         open: true,
     };
