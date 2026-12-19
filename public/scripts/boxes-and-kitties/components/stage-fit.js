@@ -1,8 +1,7 @@
-import { coreHeadFor, estimateHeadBox, fitFigure, manualHeadBox } from '../shared/stage-fit.js';
+import { coreHeadFor, estimateHeadBox, fitFigure, manualHeadBox, outfitKey } from '../shared/stage-fit.js';
 import { readImageBounds } from './bust-fit.js';
 
 const VARS = ['--bk-x', '--bk-y', '--bk-w', '--bk-h'];
-const EXPRESSION = /-(?:neutral|pleased|smug|flustered|worried|shocked|wince|grim|laughing|thinking|proud|mourning|combat-ready|approval|nervousness|disapproval)(?:\.webp)?$/;
 const HEADS = new Map();
 
 function clearFit(slot) {
@@ -29,7 +28,7 @@ function figureOf(slot, img, url, art) {
     const bounds = info.failed ? core?.bounds : info.bounds;
     const manual = savedHead(art, img.getAttribute('src'));
     if (manual) return { info, head: manual, bounds };
-    const key = `${slot.dataset.bkSpeaker}|${url.replace(/[?#].*$/, '').replace(EXPRESSION, '')}`;
+    const key = `${slot.dataset.bkSpeaker}|${outfitKey(url)}`;
     let figure = HEADS.get(key);
     if (!figure) {
         figure = { head: core || (info.rows ? estimateHeadBox(info.rows, info.nw, info.nh) : null), bounds };

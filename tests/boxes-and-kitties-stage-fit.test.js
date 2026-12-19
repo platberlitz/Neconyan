@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, fitFigure, floorReference, manualHeadBox, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
+import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, fitFigure, floorReference, manualHeadBox, outfitKey, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
 import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { stageFocusFor } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
@@ -185,9 +185,24 @@ describe('Boxes & Kitties guarded stage fit', () => {
         expect(coreHeadFor('img/boxes-and-kitties/core/gm-beau-neutral.webp')).toBe(CORE_HEADS.beau);
         expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-mecha-kris-pleased')).toBe(CORE_HEADS['mecha-kris']);
         expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-bella-worried?v=3')).toBe(CORE_HEADS.bella);
+        expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-beau-combat-ready?v=1.1.0')).toBe(CORE_HEADS.beau);
+        expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-bella-combat-struck')).toBe(CORE_HEADS.bella);
+        expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-mecha-kris-combat-struck')).toBe(CORE_HEADS['mecha-kris']);
         expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-beau-cyberpunk-neutral')).toBeNull();
+        expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-beau-cyberpunk-combat-ready')).toBeNull();
+        expect(coreHeadFor('api/boxes-and-kitties/art/asset/gm-bella-noir-combat-struck')).toBeNull();
         expect(coreHeadFor('api/boxes-and-kitties/art/asset/outfit-kris-noir-grim')).toBeNull();
         expect(coreHeadFor('img/user/beau.png')).toBeNull();
+    });
+
+    test('every face and both combat poses of one outfit share a head box', () => {
+        const faces = ['neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked', 'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning', 'combat-ready', 'combat-struck'];
+        for (const base of ['api/boxes-and-kitties/art/asset/gm-beau', 'api/boxes-and-kitties/art/asset/gm-mecha-kris-cyberpunk']) {
+            const keys = new Set(faces.map(face => outfitKey(`${base}-${face}?v=1.1.0`)));
+            expect([...keys]).toEqual([base]);
+        }
+        expect(outfitKey('img/boxes-and-kitties/core/gm-bella-grim.webp')).toBe('img/boxes-and-kitties/core/gm-bella');
+        expect(outfitKey('api/boxes-and-kitties/art/asset/gm-beau-noir-neutral')).not.toBe(outfitKey('api/boxes-and-kitties/art/asset/gm-beau-neutral'));
     });
 
     test('estimates the head from the row widths of a cut-out sprite', () => {
