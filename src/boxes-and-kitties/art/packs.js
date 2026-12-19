@@ -76,11 +76,22 @@ export const PACK_RECEIPT_SCHEMA = 'bk.art-pack-receipt/1';
 export const CORE_IMG_DIR = fileURLToPath(new URL('../../../public/img/boxes-and-kitties/core/', import.meta.url));
 export const HOME_CHAR_IMG_DIR = fileURLToPath(new URL('../../../default/content/home-characters/', import.meta.url));
 
+// One distinct bundled Home face per GM expression, used until the gm pack ships Mecha-Kris art.
 const MECHA_KRIS_HOME_FACES = Object.freeze({
     neutral: 'neutral.webp',
     pleased: 'approval.webp',
+    smug: 'amusement.webp',
+    flustered: 'embarrassment.webp',
     worried: 'nervousness.webp',
+    shocked: 'surprise.webp',
+    wince: 'disgust.webp',
     grim: 'disapproval.webp',
+    laughing: 'joy.webp',
+    thinking: 'curiosity.webp',
+    proud: 'pride.webp',
+    mourning: 'grief.webp',
+    'combat-ready': 'anger.webp',
+    'combat-struck': 'fear.webp',
 });
 
 const CORE_GM_FACE = Object.freeze({
@@ -798,7 +809,7 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
                 };
             }
         }
-        const homeFile = MECHA_KRIS_HOME_FACES[coreFace];
+        const homeFile = MECHA_KRIS_HOME_FACES[expr] || MECHA_KRIS_HOME_FACES[coreFace];
         const homePath = path.join(HOME_CHAR_IMG_DIR, 'mecha-kris', 'expressions', homeFile);
         if (fs.existsSync(homePath)) {
             return {

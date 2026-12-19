@@ -5,6 +5,7 @@
 // so clothing never swaps mid-scene or mid-battle.
 
 import {
+    GM_COMBAT_EXPRESSIONS,
     GM_EXPRESSION_FALLBACK_ORDER,
     GM_EXPRESSION_SLOTS,
     GM_NORMAL_EXPRESSIONS,
@@ -206,6 +207,9 @@ function buildBaseFamily({ gm, houseId, installedChapters, useArtPacks, manifest
         if (houseId === 'mecha-kris') {
             const bundled = housePackFor('mecha-kris');
             const rawUrls = { ...(bundled?.sprites ?? {}) };
+            for (const expr of GM_COMBAT_EXPRESSIONS) {
+                rawUrls[expr] ??= `api/boxes-and-kitties/art/asset/gm-mecha-kris-${expr}`;
+            }
             if (!rawUrls.neutral && gm?.sprites?.neutral) {
                 rawUrls.neutral = gm.sprites.neutral;
             }

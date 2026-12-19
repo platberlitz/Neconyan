@@ -68,8 +68,9 @@ function coreSprites(id) {
     return Object.fromEntries(GM_EXPRESSIONS.map(expression => [expression, `${CORE_ART_ROOT}/gm-${id}-${CORE_FACE[expression]}.webp`]));
 }
 
+// The asset route serves its own face for every expression, so nothing is collapsed here.
 function assetRouteSprites(id) {
-    return Object.fromEntries(GM_EXPRESSIONS.map(expression => [expression, `api/boxes-and-kitties/art/asset/gm-${id}-${CORE_FACE[expression]}`]));
+    return Object.fromEntries(GM_EXPRESSIONS.map(expression => [expression, `api/boxes-and-kitties/art/asset/gm-${id}-${expression}`]));
 }
 
 const BEAU_VOICE = {

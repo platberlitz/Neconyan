@@ -243,7 +243,7 @@ describe('Boxes & Kitties Wave 1A: Beau kaomojis, Bella zero-kaomoji, and Mecha-
         assert.equal(spriteUrl(pub.portrait), '/api/boxes-and-kitties/art/asset/gm-mecha-kris-neutral');
         for (const expr of GM_EXPRESSIONS) {
             const rel = pack.sprites[expr];
-            assert.match(rel, /^api\/boxes-and-kitties\/art\/asset\/gm-mecha-kris-(neutral|pleased|worried|grim)$/);
+            assert.equal(rel, `api/boxes-and-kitties/art/asset/gm-mecha-kris-${expr}`);
             assert.equal(spriteUrl(rel), `/${rel}`);
             const assetId = rel.split('/').pop();
             const resolved = resolveArtAsset(assetId, { dataRoot: null });

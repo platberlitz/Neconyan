@@ -31,7 +31,15 @@ import {
     getArtSearchIndex,
     matchCampaignArt,
 } from '../src/boxes-and-kitties/art/match.js';
-import { resolveArtAsset } from '../src/boxes-and-kitties/art/packs.js';
+import {
+    PACK_RECEIPT_FILE,
+    PACK_RECEIPT_SCHEMA,
+    artPacksRoot,
+    chapterSpecFor,
+    invalidateChapterCache,
+    isChapterInstalled,
+    resolveArtAsset,
+} from '../src/boxes-and-kitties/art/packs.js';
 import { applyCampaignAssetOverrides } from '../src/boxes-and-kitties/art/store.js';
 import { gmAppearanceDirective } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { compilePrompt } from '../src/boxes-and-kitties/prompts/compiler.js';
@@ -423,5 +431,79 @@ describe('Boxes & Kitties GM genre outfits', () => {
         assert.equal(installed.source, 'manual');
         assert.equal(installed.packOutfit, 'ready', 'the installed alternative can be offered');
         assert.equal(resolve(beau, 'cyberpunk', { matchGmOutfitToGenre: false }, ['genre-cyberpunk']).packOutfit, 'ready');
+    });
+
+    it('gives every house GM a distinct face for all 14 expressions in classic and every genre outfit', () => {
+        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-outfit-coverage-'));
+        const chapterIds = ['gm', ...GENRE_IDS.map(id => `genre-${id}`)];
+        const assetsById = new Map(ART_MANIFEST.assets.map(asset => [asset.id, asset]));
+        try {
+            for (const chapterId of chapterIds) {
+                const chapter = chapterSpecFor(chapterId);
+                const dir = path.join(artPacksRoot(tempRoot), chapterId);
+                fs.mkdirSync(dir, { recursive: true });
+                for (const file of chapter.files) {
+                    const fd = fs.openSync(path.join(dir, file.file), 'w');
+                    fs.ftruncateSync(fd, file.bytes);
+                    fs.closeSync(fd);
+                }
+                fs.writeFileSync(path.join(dir, PACK_RECEIPT_FILE), JSON.stringify({
+                    schema: PACK_RECEIPT_SCHEMA,
+                    version: ART_MANIFEST.artVersion,
+                    chapter: chapterId,
+                    bytes: chapter.bytes,
+                    fileCount: chapter.fileCount,
+                }));
+                assert.equal(isChapterInstalled(chapterId, tempRoot), true, chapterId);
+            }
+
+            const served = new Map();
+            for (const gmId of HOUSE_GM_IDS) {
+                for (const genreKey of [null, ...GENRE_IDS]) {
+                    const label = `${gmId} in ${genreKey || 'classic'}`;
+                    const appearance = resolveGmAppearance({
+                        gm: { id: gmId, kind: 'bundled', sprites: housePackFor(gmId).sprites },
+                        genreKey,
+                        table: { matchGmOutfitToGenre: true, useArtPacks: true },
+                        installedChapters: new Set(chapterIds),
+                        useArtPacks: true,
+                    });
+                    assert.deepEqual(appearance.substitutions, {}, label);
+                    assert.deepEqual(Object.keys(appearance.slots).sort(), [...GM_EXPRESSION_SLOTS].sort(), label);
+                    const files = [];
+                    const hashes = [];
+                    for (const expr of GM_EXPRESSION_SLOTS) {
+                        const assetId = appearance.slots[expr].split('/').pop();
+                        const asset = resolveArtAsset(assetId, { dataRoot: tempRoot });
+                        assert.equal(asset.error, undefined, `${label} ${expr}`);
+                        assert.ok(fs.existsSync(asset.filePath), `${label} ${expr}`);
+                        files.push(asset.filePath);
+                        hashes.push(assetsById.get(assetId)?.sha256 ?? asset.filePath);
+                    }
+                    assert.equal(new Set(files).size, GM_EXPRESSION_SLOTS.length, `${label} serves 14 different files`);
+                    assert.equal(new Set(hashes).size, GM_EXPRESSION_SLOTS.length, `${label} serves 14 different images`);
+                    served.set(label, { appearance, files });
+                }
+            }
+
+            for (const gmId of ['beau', 'bella']) {
+                const classic = served.get(`${gmId} in classic`);
+                const cosy = served.get(`${gmId} in cosy-mystery`);
+                assert.equal(classic.appearance.source, 'pack-base');
+                assert.equal(cosy.appearance.status, 'classic-alias', 'Cosy Mystery deliberately reuses the classic outfit');
+                assert.deepEqual(cosy.files, classic.files);
+            }
+            assert.equal(served.get('mecha-kris in cosy-mystery').appearance.source, 'pack-genre');
+            const krisClassic = served.get('mecha-kris in classic');
+            assert.equal(krisClassic.appearance.source, 'core-base');
+            assert.ok(krisClassic.appearance.slots['combat-ready'] && krisClassic.appearance.slots['combat-struck']);
+            for (const genreKey of GENRE_IDS) {
+                if (isClassicAliasOutfit('beau', genreKey)) continue;
+                assert.equal(served.get(`beau in ${genreKey}`).appearance.source, 'pack-genre', genreKey);
+            }
+        } finally {
+            invalidateChapterCache(tempRoot);
+            fs.rmSync(tempRoot, { recursive: true, force: true });
+        }
     });
 });

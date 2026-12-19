@@ -103,17 +103,18 @@ describe('Boxes & Kitties house Game Masters', () => {
         }
 
         const mecha = HOUSE_GMS['mecha-kris'];
-        for (const expression of GM_EXPRESSIONS) {
-            const file = mecha.sprites[expression];
-            expect(file).toMatch(/^api\/boxes-and-kitties\/art\/asset\/gm-mecha-kris-(neutral|pleased|worried|grim)$/);
+        const homeFaces = new Set();
+        for (const expression of [...GM_EXPRESSIONS, 'combat-ready', 'combat-struck']) {
+            const file = mecha.sprites[expression] ?? `api/boxes-and-kitties/art/asset/gm-mecha-kris-${expression}`;
+            expect(file).toBe(`api/boxes-and-kitties/art/asset/gm-mecha-kris-${expression}`);
             const assetId = file.split('/').pop();
             const resolved = resolveArtAsset(assetId, { dataRoot: null });
             expect(resolved.error).toBeUndefined();
             expect(resolved.source).toBe('home-character');
             expect(fs.existsSync(resolved.filePath)).toBe(true);
+            homeFaces.add(resolved.filePath);
         }
-        expect(mecha.sprites.neutral).toBe('api/boxes-and-kitties/art/asset/gm-mecha-kris-neutral');
-        expect(mecha.sprites.mourning).toBe('api/boxes-and-kitties/art/asset/gm-mecha-kris-grim');
+        expect(homeFaces.size).toBe(GM_EXPRESSIONS.length + 2);
     });
 
     it('keeps the core art set small and complete', () => {
