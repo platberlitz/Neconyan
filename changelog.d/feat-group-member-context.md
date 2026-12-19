@@ -1,1 +1,0 @@
-In group chats, every member who is in the scene brings their **Character's Note**, character lorebooks and their own **Character Author's Note** to each reply, not only the member speaking, while members who are away or muted are left out, and **Dialogue Colors** starts each member in their own card's colour, with **Refresh member colours** to copy them again.
