@@ -17,6 +17,7 @@ import { campaignLockKey, isLocked } from '../src/boxes-and-kitties/store/lock.j
 import { campaignAssetUrl } from '../src/boxes-and-kitties/art/store.js';
 import { battleRoll } from '../src/boxes-and-kitties/rules/battle-math.js';
 import { rollFor } from '../src/boxes-and-kitties/rules/dice.js';
+import { MAX_ACTIVE_CAMPAIGNS } from '../src/boxes-and-kitties/rules/constants.js';
 
 async function startServer(t) {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-save-'));
@@ -289,15 +290,24 @@ test('full-Hall load enforces "Choose one active adventure to park" and Waiting/
     assert.equal(forfeitA.status, 202, JSON.stringify(forfeitA.data));
     await testing.idle();
 
-    // Fill all 3 active Hall slots with B, C, D.
+    // Fill every active Hall slot: B, C, then as many more as the Hall holds.
+    assert.equal(MAX_ACTIVE_CAMPAIGNS, 12, 'the Hall holds twelve open campaigns, not the old three');
     const campB = await begin(srv, { name: 'Bravo' });
     const campC = await begin(srv, { name: 'Charlie' });
     const campD = await begin(srv, { name: 'Delta' });
+    const fillers = [];
+    for (let index = 3; index < MAX_ACTIVE_CAMPAIGNS; index += 1) fillers.push(await begin(srv, { name: `Filler ${index}` }));
+    const extra = await call(srv.url, 'POST', '/begin', {
+        scenarioId: 'the-lantern-below', tier: 'alley-cat', length: 'short', character: { name: 'Echo', archetype: 'scout' }, accept: true,
+    });
+    assert.equal(extra.status, 409, JSON.stringify(extra.data));
+    assert.equal(extra.data.error, 'too_many_active');
+    assert.match(extra.data.message, /12 can be open at once/);
 
     const archA = await call(srv.url, 'GET', `/archive/${campA.id}`);
     assert.equal(archA.status, 200);
 
-    // Loading A without choosing a campaign to park returns 409 choose_park with the 3 active runs.
+    // Loading A without choosing a campaign to park returns 409 choose_park with every active run.
     const needPark = await call(srv.url, 'POST', `/campaigns/${campA.id}/load`, {
         revision: archA.data.save.revision,
         currentId: archA.data.save.currentId,
@@ -307,7 +317,7 @@ test('full-Hall load enforces "Choose one active adventure to park" and Waiting/
     });
     assert.equal(needPark.status, 409, JSON.stringify(needPark.data));
     assert.equal(needPark.data.error, 'choose_park');
-    assert.equal(needPark.data.active.length, 3);
+    assert.equal(needPark.data.active.length, MAX_ACTIVE_CAMPAIGNS);
 
     // Load A while choosing campB to park!
     const loadedA = await call(srv.url, 'POST', `/campaigns/${campA.id}/load`, {
@@ -322,7 +332,7 @@ test('full-Hall load enforces "Choose one active adventure to park" and Waiting/
 
     const ov = await call(srv.url, 'GET', '/overview');
     assert.equal(ov.status, 200);
-    assert.equal(ov.data.active.length, 3);
+    assert.equal(ov.data.active.length, MAX_ACTIVE_CAMPAIGNS);
     assert.equal(ov.data.parked.length, 1);
     assert.equal(ov.data.parked[0].id, campB.id);
     assert.ok(ov.data.active.some(row => row.id === loadedA.data.id));
@@ -357,7 +367,7 @@ test('full-Hall load enforces "Choose one active adventure to park" and Waiting/
     assert.equal(activated.status, 200, JSON.stringify(activated.data));
 
     const ovAfter = await call(srv.url, 'GET', '/overview');
-    assert.equal(ovAfter.data.active.length, 3);
+    assert.equal(ovAfter.data.active.length, MAX_ACTIVE_CAMPAIGNS);
     assert.equal(ovAfter.data.parked.length, 1);
     assert.equal(ovAfter.data.parked[0].id, campC.id);
 });

@@ -146,7 +146,7 @@ export async function confirmLoadSave({
     isEnded = false,
     kittyless = false,
     activeCampaigns = [],
-    maxActive = 3,
+    maxActive = 12,
     trigger = null,
 }) {
     // The family's live run closes and frees its slot.
@@ -238,7 +238,7 @@ export async function confirmActivateParked({
     api,
     campaign,
     activeCampaigns = [],
-    maxActive = 3,
+    maxActive = 12,
     trigger = null,
 }) {
     let parkList = Array.isArray(activeCampaigns) ? activeCampaigns.filter(row => row?.id && row.id !== campaign?.id) : [];

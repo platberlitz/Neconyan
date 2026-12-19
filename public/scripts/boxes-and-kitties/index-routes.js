@@ -73,7 +73,7 @@ export async function runLoadSaveAction(ctx, state, info, trigger) {
         ]);
         if (!ctx.isCurrentSession(state)) return { loaded: false, error: null };
         const activeCampaigns = Array.isArray(overview?.active) ? overview.active : [];
-        const maxActive = overview?.limits?.maxActiveCampaigns ?? 3;
+        const maxActive = overview?.limits?.maxActiveCampaigns ?? 12;
         const outcome = await confirmLoadSave({
             api: state.api,
             campaignId: info.id,
@@ -108,7 +108,7 @@ export async function runActivateCampaignAction(ctx, state, campaign, trigger) {
         ]);
         if (!ctx.isCurrentSession(state)) return { activated: false, error: null };
         const activeCampaigns = Array.isArray(overview?.active) ? overview.active : [];
-        const maxActive = overview?.limits?.maxActiveCampaigns ?? 3;
+        const maxActive = overview?.limits?.maxActiveCampaigns ?? 12;
         const outcome = await confirmActivateParked({
             api: state.api,
             campaign,

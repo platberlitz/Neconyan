@@ -50,7 +50,8 @@ export const CHOICE_SET_MAX = 5;
 export const WORLD_FLAGS_MAX = 24;
 export const RECENT_TURNS_KEPT = 30;
 
-export const MAX_ACTIVE_CAMPAIGNS = 3;
+// Campaigns open in the Hall at once (was 3). Loading or resuming beyond this asks which one waits.
+export const MAX_ACTIVE_CAMPAIGNS = 12;
 export const MAX_DRAFTS = 5;
 export const ACT_COUNT = 3;
 export const JOB_ATTEMPTS = 3;

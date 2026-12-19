@@ -86,7 +86,7 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
     const active = Array.isArray(overview?.active) ? overview.active : [];
     const parked = Array.isArray(overview?.parked) ? overview.parked : [];
     const items = Array.isArray(archive?.items) ? archive.items : [];
-    const limit = overview?.limits?.maxActiveCampaigns ?? 3;
+    const limit = overview?.limits?.maxActiveCampaigns ?? 12;
     const full = active.length >= limit;
     const spineOf = item => spine(item, { kittyless, onOpen: actions.openChronicle, onLoadSave: actions.loadSave, onRemove: actions.removeCampaign });
     const rail = h('div', { class: 'bk-rail', role: 'group', 'aria-label': 'Hall of Records' }, items.map(spineOf));
