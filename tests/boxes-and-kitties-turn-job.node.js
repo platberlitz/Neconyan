@@ -40,6 +40,7 @@ function stepOf(request) {
 function reply(request) {
     const step = stepOf(request);
     if (step === 'scene-plan') return '- The scene opens on the choice already made.\n- The consequence lands, plainly.\n- The room waits for the next decision.';
+    if (step === 'opening') return ' Saltmere Quay glistens under the harbour fog as Tam Wren steadies his boathook beside you. The wet timber creaks while you take stock of the darkened quay.';
     const body = ' The moment unfolds exactly as the table decided. Dust shifts in the lantern light, and the cellar keeps its own counsel while you take stock of what just happened.';
     return step === 'epilogue' ? `${body}\n@epitaph: Pip went down the stairs and the story kept the rest.` : body;
 }

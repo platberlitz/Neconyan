@@ -17,7 +17,7 @@ import { eventsPath } from '../src/boxes-and-kitties/store/state.js';
 import { readLog } from '../src/boxes-and-kitties/store/events.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
-const PROSE = ' Thistle crowns rattle along the hedge-wall as the court watches you. The steward lowers his lantern and every eye in the garden settles on what you do next.';
+const PROSE = ' Thistle crowns rattle along the hedge-wall while Sir Hesketh Marr watches the court beside you. The steward lowers his lantern and every eye in the garden settles on what you do next.';
 const BEGIN = {
     scenarioId: 'crown-of-thistles',
     tier: 'alley-cat',

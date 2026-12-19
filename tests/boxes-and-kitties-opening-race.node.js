@@ -26,7 +26,7 @@ import { loadCampaign, readPersona } from '../src/boxes-and-kitties/store/campai
 
 const QIG_READY_SETTINGS = { enabled: true, provider: 'gptimage', gptImageKey: 'test-key', gptImageModel: 'gpt-image-1', size: '1024x1024' };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
-const OPENING = ' Thistle crowns rattle along the hedge-wall as the court watches you. The steward lowers his lantern and every eye in the garden settles on what you do next.';
+const OPENING = ' Thistle crowns rattle along the hedge-wall as Sir Hesketh Marr steadies his lantern beside you and the court watches. Every eye in the garden settles on what you do next.';
 
 function deferred() {
     let resolve;
