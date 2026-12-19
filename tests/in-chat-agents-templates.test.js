@@ -48,6 +48,8 @@ const sourceFilenames = [
     'format-fixer.json',
     'four-winds.json',
     'friction-keeper.json',
+    'group-scene-recap-companion.json',
+    'group-spotlight-companion.json',
     'improbable-effects.json',
     'intent-reader.json',
     'item-tracker.json',
@@ -1250,6 +1252,29 @@ describe('in-chat agent bundled templates', () => {
         const companionGroup = JSON.parse(fs.readFileSync(new URL('groups.json', templateDir), 'utf8'))
             .find(group => group.id === 'grp-companions');
         expect(companionGroup.agentTemplateIds).toContain('tpl-dice-roller-companion');
+    });
+
+    test('ships Group Scene Recap and Group Spotlight as once-per-turn group companions in the library', () => {
+        const catalog = readTemplate('index.json');
+        const companionGroup = readTemplate('groups.json').find(group => group.id === 'grp-companions');
+        const defaults = readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS');
+        for (const [file, id, macros] of [
+            ['group-scene-recap-companion.json', 'tpl-group-scene-recap-companion',
+                ['{{speakers}}', '{{whisperTargets}}', '{{directorReason}}', '{{isLastSpeaker}}', '{{nextSpeaker}}']],
+            ['group-spotlight-companion.json', 'tpl-group-spotlight-companion',
+                ['{{groupNotMuted}}', '{{speakers}}', '{{whisperTargets}}', '{{directorReason}}']],
+        ]) {
+            const template = findCatalogTemplate(catalog, id);
+            expect(template).toEqual(readTemplate(file));
+            expect(template).toEqual(expect.objectContaining({
+                category: 'companion', execution: 'companion', phase: 'post', enabled: false, subcategory: 'story-notes',
+            }));
+            expect(template.companion).toEqual(expect.objectContaining({ trigger: 'auto', groupCadence: 'turn', displayMode: 'panel' }));
+            for (const macro of macros) expect(template.prompt).toContain(macro);
+            expect(companionGroup.agentTemplateIds).toContain(id);
+            expect(defaults).not.toContain(`'${id}'`);
+            expect(readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS')).not.toContain(`'${id}'`);
+        }
     });
 
     test('renders Vitals lines as tiered bars with changes and status chips', () => {

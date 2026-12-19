@@ -1,0 +1,63 @@
+{
+  "id": "tpl-group-scene-recap-companion",
+  "name": "Group Scene Recap",
+  "description": "Once each group turn ends, a short recap of who spoke, what they did, who heard a whisper and why the Scene Director chose them",
+  "icon": "fa-people-group",
+  "category": "companion",
+  "subcategory": "story-notes",
+  "tags": [
+    "group chat",
+    "recap",
+    "notes"
+  ],
+  "version": 1,
+  "author": "Neconyan",
+  "prompt": "Write a quick recap of the group turn that just finished, for the user to read at a glance.\n\n<group_turn>\nSpeakers in order: {{speakers}}\nWhispered to: {{whisperTargets}}\nScene Director's reason: {{directorReason}}\nLast speaker reached: {{isLastSpeaker}}\nUp next when the turn stopped: {{nextSpeaker}}\n</group_turn>\n\nGive one bullet per speaker, in speaking order: the character's name in bold, then what they said or did and who they spoke to, in one sentence.\nWhen Whispered to lists names, start with a line that reads Whisper: followed by those names, since only they heard this turn.\nWhen the Scene Director gave a reason, end with a line that starts with Director: and restates that reason in a few words.\nWhen Last speaker reached reads false, the turn stopped early: end with a line that starts with Stopped before: and names the speaker from Up next.\nWhen Speakers in order is empty, this is a one-on-one chat: recap the latest reply in two or three bullets.\nStick to what happened on the page and stay under 120 words.",
+  "phase": "post",
+  "execution": "companion",
+  "companion": {
+    "trigger": "auto",
+    "displayMode": "panel",
+    "format": "markdown",
+    "groupCadence": "turn",
+    "contextMessages": 12,
+    "includeCharacterCard": false,
+    "includePersona": false,
+    "includeWorldInfo": false,
+    "includeHistory": false,
+    "historyDepth": 1,
+    "feedback": {
+      "enabled": false,
+      "depth": 2
+    },
+    "batch": false,
+    "maxTokens": 64000,
+    "chatHistoryPlacement": "block"
+  },
+  "injection": {
+    "position": 0,
+    "depth": 4,
+    "role": 0,
+    "order": 100,
+    "scan": false
+  },
+  "postProcess": {
+    "enabled": false,
+    "type": "regex",
+    "regexFind": "",
+    "regexReplace": "",
+    "regexFlags": "g",
+    "appendText": "",
+    "extractPattern": "",
+    "extractVariable": ""
+  },
+  "enabled": false,
+  "conditions": {
+    "triggerKeywords": [],
+    "triggerProbability": 100,
+    "generationTypes": [
+      "normal",
+      "continue"
+    ]
+  }
+}

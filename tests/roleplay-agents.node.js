@@ -899,6 +899,25 @@ test('group turns gate Agents by speaker and run Companions set to once per turn
     assert.equal(last.extensions[0].content, 'Turn Juniper, Bram next  last true whisper Bram');
 });
 
+test('the bundled group Companions run once per turn on the server even where the account runs Companions after every reply', t => {
+    const templates = new URL('../public/scripts/extensions/in-chat-agents/templates/', import.meta.url);
+    const added = ['group-scene-recap-companion.json', 'group-spotlight-companion.json'].map(file => {
+        const template = JSON.parse(fs.readFileSync(new URL(file, templates), 'utf8'));
+        return { ...template, id: template.id.replace(/^tpl-/, ''), sourceTemplateId: template.id, enabled: true };
+    });
+    const f = prepared(t, [...added, { id: 'reply-note', enabled: true, category: 'companion', prompt: 'Every reply' }], { companionGroupCadence: 'reply' });
+    const options = phases(f);
+    options.snapshot.agents = f.locked(lease => captureRoleplayAgents(lease, f.settings, { group: true }));
+    const speak = (avatar, index) => {
+        const { job } = acceptJob(f.directories, { owner: f.scope.owner, type: 'agent-fixture', submissionKey: `agents-${avatar}`, intent: { binding: f.binding } });
+        updateJob(f.directories, job.id, { state: 'running' });
+        return prepareRoleplayAgentContributions({ ...f.context, job }, { ...options, snapshot: { ...options.snapshot, avatar,
+            groupMembers: ['juniper.png', 'bram.png'], groupTurn: { speakers: ['Juniper', 'Bram'], index, whisperTargets: [] } } });
+    };
+    assert.deepEqual(speak('juniper.png', 0).activeIds, ['reply-note']);
+    assert.deepEqual(speak('bram.png', 1).activeIds.toSorted(), ['group-scene-recap-companion', 'group-spotlight-companion', 'reply-note']);
+});
+
 test('saved settings without a group cadence keep server Companions running after every group reply', t => {
     const f = prepared(t, [{ id: 'note', enabled: true, category: 'companion', prompt: 'A note' }]);
     const options = phases(f);
