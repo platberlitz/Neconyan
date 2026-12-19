@@ -373,10 +373,6 @@ function actText(state, world) {
     ].filter(Boolean).join('\n');
 }
 
-/**
- * The Story so far: the folded summary of turns that left the kept window,
- * then every kept turn older than the recent ones, oldest first.
- */
 /** The whole story to date: the rolling Story so far, then every turn still kept. */
 export function wholeStoryText(state) {
     const names = storyNames(state);
@@ -387,6 +383,31 @@ export function wholeStoryText(state) {
         .join('\n\n');
 }
 
+/**
+ * What an AI-written Story so far may read: the played story, the hero's
+ * journal and the facts already revealed at the table. Nothing sealed that
+ * play has not shown.
+ */
+export function storySummaryInput(state, world) {
+    const turns = state?.turns ?? [];
+    const names = storyNames(state);
+    const covered = Number(state?.summary?.throughTurn) || 0;
+    const opening = !covered && state?.opening
+        ? (Array.isArray(state.opening.lines) && state.opening.lines.length ? plainNarration(state.opening.lines, names) : String(state.opening.text ?? ''))
+            .replace(/\s*\n+\s*/g, ' ').trim()
+        : '';
+    return {
+        story: [opening ? `Opening: ${opening}` : '', wholeStoryText(state)].filter(Boolean).join('\n\n'),
+        journal: (state?.journal ?? []).map(String).filter(line => line.trim()),
+        facts: (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean),
+        throughTurn: Math.max(Number(state?.summary?.throughTurn) || 0, ...turns.map(turn => Number(turn?.n) || 0)),
+    };
+}
+
+/**
+ * The Story so far: the folded summary of turns that left the kept window,
+ * then every kept turn older than the recent ones, oldest first.
+ */
 function storySoFar(state, names) {
     const through = Number(state?.summary?.throughTurn) || 0;
     const turns = (state?.turns ?? []).slice(0, -RECENT_TURNS).filter(turn => (Number(turn?.n) || 0) > through);

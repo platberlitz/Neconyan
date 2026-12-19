@@ -392,7 +392,11 @@ const HANDLERS = {
         return state;
     },
     'summary.updated'(state, data) {
-        state.summary = { text: String(data.text ?? ''), throughTurn: data.throughTurn ?? state.turn };
+        state.summary = {
+            text: String(data.text ?? ''),
+            throughTurn: data.throughTurn ?? state.turn,
+            ...(typeof data.source === 'string' ? { source: data.source } : {}),
+        };
         return state;
     },
     'act.completed'(state, data) {

@@ -673,7 +673,20 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function openStoryLog(trigger) {
         import('./relog.js').then(({ openRelog }) => {
-            if (!destroyed) openRelog({ view, names: namesFor(view), kittyless, trigger, root: document.getElementById('bk-root'), older: n => api.turns(view.id, 30, n) });
+            if (!destroyed) {
+                openRelog({
+                    view,
+                    getView: () => view,
+                    names: namesFor(view),
+                    kittyless,
+                    trigger,
+                    root: document.getElementById('bk-root'),
+                    older: n => api.turns(view.id, 30, n),
+                    onDraftSummary: stop => api.draftStorySummary(view.id, stop),
+                    onAcceptSummary: body => api.acceptStorySummary(view.id, body),
+                    onViewUpdate: next => { if (!destroyed && next?.state) update(next); },
+                });
+            }
         }).catch(() => {});
     }
 

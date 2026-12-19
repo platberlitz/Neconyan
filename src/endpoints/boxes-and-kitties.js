@@ -534,6 +534,11 @@ export const SCHEMAS = Object.freeze({
     campaignLook: closed({
         ui: { required: true, check: value => value === null || isPlainObject(value), code: 'bad_ui_value' },
     }),
+    acceptStorySummary: closed({
+        text: { required: true, check: isString(CAMPAIGN_NOTES_MAX), code: 'bad_summary' },
+        throughTurn: { required: true, check: value => Number.isInteger(value) && value >= 0, code: 'bad_turn' },
+        fingerprint: { check: isString(120), code: 'bad_fingerprint' },
+    }),
     remove: closed({
         confirm: { required: true, check: isString(400), code: 'confirm_mismatch' },
         status: { check: value => value === 'active' || value === 'ending' || value === 'archived', code: 'bad_status' },
@@ -1722,6 +1727,12 @@ router.post('/campaigns/:id/forfeit', generationRoute('turn', SCHEMAS.forfeit, b
 router.post('/campaigns/:id/resume', generationRoute('turn', SCHEMAS.resume, bk.resume));
 router.post('/campaigns/:id/retry-opening', generationRoute('opening', SCHEMAS.empty, bk.retryOpening));
 router.post('/campaigns/:id/skip-narration', playRoute(SCHEMAS.empty, bk.skipNarration));
+router.post('/campaigns/:id/story-summary/draft', auxRoute('story-summary', SCHEMAS.empty,
+    (request, root, _body, signal) => bk.draftStorySummary(root, request.params.id, { signal })));
+router.post('/campaigns/:id/story-summary', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.acceptStorySummary(request.body);
+    response.json(await bk.acceptStorySummary(accountRoot(request), request.params.id, body));
+}));
 router.put('/campaigns/:id/table', playRoute(SCHEMAS.table, bk.setTable));
 
 router.get('/campaigns/:id/assets', route(QUERIES.none, async (request, response) => {
@@ -2065,6 +2076,8 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/resume',
     'POST /campaigns/:id/retry-opening',
     'POST /campaigns/:id/skip-narration',
+    'POST /campaigns/:id/story-summary/draft',
+    'POST /campaigns/:id/story-summary',
     'PUT /campaigns/:id/table',
     'GET /campaigns/:id/assets',
     'GET /campaigns/:id/assets/jobs',

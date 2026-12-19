@@ -31,15 +31,20 @@ export function storyTurnText(turn, names = {}) {
     return parts.join(' ');
 }
 
-/** The summary with these turns appended, oldest first. */
+/**
+ * The summary with these turns appended, oldest first. Turns it already
+ * covers (an accepted AI summary reaches past the kept window) are skipped,
+ * and its source stays with the text it describes.
+ */
 export function foldTurns(summary, turns, names = {}) {
-    const list = (Array.isArray(turns) ? turns : []).filter(Boolean);
+    const covered = Number(summary?.throughTurn) || 0;
+    const list = (Array.isArray(turns) ? turns : []).filter(turn => turn && (Number(turn.n) || 0) > covered);
     if (!list.length) return summary ?? { text: '', throughTurn: 0 };
     const text = [String(summary?.text ?? '').trim(), ...list.map(turn => storyTurnText(turn, names))]
         .filter(Boolean)
         .join('\n\n');
-    const through = Math.max(Number(summary?.throughTurn) || 0, ...list.map(turn => Number(turn?.n) || 0));
-    return { text, throughTurn: through };
+    const through = Math.max(covered, ...list.map(turn => Number(turn?.n) || 0));
+    return { ...summary, text, throughTurn: through };
 }
 
 /**

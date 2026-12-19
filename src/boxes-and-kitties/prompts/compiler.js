@@ -55,7 +55,7 @@ export const LAYER_TABLE = Object.freeze({
     'scene-plan': { rules: 'struct', truth: 'full', world: 'full', player: 'full', evidence: 'lore', voice: false, prose: false, bans: false, spoken: true, story: 'plan' },
     choices: { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: 'choices' },
     'scene-extract': { rules: 'struct', truth: 'ruling', world: 'narration', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
-    summary: { rules: 'struct', truth: 'ruling', world: 'narration', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
+    summary: { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     worldgen: { rules: 'struct', truth: null, world: 'full', player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null },
     'gm-voice': { rules: 'struct', truth: null, world: null, player: null, evidence: 'card', voice: false, prose: false, bans: false, spoken: false, story: null },
     surprise: { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false, story: null },

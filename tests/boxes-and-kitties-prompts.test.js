@@ -112,7 +112,7 @@ describe('compilePrompt layers', () => {
             choices: ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
             'free-action-adjudicate': ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
             'scene-extract': ['L0', 'L3b', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
-            summary: ['L0', 'L3b', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
+            summary: ['L0', 'L3b', 'L1', 'L6'],
             worldgen: ['L0', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L1', 'L6'],
             'gm-voice': ['L0', 'L4', 'L1', 'L6'],
             surprise: ['L0', 'L5d', 'L3b', 'L4', 'L1', 'L6'],
@@ -215,10 +215,11 @@ describe('compilePrompt layers', () => {
     });
 
     it('refuses to compile narration without the ruling', () => {
-        for (const moduleId of ['narration', 'opening', 'epilogue', 'scene-plan', 'choices', 'summary']) {
+        for (const moduleId of ['narration', 'opening', 'epilogue', 'scene-plan', 'choices', 'scene-extract']) {
             expect(() => compile(moduleId, { ruling: null })).toThrow(PromptError);
             expect(() => compile(moduleId, { ruling: null })).toThrow(expect.objectContaining({ code: 'no_ruling' }));
         }
+        expect(() => compile('summary', { ruling: null })).not.toThrow();
         expect(() => compile('gm-voice', { ruling: null })).not.toThrow();
         expect(() => compile('narration', { task: '' })).toThrow(expect.objectContaining({ code: 'no_task' }));
         expect(() => compile('nonsense')).toThrow(expect.objectContaining({ code: 'unknown_module' }));

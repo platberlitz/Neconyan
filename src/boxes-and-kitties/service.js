@@ -123,7 +123,7 @@ import freeActionAdjudicateModule, { freeActionScene } from './modules/free-acti
 import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
 import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, puzzleDraftModule, stockPlayPuzzle } from './modules/puzzle-draft.js';
 import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
-import { personaFor, sheetSummary, wholeStoryText } from './prompts/context.js';
+import { personaFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -296,6 +296,7 @@ import surpriseModule from './modules/surprise.js';
 import pcCardModule from './modules/pc-card.js';
 import pcSuggestModule from './modules/pc-suggest.js';
 import setupFieldModule from './modules/setup-field.js';
+import storySummaryModule, { parseStorySummary } from './modules/story-summary.js';
 import { MAX_NOTES, PERSONA_CAPS, listPersonas, notePortrait, personaDetail, snapshotPersona } from './personas.js';
 import {
     MAX_NOTE_PRESETS,
@@ -617,6 +618,53 @@ function gmVoiceWithWardrobe(root, loaded) {
     return gmVoiceFor(loaded.campaign, null, { wardrobe: buildWardrobeSnapshot(appearance) });
 }
 
+const storySummaryDrafts = new Set();
+
+function storySummaryAvailability(root) {
+    if (narratorOverride) return { available: true, reason: null, modelLabel: null };
+    const setting = narratorSetting(root);
+    if (setting.kind === 'none') return { available: false, reason: 'offline_mode', modelLabel: null };
+    const directories = accountDirectories.get(root);
+    if (!directories) return { available: false, reason: 'no_connection', modelLabel: null };
+    const settings = accountSettings(directories);
+    const saved = {
+        narrator: narratorChoice(setting),
+        narratorFallbacks: setting.narratorFallbacks,
+        ...specialistRolesOf(setting),
+    };
+    const modules = generationOverride || cachedGenerationModules;
+    const first = expandRoleChoices('story', saved).choices.find(choice => {
+        if (!connectionConfigured(settings, choice)) return false;
+        if (!modules) return true;
+        try {
+            captureNarrator(modules, directories, choice, settings);
+            return true;
+        } catch {
+            return false;
+        }
+    });
+    if (!first) return { available: false, reason: 'no_connection', modelLabel: null };
+    return { available: true, reason: null, modelLabel: labelForChoice(settings, first) || null };
+}
+
+function storySummaryFingerprint(state) {
+    const turns = Array.isArray(state?.turns) ? state.turns : [];
+    const lastTurn = turns.length ? Number(turns[turns.length - 1]?.n) || 0 : 0;
+    const summary = state?.summary ?? {};
+    const hasOpening = Boolean(state?.opening?.text || state?.opening?.lines?.length);
+    return [
+        Number(state?.turn) || 0,
+        turns.length,
+        lastTurn,
+        Number(summary.throughTurn) || 0,
+        summary.source === 'model' ? 'model' : 'code',
+        String(summary.text ?? '').length,
+        Array.isArray(state?.journal) ? state.journal.length : 0,
+        Array.isArray(state?.revealedFacts) ? state.revealedFacts.length : 0,
+        hasOpening ? 1 : 0,
+    ].join(':');
+}
+
 function viewOf(root, id, stored, world = readWorld(stored.dir)) {
     const assets = rebaseAssetSlots(stored.state?.assets, id);
     const loaded = assets === stored.state?.assets ? stored : { ...stored, state: { ...stored.state, assets } };
@@ -656,13 +704,25 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         { public: { slots: loaded.state?.assets ?? {}, sprites: overridden.gmSprites } },
         cast,
     );
-    const job = runner.liveFor(streamKey(root, id));
+    const liveJob = runner.liveFor(streamKey(root, id));
+    const job = liveJob && needsJob(loaded.state) ? liveJob : null;
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
     if (view.state.adventure && talkWriting(root, id, loaded.state)) view.state.adventure.writing = true;
     const openingPending = isOpeningPending(root, id, loaded.state);
     if (job || openingPending) view.state.canEditLength = false;
     const progress = progressFor(root, id);
     view.storyteller = { notice: storytellerNotice(root, id, loaded.state, openingPending), openingPending, progress };
+    const summaryState = loaded.state?.summary;
+    const summarySource = summaryState?.source === 'model' ? 'model' : 'code';
+    const summaryThrough = Number(summaryState?.throughTurn) || 0;
+    const summaryReady = storySummaryAvailability(root);
+    view.storySummary = {
+        source: summarySource,
+        throughTurn: summaryThrough,
+        text: summarySource === 'model' ? String(summaryState?.text ?? '') : '',
+        writing: storySummaryDrafts.has(streamKey(root, id)),
+        ...summaryReady,
+    };
     const autoLimit = normaliseAutoArtSettings(loaded.state?.table?.autoArt).limit;
     const jobsSnap = artQueue.listJobs(root, id, autoLimit);
     view.artJobs = {
@@ -951,13 +1011,18 @@ function narratorSetting(root) {
 
 // Loaded only when a connection is configured: the generation layer pulls in
 // the secrets store and server config.
+let cachedGenerationModules = null;
 function generationModules() {
     if (generationOverride) return Promise.resolve(generationOverride);
+    if (cachedGenerationModules) return Promise.resolve(cachedGenerationModules);
     return Promise.all([
         import('../generation/profiles.js'),
         import('../generation/service.js'),
         import('../settings-version.js'),
-    ]).then(([profiles, service, version]) => ({ profiles, service, version }));
+    ]).then(([profiles, service, version]) => {
+        cachedGenerationModules = { profiles, service, version };
+        return cachedGenerationModules;
+    });
 }
 
 // The account's main settings, read-only.
@@ -3828,6 +3893,153 @@ export async function generateSetupField(accountRoot, directories, body, handle,
         throw new StoreError(/no reply within/.test(detail) ? 504 : 502, 'generate_failed', detail);
     }
     return { field: body.field, value: step.value, source: 'model' };
+}
+
+/**
+ * Player-requested AI Story so far draft. Reads only played turns, the
+ * opening, journal notes and revealed facts, never the sealed world plan,
+ * and writes nothing until the player explicitly accepts the draft.
+ */
+export async function draftStorySummary(accountRoot, id, { signal = null } = {}) {
+    const root = await ready(accountRoot);
+    const key = streamKey(root, id);
+    if (storySummaryDrafts.has(key)) {
+        throw new StoreError(409, 'summary_busy', 'A Story so far is already being written for this campaign.');
+    }
+    const loaded = openLive(root, id);
+    if (loaded.state.status !== 'active') {
+        throw new StoreError(409, 'campaign_ended', 'That adventure has already ended.');
+    }
+    if ((runner.liveFor(key) && needsJob(loaded.state)) || isOpeningPending(root, id, loaded.state)) {
+        throw new StoreError(409, 'campaign_busy', 'Wait for the current turn to finish before writing a Story so far with AI.');
+    }
+    const world = readWorld(loaded.dir);
+    const input = storySummaryInput(loaded.state, world);
+    if (!input.story) {
+        throw new StoreError(409, 'summary_empty', 'Play the opening first: there is no story to summarise yet.');
+    }
+    const baseFingerprint = storySummaryFingerprint(loaded.state);
+    const { narrator, reason: narratorReason, detail: narratorDetail } = await resolveNarrator(root, 'story');
+    if (!narrator) {
+        if (narratorReason === 'offline_mode') {
+            throw new StoreError(409, 'offline_mode', 'Offline preview is on. Turn it off in Storyteller settings to write a Story so far with AI.');
+        }
+        const why = failureDetail(narratorDetail);
+        throw new StoreError(409, 'no_connection', why
+            ? `Write with AI needs a Storyteller model (${why}). Pick one in Connections.`
+            : 'Write with AI needs a Storyteller model. Pick one in Connections.');
+    }
+
+    storySummaryDrafts.add(key);
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    if (signal) {
+        if (signal.aborted) controller.abort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const unregister = runner.registerAbortable(campaignJobKey(root, id), controller);
+    try {
+        const persona = personaFor(loaded.state, world, readPersona(loaded.dir));
+        const ctx = {
+            campaign: loaded.campaign,
+            persona,
+            story: input.story,
+            journal: input.journal,
+            facts: input.facts,
+            limits: narrator.limits ?? null,
+        };
+        let step;
+        try {
+            step = await runBkModelStep(
+                await directStepContext(root, narrator, {
+                    signal: controller.signal,
+                    checkFence: () => isCampaignFenced(root, id),
+                }),
+                {
+                    module: storySummaryModule,
+                    ctx,
+                    binding: narrator.binding ?? null,
+                    generate: narrator.generate ?? null,
+                    namespace: `bk-summary:${id}:${loaded.state.seq}:${newId()}`,
+                },
+            );
+        } catch (error) {
+            if (signal?.aborted || controller.signal.aborted || isCampaignFenced(root, id) || error?.name === 'AbortError') {
+                throw new StoreError(409, 'generation_stopped', 'Stopped. Your Story so far is unchanged.');
+            }
+            throw error;
+        }
+        if (signal?.aborted || controller.signal.aborted || isCampaignFenced(root, id)) {
+            throw new StoreError(409, 'generation_stopped', 'Stopped. Your Story so far is unchanged.');
+        }
+        if (step.source === 'fallback' || typeof step.value !== 'string' || !step.value.trim()) {
+            const why = step.detail || failureDetail(step.errors?.join(', ')) || 'the model did not reply';
+            throw new StoreError(
+                /no reply within/.test(why) ? 504 : 502,
+                'summary_failed',
+                `The Storyteller could not write a Story so far (${why}). Your Story so far is unchanged.`,
+            );
+        }
+        const latest = openLive(root, id);
+        if (latest.state.status !== 'active') {
+            throw new StoreError(409, 'campaign_ended', 'That adventure has already ended. Your Story so far is unchanged.');
+        }
+        if (storySummaryFingerprint(latest.state) !== baseFingerprint) {
+            throw new StoreError(409, 'summary_stale', 'The story moved on while that summary was written. Your Story so far is unchanged; write it again to include the latest turns.');
+        }
+        const modelLabel = narrator.routes?.story?.candidates?.find(candidate => candidate.binding)?.label || null;
+        return {
+            draft: {
+                text: step.value,
+                throughTurn: input.throughTurn,
+                fingerprint: baseFingerprint,
+            },
+            model: modelLabel,
+        };
+    } finally {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        controller.abort();
+        unregister();
+        storySummaryDrafts.delete(key);
+    }
+}
+
+/**
+ * Commit a player-accepted AI Story so far. Refuses stale drafts so an older
+ * summary never overwrites newer turns or changes outcomes.
+ */
+export async function acceptStorySummary(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id, { write: true });
+        if (loaded.state.status !== 'active') {
+            throw new StoreError(409, 'campaign_ended', 'That adventure has already ended.');
+        }
+        const key = streamKey(root, id);
+        if ((runner.liveFor(key) && needsJob(loaded.state)) || isOpeningPending(root, id, loaded.state)) {
+            throw new StoreError(409, 'campaign_busy', 'Wait for the current turn to finish before updating Story so far.');
+        }
+        const world = readWorld(loaded.dir);
+        const currentInput = storySummaryInput(loaded.state, world);
+        const currentFingerprint = storySummaryFingerprint(loaded.state);
+        if (body.throughTurn !== currentInput.throughTurn || (body.fingerprint && body.fingerprint !== currentFingerprint)) {
+            throw new StoreError(409, 'summary_stale', 'The story moved on while that summary was written. Your Story so far is unchanged; write it again to include the latest turns.');
+        }
+        const text = parseStorySummary(body.text);
+        if (!text) {
+            throw new StoreError(400, 'bad_summary', 'Write a non-empty summary before saving.');
+        }
+        const state = commitEvents(
+            root,
+            id,
+            loaded.state,
+            [{ type: 'summary.updated', turn: loaded.state.turn, data: { text, throughTurn: currentInput.throughTurn, source: 'model' } }],
+            { at: now(), campaign: loaded.campaign },
+        );
+        const view = viewOf(root, id, { ...loaded, state }, world);
+        publish(root, id, { type: 'state', view });
+        return view;
+    });
 }
 
 export async function listNotes(accountRoot) {
