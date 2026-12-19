@@ -444,7 +444,7 @@ test('P1-56: a failed Library copy keeps the drawing, reports the job unfinished
     assert.ok(readLibrary(featureRoot(root)).sets[libraryKey('gm', gm.lib.owner)].faces.smug);
 });
 
-test('P1-57: Library drawings use the global art instructions when the local cues are empty', async t => {
+test('P1-57: Library drawings keep the global art instructions beside any local cues', async t => {
     const root = makeAccount(t);
     const prompts = [];
     useRunner(async ({ prompt }) => {
@@ -459,7 +459,7 @@ test('P1-57: Library drawings use the global art instructions when the local cue
     await settle(root);
     assert.match(prompts[0], /Ink wash on rough paper/);
     assert.match(prompts[1], /A torn red scarf/);
-    assert.doesNotMatch(prompts[1], /Ink wash/);
+    assert.match(prompts[1], /Ink wash on rough paper/);
 });
 
 test('P1-52: a drawing outside any batch is listed for its person and can be cancelled, not paused', async t => {

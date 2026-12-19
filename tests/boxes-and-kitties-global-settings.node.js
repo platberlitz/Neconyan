@@ -113,7 +113,7 @@ test('QIG prompts inject custom instructions before locked framing and never alt
     assert.ok(sprite.negative.includes('detailed background'));
 });
 
-test('prepareCampaignQigRequest applies precedence: explicit styleNote > global artInstructions > none', async t => {
+test('prepareCampaignQigRequest keeps the explicit styleNote first and the global artInstructions after it', async t => {
     const { accountRoot, url } = await startServer(t);
     const created = await call(url, 'POST', '/begin', {
         scenarioId: 'the-lantern-below',
@@ -154,7 +154,9 @@ test('prepareCampaignQigRequest applies precedence: explicit styleNote > global 
         getArtInstructions: () => 'watercolour ink wash, warm candlelight',
     });
     assert.ok(fromExplicit.promptSpec.prompt.includes('charcoal sketch, storm blue'));
-    assert.ok(!fromExplicit.promptSpec.prompt.includes('watercolour ink wash, warm candlelight'));
+    const explicitAt = fromExplicit.promptSpec.prompt.indexOf('charcoal sketch, storm blue');
+    const globalAt = fromExplicit.promptSpec.prompt.indexOf('watercolour ink wash, warm candlelight');
+    assert.ok(globalAt > explicitAt, 'the global instructions follow the explicit cue instead of being dropped');
 
     const fromNone = prepareCampaignQigRequest({
         root,
