@@ -9,6 +9,7 @@ import { nameTokensFrom, normaliseProseSettings, POLISH_MODES } from './banned-n
 import { normaliseStorySettings } from './story-controls.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
+import { houseCompanionVoice } from './house-voice.js';
 import { selectPromptGuests } from '../store/cast.js';
 import { storyNames, storyTurnText } from '../store/story-so-far.js';
 import { isCustomWorld } from '../genres.js';
@@ -271,7 +272,7 @@ export function travellingAlliesFor(state, world, cast = null) {
             fromLibraryCast: Boolean(member.castId && castMemberIds.has(member.castId)),
             name: member.name,
             role: allyDef?.role || npcDef?.role || member.role || 'ally',
-            about: allyDef?.about || npcDef?.disposition || '',
+            about: allyDef?.about || npcDef?.disposition || houseCompanionVoice(member.gm) || '',
             slot: activeSet.has(id) ? 'active' : 'camp',
         });
     }

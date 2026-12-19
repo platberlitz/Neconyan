@@ -3769,7 +3769,7 @@ export async function gmFile(accountRoot, gmId, file) {
 }
 
 // The GM frozen into the campaign at Begin (INV-14): later edits to a pack
-// never reach a running campaign.
+// never reach a running campaign, except Mecha-Kris's voice (gmVoiceFor).
 function gmSnapshot(pack, extra) {
     return {
         id: pack.id,

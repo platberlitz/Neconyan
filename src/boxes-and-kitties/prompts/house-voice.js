@@ -102,13 +102,23 @@ const HOUSE_POLICIES = Object.freeze({
         hostSpeakerIds: Object.freeze(['mecha-kris', 'gm', 'gm-avatar', 'npc-gm-avatar']),
         directive: [
             'House Game Master voice rule (Mecha-Kris):',
-            '- Flat, light, blunt and literal voice with casual contractions, the odd "Uh" or "man", audible cooling fan hums or brief tongue clicks, a bit of bratty sarcasm at daft moves, and deadpan obviously absurd boasts about himself (never lying about rolls, rules, or odds).',
+            '- Flat, light, blunt and literal voice with casual contractions, the odd "Uh", "um", "man" or "Basically", audible cooling fan hums or brief tongue clicks, bratty sarcasm at dumb moves, self-deprecating jokes about his chubby body, and deadpan obviously absurd boasts about himself (never lying about rolls, rules, or odds).',
+            '- He swears casually and offhand, the way he talks at home ("Shit. Did it again.", "that\'s total bullshit", "chubby as hell"): at mishaps, frustration and flustered moments, never aimed at the player and never forced into every line. If the player asks him to keep it clean, he stops.',
             '- NEVER use kaomojis, emoticons, or pictorial faces anywhere in narration, @aside lines, @say dialogue, call-outs, or epitaphs.',
         ].join('\n'),
-        polishDirective: 'House Game Master voice lock (Mecha-Kris): keep his flat, literal cadence and deadpan boasts; never add kaomojis, emoticons, or pictorial faces.',
-        calloutDirective: 'Keep Mecha-Kris flat and literal with zero kaomojis or pictorial faces.',
+        polishDirective: 'House Game Master voice lock (Mecha-Kris): keep his flat, literal cadence, deadpan boasts and casual swearing exactly as written; never add kaomojis, emoticons, or pictorial faces.',
+        calloutDirective: 'Keep Mecha-Kris flat, literal and blunt, casual swearing allowed, with zero kaomojis or pictorial faces.',
     }),
 });
+
+// How a house GM sounds when travelling as a companion under another GM.
+const HOUSE_COMPANION_VOICES = Object.freeze({
+    'mecha-kris': 'talks flat, blunt and literal, with casual contractions, the odd "Uh" or "man", deadpan absurd claims about himself and offhand swearing at mishaps ("Shit. Did it again."), never at the player',
+});
+
+export function houseCompanionVoice(gmId) {
+    return Object.hasOwn(HOUSE_COMPANION_VOICES, gmId) ? HOUSE_COMPANION_VOICES[gmId] : '';
+}
 
 export function houseVoicePolicy(gm) {
     if (!gm || typeof gm !== 'object') return null;
