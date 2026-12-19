@@ -69,12 +69,51 @@ body.reduced-motion #bk-root .bk-parked-resume {
     font-size: 0.9rem;
 }
 
-body.bk-open :is(#bk-save-confirm, #bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) {
+body.bk-open :is(#bk-save-confirm, #bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm, #bk-prompt-review) {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
     text-align: left;
     color: var(--neco-ink);
+}
+
+body.bk-open #bk-prompt-review :is(.bk-prompt-note, .bk-prompt-count) {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--neco-muted);
+}
+
+body.bk-open #bk-prompt-review .bk-prompt-count.is-over {
+    color: var(--neco-ink);
+    font-weight: 700;
+}
+
+body.bk-open #bk-prompt-review .bk-prompt-face {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 35%, transparent);
+    border-radius: 10px;
+}
+
+body.bk-open #bk-prompt-review .bk-prompt-face legend {
+    font-weight: 700;
+    text-transform: capitalize;
+}
+
+body.bk-open #bk-prompt-review .bk-prompt-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+body.bk-open #bk-prompt-review textarea {
+    box-sizing: border-box;
+    width: 100%;
+    font-size: 0.875rem;
+    resize: vertical;
 }
 
 body.bk-open #bk-load-confirm .bk-load-confirm-ironcat {

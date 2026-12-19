@@ -107,11 +107,13 @@ describe('Boxes & Kitties budgets', () => {
     // and from 1,232 KiB to 1,244 KiB for Batch 3: lazy-loaded Write with AI Story so far
     // draft/review/accept/discard controls in relog.js and non-blocking context/talk/lead
     // fallback notices in storyteller.js. Raised from 1,244 KiB to 1,246 KiB for Batch 4:
-    // lazy-loaded Workshop export buttons (about 2 KiB; the ZIP is built on the server).
+    // lazy-loaded Workshop export buttons (about 2 KiB; the ZIP is built on the server),
+    // then to 1,250 KiB for the Workshop prompt mode and the lazy Review draft dialog
+    // (4,514 bytes measured; drafting and prompt building run on the server).
     // Entry/Hall, table, battle, and all 8 lazy CSS budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,246 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,250 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1246 * KIB);
+        expect(total).toBeLessThanOrEqual(1250 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

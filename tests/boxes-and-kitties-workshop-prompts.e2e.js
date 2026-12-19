@@ -1,0 +1,122 @@
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { ROOT, layoutProblems, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+
+test.describe.configure({ mode: 'serial' });
+
+const DRAFTER = 'openrouter · mock-drafter';
+const PREVIEW = {
+    faces: [{ expression: 'neutral', prompt: 'Crisp sprite of Beau. Art cues from the player (follow these exactly): completely sfw. Art direction drafted from those cues: a buttoned wool coat.', negative: 'nude, QIG-NEGATIVE', fit: { trimmed: true }, reference: false }],
+    limits: { prompt: 4096, negative: 4096 },
+    provider: 'pixai',
+    model: 'haruka',
+    textOnly: true,
+    promptHelper: 'enable',
+    draft: { label: DRAFTER, requests: 1, maxTokens: 16384 },
+};
+
+// The server side (drafting, limits, one request per batch) is covered by the Node tests; here the
+// browser talks to fixed answers so no Text AI or image provider is ever called.
+async function fakeProviders(page, calls, previewReply = () => ({ status: 200, json: PREVIEW })) {
+    await page.route(/\/api\/boxes-and-kitties\/workshop(\?.*)?$/, async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        json.qig = { ...json.qig, available: true, edit: false, reason: '', provider: 'pixai', draft: DRAFTER };
+        await route.fulfill({ response, json });
+    });
+    await page.route('**/api/boxes-and-kitties/workshop/preview', async route => {
+        calls.preview.push(route.request().postDataJSON());
+        await route.fulfill(previewReply());
+    });
+    await page.route('**/api/boxes-and-kitties/workshop/generate', async route => {
+        calls.generate.push(route.request().postDataJSON());
+        await route.fulfill({ status: 202, json: { background: true, accepted: true, groupId: 'bklib_mock', jobs: [] } });
+    });
+}
+
+for (const device of ['phone', 'desktop']) {
+    test(`Workshop drafts, reviews and only draws approved prompts on ${device}`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        const phone = device === 'phone';
+        const { page } = await openAccount(app, { phone, contextOptions: phone ? { deviceScaleFactor: 3 } : {} });
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const calls = { preview: [], generate: [] };
+        let failNext = false;
+        await fakeProviders(page, calls, () => (failNext
+            ? { status: 502, json: { error: 'draft_failed', message: 'The Text AI draft failed, so nothing was drawn: provider down' } }
+            : { status: 200, json: PREVIEW }));
+        await openMode(page);
+
+        await press(page, page.locator(`${ROOT} .bk-workshop-open`), phone);
+        const workshop = page.locator(`${ROOT} .bk-workshop`);
+        await expect(workshop).toBeVisible({ timeout: 30000 });
+        await press(page, workshop.locator('.bk-ws-row', { hasText: 'Beau' }).first(), phone);
+        const person = page.locator(`${ROOT} .bk-ws-person`);
+        await expect(person).toBeVisible();
+        const mode = person.locator('.bk-ws-prompt-mode');
+        await expect(mode).toHaveValue('direct');
+        await expect(person).toContainText(`Drafts use ${DRAFTER}, one Text AI request per batch.`);
+        await person.locator('.bk-ws-details').fill('completely sfw');
+        await mode.scrollIntoViewIfNeeded();
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `${device}-workshop-prompt-mode`);
+
+        const announce = page.locator(`${ROOT} .bk-workshop .bk-announce`);
+        const generateFace = person.locator('.bk-ws-face-gen');
+
+        // Review: Cancel sends nothing to the image provider.
+        await mode.selectOption('review');
+        await press(page, generateFace, phone);
+        const dialog = page.locator('#bk-prompt-review');
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toContainText(`Drafted by ${DRAFTER} in one Text AI request.`);
+        await expect(dialog).toContainText('Approving sends 1 image request to pixai. Cancel sends nothing.');
+        await expect(dialog).toContainText('PixAI is text-only here: it gets these words and no reference picture.');
+        await expect(dialog).toContainText('PixAI may reword this text before drawing.');
+        await expect(dialog.locator('.bk-prompt-text')).toHaveValue(PREVIEW.faces[0].prompt);
+        await expect(dialog.locator('.bk-prompt-negative')).toHaveValue(PREVIEW.faces[0].negative);
+        await expect(dialog).toContainText(`${PREVIEW.faces[0].prompt.length} of 4096 characters`);
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `${device}-workshop-prompt-review`);
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+        await expect(announce).toHaveText('Cancelled. Nothing was drawn.');
+        expect(calls.generate).toHaveLength(0);
+
+        // Review: the edited text is what gets sent, once, after approval.
+        await press(page, generateFace, phone);
+        await expect(dialog).toBeVisible();
+        const edited = `${PREVIEW.faces[0].prompt} Edited by hand.`;
+        await dialog.locator('.bk-prompt-text').fill(edited);
+        await dialog.locator('.bk-prompt-negative').fill('nude, cleavage');
+        await press(page, page.locator('.popup:has(#bk-prompt-review) .popup-button-ok'), phone);
+        await expect(announce).toHaveText(`Queued with a draft by ${DRAFTER}.`);
+        expect(calls.generate).toHaveLength(1);
+        expect(calls.generate[0].prompts).toEqual({ neutral: { prompt: edited, negative: 'nude, cleavage' } });
+        expect(calls.generate[0].requestId).toBeTruthy();
+        expect(calls.preview.every(body => body.mode === 'draft' && body.requestId && body.details === 'completely sfw')).toBe(true);
+
+        // Automatic draws the drafted text without a dialog.
+        await mode.selectOption('auto');
+        await press(page, generateFace, phone);
+        await expect.poll(() => calls.generate.length).toBe(2);
+        await expect(dialog).toBeHidden();
+        expect(calls.generate[1].prompts.neutral.prompt).toBe(PREVIEW.faces[0].prompt);
+
+        // A failed draft draws nothing.
+        failNext = true;
+        await press(page, generateFace, phone);
+        await expect(announce).toContainText('nothing was drawn');
+        expect(calls.generate).toHaveLength(2);
+
+        // Direct is unchanged: no preview, no prompts.
+        const previews = calls.preview.length;
+        await mode.selectOption('direct');
+        await press(page, generateFace, phone);
+        await expect.poll(() => calls.generate.length).toBe(3);
+        expect(calls.generate[2].prompts).toBeUndefined();
+        expect(calls.preview).toHaveLength(previews);
+        expect(errors).toEqual([]);
+    });
+}

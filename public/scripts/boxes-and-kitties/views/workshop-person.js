@@ -115,8 +115,14 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         await sync();
     }
 
-    const generate = list => run('Queuing sprites...', () => api.workshopDo('generate', body({ expressions: list, details: details.value.trim() })),
-        list.length > 1 ? `Queued ${list.length} expressions. You can keep working while they draw.` : 'Queued that expression. You can keep working while it draws.');
+    const draftBy = roster.qig?.draft;
+    const mode = h('select', { class: 'bk-as-select bk-ws-prompt-mode', 'aria-label': 'Prompt' },
+        [['direct', 'Direct'], ['auto', 'Automatic draft'], ['review', 'Review draft']].map(([value, text]) => h('option', { value, text, disabled: value !== 'direct' && !draftBy })));
+    const generate = list => run(mode.value === 'direct' ? 'Queuing sprites...' : 'Drafting prompts...', async () => {
+        const base = body({ expressions: list, details: details.value.trim() });
+        const send = extra => api.workshopDo('generate', { ...base, ...extra });
+        return mode.value === 'direct' ? send() : (await import('./workshop-prompts.js')).draftThenDraw({ api, base, review: mode.value === 'review', send });
+    }, list.length > 1 ? `Queued ${list.length} expressions. You can keep working while they draw.` : 'Queued that expression. You can keep working while it draws.');
     const ask = async (title, text, okButton) => await callGenericPopup(h('div', { class: 'bk-confirm' }, [h('h3', { text: title }), h('p', { text })]),
         POPUP_TYPE.CONFIRM, '', { okButton, cancelButton: 'Cancel' }) === POPUP_RESULT.AFFIRMATIVE;
 
@@ -357,6 +363,8 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                         button(`Batch generate expressions (${todo.length})`, { variant: 'primary', iconName: 'fa-layer-group', className: 'bk-ws-batch-go', disabled: busy || !qigOk || !todo.length, onclick: () => generate(todo) })]) : null,
                     queuePanel(),
                     canEdit ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Extra art cues (optional)' }), details]) : null,
+                    qigOk ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Prompt' }), mode,
+                        h('span', { class: 'bk-ws-quiet', text: draftBy ? `Drafts use ${draftBy}, one Text AI request per batch.` : 'To draft prompts, choose a separate image Text AI profile in Quick Image Gen.' })]) : null,
                     qigOk || !canEdit ? null : h('p', { class: 'bk-ws-note', text: roster.qig?.reason || 'Quick Image Gen is not configured yet. You can still upload pictures.' }),
                     qigOk && !roster.qig.edit ? h('p', { class: 'bk-ws-quiet', text: 'This provider cannot use a reference picture, so each face is drawn from the description alone.' }) : null,
                     libraryRow.childElementCount ? libraryRow : null,
