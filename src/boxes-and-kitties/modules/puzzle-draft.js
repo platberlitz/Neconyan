@@ -5,6 +5,7 @@
 // fit is replaced with stock words, a draft that cannot be checked becomes a
 // stock lead, and the Answer hint is always composed by code.
 
+import { DEFAULT_ATTEMPT_TIMEOUT_MS } from '../jobs.js';
 import { BK_OUTPUT_FLOOR, visibleReply } from '../run-step.js';
 import { StepParseError } from './narrative.js';
 import { rollFor } from '../rules/dice.js';
@@ -14,7 +15,9 @@ import { TALK_GIST_MAX, TALK_LABEL } from '../rules/dialogue.js';
 import { PUZZLE_PATTERNS, PUZZLE_STEPS, PUZZLES_ADDED_PER_ACT } from '../rules/tables/adventure-v1.js';
 import { buildPuzzles, NPC_PATTERNS, OBJECT_PATTERNS, PUZZLE_TEXT } from '../worldgen/puzzles.js';
 
-export const PUZZLE_DRAFT_TIMEOUT_MS = 8000;
+// The draft runs beside play and lands only while its act is current, so a
+// reasoning model gets the same time as any other step.
+export const PUZZLE_DRAFT_TIMEOUT_MS = DEFAULT_ATTEMPT_TIMEOUT_MS;
 export const PLAY_PUZZLE_ORIGIN = 'play';
 
 const list = value => (Array.isArray(value) ? value : []);

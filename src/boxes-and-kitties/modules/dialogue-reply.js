@@ -3,13 +3,16 @@
 // line gave; the reply only says it. A slow, absent or failing model gives
 // the authored gist at once, so a conversation never waits on Retry.
 
+import { DEFAULT_ATTEMPT_TIMEOUT_MS } from '../jobs.js';
 import { BK_OUTPUT_FLOOR, visibleReply } from '../run-step.js';
 import { EXPRESSION_LIST_TEXT, normaliseExpression } from '../prompts/narration-format.js';
 import { StepParseError } from './narrative.js';
 import { TALK_REPLY_MAX } from '../rules/dialogue.js';
 import { DISPOSITIONS, DISPOSITION_MIN } from '../rules/tables/v1.js';
 
-export const DIALOGUE_REPLY_TIMEOUT_MS = 8000;
+// The reply lands after the exchange is saved and the next line stays open,
+// so a reasoning model gets the same time as any other step.
+export const DIALOGUE_REPLY_TIMEOUT_MS = DEFAULT_ATTEMPT_TIMEOUT_MS;
 
 // Game terms a person in the story never says.
 const MECHANICS = /\b(?:roll(?:ed|s|ing)?|dice|die roll|d100|d20|odds|patience|doom|resolve points?|hit points|health points|skill check|objective|percent|per cent)\b/i;

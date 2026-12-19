@@ -20,7 +20,9 @@ import { puzzleAuthorEvents } from '../src/boxes-and-kitties/rules/puzzles.js';
 import { PATIENCE, TALK_COSTS, TOPICS_OFFERED_MAX } from '../src/boxes-and-kitties/rules/tables/adventure-v1.js';
 import { actOnItem } from '../src/boxes-and-kitties/rules/items.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
-import { checkReply, cleanReply, dialogueReplyModule } from '../src/boxes-and-kitties/modules/dialogue-reply.js';
+import { checkReply, cleanReply, DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from '../src/boxes-and-kitties/modules/dialogue-reply.js';
+import { PUZZLE_DRAFT_TIMEOUT_MS } from '../src/boxes-and-kitties/modules/puzzle-draft.js';
+import { DEFAULT_ATTEMPT_TIMEOUT_MS } from '../src/boxes-and-kitties/jobs.js';
 import freeActionAdjudicateModule from '../src/boxes-and-kitties/modules/free-action-adjudicate.js';
 import { BK_OUTPUT_FLOOR } from '../src/boxes-and-kitties/run-step.js';
 import { normaliseStorySettings, isStoryPatchValid } from '../src/boxes-and-kitties/prompts/story-controls.js';
@@ -601,4 +603,10 @@ test('talking at the table: written replies after the line, Quick replies, typed
     const chronicle = JSON.stringify(buildChronicle({ campaign: done.campaign, world, records: records(srv.root, id), seedReveal: null }));
     assert.ok(chronicle.includes('"talk":{"npc":"ada","exchanges":4,"reason":"patience"}'));
     for (const secret of ['"trigger"', '"gist"', '"log"', '"lastTyped"', 'lean on the counter']) assert.ok(!chronicle.includes(secret), `no ${secret} in the Chronicle`);
+});
+
+test('talk replies and play leads give a reasoning model the full step time, not eight seconds', () => {
+    assert.equal(DIALOGUE_REPLY_TIMEOUT_MS, DEFAULT_ATTEMPT_TIMEOUT_MS);
+    assert.equal(PUZZLE_DRAFT_TIMEOUT_MS, DEFAULT_ATTEMPT_TIMEOUT_MS);
+    assert.ok(DEFAULT_ATTEMPT_TIMEOUT_MS >= 120_000);
 });
