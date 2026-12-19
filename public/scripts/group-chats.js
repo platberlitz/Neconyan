@@ -154,6 +154,7 @@ import { closeGroupMemberCard, getOpenGroupMemberCardAvatar, initGroupMemberCard
 import { initGroupHeardEditor, refreshGroupHeardBadges } from './group-chat-heard-editor.js';
 import { importPresenceRecords } from './group-chat-heard-tools.js';
 import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js';
+import { groupContextMembers } from './group-member-context.js';
 import {
     getGroupGreetingMode,
     getGroupGreetingText,
@@ -2154,6 +2155,58 @@ export function findGroupMemberId(arg, full = false) {
 }
 
 /**
+ * A member's Character's Note and Purrks depth placements, written as that member.
+ * Purrks read only the messages the member heard.
+ * @param {object} character Member card
+ * @param {string} member Member avatar
+ * @returns {{depth: number, text: string, role: string|number}[]}
+ */
+function getMemberDepthPrompts(character, member) {
+    const prompts = [];
+    const memberPurrks = typeof evaluateCharacterPurrks === 'function'
+        ? evaluateCharacterPurrks(character, {
+            chatMetadata: chat_metadata,
+            messages: getGroupPurrksMessages(member),
+            characterKey: character.avatar || member,
+        })
+        : null;
+    const memberChatName = getCharacterChatName(character);
+    const baseDepthText = character.data?.extensions?.depth_prompt?.prompt?.trim() || '';
+    const depthPromptText = baseChatReplace(baseDepthText, null, memberChatName) || '';
+    const depthPromptDepth = character.data?.extensions?.depth_prompt?.depth ?? depth_prompt_depth_default;
+    const depthPromptRole = character.data?.extensions?.depth_prompt?.role ?? depth_prompt_role_default;
+
+    if (depthPromptText) {
+        prompts.push({ text: depthPromptText, depth: depthPromptDepth, role: depthPromptRole });
+    }
+    for (const purrk of memberPurrks?.placements.depth ?? []) {
+        prompts.push({ text: baseChatReplace(purrk.prompt, null, memberChatName), depth: purrk.depth, role: purrk.roleNumber });
+    }
+    return prompts;
+}
+
+/**
+ * In Swap mode the speaker's own Character's Note goes in as in a solo chat; this adds the notes of
+ * every other member still in the scene who is not muted.
+ * @param {string} groupId Group ID
+ * @param {number} characterId Current Character ID
+ * @returns {{depth: number, text: string, role: string|number}[]}
+ */
+export function getGroupMemberDepthPrompts(groupId, characterId) {
+    const group = groupId ? groups.find(x => x.id === groupId) : null;
+    if (!group || group.generation_mode !== group_generation_mode.SWAP || !Array.isArray(group.members)) {
+        return [];
+    }
+    const speaker = characters[characterId]?.avatar;
+    return groupContextMembers(chat_metadata, group, speaker ? [speaker] : [])
+        .filter(member => member !== speaker)
+        .flatMap(member => {
+            const character = characters.find(x => x.avatar === member);
+            return character ? getMemberDepthPrompts(character, member) : [];
+        });
+}
+
+/**
  * Gets depth prompts for group members.
  * @param {string} groupId Group ID
  * @param {number} characterId Current Character ID
@@ -2197,25 +2250,7 @@ export function getGroupDepthPrompts(groupId, characterId) {
             continue;
         }
 
-        const memberPurrks = typeof evaluateCharacterPurrks === 'function'
-            ? evaluateCharacterPurrks(character, {
-                chatMetadata: chat_metadata,
-                messages: getGroupPurrksMessages(member),
-                characterKey: character.avatar || member,
-            })
-            : null;
-        const memberChatName = getCharacterChatName(character);
-        const baseDepthText = character.data?.extensions?.depth_prompt?.prompt?.trim() || '';
-        const depthPromptText = baseChatReplace(baseDepthText, null, memberChatName) || '';
-        const depthPromptDepth = character.data?.extensions?.depth_prompt?.depth ?? depth_prompt_depth_default;
-        const depthPromptRole = character.data?.extensions?.depth_prompt?.role ?? depth_prompt_role_default;
-
-        if (depthPromptText) {
-            depthPrompts.push({ text: depthPromptText, depth: depthPromptDepth, role: depthPromptRole });
-        }
-        for (const purrk of memberPurrks?.placements.depth ?? []) {
-            depthPrompts.push({ text: baseChatReplace(purrk.prompt, null, memberChatName), depth: purrk.depth, role: purrk.roleNumber });
-        }
+        depthPrompts.push(...getMemberDepthPrompts(character, member));
     }
 
     return depthPrompts;

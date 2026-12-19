@@ -36,6 +36,7 @@ import { activeRoleplayAuthorNote, isWorldInfoAuthorNoteActive, selectRoleplayPr
 import { evaluateCharacterPurrks } from '../purrks.js';
 import { blankUnheardGroupRecords, groupViewerMissedLines } from './roleplay-group-scene.js';
 import { groupSceneCardMembers } from '../../public/scripts/group-chat-visibility.js';
+import { characterLorebookNames, groupContextMembers } from '../../public/scripts/group-member-context.js';
 import { getGroupScenario, resolveGroupScenario } from '../../public/scripts/group-chat-options.js';
 import { getCharacterChatName } from '../character-names.js';
 import { getCastNames } from '../../public/scripts/character-cast.js';
@@ -339,7 +340,11 @@ function selectedPersona(settings, saved, source, avatar, directories) {
 
 export { selectedPersona as selectSavedRoleplayPersona };
 
-function selectedBooks(settings, saved, character, avatar, personaLorebook) {
+/**
+ * @param {{avatar: string, character: object}[]} characterMembers The speaker, then in a group every other member
+ * still in the scene who is not muted
+ */
+function selectedBooks(settings, saved, characterMembers, personaLorebook) {
     const global = settings.world_info?.globalSelect ?? [];
     const charLore = settings.world_info?.charLore ?? [];
     if (!Array.isArray(global) || !Array.isArray(charLore)) {
@@ -347,11 +352,11 @@ function selectedBooks(settings, saved, character, avatar, personaLorebook) {
     }
     const chat = saved.records[0].chat_metadata?.world_info || '';
     const persona = personaLorebook || '';
-    const file = path.parse(avatar).name;
-    const extraBooks = charLore.find(item => item?.name === file)?.extraBooks ?? [];
-    if (!Array.isArray(extraBooks)) throw roleplayError('ROLEPLAY_INVALID', 'Invalid character World Info selection.', 400);
-    const characterBooks = [character.data?.data?.extensions?.world ?? character.data?.extensions?.world,
-        ...extraBooks].filter(Boolean);
+    const characterBooks = characterMembers.flatMap(({ avatar, character }) => {
+        const extraBooks = charLore.find(item => item?.name === path.parse(avatar).name)?.extraBooks ?? [];
+        if (!Array.isArray(extraBooks)) throw roleplayError('ROLEPLAY_INVALID', 'Invalid character World Info selection.', 400);
+        return characterLorebookNames(character, avatar, charLore);
+    });
     return { global, chat: chat && !global.includes(chat) ? [chat] : [],
         persona: persona && persona !== chat && !global.includes(persona) ? [persona] : [],
         character: [...new Set(characterBooks)].filter(name => name !== chat && name !== persona && !global.includes(name)) };
@@ -417,7 +422,11 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
         const cardMembers = group ? groupSceneCardMembers(saved.records[0].chat_metadata, group.members, [avatar]) : [];
         const memberName = member => getCharacterChatName(member.card);
         const characterCast = getCastNames(character.data);
-        const names = selectedBooks(settings, saved, character, avatar, persona.lorebook);
+        // Every member still in the scene who is not muted brings their own Character's Note and lorebooks.
+        const contextMembers = group ? groupContextMembers(saved.records[0].chat_metadata, group, [avatar])
+            .filter(member => member !== avatar) : [];
+        const names = selectedBooks(settings, saved, [{ avatar, character }, ...contextMembers.map(member => ({
+            avatar: member, character: { data: members.find(item => item.avatar === member)?.card } }))], persona.lorebook);
         const hookPolicy = captureWorldInfoHookPolicy(base.directories, savedSettings,
             saved.records[0].chat_metadata, avatar, saved.locator.group);
         const pathfinder = capturePathfinderSource(base.directories, hookPolicy, {
@@ -505,6 +514,23 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
                 role: item.role,
             })),
         ];
+        // Swap mode sends one card at a time, so the other members' notes join beside the speaker's own.
+        const memberDepthPrompts = group && !group.generation_mode ? contextMembers.map(avatar => {
+            const card = members.find(item => item.avatar === avatar)?.card ?? {};
+            const memberPurrks = evaluateCharacterPurrks(card.data ?? card, {
+                chatMetadata: saved.records[0].chat_metadata,
+                messages: blankUnheardGroupRecords(promptRecords, source, avatar).slice(1),
+                characterKey: avatar,
+            });
+            const depth = card.data?.extensions?.depth_prompt ?? card.extensions?.depth_prompt ?? {};
+            const cast = getCastNames(card);
+            const prompts = [
+                ...(typeof depth.prompt === 'string' && depth.prompt.trim()
+                    ? [{ prompt: depth.prompt, depth: depth.depth ?? 4, role: depth.role ?? 'system' }] : []),
+                ...memberPurrks.placements.depth.map(item => ({ prompt: item.prompt, depth: item.depth, role: item.role })),
+            ];
+            return { name: memberName({ card }), ...(cast.length ? { cast } : {}), prompts };
+        }).filter(member => member.prompts.length) : [];
         const inject = [];
         if (note.allowWIScan) {
             let depthPrompts = [depthPrompt];
@@ -526,6 +552,7 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
                     if (!depthPrompts.length) depthPrompts = [depthPrompt];
                 }
             }
+            depthPrompts.push(...memberDepthPrompts.map(member => member.prompts.map(item => String(item.prompt).trim()).filter(Boolean).join('\n\n')));
             for (const prompt of depthPrompts) {
                 if (typeof prompt !== 'string') {
                     throw roleplayError('ROLEPLAY_INVALID', 'The saved depth prompt must be text.', 409);
@@ -638,6 +665,7 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
                 depth: (character.data?.data?.extensions ?? character.data?.extensions)?.depth_prompt?.depth ?? 4,
                 role: (character.data?.data?.extensions ?? character.data?.extensions)?.depth_prompt?.role ?? 'system' },
             ...(evaluatedPurrks.placements.depth.length > 0 ? { depthPrompts: purrksDepthEntries } : {}),
+            ...(memberDepthPrompts.length ? { memberDepthPrompts } : {}),
             enhancedLoreMacros: enhancedMacros,
             noteScanEnabled: Boolean(note.allowWIScan), cfg: extensions.cfg ?? null,
             reasoningInPrompt: Boolean(settings.power_user?.reasoning?.add_to_prompts),

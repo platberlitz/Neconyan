@@ -43,6 +43,7 @@ import { detectEmbeddedLorebookCandidates, findMatchingLorebookName, getLinkedAu
 import { applyWorldInfoTimedEffects, filterWorldInfoInclusionGroups, getTimedEffectWindow, matchesWorldInfoEntry, normalizeWorldInfoKey, parseWorldInfoKeyRegex, passesWorldInfoProbability, prepareWorldInfoEntries, resolveWorldInfoTimedEffects } from './world-info-scan-core.js';
 import { parseLorebookImport } from './neconyan-lorebook-tools-core.js';
 import { countGroupPromptHiddenMessages } from './group-chat-visibility.js';
+import { characterLorebookNames, groupContextMembers } from './group-member-context.js';
 import { planLorebookRepair, repairChangeText, repairDefectText } from './neconyan-lorebook-repair.js';
 import { classifyKey } from './neconyan-lorebook-keytest.js';
 import { createKeyTestSection } from './neconyan-lorebook-keytest-panel.js';
@@ -5979,23 +5980,33 @@ async function checkOpenChatLorebookLinks(opened = null) {
     }
 }
 
+/**
+ * Character lorebooks for the current turn: the speaker's, and in a group chat also the books of
+ * every other member still in the scene who is not muted.
+ * @returns {Set<string>}
+ */
+function getCharacterLoreWorlds() {
+    const character = characters[this_chid];
+    const context = getContext();
+    const group = context.groupId ? context.groups?.find(item => item.id == context.groupId) : null;
+    const avatars = group
+        ? groupContextMembers(chat_metadata, group, character?.avatar ? [character.avatar] : [])
+        : [character?.avatar];
+    const worlds = new Set();
+    for (const avatar of avatars) {
+        const card = avatar === character?.avatar ? character : characters.find(item => item?.avatar === avatar);
+        if (!card) continue;
+        for (const worldName of characterLorebookNames(card, avatar, world_info.charLore)) {
+            worlds.add(worldName);
+        }
+    }
+    return worlds;
+}
+
 async function getCharacterLore() {
     const character = characters[this_chid];
     const name = character?.name;
-    /** @type {Set<string>} */
-    let worldsToSearch = new Set();
-
-    const baseWorldName = character?.data?.extensions?.world;
-    if (baseWorldName) {
-        worldsToSearch.add(baseWorldName);
-    }
-
-    // TODO: Maybe make the utility function not use the window context?
-    const fileName = getCharaFilename(this_chid);
-    const extraCharLore = world_info.charLore?.find((e) => e.name === fileName);
-    if (extraCharLore) {
-        worldsToSearch = new Set([...worldsToSearch, ...extraCharLore.extraBooks]);
-    }
+    const worldsToSearch = getCharacterLoreWorlds();
 
     if (!worldsToSearch.size) {
         return [];

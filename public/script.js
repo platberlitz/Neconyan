@@ -123,6 +123,7 @@ import {
     getGroupBlock,
     getGroupCharacterCardsLazy,
     getGroupDepthPrompts,
+    getGroupMemberDepthPrompts,
     deleteGroupChatByName,
     waitForQueuedGroupChatSaves,
     shouldTrimGroupMarkdownNames,
@@ -10864,6 +10865,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 const depthPromptRole = getExtensionPromptRoleByName(activeCharacter?.data?.extensions?.depth_prompt?.role ?? depth_prompt_role_default);
                 setExtensionPrompt(inject_ids.DEPTH_PROMPT, depthPromptText, extension_prompt_types.IN_CHAT, depthPromptDepth, extension_settings.note.allowWIScan, depthPromptRole);
             }
+            getGroupMemberDepthPrompts(selected_group, Number(this_chid)).forEach((value, index) => {
+                const role = getExtensionPromptRoleByName(value.role);
+                setExtensionPrompt(inject_ids.DEPTH_PROMPT_MEMBER(index), value.text, extension_prompt_types.IN_CHAT, value.depth, extension_settings.note.allowWIScan, role);
+            });
         }
 
         // First message in fresh 1-on-1 chat reacts to user/character settings changes

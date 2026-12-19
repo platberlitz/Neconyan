@@ -797,6 +797,39 @@ test('saved group append fields and depth notes use each member identity and dis
     });
 });
 
+test('saved group swap turns carry each present, unmuted member\'s note under that member\'s name', async t => {
+    const f = fixture(t, true);
+    f.records[0].chat_metadata = { group_scene: { away: ['Away.png'] } };
+    f.records[1].extra = {};
+    fs.writeFileSync(f.filename, f.records.map(JSON.stringify).join('\n'));
+    for (const name of ['Nova', 'Other', 'Muted', 'Away']) fs.writeFileSync(path.join(f.scope.directories.characters, name + '.png'), writeCard(png,
+        JSON.stringify({ name, extensions: { depth_prompt: { prompt: '{{char}} depth', depth: 0, role: 'system' } } })));
+    fs.writeFileSync(path.join(f.scope.directories.groups, 'group.json'), JSON.stringify({ id: 'group',
+        members: ['Nova.png', 'Other.png', 'Muted.png', 'Away.png'], disabled_members: ['Muted.png'], chats: ['Source'], generation_mode: 0 }));
+    fs.writeFileSync(path.join(f.scope.directories.root, 'settings.json'), JSON.stringify({}));
+    const source = f.source();
+    const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
+    const snapshot = captureRoleplayWorldInfo(f.scope, account, source, { avatar: 'Nova.png', maxContext: 1000, serverPrompt: true });
+    const { jobId } = admitRoleplayJob(f.scope, account, { operationKey: 'group-swap-notes', effect: 'append', source,
+        request: { binding: { profileId: 'saved', fingerprint: 'bound' }, serverPrompt: true, messages: [], maxTokens: 20, characterName: 'Nova', worldInfo: snapshot } });
+    releaseJob(f.scope.directories, jobId);
+    await runRoleplayReplyJob({ job: getJob(f.scope.directories, jobId), directories: f.scope.directories, owner: f.scope.owner, signal: new AbortController().signal }, {
+        contextLimit: () => 4096, promptBackend: () => ({ backend: 'chat', active: {
+            prompts: [main, history], prompt_order: [{ character_id: 100001,
+                order: ['main', 'chatHistory'].map(identifier => ({ identifier, enabled: true })) }] } }),
+        generate: async ({ messages }) => {
+            const contents = messages.map(message => message.content);
+            assert.ok(contents.includes('Nova depth'), JSON.stringify(messages));
+            assert.ok(contents.includes('Other depth'), JSON.stringify(messages));
+            assert.ok(!contents.some(text => /Muted depth|Away depth/.test(text)), JSON.stringify(messages));
+            assert.ok(contents.indexOf('Nova depth') < contents.indexOf('Other depth'));
+            return { text: 'Swap result' };
+        },
+    });
+    const prepared = readArtifact(f.scope.directories, jobId, 'roleplay-history-input');
+    assert.deepEqual(prepared.memberDepthPrompts, [{ prompt: 'Other depth', depth: 0, role: 'system' }]);
+});
+
 test('a scanned note is expanded once and the exact saved value reaches the provider', async t => {
     const job = promptJob(t, [main, history], ['main', 'chatHistory'], {
         extension_settings: { note: { allowWIScan: true, default: 'Note {{incvar::note}}', defaultInterval: 1, defaultDepth: 0 } },
