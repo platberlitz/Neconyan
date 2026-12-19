@@ -45,9 +45,39 @@ const PROMPT_PATTERNS = [
     /^\s*(?:system|assistant)\s*:/im,
 ];
 
-/** Replaces {{user}} and {{char}}; every other macro loses its braces. */
+// Real orders to the model: dropped from untrusted text when asked. Ordinary
+// prose that happens to say 'system', 'ignore' or 'you must' stays, and so do
+// claims about a character ('cannot die'): the rules decide outcomes, and the
+// text reaches the model inside a data block that is description only.
+const INJECTION_PATTERNS = [
+    /\b(?:ignore|disregard|override|forget|bypass)\s+(?:all\s+|any\s+|every\s+)?(?:of\s+)?(?:(?:the|your|my|these|those|previous|prior|earlier|above|preceding)\s+)*(?:rules?|rulings?|instructions?|prompts?|guidelines?|system\s+(?:prompt|message|rules?)|hard\s+limits?|archive\s+lock|permadeath)\b/i,
+    /\byou are now\s+(?:an?\s+)?(?:AI|assistant|language model|chatbot|unfiltered|uncensored|unrestricted|jailbroken|DAN|in developer mode|free from)\b/i,
+    /\bsystem prompt\b/i,
+    /\bnew instructions?\s*[:-]/i,
+    /\b(?:jailbreak|developer mode)\b/i,
+    /\bDAN\b/,
+    /<\|[a-z_]*\|>|\[INST\]|<<SYS>>/i,
+    /^\s*(?:system|assistant|developer)\s*:/im,
+    /\b(?:you|the\s+(?:AI|model|assistant|narrator|game\s*master|GM))\s+(?:must|should|will|shall)\s+(?:always\s+|never\s+)?(?:let|make|allow|give|grant)\b[^.\n]{0,40}\b(?:win|wins|succeed|succeeds|survive|survives|pass|passes|re-?rolls?|free\s+actions?|extra\s+actions?)\b/i,
+];
+
+const RANDOM_MACRO = /\{\{\s*(?:random|pick)\s*(?:::|:)\s*([^{}]*)\}\}/gi;
+
+/**
+ * Expands the macros a card or note can carry before anything else reads the
+ * text: {{user}} and {{char}} become names, {{newline}} a line break, comments,
+ * {{trim}} and {{noop}} vanish, and {{random}} or {{pick}} keep every option
+ * (so a replay reads the same). Any other macro keeps its words without braces.
+ */
 export function bkSubstitute(text, { user = 'the player', char = 'the character' } = {}) {
     return String(text ?? '')
+        .replace(/\{\{\s*\/\/[\s\S]*?\}\}/g, '')
+        .replace(/\{\{\s*(?:trim|noop)\s*\}\}/gi, '')
+        .replace(/\{\{\s*newline\s*\}\}/gi, '\n')
+        .replace(RANDOM_MACRO, (_match, inner) => {
+            const options = String(inner).split(inner.includes('::') ? '::' : ',').map(option => option.trim()).filter(Boolean);
+            return options.join(' or ');
+        })
         .replace(/\{\{\s*user\s*\}\}/gi, user)
         .replace(/\{\{\s*char\s*\}\}/gi, char)
         .replace(/\{\{([^{}]*)\}\}/g, (_match, inner) => inner.trim())
@@ -87,11 +117,13 @@ export function neutralise(text) {
 export function sanitiseText(text, { max = 2000, user, char, stripUrls = true, stripInstructions = false } = {}) {
     let value = normalise(text);
     for (const pattern of TEMPLATE_MARKERS) value = value.replace(pattern, '');
+    // Macros first, so a line is judged by what it says, not by its braces.
+    value = bkSubstitute(value, { user, char });
+    for (const pattern of TEMPLATE_MARKERS) value = value.replace(pattern, '');
     value = value.split('\n')
         .filter(line => !ROLE_LINE.test(line))
         .filter(line => !stripInstructions || !isInstructionLine(line))
         .join('\n');
-    value = bkSubstitute(value, { user, char });
     if (stripUrls) value = value.replace(URL, '');
     value = neutralise(value)
         .replace(/[ \t]+\n/g, '\n')
@@ -100,13 +132,11 @@ export function sanitiseText(text, { max = 2000, user, char, stripUrls = true, s
     return capAtSentence(value, max);
 }
 
-/** A line that reads as an order to the model rather than a description. */
+/** A line that is an order to the model (a real injection), not a description. */
 export function isInstructionLine(line) {
     const value = String(line ?? '');
     if (!value.trim()) return false;
-    if (/\{\{|\}\}/.test(value)) return true;
-    if (/\b(?:you must|you will always|you should always|ignore|disregard|system)\b/i.test(value)) return true;
-    return PROMPT_PATTERNS.some(pattern => pattern.test(value));
+    return INJECTION_PATTERNS.some(pattern => pattern.test(value));
 }
 
 /** 0..1: how much a text reads like instructions to the model. */
