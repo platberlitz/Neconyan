@@ -9,6 +9,7 @@ import { validateOwner } from '../jobs/store.js';
 import { noteOwner } from '../jobs/runner.js';
 import { acceptRoleplayAgentAction, acceptRoleplayGroupTurn, acceptRoleplayNamedWorkflow, readRoleplayWorkflowReceipt } from '../generation/roleplay-acceptance.js';
 import { inspectTransferredRoleplay, repairTransferredRoleplay } from '../roleplay-transfer-recovery.js';
+import { acceptSelectedRoleplayChanges, beginRoleplayRecoveryReview, readRoleplayRecoveryReview } from '../roleplay-selective-recovery.js';
 
 export const router = express.Router();
 
@@ -19,6 +20,19 @@ router.post('/recovery/check', (request, response) => {
 
 router.post('/recovery/repair', (request, response) => {
     try { return response.json(repairTransferredRoleplay(scope(request), request.body?.token)); } catch (error) { return fail(response, error); }
+});
+
+// Selective repair: review tracked files without blocking chats, then accept only the files the person chose.
+router.post('/recovery/review', async (request, response) => {
+    try { return response.json(await beginRoleplayRecoveryReview(scope(request), { focus: request.body?.focus })); } catch (error) { return fail(response, error); }
+});
+
+router.post('/recovery/review/status', async (request, response) => {
+    try { return response.json(await readRoleplayRecoveryReview(scope(request), request.body?.review, 1000)); } catch (error) { return fail(response, error); }
+});
+
+router.post('/recovery/accept', (request, response) => {
+    try { return response.json(acceptSelectedRoleplayChanges(scope(request), request.body)); } catch (error) { return fail(response, error); }
 });
 
 /**
@@ -47,7 +61,7 @@ function publicErrorMessage(error) {
 }
 
 function fail(response, error) {
-    return response.status(error.status ?? 500).json({ error: publicErrorMessage(error), code: error.code ?? error.apiError ?? null, ...(error.code === 'ROLEPLAY_SOURCE_CHANGED' && typeof error.reason === 'string' ? { reason: error.reason } : {}), ...(error.integrity === true ? { integrity: true } : {}), ...(error.imageIssue ? { imageIssue: { reason: error.imageIssue.reason, index: error.imageIssue.index, mediaIndex: error.imageIssue.mediaIndex, actions: error.imageIssue.actions } } : {}) });
+    return response.status(error.status ?? 500).json({ error: publicErrorMessage(error), code: error.code ?? error.apiError ?? null, ...(error.code === 'ROLEPLAY_SOURCE_CHANGED' && typeof error.reason === 'string' ? { reason: error.reason } : {}), ...(error.integrity === true ? { integrity: true } : {}), ...(Array.isArray(error.stale) ? { stale: error.stale } : {}), ...(Number.isFinite(error.needed) ? { needed: error.needed } : {}), ...(error.imageIssue ? { imageIssue: { reason: error.imageIssue.reason, index: error.imageIssue.index, mediaIndex: error.imageIssue.mediaIndex, actions: error.imageIssue.actions } } : {}) });
 }
 
 router.post('/workflow/submit', async (request, response) => {

@@ -33,7 +33,8 @@ import { captureContentAnchor, captureVisibleMessageAnchor } from '../chat-rende
 import { withAbortSignal } from '../abort.js';
 import { imageInputIssueDetail, isImageInputIssue, markImageRefusalShown, roleplayImageOrigin } from '../prompt-media-policy.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
-import { roleplayKeptReplyNotice, roleplayReplyNotice } from '../roleplay-reply-notice.js';
+import { needsTransferredDataRepair, roleplayKeptReplyNotice, roleplayReplyNotice } from '../roleplay-reply-notice.js';
+import { roleplayFocusFromLocator, showRoleplayRecoveryToast } from '../roleplay-recovery-route.js';
 import { LOST_ANSWER_DELAYS, isUnconfirmedSubmission, unconfirmedSubmissionError, waitForLostAnswer } from '../submission-outcome.js';
 import { waitForSettingsSetup } from '../settings-setup.js';
 
@@ -618,7 +619,8 @@ async function showStoppedReplyNotice(failure, { kept = false, messageIndex = nu
     const notice = roleplayReplyNotice(failure.error, failure.state, { kept });
     const target = kept ? await keptReplyRerunTarget(messageIndex, { account, locator }) : null;
     if (!target) {
-        globalThis.toastr?.error?.(notice.message, notice.title);
+        if (needsTransferredDataRepair(notice)) showRoleplayRecoveryToast(notice.message, notice.title, roleplayFocusFromLocator(locator));
+        else globalThis.toastr?.error?.(notice.message, notice.title);
         return;
     }
     showRerunAgentsToast(options => globalThis.toastr?.error?.(notice.message, notice.title, options), target);
@@ -1786,7 +1788,8 @@ export async function runNativeRoleplayGeneration(type, { committed = false, pag
             // A request Neconyan could not confirm is not a refusal: the server may be writing the reply.
             const unconfirmed = isUnconfirmedSubmission(error);
             const notice = roleplayReplyNotice(error?.message ? error : 'The reply could not be started.', unconfirmed ? 'unconfirmed' : 'refused');
-            globalThis.toastr?.error?.(notice.message, notice.title);
+            if (needsTransferredDataRepair(notice)) showRoleplayRecoveryToast(notice.message, notice.title);
+            else globalThis.toastr?.error?.(notice.message, notice.title);
         }
         return { native: true, name, key: null, jobId: null, state: isUnconfirmedSubmission(error) ? 'unconfirmed' : 'refused', result: null, refused: true };
     } finally {

@@ -6,6 +6,7 @@ import { initPromptMediaControls, projectBrowserPromptMedia, validatePromptImage
 import { promptMediaText, promptImageCopyDescriptor } from './scripts/prompt-media-policy.js';
 import { formatRoleplayTextMessage, combineRoleplayTextPrompt } from './scripts/roleplay-text-format.js';
 import { roleplayLoadErrorMessage } from './scripts/roleplay-load-error.js';
+import { offerRoleplayRecovery, roleplayFocusFromLocator } from './scripts/roleplay-recovery-route.js';
 import { withAbortSignal } from './scripts/abort.js';
 import { finishUiMotion, getUiDrawerEdge, getUiSlideOptions, isUiClosing, revealChat, revealUi, setUiVisibility, slideSwipe } from './scripts/ui-motion.js';
 import {
@@ -1482,7 +1483,7 @@ export async function loadRoleplayChat(locator, { allowCreate = false, signal } 
     const response = await withAbortSignal(requestRoleplayChat(locator, stamp, allowCreate, signal), signal);
     if (!response.ok) {
         const error = await withAbortSignal(response.json().catch(() => ({})), signal);
-        throw Object.assign(new Error(roleplayLoadErrorMessage(error)), { code: error.code });
+        throw Object.assign(new Error(roleplayLoadErrorMessage(error)), { code: error.code, locator });
     }
     const records = await withAbortSignal(response.json(), signal);
     if (!Array.isArray(records)) throw new Error('Invalid chat data');
@@ -15829,7 +15830,8 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
         if (exactChat) throw error;
         // Neconyan: a failed strict load must not be replaced with a newly saved greeting.
         console.log(error);
-        toastr.error(roleplayLoadErrorMessage(error));
+        const message = roleplayLoadErrorMessage(error);
+        if (!offerRoleplayRecovery(message, error, roleplayFocusFromLocator(error?.locator))) toastr.error(message);
         return false;
     }
 }

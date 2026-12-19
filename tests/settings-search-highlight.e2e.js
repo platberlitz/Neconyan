@@ -12,6 +12,7 @@ async function openRecoveryCard(page) {
     await page.locator('.sb-settings-tab-btn[data-tab="account-data"]:visible').first().click();
     await page.locator('#SillyTavernImportSection > .inline-drawer-toggle:visible').first().click().catch(() => {});
     await expect(page.locator('#sb-roleplay-recovery')).toBeVisible();
+    await page.locator('#sb-roleplay-recovery .sb-recovery-fallback-summary').click();
 }
 
 // Measures contrast inside the page so colour-mix and theme tokens resolve as the browser paints them.

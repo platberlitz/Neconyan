@@ -2307,7 +2307,11 @@ describe('an image refusal on the solo and group routes', () => {
             await observers.get('job-1').onSnapshot(snapshot);
             await pending;
             expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
-            expect(globalThis.toastr.error).toHaveBeenCalledWith(message, title);
+            expect(globalThis.toastr.error.mock.calls[0].slice(0, 2)).toEqual([message, title]);
+            // Only the transferred-data notice stays up, so its Review changed files button can be reached.
+            const options = globalThis.toastr.error.mock.calls[0][2];
+            const sticky = options ? { timeOut: options.timeOut, extendedTimeOut: options.extendedTimeOut, closeButton: options.closeButton } : null;
+            expect(sticky).toEqual(message.includes('Repair transferred data') ? { timeOut: 0, extendedTimeOut: 0, closeButton: true } : null);
         }
         expect(warn).toHaveBeenCalledWith('[Roleplay] Reply ended:', { state: 'failed', code: 'ROLEPLAY_STORE_FULL', message: 'Protected Roleplay evidence has no room for another transaction.' });
         // A refused request uses the same wording.
