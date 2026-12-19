@@ -33,23 +33,37 @@ async function createContextGroup(account) {
         roleplay: { account: stamp, operationKey: randomUUID() } });
 }
 
+const ownNote = name => `${name} wrote this in their own chat.`;
+
+// Each member keeps a Character Author's Note from their solo chats.
+const saveOwnNotes = (page, avatars) => page.evaluate(async entries => {
+    const { extension_settings } = await import('/scripts/extensions.js');
+    extension_settings.note.chara = entries.map(([avatar, prompt]) => ({
+        name: `individual:${avatar.replace(/\.[^/.]+$/, '')}`, useChara: true, prompt, position: 1,
+    }));
+    await (await import('/script.js')).saveSettings();
+}, avatars.map((avatar, index) => [avatar, ownNote(MEMBERS[index][0])]));
+
 function expectMembers(prompt, present, absent) {
     for (const [name, key, word] of present) {
         expect(prompt).toContain(note(name, key));
         expect(prompt).toContain(lore(name, word));
+        expect(prompt).toContain(ownNote(name));
     }
     for (const [name, key, word] of absent) {
         expect(prompt).not.toContain(note(name, key));
         expect(prompt).not.toContain(lore(name, word));
+        expect(prompt).not.toContain(ownNote(name));
     }
 }
 
-test('each present, unmuted member brings their Character\'s Note and lorebook to browser and server group turns', async ({ app }) => {
+test('each present, unmuted member brings their notes and lorebook to browser and server group turns', async ({ app }) => {
     const [kit, mira, nova, oak] = MEMBERS;
     const account = await groupAccount(app);
     const group = await createContextGroup(account);
     const page = await account.open({ workspace: false });
     await openSceneGroup(page, group);
+    await saveOwnNotes(page, group.members);
 
     // Browser turn: Nova is away and Oak is muted, so only Kit and Mira bring their notes and books.
     await changeScene(page, { away: [group.members[2]] });

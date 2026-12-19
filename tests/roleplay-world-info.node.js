@@ -2787,6 +2787,39 @@ test('server group replies fall back to legacy group character Author\'s Notes w
     assert.equal(activeRoleplayAuthorNote(snapshot.authorNote), 'Legacy group character note.\nDefault group note.\nSam group persona note.');
 });
 
+test('server group replies add each present, unmuted member\'s own Author\'s Note for the equipped persona', t => {
+    const f = swapGroupFixture(t, { Nova: {}, Other: {}, Away: {}, Muted: {} });
+    f.records[0].chat_metadata.note_chara = { useChara: true, prompt: 'Group note.', position: 1 };
+    fs.writeFileSync(f.filename, f.records.map(record => JSON.stringify(record)).join('\n'));
+    const own = (name, prompt, position = 2) => ({ name: `individual:${name}`, useChara: true, prompt, position });
+    const chara = [
+        own('Nova', 'Nova own note.'),
+        { ...own('Other', 'Other shared note.'), perPersona: true, personaNoteLibraries: { 'sam.png': {
+            profiles: [{ id: 'sam', name: 'Sam', prompt: 'Other note for Sam.', position: 0 }],
+            activeProfile: 'sam', activeProfiles: ['sam'],
+        } } },
+        own('Away', 'Away own note.'),
+        own('Muted', 'Muted own note.'),
+    ];
+    const capture = avatar => {
+        fs.writeFileSync(path.join(f.scope.directories.root, 'settings.json'), JSON.stringify({
+            user_avatar: avatar, extension_settings: { note: { default: 'Chat note.', chara } },
+        }));
+        return captureRoleplayWorldInfo(f.scope, { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch },
+            f.source(), { avatar: 'Nova.png', maxContext: 100 }).authorNote;
+    };
+
+    const sam = capture('sam.png');
+    assert.deepEqual(sam.scoped, { useChara: true, notes: [
+        { prompt: 'Group note.', position: 1 },
+        { prompt: 'Nova own note.', position: 2 },
+        { prompt: 'Other note for Sam.', position: 0 },
+    ] });
+    assert.equal(activeRoleplayAuthorNote(sam), 'Group note.\nOther note for Sam.\nNova own note.');
+    // Another persona never borrows Sam's collection, and Other's per-persona note stays empty for them.
+    assert.equal(activeRoleplayAuthorNote(capture('alex.png')), 'Group note.\nChat note.\nNova own note.');
+});
+
 test('a long saved chat keeps only the scanned window while timed lore counts every message', async t => {
     const f = fixture(t);
     const filler = 'x'.repeat(2048);
