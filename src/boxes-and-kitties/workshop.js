@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 
 import { listCastLibrary, readSafeCastCard } from './cast-library.js';
-import { listPersonas, personaAvatarBytes } from './personas.js';
+import { readGmPack } from './gms.js';
+import { listPersonas, notePortrait, personaAvatarBytes } from './personas.js';
 import {
     copyLibrarySetToCampaign,
     clearLibraryFace,
@@ -18,7 +20,7 @@ import {
     resolvePersonaSprites,
     targetLibraryKey,
 } from './art/library.js';
-import { getQigStatus, prepareLibraryQigRequest, runCampaignQigProvider } from './art/qig.js';
+import { getQigStatus, prepareLibraryQigRequest, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
 import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readCampaignAssetById } from './art/store.js';
 import { cleanAndEncodeSpriteWebp } from './art/sprite-cleanup.js';
 import { assignCampaignSlot, decodeUploadPayload, uploadCampaignAsset } from './art/uploads.js';
@@ -294,21 +296,46 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
     });
 
     async function referenceFor(root, directories, job) {
-        const { kind, owner, outfit = '' } = job.target;
-        // A note set draws from its own neutral, then the Default neutral, then the Persona picture.
+        const { kind, owner, outfit = '', noteId = '' } = job.target;
+        const readNeutral = from => {
+            const neutral = findLibrarySet(root, kind, owner, from).set?.faces?.neutral?.assetId;
+            if (!neutral) return null;
+            try {
+                return readLibraryObject(root, neutral).bytes;
+            } catch {
+                return null;
+            }
+        };
+        if (kind === 'persona' && noteId) {
+            if (job.expression !== 'neutral') {
+                const ownNeutral = readNeutral(outfit);
+                if (ownNeutral?.length) return { bytes: ownNeutral };
+            }
+            try {
+                const pic = notePortrait(directories, owner, noteId);
+                if (pic?.bytes?.length) return { bytes: pic.bytes };
+            } catch { /* fall back to Default neutral or Persona portrait */ }
+            const defaultNeutral = readNeutral('');
+            if (defaultNeutral?.length) return { bytes: defaultNeutral };
+            try {
+                const baseBytes = personaAvatarBytes(directories, owner);
+                if (baseBytes?.length) return { bytes: baseBytes };
+            } catch { /* draw from description */ }
+            return {};
+        }
+        // Standard priority: matching set neutral (for non-neutral), then Default neutral, then portrait.
         const neutrals = job.expression === 'neutral' ? (outfit ? [''] : []) : [...new Set([outfit, ''])];
         for (const from of neutrals) {
-            const neutral = findLibrarySet(root, kind, owner, from).set?.faces?.neutral?.assetId;
-            if (!neutral) continue;
-            try {
-                return { bytes: readLibraryObject(root, neutral).bytes };
-            } catch { /* fall back to the base picture */ }
+            const bytes = readNeutral(from);
+            if (bytes?.length) return { bytes };
         }
         try {
             if (kind === 'persona') return { bytes: personaAvatarBytes(directories, owner) };
             if (kind === 'character') return { bytes: (await readSafeCastCard(directories, owner))?.portraitBytes ?? null };
             if (kind === 'gm') {
-                const gms = await listGms(root);
+                const customPack = readGmPack(root, owner);
+                if (customPack) return { gm: customPack };
+                const gms = await listGms(path.dirname(root));
                 return { gm: [...gms.house, ...gms.custom].find(gm => gm.id === owner) ?? null };
             }
         } catch { /* no reference: draw from the description */ }
@@ -335,10 +362,20 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 job.status = 'running';
                 try {
                     const reference = await referenceFor(root, job.directories, job);
+                    const identity = await resolveLibrarySpriteDetails({
+                        root,
+                        directories: job.directories,
+                        kind: job.target.kind,
+                        owner: job.target.owner,
+                        noteId: job.target.noteId || '',
+                        fallbackName: job.target.name,
+                    });
                     const prepared = prepareLibraryQigRequest({
                         root,
                         directories: job.directories,
-                        name: job.target.name,
+                        name: identity.name,
+                        role: identity.role,
+                        actorDetails: identity.actorDetails,
                         face: job.expression,
                         styleNote: job.details,
                         chromaKey: job.chromaKey,
@@ -428,16 +465,21 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const { loaded, hasNeutral } = campaignOptions(root, campaignId, base);
         if (base !== 'gm' && !hasNeutral && !faces.includes('neutral')) faces = ['neutral', ...faces];
         const persona = base === 'pc' ? readPersona(loaded.dir) : null;
+        const noteId = typeof body.target?.noteId === 'string'
+            ? body.target.noteId
+            : (typeof body.target?.lib?.noteId === 'string' ? body.target.lib.noteId : '');
+        const directories = directoriesOf(root);
         let referenceSource = null;
-        if (base === 'pc' && persona?.portrait) referenceSource = 'persona';
+        if (base === 'pc' && readCampaignPersonaPortraitBytes(loaded, persona, directories, noteId)?.length) {
+            referenceSource = 'persona';
+        }
         if (base === 'gm') referenceSource = 'gm';
         if (base.startsWith('cast:') || base.startsWith('party:')) referenceSource = 'cast';
         const request = {
             kind: 'sprite',
             slot: base === 'pc' || base === 'gm' ? `${base}:neutral` : base,
             expressions: faces.slice(0, WORKSHOP_FACES.length),
-            subject: body.target?.name ? String(body.target.name).slice(0, 80) : undefined,
-            actorName: body.target?.name ? String(body.target.name).slice(0, 80) : undefined,
+            noteId: noteId || undefined,
             styleNote: details || undefined,
             chromaKey,
             cutout,

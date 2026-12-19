@@ -6278,6 +6278,7 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         actorName: body?.actorName ?? '',
         actorRole: body?.actorRole ?? '',
         expression: body?.expression ?? '',
+        noteId: typeof body?.noteId === 'string' ? body.noteId.slice(0, 80) : '',
         chromaKey: body?.chromaKey === 'green' ? 'green' : 'magenta',
         cutout: body?.cutout !== false,
         useReference: body?.useReference !== undefined
