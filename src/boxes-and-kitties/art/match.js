@@ -209,6 +209,15 @@ export function focusToPercent(focus) {
     return { x, y };
 }
 
+/** Focus in percent, plus the measured head box (`head: { top, h }` as fractions) when the manifest has one. */
+function headFocus(asset) {
+    const focus = focusToPercent(asset?.focus);
+    const top = Number(asset?.head?.top);
+    const h = Number(asset?.head?.h);
+    if (!(top >= 0 && top < 1 && h > 0 && h <= 1)) return focus;
+    return { ...focus, headTop: Math.round(top * 1000) / 10, headH: Math.round(h * 1000) / 10, framing: 'standing' };
+}
+
 export function normalisePhrase(text) {
     return String(text ?? '')
         .normalize('NFKD')
@@ -309,7 +318,9 @@ function indexAsset(asset) {
         side,
         isCore: Boolean(asset.coreFile) || tags.includes('core'),
         coreFile: asset.coreFile || null,
-        focus: CREATURE_FOCUS_OVERRIDES[asset.id] || focusToPercent(asset.focus),
+        focus: CREATURE_FOCUS_OVERRIDES[asset.id] || headFocus(asset),
+        scenario: asset.scenario || null,
+        names: Array.isArray(asset.names) ? asset.names.map(normalisePhrase).filter(Boolean) : [],
         slugPhrase,
         slugTokens,
         archetypePhrase,
@@ -814,7 +825,22 @@ function actorFocusEntry(focus, framing = 'standing') {
     const resolvedFraming = typeof focus?.framing === 'string' && focus.framing
         ? focus.framing
         : (y >= 34 ? 'creature' : framing);
-    return { x, y, framing: resolvedFraming };
+    const entry = { x, y, framing: resolvedFraming };
+    if (focus?.headH > 0) Object.assign(entry, { headTop: focus.headTop, headH: focus.headH });
+    return entry;
+}
+
+/**
+ * A bundled scenario's own sprite for one of its people, matched by the
+ * scenario id and the person's exact in-game name. Nothing else can use it.
+ */
+export function matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks = true, index = getArtSearchIndex() } = {}) {
+    if (!useArtPacks || !scenarioId || !actor?.name) return null;
+    const name = normalisePhrase(stripActorOrdinal(actor.name));
+    const entry = (index.byKind.get('scenario-sprite') ?? []).find(item => item.scenario === scenarioId
+        && item.names.includes(name) && chapterReady(item, installedChapters));
+    if (!entry) return null;
+    return { asset: entry.asset, assetId: entry.id, url: `api/boxes-and-kitties/art/asset/${entry.id}`, source: 'pack', focus: entry.focus };
 }
 
 /**
@@ -829,6 +855,7 @@ export function matchCampaignArt({
     useArtPacks = true,
     assetsManifest = [],
     gmAppearance = null,
+    artIndex = null,
 } = {}) {
     // An own look never borrows a pack's stage, portraits or outfits.
     const own = ownLook(campaign?.frozen, state?.table);
@@ -887,49 +914,21 @@ export function matchCampaignArt({
     const actorSprites = {};
     const actorFocus = {};
     if (useArtPacks && !own) {
-        for (const member of collectPublicParty(state)) {
-            if (hasRealActorArt(member)) continue;
-            const match = matchActorSprite({
-                actor: member,
-                descriptor,
-                installedChapters,
-                useArtPacks,
-                allowBestEffort: false,
-            });
-            if (match?.url) {
-                const slot = `party:${member.id}`;
-                actorSprites[slot] = match.url;
-                actorFocus[slot] = actorFocusEntry(match.focus);
-            }
-        }
-        for (const npc of collectPublicCast(state, world)) {
-            if (hasRealActorArt(npc)) continue;
-            const match = matchActorSprite({
-                actor: npc,
-                descriptor,
-                installedChapters,
-                useArtPacks,
-                allowBestEffort: false,
-            });
-            if (match?.url) {
-                const slot = `cast:${npc.id}`;
-                actorSprites[slot] = match.url;
-                actorFocus[slot] = actorFocusEntry(match.focus);
-            }
-        }
-        for (const foe of collectPublicEnemies(state)) {
-            if (hasRealActorArt(foe)) continue;
-            const match = matchActorSprite({
-                actor: foe,
-                descriptor,
-                installedChapters,
-                useArtPacks,
-                allowBestEffort: true,
-            });
-            if (match?.url) {
-                const slot = `enemy:${foe.id}`;
-                actorSprites[slot] = match.url;
-                actorFocus[slot] = actorFocusEntry(match.focus);
+        const groups = [
+            ['party', collectPublicParty(state), false],
+            ['cast', collectPublicCast(state, world), false],
+            ['enemy', collectPublicEnemies(state), true],
+        ];
+        for (const [kind, actors, allowBestEffort] of groups) {
+            for (const actor of actors) {
+                if (hasRealActorArt(actor)) continue;
+                const match = matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks, index: artIndex ?? undefined })
+                    ?? matchActorSprite({ actor, descriptor, installedChapters, useArtPacks, allowBestEffort });
+                if (match?.url) {
+                    const slot = `${kind}:${actor.id}`;
+                    actorSprites[slot] = match.url;
+                    actorFocus[slot] = actorFocusEntry(match.focus);
+                }
             }
         }
         if (state?.party?.members && typeof state.party.members === 'object') {
