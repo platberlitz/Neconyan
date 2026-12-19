@@ -20,7 +20,10 @@ async function waitAndBegin(state, start, body, onProgress) {
         let missing = 0;
         while (!view.draft.worldReady) {
             onProgress?.(view.job?.progress || null);
-            missing = view.job ? 0 : missing + 1;
+            if (view.draft.worldFailed) {
+                throw new Error(view.draft.worldFailed.detail || 'The world could not be written. Try again.');
+            }
+            missing = view.job && view.job.status !== 'done' && view.job.status !== 'failed' ? 0 : missing + 1;
             if (missing > 3) throw new Error('The world could not be written. Try again.');
             await pause(WORLD_POLL_MS, state.signal);
             view = await state.api.draft(id).catch(error => (error?.status ? Promise.reject(error) : view));
