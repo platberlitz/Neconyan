@@ -638,7 +638,12 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 ...(publicTropeGuard(state.battle.tropeGuard) ? { tropeGuard: publicTropeGuard(state.battle.tropeGuard) } : {}),
             } : null,
             battleClose: state.phase === 'narrating' && state.current?.battleClose?.snapshot
-                ? publicBattle(state.current.battleClose.snapshot, battleContext)
+                ? {
+                    ...publicBattle(state.current.battleClose.snapshot, battleContext),
+                    ...(Array.isArray(state.current.battleClose.snapshot.lastLines)
+                        ? { lines: publicLines(state.current.battleClose.snapshot.lastLines) }
+                        : {}),
+                }
                 : null,
             ...(pendingCheck ? { pendingCheck } : {}),
             ...(adventure ? { adventure } : {}),

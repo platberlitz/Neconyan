@@ -214,8 +214,14 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
             return { lines, epitaph: template.epitaph ?? null, flags: [] };
         },
         toDiff(value, ctx = {}) {
-            const lines = value.lines ?? [];
-            const diff = { lines, narration: plainNarration(lines, ctx.names ?? {}) };
+            const names = ctx.names ?? {};
+            const lines = (value.lines ?? []).map(line => {
+                if ((line?.tag === 'say' || line?.tag === 'aside') && line.speaker && !line.speakerName && names[line.speaker]) {
+                    return { ...line, speakerName: names[line.speaker] };
+                }
+                return line;
+            });
+            const diff = { lines, narration: plainNarration(lines, names) };
             if (!epilogue && value?.prop) diff.prop = value.prop;
             if (epilogue) diff.epitaph = value.epitaph || ctx.template?.epitaph || '';
             return diff;

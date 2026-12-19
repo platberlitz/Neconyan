@@ -575,6 +575,7 @@ const HANDLERS = {
                 setups: [],
                 revealed: state.battle?.revealed ?? {},
                 lastNarration: narration,
+                ...(Array.isArray(state.battle?.lastLines) ? { lastLines: state.battle.lastLines } : {}),
                 lastReport: closeReport,
             }),
         } : null;

@@ -25,6 +25,7 @@ const BATTLE_FORMAT = [
     '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster (or @say pc for the player character when permitted below)',
     '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
     '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (at most one)',
+    'Include 1 to 2 short in-character spoken lines (@say speakerId (expression): ...) from standing fighters or foes across the exchange (brief banter, warnings, taunts, or rejoinders) using only standing @say ids from the roster.',
     EXPRESSION_GUIDANCE,
 ].join('\n');
 
@@ -93,7 +94,7 @@ function openingSceneTask(ctx, policy) {
 function battleImpactTask(ctx, policy) {
     const lines = [
         'Write Part 1 of 2 (Impact): narrate every action in ORDER and depict every MUST SHOW item plainly from the battle_round_outcome block.',
-        'One short paragraph, about 40 to 70 words. Use names, not numbers. Fighters marked DOWNED or DEAD stay silent and stay down.',
+        'One short paragraph, about 40 to 70 words. Include 1 short in-character spoken line (@say speakerId (expression): ...) from a standing fighter or foe when it fits the blow. Use names, not numbers. Fighters marked DOWNED or DEAD stay silent and stay down.',
         BATTLE_FORMAT,
         pcLine(ctx, policy, '@say pc (expression): optional short line while standing (at most one, colour only)'),
     ].filter(Boolean);
@@ -106,7 +107,7 @@ function battleImpactTask(ctx, policy) {
 function battleAftermathTask(ctx) {
     return [
         'Write Part 2 of 2 (Aftermath): write one brief tactical aftermath beat (standing fighters shifting, footing, or pressure before the next round) continuing from Part 1.',
-        'One short paragraph, about 30 to 55 words. Use names, not numbers. Never revive or give dialogue to any DOWNED or DEAD fighter, and do not repeat Part 1.',
+        'One short paragraph, about 30 to 55 words. Include 1 short in-character line (@say speakerId (expression): ...) from a standing fighter or foe if the clash still has room for a rejoinder. Use names, not numbers. Never revive or give dialogue to any DOWNED or DEAD fighter, and do not repeat Part 1.',
         priorPieceBlock(ctx.priorPiece),
         BATTLE_FORMAT,
     ].filter(Boolean).join('\n');

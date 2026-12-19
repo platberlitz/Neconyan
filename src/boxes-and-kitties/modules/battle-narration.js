@@ -16,6 +16,7 @@ const FORMAT = [
     '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
     '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (at most one)',
     EXPRESSION_GUIDANCE,
+    'Include 1 to 2 short in-character spoken lines (@say speakerId (expression): ...) from standing fighters or foes (brief banter, warnings, taunts, or rejoinders) using only standing @say ids from the roster.',
     'Example:',
     '@narrate (grim): Your blade finds the gap under the Warden\'s arm and its guard folds.',
     '@say m-bren (grim): "Now! While it\'s open!"',
@@ -118,6 +119,7 @@ export function casualtySayCount(text, silencedIds) {
 function task(ctx, policy) {
     const lines = [
         'Narrate this battle round from the battle_round_outcome block: every action in its ORDER, then every MUST SHOW item, plainly.',
+        'Include 1 to 2 short in-character spoken lines (@say speakerId (expression): ...) from standing fighters or foes when it fits the exchange (brief banter, warnings, taunts, or rejoinders). Only standing fighters in the roster may speak.',
         'One or two short paragraphs, 60 to 120 words. Use names, not numbers. Stop when the round is over.',
         'A fighter marked DOWNED or DEAD in the roster says nothing and does not get up. Nobody comes back.',
         FORMAT,

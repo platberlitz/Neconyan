@@ -75,7 +75,7 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
             `- ${agencyLine(writeForPlayer, personaMode)}`,
             '- Start at the exact endpoint of the previous beat. Carry prior events forward through consequences rather than recapping.',
             '- Run NPCs independently with their own motives, limits, knowledge, and distinct speech rhythms. Never echo or parrot a previous line.',
-            '- Write concrete cause and effect with literal body movement, active setting details, and clear sensory cues. No editorial moralising and no sitcom banter.',
+            '- Write concrete cause and effect with literal body movement, active setting details, and clear sensory cues. No editorial moralising; brief in-character banter and sharp exchanges are welcome when they fit the voices and moment.',
             '- End on a concrete handoff (an action, consequence, discovery, or live tension) just before the next player decision.',
         ].join('\n');
     }
@@ -95,7 +95,7 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
         '- Give NPCs independent goals, priorities, rough edges, and limits: they initiate, cooperate, refuse, bargain, withdraw, and press their own interests.',
         '- Treat traits as contextual tendencies rather than repeated catchphrases. Ground each character\'s vocabulary in their work, background, and habits.',
         '- Make dialogue carry real scene work: pursue goals, trade information, test boundaries, lie, negotiate, and shift trust. Give each speaker a distinct rhythm and diction.',
-        '- Respond to the meaning and social effect of each line. Never echo or parrot previous wording. Avoid sitcom quips and stock banter beats.',
+        '- Respond to the meaning and social effect of each line. Never echo or parrot previous wording. Brief in-character banter and sharp rejoinders are welcome when they fit the speakers and scene.',
         '- Let dialogue carry its own meaning; add explanation only when it reveals something the spoken exchange does not establish.',
         '',
         '## Causality, narration and turn end',

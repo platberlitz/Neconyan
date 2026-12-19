@@ -63,7 +63,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
 
     const variantsFor = key => (key ? offeredAll.filter(c => groupKeyOf(c) === key) : []);
     const activePreview = () => (previewChoiceId ? offeredAll.find(c => c.id === previewChoiceId) || null : null);
-    const artForActor = actor => resolveActorArt(view, actor, { battle: true, respectStagePersona: true });
+    const artForActor = (actor, expression = '') => resolveActorArt(view, actor, { battle: true, respectStagePersona: true, expression });
     const canPickStance = actor => options.choosing && actor.kind === 'member' && standing(actor) && typeof onStance === 'function';
 
     function previewTargets() {
@@ -157,7 +157,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
     function speakerCutout(b) {
         if (!liveSpeaker?.name) return null;
         const actor = (b.actors || []).find(a => a.id === liveSpeaker.actorId) || null;
-        const art = actor ? artForActor(actor) : (liveSpeaker.portraitUrl ? { url: liveSpeaker.portraitUrl, focal: { x: 50, y: 20 } } : null);
+        const art = actor ? artForActor(actor, liveSpeaker.expression) : (liveSpeaker.portraitUrl ? { url: liveSpeaker.portraitUrl, focal: { x: 50, y: 20 } } : null);
         let portrait = null;
         if (art?.url) {
             const img = h('img', { class: 'bk-speaker-img', alt: '', decoding: 'async', draggable: 'false' });
@@ -165,7 +165,14 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
             portrait = h('span', { class: 'bk-speaker-frame', style: `--bk-focal-x: ${Number(art.focal?.x ?? 50)}%; --bk-focal-y: ${Number(art.focal?.y ?? 20)}%` }, [img]);
             fitBust(img, portrait, art.url, art.focal);
         }
-        return h('div', { class: 'bk-battle-speaker', dataset: { bkSide: actor?.side === 'party' ? 'party' : 'foe' }, 'aria-live': 'polite' }, [
+        return h('div', {
+            class: 'bk-battle-speaker',
+            dataset: {
+                bkSide: actor?.side === 'party' ? 'party' : 'foe',
+                ...(liveSpeaker.expression ? { bkExpression: liveSpeaker.expression } : {}),
+            },
+            'aria-live': 'polite',
+        }, [
             portrait,
             h('span', { class: 'bk-speaker-copy' }, [
                 h('strong', { class: 'bk-speaker-name', 'data-i18n-ignore': 'true', text: liveSpeaker.name }),
@@ -454,11 +461,11 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         const rawId = beat.actorId || beat.speakerId || beat.speaker || '';
         const rawName = beat.speakerName || beat.name || '';
         const norm = s => String(s || '').trim().toLowerCase();
-        const hit = actors.find(a => a.id === rawId || (rawId === 'pc' && a.kind === 'pc') || (rawId && a.gm === rawId) || (rawName && norm(a.name) === norm(rawName)));
+        const hit = actors.find(a => a.id === rawId || (rawId && a.npcId === rawId) || (rawId && a.id === `ally-${rawId}`) || (rawId === 'pc' && a.kind === 'pc') || (rawId && a.gm === rawId) || (rawName && norm(a.name) === norm(rawName)));
         const name = hit?.name || rawName || (rawId === 'pc' ? (view?.persona?.name || view?.state?.sheet?.name || '') : '');
         if (!name) return null;
         const line = String(beat.line ?? beat.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 110);
-        return { actorId: hit?.id || '', name, line, portraitUrl: beat.portraitUrl || beat.avatar || '', aside: beat.tag === 'aside' || beat.role === 'aside' };
+        return { actorId: hit?.id || '', name, line, expression: String(beat.expression || '').trim(), portraitUrl: beat.portraitUrl || beat.avatar || '', aside: beat.tag === 'aside' || beat.role === 'aside' };
     }
 
     function close() {
@@ -475,7 +482,7 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         stage, side, update, preview, clearPreview, deck,
         setSpeaker(sp) {
             const next = resolveSpeaker(sp);
-            const who = s => (s ? [s.actorId, s.name, s.portraitUrl].join('\n') : '');
+            const who = s => (s ? [s.actorId, s.name, s.portraitUrl, s.expression].join('\n') : '');
             const redraw = who(next) !== who(liveSpeaker);
             if (!redraw && next?.line === liveSpeaker?.line) return;
             liveSpeaker = next;

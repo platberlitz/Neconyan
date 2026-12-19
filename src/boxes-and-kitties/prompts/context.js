@@ -611,6 +611,7 @@ export function battleContext(loaded, round, template) {
     const pcName = base.persona.name;
     const speakers = { ...base.speakers };
     const names = { ...base.names };
+    const speakerAliases = { ...(base.speakerAliases ?? {}) };
     const silenced = [...base.silenced];
     const casualtySpeakers = [];
     const casualties = [];
@@ -624,10 +625,19 @@ export function battleContext(loaded, round, template) {
         const id = battleSpeakerId(state, actor);
         if (!id) continue;
         names[id] = actor.name;
+        if (actor.id && actor.id !== id) {
+            names[actor.id] = actor.name;
+            speakerAliases[actor.id] = id;
+        }
         if (fallen) {
             delete speakers[id];
             silenced.push(id);
             casualtySpeakers.push(id);
+            if (actor.id && actor.id !== id) {
+                delete speakers[actor.id];
+                silenced.push(actor.id);
+                casualtySpeakers.push(actor.id);
+            }
         } else {
             speakers[id] = { alive: true };
             speakerIds[actor.id] = id;
@@ -635,7 +645,7 @@ export function battleContext(loaded, round, template) {
     }
     const pcAction = block.actions.find(action => action.name === pcName) ?? null;
     const choice = (state?.choices?.offered ?? []).find(entry => entry.id === state?.current?.choiceId)
-        ?? (state?.current?.freeAction?.id === state?.current?.choiceId ? state.current.freeAction : null);
+        ?? (state?.current?.choiceId && state?.current?.freeAction?.id === state.current.choiceId ? state.current.freeAction : null);
     const death = isDeath(state);
     const pcFallen = casualties.some(entry => entry.id === 'pc');
     const outcome = pcAction?.outcome ?? null;
@@ -650,6 +660,7 @@ export function battleContext(loaded, round, template) {
         ...base,
         speakers,
         names,
+        speakerAliases,
         silenced: [...new Set(silenced)],
         kind: 'battle',
         outcome,
