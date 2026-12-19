@@ -88,7 +88,7 @@ export function openingStateOf(records) {
 
 function assertVerified(root, id) {
     if (verifyArchive(root, id).verified !== true) {
-        throw new StoreError(409, 'archive_damaged', 'This chronicle failed its seal check, so it cannot be restarted.');
+        throw new StoreError(409, 'archive_damaged', 'This chronicle failed its seal check, so it cannot be played again.');
     }
 }
 
@@ -128,7 +128,7 @@ function beginningOf(root, familyId, seen = new Set()) {
 function saveOf(root, familyId) {
     const family = readFamily(root, familyId);
     if (!family.saveUsed) {
-        throw new StoreError(409, 'no_save', 'This campaign has no saved checkpoint. You can still restart it from the beginning.');
+        throw new StoreError(409, 'no_save', 'This campaign has no saved checkpoint. You can still play it again from the beginning.');
     }
     const inspected = inspectSaveSlot(root, familyId, { expectedDigest: family.saveDigest });
     if (!inspected.ok) {
@@ -221,13 +221,13 @@ export async function restartArchivedCampaign(root, {
 }) {
     assertCampaignId(campaignId);
     if (!RESTART_POINTS.includes(from)) {
-        throw new StoreError(400, 'bad_restart_point', 'Choose to restart from the beginning or from the saved checkpoint.');
+        throw new StoreError(400, 'bad_restart_point', 'Choose to play again from the beginning or from the saved checkpoint.');
     }
     if (typeof requestId !== 'string' || !requestId) {
         throw new StoreError(400, 'bad_request_id', 'That request id is not valid.');
     }
     if (!exists(archiveDir(root, campaignId))) {
-        throw new StoreError(409, 'not_archived', 'Only adventures in the Campaign Register can be restarted.');
+        throw new StoreError(409, 'not_archived', 'Only adventures in the Hall of Records can be played again.');
     }
     const familyId = resolveFamilyId(root, campaignId);
     return withFamilyLock(root, familyId, () => {
@@ -251,7 +251,7 @@ export async function restartArchivedCampaign(root, {
 
         const source = from === 'save' ? saveOf(root, familyId) : beginningOf(root, familyId);
         if (!source) {
-            throw new StoreError(409, 'beginning_unavailable', 'The opening of this adventure is no longer on this device, so it cannot restart from the beginning.');
+            throw new StoreError(409, 'beginning_unavailable', 'The opening of this adventure is no longer on this device, so it cannot start again from the beginning.');
         }
 
         const needsHallSlot = countActive(readRegister(root)) >= MAX_ACTIVE_CAMPAIGNS;

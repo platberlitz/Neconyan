@@ -410,6 +410,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             }) : null,
             h('li', { text: 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
+            h('li', { text: 'The ending is permanent. Play again starts a separate copy from the beginning or your saved checkpoint.' }),
         ].filter(Boolean));
     }
 
@@ -890,7 +891,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 terms,
                 h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [
                     tick,
-                    h('span', { text: 'I understand this campaign cannot be rewound or restarted' }),
+                    h('span', { text: 'I understand this campaign cannot be rewound and its ending is permanent' }),
                 ]),
                 error,
                 progress,

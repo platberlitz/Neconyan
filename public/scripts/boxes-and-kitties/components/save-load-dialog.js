@@ -196,7 +196,7 @@ export async function confirmRestart({ api, campaignId, title = '', restart = nu
                 h('h3', { class: 'bk-load-confirm-title', text: 'Play this adventure again?' }),
                 h('p', {
                     class: 'bk-load-confirm-lead',
-                    text: 'Starts a separate copy with fresh dice and its own one-time save. This record stays sealed in the Campaign Register, and its ending and save do not change.',
+                    text: 'Starts a separate copy with fresh dice and its own one-time save. This record stays sealed in the Hall of Records, and its ending and save do not change.',
                 }),
                 titleRef(title),
                 radioGroup({

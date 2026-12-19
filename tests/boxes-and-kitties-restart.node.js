@@ -152,7 +152,7 @@ test('a lost adventure restarts from the beginning as an independent copy and it
     const noSave = await restart(srv, originalId, { from: 'save', requestId: 'restart-save', confirm: true });
     assert.equal(noSave.status, 409, JSON.stringify(noSave.data));
     assert.equal(noSave.data.error, 'no_save');
-    assert.match(noSave.data.message, /restart it from the beginning/);
+    assert.match(noSave.data.message, /play it again from the beginning/);
 
     const started = await restart(srv, originalId, { from: 'beginning', requestId: 'restart-1', confirm: true });
     assert.equal(started.status, 201, JSON.stringify(started.data));

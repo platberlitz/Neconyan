@@ -59,7 +59,7 @@ async function expectRestartDialog(page, { fromSave }) {
     const dialog = page.locator('#bk-restart-confirm');
     await expect(dialog).toBeVisible({ timeout: 10000 });
     await expect(dialog).toContainText('Play this adventure again?');
-    await expect(dialog).toContainText('Campaign Register');
+    await expect(dialog).toContainText('Hall of Records');
     await expect(dialog.locator('input[name=\'bk-restart-point\'][value=\'beginning\']')).toBeChecked();
     const saved = dialog.locator('input[name=\'bk-restart-point\'][value=\'save\']');
     if (fromSave) {

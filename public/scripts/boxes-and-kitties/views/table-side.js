@@ -453,7 +453,7 @@ export function createTableSide({
         const view = getView();
         const confirmed = await actions.confirm({
             title: 'Forfeit this campaign?',
-            text: 'The story ends here and goes to the Hall of Records. This cannot be rewound or restarted.',
+            text: 'The story ends here and goes to the Hall of Records. This cannot be rewound, and this ending is permanent. Play again only starts a separate copy.',
             ok: 'Forfeit',
         });
         if (!confirmed || isDestroyed()) return;
