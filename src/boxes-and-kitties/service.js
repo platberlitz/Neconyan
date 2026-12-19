@@ -1350,7 +1350,7 @@ function resolveEvidenceFor(root, loaded, world) {
                 directories,
                 loreConfig,
                 scanText,
-                personaDescription: [persona?.card?.text || persona?.description, ...(persona?.notes ?? []).map(note => note?.description)].filter(Boolean).join('\n'),
+                personaDescription: [persona?.description || persona?.card?.text, persona?.campaignNotes, ...(persona?.notes ?? []).map(note => note?.description)].filter(Boolean).join('\n'),
                 decision,
                 signal,
             });
@@ -3695,7 +3695,7 @@ export async function listPersonasFor(accountRoot, directories) {
     return {
         personas,
         recentId: personas.some(persona => persona.id === recent) ? recent : null,
-        caps: { ...PERSONA_CAPS },
+        caps: Object.fromEntries(Object.entries(PERSONA_CAPS).map(([key, value]) => [key, Number.isFinite(value) ? value : null])),
         maxNotes: MAX_NOTES,
     };
 }
@@ -3717,7 +3717,6 @@ export async function suggestCharacter(accountRoot, directories, body) {
     if (!directories?.root) throw new StoreError(404, 'unknown_persona', 'That persona no longer exists.');
     const detail = personaDetail(directories, body.personaId);
     const wanted = new Set(body.noteIds ?? []);
-    if (wanted.size > MAX_NOTES) throw new StoreError(400, 'too_many_notes', `Pick up to ${MAX_NOTES} Scenario Notes.`);
     const notes = detail.notes.filter(note => wanted.has(note.id));
     if (notes.length !== wanted.size) throw new StoreError(409, 'note_missing', 'One of those Scenario Notes no longer exists.');
     const persona = {
@@ -3793,7 +3792,7 @@ export async function generateSetupField(accountRoot, directories, body, handle,
 
 export async function listNotes(accountRoot) {
     const root = await ready(accountRoot);
-    return { notes: listNotePresets(root), limits: { maxNotes: MAX_NOTE_PRESETS, text: PERSONA_CAPS.campaignNotes } };
+    return { notes: listNotePresets(root), limits: { maxNotes: MAX_NOTE_PRESETS, text: Number.isFinite(PERSONA_CAPS.campaignNotes) ? PERSONA_CAPS.campaignNotes : null } };
 }
 
 export async function createNote(accountRoot, body) {

@@ -256,7 +256,11 @@ const premiseShape = closed({
 // A Roleplay persona to play as, read-only: its id is the avatar file name.
 const PERSONA_ID = value => typeof value === 'string' && /^[^/\\]{1,255}\.(png|jpe?g|webp)$/i.test(value) && !value.startsWith('.');
 const NOTE_ID = value => typeof value === 'string' && value.length >= 1 && value.length <= 120;
-const NOTE_IDS = value => Array.isArray(value) && value.length <= 3 && value.every(NOTE_ID);
+// No count limit on equipped notes; the bound only refuses junk payloads.
+const NOTE_IDS_MAX = 500;
+// Campaign notes are sent whole; this bound sits under the 256 kB body limit and only refuses junk.
+const CAMPAIGN_NOTES_MAX = 200_000;
+const NOTE_IDS = value => Array.isArray(value) && value.length <= NOTE_IDS_MAX && value.every(NOTE_ID);
 // Which Persona sprite set the stage uses: the first selected note with a set, Default, or one named note.
 const SPRITE_CHOICE = value => isPlainObject(value)
     && Object.keys(value).every(key => key === 'mode' || key === 'noteId')
@@ -265,7 +269,7 @@ const SPRITE_CHOICE = value => isPlainObject(value)
 const personaChoiceShape = closed({
     id: { required: true, check: PERSONA_ID, code: 'bad_persona' },
     noteIds: { check: NOTE_IDS, code: 'too_many_notes' },
-    campaignNotes: { check: isString(1200), code: 'bad_persona' },
+    campaignNotes: { check: isString(CAMPAIGN_NOTES_MAX), code: 'bad_persona' },
     spriteChoice: { check: SPRITE_CHOICE, code: 'bad_sprite_set' },
 });
 
@@ -555,7 +559,7 @@ export const SCHEMAS = Object.freeze({
     }),
     note: closed({
         name: { required: true, check: isString(60), code: 'bad_note' },
-        text: { required: true, check: isString(1200), code: 'bad_note' },
+        text: { required: true, check: isString(CAMPAIGN_NOTES_MAX), code: 'bad_note' },
         personaId: { check: value => value === null || PERSONA_ID(value), code: 'bad_note' },
         scenarioId: { check: value => value === null || (typeof value === 'string' && value.length <= 48), code: 'bad_note' },
     }),

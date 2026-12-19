@@ -17,10 +17,13 @@ import { capAtSentence, promptLikeScore, sanitiseText } from './prompts/sanitise
 import { StoreError } from './store/paths.js';
 
 export const PERSONA_SOURCE = 'roleplay-persona';
-export const MAX_NOTES = 3;
+// Every Scenario Note on the persona can be equipped (Purrsist 55cbfc33); null means no count limit.
+export const MAX_NOTES = null;
+// The frozen description and campaign notes are kept whole (Purrsist ab2eca55);
+// only display previews, the code card and labels are bounded.
 export const PERSONA_CAPS = Object.freeze({
-    description: 3000,
-    campaignNotes: 1200,
+    description: Infinity,
+    campaignNotes: Infinity,
     preview: 200,
     card: 600,
     title: 120,
@@ -200,8 +203,8 @@ export function notePortrait(directories, id, noteId) {
     });
 }
 
-function cleanText(text, max) {
-    return sanitiseText(String(text || ''), { max, stripInstructions: true }).replace(/\u2014/g, ', ').trim();
+function cleanText(text, max, names = {}) {
+    return sanitiseText(String(text || ''), { max, stripInstructions: true, ...names }).replace(/\u2014/g, ', ').trim();
 }
 
 function sentences(text) {
@@ -231,7 +234,6 @@ async function portraitAsset(bytes, extension, stem) {
 
 function pickNotes(all, noteIds) {
     const wanted = Array.isArray(noteIds) ? [...new Set(noteIds)] : [];
-    if (wanted.length > MAX_NOTES) throw new StoreError(400, 'too_many_notes', `Equip up to ${MAX_NOTES} Scenario Notes.`);
     const known = new Set(all.map(note => note.id));
     if (wanted.some(id => !known.has(id))) throw new StoreError(409, 'note_missing', 'One of the chosen Scenario Notes no longer exists. Choose again.');
     const selected = new Set(wanted);
@@ -256,14 +258,15 @@ export async function snapshotPersona(directories, { personaId, noteIds = [], ca
     const name = plain(source.name, PERSONA_CAPS.name);
     const title = plain(source.descriptor.title, PERSONA_CAPS.title);
     const rawDescription = String(source.descriptor.description || '');
-    const description = cleanText(rawDescription, PERSONA_CAPS.description);
+    const macroNames = name ? { user: name } : {};
+    const description = cleanText(rawDescription, PERSONA_CAPS.description, macroNames);
     const frozenNotes = notes.map(note => ({
         id: note.id,
         name: plain(note.name, 80) || 'Scenario Note',
-        description: cleanText(note.description, Infinity),
+        description: cleanText(note.description, Infinity, macroNames),
         hasPortrait: Boolean(normalizeScenarioAvatar(note.avatar)),
     }));
-    const notesText = cleanText(campaignNotes, PERSONA_CAPS.campaignNotes);
+    const notesText = cleanText(campaignNotes, PERSONA_CAPS.campaignNotes, macroNames);
     const promptLike = Math.max(promptLikeScore(rawDescription), ...notes.map(note => promptLikeScore(String(note.description || ''))), promptLikeScore(String(campaignNotes || '')));
     const assets = [];
     const base = await portraitAsset(source.file.bytes, path.extname(personaId).slice(1), 'base-portrait');

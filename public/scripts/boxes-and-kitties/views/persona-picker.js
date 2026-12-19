@@ -5,7 +5,8 @@ import { reasonClause } from '../components/storyteller.js';
 
 const NEW_ID = 'new';
 const FROZEN_COPY = 'This is a copy for this campaign. Changing the persona later will not change this story.';
-const DEFAULT_CAPS = Object.freeze({ campaignNotes: 1200 });
+// A cap of null or 0 means no limit (the server keeps campaign notes whole).
+const DEFAULT_CAPS = Object.freeze({ campaignNotes: null });
 const PRESET_NAME_MAX = 60;
 
 function phoneLayout() {
@@ -28,7 +29,11 @@ export function previewPortrait(persona, noteIds) {
 export function createPersonaPicker({ personas = null, notes = null, api = null, onChange, onSuggest }) {
     const list = Array.isArray(personas?.personas) ? personas.personas : [];
     const caps = { ...DEFAULT_CAPS, ...(personas?.caps || {}) };
-    const maxNotes = Number(personas?.maxNotes) || 3;
+    // null means every note on the persona can be equipped.
+    const maxNotes = Number(personas?.maxNotes) > 0 ? Number(personas.maxNotes) : Infinity;
+    const notesCap = Number(caps.campaignNotes) > 0 ? Number(caps.campaignNotes) : 0;
+    const fitNotes = text => (notesCap ? String(text).slice(0, notesCap) : String(text));
+    const notesCount = () => (notesCap ? `${campaignNotes.length} / ${notesCap}` : `${campaignNotes.length} characters`);
     let presets = Array.isArray(notes?.notes) ? notes.notes : [];
     let selected = list.some(item => item.id === personas?.recentId) ? personas.recentId : NEW_ID;
     let noteIds = [];
@@ -69,7 +74,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
     function current() {
         const chosen = persona();
         if (!chosen) return null;
-        const text = campaignNotes.trim().slice(0, caps.campaignNotes);
+        const text = fitNotes(campaignNotes.trim());
         return {
             id: chosen.id,
             name: chosen.name,
@@ -99,7 +104,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
     }
 
     function noteCount(count) {
-        return `${count} of ${maxNotes} chosen`;
+        return Number.isFinite(maxNotes) ? `${count} of ${maxNotes} chosen` : `${count} chosen`;
     }
 
     function presetRows(chosen, textarea) {
@@ -111,7 +116,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 class: 'bk-preset-apply',
                 title: item.text,
                 onclick: () => {
-                    campaignNotes = String(item.text || '').slice(0, caps.campaignNotes);
+                    campaignNotes = fitNotes(item.text || '');
                     textarea.value = campaignNotes;
                     textarea.dispatchEvent?.(new Event('input'));
                 },
@@ -217,16 +222,16 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
             ]);
         });
 
-        const counter = h('span', { class: 'bk-quiet bk-notes-count', text: `${campaignNotes.length} / ${caps.campaignNotes}` });
+        const counter = h('span', { class: 'bk-quiet bk-notes-count', text: notesCount() });
         const textarea = h('textarea', {
             class: 'text_pole bk-input bk-campaign-notes',
             id: 'bk-setup-campaign-notes',
             rows: '3',
-            maxlength: String(caps.campaignNotes),
+            maxlength: notesCap ? String(notesCap) : undefined,
             placeholder: 'Anything this story should know about you',
             oninput: event => {
-                campaignNotes = event.target.value.slice(0, caps.campaignNotes);
-                counter.textContent = `${campaignNotes.length} / ${caps.campaignNotes}`;
+                campaignNotes = fitNotes(event.target.value);
+                counter.textContent = notesCount();
                 onChange?.(current());
             },
         });

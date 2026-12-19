@@ -275,9 +275,28 @@ test('markdown persona descriptions never leak into the opening, while still rea
     assert.equal(loaded.state.opening.source, 'model');
 });
 
-test('note limits are enforced and long notes are kept whole', async t => {
-    const { accountRoot, root } = await setup(t);
-    await rejects(beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png', noteIds: ['blade', 'masked', 'smith', 'long'] } }), 400, 'too_many_notes');
+test('every Scenario Note can be equipped, long notes are kept whole and the persona freezes unabridged', async t => {
+    const { accountRoot, directories, settingsFile, root } = await setup(t);
+    assert.equal(MAX_NOTES, null, 'there is no Scenario Note count limit');
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    const longDescription = `{{user}} keeps the solar system charts. ${'She reads the old maps by candlelight and you must be quiet near her. '.repeat(80)}DESCRIPTION-TAIL-MARKER`;
+    settings.power_user.persona_descriptions['wren.png'].description = longDescription;
+    fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 4));
+    const longCampaignNotes = `${'Keep the peril soft and the lanterns lit. '.repeat(60)}NOTES-TAIL-MARKER`;
+    const all = await beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png', noteIds: ['blade', 'masked', 'smith', 'long'], campaignNotes: longCampaignNotes } });
+    assert.equal(all.status, 201);
+    const frozen = readPersona(campaignDir(root, all.body.campaignId));
+    assert.deepEqual(frozen.notes.map(item => item.id), ['blade', 'masked', 'smith', 'long']);
+    assert.ok(longDescription.length > 3000 && longCampaignNotes.length > 1200);
+    assert.match(frozen.description, /^Wren Hollow keeps the solar system charts\./, '{{user}} expands to the persona name and prose about systems stays');
+    assert.match(frozen.description, /DESCRIPTION-TAIL-MARKER$/);
+    assert.match(frozen.description, /you must be quiet near her/);
+    assert.match(frozen.campaignNotes, /NOTES-TAIL-MARKER$/);
+    assert.equal(frozen.campaignNotes.length, longCampaignNotes.length);
+    const listed = await listPersonasFor(accountRoot, directories);
+    assert.equal(listed.maxNotes, null);
+    assert.equal(listed.caps.description, null);
+    assert.equal(listed.caps.campaignNotes, null);
     await rejects(beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png', noteIds: ['missing'] } }), 409, 'note_missing');
     await rejects(beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'ghost.png' } }), 404, 'unknown_persona');
     const begun = await beginCampaign(accountRoot, { ...BEGIN, persona: { id: 'wren.png', noteIds: ['long'] } });
@@ -297,7 +316,7 @@ test('campaign note presets are saved, listed and removed', async t => {
     assert.doesNotMatch(made.body.note.text, /example\.com/);
     const listed = await listNotes(accountRoot);
     assert.equal(listed.notes.length, 1);
-    assert.equal(listed.limits.text, PERSONA_CAPS.campaignNotes);
+    assert.equal(listed.limits.text, null, 'saved notes have no length cap');
     assert.deepEqual(await deleteNote(accountRoot, made.body.note.id), { removed: true, id: made.body.note.id });
     await rejects(deleteNote(accountRoot, made.body.note.id), 404, 'unknown_note');
     await rejects(createNote(accountRoot, { name: '  ', text: 'x' }), 400, 'bad_note');
