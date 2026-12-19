@@ -251,6 +251,9 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             ]
             : [button('Customise', { iconName: 'fa-pen-to-square', className: 'bk-scn-action', 'data-bk-scn-copy': entry.id, onclick: () => void customise(entry) })])
             : [];
+        const alliesText = Array.isArray(entry.startingAllies) && entry.startingAllies.length > 0
+            ? `Starts with: ${entry.startingAllies.map(a => a.name).join(', ')}`
+            : '';
         return h('div', { class: 'bk-scn-card', dataset: { scenarioId: entry.id, bkSource: entry.source || 'bundled' } }, [
             h('button', {
                 type: 'button',
@@ -266,6 +269,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                     h('strong', { class: 'bk-scn-title', 'data-i18n-ignore': mineCard ? 'true' : null, text: entry.title }),
                     h('span', { class: 'bk-scn-meta', text: genreText(entry) }),
                     entry.pitch ? h('span', { class: 'bk-scn-pitch', 'data-i18n-ignore': mineCard ? 'true' : null, text: entry.pitch }) : null,
+                    alliesText ? h('span', { class: 'bk-scn-ally', text: alliesText }) : null,
                     note ? h('span', { class: 'bk-scn-note', text: note }) : null,
                 ]),
             ]),

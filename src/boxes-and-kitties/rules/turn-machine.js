@@ -183,9 +183,50 @@ function personaLine(persona) {
 /**
  * Events that open a fresh campaign: the opening narration and the first choice set.
  */
+function startingAlliesLine(state, world, pitch) {
+    const party = state?.party;
+    const ids = [...(party?.active ?? []), ...(party?.reserve ?? [])];
+    if (!ids.length) return '';
+    const pitchLower = String(pitch ?? '').toLowerCase();
+    const avatarId = state?.avatar?.id ?? '';
+    const worldAllies = new Map((world?.sealed?.allies ?? []).map(a => [a.id, a]));
+    const seen = new Set();
+    const present = [];
+    for (const id of ids) {
+        const member = party.members?.[id];
+        if (!member?.name) continue;
+        if (member.alive === false || member.status === 'dead' || member.status === 'parted' || member.out) continue;
+        if (avatarId && (member.id === avatarId || member.npcId === avatarId)) continue;
+        const nameLower = String(member.name).trim().toLowerCase();
+        if (!nameLower || seen.has(nameLower)) continue;
+        seen.add(nameLower);
+        if (pitchLower.includes(nameLower)) continue;
+        const allyDef = worldAllies.get(member.npcId) || worldAllies.get(member.id) || null;
+        present.push({
+            name: member.name,
+            about: allyDef?.about ? String(allyDef.about).trim() : '',
+        });
+    }
+    if (!present.length) return '';
+    if (present.length === 1) {
+        const only = present[0];
+        return only.about ? `${only.name} travels with you: ${only.about}` : `${only.name} travels at your side.`;
+    }
+    const list = present.length === 2
+        ? `${present[0].name} and ${present[1].name}`
+        : `${present.slice(0, -1).map(a => a.name).join(', ')}, and ${present[present.length - 1].name}`;
+    return `${list} travel at your side.`;
+}
+
 export function openingEvents(state, game) {
     const world = game.world;
-    const opening = [world.public?.pitch, personaLine(game.persona), world.public?.objective].filter(Boolean).join(' ');
+    const existingText = [world.public?.pitch, world.public?.objective].filter(Boolean).join(' ');
+    const opening = [
+        world.public?.pitch,
+        startingAlliesLine(state, world, existingText),
+        personaLine(game.persona),
+        world.public?.objective,
+    ].filter(Boolean).join(' ');
     const events = [event('opening.narrated', state.turn, {
         narration: opening || 'The story begins.',
         source: 'template',

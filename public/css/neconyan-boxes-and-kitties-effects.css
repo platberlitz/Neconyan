@@ -186,6 +186,7 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
 #bk-root .bk-cast-tag-chip.is-active { border-color: var(--neco-ginger); background: color-mix(in srgb, var(--neco-ginger) 14%, var(--neco-surface)); font-weight: 600; }
 #bk-root .bk-cast-picker-hint, #bk-root .bk-cast-picker-feedback, #bk-root .bk-cast-picker-empty { margin: 0; font-size: 0.85rem; color: var(--neco-muted); }
 #bk-root .bk-cast-large-warn, #bk-root .bk-setup-large-cast-warn { margin: 0; padding: 0.5rem 0.7rem; border: 1px solid var(--warning, var(--neco-ginger)); border-radius: 6px; background: color-mix(in srgb, var(--warning, var(--neco-ginger)) 12%, var(--neco-surface)); color: var(--neco-ink); font-size: 0.85rem; line-height: 1.4; }
+#bk-root .bk-scn-ally { font-size: 0.8rem; font-weight: 600; color: var(--bk-accent-ink, var(--neco-ink)); }
 #bk-root .bk-cast-picker-list { display: flex; flex-direction: column; gap: 0.4rem; max-height: 22rem; overflow-y: auto; padding: 0.35rem; border: 1px solid var(--neco-border); background: var(--neco-raised); }
 #bk-root .bk-cast-picker-row { display: flex; align-items: stretch; gap: 0.4rem; }
 #bk-root .bk-cast-picker-option { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 0.6rem; min-height: 44px; padding: 0.45rem 0.65rem; border: 1px solid var(--neco-border); background: var(--neco-surface); color: var(--neco-ink); cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }

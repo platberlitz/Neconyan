@@ -222,18 +222,89 @@ function avatarText(state, world) {
     ].join('\n');
 }
 
-function sceneText(state, world, pcName = '', mains = []) {
-    const cast = castById(world);
+function isPartyMemberPresent(member) {
+    if (!member?.name) return false;
+    if (member.alive === false) return false;
+    if (member.status === 'dead' || member.status === 'parted' || member.status === 'absent' || member.status === 'fled') return false;
+    if (member.out) return false;
+    return true;
+}
+
+export function travellingAlliesFor(state, world, cast = null) {
+    const party = state?.party;
+    if (!party?.members) return [];
+    const activeIds = party.active ?? [];
+    const reserveIds = party.reserve ?? [];
+    const activeSet = new Set(activeIds);
+    const avatarId = state?.avatar?.id ?? '';
+    const avatarName = String(state?.avatar?.name ?? '').trim().toLowerCase();
+    const worldAllies = new Map((world?.sealed?.allies ?? []).map(a => [a.id, a]));
+    const worldCast = new Map((world?.sealed?.cast ?? []).map(c => [c.id, c]));
+    const castMemberIds = new Set((cast?.members ?? []).map(m => m.id));
+    const seenIds = new Set();
+    const seenNames = new Set();
+    const out = [];
+    for (const id of [...activeIds, ...reserveIds]) {
+        const member = party.members[id];
+        if (!isPartyMemberPresent(member)) continue;
+        if (avatarId && (member.id === avatarId || member.npcId === avatarId)) continue;
+        const nameLower = String(member.name).trim().toLowerCase();
+        if (!nameLower || (avatarName && nameLower === avatarName)) continue;
+        const speakerId = member.npcId || member.castId || member.id;
+        if (seenIds.has(speakerId) || seenNames.has(nameLower)) continue;
+        seenIds.add(speakerId);
+        seenNames.add(nameLower);
+        const allyDef = worldAllies.get(member.npcId) || worldAllies.get(member.id) || null;
+        const npcDef = worldCast.get(member.npcId) || null;
+        out.push({
+            id: speakerId,
+            memberId: member.id,
+            castId: member.castId || null,
+            fromLibraryCast: Boolean(member.castId && castMemberIds.has(member.castId)),
+            name: member.name,
+            role: allyDef?.role || npcDef?.role || member.role || 'ally',
+            about: allyDef?.about || npcDef?.disposition || '',
+            slot: activeSet.has(id) ? 'active' : 'camp',
+        });
+    }
+    return out;
+}
+
+function sceneText(state, world, pcName = '', mains = [], cast = null) {
+    const worldCast = castById(world);
     const lines = [];
     if (state?.scene?.location) lines.push(`Location: ${locationName(world, state.scene.location)}`);
     if (state?.scene?.title) lines.push(`Scene: ${state.scene.title}`);
+    const mainIdSet = new Set();
+    const mainNameSet = new Set();
+    for (const main of mains) {
+        if (main?.id) mainIdSet.add(main.id);
+        if (main?.name) mainNameSet.add(String(main.name).trim().toLowerCase());
+    }
+    const travelling = travellingAlliesFor(state, world, cast)
+        .filter(ally => !ally.fromLibraryCast && !mainIdSet.has(ally.id) && !mainNameSet.has(ally.name.trim().toLowerCase()));
+    const travellingIdSet = new Set([...travelling.map(a => a.id), ...travelling.map(a => a.memberId)]);
+    const travellingNameSet = new Set(travelling.map(a => a.name.trim().toLowerCase()));
     const present = (state?.scene?.npcsPresent ?? [])
-        .filter(id => state?.npcs?.[id]?.alive !== false)
+        .filter(id => state?.npcs?.[id]?.alive !== false && !travellingIdSet.has(id))
         .map(id => {
-            const person = cast.get(id);
-            return `${person?.name ?? humanise(id)} (speaker id ${id}${person?.role ? `, ${person.role}` : ''})`;
-        });
-    lines.push(present.length ? `Present: ${present.join('; ')}` : 'Present: nobody else');
+            const person = worldCast.get(id);
+            return {
+                id,
+                name: person?.name ?? humanise(id),
+                role: person?.role ?? '',
+            };
+        })
+        .filter(person => !travellingNameSet.has(person.name.trim().toLowerCase()) && !mainNameSet.has(person.name.trim().toLowerCase()))
+        .map(person => `${person.name} (speaker id ${person.id}${person.role ? `, ${person.role}` : ''})`);
+    if (present.length) {
+        lines.push(`Present: ${present.join('; ')}`);
+    } else if (!travelling.length && !mains.length) {
+        lines.push('Present: nobody else');
+    }
+    if (travelling.length) {
+        lines.push(`Travelling with you: ${travelling.map(a => `${a.name} (speaker id ${a.id}, ${a.role}${a.slot === 'camp' ? ', at camp' : ''}${a.about ? `; ${a.about}` : ''})`).join('; ')}`);
+    }
     if (mains.length) lines.push(`Main characters with you: ${mains.map(main => `${main.name} (speaker id ${main.id})`).join('; ')}`);
     if (pcName) lines.push(`Player character: ${pcName} (speaker id pc)`);
     const facts = (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean);
@@ -419,7 +490,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
     const tropeGuard = tropeGuardFor(state);
     const pcName = resolvedPersona?.name || state?.sheet?.name || '';
     const sceneCast = resolveSceneCast({ state, cast });
-    const sceneLine = sceneText(state, world, pcName, sceneCast.required);
+    const sceneLine = sceneText(state, world, pcName, sceneCast.required, cast);
     const recent = recentTurns(state, { ...names, pc: pcName || 'You' });
     const recentText = recent.map(entry => (typeof entry === 'string' ? entry : `${entry.text} ${entry.spoken || ''}`)).join('\n');
     const guests = cast?.members?.length
@@ -432,6 +503,13 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
             names[guest.id] = guest.name;
         }
         if (guest.partyId && guest.partyId !== guest.id) mainAliases[guest.partyId] = guest.id;
+    }
+    for (const ally of travellingAlliesFor(state, world, cast)) {
+        if (!speakers[ally.id]) {
+            speakers[ally.id] = { alive: true };
+            names[ally.id] = ally.name;
+        }
+        if (ally.memberId && ally.memberId !== ally.id) mainAliases[ally.memberId] = ally.id;
     }
     const avatarInfo = avatarSpeech(state);
     const personaAliases = personaAliasesFor(pcName, speakers, names, avatarInfo.speakerAliases);
@@ -647,10 +725,25 @@ export function openingCastFor(campaign, cast) {
 export function openingContext(loaded, template) {
     const base = baseContext(loaded);
     const pub = loaded.world?.public ?? {};
-    const openingCast = openingCastFor(loaded.campaign, loaded.cast);
-    for (const main of base.sceneCast.required) {
-        if (!openingCast.some(member => member.id === main.id)) openingCast.push({ id: main.id, name: main.name });
-    }
+    const openingCast = [];
+    const seenIds = new Set();
+    const seenNames = new Set();
+    const pushMember = item => {
+        if (!item?.id || !item?.name) return;
+        const key = String(item.name).trim().toLowerCase();
+        if (seenIds.has(item.id) || seenNames.has(key)) return;
+        seenIds.add(item.id);
+        seenNames.add(key);
+        openingCast.push({
+            id: item.id,
+            name: item.name,
+            ...(item.role ? { role: item.role } : {}),
+            ...(item.about ? { about: item.about } : {}),
+        });
+    };
+    for (const member of openingCastFor(loaded.campaign, loaded.cast)) pushMember(member);
+    for (const main of base.sceneCast.required) pushMember(main);
+    for (const ally of travellingAlliesFor(loaded.state, loaded.world, loaded.cast)) pushMember(ally);
     const names = openingCast.map(member => member.name);
     const present = names.length ? `In this opening scene, by name: ${andList(names)}.` : '';
     return {

@@ -127,7 +127,7 @@ const ACTS = [
         goal: 'Learn why the lamp is burning and find a way out to the lighthouse.',
         locations: ['saltmere-quay', 'harbour-office'],
         pushOn: { id: 'push-1', skill: 'athletics', band: 'standard', risk: 'medium', stakes: ['harm'], reward: ['progress'], text: 'Push on towards the causeway, whatever the tide is doing' },
-        beats: ['The beam sweeps the quay.', 'Townsfolk stand at the waterline, staring.', 'The causeway opens at low tide.'],
+        beats: ['The beam sweeps Saltmere Quay as Tam Wren waits by the moorings with his boathook.', 'Townsfolk stand at the waterline, staring.', 'The causeway opens at low tide.'],
         lootTable: [
             { id: 'brass-lens', name: 'Brass spyglass', tags: ['tool'], bonus: { skill: 'notice', value: 10 }, uses: null },
             { id: 'oilskin', name: 'Oilskin coat', tags: ['clothing'], bonus: { skill: 'survival', value: 5 }, uses: null },

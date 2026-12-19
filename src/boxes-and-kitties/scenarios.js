@@ -304,6 +304,28 @@ export function bundledEntry(id) {
     return bundledScenarios().entries[id] ?? null;
 }
 
+function startingAlliesFor(scenario) {
+    if (scenario?.spoilerSealed) return [];
+    const world = scenario?.prebuiltWorld ? bundledEntry(scenario.prebuiltWorld)?.world : null;
+    const allies = world?.sealed?.allies ?? [];
+    if (!Array.isArray(allies)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const ally of allies) {
+        if (!ally?.id || !ally?.name || Number(ally.joinsAct) !== 1) continue;
+        const key = String(ally.name).trim().toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+            id: ally.id,
+            name: ally.name,
+            role: ally.role || 'ally',
+            about: ally.about || '',
+        });
+    }
+    return out;
+}
+
 /** Card fields the Hall and the gallery show. Sealed scenarios show only the safe few. */
 export function scenarioCard(scenario) {
     const base = {
@@ -316,6 +338,7 @@ export function scenarioCard(scenario) {
         cover: scenario.cover,
     };
     if (scenario.spoilerSealed) return { ...base, spoilerSealed: true };
+    const startingAllies = startingAlliesFor(scenario);
     return {
         ...base,
         secondaryGenre: scenario.secondaryGenre ?? null,
@@ -324,6 +347,7 @@ export function scenarioCard(scenario) {
         locks: clone(scenario.locks),
         basedOn: scenario.basedOn ?? null,
         prebuilt: Boolean(scenario.prebuiltWorld),
+        ...(startingAllies.length ? { startingAllies } : {}),
         revision: scenario.revision ?? null,
         updatedAt: scenario.updatedAt ?? null,
     };

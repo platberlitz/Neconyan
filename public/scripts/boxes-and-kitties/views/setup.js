@@ -379,6 +379,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     function refreshTerms() {
         terms.replaceChildren(...[
             h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
+            ...(Array.isArray(card?.startingAllies) && card.startingAllies.length > 0
+                ? [h('li', {
+                    text: `Starting ${card.startingAllies.length === 1 ? 'ally' : 'allies'}: ${card.startingAllies.map(a => (a.about ? `${a.name} (${a.about})` : a.name)).join('; ')}`,
+                })]
+                : []),
             h('li', { text: `Difficulty: ${tierLabel(draft.tier, { kittyless })}` }),
             h('li', { text: `Length: ${lengthLabel(draft.length)}` }),
             h('li', { text: `Content level: ${INTENSITIES[draft.intensity]?.label || 'Mild'}` }),
