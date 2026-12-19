@@ -6,6 +6,7 @@ const TONE_IDS = ['comedy', 'angst', 'romance', 'fluff', 'melodrama', 'dryWit', 
 
 const LENGTHS = [['concise', 'Concise', 100], ['standard', 'Standard', null], ['long', 'Long', 500], ['extended', 'Extended', 800], ['custom', 'Custom']];
 const DEPTHS = [['standard', 'Standard', 0], ['rich', 'Rich', 12], ['extended', 'Extended', 20], ['custom', 'Custom']];
+const CAMPAIGN_LENGTHS = [['short', 'Short', 16], ['standard', 'Standard', 30], ['long', 'Long', 48], ['epic', 'Epic', 72]];
 
 function clean(text, max) {
     return String(text ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -117,6 +118,7 @@ export function createStoryControls({
     mode = 'campaign',
     readOnly = false,
     idPrefix = 'bk-story',
+    campaignLength = null,
     onChange = null,
     onSaveCampaign = null,
     onSaveToneDefault = null,
@@ -284,6 +286,58 @@ export function createStoryControls({
     const lengthControl = pace('targetWords', 'Turn length', LENGTHS, 'Words per turn', 80, 1600, 300);
     const depthControl = pace('minExchanges', 'Dialogue depth', DEPTHS, 'Exchanges per turn', 1, 30, 8);
     const paceNote = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note', dataset: { bkStoryPaceNote: 'true' } });
+
+    let lenState = campaignLength ? { ...campaignLength } : null;
+    let campaignLengthNode = null;
+    let syncCampaignLength = () => {};
+    if (isCampaign && lenState) {
+        const lenNote = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note', dataset: { bkCampaignLengthNote: 'true' }, role: 'status' });
+        const lenSelect = h('select', {
+            id: `${idPrefix}-campaign-length`,
+            class: 'bk-select bk-story-select',
+            dataset: { bkCampaignLength: 'true' },
+            onchange: async () => {
+                const next = lenSelect.value;
+                const prev = lenState.current;
+                if (readOnly || !lenState.canEdit || next === prev) {
+                    lenSelect.value = prev;
+                    return;
+                }
+                lenSelect.disabled = true;
+                try {
+                    const updated = await lenState.onSave?.(next);
+                    if (updated) lenState = { ...lenState, ...updated };
+                    else lenState = { ...lenState, current: next };
+                    status.textContent = lenState.pastTurnCap
+                        ? `Campaign length set to ${CAMPAIGN_LENGTHS.find(l => l[0] === lenState.current)?.[1] || lenState.current}. Turn ${lenState.turn} is past the new cap.`
+                        : 'Campaign length saved.';
+                } catch (error) {
+                    lenSelect.value = prev;
+                    status.textContent = error?.message || 'Could not change campaign length right now.';
+                } finally {
+                    syncCampaignLength();
+                }
+            },
+        }, CAMPAIGN_LENGTHS.map(([id, label, cap]) => h('option', { value: id, text: `${label} (${cap}-turn cap)` })));
+        syncCampaignLength = () => {
+            const cur = CAMPAIGN_LENGTHS.find(l => l[0] === lenState.current) || CAMPAIGN_LENGTHS[1];
+            const start = CAMPAIGN_LENGTHS.find(l => l[0] === lenState.starting);
+            const cap = Number(lenState.turnCap) || cur[2];
+            lenSelect.value = cur[0];
+            lenSelect.disabled = readOnly || !lenState.canEdit;
+            lenNote.classList.toggle('bk-story-length-warn', Boolean(lenState.pastTurnCap));
+            if (readOnly) lenNote.textContent = 'Sealed in the archive.';
+            else if (lenState.pastTurnCap) lenNote.textContent = `Turn ${lenState.turn} is already past the ${cap}-turn cap for ${cur[1]}. No instant loss; the finale opens on the next turn.`;
+            else if (!lenState.canEdit) lenNote.textContent = 'Can only be changed between turns (not during battle, conversation or writing).';
+            else if (start && start[0] !== cur[0]) lenNote.textContent = `Started as ${start[1]}; live override active (${cap}-turn cap). Spent rerolls stay spent.`;
+            else lenNote.textContent = `Between turns only (${cap}-turn cap). Spent rerolls stay spent.`;
+        };
+        campaignLengthNode = h('div', { class: 'bk-studio-field bk-story-focus-field', dataset: { bkField: 'campaign.length' } }, [
+            h('label', { class: 'bk-studio-label', for: `${idPrefix}-campaign-length`, text: 'Campaign length' }),
+            lenSelect,
+            lenNote,
+        ]);
+    }
 
     const switchBoxes = switches.map(sw => {
         const input = h('input', {
@@ -542,6 +596,7 @@ export function createStoryControls({
         focusSummary.textContent = focusById[value.focus]?.summary || '';
         lengthControl.sync();
         depthControl.sync();
+        syncCampaignLength();
         paceNote.textContent = turnLengthText(value.targetWords, value.minExchanges);
         for (const item of switchBoxes) item.input.checked = Boolean(value.switches[item.id]);
         styledBox.checked = value.styledObjects !== false;
@@ -564,6 +619,7 @@ export function createStoryControls({
         status,
     ] : [
         readOnly ? h('p', { class: 'bk-quiet bk-studio-note', text: 'This campaign is sealed in the archive. Story settings can no longer be changed.' }) : null,
+        campaignLengthNode,
         h('div', { class: 'bk-story-modes-grid' }, [lengthControl.node, depthControl.node]),
         paceNote,
         h('div', { class: 'bk-story-modes-grid' }, [nsfwControl.node, goonerControl.node]),
@@ -603,6 +659,11 @@ export function createStoryControls({
         set(next) {
             value = normaliseStoryUi(next);
             syncUi();
+        },
+        setCampaignLength(next) {
+            if (!lenState || !next) return;
+            lenState = { ...lenState, ...next };
+            syncCampaignLength();
         },
     };
 }

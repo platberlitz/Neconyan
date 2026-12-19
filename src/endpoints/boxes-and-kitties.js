@@ -501,6 +501,7 @@ export const SCHEMAS = Object.freeze({
         ownLook: { check: value => typeof value === 'boolean', code: 'bad_own_look' },
         gmOutfitChoice: { check: value => value === null || nested(gmOutfitChoiceShape)(value), code: 'bad_gm_outfit_choice' },
         autoArt: { check: nested(autoArtShape), code: 'bad_auto_art' },
+        length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
     }),
     settings: closed({
         revision: SETTINGS_REVISION,

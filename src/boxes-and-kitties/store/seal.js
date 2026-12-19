@@ -138,6 +138,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         title: String(persona?.title ?? '').trim(),
         pronouns: String(persona?.pronouns ?? '').trim(),
     } : null;
+    const effectiveLength = state.lengthOverride ?? state.lengthId ?? frozen.length ?? null;
     return {
         schema: CHRONICLE_SCHEMA,
         campaignId: campaign.id,
@@ -150,7 +151,8 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         ...(frozen.tier === 'ironcat' && frozen.origin?.continuedFromSave === true ? { tierDisplayLabel: 'Ironcat · Continued from save' } : {}),
         ...(frozen.origin ? { origin: clone(frozen.origin) } : {}),
         ...(state.closure ? { closure: state.closure } : {}),
-        length: frozen.length ?? state.lengthId ?? null,
+        length: effectiveLength,
+        ...(frozen.length && effectiveLength && effectiveLength !== frozen.length ? { startingLength: frozen.length } : {}),
         startedAt: campaign.createdAt ?? null,
         endedAt: state.sealedAt ?? ending.at ?? null,
         world: { title: world?.public?.title ?? '', pitch: world?.public?.pitch ?? '' },

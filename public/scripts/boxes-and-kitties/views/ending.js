@@ -50,7 +50,9 @@ export function colophon(result, { kittyless = false } = {}) {
         ['Game Master', chronicle.gm?.displayName || 'The House'],
         ['Scenario', chronicle.world?.title || chronicle.scenario?.id],
         ['Played on', tierDisplayLabel(chronicle.difficulty, { kittyless, continuedFromSave })],
-        ['Length', lengthLabel(chronicle.length)],
+        ['Length', chronicle.startingLength && chronicle.startingLength !== chronicle.length
+            ? `${lengthLabel(chronicle.length)} (started ${lengthLabel(chronicle.startingLength)})`
+            : lengthLabel(chronicle.length)],
         ['Persona voice', personaVoiceLabel(chronicle.rulesMeta?.personaVoice)],
         ['Started', formatDate(chronicle.startedAt)],
         ['Ended', formatDate(chronicle.endedAt)],

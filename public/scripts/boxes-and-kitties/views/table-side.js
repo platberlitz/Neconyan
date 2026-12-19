@@ -453,7 +453,7 @@ export function createTableSide({
         if (!strip) return;
         const view = getView();
         const state = view.state;
-        const limits = view.frozen?.limits || {};
+        const limits = state.limits || view.frozen?.limits || {};
         const choosing = state.phase === 'awaiting-choice' || state.phase === 'rerolling';
         clear(strip);
         const winds = Number(state.sheet?.secondWinds);
@@ -465,6 +465,11 @@ export function createTableSide({
                 text: clockLine('Doom', state.clocks?.doom),
                 dataset: { bkWidget: 'clocks', bkSurface: clockUrgent(state.clocks?.doom) ? 'true' : 'false' },
             }),
+            state.pastTurnCap ? h('span', {
+                class: 'bk-strip-turn-cap',
+                text: `Past ${limits.turnCap}-turn cap · finale next`,
+                dataset: { bkWidget: 'turn-cap', bkSurface: 'true' },
+            }) : null,
             Number.isFinite(winds) ? h('span', { class: 'bk-strip-winds', text: `Second Winds ${winds}`, dataset: { bkWidget: 'second-winds' } }) : null,
             statuses.length ? h('span', { class: 'bk-strip-statuses', text: statuses.map(entry => entry?.label || statusLabel(entry?.id)).join(', '), dataset: { bkWidget: 'statuses' } }) : null,
             choosing ? h('span', { class: 'bk-strip-reroll', text: rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 }), dataset: { bkWidget: 'reroll-counter' } }) : null,

@@ -602,6 +602,19 @@ const HANDLERS = {
         }
         return state;
     },
+    'campaign.length-changed'(state, data) {
+        if (typeof data.to === 'string' && data.to) {
+            state.lengthOverride = data.to;
+            state.lengthId = data.to;
+        }
+        if (Number.isInteger(data.doomMax) && data.doomMax > 0 && state.clocks?.doom) {
+            state.clocks.doom.max = data.doomMax;
+        }
+        if (Number.isInteger(data.objectiveMax) && data.objectiveMax > 0 && state.clocks?.objective) {
+            state.clocks.objective.max = data.objectiveMax;
+        }
+        return state;
+    },
     'job.failed'(state, data) {
         state.pending ??= { kind: data.kind, jobId: null, failures: 0, attempt: 1 };
         state.pending.failures += 1;

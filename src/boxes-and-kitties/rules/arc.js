@@ -18,6 +18,56 @@ export function turnCap(lengthId) {
     return lengthFor(lengthId).turnCap;
 }
 
+export function effectiveLengthId(state, campaign = null) {
+    const candidate = state?.lengthOverride ?? state?.lengthId ?? campaign?.frozen?.length ?? 'standard';
+    if (Object.prototype.hasOwnProperty.call(LENGTHS, candidate)) return candidate;
+    const frozen = campaign?.frozen?.length;
+    return Object.prototype.hasOwnProperty.call(LENGTHS, frozen) ? frozen : 'standard';
+}
+
+export function campaignRerollLimit(tierId, lengthId) {
+    const budget = TIERS[tierId]?.rerollsPerCampaign;
+    if (budget === null || budget === undefined) return null;
+    if (typeof budget === 'number') return budget;
+    return budget[lengthId] ?? 0;
+}
+
+export function effectiveLimits(state, campaign = null) {
+    const frozen = campaign?.frozen ?? {};
+    const base = frozen.limits ? { ...frozen.limits } : {};
+    const lengthId = effectiveLengthId(state, campaign);
+    const overridden = Boolean(state?.lengthOverride && (!frozen.length || state.lengthOverride !== frozen.length));
+    const spec = LENGTHS[lengthId];
+    const tierId = frozen.tier ?? state?.tierId ?? 'alley-cat';
+    return {
+        ...base,
+        turnCap: overridden || base.turnCap === undefined ? spec.turnCap : base.turnCap,
+        rerollsPerCampaign: overridden || !Object.prototype.hasOwnProperty.call(base, 'rerollsPerCampaign')
+            ? campaignRerollLimit(tierId, lengthId)
+            : base.rerollsPerCampaign,
+    };
+}
+
+export function isPastTurnCap(state, campaign = null) {
+    if (!state || !Number.isInteger(state.turn)) return false;
+    return state.turn > turnCap(effectiveLengthId(state, campaign));
+}
+
+const LENGTH_EDIT_PHASES = new Set(['awaiting-choice', 'awaiting-advance']);
+
+export function canChangeCampaignLength(state, { busy = false } = {}) {
+    if (!state) return { ok: false, reason: 'not_active' };
+    if (state.status !== 'active') return { ok: false, reason: 'campaign_sealed' };
+    if (state.parked === true) return { ok: false, reason: 'parked' };
+    if (state.ending) return { ok: false, reason: 'ending' };
+    if (busy || state.pending) return { ok: false, reason: 'busy' };
+    if (state.mode === 'battle') return { ok: false, reason: 'in_battle' };
+    if (state.mode === 'dialogue' || state.adventure?.talk) return { ok: false, reason: 'in_dialogue' };
+    if (!state.opening) return { ok: false, reason: 'before_opening' };
+    if (!LENGTH_EDIT_PHASES.has(state.phase)) return { ok: false, reason: 'not_settled' };
+    return { ok: true, reason: null };
+}
+
 export function actFor(world, act) {
     return world?.sealed?.acts?.find(entry => entry.n === act) ?? null;
 }

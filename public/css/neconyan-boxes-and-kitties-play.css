@@ -175,3 +175,10 @@ body.reduced-motion #bk-root .bk-theatre .bk-dt-pair::after { animation: none; }
   #bk-root .bk-talk-pips span[data-bk-lost='true'], #bk-root .bk-talk-dots i { animation: none; }
 }
 body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-talk-dots i) { animation: none; }
+#bk-root .bk-strip-turn-cap {
+  flex: 1 0 100%;
+  color: var(--warning, var(--bk-accent-ink));
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+}

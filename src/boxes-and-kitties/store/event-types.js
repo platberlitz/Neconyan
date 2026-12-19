@@ -17,6 +17,7 @@ export const EVENT_TYPES = Object.freeze([
     'advance.chosen',
     'asset.assigned',
     'table.changed',
+    'campaign.length-changed',
     'job.failed',
     'paused',
     'resumed',

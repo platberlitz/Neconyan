@@ -307,7 +307,7 @@ export function registerRowFor(state, campaign) {
         headHash: state.headHash,
         title: campaign?.title ?? null,
         tier: campaign?.frozen?.tier ?? state.tierId ?? null,
-        length: campaign?.frozen?.length ?? state.lengthId ?? null,
+        length: state.lengthOverride ?? state.lengthId ?? campaign?.frozen?.length ?? null,
         startedAt: campaign?.createdAt ?? null,
         endedAt: state.sealedAt ?? state.ending?.at ?? null,
         ending: state.ending ? { class: state.ending.class, id: state.ending.id ?? null } : null,

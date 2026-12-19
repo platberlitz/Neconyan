@@ -624,4 +624,48 @@ describe('P1-19, P1-21 and P2-23 the pending ruling and the roll strip', () => {
         expect(called.querySelector('details').hasAttribute('open')).toBe(true);
         expect(called.querySelector('summary').textContent).toBe('Ruling');
     });
+
+    test('campaign length control edits between turns, locks mid-turn or sealed, and warns past turn cap', async () => {
+        const saved = [];
+        const panel = controls.createStoryControls({
+            initial: {},
+            mode: 'campaign',
+            idPrefix: 'bk-len-test',
+            campaignLength: {
+                current: 'standard',
+                starting: 'standard',
+                canEdit: true,
+                pastTurnCap: false,
+                turn: 4,
+                turnCap: 30,
+                onSave: async (next) => { saved.push(next); return { current: next, pastTurnCap: next === 'short', turn: 18, turnCap: next === 'short' ? 16 : 30 }; },
+            },
+        });
+        const sel = panel.element.querySelector('[data-bk-campaign-length]');
+        const note = panel.element.querySelector('[data-bk-campaign-length-note]');
+        expect(sel).not.toBeNull();
+        expect(sel.disabled).toBe(false);
+        expect(sel.value).toBe('standard');
+        expect(note.classList.contains('bk-story-length-warn')).toBe(false);
+
+        sel.value = 'short';
+        sel.dispatch('change');
+        await flush();
+        await flush();
+        expect(saved).toEqual(['short']);
+        expect(note.classList.contains('bk-story-length-warn')).toBe(true);
+        expect(note.textContent).toContain('16-turn cap');
+
+        panel.setCampaignLength({ current: 'short', starting: 'standard', canEdit: false, pastTurnCap: true, turn: 18, turnCap: 16 });
+        expect(sel.disabled).toBe(true);
+
+        const sealedPanel = controls.createStoryControls({
+            initial: {},
+            mode: 'campaign',
+            readOnly: true,
+            idPrefix: 'bk-len-sealed',
+            campaignLength: { current: 'long', starting: 'standard', canEdit: false, pastTurnCap: false, turn: 10, turnCap: 48 },
+        });
+        expect(sealedPanel.element.querySelector('[data-bk-campaign-length]').disabled).toBe(true);
+    });
 });

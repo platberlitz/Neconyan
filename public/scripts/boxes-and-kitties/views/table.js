@@ -616,7 +616,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     function rerollControl(freeBar = null) {
         const st = view.state;
-        const label = rerollLabel(st.choices, { tier: view.frozen?.tier, rerollsPerTurn: view.frozen?.limits?.rerollsPerTurn ?? 1 });
+        const label = rerollLabel(st.choices, { tier: view.frozen?.tier, rerollsPerTurn: st.limits?.rerollsPerTurn ?? view.frozen?.limits?.rerollsPerTurn ?? 1 });
         const disabled = st.phase !== 'awaiting-choice' || submittingFreeAction;
         const pills = pillsFor(disabled);
         if (label === 'Ironcat: no rerolls') {

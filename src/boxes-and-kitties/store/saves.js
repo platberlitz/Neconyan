@@ -508,7 +508,7 @@ export async function createOneTimeSave(root, {
                 sourceId: campaign.id,
                 title: campaign.title,
                 tier: campaign.frozen?.tier ?? state.tierId ?? null,
-                length: campaign.frozen?.length ?? state.lengthId ?? null,
+                length: state.lengthOverride ?? state.lengthId ?? campaign.frozen?.length ?? null,
                 turn: state.turn,
                 act: state.act,
                 seq: state.seq,

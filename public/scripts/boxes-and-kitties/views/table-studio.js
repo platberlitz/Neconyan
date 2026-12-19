@@ -1385,6 +1385,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         else if (payload?.state) activeCampaign = { ...(activeCampaign || {}), state: payload.state };
         const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
         if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
+        storyPanel?.setCampaignLength?.(campaignLengthState());
     }
 
     async function putCampaignTable(patch) {
@@ -1539,19 +1540,42 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         return saved?.values?.toneInstructionDefaults ?? look.get().values?.toneInstructionDefaults ?? {};
     }
 
+    let storyPanel = null;
+
+    function campaignLengthState() {
+        const st = activeCampaign?.state;
+        if (!st) return null;
+        return {
+            current: st.length || activeCampaign?.frozen?.length || 'standard',
+            starting: activeCampaign?.frozen?.length || null,
+            canEdit: Boolean(st.canEditLength),
+            pastTurnCap: Boolean(st.pastTurnCap),
+            turn: Number(st.turn) || 0,
+            turnCap: Number(st.limits?.turnCap ?? activeCampaign?.frozen?.limits?.turnCap) || 30,
+        };
+    }
+
+    async function saveCampaignLength(next) {
+        if (!campaignId || !api.putTable) return null;
+        await putCampaignTable({ length: next });
+        say('Campaign length updated.');
+        return campaignLengthState();
+    }
+
     function mountStoryPanel(savedSettings) {
         const { isCampaign, isSealed } = scope();
-        const panel = createStoryControls({
+        storyPanel = createStoryControls({
             catalog: rulesMeta?.story ?? null,
             initial: isCampaign ? activeCampaign.state?.table?.story : null,
             toneDefaults: savedSettings?.values?.toneInstructionDefaults ?? look.get().values?.toneInstructionDefaults ?? {},
             mode: isCampaign ? 'campaign' : 'defaults',
             readOnly: isSealed,
             idPrefix: 'bk-studio-story',
+            campaignLength: isCampaign ? { ...campaignLengthState(), onSave: saveCampaignLength } : null,
             onSaveCampaign: isCampaign ? saveCampaignStory : null,
             onSaveToneDefault: saveToneDefault,
         });
-        storyHost.replaceChildren(panel.element);
+        storyHost.replaceChildren(storyPanel.element);
     }
 
     async function saveDefaultProse(next) {

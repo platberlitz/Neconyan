@@ -6,6 +6,7 @@ import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
 import { normaliseAutoArtSettings } from '../art/qig.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
+import { canChangeCampaignLength, effectiveLengthId, effectiveLimits, isPastTurnCap } from '../rules/arc.js';
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
 import { publicStageProp } from '../stage-prop-html.js';
@@ -480,7 +481,7 @@ function publicWorld(world) {
 }
 
 function rerollsLeft(state, campaign) {
-    const limit = campaign?.frozen?.limits?.rerollsPerCampaign;
+    const limit = effectiveLimits(state, campaign).rerollsPerCampaign;
     if (limit === null || limit === undefined) {
         return null;
     }
@@ -516,6 +517,11 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const battleContext = { partyMembers: state.party?.members ?? {}, invitedCastPortraits };
     const pendingCheck = publicPendingCheck(state);
     const adventure = publicAdventure(state, world);
+    const lengthId = effectiveLengthId(state, campaign);
+    const limits = effectiveLimits(state, campaign);
+    const lengthOverridden = Boolean(campaign?.frozen?.length && lengthId !== campaign.frozen.length);
+    const pastTurnCap = isPastTurnCap(state, campaign);
+    const canEditLength = canChangeCampaignLength(state).ok;
     return {
         id: campaign.id,
         title: text(campaign.title),
@@ -535,6 +541,12 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             turn: state.turn,
             act: state.act,
             phase: state.phase,
+            length: lengthId,
+            lengthLabel: LENGTHS[lengthId]?.label ?? null,
+            lengthOverridden,
+            limits,
+            pastTurnCap,
+            canEditLength,
             castPriority: state.castPriority ? clone(state.castPriority) : null,
             sheet: publicSheet(state.sheet),
             clocks: {

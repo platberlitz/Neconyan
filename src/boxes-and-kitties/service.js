@@ -130,6 +130,7 @@ import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetP
 import { POWER_COMPILE_LIMIT, POWER_TEXT_MAX, cleanTyped, compilePowerSheet } from './jobs/power-compile.js';
 import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
+import { canChangeCampaignLength, effectiveLengthId, objectiveMaxFor } from './rules/arc.js';
 import * as tm from './rules/turn-machine.js';
 import { adventureTerms, battleTerms, rulesTerms } from './rules/version.js';
 import {
@@ -574,7 +575,7 @@ function gameFor(loaded, world, at = now(), root = null) {
         campaignId: campaign.id,
         seed: campaignSeed(dir),
         tierId: campaign.frozen.tier,
-        lengthId: campaign.frozen.length,
+        lengthId: effectiveLengthId(loaded.state, campaign),
         signatureId: signatureIdFor(campaign),
         genreId: campaign.frozen.genre,
         world,
@@ -658,6 +659,7 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
     if (view.state.adventure && talkWriting(root, id, loaded.state)) view.state.adventure.writing = true;
     const openingPending = isOpeningPending(root, id, loaded.state);
+    if (job || openingPending) view.state.canEditLength = false;
     const progress = progressFor(root, id);
     view.storyteller = { notice: storytellerNotice(root, id, loaded.state, openingPending), openingPending, progress };
     const autoLimit = normaliseAutoArtSettings(loaded.state?.table?.autoArt).limit;
@@ -3346,9 +3348,43 @@ function normaliseGmOutfitChoice(raw, loaded) {
     return { source };
 }
 
-function tableCommand(state, game, body, loaded = null) {
+function tableCommand(state, game, body, loaded = null, root = null) {
     if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
     if (body.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+    const events = [];
+    if (body.length !== undefined) {
+        if (typeof body.length !== 'string' || !Object.hasOwn(LENGTHS, body.length)) {
+            throw new PlayError(400, 'bad_length', 'Choose a valid campaign length.');
+        }
+        const currentLength = effectiveLengthId(state, loaded?.campaign);
+        if (body.length !== currentLength) {
+            const busy = Boolean(state.pending)
+                || Boolean(root && loaded?.campaign?.id && (runner.liveFor(streamKey(root, loaded.campaign.id)) || isOpeningPending(root, loaded.campaign.id, state)));
+            const gate = canChangeCampaignLength(state, { busy });
+            if (!gate.ok) {
+                const reasonText = {
+                    in_battle: 'Finish the battle before changing campaign length.',
+                    in_dialogue: 'Finish the conversation before changing campaign length.',
+                    busy: 'Wait until the current turn finishes before changing campaign length.',
+                    before_opening: 'Wait for the opening scene to settle before changing campaign length.',
+                }[gate.reason] ?? 'Campaign length can only be changed between turns.';
+                throw new PlayError(409, gate.reason === 'campaign_sealed' ? 'campaign_sealed' : 'length_locked', reasonText);
+            }
+            const nextSpec = LENGTHS[body.length];
+            const doomNow = Number.isInteger(state.clocks?.doom?.now) ? state.clocks.doom.now : 0;
+            const doomMax = Math.max(nextSpec.doomMax, doomNow + 1);
+            const objNow = Number.isInteger(state.clocks?.objective?.now) ? state.clocks.objective.now : 0;
+            const targetObjMax = objectiveMaxFor(game.world, state.act, body.length);
+            const objectiveMax = state.phase === 'awaiting-advance'
+                ? (Number.isInteger(state.clocks?.objective?.max) ? state.clocks.objective.max : Math.max(targetObjMax, objNow))
+                : Math.max(targetObjMax, objNow + 1);
+            events.push({
+                type: 'campaign.length-changed',
+                turn: state.turn,
+                data: { from: currentLength, to: body.length, doomMax, objectiveMax },
+            });
+        }
+    }
     const table = { ...(state.table ?? {}) };
     for (const field of ['voice', 'art']) {
         if (body[field] !== undefined) table[field] = body[field];
@@ -3393,7 +3429,8 @@ function tableCommand(state, game, body, loaded = null) {
     // The reducer merges a story patch into the old one, so a tone reset is
     // logged as an explicit null for it to survive replay.
     if (changed && body.story !== undefined) table.story = storyReplacementPatch(table.story);
-    return { events: changed ? [{ type: 'table.changed', turn: state.turn, data: { table } }] : [] };
+    if (changed) events.push({ type: 'table.changed', turn: state.turn, data: { table } });
+    return { events };
 }
 
 export async function setTable(accountRoot, id, body) {
