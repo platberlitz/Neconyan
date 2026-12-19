@@ -50,7 +50,7 @@ const companionTurnLimit = (group, automatic) => automatic?.swipe?.enabled || au
 
 export function captureRoleplayWorkflowRequest(base, account, source, { avatar, binding, maxTokens = 128,
     effect = 'append', named = null, forcedAvatars, selectedSpeakerAvatar, random, generationId,
-    bundledMacros = null, browserMacros = null, mewmoryCatchUpOverride } = {}) {
+    bundledMacros = null, browserMacros = null, mewmoryCatchUpOverride, directorReason } = {}) {
     if (mewmoryCatchUpOverride !== undefined && mewmoryCatchUpOverride !== 'reply') throw error('Invalid memory catch-up choice.', 'ROLEPLAY_WORKFLOW_INVALID');
     if (named) {
         assertRoleplayNamedWorkflow(named);
@@ -66,7 +66,7 @@ export function captureRoleplayWorkflowRequest(base, account, source, { avatar, 
         throw error('The saved workflow model needs a bound context limit.', 'ROLEPLAY_WORKFLOW_INVALID');
     }
     const group = source.locator.group ? captureRoleplayGroupSpeakers(base, account, source,
-        { effect, forcedAvatars, selectedSpeakerAvatar, random, generationId }) : null;
+        { effect, forcedAvatars, selectedSpeakerAvatar, random, generationId, directorReason }) : null;
     if (group && group.speakers.length > MAX_TURNS) throw error('The saved group needs more bounded speaker turns.', 'ROLEPLAY_WORKFLOW_CAPACITY');
     const selectedAvatar = group?.speakers[0]?.avatar ?? avatar;
     if (source.locator.group ? avatar && avatar !== selectedAvatar : avatar !== source.locator.avatar) {
@@ -76,7 +76,7 @@ export function captureRoleplayWorkflowRequest(base, account, source, { avatar, 
         promptEffect: effect, serverPrompt: true, mediaPolicyVersion: 1, mediaBinding: binding };
     const speakers = group?.speakers.map((speaker, index) => ({ ...speaker,
         worldInfo: captureRoleplayWorldInfo(base, account, source, { ...options, avatar: speaker.avatar, bundledMacros, browserMacros,
-            groupHears: speaker.hears ?? null, groupTurn: roleplayGroupTurn(group.speakers, index) }) }));
+            groupHears: speaker.hears ?? null, groupTurn: roleplayGroupTurn(group.speakers, index, group.directorReason) }) }));
     const worldInfo = speakers?.[0]?.worldInfo ?? captureRoleplayWorldInfo(base, account, source,
         { ...options, avatar: selectedAvatar, bundledMacros, browserMacros });
     // Story, Guided and Deep Swipe ask for one specific generation, so only the plain
@@ -97,10 +97,10 @@ export function captureRoleplayWorkflowRequest(base, account, source, { avatar, 
         ...(automatic ? { automatic } : {}) };
 }
 
-/** What {{speakers}}, {{nextSpeaker}} and {{whisperTargets}} read for one speaker of a server group turn. */
-function roleplayGroupTurn(speakers, index) {
+/** What {{speakers}}, {{nextSpeaker}}, {{whisperTargets}} and {{directorReason}} read for one speaker of a server group turn. */
+function roleplayGroupTurn(speakers, index, directorReason) {
     return { speakers: speakers.map(speaker => speaker.name), index, whisperTargets: speakers[index].whisper ?? [],
-        ...(speakers[index].narrator ? { narrator: true } : {}) };
+        ...(speakers[index].narrator ? { narrator: true } : {}), ...(directorReason ? { directorReason } : {}) };
 }
 
 export function admitRoleplayWorkflowJob(base, account, { operationKey, source, request }) {
@@ -123,10 +123,11 @@ export function admitRoleplayWorkflowJob(base, account, { operationKey, source, 
                 || roleplayHash(speaker.worldInfo.source) !== roleplayHash(source)
                 || (speaker.worldInfo.groupHears ?? null) !== (speaker.hears ?? null)
                 || Object.hasOwn(speaker.worldInfo, 'groupTurn')
-                    && roleplayHash(speaker.worldInfo.groupTurn) !== roleplayHash(roleplayGroupTurn(request.group.speakers, index)))
+                    && roleplayHash(speaker.worldInfo.groupTurn) !== roleplayHash(roleplayGroupTurn(request.group.speakers, index, request.group.directorReason)))
             || request.group.hash !== roleplayHash({ version: request.group.version, groupId: request.group.groupId,
                 sourceHash: request.group.sourceHash, generationId: request.group.generationId,
-                speakers: request.group.speakers.map(({ worldInfo: _worldInfo, ...speaker }) => speaker), strategy: request.group.strategy }))) {
+                speakers: request.group.speakers.map(({ worldInfo: _worldInfo, ...speaker }) => speaker), strategy: request.group.strategy,
+                ...(Object.hasOwn(request.group, 'directorReason') ? { directorReason: request.group.directorReason } : {}) }))) {
         throw error('The saved workflow request changed before admission.', 'ROLEPLAY_WORKFLOW_INVALID');
     }
     if (roleplayHash(captureRoleplayWorkflowCapacity(base, account, source,
