@@ -12,11 +12,17 @@ import { housePackFor } from '../src/boxes-and-kitties/content/gm-packs.js';
 import { gmVoiceFor, narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { baseContext } from '../src/boxes-and-kitties/prompts/context.js';
 import { compilePrompt } from '../src/boxes-and-kitties/prompts/compiler.js';
+import { houseVoicePolicy } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { renderVoiceSheet, VOICE_RENDER_CAP } from '../src/boxes-and-kitties/prompts/voice.js';
 
-// His Home card swears casually: '"Shit," Mecha-Kris mutters... "Did it again."'
+// His Home card swears casually: '"Shit," Mecha-Kris mutters... "Did it again."' and
+// 'Running or lifting stuff? Fuck that.', with the card's other defining traits.
 const SWEARING = [
-    'casual contractions and swearing (shit, bullshit, as hell)',
+    'contractions, swearing (shit, fuck, bullshit, as hell)',
+    'Running or lifting stuff? Fuck that.',
+    'the odd Like, or Wait, mid-thought',
+    'someone hot flusters him: stares at the floor, loses his words',
+    'a flat, misanthropic front over real kindness and a deep fear of being left behind',
     'swears at mishaps ("Shit. Did it again."), never at the player; stops if asked',
     'He swears casually and offhand',
     'If the player asks him to keep it clean, he stops.',
@@ -152,8 +158,11 @@ test('a Mecha-Kris campaign frozen with his old sheet hears the corrected voice,
 
     const gm = gmVoiceFor(old);
     assert.deepEqual(gm.voiceSheet, housePackFor('mecha-kris').voiceSheet);
-    const rendered = renderVoiceSheet(gm.voiceSheet);
-    assert.ok(rendered.length <= VOICE_RENDER_CAP, `voice renders in ${rendered.length} characters`);
+    const cap = houseVoicePolicy(gm).voiceCap;
+    assert.ok(cap > VOICE_RENDER_CAP && cap <= VOICE_RENDER_CAP + 200, 'only a small Mecha-Kris allowance');
+    const rendered = renderVoiceSheet(gm.voiceSheet, { cap });
+    assert.ok(rendered.length <= cap, `voice renders in ${rendered.length} characters`);
+    for (const line of gm.voiceSheet.sampleLines) assert.ok(rendered.includes(line), 'every sample line survives');
 
     for (const moduleId of ['opening', 'narration', 'battle-narration', 'epilogue']) {
         const ctx = baseContext({ campaign: old, world, state: loaded.state, persona, gm });
@@ -202,6 +211,6 @@ test('Mecha-Kris travelling as a companion keeps his voice and swearing under an
     assert.ok(story.length > 0, 'the story reached the model');
     const companion = story.find(c => /Travelling with you: Mecha-Kris \(/.test(c.text));
     assert.ok(companion, 'Mecha-Kris is in the scene as a companion');
-    assert.match(companion.text, /offhand swearing at mishaps \("Shit\. Did it again\."\), never at the player/);
+    assert.match(companion.text, /offhand swearing at mishaps \("Shit\. Did it again\.", "Fuck that\."\), never at the player/);
     assert.doesNotMatch(companion.text, /He swears casually and offhand/, 'Beau\'s own voice lock stays his');
 });

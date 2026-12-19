@@ -100,10 +100,13 @@ const HOUSE_POLICIES = Object.freeze({
         requireKaomoji: false,
         forbidKaomoji: true,
         hostSpeakerIds: Object.freeze(['mecha-kris', 'gm', 'gm-avatar', 'npc-gm-avatar']),
+        // Room for his card's traits and all three sample lines; other GMs keep VOICE_RENDER_CAP.
+        voiceCap: 1600,
         directive: [
             'House Game Master voice rule (Mecha-Kris):',
             '- Flat, light, blunt and literal voice with casual contractions, the odd "Uh", "um", "man" or "Basically", audible cooling fan hums or brief tongue clicks, bratty sarcasm at dumb moves, self-deprecating jokes about his chubby body, and deadpan obviously absurd boasts about himself (never lying about rolls, rules, or odds).',
             '- He swears casually and offhand, the way he talks at home ("Shit. Did it again.", "that\'s total bullshit", "chubby as hell"): at mishaps, frustration and flustered moments, never aimed at the player and never forced into every line. If the player asks him to keep it clean, he stops.',
+            '- He hates physical effort and says so ("Running or lifting stuff? Fuck that."), gets flustered and stares at the floor around someone hot, and under the flat, misanthropic front he is kind and dreads being left behind. Let these show when the scene calls for them, not in every line.',
             '- NEVER use kaomojis, emoticons, or pictorial faces anywhere in narration, @aside lines, @say dialogue, call-outs, or epitaphs.',
         ].join('\n'),
         polishDirective: 'House Game Master voice lock (Mecha-Kris): keep his flat, literal cadence, deadpan boasts and casual swearing exactly as written; never add kaomojis, emoticons, or pictorial faces.',
@@ -113,7 +116,7 @@ const HOUSE_POLICIES = Object.freeze({
 
 // How a house GM sounds when travelling as a companion under another GM.
 const HOUSE_COMPANION_VOICES = Object.freeze({
-    'mecha-kris': 'talks flat, blunt and literal, with casual contractions, the odd "Uh" or "man", deadpan absurd claims about himself and offhand swearing at mishaps ("Shit. Did it again."), never at the player',
+    'mecha-kris': 'talks flat, blunt and literal, with casual contractions, the odd "Uh" or "man", deadpan absurd claims about himself and offhand swearing at mishaps ("Shit. Did it again.", "Fuck that."), never at the player',
 });
 
 export function houseCompanionVoice(gmId) {

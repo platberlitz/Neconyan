@@ -15,6 +15,7 @@ import {
     publicPack,
 } from '../src/boxes-and-kitties/content/gm-packs.js';
 import { resolveArtAsset } from '../src/boxes-and-kitties/art/packs.js';
+import { houseVoicePolicy } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { VOICE_RENDER_CAP, VOICE_SCHEMA, renderVoiceSheet } from '../src/boxes-and-kitties/prompts/voice.js';
 import { rulesTerms } from '../src/boxes-and-kitties/rules/version.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
@@ -140,9 +141,14 @@ describe('Boxes & Kitties house Game Masters', () => {
         expect(bella).toContain('Identity: Bella, head of household.');
         expect(mecha).toContain('Identity: Mecha-Kris, synthetic man');
         expect(bella).toContain('Never says: don\'t worry, oops, I was worried');
-        for (const sheet of [HOUSE_GMS.beau.voiceSheet, HOUSE_GMS.bella.voiceSheet, HOUSE_GMS['mecha-kris'].voiceSheet]) {
-            expect(renderVoiceSheet(sheet).length).toBeLessThanOrEqual(VOICE_RENDER_CAP);
-            expect(renderVoiceSheet(sheet, { nudges: true }).length).toBeLessThanOrEqual(VOICE_RENDER_CAP);
+        expect(houseVoicePolicy(HOUSE_GMS.beau).voiceCap).toBeUndefined();
+        expect(houseVoicePolicy(HOUSE_GMS.bella).voiceCap).toBeUndefined();
+        expect(houseVoicePolicy(HOUSE_GMS['mecha-kris']).voiceCap).toBe(1600);
+        for (const gm of [HOUSE_GMS.beau, HOUSE_GMS.bella, HOUSE_GMS['mecha-kris']]) {
+            const sheet = gm.voiceSheet;
+            const cap = houseVoicePolicy(gm).voiceCap ?? VOICE_RENDER_CAP;
+            expect(renderVoiceSheet(sheet, { cap }).length).toBeLessThanOrEqual(cap);
+            expect(renderVoiceSheet(sheet, { nudges: true, cap }).length).toBeLessThanOrEqual(cap);
             expect(sheet.speechNudges).toHaveLength(3);
             for (const line of [...sheet.sampleLines, ...sheet.speechNudges]) expect(line.length).toBeLessThan(160);
             expect(JSON.stringify(sheet)).not.toMatch(/\u2014/);
@@ -152,13 +158,17 @@ describe('Boxes & Kitties house Game Masters', () => {
     it('keeps every house GM\'s sample lines in the rendered voice, and Mecha-Kris\'s casual cadence', () => {
         for (const id of ['beau', 'bella', 'mecha-kris']) {
             const sheet = HOUSE_GMS[id].voiceSheet;
-            const rendered = renderVoiceSheet(sheet);
+            const rendered = renderVoiceSheet(sheet, { cap: houseVoicePolicy(HOUSE_GMS[id]).voiceCap });
             expect(rendered).toContain('Sample lines:');
             for (const line of sheet.sampleLines) expect(rendered).toContain(`- ${line}`);
         }
         const mecha = HOUSE_GMS['mecha-kris'].voiceSheet;
         expect(mecha.register).toMatch(/blunt/);
-        expect(mecha.register).toMatch(/casual contractions/);
+        expect(mecha.register).toMatch(/contractions, swearing \(shit, fuck, bullshit, as hell\)/);
+        expect(mecha.sentenceRhythm).toMatch(/the odd Like, or Wait, mid-thought/);
+        expect(mecha.identity).toMatch(/misanthropic front over real kindness and a deep fear of being left behind/);
+        expect(mecha.tics).toContain('someone hot flusters him: stares at the floor, loses his words');
+        expect(houseVoicePolicy(HOUSE_GMS['mecha-kris']).directive).toContain('"Running or lifting stuff? Fuck that."');
         expect(mecha.humour).toMatch(/deadpan, obviously absurd claims about himself/);
         expect(mecha.humour).toMatch(/never lies about rules or odds/);
         expect(mecha.onPlayerSuccess).toMatch(/genuine hype/);

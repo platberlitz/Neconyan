@@ -153,7 +153,7 @@ function voiceBlock(gm, genreId, style, prefixMode) {
     const sheet = gm?.voiceSheet ?? PLAIN_VOICE;
     const policy = houseVoicePolicy(gm);
     const appearance = gmAppearanceDirective(gm);
-    const parts = [block('# Voice', renderVoiceSheet(sheet))];
+    const parts = [block('# Voice', renderVoiceSheet(sheet, { cap: policy?.voiceCap }))];
     if (policy?.directive) parts.push(block('## House Game Master voice lock', policy.directive));
     if (appearance) parts.push(block('## Game Master appearance on screen', appearance));
     const tone = GENRE_TONES[genreId] ?? GENRES[genreId]?.narrationGuide ?? '';

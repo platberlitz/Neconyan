@@ -81,7 +81,7 @@ export function clampVoiceSheet(input, defaults = {}) {
 }
 
 /** The sheet as prompt text. Speech nudges stay out: they are table copy. */
-export function renderVoiceSheet(sheet, { nudges = false } = {}) {
+export function renderVoiceSheet(sheet, { nudges = false, cap = VOICE_RENDER_CAP } = {}) {
     const voice = clampVoiceSheet(sheet);
     const parts = [
         `Identity: ${voice.identity}`,
@@ -101,12 +101,12 @@ export function renderVoiceSheet(sheet, { nudges = false } = {}) {
     parts.push(`Kaomoji: ${voice.kaomoji}`);
     if (nudges && voice.speechNudges.length) parts.push(['Speech nudges:', ...voice.speechNudges.map(nudge => `- ${nudge}`)].join('\n'));
     let text = parts.join('\n');
-    while (text.length > VOICE_RENDER_CAP && parts.length > 5) {
+    while (text.length > cap && parts.length > 5) {
         parts.splice(parts.findIndex(part => part.startsWith('Sample lines:')) >= 0
             ? parts.findIndex(part => part.startsWith('Sample lines:')) : parts.length - 1, 1);
         text = parts.join('\n');
     }
-    return text.slice(0, VOICE_RENDER_CAP);
+    return text.slice(0, cap);
 }
 
 /** The plain Game Master used when a campaign has none. */
