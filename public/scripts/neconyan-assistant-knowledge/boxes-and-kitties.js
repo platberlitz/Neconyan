@@ -189,6 +189,18 @@ export default [
         content: 'Each Boxes & Kitties campaign allows a single one-time snapshot through Save once in the table menu (the button switches to Save used after you spend it). You can click Load save at any time from the table or Hall to continue from that saved turn even after the original run has ended or been archived. For models, each role under Model roles and fallbacks can use its own saved connection profile, and the Decisions picker offers one-tap presets including Nano-GPT Jev Latest, OpenRouter Jev Latest and Open-Jev 9B alongside Mewmory or Off.',
     },
     {
+        id: 'bk.play-again',
+        title: 'Boxes & Kitties: Play again from a sealed chronicle',
+        keys: ['Play again', 'Play this adventure again?', 'restart archived campaign', 'restart a finished campaign', 'replay a campaign', 'play a lost campaign again', 'start over from the beginning', 'Saved checkpoint', 'Start copy'],
+        sources: [
+            bk + 'views/chronicle.js',
+            bk + 'views/ending.js',
+            bk + 'components/save-load-dialog.js',
+        ],
+        anchors: ['Play again', 'Play this adventure again?', 'Start from', 'The beginning', 'Saved checkpoint', 'No checkpoint was saved', 'Start copy', 'Park & start copy'],
+        content: 'A finished Boxes & Kitties adventure, won or lost, stays sealed as it ended. To play it again, open its chronicle or ending screen and tap Play again. Under Start from, pick The beginning (the opening scene) or Saved checkpoint, which is greyed out with No checkpoint was saved when you never used Save once. Start copy begins a separate copy with fresh dice and its own one-time save; it is not a reload. The original record, its ending, its save and any Load save option stay exactly as they were, and the confirmation always defaults to Cancel. When 12 adventures are already open, pick one to wait and tap Park & start copy.',
+    },
+    {
         id: 'bk.gm-outfits',
         title: 'Boxes & Kitties: Game Master genre outfits and the Workshop outfit generator',
         keys: ['Match GM outfit to genre', 'wear a genre outfit', 'genre outfit', 'GM genre outfit', 'GM genre outfits', 'Game Master outfit', 'Game Master genre outfit', 'Generate genre outfit', 'Download genre pack', 'Use downloaded outfit', 'Use saved outfit', 'Restore my GM art', 'butler outfit', 'Cyberpunk outfit'],

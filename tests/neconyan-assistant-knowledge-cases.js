@@ -1022,6 +1022,8 @@ export const refreshedKnowledgeCases = [
     ['Where do NPC asides appear on the page in Boxes & Kitties, is there an aside note box?', 'bk.streaming-roles-delete', 'its own separate note box'],
     ['How does Save once and Load save work after archiving a Boxes & Kitties campaign?', 'bk.saves-decisions', 'even after the original run has ended or been archived'],
     ['How do I pick Nano-GPT Jev Latest or Open-Jev 9B in the Boxes & Kitties Decisions picker?', 'bk.saves-decisions', 'Nano-GPT Jev Latest, OpenRouter Jev Latest and Open-Jev 9B'],
+    ['Can I play a lost Boxes & Kitties campaign again from the beginning without losing the original?', 'bk.play-again', 'Start copy begins a separate copy with fresh dice'],
+    ['How do I restart a finished Boxes & Kitties adventure from my saved checkpoint?', 'bk.play-again', 'Saved checkpoint'],
     ['How do I make Beau, Bella or Mecha-Kris wear a genre outfit in Boxes & Kitties?', 'bk.gm-outfits', 'Match GM outfit to genre is on by default'],
     ['How do I generate a genre outfit for my custom Game Master in Boxes & Kitties?', 'bk.gm-outfits', 'Generate genre outfit'],
     ['How do NSFW Mode and Gooner Mode work in Boxes & Kitties?', 'bk.story-controls', 'independent per-campaign switches that always start off on new campaigns'],
