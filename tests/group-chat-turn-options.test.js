@@ -81,7 +81,7 @@ describe('List order carries on from the last speaker', () => {
             getGroupDirectorTimeoutSeconds: () => 30, getGroupTalkBurstCount: () => 3,
             getGroupActivationStrategy: group => Number(group?.activation_strategy ?? 4),
             group_activation_strategy: { NATURAL: 0 }, group_generation_mode: { SWAP: 0 }, hideMutedSprites: false,
-            GROUP_MEMBER_MODELS_KEY: 'member_models', fav_grp_checked: false, getRequestHeaders: () => ({}), fetch: request,
+            GROUP_MEMBER_MODELS_KEY: 'member_models', GROUP_MEMBER_PROFILES_KEY: 'member_profiles', fav_grp_checked: false, getRequestHeaders: () => ({}), fetch: request,
             createTagMapFromList() {}, getCharacters: async () => {}, select_rm_info() {},
             uuidv4: () => 'key', sendRoleplayLifecycle: (_url, body, _key, send) => send(JSON.stringify(body)),
         });

@@ -121,7 +121,16 @@ import { formatInterfaceCount } from './localization-format.js';
 import { isImageInputIssue } from './prompt-media-policy.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
-import { chat_completion_sources, oai_settings } from './openai.js';
+import { oai_settings } from './openai.js';
+import {
+    buildChatRequestConnection,
+    buildTextRequestConnection,
+    chatCompletionModelKey,
+    resolveMemberConnectionProfile,
+    runWithChatRequestConnection,
+    textCompletionModelKey,
+} from './chat-request-connection.js';
+import { textgenerationwebui_settings } from './textgen-settings.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import {
     buildDirectorPrompt,
@@ -249,6 +258,7 @@ export async function captureGroupImportTarget(groupId = selected_group) {
 }
 
 const GROUP_MEMBER_MODELS_KEY = 'member_models';
+const GROUP_MEMBER_PROFILES_KEY = 'member_profiles';
 const ENTITY_SELECTION_PULSE_CLEANUP_MS = 900;
 let entitySelectionPulseId = 0;
 
@@ -353,53 +363,96 @@ function setGroupMemberModel(group, avatarId, model) {
     }
 }
 
-function getCurrentChatCompletionModelSettingKey() {
-    switch (oai_settings.chat_completion_source) {
-        case chat_completion_sources.CLAUDE: return 'claude_model';
-        case chat_completion_sources.OPENAI:
-        case chat_completion_sources.OPENAI_RESPONSES: return 'openai_model';
-        case chat_completion_sources.MAKERSUITE: return 'google_model';
-        case chat_completion_sources.VERTEXAI: return 'vertexai_model';
-        case chat_completion_sources.OPENROUTER: return 'openrouter_model';
-        case chat_completion_sources.AI21: return 'ai21_model';
-        case chat_completion_sources.MISTRALAI: return 'mistralai_model';
-        case chat_completion_sources.CUSTOM: return 'custom_model';
-        case chat_completion_sources.COHERE: return 'cohere_model';
-        case chat_completion_sources.PERPLEXITY: return 'perplexity_model';
-        case chat_completion_sources.GROQ: return 'groq_model';
-        case chat_completion_sources.SILICONFLOW: return 'siliconflow_model';
-        case chat_completion_sources.ELECTRONHUB: return 'electronhub_model';
-        case chat_completion_sources.CHUTES: return 'chutes_model';
-        case chat_completion_sources.NANOGPT: return 'nanogpt_model';
-        case chat_completion_sources.DEEPSEEK: return 'deepseek_model';
-        case chat_completion_sources.AIMLAPI: return 'aimlapi_model';
-        case chat_completion_sources.XAI: return 'xai_model';
-        case chat_completion_sources.POLLINATIONS: return 'pollinations_model';
-        case chat_completion_sources.COMETAPI: return 'cometapi_model';
-        case chat_completion_sources.MOONSHOT: return 'moonshot_model';
-        case chat_completion_sources.FIREWORKS: return 'fireworks_model';
-        case chat_completion_sources.AZURE_OPENAI: return 'azure_openai_model';
-        case chat_completion_sources.ZAI: return 'zai_model';
-        default: return '';
+function getGroupMemberProfiles(group) {
+    if (!group || typeof group !== 'object') {
+        return {};
+    }
+
+    if (!group[GROUP_MEMBER_PROFILES_KEY] || typeof group[GROUP_MEMBER_PROFILES_KEY] !== 'object') {
+        group[GROUP_MEMBER_PROFILES_KEY] = {};
+    }
+
+    return group[GROUP_MEMBER_PROFILES_KEY];
+}
+
+function getGroupMemberProfile(group, avatarId) {
+    return String(getGroupMemberProfiles(group)[avatarId] ?? '').trim();
+}
+
+/** Connection Manager pieces a member profile needs, loaded only when a member has one. */
+async function loadGroupMemberConnectionTools() {
+    const [{ extension_settings }, { CONNECT_API_MAP }, shared] = await Promise.all([
+        import('./extensions.js'),
+        import('./slash-commands.js'),
+        import('./extensions/shared.js'),
+    ]);
+    return {
+        profiles: extension_settings.connectionManager?.profiles,
+        disabled: extension_settings.disabledExtensions?.includes('connection-manager') === true,
+        apiMap: CONNECT_API_MAP,
+        proxy: shared.getChatCompletionProfileReverseProxy,
+        serviceTier: shared.getProfileServiceTier,
+        overrides: profile => shared.getChatCompletionProfileRequestOverrides(profile, {}).overrides,
+    };
+}
+
+async function resolveGroupMemberConnection(group, avatarId) {
+    const profileId = getGroupMemberProfile(group, avatarId);
+    if (!profileId) {
+        return null;
+    }
+
+    const name = characters.find(character => character.avatar === avatarId)?.name || avatarId;
+    try {
+        const tools = await loadGroupMemberConnectionTools();
+        const { profile, backend, source } = resolveMemberConnectionProfile({
+            name, profileId, profiles: tools.profiles, disabled: tools.disabled, mainApi: main_api, apiMap: tools.apiMap,
+        });
+        if (backend === 'text') {
+            return buildTextRequestConnection({ profile, type: source, serverUrls: textgenerationwebui_settings.server_urls });
+        }
+        return buildChatRequestConnection({
+            profile,
+            source,
+            proxy: tools.proxy(profile, source),
+            serviceTier: tools.serviceTier(profile),
+            overrides: tools.overrides(profile),
+        });
+    } catch (error) {
+        // Never fall back to the chat's connection: the member stops with the reason instead.
+        reportGroupReplyFailure(error);
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { failureShown: true });
     }
 }
 
-async function runWithGroupMemberModelOverride(group, avatarId, callback) {
-    const model = getGroupMemberModel(group, avatarId);
-    const settingKey = model ? getCurrentChatCompletionModelSettingKey() : '';
+/**
+ * Runs one member's reply through their saved connection profile, or their typed model on the chat's connection.
+ * @template T
+ * @param {object} group Group
+ * @param {string} avatarId Member avatar
+ * @param {() => Promise<T>} callback The member's reply
+ * @returns {Promise<T>}
+ */
+async function runWithGroupMemberConnection(group, avatarId, callback) {
+    const connection = await resolveGroupMemberConnection(group, avatarId);
+    if (connection) {
+        console.debug(`[Group] Using connection profile ${connection.profileId} for ${avatarId}: ${connection.model}`);
+        const settings = connection.backend === 'text' ? textgenerationwebui_settings : oai_settings;
+        return runWithChatRequestConnection(settings, connection, callback);
+    }
 
-    if (!model || !settingKey) {
+    const model = getGroupMemberModel(group, avatarId);
+    const text = main_api === 'textgenerationwebui';
+    const settings = text ? textgenerationwebui_settings : oai_settings;
+    const settingKey = !model ? ''
+        : text ? textCompletionModelKey(settings.type)
+            : main_api === 'openai' ? chatCompletionModelKey(settings.chat_completion_source) : '';
+    if (!settingKey) {
         return callback();
     }
 
-    const previousModel = oai_settings[settingKey];
-    oai_settings[settingKey] = model;
-    try {
-        console.debug(`[Group] Using model override for ${avatarId}: ${model}`);
-        return await callback();
-    } finally {
-        oai_settings[settingKey] = previousModel;
-    }
+    console.debug(`[Group] Using model override for ${avatarId}: ${model}`);
+    return runWithChatRequestConnection(settings, { backend: text ? 'text' : 'chat', settings: { [settingKey]: model }, payload: null }, callback);
 }
 
 const GROUP_SPEAKER_CONTROLS_HIDDEN_KEY = 'GroupSpeakerControlsHidden';
@@ -3237,7 +3290,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             mergedParams.suppressUserMessage = didRenderUserMessage || mergedParams.suppressUserMessage;
             // Impersonation writes the user's own line, and the user heard everything.
             const sceneAvatars = type === 'impersonate' ? [] : [characters[chId].avatar];
-            textResult = await runWithGroupScene(sceneAvatars, () => runWithGroupMemberModelOverride(group, characters[chId]?.avatar, () => Generate(generateType, { automatic_trigger: byAutoMode, ...mergedParams })), generateType);
+            textResult = await runWithGroupScene(sceneAvatars, () => runWithGroupMemberConnection(group, characters[chId]?.avatar, () => Generate(generateType, { automatic_trigger: byAutoMode, ...mergedParams })), generateType);
             if (textResult?.generationOutcome) break;
             let messageChunk = textResult?.messageChunk;
 
@@ -3245,7 +3298,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
                 while (shouldAutoContinue(messageChunk, type === 'impersonate', mergedParams)) {
                     throwIfAborted();
                     setSendButtonState(true);
-                    textResult = await runWithGroupScene(sceneAvatars, () => runWithGroupMemberModelOverride(group, characters[chId]?.avatar, () => Generate('continue', { automatic_trigger: byAutoMode, ...mergedParams, companionHistoryTarget: undefined })), 'continue');
+                    textResult = await runWithGroupScene(sceneAvatars, () => runWithGroupMemberConnection(group, characters[chId]?.avatar, () => Generate('continue', { automatic_trigger: byAutoMode, ...mergedParams, companionHistoryTarget: undefined })), 'continue');
                     if (textResult?.generationOutcome) break;
                     messageChunk = textResult?.messageChunk;
                 }
@@ -5090,6 +5143,7 @@ async function createGroup() {
         generation_mode: generationMode,
         disabled_members: [],
         [GROUP_MEMBER_MODELS_KEY]: {},
+        [GROUP_MEMBER_PROFILES_KEY]: {},
         fav: fav_grp_checked,
         // The first open creates the chat; a preallocated ID would refer to a missing file.
         chat_id: '',
