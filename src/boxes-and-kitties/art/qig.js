@@ -1243,6 +1243,10 @@ export async function runCampaignQigProvider({
         err.code = 'aborted';
         throw err;
     }
+    // A sprite still standing on its flat backdrop fails, so the current picture stays.
+    if (prepared.kind === 'sprite' && prepared.cutout && encoded.keyLeft) {
+        throw new StoreError(422, 'cutout_failed', 'The backdrop behind that sprite could not be removed cleanly, so it was not saved. Your current picture stays. Try again.');
+    }
 
     return encoded;
 }

@@ -7,6 +7,7 @@ import {
     removeSpriteBackground,
 } from '../../../public/scripts/extensions/expressions/sprite-pixels.js';
 import { StoreError } from '../store/paths.js';
+import { cutMeasuredKey, keyBorderShare, keyPixelCount, measureBorderKey } from './key-cutout.js';
 
 export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 export const MAX_IMAGE_DIMENSION = 4096;
@@ -387,6 +388,7 @@ export async function cleanAndEncodeSpriteWebp(inputBuffer, {
 
     let cutoutApplied = false;
     let interiorPocketsCleaned = false;
+    let keyLeft = false;
     if (removeBackground && (forceCutout || !hasMeaningfulAlpha(image.bitmap))) {
         // Jimp stores pixels in a Node Buffer whose .slice() aliases memory;
         // sprite-pixels.js expects a browser-style Uint8ClampedArray whose .slice() copies.
@@ -397,11 +399,35 @@ export async function cleanAndEncodeSpriteWebp(inputBuffer, {
         );
         const spriteBitmap = { data: rgba, width: image.bitmap.width, height: image.bitmap.height };
         const keyKind = detectBorderChromaKey(spriteBitmap);
-        cleanSpriteBitmap(spriteBitmap, { removeBackground: true });
-        cutoutApplied = true;
-        if (keyKind) {
-            interiorPocketsCleaned = stripInteriorChromaPockets(spriteBitmap, keyKind);
+        // A backdrop measured from the border catches keys painted off-colour or lit.
+        const measured = measureBorderKey(spriteBitmap);
+        const source = measured ? new Uint8ClampedArray(rgba) : null;
+        const cutMeasured = () => {
+            const cut = cutMeasuredKey(spriteBitmap, measured);
+            if (!cut.applied) return false;
+            cleanSpriteBitmap(spriteBitmap);
+            interiorPocketsCleaned = cut.pockets > 0;
+            return true;
+        };
+        if (!measured || keyKind || !cutMeasured()) {
+            cleanSpriteBitmap(spriteBitmap, { removeBackground: true });
+            if (keyKind) {
+                interiorPocketsCleaned = stripInteriorChromaPockets(spriteBitmap, keyKind);
+            }
+            // Backdrop left behind (a lit corner, a gap between arms): try the measured cut, keeping whichever leaves less.
+            const left = measured && keyKind ? keyPixelCount(spriteBitmap, measured) : 0;
+            if (left > rgba.length / 4 * 0.0005) {
+                const kept = new Uint8ClampedArray(rgba);
+                const pockets = interiorPocketsCleaned;
+                rgba.set(source);
+                if (!cutMeasured() || keyPixelCount(spriteBitmap, measured) >= left) {
+                    rgba.set(kept);
+                    interiorPocketsCleaned = pockets;
+                }
+            }
         }
+        cutoutApplied = hasMeaningfulAlpha(image.bitmap);
+        keyLeft = Boolean(measured) && keyBorderShare(spriteBitmap, measured) > 0.05;
     }
 
     let trimmedPadding = false;
@@ -423,6 +449,7 @@ export async function cleanAndEncodeSpriteWebp(inputBuffer, {
         height: image.bitmap.height,
         sha256: sha256(bytes),
         cutoutApplied,
+        keyLeft,
         interiorPocketsCleaned,
         interiorPocketsCleared: interiorPocketsCleaned ? 1 : 0,
         trimmedPadding,
