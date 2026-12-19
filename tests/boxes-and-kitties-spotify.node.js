@@ -11,7 +11,7 @@ import express from 'express';
 import { router, useBodyParsers } from '../src/endpoints/boxes-and-kitties.js';
 import * as bk from '../src/boxes-and-kitties/service.js';
 import { SPOTIFY_SECRET, checkOrigin, returnParams, setSpotifyTestHooks } from '../src/boxes-and-kitties/audio/spotify.js';
-import { normaliseSlot } from '../public/scripts/boxes-and-kitties/shared/audio-assign.js';
+import { normaliseSlot } from '../src/boxes-and-kitties/audio/assign.js';
 import { parseSpotifyLink, spotifyEmbedUrl, spotifyOpenUrl } from '../public/scripts/boxes-and-kitties/shared/spotify-uri.js';
 import { setConfigFilePath } from '../src/util.js';
 

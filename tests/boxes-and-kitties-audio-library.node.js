@@ -12,7 +12,7 @@ import {
     isAssignmentsPatch,
     normaliseSlot,
     resolveAssignments,
-} from '../public/scripts/boxes-and-kitties/shared/audio-assign.js';
+} from '../src/boxes-and-kitties/audio/assign.js';
 
 const MP3 = Buffer.concat([Buffer.from('ID3\u0004\u0000\u0000\u0000\u0000\u0000\u0000', 'latin1'), Buffer.from([0xFF, 0xFB, 0x90, 0x64]), Buffer.alloc(400, 7)]);
 const FRAME_MP3 = Buffer.concat([Buffer.alloc(32, 0), Buffer.from([0xFF, 0xFB, 0x90, 0x64]), Buffer.alloc(200, 1)]);

@@ -7,7 +7,7 @@ import {
     applyAssignmentsPatch,
     normaliseAssignments,
     resolveAssignments,
-} from '../../../public/scripts/boxes-and-kitties/shared/audio-assign.js';
+} from './assign.js';
 import { clone } from '../rules/canonical.js';
 import { readJson, writeFileAtomic, writeJsonAtomic } from '../store/files.js';
 import { withLock } from '../store/lock.js';

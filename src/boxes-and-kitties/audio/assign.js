@@ -1,5 +1,5 @@
-import { AUDIO_MOODS } from './audio-mood.js';
-import { SFX_CUE_MAP } from './audio-slots.js';
+import { AUDIO_MOODS } from '../../../public/scripts/boxes-and-kitties/shared/audio-mood.js';
+import { SFX_CUE_MAP } from '../../../public/scripts/boxes-and-kitties/shared/audio-slots.js';
 
 // Which sound plays in each music mood and effect cue. Account choices apply
 // everywhere; a campaign can override single slots. A slot only refers to a

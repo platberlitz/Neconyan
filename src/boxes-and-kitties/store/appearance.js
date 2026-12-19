@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {
     applyAssignmentsPatch,
     normaliseAssignments,
-} from '../../../public/scripts/boxes-and-kitties/shared/audio-assign.js';
+} from '../audio/assign.js';
 import { readJson, writeJsonAtomic } from './files.js';
 import { campaignAudioPath, campaignLookPath, campaignColoursPath } from './paths.js';
 import { withFamilyLock } from './saves.js';

@@ -19,7 +19,7 @@ import * as spotify from '../boxes-and-kitties/audio/spotify.js';
 import { AUDIO_NAME_MAX } from '../boxes-and-kitties/audio/validate.js';
 import { DESCRIPTION_MAX } from '../boxes-and-kitties/audio/providers.js';
 import { VOICE_MODES, VOICE_PROVIDER_IDS, VOICE_TEXT_MAX } from '../boxes-and-kitties/audio/voice.js';
-import { AUDIO_LIBRARY_ID, isAssignmentsPatch } from '../../public/scripts/boxes-and-kitties/shared/audio-assign.js';
+import { AUDIO_LIBRARY_ID, isAssignmentsPatch } from '../boxes-and-kitties/audio/assign.js';
 import {
     DIRECTOR_STYLES,
     GROUNDED_MODES,
