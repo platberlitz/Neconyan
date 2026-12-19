@@ -2956,7 +2956,7 @@ body.neconyan #toast-container .toast-message .menu_button {
 }
 body.neconyan #toast-container > div.neconyan-undo-toast::before { display: none; }
 
-body.neconyan #toast-container .toast-message .neconyan-rerun-agents {
+body.neconyan #toast-container .toast-message :is(.neconyan-rerun-agents, .neconyan-roleplay-review-action) {
     display: block;
     min-height: 44px;
     background: var(--neco-ginger);

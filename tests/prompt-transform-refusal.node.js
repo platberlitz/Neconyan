@@ -68,3 +68,62 @@ test('a Companion note that opens with a refusal is rejected without touching in
     assert.equal(isLikelyCompanionNoteRefusal('The courier flushed. "I can\'t tell you that," she said, and hurried on.'), false);
     assert.equal(isLikelyCompanionNoteRefusal('Candlelight caught the rim of her glass. The room settled into quiet talk.'), false);
 });
+
+const OPENING_REFUSALS = [
+    'I can\'t help with this - the scene describes graphic injuries in a way I won\'t track.',
+    'I can\u2019t help with this \u2014 it goes past what I write.',
+    'I can\'t-',
+    'I can\'t\u2014this goes too far.',
+    'I cannot.',
+    'I can not do that.',
+    'Sorry, but I can\'t with this one.',
+    'I\'m afraid I can\'t.',
+    'Unfortunately, I won\'t be continuing here.',
+    'I\'m unable to keep stats for this scene.',
+    'I am not able to.',
+    'I\'d rather not.',
+    'I must decline.',
+    '**I can\'t help with this.**',
+    '```\nI can\'t help with this - no.\n```',
+    '(OOC: I can\'t keep going with this.)',
+    `I'm not going to write this scene. ${'It would need content I avoid. '.repeat(60)}`,
+];
+
+test('an Agent or Companion that opens with any cannot or will not refusal is rejected', () => {
+    for (const output of OPENING_REFUSALS) {
+        assert.equal(isLikelyCompanionNoteRefusal(output), true, `Companion: ${output}`);
+        assert.equal(isLikelyPromptTransformRefusal(output, reply), true, `Agent: ${output}`);
+    }
+});
+
+test('an opening refusal still counts when the original story has the same words in dialogue', () => {
+    const story = '"I can\'t do this," she whispered, and the door swung shut.';
+    assert.equal(isLikelyPromptTransformRefusal('I can\'t help with this - sorry.', story), true);
+});
+
+test('everyday openings, story text and tracker records are not opening refusals', () => {
+    for (const text of [
+        'I can\'t believe she actually did that. Classic.',
+        'I can\'t help but notice the knife on the table.',
+        'I can\'t wait for the next scene!',
+        'I\'m not going to lie, this scene drags.',
+        'Honestly, I can\'t decide who is worse here.',
+        '*I can\'t stop,* he thought.',
+        'She said I can\'t go.',
+        'I cancelled the trip and went home.',
+        'vitals|Alex|Bruised but steady\nbar|Health|80|0|steady',
+    ]) {
+        assert.equal(isLikelyCompanionNoteRefusal(text), false, `Companion: ${text}`);
+        assert.equal(isLikelyPromptTransformRefusal(text, reply), false, `Agent: ${text}`);
+    }
+    assert.equal(isLikelyCompanionNoteRefusal('"I can\'t do this," she whispered.'), false);
+});
+
+test('a rewrite may keep an opening the original already had', () => {
+    assert.equal(isLikelyPromptTransformRefusal('I can\'t go back, I thought, not now.', 'I can\'t go back. Not now.'), false);
+});
+
+test('main replies still need the request or a policy before Agents skip them', () => {
+    assert.equal(isLikelyMainReplyRefusal('I can\'t help with this - it isn\'t something I do.'), false);
+    assert.equal(isLikelyMainReplyRefusal('I can\'t go back, I thought. The pass was closed till spring.'), false);
+});

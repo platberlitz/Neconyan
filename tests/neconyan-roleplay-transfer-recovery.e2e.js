@@ -58,12 +58,14 @@ for (const phone of [false, true]) test(`${phone ? 'phone orphaned' : 'desktop c
     await page.locator('#SillyTavernImportSection > .inline-drawer-toggle').click();
     const card = page.locator('#sb-roleplay-recovery');
     await expect(card).toBeVisible();
+    await card.locator('.sb-recovery-fallback-summary').click();
+    const status = card.locator('.sb-recovery-fallback-status');
     await expect(card.getByRole('button', { name: 'Back up and repair', exact: true })).toBeHidden();
     await expect(card.getByRole('button', { name: 'Reload repaired account', exact: true })).toBeHidden();
     await card.getByRole('button', { name: 'Check transferred data', exact: true }).click();
-    await expect(card.getByRole('status')).toContainText('2 chats');
-    await expect(card.getByRole('status')).toContainText('Repair will leave out this file and keep it unchanged on disk:');
-    await expect(card.getByRole('status')).toContainText('Broken copy.jsonl');
+    await expect(status).toContainText('2 chats');
+    await expect(status).toContainText('Repair will leave out this file and keep it unchanged on disk:');
+    await expect(status).toContainText('Broken copy.jsonl');
     const repair = card.getByRole('button', { name: 'Back up and repair', exact: true });
     await expect(repair).toBeVisible();
     await repair.scrollIntoViewIfNeeded();
@@ -84,8 +86,8 @@ for (const phone of [false, true]) test(`${phone ? 'phone orphaned' : 'desktop c
     const response = await repaired;
     expect(response.ok(), await response.text()).toBe(true);
     const receipt = await response.json();
-    await expect(card.getByRole('status')).toContainText('Repair complete.');
-    await expect(card.getByRole('status')).toContainText('1 file was left out.');
+    await expect(status).toContainText('Repair complete.');
+    await expect(status).toContainText('1 file was left out.');
     expect(receipt.skipped).toBe(1);
     expect(fs.readFileSync(broken, 'utf8')).toBe('{"unfinished":');
     await info.attach('repair-settings', { body: await card.screenshot(), contentType: 'image/png' });

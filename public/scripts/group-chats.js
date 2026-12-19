@@ -1,6 +1,7 @@
 import { Fuse } from '../lib.js';
 
 import { roleplayLoadErrorMessage } from './roleplay-load-error.js';
+import { offerRoleplayRecovery } from './roleplay-recovery-route.js';
 import { getPendingChatNameCommit } from './chat-label.js';
 import { characterMatchesName, getCharacterChatName, getCharacterNames, getCharacterNickname } from './character-names.js';
 import {
@@ -1931,7 +1932,8 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
     } catch (error) {
         if (readOnlyRoute) throw error;
         console.error(error);
-        toastr.error(roleplayLoadErrorMessage(error));
+        const message = roleplayLoadErrorMessage(error);
+        if (!offerRoleplayRecovery(message, error, { chat: { group: true, chat: String(chat_id) }, groupId: String(group.id) })) toastr.error(message);
         return false;
     }
     const metadata = data?.[0]?.chat_metadata ?? {};
@@ -2672,7 +2674,9 @@ async function getGroups() {
             if (readGeneration !== groupListReadGeneration || getCurrentUserHandle() !== account.owner
                 || roleplayAccountStamp() !== account) return;
         } catch { return; }
-        toastr.error(roleplayLoadErrorMessage({ code: error.code ?? error.error }));
+        const failure = { code: error.code ?? error.error };
+        const message = roleplayLoadErrorMessage(failure);
+        if (!offerRoleplayRecovery(message, failure, null)) toastr.error(message);
         return;
     }
 
