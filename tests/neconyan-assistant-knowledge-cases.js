@@ -1068,4 +1068,9 @@ export const refreshedKnowledgeCases = [
     ['What does Show an item do in a Boxes & Kitties conversation?', 'bk.dialogue-puzzles', 'a wrong one costs a pip'],
     ['What is the difference between Written and Quick Dialogue replies?', 'bk.dialogue-puzzles', 'Quick (the prepared reply at once, with no model call)'],
     ['How do I end a conversation with Leave in Boxes & Kitties, and what are the patience pips?', 'bk.dialogue-puzzles', 'The talk ends when you press Leave'],
+    ['Does Boxes & Kitties forget what happened early in a long campaign?', 'bk.whole-story', 'Turns older than the last eight join a Story so far'],
+    ['Why does Boxes & Kitties say To fit the model context window, this part left some story out?', 'bk.whole-story', 'the lowest-ranked lore entries, guest sheets and the oldest Story so far entries are left out first'],
+    ['Is my persona description cut off in Boxes & Kitties?', 'bk.whole-story', 'sends your whole Persona description and every ticked Scenario Note, frozen at Begin'],
+    ['How many campaigns can I have open at once in Boxes & Kitties?', 'bk.whole-story', 'up to 12 campaigns can be open at once'],
+    ['How long can a free action be in Boxes & Kitties?', 'bk.free-actions', 'write a free action up to 2,000 characters'],
 ];
