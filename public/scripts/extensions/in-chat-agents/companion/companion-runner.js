@@ -18,6 +18,7 @@ import { describeCompanionGroupHearing } from '../group-agent-policy.js';
 import { power_user } from '../../../power-user.js';
 import { extension_settings, getContext } from '../../../extensions.js';
 import { resolveActiveAuthorsNote } from '../../../authors-note-profiles.js';
+import { groupContextMembers } from '../../../group-member-context.js';
 import { eventSource, event_types } from '../../../events.js';
 import { getWorldInfoPrompt } from '../../../world-info.js';
 import { getStringHash } from '../../../utils.js';
@@ -1165,6 +1166,7 @@ function getAuthorsNoteSection(companion, messageIndex = chat.length - 1) {
         groupId,
         characterAvatar,
         groupAvatars,
+        memberAvatars: activeGroup ? groupContextMembers(chat_metadata, activeGroup, [message?.original_avatar].filter(Boolean)) : [],
         personaAvatar: context?.userAvatar || '',
         userMessages,
     });

@@ -701,6 +701,10 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         || (request.serverPrompt !== undefined && typeof request.serverPrompt !== 'boolean')
         || (request.mewmoryCatchUpOverride !== undefined && request.mewmoryCatchUpOverride !== 'reply')
         || (request.modelOverride !== undefined && (typeof request.modelOverride !== 'string' || request.modelOverride.length > 256))
+        || (request.connectionBinding !== undefined && (request.connectionBinding?.kind !== 'profile'
+            || typeof request.connectionBinding.profileId !== 'string' || typeof request.connectionBinding.fingerprint !== 'string'
+            || (request.connectionBinding.backend ?? 'chat') !== (request.binding.backend ?? 'chat')
+            || !['chat', 'text'].includes(request.binding.backend ?? 'chat')))
         || Buffer.byteLength(JSON.stringify(request)) > 2 * 1024 * 1024) {
         throw roleplayError('ROLEPLAY_INVALID', 'The accepted Roleplay generation input is invalid.', 400);
     }
@@ -846,13 +850,14 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                     request.maxTokens, limit, () => environment));
                 const historySnapshot = vectors ? { ...request.worldInfo, attachments: request.worldInfo.attachments
                     .filter(item => !vectors.projection.files.some(file => file.index === item.index)) } : request.worldInfo;
-                const { content, reasoning, global, characterExamples, authorNote, depthPrompt, depthPrompts, worldInfoContent, companionHostIndex, companionBlocks } = prepareRoleplayHistoryContent(initialRecords, historySnapshot, environment, agentPre?.history);
+                const { content, reasoning, global, characterExamples, authorNote, depthPrompt, depthPrompts, memberDepthPrompts, worldInfoContent, companionHostIndex, companionBlocks } = prepareRoleplayHistoryContent(initialRecords, historySnapshot, environment, agentPre?.history);
                 const scanContent = worldInfoContent ?? content;
                 const promptChat = initialRecords.slice(1).flatMap((record, index) => vectors?.projection.removed.some(item => item.index === index) || record.is_system && index !== companionHostIndex
                     || !scanContent[index].trim() && !record.extra?.media?.length ? [] : [
                         request.worldInfo.settings.world_info_include_names ? `${record.name}: ${scanContent[index]}` : scanContent[index],
                     ]).reverse();
                 const data = { identity, content, reasoning, global, characterExamples, authorNote, depthPrompt, ...(depthPrompts ? { depthPrompts } : {}),
+                    ...(memberDepthPrompts ? { memberDepthPrompts } : {}),
                     ...(worldInfoContent ? { worldInfoContent } : {}), ...(companionHostIndex !== undefined ? { companionHostIndex } : {}),
                     ...(companionBlocks ? { companionBlocks } : {}), promptChat, macroState: environment.captureState() };
                 preparedHistory = { ...data, hash: roleplayHash(data) };
@@ -1212,7 +1217,8 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         if (isChatPrompt) {
             const assembled = await assembleRoleplayChatPrompt(history, { ...request.worldInfo, global: preparedHistory.global, characterExamples: preparedHistory.characterExamples,
                 authorNote: preparedHistory.authorNote, depthPrompt: preparedHistory.depthPrompt,
-                ...(preparedHistory.depthPrompts ? { depthPrompts: preparedHistory.depthPrompts } : {}) }, chatBackend, worldInfo, {
+                ...(preparedHistory.depthPrompts ? { depthPrompts: preparedHistory.depthPrompts } : {}),
+                ...(preparedHistory.memberDepthPrompts ? { memberDepthPrompts: preparedHistory.memberDepthPrompts } : {}) }, chatBackend, worldInfo, {
                 userName, characterName: request.characterName, groupNames, effect, substitute, substituteHistory, memory, exampleLimit,
                 contributions: promptExtensions, records: initialRecords,
                 continueIndex: history.findLastIndex(message => !contributedMessages.has(message)),
@@ -1224,7 +1230,8 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         if (request.serverPrompt) {
             textPrompt ??= createRoleplayTextPrompt(savedHistory, { ...request.worldInfo, global: preparedHistory.global, characterExamples: preparedHistory.characterExamples,
                 authorNote: preparedHistory.authorNote, depthPrompt: preparedHistory.depthPrompt,
-                ...(preparedHistory.depthPrompts ? { depthPrompts: preparedHistory.depthPrompts } : {}) }, promptMaterial, worldInfo, {
+                ...(preparedHistory.depthPrompts ? { depthPrompts: preparedHistory.depthPrompts } : {}),
+                ...(preparedHistory.memberDepthPrompts ? { memberDepthPrompts: preparedHistory.memberDepthPrompts } : {}) }, promptMaterial, worldInfo, {
                 userName, characterName: request.characterName, groupNames, effect, substitute, substituteHistory, memory,
                 contributions: promptExtensions, records: initialRecords,
             });
@@ -1410,8 +1417,10 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     publishRoleplayPreview(context, { stage: 'generating', inChatAgents });
     const { count: countPreview } = await getCounter(request.worldInfo?.tokenizer);
     const preview = createRoleplayStreamPreview(context, countPreview);
-    const result = await Promise.resolve().then(() => generate({ context: base, jobContext: context, binding: request.binding, messages, parseInlineReasoning: true,
-        samplerMetadata: request.binding.samplerMetadata,
+    // A group member's own profile only decides where the finished prompt is sent.
+    const sendBinding = request.connectionBinding ?? request.binding;
+    const result = await Promise.resolve().then(() => generate({ context: base, jobContext: context, binding: sendBinding, messages, parseInlineReasoning: true,
+        samplerMetadata: sendBinding.samplerMetadata,
         onStream: preview.publish,
         onPromptReady: lastPromptRecorder(directories, roleplayPromptKeys(source), { mode: 'roleplay',
             speaker: request.characterName, generationType: request.serverPrompt ? request.worldInfo?.global?.trigger : '' }),

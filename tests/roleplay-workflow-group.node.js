@@ -10,6 +10,7 @@ const { captureRoleplaySource, captureRoleplayStorageSource, captureRoleplayStor
 const { commitSingleChatWriteLocked } = await import('../src/roleplay-lifecycle.js');
 const { roleplayNativeHost } = await import('../src/endpoints/chats.js');
 const { runRoleplayReplyJob } = await import('../src/generation/roleplay-execution.js');
+const { runChatProfile } = await import('../src/generation/service.js');
 const { runPathfinderToolJob } = await import('../src/generation/pathfinder-tool-jobs.js');
 const { captureRoleplayWorkflowRequest, admitRoleplayWorkflowJob, runRoleplayWorkflowJob,
     recoverWaitingRoleplayWorkflow } = await import('../src/generation/roleplay-workflow.js');
@@ -29,7 +30,7 @@ prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: tr
 function prepared(t, { text = 'Everyone, please answer.', forcedAvatars, disabled = [], strategy = 1,
     autoSwipe = false, autoContinue = false, pathfinder = false, bundledMacros = null, browserMacros = null,
     description = null, history = 0, scene = null, generationMode = 0, promptControls = controls, agents = [], groupSettings = {},
-    novaCard = null, otherCard = null, directorReason } = {}) {
+    novaCard = null, otherCard = null, directorReason, profiles = [], settings = {}, chatProfile = 'main', beforeCapture } = {}) {
     const f = fixture(t, true);
     const dirs = f.scope.directories;
     if (description !== null) {
@@ -80,13 +81,15 @@ function prepared(t, { text = 'Everyone, please answer.', forcedAvatars, disable
             enabled: true, allow_chat_completions: true, target_length: 30 } } : {}) } } : {}),
         oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1', function_calling: true },
         extension_settings: { connectionManager: { profiles: [{ id: 'main', api: 'custom', model: 'fixture', preset: 'Main',
-            'api-url': 'http://127.0.0.1:18000/v1' }] },
+            'api-url': 'http://127.0.0.1:18000/v1' }, ...profiles] },
         ...(pathfinder || agents.length ? { inChatAgents: { globalSettings: { enabled: true, ...(pathfinder ? { pathfinderEnabled: true } : {}) } } } : {}) },
+        ...settings,
     }));
+    beforeCapture?.(dirs);
     const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
     const source = captureRoleplaySource(f.scope, { locator: f.locator, groupId: 'group' });
     const request = captureRoleplayWorkflowRequest(f.scope, account, source, { binding: { kind: 'profile',
-        ...captureChatProfile(dirs, 'main') }, maxTokens: 32, effect: 'append', forcedAvatars, generationId: 47,
+        ...captureChatProfile(dirs, chatProfile) }, maxTokens: 32, effect: 'append', forcedAvatars, generationId: 47,
     bundledMacros, browserMacros, directorReason });
     const { jobId } = admitRoleplayWorkflowJob(f.scope, account, { operationKey: 'group-workflow', source, request });
     releaseJob(dirs, jobId);
@@ -98,10 +101,12 @@ function prepared(t, { text = 'Everyone, please answer.', forcedAvatars, disable
             const child = getJob(dirs, pointer.jobId);
             assert.equal(child.intent.request.worldInfo.avatar, expected.avatar);
             setJobState(dirs, child.id, 'running');
-            await runRoleplayReplyJob({ owner: f.scope.owner, directories: dirs, job: getJob(dirs, child.id),
-                signal: new AbortController().signal }, { contextLimit: () => 4096,
+            // A saved prompt builds from the chat's real connection; otherwise a fixed chat prompt stands in.
+            const promptStubs = expected.savedPrompt ? {} : { contextLimit: () => 4096,
                 promptBackend: () => ({ backend: 'chat', active: { ...promptControls, function_calling: true },
-                    profile: { model: 'fixture' }, source: 'custom' }),
+                    profile: { model: 'fixture' }, source: 'custom' }) };
+            await runRoleplayReplyJob({ owner: f.scope.owner, directories: dirs, job: getJob(dirs, child.id),
+                signal: new AbortController().signal }, { ...promptStubs,
                 ...(pathfinder ? { generatePathfinder: async options => {
                     const step = roleplayHash(['group-sidecar', child.id]);
                     options.onProviderStep(`provider:${step}`);
@@ -118,9 +123,12 @@ function prepared(t, { text = 'Everyone, please answer.', forcedAvatars, disable
                 generate: async options => {
                     count.value++;
                     assert.equal(options.modelOverride ?? '', expected.modelOverride);
-                    assert.equal(options.messages.some(message => String(message.content).includes(`write only as ${expected.name}`)),
-                        !expected.narrator);
+                    assert.equal(Boolean(options.preparedText?.includes(`write only as ${expected.name}`))
+                        || options.messages.some(message => String(message.content).includes(`write only as ${expected.name}`)),
+                    !expected.narrator);
                     expected.check?.(options);
+                    // The real provider request, so a test can read exactly where it went.
+                    if (expected.fetch) return runChatProfile({ ...options, fetch: expected.fetch });
                     const step = roleplayHash(['group-workflow', child.id]);
                     options.onProviderStep(`provider:${step}`);
                     return providerStep(options.jobContext, step, async () => { options.beforeDispatch();
@@ -161,6 +169,86 @@ test('saved whole-group turn completes speakers in order and retains each protec
     assert.equal(f.records()[2].mes, 'Answer');
     assert.equal(count.value, 2);
     assert.deepEqual(await runRoleplayWorkflowJob(f.context()), completed);
+});
+
+const memberProfile = { id: 'member', name: 'Member line', api: 'custom', model: 'member-model',
+    'api-url': 'http://127.0.0.1:19000/v1' };
+const recordingWire = sent => async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push({ url, model: body.model, prompt: JSON.stringify(body.messages) });
+    return new Response(JSON.stringify({ choices: [{ message: { content: `Reply from ${body.model}.` } }] }));
+};
+
+test('a member with a saved connection profile sends their server turns through it while the prompt follows the chat', async t => {
+    const f = prepared(t, { profiles: [memberProfile], groupSettings: { member_profiles: { 'Other.png': 'member' } } });
+    const [nova, other] = f.request.group.speakers;
+    assert.equal(nova.connection, undefined);
+    assert.equal(other.connection.kind, 'profile');
+    assert.equal(other.connection.profileId, 'member');
+    // The profile replaces the old typed model for this member.
+    assert.equal(other.modelOverride, '');
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    const count = { value: 0 };
+    const sent = [];
+    await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', fetch: recordingWire(sent) }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    await f.completeCandidate(1, { avatar: 'Other.png', name: 'Other', modelOverride: '', fetch: recordingWire(sent) }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
+    assert.deepEqual(sent.map(({ url, model }) => [url, model]), [
+        ['http://127.0.0.1:18000/v1/chat/completions', 'fixture'],
+        ['http://127.0.0.1:19000/v1/chat/completions', 'member-model'],
+    ]);
+    assert.match(sent[1].prompt, /write only as Other/);
+    assert.deepEqual(f.records().slice(4).map(record => [record.name, record.mes]), [
+        ['Nova', 'Reply from fixture.'], ['Other', 'Reply from member-model.'],
+    ]);
+});
+
+const textSettings = { max_context: 4096, textgenerationwebui_settings: { type: 'llamacpp' },
+    power_user: { tokenizer: 1, custom_stopping_strings: '[]', instruct: { enabled: false },
+        context: { story_string: '{{description}}\n{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}', story_string_position: 0 } } };
+
+test('a member profile that cannot send stops the server turn before any request instead of using the chat connection', async t => {
+    assert.throws(() => prepared(t, { groupSettings: { member_profiles: { 'Other.png': 'deleted' } } }),
+        { code: 'ROLEPLAY_WORKFLOW_INVALID', message: /Other's connection profile is unavailable: The saved connection profile no longer exists\./ });
+    const textProfile = { id: 'kobold', mode: 'tc', api: 'koboldcpp', 'api-url': 'http://127.0.0.1:5001' };
+    // The prompt is built in the chat's format, so a member's profile has to be the same kind.
+    assert.throws(() => prepared(t, { profiles: [textProfile], settings: textSettings,
+        groupSettings: { member_profiles: { 'Other.png': 'kobold' } } }),
+    { code: 'ROLEPLAY_WORKFLOW_INVALID', message: /Other's connection profile uses Text Completion, but the chat uses Chat Completion\./ });
+    assert.throws(() => prepared(t, { profiles: [textProfile, memberProfile], settings: textSettings, chatProfile: 'kobold',
+        groupSettings: { member_profiles: { 'Other.png': 'member' } } }),
+    { code: 'ROLEPLAY_WORKFLOW_INVALID', message: /Other's connection profile uses Chat Completion, but the chat uses Text Completion\./ });
+});
+
+test('a Text Completion member sends their server turns to their own server while the chat builds the text prompt', async t => {
+    const chatText = { id: 'llama', mode: 'tc', api: 'llamacpp', 'api-url': 'http://127.0.0.1:6000' };
+    const memberText = { id: 'kobold', mode: 'tc', api: 'koboldcpp', 'api-url': 'http://127.0.0.1:5001', 'secret-id': 'kobold-key' };
+    const f = prepared(t, { profiles: [chatText, memberText], settings: textSettings, chatProfile: 'llama',
+        groupSettings: { member_profiles: { 'Other.png': 'kobold' } }, beforeCapture: dirs => fs.writeFileSync(path.join(dirs.root, 'secrets.json'),
+            JSON.stringify({ api_key_koboldcpp: [{ id: 'kobold-key', value: 'kobold-fixture-not-a-real-key', active: true }] })) });
+    assert.equal(f.request.group.speakers[1].connection.backend, 'text');
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    const count = { value: 0 };
+    const sent = [];
+    const wire = async (url, init) => {
+        const body = JSON.parse(init.body);
+        sent.push({ url, type: body.api_type, server: body.api_server, secret: body.secret_id, prompt: body.prompt });
+        return new Response(JSON.stringify({ content: `Reply from ${body.api_type}.` }));
+    };
+    await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', savedPrompt: true, fetch: wire }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    await f.completeCandidate(1, { avatar: 'Other.png', name: 'Other', modelOverride: '', savedPrompt: true, fetch: wire }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
+    assert.deepEqual(sent.map(({ type, server, secret }) => [type, server, secret]), [
+        ['llamacpp', 'http://127.0.0.1:6000', null], ['koboldcpp', 'http://127.0.0.1:5001', 'kobold-key'],
+    ]);
+    assert.match(sent[1].prompt, /write only as Other/);
+    assert.deepEqual(f.records().slice(4).map(record => [record.name, record.mes]), [
+        ['Nova', 'Reply from llamacpp.'], ['Other', 'Reply from koboldcpp.'],
+    ]);
 });
 
 test('server group replies leave out lines a speaker did not hear and record who heard each reply', async t => {

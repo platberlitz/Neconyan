@@ -53,13 +53,18 @@ export function prepareRoleplayHistoryContent(records, snapshot, environment, ag
     const global = { ...snapshot.global };
     let characterExamples = snapshot.characterExamples;
     let depthPrompts;
+    const memberSubstitute = (value, member) => {
+        const names = environment.names;
+        environment.names = { ...names, char: member.name, cast: member.cast ?? [] };
+        try { return substitute(value).replace(/\r/g, ''); } finally { environment.names = names; }
+    };
+    // Swap mode: the other present members' Character's Notes join the speaker's.
+    const memberDepthPrompts = (snapshot.memberDepthPrompts ?? []).flatMap(member => member.prompts.map(item => ({
+        prompt: memberSubstitute(String(item.prompt ?? '').trim(), member),
+        depth: item.depth ?? 4, role: item.role ?? 'system',
+    }))).filter(prompt => prompt.prompt);
     if (snapshot.groupPrompt) {
         const group = snapshot.groupPrompt;
-        const memberSubstitute = (value, member) => {
-            const names = environment.names;
-            environment.names = { ...names, char: member.name, cast: member.cast ?? [] };
-            try { return substitute(value).replace(/\r/g, ''); } finally { environment.names = names; }
-        };
         const collect = (field, label) => group.members.filter(member => member.selected || !member.disabled || group.mode === 2)
             .map(member => {
                 let value = member.fields[field].trim();
@@ -152,7 +157,7 @@ export function prepareRoleplayHistoryContent(records, snapshot, environment, ag
     const depthPrompt = { ...snapshot.depthPrompt, prompt: global.characterDepthPrompt };
     const inject = [];
     if (snapshot.noteScanEnabled) {
-        inject.push(...(depthPrompts?.length ? depthPrompts : [depthPrompt]).map(prompt => prompt.prompt).filter(Boolean));
+        inject.push(...[...(depthPrompts?.length ? depthPrompts : [depthPrompt]), ...memberDepthPrompts].map(prompt => prompt.prompt).filter(Boolean));
         if (authorNote.prompt) inject.push([snapshot.personaPosition === 2 ? global.personaDescription : '', authorNote.prompt,
             snapshot.personaPosition === 3 ? global.personaDescription : ''].filter(Boolean).join('\n'));
     }
@@ -162,7 +167,8 @@ export function prepareRoleplayHistoryContent(records, snapshot, environment, ag
         ...(companionHistory.hostIndex >= 0 ? { companionHostIndex: companionHistory.hostIndex } : {}),
         ...(companionHistory.blocks.length ? { companionBlocks: companionHistory.blocks } : {}),
         ...(worldInfoContent.some((value, index) => value !== content[index]) ? { worldInfoContent } : {}),
-        ...(depthPrompts?.length ? { depthPrompts } : {}) };
+        ...(depthPrompts?.length ? { depthPrompts } : {}),
+        ...(memberDepthPrompts.length ? { memberDepthPrompts } : {}) };
 }
 
 /** Macro inputs come from captured account sources, not a prepared page prompt. */
@@ -692,6 +698,9 @@ export function buildRoleplayPromptExtensions(snapshot, worldInfo, render = valu
     }
     for (const [index, prompt] of (snapshot.depthPrompts ?? (snapshot.depthPrompt ? [snapshot.depthPrompt] : [])).entries()) {
         addExtension(snapshot.depthPrompts ? `DEPTH_PROMPT_${index}` : 'DEPTH_PROMPT', prompt.prompt, 1, prompt.depth, prompt.role);
+    }
+    for (const [index, prompt] of (snapshot.memberDepthPrompts ?? []).entries()) {
+        addExtension(`DEPTH_PROMPT_MEMBER_${index}`, prompt.prompt, 1, prompt.depth, prompt.role);
     }
     for (const [index, entry] of worldInfo.WIDepthEntries.entries()) {
         addExtension(`worldInfoDepth${index}`, entry.entries.join('\n'), 1, entry.depth, ROLES[entry.role]);

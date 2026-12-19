@@ -228,7 +228,7 @@ test('group configuration and every member card are captured dependencies', t =>
     const f = fixture(t, true);
     const source = captureRoleplaySource(f.scope, { locator: f.locator, groupId: f.groupId });
     assert.deepEqual(source.dependencies.map(item => item.kind), ['group', 'character']);
-    for (const patch of [{ members: [] }, { disabled_members: ['Nova.png'] }, { member_models: { 'Nova.png': 'different' } }, { unknown_setting: 'significant' }]) {
+    for (const patch of [{ members: [] }, { disabled_members: ['Nova.png'] }, { member_models: { 'Nova.png': 'different' } }, { member_profiles: { 'Nova.png': 'member' } }, { unknown_setting: 'significant' }]) {
         fs.writeFileSync(f.groupPath, JSON.stringify({ ...f.groupData, ...patch }));
         assert.throws(() => assertRoleplaySource(f.scope, source), { code: 'ROLEPLAY_SOURCE_CHANGED' });
     }

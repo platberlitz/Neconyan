@@ -273,6 +273,7 @@ router.post('/create', (request, response) => {
             hideMutedSprites: body.hideMutedSprites === true,
             member_roles: Object.fromEntries(Object.entries(body.member_roles || {}).filter(([avatar, role]) => (body.members || []).includes(avatar) && ['character', 'narrator'].includes(role))),
             member_models: Object.fromEntries(Object.entries(body.member_models || {}).filter(([avatar, model]) => (body.members || []).includes(avatar) && typeof model === 'string' && model.length <= 256)),
+            member_profiles: Object.fromEntries(Object.entries(body.member_profiles || {}).filter(([avatar, profileId]) => (body.members || []).includes(avatar) && typeof profileId === 'string' && profileId.length > 0 && profileId.length <= 256)),
             member_talkativeness: sanitizeMemberChattiness(body.member_talkativeness, body.members || []),
             activation_strategy: getGroupActivationStrategy(body),
             director_profile: typeof body.director_profile === 'string' ? body.director_profile : '',

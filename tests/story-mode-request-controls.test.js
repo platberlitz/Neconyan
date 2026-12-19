@@ -32,6 +32,7 @@ import { getPendingChatNameCommit } from '../public/scripts/chat-label.js';
 import { isSlashCommandText } from '../public/scripts/slash-commands/SlashCommandRuntimeUtils.js';
 import { collectGenerationStream } from '../public/scripts/generation-stream-result.js';
 import * as generationTemperature from '../public/scripts/generation-temperature.js';
+import * as chatRequestConnection from '../public/scripts/chat-request-connection.js';
 
 const sources = Object.fromEntries(['script.js', 'scripts/openai.js', 'scripts/reasoning.js', 'scripts/stream-completion.js', 'scripts/neconyan-conversation/roleplay-workflows.js', 'scripts/custom-request.js', 'scripts/generation-format.js', 'scripts/group-chats.js', 'scripts/utils.js', 'scripts/sentence-boundaries.js', 'scripts/st-context.js', 'scripts/sse-stream.js', 'scripts/textgen-settings.js'].map(file => {
     const source = readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
@@ -70,6 +71,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
     const context = vm.createContext({
         ...generationOutcome,
         ...generationTemperature,
+        ...chatRequestConnection,
         rememberGroupSpeaker, restoreGroupSpeaker,
         renderGenerationOutcome: jest.fn(),
         StreamingThinkingIndicator: class { update() {} clear() {} },
@@ -146,7 +148,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         getLinkApiRequestFormat: () => 'openai',
         getRequestHeaders: () => ({}),
         getCharacterCardFields: () => Object.fromEntries(['description', 'personality', 'persona', 'scenario', 'mesExamples', 'system', 'jailbreak', 'charDepthPrompt', 'creatorNotes'].map(key => [key, ''])),
-        getGroupDepthPrompts: () => [], getExtensionPromptRoleByName: () => 0,
+        getGroupDepthPrompts: () => [], getGroupMemberDepthPrompts: () => [], getExtensionPromptRoleByName: () => 0,
         getExcludedCompanionPromptIds: () => new Set(), hasCompanionChatHistoryForHiddenHost: () => false,
         selectCompanionChatHistory: () => [], consolidateCompanionChatHistory: () => ({ host: null, entries: [] }),
         buildCompanionChatHistoryBlocks: () => [], COMPANION_HISTORY_PROMPT_KEY_PREFIX: 'inchat_agent_companion_history_',
@@ -815,7 +817,7 @@ describe('owned host generation flow', () => {
             beginGroupTurnAudience: () => () => {}, getGroupMessageAudience: () => null, updateGroupNextUp: () => {}, getGroupMemberRole: () => 'character',
             beginGroupTurn: () => {}, markGroupTurnSpeaker: () => {}, finishGroupTurn: () => {},
             isKeepOwnLinesEnabled: () => true, getOtherMemberNames: () => [], name1: 'User',
-            runWithGroupMemberModelOverride: (group, avatar, task) => task(),
+            runWithGroupMemberConnection: (group, avatar, task) => task(),
             setCharacterId: id => { context.this_chid = id; },
             setCharacterName: name => { context.name2 = name; },
             getCharacterChatName: character => String(character?.data?.nickname ?? '').trim() || String(character?.name ?? character?.data?.name ?? ''),
@@ -837,6 +839,147 @@ describe('owned host generation flow', () => {
         expect(context.executeSlashCommandsOnChatInput).not.toHaveBeenCalled();
         expect(textarea.value).toBe('/echo draft');
         expect(context.getTokenCount).not.toHaveBeenCalled();
+    });
+
+    describe('a group member with a saved connection profile', () => {
+        const memberProfile = { id: 'member', name: 'Member line', mode: 'cc', api: 'custom', model: 'member-model', 'api-url': 'http://127.0.0.1:19000/v1', 'secret-id': 'member-secret' };
+
+        function groupRuntime(group, { profiles = [memberProfile], api } = {}) {
+            const runtime = makeRuntime({ api, model: 'chat-model' });
+            const { context } = runtime;
+            Object.assign(context.oai_settings, { custom_url: 'http://127.0.0.1:18000/v1', custom_include_headers: 'X-Chat: yes' });
+            context.characters.push({ name: 'Member', avatar: 'member.png', chat: 'story', data: { extensions: {} } });
+            Object.assign(context, {
+                selected_group: 'group', menu_type: 'group_edit', groups: [group],
+                group_generation_id: null, groupChatQueueOrder: new Map(),
+                group_activation_strategy: { NATURAL: 0, LIST: 1, MANUAL: 2, POOLED: 3 },
+                getGroupEnabledMembers: value => value.members,
+                getQueuedGroupSpeakerChids: () => [], reportBlockedGroupSpeakers: () => false,
+                findDirectlyAddressedMember: () => -1, isAddressedToEntireGroup: () => false,
+                getGroupActivationStrategy: () => 0, limitGroupSpeakersForControl: members => members,
+                buildContextAwareGroupPrompt: () => '',
+                usesGroupSceneVisibility: () => false, getGroupScenePrompt: () => '', runWithGroupScene: (_avatars, task) => task(),
+                beginGroupTurnAudience: () => () => {}, getGroupMessageAudience: () => null, updateGroupNextUp: () => {}, getGroupMemberRole: () => 'character',
+                beginGroupTurn: () => {}, markGroupTurnSpeaker: () => {}, finishGroupTurn: () => {},
+                isKeepOwnLinesEnabled: () => true, getOtherMemberNames: () => [],
+                setCharacterId: id => { context.this_chid = id; },
+                setCharacterName: name => { context.name2 = name; },
+                getCharacterChatName: character => String(character?.name ?? ''),
+                setSendButtonState: jest.fn(), setGroupTypingIndicator: jest.fn(),
+                activeGroupTalkBurst: null, unshallowGroupMembers: jest.fn(),
+                GROUP_MEMBER_MODELS_KEY: 'member_models', GROUP_MEMBER_PROFILES_KEY: 'member_profiles',
+                reportGroupReplyFailure: jest.fn(),
+                // Connection Manager's own profile helpers, as the browser loads them.
+                loadGroupMemberConnectionTools: async () => ({
+                    profiles, disabled: false, apiMap: { custom: { selected: 'openai', source: 'custom' }, koboldcpp: { selected: 'textgenerationwebui', type: 'koboldcpp' } },
+                    proxy: () => ({}), serviceTier: () => undefined, overrides: () => ({}),
+                }),
+            });
+            load(context, 'scripts/group-chats.js', ['generateGroupWrapper', 'activateSwipe', 'getGroupMemberModels', 'getGroupMemberModel',
+                'getGroupMemberProfiles', 'getGroupMemberProfile', 'resolveGroupMemberConnection', 'runWithGroupMemberConnection']);
+            return runtime;
+        }
+
+        async function continueAs(context, avatar) {
+            context.chat[0].original_avatar = avatar;
+            context.chat[0].name = avatar === 'member.png' ? 'Member' : 'Story';
+            await context.Generate('continue', { suppressUserMessage: true, suppressAutoContinue: true, maxOutputTokens: 160 });
+        }
+
+        test('sends that member\'s reply to the profile\'s API, model and key, and every other reply through the chat\'s connection', async () => {
+            const group = { id: 'group', members: ['story.png', 'member.png'], disabled_members: [],
+                member_models: { 'member.png': 'typed-model' }, member_profiles: { 'member.png': 'member' } };
+            const { context, requests } = groupRuntime(group);
+            context.oai_settings.chat_completion_source = 'openai';
+            const chatSettings = structuredClone(context.oai_settings);
+
+            await continueAs(context, 'member.png');
+            await continueAs(context, 'story.png');
+
+            expect(requests).toHaveLength(2);
+            expect(requests[0].body).toMatchObject({ chat_completion_source: 'custom', model: 'member-model', custom_url: 'http://127.0.0.1:19000/v1', secret_id: 'member-secret' });
+            expect(requests[0].body.custom_include_headers || '').toBe('');
+            expect(requests[1].body).toMatchObject({ chat_completion_source: 'openai', model: 'chat-model' });
+            expect(requests[1].body.secret_id).toBeUndefined();
+            // The prompt still follows the chat's own settings.
+            expect(requests[0].body.messages).toEqual([{ role: 'assistant', content: 'Existing prose. ' }]);
+            expect(context.oai_settings).toEqual(chatSettings);
+        });
+
+        test('a typed model from before profiles still sends on the chat\'s connection', async () => {
+            const group = { id: 'group', members: ['story.png', 'member.png'], disabled_members: [], member_models: { 'member.png': 'typed-model' } };
+            const { context, requests } = groupRuntime(group);
+            context.oai_settings.chat_completion_source = 'custom';
+
+            await continueAs(context, 'member.png');
+
+            expect(requests[0].body).toMatchObject({ chat_completion_source: 'custom', model: 'typed-model', custom_url: 'http://127.0.0.1:18000/v1' });
+            expect(context.oai_settings.custom_model).toBe('chat-model');
+        });
+
+        const textProfile = { id: 'member', mode: 'tc', api: 'koboldcpp', model: '', 'api-url': 'http://127.0.0.1:5001', 'secret-id': 'kobold-secret' };
+
+        function textGroupRuntime(group, options = {}) {
+            const runtime = groupRuntime(group, { api: 'textgenerationwebui', ...options });
+            const { context } = runtime;
+            load(context, 'scripts/textgen-settings.js', ['getTextGenModel', 'getTextGenServer', 'createTextGenGenerationData', 'getTextGenGenerationData', 'replaceMacrosInList']);
+            Object.assign(context, textgen_types, {
+                textgen_types, calculateLogitBias: () => ({}),
+                isDynamicTemperatureSupported: () => false,
+                getCustomTokenBans: () => ({ banned_tokens: '', banned_strings: [] }),
+                isObject: value => value !== null && typeof value === 'object',
+                toIntArray: () => [], shouldUseLocalPromptCache: () => false,
+            });
+            Object.assign(context.textgenerationwebui_settings, {
+                type: 'llamacpp', llamacpp_model: 'chat-model', server_urls: { llamacpp: 'http://127.0.0.1:18080', koboldcpp: 'http://127.0.0.1:5005' },
+            });
+            return runtime;
+        }
+
+        test('a Text Completion member sends to their own server and key while the chat\'s prompt is kept', async () => {
+            const group = { id: 'group', members: ['story.png', 'member.png'], disabled_members: [], member_profiles: { 'member.png': 'member' } };
+            const { context, requests } = textGroupRuntime(group, { profiles: [textProfile] });
+            const chatSettings = structuredClone(context.textgenerationwebui_settings);
+
+            await continueAs(context, 'member.png');
+            await continueAs(context, 'story.png');
+
+            expect(requests).toHaveLength(2);
+            expect(requests[0].body).toMatchObject({ api_type: 'koboldcpp', api_server: 'http://127.0.0.1:5001', secret_id: 'kobold-secret' });
+            expect(requests[1].body).toMatchObject({ api_type: 'llamacpp', api_server: 'http://127.0.0.1:18080', model: 'chat-model' });
+            expect(requests[1].body.secret_id).toBeUndefined();
+            // The prompt still follows the chat's own settings.
+            expect(requests[0].body.prompt).toBe('Existing prose. ');
+            expect(context.textgenerationwebui_settings).toEqual(chatSettings);
+        });
+
+        test('a typed model from before profiles still sends on a Text Completion chat\'s connection', async () => {
+            const group = { id: 'group', members: ['story.png', 'member.png'], disabled_members: [], member_models: { 'member.png': 'typed-model' } };
+            const { context, requests } = textGroupRuntime(group);
+
+            await continueAs(context, 'member.png');
+
+            expect(requests[0].body).toMatchObject({ api_type: 'llamacpp', api_server: 'http://127.0.0.1:18080', model: 'typed-model' });
+            expect(requests[0].body.secret_id).toBeUndefined();
+            expect(context.textgenerationwebui_settings.llamacpp_model).toBe('chat-model');
+        });
+
+        test.each([
+            ['a deleted profile', { profiles: [] }, /Member's connection profile is unavailable: The saved connection profile no longer exists\./],
+            ['a Text Completion profile on a Chat Completion chat', { profiles: [textProfile] }, /Member's connection profile uses Text Completion, but the chat uses Chat Completion\./],
+            ['a Chat Completion profile on a Text Completion chat', { api: 'textgenerationwebui' }, /Member's connection profile uses Chat Completion, but the chat uses Text Completion\./],
+            ['a chat on another API', { api: 'kobold' }, /Member has their own connection profile, which needs the chat on Chat Completion or Text Completion\./],
+        ])('%s stops that member before any request instead of using the chat\'s connection', async (_name, options, message) => {
+            const group = { id: 'group', members: ['story.png', 'member.png'], disabled_members: [], member_profiles: { 'member.png': 'member' } };
+            const { context, requests } = groupRuntime(group, options);
+            const chatSettings = structuredClone(context.oai_settings);
+
+            await expect(continueAs(context, 'member.png')).rejects.toMatchObject({ message: expect.stringMatching(message), failureShown: true });
+
+            expect(requests).toHaveLength(0);
+            expect(context.reportGroupReplyFailure).toHaveBeenCalledTimes(1);
+            expect(context.oai_settings).toEqual(chatSettings);
+        });
     });
 
     test.each([false, true])('tool successors retain controls but tool helpers do not (stream: %s)', async stream => {

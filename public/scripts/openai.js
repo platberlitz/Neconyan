@@ -135,6 +135,7 @@ import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, RUNTIME_AGENTS_IDENTIFIER, collectInCh
 import { recordRequestFailure, requestText } from './text-backend-failures.js';
 import { providerFailureText } from './provider-failure-wording.js';
 import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD, isPrefillPrompt } from './assistant-prefill.js';
+import { activeChatRequestConnectionPayload } from './chat-request-connection.js';
 
 export {
     openai_messages_count,
@@ -5647,6 +5648,12 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
     if (generate_data.chat_completion_source === chat_completion_sources.CUSTOM && selected_custom_endpoint_preset?.secretId) {
         // Neconyan: Custom endpoint profiles bind chat requests to their saved secret, not the last active CUSTOM key.
         generate_data.secret_id = selected_custom_endpoint_preset.secretId;
+    }
+    const memberConnection = activeChatRequestConnectionPayload();
+    if (memberConnection) {
+        // A group member's own profile: its saved key, never the chat's.
+        delete generate_data.secret_id;
+        Object.assign(generate_data, memberConnection);
     }
 
     console.log(`[OpenAI frontend] sendOpenAIRequest: type=${type} source=${generate_data.chat_completion_source} model=${generate_data.model} stream=${generate_data.stream}`);

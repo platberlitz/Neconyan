@@ -63,6 +63,7 @@ function createHarness({ profile = normalizeCustomEndpointPreset({ name: 'Saved 
         settingsMutationRevision: 0,
         downloadedSettings: null,
         generationSettingsSnapshot,
+        chatSettingsForSave: settings => settings,
         getPresetManager: () => null,
         settingsReady: true,
         settingsConflictReloadRequired: false,

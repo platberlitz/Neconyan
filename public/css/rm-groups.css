@@ -224,12 +224,6 @@
     object-position: center top;
 }
 
-.group_member_model_input {
-    width: 100%;
-    min-width: 0;
-    font-size: 0.85em;
-}
-
 @media (prefers-reduced-motion: reduce) {
     #rm_group_delete {
         transition: none;

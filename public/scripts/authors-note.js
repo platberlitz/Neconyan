@@ -25,6 +25,7 @@ import {
     isValidNotePosition,
     resolveActiveNoteProfiles,
 } from './authors-note-profiles.js';
+import { groupContextMembers } from './group-member-context.js';
 import { getTokenCountAsync } from './tokenizers.js';
 import { debounce_timeout } from './constants.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
@@ -339,6 +340,19 @@ function getActiveGroupCharacterNote(context) {
     }
 
     return getGroupChatCharacterNote({ migrate: true });
+}
+
+// Each present, unmuted member's own Character Author's Note from their solo chats.
+function getGroupMemberCharacterNotes(context) {
+    const group = context.groupId ? groups.find(item => item.id == context.groupId) : null;
+    if (!group) {
+        return [];
+    }
+
+    const speaker = context.characterId !== undefined ? context.characters[context.characterId]?.avatar : '';
+    return groupContextMembers(chat_metadata, group, [speaker])
+        .map(avatar => getCharacterNoteByAvatar(avatar))
+        .filter(Boolean);
 }
 
 function getWritableCharacterNote() {
@@ -1193,7 +1207,12 @@ export function setFloatingPrompt() {
     let prompt = shouldAddPrompt ? getAuthorsNotePrompt() : '';
     if (shouldAddPrompt) {
         const charaNote = context.groupId ? getActiveGroupCharacterNote(context) : getEditableCharacterNote();
-        prompt = composeAuthorsNote(prompt, [...getNoteParts('chara', charaNote), ...getNoteParts('persona', getPersonaNote())]);
+        const memberNotes = getGroupMemberCharacterNotes(context);
+        prompt = composeAuthorsNote(prompt, [
+            ...getNoteParts('chara', charaNote),
+            ...memberNotes.flatMap(note => getNoteParts('chara', note)),
+            ...getNoteParts('persona', getPersonaNote()),
+        ]);
     }
     context.setExtensionPrompt(
         MODULE_NAME,
