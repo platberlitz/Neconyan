@@ -246,6 +246,19 @@ export function loadIntentPath(root, familyId) {
     return inside(root, 'runtime', 'loads', `${assertCampaignId(familyId)}.json`);
 }
 
+export function restartReceiptsDir(root) {
+    return inside(root, 'runtime', 'restarts');
+}
+
+// One receipt per restart request, named by a hash so any request id is a safe file name.
+export function restartReceiptPath(root, requestId) {
+    if (typeof requestId !== 'string' || !requestId) {
+        throw new StoreError(400, 'bad_request_id', 'That request id is not valid.');
+    }
+    const name = crypto.createHash('sha256').update(requestId).digest('hex');
+    return inside(root, 'runtime', 'restarts', `${name}.json`);
+}
+
 export function castSelectionsDir(root) {
     return inside(root, 'runtime', 'cast-selections');
 }

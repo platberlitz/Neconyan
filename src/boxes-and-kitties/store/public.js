@@ -457,6 +457,15 @@ function publicFrozen(frozen = {}) {
                 continuedFromSave,
             },
         } : {}),
+        ...(frozen.restartedFrom ? {
+            restartedFrom: {
+                campaignId: frozen.restartedFrom.campaignId ?? null,
+                title: frozen.restartedFrom.title ?? null,
+                point: frozen.restartedFrom.point === 'save' ? 'save' : 'beginning',
+                savedTurn: Number.isInteger(frozen.restartedFrom.savedTurn) ? frozen.restartedFrom.savedTurn : null,
+                restartedAt: frozen.restartedFrom.restartedAt ?? null,
+            },
+        } : {}),
         length: frozen.length ?? null,
         lengthLabel: LENGTHS[frozen.length]?.label ?? null,
         genre: frozen.genre ?? null,

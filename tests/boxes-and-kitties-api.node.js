@@ -160,6 +160,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'PATCH /audio/library/:audioId',
         'PATCH /campaigns/:id/assets/assign',
         'POST /archive/:id/remove',
+        'POST /archive/:id/restart',
         'POST /art/packs/:chapter/download',
         'POST /assets/download-all',
         'POST /assets/download-all/cancel',

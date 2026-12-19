@@ -669,6 +669,12 @@ export const SCHEMAS = Object.freeze({
         confirm: { required: true, check: value => value === true, code: 'confirm_required' },
         park: { check: value => value === null || isString(40)(value), code: 'bad_id' },
     }),
+    restart: closed({
+        from: { required: true, check: value => value === 'beginning' || value === 'save', code: 'bad_restart_point' },
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+        confirm: { required: true, check: value => value === true, code: 'confirm_required' },
+        park: { check: value => value === null || isString(40)(value), code: 'bad_id' },
+    }),
     activate: closed({
         seq: { check: isSeq, code: 'bad_seq' },
         revision: { check: isSeq, code: 'bad_revision' },
@@ -1855,6 +1861,8 @@ router.post('/archive/:id/remove', route(QUERIES.none, async (request, response)
     response.json(await bk.removeArchive(accountRoot(request), request.params.id, body));
 }));
 
+router.post('/archive/:id/restart', playRoute(SCHEMAS.restart, bk.restartArchivedCampaign));
+
 // Part A: One-time Save, Unlimited Loads (live or archived), and Parked Activation.
 router.get('/campaigns/:id/save', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getCampaignSave(accountRoot(request), request.params.id));
@@ -2092,6 +2100,7 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /archive/:id',
     'GET /archive/:id/export',
     'POST /archive/:id/remove',
+    'POST /archive/:id/restart',
     'GET /campaigns/:id/save',
     'POST /campaigns/:id/save',
     'POST /campaigns/:id/load',

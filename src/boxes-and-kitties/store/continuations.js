@@ -84,7 +84,7 @@ function findLiveFamilyRun(root, familyId) {
     return null;
 }
 
-function listParkableActive(root, { excludeId = null, isJobActive = null } = {}) {
+export function listParkableActive(root, { excludeId = null, isJobActive = null } = {}) {
     const out = [];
     for (const id of listLiveCampaignIds(root)) {
         if (id === excludeId) continue;
@@ -108,7 +108,7 @@ function listParkableActive(root, { excludeId = null, isJobActive = null } = {})
     return out;
 }
 
-function copySlotAssets(slotDir, destDir) {
+export function copySlotAssets(slotDir, destDir) {
     const srcAssets = path.join(slotDir, 'assets');
     if (!exists(srcAssets)) return;
     const entries = fs.readdirSync(srcAssets, { withFileTypes: true })
@@ -123,7 +123,7 @@ function copySlotAssets(slotDir, destDir) {
     }
 }
 
-function parkCampaignNow(root, parkId, { at, reason = 'full-hall-load', shadowDir, isJobActive = null } = {}) {
+export function parkCampaignNow(root, parkId, { at, reason = 'full-hall-load', shadowDir, isJobActive = null } = {}) {
     assertCampaignId(parkId);
     const loaded = loadCampaign(root, parkId);
     if (loaded.state.status !== 'active' || loaded.state.parked === true) {

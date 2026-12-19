@@ -44,6 +44,7 @@ const ROW_FIELDS = [
     'saveDigest',
     'parked',
     'continuedFromSave',
+    'restartedFrom',
     'closure',
 ];
 
@@ -300,6 +301,10 @@ export function syncFamilyReceipt(root, receipt, { shadowDir = defaultShadowDir(
  */
 export function registerRowFor(state, campaign) {
     const familyId = campaign?.frozen?.origin?.familyId ?? campaign?.familyId ?? null;
+    const marker = campaign?.frozen?.restartedFrom;
+    const restartedFrom = marker && typeof marker === 'object'
+        ? { campaignId: marker.campaignId ?? null, title: marker.title ?? null, point: marker.point === 'save' ? 'save' : 'beginning', savedTurn: Number.isInteger(marker.savedTurn) ? marker.savedTurn : null }
+        : null;
     return {
         status: state.status === 'archived' ? 'archived' : state.status === 'ending' ? 'ending' : 'active',
         seq: state.seq,
@@ -314,6 +319,7 @@ export function registerRowFor(state, campaign) {
         ...(familyId ? { familyId } : {}),
         parked: state.parked === true,
         ...(campaign?.frozen?.origin?.continuedFromSave === true ? { continuedFromSave: true } : {}),
+        ...(restartedFrom ? { restartedFrom } : {}),
         ...(state.closure ? { closure: state.closure } : {}),
     };
 }

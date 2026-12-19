@@ -200,6 +200,7 @@ import {
     loadFromOneTimeSave,
     resolveFamilyId,
 } from './store/continuations.js';
+import { restartArchivedCampaign as restartFromArchive } from './store/restart.js';
 import {
     listCastLibrary,
 } from './cast-library.js';
@@ -6088,6 +6089,12 @@ export async function putCampaignColours(accountRoot, id, body) {
     };
 }
 
+// What an archived adventure can be restarted from. The archive itself is never changed.
+function restartOptionsFor(save) {
+    const fromSave = save?.available === true;
+    return { fromBeginning: true, fromSave, savedTurn: fromSave ? save.turn ?? null : null };
+}
+
 function archivedRows(root) {
     const register = readRegister(root) ?? emptyRegister();
     return Object.entries(register.campaigns)
@@ -6115,9 +6122,11 @@ export async function listArchive(accountRoot, { cursor = 0, limit = 20 } = {}) 
             ending: row.ending ?? null,
             familyId: row.familyId ?? row.id,
             continuedFromSave: row.continuedFromSave === true,
+            restartedFrom: row.restartedFrom ?? null,
             closure: row.closure ?? null,
             ...(tierDisplayLabel ? { tierDisplayLabel } : {}),
             save,
+            restart: restartOptionsFor(save),
         };
     });
     const next = cursor + page.length;
@@ -6153,6 +6162,7 @@ export async function getArchive(accountRoot, id) {
             verification: verification.status,
             problems: verification.problems,
             save,
+            ...(verification.verified ? { restart: restartOptionsFor(save) } : {}),
         };
     });
 }
@@ -6926,6 +6936,46 @@ export async function loadCampaignFromSave(accountRoot, id, body = {}) {
             loadCount: result.loadCount,
             parkedId: result.parkedId ?? null,
             tierDisplayLabel: view.frozen?.tierDisplayLabel ?? null,
+            idempotent: result.idempotent === true,
+            campaign: view,
+        },
+    };
+}
+
+export async function restartArchivedCampaign(accountRoot, id, body = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    if (body?.confirm !== true) {
+        throw new StoreError(400, 'confirm_required', 'Confirm before starting a new copy of this adventure.');
+    }
+    const parkId = body.park ?? body.parkId ?? null;
+    const held = [id, parkId].filter(isCampaignId);
+    const result = await withCampaignLocks(root, held, () => {
+        assertNotFenced(root, held);
+        return restartFromArchive(root, {
+            campaignId: id,
+            from: body.from,
+            requestId: body.requestId ?? null,
+            parkId,
+            isJobActive: cid => isCampaignBusy(root, cid),
+            at: now(),
+        });
+    });
+    const loaded = openLive(root, result.id);
+    if (!result.idempotent && isInitialTemplateOpening(loaded.state)) ensureOpeningJob(root, result.id);
+    if (result.parkedId && !result.idempotent) {
+        publish(root, result.parkedId, { type: 'state', view: viewOf(root, result.parkedId, openLive(root, result.parkedId)) });
+    }
+    const view = viewOf(root, result.id, loaded);
+    return {
+        status: result.idempotent ? 200 : 201,
+        body: {
+            id: result.id,
+            campaignId: result.id,
+            sourceId: result.sourceId,
+            point: result.point,
+            savedTurn: result.savedTurn ?? null,
+            parkedId: result.parkedId ?? null,
             idempotent: result.idempotent === true,
             campaign: view,
         },
