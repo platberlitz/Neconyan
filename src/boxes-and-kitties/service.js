@@ -2158,7 +2158,7 @@ async function surpriseBrief(job, directories) {
     if (castId && directories) {
         try {
             const { manifest } = await buildFrozenCast(getCastSelection(job.root, castId), directories, { at: now() });
-            brief.leads = manifest.members.filter(member => member.role === 'starter').slice(0, options.setup.gmInStory ? 2 : 3).map(member => ({
+            brief.leads = manifest.members.filter(member => member.role === 'starter').map(member => ({
                 name: member.name,
                 about: sanitiseText(member.description ?? '', { max: 200, stripInstructions: true }),
             }));
@@ -3981,11 +3981,6 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
         }
         if (castSelectionRef.manifestHash && castSelectionRef.manifestHash !== selection.manifestHash) {
             throw new StoreError(409, 'stale_cast_selection', 'Your invited character selection changed. Review it and try again.');
-        }
-        const starterCount = selection.items.filter(item => item.role === 'starter').length;
-        // The active party holds four: the player, then up to three companions.
-        if ((companion ? 1 : 0) + starterCount > 3) {
-            throw new StoreError(400, 'too_many_starters', 'Choose up to three main characters, or two when the Game Master joins the party.');
         }
         const directories = directoriesFor(root);
         if (selection.items.length > 0 && directories) {

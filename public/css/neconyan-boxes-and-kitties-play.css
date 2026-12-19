@@ -182,3 +182,15 @@ body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-ta
   font-weight: 600;
   line-height: 1.35;
 }
+#bk-root .bk-strip-party-more {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.0625rem 0.4375rem;
+  border: 1px solid color-mix(in srgb, var(--neco-ginger) 55%, var(--neco-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--neco-ginger) 14%, var(--neco-surface));
+  color: var(--neco-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

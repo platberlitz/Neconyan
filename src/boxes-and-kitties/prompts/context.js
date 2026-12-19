@@ -156,6 +156,20 @@ export function speakersFor(state, world) {
         speakers[person.id] = { alive: true };
         names[person.id] = person.name;
     }
+    for (const id of [...(state?.party?.active ?? []), ...(state?.party?.reserve ?? [])]) {
+        const member = state?.party?.members?.[id];
+        if (!member) continue;
+        const alive = member.alive !== false && member.status !== 'dead' && member.out !== 'dead';
+        const key = member.npcId || member.id;
+        if (key && !speakers[key]) {
+            speakers[key] = { alive };
+            names[key] = member.name || humanise(key);
+        }
+        if (member.id && !speakers[member.id]) {
+            speakers[member.id] = { alive };
+            names[member.id] = member.name || humanise(member.id);
+        }
+    }
     const avatar = state?.avatar;
     if (avatar?.id) {
         speakers[avatar.id] = { alive: avatar.alive !== false };

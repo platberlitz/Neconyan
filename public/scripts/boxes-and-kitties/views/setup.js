@@ -389,13 +389,19 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             draft.personaMode === 'brief' ? h('li', { text: 'Write for me: Brief reactions. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
             draft.personaMode === 'full' ? h('li', { text: 'Write for me: Full character. The Game Master writes your dialogue, actions and thoughts until your next choice (choices and rules stay locked).' }) : null,
             draft.openingArt ? h('li', { text: 'Draw the first scene: queued in the background with Quick Image Gen.' }) : null,
-            draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds and character sprites as you play (up to 4 images).' }) : null,
+            draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds (up to 4 per campaign) and missing expression sprites (Library first, up to 3 new per turn) via Quick Image Gen.' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
             draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
             draft.castSelection?.count > 0 ? h('li', {
-                text: draft.castSelection.count === 1
-                    ? 'Invited library cast: 1 character (read-only snapshot; rotates in automatically).'
-                    : `Invited library cast: ${draft.castSelection.count} characters (read-only snapshot; rotates in automatically, with one prioritised guest).`,
+                text: draft.castSelection.starters > 0
+                    ? `Invited library cast: ${draft.castSelection.count} character${draft.castSelection.count === 1 ? '' : 's'} (${draft.castSelection.starters} main from turn 1, ${draft.castSelection.guests} guest${draft.castSelection.guests === 1 ? '' : 's'}; read-only snapshot).`
+                    : draft.castSelection.count === 1
+                        ? 'Invited library cast: 1 guest (read-only snapshot; rotates in automatically).'
+                        : `Invited library cast: ${draft.castSelection.count} guests (read-only snapshot; rotates in automatically, with one prioritised guest).`,
+            }) : null,
+            ((draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)) > 3 ? h('li', {
+                class: 'bk-setup-large-cast-warn',
+                text: `Large main cast (${(draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
             }) : null,
             h('li', { text: 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),

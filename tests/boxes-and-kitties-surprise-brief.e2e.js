@@ -136,9 +136,15 @@ for (const device of ['phone', 'desktop']) {
             await press(page, rowOf(name).locator('.bk-cast-role-toggle'), phone);
             await expect(rowOf(name).locator('.bk-cast-role-toggle')).toHaveText('Main character');
         }
-        // A fourth main character is over the cap while the Game Master stays out of the party.
+        // A fourth main character is allowed and surfaces the large-cast model/cost warning, while Guests stay out of the leads.
         await expect(rowOf(EXTRA).locator('.bk-cast-role-toggle')).toHaveText('Guest');
-        await expect(rowOf(EXTRA).locator('.bk-cast-role-toggle')).toBeDisabled();
+        await expect(rowOf(EXTRA).locator('.bk-cast-role-toggle')).toBeEnabled();
+        await press(page, rowOf(EXTRA).locator('.bk-cast-role-toggle'), phone);
+        await expect(rowOf(EXTRA).locator('.bk-cast-role-toggle')).toHaveText('Main character');
+        await expect(page.locator(`${PANEL} .bk-cast-large-warn`)).toBeVisible();
+        await press(page, rowOf(EXTRA).locator('.bk-cast-role-toggle'), phone);
+        await expect(rowOf(EXTRA).locator('.bk-cast-role-toggle')).toHaveText('Guest');
+        await expect(page.locator(`${PANEL} .bk-cast-large-warn`)).toHaveCount(0);
         expect(await layoutProblems(page)).toEqual([]);
         await page.evaluate(() => document.querySelector('#bk-root .bk-srp-extras')?.scrollIntoView({ block: 'start' }));
         await screenshot(page, info, `${device}-surprise-brief-setup`);

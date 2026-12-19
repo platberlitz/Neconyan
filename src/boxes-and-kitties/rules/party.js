@@ -6,7 +6,6 @@ import {
     LOYALTY_MAX,
     MAX_ACTIVE_MEMBERS,
     MAX_INJURIES,
-    MAX_RESERVE_MEMBERS,
     MORALE_MAX,
     ROLES,
     ROLE_ORDER,
@@ -158,8 +157,7 @@ export function emptyParty() {
 export function joinParty(party, member) {
     const next = clone(party);
     if (next.members[member.id] || next.fallen.some(entry => entry.id === member.id)) return next;
-    const slot = next.active.length < MAX_ACTIVE_MEMBERS ? 'active' : next.reserve.length < MAX_RESERVE_MEMBERS ? 'reserve' : null;
-    if (!slot) return next;
+    const slot = next.active.length < MAX_ACTIVE_MEMBERS ? 'active' : 'reserve';
     next.members[member.id] = { ...clone(member), status: slot };
     next[slot].push(member.id);
     return next;
@@ -244,10 +242,6 @@ export function partyChangeError(party, active) {
         if (!member || member.status === 'dead' || member.status === 'deserted') {
             return { status: 400, code: 'unknown_member', message: 'That member is not in your party.' };
         }
-    }
-    const known = [...party.active, ...party.reserve];
-    if (known.length - active.length > MAX_RESERVE_MEMBERS) {
-        return { status: 409, code: 'party_full', message: `At most ${MAX_RESERVE_MEMBERS} members can wait in reserve.` };
     }
     return null;
 }

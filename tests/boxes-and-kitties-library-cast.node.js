@@ -175,7 +175,7 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
     assert.equal(undone.status, 200);
     assert.equal(undone.data.count, 25);
 
-    // Assign 3 main characters: ok; a 4th: refused 400 too_many_starters
+    // Assign 3 main characters, then a 4th: unlimited main characters allowed in story (3 active in battle + camp)
     const first4 = undone.data.items.slice(0, 4).map(item => item.key);
     const threeStarters = await call(srv.url, 'PUT', `/cast-selections/${selId}`, {
         op: 'roles',
@@ -190,17 +190,17 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
         revision: threeStarters.data.revision,
         roles: { [first4[3]]: 'starter' },
     });
-    assert.equal(fourStarters.status, 400);
-    assert.equal(fourStarters.data.error, 'too_many_starters');
+    assert.equal(fourStarters.status, 200, JSON.stringify(fourStarters.data));
+    assert.equal(fourStarters.data.starterCount, 4);
 
     // Freeze endpoint validates manifest
     const frozenJob = await call(srv.url, 'POST', `/cast-selections/${selId}/freeze`, {
-        revision: threeStarters.data.revision,
+        revision: fourStarters.data.revision,
     });
     assert.equal(frozenJob.status, 202, JSON.stringify(frozenJob.data));
     assert.equal(frozenJob.data.count, 25);
 
-    // Begin campaign with all 25 frozen library cards!
+    // Begin campaign with all 25 frozen library cards (4 main characters)!
     const begun = await call(srv.url, 'POST', '/begin', {
         scenarioId: 'the-lantern-below',
         tier: 'alley-cat',
@@ -208,8 +208,8 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
         character: { name: 'Pip', archetype: 'scout' },
         castSelection: {
             id: selId,
-            revision: threeStarters.data.revision,
-            manifestHash: threeStarters.data.manifestHash,
+            revision: fourStarters.data.revision,
+            manifestHash: fourStarters.data.manifestHash,
         },
         accept: true,
     });
@@ -218,12 +218,17 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
 
     const campaignId = begun.data.campaignId;
 
-    // The three main characters join the active party from turn one.
+    // The first three main characters join the active battle line; the 4th and the scenario's Act 1 ally travel at camp from turn one.
     const started = await call(srv.url, 'GET', `/campaigns/${campaignId}`);
     const party = started.data.state.party;
     assert.equal(party.active.length, 3, JSON.stringify(party));
-    const leadNames = undone.data.items.slice(0, 3).map(item => item.name);
-    assert.deepEqual(party.active.map(member => member.name).sort(), [...leadNames].sort(), JSON.stringify(party.active));
+    assert.equal(party.reserve.length, 2, JSON.stringify(party));
+    const leadNames = undone.data.items.slice(0, 4).map(item => item.name);
+    const allPartyNames = [...party.active, ...party.reserve].map(member => member.name);
+    for (const name of leadNames) {
+        assert.ok(allPartyNames.includes(name), `Party must include ${name}: ${JSON.stringify(allPartyNames)}`);
+    }
+    assert.ok(allPartyNames.includes('Tam Wren'), 'Scenario Act 1 ally must not be silently dropped');
 
     // Paged campaign cast + portrait endpoint returns metadata-free PNG!
     const castPage = await call(srv.url, 'GET', `/campaigns/${campaignId}/cast?limit=10`);

@@ -78,11 +78,11 @@ describe('party: members', () => {
 });
 
 describe('party: the line-up', () => {
-    it('fills three active places, then three in reserve, then turns people away', () => {
+    it('fills three active battle places and keeps unlimited allies at camp', () => {
         const party = partyOf(7);
         expect(party.active).toEqual(['m0', 'm1', 'm2']);
-        expect(party.reserve).toEqual(['m3', 'm4', 'm5']);
-        expect(party.members.m6).toBeUndefined();
+        expect(party.reserve).toEqual(['m3', 'm4', 'm5', 'm6']);
+        expect(party.members.m6.status).toBe('reserve');
         expect(standingMembers(party)).toEqual(['m0', 'm1', 'm2']);
     });
 
@@ -104,9 +104,13 @@ describe('party: the line-up', () => {
         expect(changed.members.m0.status).toBe('reserve');
     });
 
-    it('keeps at most three in reserve after a change', () => {
-        const party = partyOf(6);
-        expect(partyChangeError(party, ['m0', 'm1'])).toEqual(expect.objectContaining({ status: 409, code: 'party_full' }));
+    it('allows unlimited camp members when swapping active fighters while still capping active at three', () => {
+        const party = partyOf(8);
+        expect(partyChangeError(party, ['m0', 'm1'])).toBeNull();
+        expect(partyChangeError(party, ['m0', 'm1', 'm2', 'm3'])).toEqual(expect.objectContaining({ status: 409, code: 'party_full' }));
+        const swapped = changeParty(party, ['m5', 'm6', 'm7']);
+        expect(swapped.active).toEqual(['m5', 'm6', 'm7']);
+        expect(swapped.reserve).toEqual(['m0', 'm1', 'm2', 'm3', 'm4']);
     });
 });
 

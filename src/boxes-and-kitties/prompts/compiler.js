@@ -381,8 +381,12 @@ export function compilePrompt(input) {
     const guestSliceText = typeof guests === 'string'
         ? guests.trim()
         : (guests && typeof guests.text === 'string' ? guests.text.trim() : '');
-    const guestNames = guests && Array.isArray(guests.focused)
-        ? [...guests.focused, ...(Array.isArray(guests.secondary) ? guests.secondary : [])].map(g => g?.name).filter(Boolean)
+    const guestNames = guests && (Array.isArray(guests.focused) || Array.isArray(guests.starters))
+        ? [
+            ...(Array.isArray(guests.starters) ? guests.starters : []),
+            ...(Array.isArray(guests.focused) ? guests.focused : []),
+            ...(Array.isArray(guests.secondary) ? guests.secondary : []),
+        ].map(g => g?.name).filter(Boolean)
         : [];
     const runtimeAllow = [
         ...(Array.isArray(allowNames) ? allowNames : []),

@@ -11,7 +11,7 @@ function el(tag, { className, attrs, ...rest } = {}, children = []) {
 
 const PAGE_LIMIT = 48;
 const SEARCH_DEBOUNCE_MS = 150;
-const MAX_STARTERS = 3;
+const RECOMMENDED_STARTERS = 3;
 
 function initialsFor(name) {
     const words = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -108,7 +108,11 @@ export function createCastPicker({
     const tagRail = el('div', { className: 'bk-cast-picker-tags', attrs: { hidden: 'hidden' } });
     const roleHint = el('p', {
         className: 'bk-cast-picker-hint',
-        text: 'Invite as many library characters as you like. Up to 3 main characters join your party from the first turn (2 when the Game Master joins); everyone else enters as a rotating guest.',
+        text: 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).',
+    });
+    const largeWarn = el('p', {
+        className: 'bk-cast-large-warn',
+        attrs: { role: 'status', 'aria-live': 'polite', hidden: 'hidden' },
     });
     const feedback = el('p', {
         className: 'bk-cast-picker-feedback',
@@ -123,7 +127,7 @@ export function createCastPicker({
     });
     moreWrap.append(moreBtn);
 
-    root.append(backingSelect, header, searchRow, tagRail, roleHint, feedback, list, moreWrap);
+    root.append(backingSelect, header, searchRow, tagRail, roleHint, largeWarn, feedback, list, moreWrap);
 
     let selectionId = null;
     let selectionRevision = 0;
@@ -145,8 +149,8 @@ export function createCastPicker({
     let searchTimer = null;
     let requestToken = 0;
 
-    function starterLimit() {
-        return Math.max(0, MAX_STARTERS - (authoredCompanion ? 1 : 0));
+    function totalMainCount() {
+        return starterCount() + (authoredCompanion ? 1 : 0);
     }
 
     function starterCount() {
@@ -201,11 +205,17 @@ export function createCastPicker({
     function renderHeader() {
         const count = selectedMap.size;
         const starters = starterCount();
+        const mains = totalMainCount();
         statusPill.textContent = count === 0
             ? 'None selected'
             : starters > 0
                 ? `${count} selected (${starters} main)`
                 : `${count} selected`;
+        const overRecommended = mains > RECOMMENDED_STARTERS;
+        largeWarn.hidden = !overRecommended;
+        largeWarn.textContent = overRecommended
+            ? `Large main cast (${mains} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest travel at camp (swappable at act breaks).`
+            : '';
         clearBtn.disabled = busy || count === 0;
         addAllBtn.disabled = busy || matched === 0;
         selectedOnlyBtn.setAttribute('aria-pressed', selectedOnly ? 'true' : 'false');
@@ -317,9 +327,6 @@ export function createCastPicker({
             return;
         }
 
-        const cap = starterLimit();
-        const currentStarters = starterCount();
-
         for (const item of rows) {
             const chosen = selectedMap.get(item.key) || null;
             const isSelected = Boolean(chosen);
@@ -384,7 +391,6 @@ export function createCastPicker({
             row.append(label);
 
             if (isSelected) {
-                const canPromote = role === 'starter' || currentStarters < cap;
                 const roleBtn = el('button', {
                     className: `bk-cast-role-toggle${role === 'starter' ? ' is-starter' : ''}`,
                     text: role === 'starter' ? 'Main character' : 'Guest',
@@ -392,13 +398,11 @@ export function createCastPicker({
                         type: 'button',
                         'aria-pressed': role === 'starter' ? 'true' : 'false',
                         title: role === 'starter'
-                            ? 'In your party from turn 1 (tap to make a guest)'
-                            : canPromote
-                                ? 'Rotating guest (tap to make a main character)'
-                                : `Up to ${cap} main characters with this Game Master choice`,
+                            ? 'In your story party from turn 1 (tap to make a guest)'
+                            : 'Rotating guest (tap to make a main character)',
                     },
                 });
-                roleBtn.disabled = busy || (!canPromote && role !== 'starter');
+                roleBtn.disabled = busy;
                 roleBtn.addEventListener('click', () => {
                     const nextRole = role === 'starter' ? 'guest' : 'starter';
                     updateRole(item.key, nextRole);

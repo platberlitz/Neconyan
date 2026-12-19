@@ -13,7 +13,7 @@ import { StoreError, campaignAsset, campaignFile, castSelectionPath, newId } fro
 import { CAST_SCHEMA, CAST_SELECTION_SCHEMA } from './schemas.js';
 
 export const CAST_ROLES = Object.freeze(['guest', 'starter']);
-export const MAX_CAST_STARTERS = 3;
+export const MAX_CAST_STARTERS = null;
 export const MAX_ITEMS_PER_MUTATION = 100;
 export const GUEST_PROMPT_TOKEN_CAP = 768;
 export const FOCUSED_GUEST_TOKEN_CAP = 192;
@@ -81,9 +81,6 @@ export function createCastSelection(root, { items = [] } = {}) {
         if (clean) map.set(clean.key, clean);
     }
     const list = [...map.values()];
-    if (countStarters(list) > MAX_CAST_STARTERS) {
-        throw new StoreError(400, 'too_many_starters', `At most ${MAX_CAST_STARTERS} characters can start in the opening party.`);
-    }
     const now = new Date().toISOString();
     const doc = {
         schema: CAST_SELECTION_SCHEMA,
@@ -208,9 +205,6 @@ export async function updateCastSelection(root, id, body, directories) {
     }
 
     const nextItems = [...map.values()];
-    if (countStarters(nextItems) > MAX_CAST_STARTERS) {
-        throw new StoreError(400, 'too_many_starters', `At most ${MAX_CAST_STARTERS} characters can start in the opening party.`);
-    }
 
     if (saveUndo) {
         doc.undoSnapshot = prevItems;
@@ -401,7 +395,7 @@ export function selectPromptGuests(cast, state, {
 } = {}) {
     const members = Array.isArray(cast?.members) ? cast.members : [];
     if (!members.length) {
-        return { focused: [], secondary: [], text: '', tokens: 0, prioritisedId: null, totalInvited: 0 };
+        return { starters: [], focused: [], secondary: [], text: '', tokens: 0, prioritisedId: null, totalInvited: 0 };
     }
 
     const priorityId = priorityGuestIdOf(state);
@@ -436,6 +430,10 @@ export function selectPromptGuests(cast, state, {
         return a.member.id.localeCompare(b.member.id);
     });
 
+    const starters = scored.filter(item => item.isStarter);
+    const guests = scored.filter(item => !item.isStarter);
+
+    const starterList = [];
     const focused = [];
     const secondary = [];
     const lines = [];
@@ -444,8 +442,28 @@ export function selectPromptGuests(cast, state, {
     let usedTokens = countTokens(header);
     lines.push(header);
 
-    for (const item of scored) {
-        if (focused.length < maxFocused) {
+    // Main characters (role === 'starter') travel with the player from turn one and are
+    // never silently cut or sent offstage into guest rotation.
+    const perStarterCap = starters.length > 4 ? 96 : FOCUSED_GUEST_TOKEN_CAP;
+    for (const item of starters) {
+        const m = item.member;
+        const desc = sanitiseText(m.description, { max: starters.length > 4 ? 220 : 360 });
+        const pers = sanitiseText(m.personality, { max: starters.length > 4 ? 120 : 180 });
+        const voice = sanitiseText(m.voiceSample, { max: 120 });
+        const raw = [
+            `- ${m.name} (${m.id}, main character${item.isPriority ? ', prioritised for this scene' : ''}):`,
+            desc ? `  Look & background: ${desc}` : '',
+            pers ? `  Temperament: ${pers}` : '',
+            voice ? `  Voice sample: "${voice}"` : '',
+        ].filter(Boolean).join('\n');
+        const fitted = fitToTokens(raw, perStarterCap, countTokens);
+        starterList.push({ id: m.id, name: m.name, role: m.role, prioritised: item.isPriority });
+        lines.push(fitted);
+    }
+
+    let guestFocused = 0;
+    for (const item of guests) {
+        if (guestFocused < maxFocused) {
             const m = item.member;
             const desc = sanitiseText(m.description, { max: 360 });
             const pers = sanitiseText(m.personality, { max: 180 });
@@ -460,6 +478,7 @@ export function selectPromptGuests(cast, state, {
             const tok = countTokens(fitted);
             if (usedTokens + tok <= tokenCap) {
                 focused.push({ id: m.id, name: m.name, role: m.role, prioritised: item.isPriority });
+                guestFocused += 1;
                 lines.push(fitted);
                 usedTokens += tok;
                 continue;
@@ -479,7 +498,7 @@ export function selectPromptGuests(cast, state, {
         }
     }
 
-    const remaining = members.length - focused.length - secondary.length;
+    const remaining = guests.length - guestFocused - secondary.length;
     if (remaining > 0) {
         const tail = `(${remaining} more invited ${remaining === 1 ? 'guest waits' : 'guests wait'} offstage in automatic rotation.)`;
         if (usedTokens + countTokens(tail) <= tokenCap) {
@@ -490,11 +509,13 @@ export function selectPromptGuests(cast, state, {
 
     const text = lines.length > 1 ? lines.join('\n') : '';
     return {
+        starters: starterList,
         focused,
         secondary,
         text,
-        tokens: text ? countTokens(text) : 0,
-        prioritisedId: focused.find(f => f.prioritised)?.id ?? null,
+        tokens: text ? usedTokens : 0,
+        totalTokens: text ? countTokens(text) : 0,
+        prioritisedId: focused.find(f => f.prioritised)?.id ?? starterList.find(f => f.prioritised)?.id ?? null,
         totalInvited: members.length,
     };
 }

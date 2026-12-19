@@ -46,9 +46,15 @@ export function beginEvents(state, game, { powers = null, frozenPowers = null, c
         members.push(gmMember(companion, { tierId: game.tierId, genreId }));
     }
     // The player's chosen main characters travel from turn one, ahead of the world's own starters.
+    // All main characters join on turn one: the first three enter the active battle line and the rest wait at camp.
     leads.forEach((lead, index) => members.push(allyMember({ id: lead.id, name: lead.name, role: LEAD_ROLES[index % LEAD_ROLES.length] }, { tierId: game.tierId, genreId })));
     members.push(...starterMembers(game.world, { tierId: game.tierId, genreId }));
-    for (const member of members.slice(0, MAX_ACTIVE_MEMBERS)) {
+    const seenIds = new Set();
+    for (const member of members) {
+        const dedupKey = member.npcId || member.id;
+        if (seenIds.has(member.id) || (dedupKey && seenIds.has(dedupKey))) continue;
+        seenIds.add(member.id);
+        if (dedupKey) seenIds.add(dedupKey);
         events.push(event('ally.joined', state.turn, { member, from: 'start' }));
     }
     return events;

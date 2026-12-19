@@ -282,6 +282,17 @@ export function createTableSide({
                 h('span', { class: 'bk-pip-bar' }, [fill]),
             ]));
         }
+        const overflow = members.slice(2);
+        if (overflow.length > 0) {
+            const extraNames = overflow.map(member => String(member?.name || 'Ally')).join(', ');
+            partyPips.append(h('span', {
+                class: 'bk-pip-more',
+                text: `+${overflow.length}`,
+                title: `Also travelling (${overflow.length}): ${extraNames}`,
+                'aria-label': `${overflow.length} more travelling: ${extraNames}`,
+                dataset: { bkPartyOverflow: String(overflow.length) },
+            }));
+        }
     }
 
     function showLogPage(id) {
@@ -458,8 +469,17 @@ export function createTableSide({
         clear(strip);
         const winds = Number(state.sheet?.secondWinds);
         const statuses = Array.isArray(state.sheet?.statuses) ? state.sheet.statuses : [];
+        const rawParty = state.party;
+        const activeParty = Array.isArray(rawParty) ? rawParty : (rawParty?.active ?? []);
+        const reserveParty = Array.isArray(rawParty) ? [] : (rawParty?.reserve ?? []);
         strip.append(...[
             compactVitals(view),
+            reserveParty.length > 0 ? h('span', {
+                class: 'bk-strip-party-more',
+                text: `Party ${activeParty.length} +${reserveParty.length}`,
+                title: `Fighting: ${activeParty.map(m => m?.name || 'Ally').join(', ')}. At camp: ${reserveParty.map(m => m?.name || 'Ally').join(', ')}.`,
+                dataset: { bkWidget: 'party-more', bkPartyCamp: String(reserveParty.length) },
+            }) : null,
             h('span', {
                 class: 'bk-strip-clock',
                 text: clockLine('Doom', state.clocks?.doom),
