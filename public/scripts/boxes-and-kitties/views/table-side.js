@@ -478,7 +478,7 @@ export function createTableSide({
                 class: 'bk-strip-party-more',
                 text: `Party ${activeParty.length} +${reserveParty.length}`,
                 title: `Fighting: ${activeParty.map(m => m?.name || 'Ally').join(', ')}. At camp: ${reserveParty.map(m => m?.name || 'Ally').join(', ')}.`,
-                dataset: { bkWidget: 'party-more', bkPartyCamp: String(reserveParty.length) },
+                dataset: { bkWidget: 'party-more', bkPartyCamp: String(reserveParty.length), bkSurface: 'true' },
             }) : null,
             h('span', {
                 class: 'bk-strip-clock',

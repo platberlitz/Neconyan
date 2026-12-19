@@ -34,7 +34,6 @@
 #bk-root .bk-pip-portrait, #bk-root .bk-pip-mono { display: grid; place-items: center; width: 100%; aspect-ratio: 1 / 1; border-radius: 2px; object-fit: cover; object-position: 50% 18%; background: color-mix(in oklch, var(--neco-ginger) 24%, var(--bk-stage-dark)); color: var(--bk-stage-dark-ink); font-size: 0.875rem; font-weight: 700; }
 #bk-root .bk-pip-bar { display: block; height: 4px; border-radius: 2px; background: color-mix(in oklch, var(--bk-stage-dark-ink) 22%, transparent); overflow: hidden; }
 #bk-root .bk-pip-fill { display: block; height: 100%; background: var(--neco-ginger); }
-#bk-root .bk-pip-more { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; height: 2rem; padding: 0 0.375rem; border: 1px solid var(--bk-stage-border); border-radius: 999px; background: color-mix(in oklch, var(--bk-stage-dark) 92%, transparent); color: var(--bk-stage-dark-ink); font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* Page continuation badge (e.g. 1/2) inside paginated dialogue bubbles */
 #bk-root .bk-bubble-part { margin-inline-start: auto; padding: 0.0625rem 0.375rem; border-radius: 999px; background: color-mix(in oklch, var(--neco-ginger) 20%, transparent); color: var(--bk-accent-ink); font-size: 0.6875rem; font-variant-numeric: tabular-nums; font-weight: 700; }

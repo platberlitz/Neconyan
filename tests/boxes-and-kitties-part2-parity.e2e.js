@@ -152,18 +152,31 @@ for (const device of ['phone', 'desktop']) {
             await waitForChoices(page);
             await settle(page);
 
-            // 2. Verify speaker bubble portrait head-and-shoulders crop (object-fit: cover, 50% 15%).
+            // 2. Verify speaker bubble portrait framing (sprites focus upper head via focal vars or 50% 6%; portraits frame head-and-shoulders at 50% 15%).
             const cropCheck = await page.evaluate(() => {
                 const imgs = [...document.querySelectorAll('#bk-root .bk-bubble-portrait')];
                 return imgs.map(img => {
                     const style = window.getComputedStyle(img);
-                    return { fit: style.objectFit, pos: style.objectPosition };
+                    return {
+                        kind: img.dataset.bkKind || 'portrait',
+                        fit: style.objectFit,
+                        pos: style.objectPosition,
+                        focalX: style.getPropertyValue('--bk-focal-x').trim(),
+                        focalY: style.getPropertyValue('--bk-focal-y').trim(),
+                    };
                 });
             });
             expect(cropCheck.length).toBeGreaterThan(0);
             for (const entry of cropCheck) {
                 expect(entry.fit).toBe('cover');
-                expect(entry.pos).toBe('50% 15%');
+                if (entry.kind === 'sprite') {
+                    const expectedX = entry.focalX || '50%';
+                    const expectedY = entry.focalY || '6%';
+                    expect(entry.pos).toBe(`${expectedX} ${expectedY}`);
+                    expect(Number.parseFloat(expectedY)).toBeLessThanOrEqual(15);
+                } else {
+                    expect(entry.pos).toBe('50% 15%');
+                }
             }
 
             await saveShot(page, `${device}-bubble`);

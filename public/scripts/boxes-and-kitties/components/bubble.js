@@ -135,7 +135,7 @@ export function renderBubble(beat, options = {}) {
         ]);
     }
 
-    const expr = (tag === 'say' || tag === 'player' || (tag === 'aside' && role !== 'gm'))
+    const expr = (tag === 'say' || tag === 'player' || tag === 'aside')
         ? expressionLabel(beat?.expression)
         : '';
     const headChildren = [

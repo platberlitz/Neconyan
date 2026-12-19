@@ -381,19 +381,6 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
   #bk-root[data-bk-layout='tactical-minimal'] .bk-strip .bk-strip-clock:not([data-bk-surface='true']) { display: none; }
   #bk-root .bk-right-inner { mask-image: linear-gradient(180deg, rgb(0 0 0) calc(100% - 1.5rem), transparent); }
 }
-@media (max-width: 768px) {
-  #bk-root:is([data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-table-view .bk-stage :is(.bk-crest, .bk-caption) { bottom: 0.5rem; }
-  #bk-root .bk-topbar > .bk-badge { display: block; min-width: 0; overflow: hidden; line-height: calc(1.5rem - 2px); text-overflow: ellipsis; }
-  #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript:has(> .bk-table-notice:not(:empty)) { overflow: hidden; }
-  #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript > .bk-table-notice { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
-  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-manuscript > .bk-table-notice:has([data-bk-notice='no_connection']) { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
-  #bk-root[data-bk-flow='pages']:is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-left:has(.bk-table-notice > [data-bk-notice='no_connection']) { grid-template-rows: min(var(--bk-stage-h, 30dvh), max(7rem, 100dvh - 31.5rem)) minmax(0, 1fr); }
-  #bk-root[data-bk-layout='storybook-folio'] { --bk-stage-h: 40dvh; }
-  #bk-root[data-bk-layout='tactical-minimal'] { --bk-stage-h: 32dvh; }
-  #bk-root .bk-aside-box { width: 100%; }
-  #bk-root .bk-aside-box .bk-bubble-head { flex-wrap: nowrap; }
-  #bk-root .bk-aside-box .bk-bubble-role { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
 #bk-root .bk-storyteller > .bk-setup-extra { margin-block-start: 0.5rem; }
 #bk-root .bk-decision-status[data-bk-decision-status='off'] { display: none; }
 #bk-root .bk-hall > .bk-section-title { margin: 0.25rem 0 -1rem; }

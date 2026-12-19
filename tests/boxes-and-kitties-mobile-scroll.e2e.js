@@ -432,53 +432,33 @@ test('Chromium 393x852 touch: first-swipe scrolling across every Boxes & Kitties
 
     // 5. Table - Classic scroll mode (data-bk-flow='scroll'):
     await openStudioFromTable(page, true);
-    // 5a. While in Table Studio, test vertical scroll on controls AND starting on sticky .bk-studio-preview!
-    await page.evaluate(() => { document.querySelector('#bk-root').scrollTop = 0; });
+    // 5a. On phones Table Studio pins the preview above the cards and scrolls .bk-studio-controls; test first-swipe diagonal-start there.
+    await page.evaluate(() => {
+        const ctrl = document.querySelector('#bk-root .bk-studio-controls');
+        if (ctrl) ctrl.scrollTop = 0;
+    });
     const studioCtrlRes = await runCdpVerticalSwipe(page, cdp, {
-        scrollerSelector: '#bk-root',
-        touchSelector: '#bk-root .bk-studio-body',
+        scrollerSelector: '#bk-root .bk-studio-controls',
+        touchSelector: '#bk-root .bk-studio-controls',
         style: 'diagonal-start',
     });
-    assertScrolled('Table Studio body (diagonal-start)', studioCtrlRes);
+    assertScrolled('Table Studio controls (diagonal-start)', studioCtrlRes);
 
-    await page.evaluate(() => {
+    // If the fixed preview pane overflows on this screen height, verify its inner touch scroll works too.
+    const previewCanScroll = await page.evaluate(() => {
         const preview = document.querySelector('#bk-root .bk-studio-preview');
-        if (preview) preview.scrollTop = 0;
-        document.querySelector('#bk-root').scrollTop = 0;
+        if (!preview) return false;
+        preview.scrollTop = 0;
+        return preview.scrollHeight > preview.clientHeight + 24;
     });
-    const studioPreviewInnerRes = await runCdpVerticalSwipe(page, cdp, {
-        scrollerSelector: '#bk-root .bk-studio-preview',
-        touchSelector: '#bk-root .bk-studio-preview',
-        style: 'clean',
-    });
-    assertScrolled('Table Studio preview inner scroll (clean)', studioPreviewInnerRes);
-
-    // Once sticky preview reaches its bottom, a swipe starting on it must chain into #bk-root (overscroll-behavior: auto)!
-    await page.waitForTimeout(200);
-    const previewStateBeforeChain = await page.evaluate(() => new Promise(resolve => {
-        const preview = document.querySelector('#bk-root .bk-studio-preview');
-        const root = document.querySelector('#bk-root');
-        if (preview) preview.scrollTop = preview.scrollHeight;
-        if (root) root.scrollTop = 0;
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-            const cs = preview ? getComputedStyle(preview) : null;
-            resolve({
-                scrollTop: preview?.scrollTop,
-                scrollHeight: preview?.scrollHeight,
-                clientHeight: preview?.clientHeight,
-                obY: cs?.overscrollBehaviorY,
-                rect: preview?.getBoundingClientRect()?.toJSON(),
-            });
-        }));
-    }));
-    await page.waitForTimeout(100);
-    if (DIAG) console.log('[CHROMIUM] previewStateBeforeChain:', JSON.stringify(previewStateBeforeChain));
-    const studioPreviewChainRes = await runCdpVerticalSwipe(page, cdp, {
-        scrollerSelector: '#bk-root',
-        touchSelector: '#bk-root .bk-studio-preview',
-        style: 'clean',
-    });
-    assertScrolled('Table Studio sticky preview scroll-chaining to #bk-root (clean)', studioPreviewChainRes);
+    if (previewCanScroll) {
+        const studioPreviewInnerRes = await runCdpVerticalSwipe(page, cdp, {
+            scrollerSelector: '#bk-root .bk-studio-preview',
+            touchSelector: '#bk-root .bk-studio-preview',
+            style: 'clean',
+        });
+        assertScrolled('Table Studio preview inner scroll (clean)', studioPreviewInnerRes);
+    }
 
     // 5b. Sprite & Background Studio (Asset Studio):
     const assetOpenBtn = page.locator(`${ROOT} .bk-asset-studio-open`).first();
