@@ -111,25 +111,40 @@ export function findColorEntryByNames(colors, names) {
  */
 export function findSoloColorEntry({ member, solo, colorStore, readCardColors } = {}) {
     if (!isPlainObject(solo)) return null;
-    const names = getCastMemberColorNames(member, solo);
+    return findMemberColorEntry({ sources: [{ card: solo, names: getCastMemberColorNames(member, solo) }], colorStore, readCardColors });
+}
+
+/**
+ * The colour a member already has on the cards it comes from, card by card in `sources`
+ * order: each card's own saved table, then colours saved into that card's file, and last the
+ * account-wide table.
+ * @param {object} options
+ * @param {Array<{ card: object, names: string[] }>} options.sources Cards with the names to look for.
+ * @param {object} [options.colorStore] Saved colour tables.
+ * @param {(payload: object) => object|null} [options.readCardColors]
+ * @returns {{ entry: object, source: 'solo-storage'|'solo-card'|'global', key?: string }|null}
+ */
+export function findMemberColorEntry({ sources, colorStore, readCardColors } = {}) {
     const store = isPlainObject(colorStore) ? colorStore : {};
+    const usable = (Array.isArray(sources) ? sources : []).filter(source => isPlainObject(source?.card));
+    for (const { card, names } of usable) {
+        const saved = findSoloStorageEntry(names, card, store);
+        if (saved) return saved;
 
-    const saved = findSoloStorageEntry(names, solo, store);
-    if (saved) return saved;
-
-    const embedded = solo.data?.extensions?.dialogueColors;
-    if (isPlainObject(embedded)) {
-        let colors = null;
-        try {
-            colors = typeof readCardColors === 'function' ? readCardColors(embedded) : embedded.colors;
-        } catch {
-            colors = null;
+        const embedded = card.data?.extensions?.dialogueColors;
+        if (isPlainObject(embedded)) {
+            let colors = null;
+            try {
+                colors = typeof readCardColors === 'function' ? readCardColors(embedded) : embedded.colors;
+            } catch {
+                colors = null;
+            }
+            const found = findColorEntryByNames(colors, names);
+            if (found) return { entry: found.entry, source: 'solo-card' };
         }
-        const found = findColorEntryByNames(colors, names);
-        if (found) return { entry: found.entry, source: 'solo-card' };
     }
-
-    const global = findColorEntryByNames(store.dc_global?.colors, names);
+    if (!usable.length) return null;
+    const global = findColorEntryByNames(store.dc_global?.colors, uniqueNames(usable.flatMap(source => source.names)));
     return global ? { entry: global.entry, source: 'global', key: 'dc_global' } : null;
 }
 
@@ -150,19 +165,72 @@ function findSoloStorageEntry(names, solo, store) {
  * @param {object[]} options.characters Character library.
  * @param {object} [options.colorStore] Saved colour tables.
  * @param {(member: object) => boolean} [options.skipMember] Members that need no colour now.
+ * @param {Array<{ member: object, sources: Array<{ card: object, names: string[] }> }>} [options.members]
+ *   Members to check instead of the card's cast.
  * @returns {string[]}
  */
-export function getSoloCardsToLoad({ character, characters, colorStore, skipMember } = {}) {
+export function getSoloCardsToLoad({ character, characters, colorStore, skipMember, members } = {}) {
     const store = isPlainObject(colorStore) ? colorStore : {};
     const avatars = [];
-    for (const member of getCharacterCast(character)) {
+    for (const { member, sources } of members ?? getCastColorMembers(character, characters)) {
         if (typeof skipMember === 'function' && skipMember(member)) continue;
-        const solo = resolveCastSolo(member, character, characters);
-        if (!solo?.shallow || typeof solo.avatar !== 'string' || !solo.avatar) continue;
-        if (findSoloStorageEntry(getCastMemberColorNames(member, solo), solo, store)) continue;
-        if (!avatars.includes(solo.avatar)) avatars.push(solo.avatar);
+        for (const { card, names } of sources) {
+            if (findSoloStorageEntry(names, card, store)) break;
+            if (!card?.shallow || typeof card.avatar !== 'string' || !card.avatar) continue;
+            if (!avatars.includes(card.avatar)) avatars.push(card.avatar);
+        }
     }
     return avatars;
+}
+
+/**
+ * A cast card's members, each with the solo card behind it as its colour source.
+ * @returns {Array<{ member: object, sources: Array<{ card: object, names: string[] }> }>}
+ */
+export function getCastColorMembers(character, characters) {
+    return getCharacterCast(character).map(member => {
+        const solo = resolveCastSolo(member, character, characters);
+        return { member, sources: solo ? [{ card: solo, names: getCastMemberColorNames(member, solo) }] : [] };
+    });
+}
+
+/**
+ * A group chat's colour members: every member card under its own name, taking the colour
+ * that card already uses, then the cast members a member card declares, which look in that
+ * card's table first and then in their own solo card. A name that is already taken stays
+ * with the first member.
+ * @param {{ members?: string[] }|null|undefined} group
+ * @param {object[]} characters Character library.
+ * @returns {Array<{ member: object, sources: Array<{ card: object, names: string[] }> }>}
+ */
+export function getGroupColorMembers(group, characters) {
+    const library = Array.isArray(characters) ? characters : [];
+    const cards = (Array.isArray(group?.members) ? group.members : [])
+        .map(avatar => library.find(card => isPlainObject(card) && card.avatar === avatar))
+        .filter((card, index, list) => card && list.indexOf(card) === index);
+    const result = [];
+    const taken = new Set();
+    const add = (member, sources) => {
+        const names = getCastMemberLookupNames(member);
+        if (!names.length || taken.has(identityOf(names[0]))) return;
+        names.forEach(name => taken.add(identityOf(name)));
+        result.push({ member, sources });
+    };
+    for (const card of cards) {
+        const nickname = getCharacterNickname(card);
+        const member = { name: getCharacterDisplayName(card), avatar: card.avatar, ...(nickname ? { aliases: [nickname] } : {}) };
+        add(member, [{ card, names: getCastMemberColorNames(member, card) }]);
+    }
+    for (const card of cards) {
+        for (const member of getCharacterCast(card)) {
+            const solo = resolveCastSolo(member, card, library);
+            add(member, [
+                { card, names: getCastMemberLookupNames(member) },
+                ...(solo ? [{ card: solo, names: getCastMemberColorNames(member, solo) }] : []),
+            ]);
+        }
+    }
+    return result;
 }
 
 /** The colour and look fields a member borrows, deep-copied. */
@@ -249,25 +317,26 @@ export function getNewMemberAliases(registry, member, extraNames = []) {
  * @param {'seed'|'refresh'} [options.mode]
  * @param {(payload: object) => object|null} [options.readCardColors]
  * @param {Set<string>} [options.pendingAvatars] Solo cards still being read: their members wait.
+ * @param {Array<{ member: object, sources: Array<{ card: object, names: string[] }> }>} [options.members]
+ *   Members to plan instead of the card's cast (a group chat's getGroupColorMembers()).
  * @returns {Array<{ member: object, action: 'create'|'update'|'keep'|'skip', key: string|null, fields?: object, source?: string, reason?: string, aliases: string[] }>}
  */
-export function planCastColorSync({ character, characters, colorStore, registry = {}, mode = 'seed', readCardColors, pendingAvatars } = {}) {
+export function planCastColorSync({ character, characters, colorStore, registry = {}, mode = 'seed', readCardColors, pendingAvatars, members } = {}) {
     const plan = [];
-    for (const member of getCharacterCast(character)) {
+    for (const { member, sources } of members ?? getCastColorMembers(character, characters)) {
         const key = findRegistryKeyForMember(registry, member);
         const aliases = key ? getMissingCastAliases(registry, key, member) : getNewMemberAliases(registry, member);
         if (mode !== 'refresh' && key) {
             plan.push({ member, action: 'keep', key, aliases });
             continue;
         }
-        const solo = resolveCastSolo(member, character, characters);
-        if (solo && pendingAvatars?.has(solo.avatar)) {
+        if (sources.some(source => pendingAvatars?.has(source.card?.avatar))) {
             plan.push({ member, action: key ? 'keep' : 'skip', key, aliases, reason: 'loading' });
             continue;
         }
-        const found = solo ? findSoloColorEntry({ member, solo, colorStore, readCardColors }) : null;
+        const found = sources.length ? findMemberColorEntry({ sources, colorStore, readCardColors }) : null;
         if (!found) {
-            plan.push({ member, action: key ? 'keep' : 'skip', key, aliases, reason: solo ? 'no-colour' : 'unlinked' });
+            plan.push({ member, action: key ? 'keep' : 'skip', key, aliases, reason: sources.length ? 'no-colour' : 'unlinked' });
             continue;
         }
         plan.push({
@@ -295,6 +364,22 @@ export function matchCastSpeaker(character, name, characters) {
     if (!member) return null;
     const solo = resolveCastSolo(member, character, characters);
     return getCastMemberColorNames(member, solo).some(candidate => identityOf(candidate) === identity) ? member : null;
+}
+
+/**
+ * The group colour member a detected speaker name means: a member's own name first, then the
+ * one member whose aliases or source card names hold it.
+ * @param {Array<{ member: object, sources: Array<{ card: object, names: string[] }> }>} members
+ * @returns {{ member: object, sources: Array<{ card: object, names: string[] }> }|null}
+ */
+export function matchColorMember(members, name) {
+    const identity = identityOf(name);
+    if (!identity || !Array.isArray(members)) return null;
+    const exact = members.find(({ member }) => identityOf(member.name) === identity);
+    if (exact) return exact;
+    const named = members.filter(({ member, sources }) => [...getCastMemberLookupNames(member), ...sources.flatMap(source => source.names)]
+        .some(candidate => identityOf(candidate) === identity));
+    return named.length === 1 ? named[0] : null;
 }
 
 let castSpeakerResolver = null;
