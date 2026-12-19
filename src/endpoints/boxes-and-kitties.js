@@ -2,6 +2,9 @@
 // are refused, and there is no route that edits, deletes, rewinds or regenerates
 // a turn. The play service does the work; these handlers only check and reply.
 
+import fs from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import archiver from 'archiver';
 import express from 'express';
 import { observeResponseDisconnect } from '../resumable-generations.js';
 
@@ -804,6 +807,7 @@ const QUERIES = Object.freeze({
     stream: ['after'],
     castLibrary: ['q', 'tag', 'cursor', 'limit'],
     workshop: ['campaign', 'q'],
+    workshopExport: ['campaign', 'person', 'faces', 'asset', 'part', 'check'],
     castList: ['cursor', 'limit'],
     audioUpload: ['kind', 'name'],
     audioAssignments: ['campaign'],
@@ -1816,6 +1820,36 @@ router.get('/workshop/jobs', route(QUERIES.workshop, async (request, response) =
     response.json(await bk.workshopJobs(accountRoot(request), workshopQuery(request)));
 }));
 
+// Read-only: one picture comes back as its original file, more as a stored (uncompressed) ZIP.
+router.get('/workshop/export', route(QUERIES.workshopExport, async (request, response) => {
+    const text = (key, max) => (typeof request.query[key] === 'string' ? request.query[key].slice(0, max) : '');
+    const plan = await bk.workshopExport(accountRoot(request), {
+        campaignId: text('campaign', 40),
+        person: text('person', 80),
+        faces: text('faces', 400),
+        asset: text('asset', 40),
+        part: text('part', 20),
+    });
+    if (request.query.check === '1') {
+        response.json({ name: plan.name, count: plan.count, bytes: plan.bytes });
+        return;
+    }
+    response.setHeader('Cache-Control', 'private, no-cache');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.attachment(plan.name);
+    if (plan.single) {
+        response.setHeader('Content-Type', 'image/webp');
+        await pipeline(fs.createReadStream(plan.entries[0].file), response);
+        return;
+    }
+    const archive = archiver('zip', { store: true });
+    archive.on('error', error => response.destroy(error));
+    response.on('close', () => archive.abort());
+    archive.pipe(response);
+    for (const entry of plan.entries) archive.file(entry.file, { name: entry.name });
+    await archive.finalize();
+}));
+
 for (const [action, run, status] of [
     ['generate', bk.workshopGenerate, 202],
     ['upload', bk.workshopUpload, 201],
@@ -2107,6 +2141,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/activate',
     'GET /cast-library',
     'GET /workshop',
+    'GET /workshop/export',
     'GET /workshop/jobs',
     'POST /workshop/generate',
     'POST /workshop/upload',

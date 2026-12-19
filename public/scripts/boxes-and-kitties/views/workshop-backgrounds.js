@@ -1,7 +1,7 @@
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { createWorkingCard } from '../components/working.js';
-import { errText, fileInput, keepFocus, patchTable, readImage } from './asset-studio.js';
+import { errText, exportArt, fileInput, keepFocus, patchTable, readImage } from './asset-studio.js';
 
 const SOURCES = [['pack', 'Art Pack', 'fa-images'], ['qig', 'Quick Image Gen', 'fa-wand-magic-sparkles'], ['upload', 'Custom Upload', 'fa-upload']];
 const sourceLabel = source => source === 'qig' ? 'Quick Image Gen' : source === 'upload' ? 'Custom Upload' : 'Pack default';
@@ -315,6 +315,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
         clear(gallery);
         const saved = (data.assets || []).filter(asset => asset.kind === 'background');
         gallery.append(sectionTitle('Saved campaign backgrounds'));
+        if (saved.length) gallery.append(h('div', { class: 'bk-as-actions bk-ws-export' }, [button('Export all backgrounds', { iconName: 'fa-file-zipper', className: 'bk-ws-export-backgrounds', onclick: () => exportArt(api, say, { campaign: campaignId, part: 'backgrounds' }) })]));
         if (!saved.length) {
             gallery.append(h('p', { class: 'bk-ws-quiet', text: 'No saved backgrounds yet. Generated and uploaded pictures appear here.' }));
             return;
@@ -326,9 +327,10 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
             return h('div', { class: 'bk-as-card', dataset: { bkAssetId: asset.id, bkAssigned: String(isAssigned) } }, [
                 h('div', { class: 'bk-as-thumb-wrap', dataset: { bkKind: 'background' } }, [img]),
                 h('p', { class: 'bk-as-card-meta', text: [sourceLabel(asset.source), asset.width && asset.height ? `${asset.width} x ${asset.height}` : ''].filter(Boolean).join(' · ') }),
-                canMutate() ? h('div', { class: 'bk-as-card-actions' }, [
-                    button(isAssigned ? 'Assigned' : 'Assign to slot', { iconName: 'fa-check', className: 'bk-as-assign-btn', disabled: busy || isAssigned, onclick: () => assign(asset.id) }),
-                    button('Remove picture', {
+                h('div', { class: 'bk-as-card-actions' }, [
+                    button('Export', { iconName: 'fa-file-arrow-down', className: 'bk-as-export-btn', onclick: () => exportArt(api, say, { campaign: campaignId, asset: asset.id }) }),
+                    canMutate() && button(isAssigned ? 'Assigned' : 'Assign to slot', { iconName: 'fa-check', className: 'bk-as-assign-btn', disabled: busy || isAssigned, onclick: () => assign(asset.id) }),
+                    canMutate() && button('Remove picture', {
                         iconName: 'fa-trash',
                         className: 'bk-as-remove-btn',
                         disabled: busy,
@@ -338,7 +340,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                             say('Removed that picture from this campaign.');
                         }),
                     }),
-                ]) : null,
+                ]),
             ]);
         })));
         keepLoadedImages(old, gallery);

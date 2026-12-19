@@ -33,6 +33,7 @@ function objectPath(root, assetId) {
     }
     return assertInside(libraryDir(root), path.join(libraryDir(root), 'objects', `${assetId}.webp`));
 }
+export { objectPath as libraryObjectPath };
 
 export function libraryKey(kind, owner, outfit = '') {
     if (!LIBRARY_KINDS.includes(kind) || typeof owner !== 'string' || !owner) {

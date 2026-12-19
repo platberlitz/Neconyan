@@ -1,7 +1,7 @@
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../../popup.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
-import { avatar, errText, fileInput, fitFace, frameFace, keepFocus, patchTable, readImage, readiness, refit, sourceOf } from './asset-studio.js';
+import { avatar, errText, exportArt, fileInput, fitFace, frameFace, keepFocus, patchTable, readImage, readiness, refit, sourceOf } from './asset-studio.js';
 
 const ACTIVE = new Set(['queued', 'running', 'saving']);
 const OUTFITS = { 'pack-genre': 'Downloaded genre outfit', saved: 'Saved genre outfit', manual: 'Manual GM art' };
@@ -57,6 +57,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const drawing = f => active().some(job => job.expression === f);
     const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
     const pickMode = on => { picking = on; picked.clear(); draw(); };
+    const saved = list => ({ campaign: cid || undefined, person: cid ? p.base : p.key, faces: list.join(',') });
 
     function stateOf(f) {
         const job = jobFor(f);
@@ -325,6 +326,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             button(`Generate ${faceLabel(face)} face`, { iconName: 'fa-wand-magic-sparkles', className: 'bk-ws-face-gen', disabled: busy || !qigOk || live.some(job => job.expression === face), onclick: () => generate([face]) }),
             button('Upload', { iconName: 'fa-upload', className: 'bk-ws-face-upload', disabled: busy, onclick: pick }),
             has ? button('Clear', { iconName: 'fa-eraser', className: 'bk-ws-face-clear', disabled: busy, onclick: () => run('Clearing...', () => api.workshopDo('clear', body({ expression: face })), `Cleared ${faceLabel(face)}.`) }) : null,
+            own(face) ? button('Export', { iconName: 'fa-file-arrow-down', className: 'bk-ws-face-export', onclick: () => exportArt(api, say, saved([face])) }) : null,
         ]) : null;
         keepFocus(() => clear(root).append(
             h('div', { class: 'bk-ws-person-head' }, [
@@ -349,6 +351,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                     picking ? h('div', { class: 'bk-as-actions bk-ws-pick-bar' }, [
                         button('Clear selected', { iconName: 'fa-eraser', className: 'bk-ws-clear-picked', disabled: busy || !sel.some(f => clearable(f) || drawing(f)), onclick: () => clearFaces(sel) }),
                         button('Redo selected', { iconName: 'fa-rotate-right', className: 'bk-ws-redo-picked', disabled: busy || !qigOk || !sel.some(f => !drawing(f)), onclick: () => redo(sel) }),
+                        button('Export selected', { iconName: 'fa-file-zipper', className: 'bk-ws-export-picked', disabled: !sel.some(own), onclick: () => exportArt(api, say, saved(sel.filter(own))) }),
                     ]) : faceRow,
                     canEdit && !picking ? h('div', { class: 'bk-ws-batch' }, [scopeRow,
                         button(`Batch generate expressions (${todo.length})`, { variant: 'primary', iconName: 'fa-layer-group', className: 'bk-ws-batch-go', disabled: busy || !qigOk || !todo.length, onclick: () => generate(todo) })]) : null,

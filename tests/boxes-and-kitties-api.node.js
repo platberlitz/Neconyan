@@ -156,6 +156,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /voices/:providerId/list',
         'GET /web-search',
         'GET /workshop',
+        'GET /workshop/export',
         'GET /workshop/jobs',
         'PATCH /audio/library/:audioId',
         'PATCH /campaigns/:id/assets/assign',

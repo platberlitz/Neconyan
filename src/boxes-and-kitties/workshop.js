@@ -11,6 +11,7 @@ import {
     findLibrarySet,
     libraryFaces,
     libraryKey,
+    libraryObjectPath,
     personaNoteOutfit,
     putLibraryFace,
     putLibraryFaces,
@@ -21,12 +22,14 @@ import {
     targetLibraryKey,
 } from './art/library.js';
 import { getQigStatus, prepareLibraryQigRequest, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
-import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readCampaignAssetById } from './art/store.js';
+import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readAssetManifest, readCampaignAssetById, resolveCampaignOrArchiveDir } from './art/store.js';
+import { exportCollector, faceTitle, safeName } from './art/export.js';
 import { cleanAndEncodeSpriteWebp } from './art/sprite-cleanup.js';
 import { assignCampaignSlot, decodeUploadPayload, uploadCampaignAsset } from './art/uploads.js';
 import { loadCampaign, readPersona, readWorld, writePersona } from './store/campaign-store.js';
 import { readCampaignCast } from './store/cast.js';
-import { StoreError, assertCampaignId } from './store/paths.js';
+import { readJson } from './store/files.js';
+import { StoreError, assertCampaignId, campaignAsset, campaignFile } from './store/paths.js';
 import { faceKey, revisionTick, writtenSince } from './art/revisions.js';
 import { failureDetail } from './llm-dispatch.js';
 
@@ -48,6 +51,15 @@ function cleanFaces(list) {
     if (!faces.length) throw new StoreError(400, 'bad_faces', 'Choose at least one expression.');
     return faces;
 }
+
+function exportFaces(value) {
+    if (!value) return WORKSHOP_FACES;
+    const wanted = new Set(String(value).split(','));
+    return cleanFaces(WORKSHOP_FACES.filter(face => wanted.has(face)));
+}
+
+const LIBRARY_SET = /^(persona|gm|character|foe)-[0-9a-f]{16}$/;
+const LIBRARY_FOLDERS = Object.freeze({ persona: 'Personas', gm: 'Game Masters', character: 'Characters', foe: 'Foes' });
 
 function cleanTarget(raw) {
     const kind = String(raw?.kind || '');
@@ -281,6 +293,118 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const status = getQigStatus({ directories: directoriesOf(root), settingsOverride: qigOverride()?.settings ?? null });
         const qig = { available: Boolean(status.available), edit: Boolean(status.supportsEditing), reason: status.available ? '' : String(status.reason || '') };
         return { campaignId, readOnly, faces: WORKSHOP_FACES, core: CORE_FACES, qig, groups };
+    }
+
+    // ---- Exports: saved pictures only, read straight from disk -------------
+
+    async function exportLibrary(root, person, wanted, out) {
+        const sets = readLibrary(root).sets;
+        if (person && !LIBRARY_SET.test(person)) throw new StoreError(400, 'bad_target', 'That Workshop person is not valid.');
+        const names = new Map();
+        for (const group of await accountGroups(root, '')) {
+            for (const item of group.people) {
+                names.set(item.key, { name: item.name });
+                for (const note of item.notes ?? []) names.set(note.key, { name: item.name, variant: note.name });
+            }
+        }
+        const kinds = Object.keys(LIBRARY_FOLDERS);
+        const rows = (person ? [person] : Object.keys(sets)).filter(key => sets[key]).map(key => {
+            const set = sets[key];
+            const known = names.get(key) ?? {};
+            const name = safeName(known.name || set.name || path.parse(String(set.owner)).name, 'Unnamed');
+            const variant = set.variant?.label || known.variant || set.outfit || '';
+            return { set, name, variant: variant ? safeName(variant) : '' };
+        }).sort((a, b) => kinds.indexOf(a.set.kind) - kinds.indexOf(b.set.kind) || a.name.localeCompare(b.name) || a.variant.localeCompare(b.variant));
+        const one = rows.length === 1 ? rows[0] : null;
+        const title = one ? [one.name, one.variant].filter(Boolean).join(' - ') : 'Workshop Library';
+        const top = out.folder('', title);
+        const owners = new Map();
+        const kindFolders = new Map();
+        const files = [];
+        for (const { set, name, variant } of rows) {
+            let folder = top;
+            if (!one) {
+                const ownerKey = `${set.kind}|${set.owner}`;
+                if (!kindFolders.has(set.kind)) kindFolders.set(set.kind, out.folder(top, LIBRARY_FOLDERS[set.kind]));
+                if (!owners.has(ownerKey)) owners.set(ownerKey, out.folder(kindFolders.get(set.kind), name));
+                folder = variant ? out.folder(owners.get(ownerKey), variant) : owners.get(ownerKey);
+            }
+            for (const face of wanted) {
+                const assetId = set.faces?.[face]?.assetId;
+                if (!assetId) continue;
+                let file;
+                try {
+                    file = libraryObjectPath(root, assetId);
+                } catch {
+                    continue;
+                }
+                files.push({ title: `${[name, variant].filter(Boolean).join(' - ')} - ${faceTitle(face)}`, file });
+                out.add(folder, faceTitle(face), file);
+            }
+        }
+        return { name: title, files };
+    }
+
+    function exportCampaign(root, campaignId, { person, wanted, asset, part }, out) {
+        const { dir, archived } = resolveCampaignOrArchiveDir(root, campaignId);
+        const campaignTitle = safeName(readJson(campaignFile(dir, 'campaign.json'), undefined, { optional: true })?.title, 'Campaign');
+        const onlyBackgrounds = Boolean(asset) || part === 'backgrounds';
+        let people = [];
+        if (!onlyBackgrounds && !archived) people = campaignGroups(root, campaignId).flatMap(group => group.people);
+        if (person) {
+            const base = cleanBase(person);
+            people = people.filter(item => item.base === base);
+        }
+        const backgrounds = person ? [] : Object.values(readAssetManifest(dir).items)
+            .filter(item => item?.kind === 'background' && (!asset || item.id === asset))
+            .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+        const label = asset ? '' : person ? people[0]?.name : part === 'backgrounds' ? 'Backgrounds' : 'Workshop';
+        const title = label ? `${campaignTitle} - ${safeName(label)}` : campaignTitle;
+        const top = out.folder('', title);
+        const sprites = person ? top : out.folder(top, 'Sprites');
+        const files = [];
+        for (const item of people) {
+            const folder = person ? sprites : out.folder(sprites, item.name);
+            for (const face of wanted) {
+                const assetId = item.faces?.[face]?.assetId;
+                if (!assetId) continue;
+                const file = campaignAsset(dir, `${assetId}.webp`);
+                files.push({ title: `${safeName(item.name)} - ${faceTitle(face)}`, file });
+                out.add(folder, faceTitle(face), file);
+            }
+        }
+        const backFolder = backgrounds.length ? out.folder(top, 'Backgrounds') : top;
+        for (const item of backgrounds) {
+            if (!/^[a-z0-9-]{4,36}$/.test(String(item.id))) continue;
+            const file = campaignAsset(dir, `${item.id}.webp`);
+            const name = safeName(item.label, 'Background');
+            files.push({ title: name, file });
+            out.add(backFolder, name, file);
+        }
+        return { name: title, files };
+    }
+
+    /**
+     * Lists the saved Workshop pictures one export covers: a single file when
+     * one face or one background was asked for, otherwise a folder tree for a
+     * ZIP. Only this account's own campaign and Library files are included.
+     */
+    async function exportPlan(accountRoot, { campaignId = '', person = '', faces = '', asset = '', part = '' } = {}) {
+        const root = await ready(accountRoot);
+        const wanted = exportFaces(faces);
+        const out = exportCollector();
+        const plan = campaignId
+            ? exportCampaign(root, campaignId, { person, wanted, asset, part }, out)
+            : await exportLibrary(root, person, wanted, out);
+        if (!out.entries.length) throw new StoreError(404, 'nothing_to_export', 'Nothing saved here to export yet.');
+        const single = out.entries.length === 1 && (asset || (person && wanted.length === 1));
+        const bytes = out.entries.reduce((sum, entry) => sum + entry.bytes, 0);
+        if (single) {
+            const entry = out.entries[0];
+            const named = plan.files.find(item => item.file === entry.file);
+            return { name: `${safeName(named?.title || plan.name)}.webp`, single: true, count: 1, bytes, entries: out.entries };
+        }
+        return { name: `${plan.name}.zip`, single: false, count: out.entries.length, bytes, entries: out.entries };
     }
 
     // ---- Library-only jobs (no campaign) ----------------------------------
@@ -768,5 +892,5 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         return readLibraryObject(root, assetId);
     }
 
-    return Object.freeze({ roster, generate, jobs, control, upload, clear, library, copyOnBegin, autoSave, libraryAsset });
+    return Object.freeze({ roster, generate, jobs, control, upload, clear, library, copyOnBegin, autoSave, libraryAsset, exportPlan });
 }

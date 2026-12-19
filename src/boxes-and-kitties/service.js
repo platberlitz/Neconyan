@@ -6543,6 +6543,7 @@ export async function readCampaignArtAsset(accountRoot, id, assetId) {
 
 /** Workshop: people roster, sprite sets and the account Library. */
 export const workshopRoster = (accountRoot, query) => workshop.roster(accountRoot, query);
+export const workshopExport = (accountRoot, query) => workshop.exportPlan(accountRoot, query);
 export const workshopGenerate = (accountRoot, body) => workshop.generate(accountRoot, body);
 export const workshopJobs = (accountRoot, query) => workshop.jobs(accountRoot, query);
 export const workshopControl = (accountRoot, body) => workshop.control(accountRoot, body);

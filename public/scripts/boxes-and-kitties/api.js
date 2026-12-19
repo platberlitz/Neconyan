@@ -228,6 +228,7 @@ export function createApi({ signal } = {}) {
         workshop: (campaign, q) => request('GET', `/workshop${queryString({ campaign, q })}`),
         workshopJobs: campaign => request('GET', `/workshop/jobs${queryString({ campaign })}`),
         workshopDo: (verb, body) => request('POST', `/workshop/${verb}`, body),
+        workshopExport: (q, check) => check ? request('GET', `/workshop/export${queryString({ ...q, check: 1 })}`) : `${BASE}/workshop/export${queryString(q)}`,
         audio: (method, path, body) => request(method, path, body),
         lorebooks: () => request('GET', '/lorebooks'),
         webSearch: () => request('GET', '/web-search'),

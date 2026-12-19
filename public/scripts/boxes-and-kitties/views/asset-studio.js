@@ -9,6 +9,19 @@ const UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 export const errText = (error, fallback) => String(error?.message || '').trim() || fallback;
 
+export async function exportArt(api, say, q) {
+    try {
+        const { count } = await api.workshopExport(q, true);
+        const link = h('a', { href: api.workshopExport(q), download: '', hidden: true });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        say(count === 1 ? 'Exporting 1 picture.' : `Exporting ${count} pictures.`);
+    } catch (error) {
+        say(errText(error, 'Could not export these pictures.'));
+    }
+}
+
 export function readiness(p) {
     if (p.have) return `${p.have}/14`;
     return p.defaults ? 'Default only' : p.thumb ? 'Portrait only' : 'Needs base';
@@ -206,7 +219,10 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
         fill();
         host.append(h('p', { class: 'bk-ws-quiet', text: campaignId
             ? 'Pick anyone to prepare their sprite and expressions. New cast sprites also save to your Library.'
-            : 'Pick anyone to prepare their sprite and expressions. Your Library sets are copied into each new campaign when you begin.' }), search, lists);
+            : 'Pick anyone to prepare their sprite and expressions. Your Library sets are copied into each new campaign when you begin.' }), search, h('div', { class: 'bk-as-actions bk-ws-export' }, [
+            campaignId ? button('Export all campaign art', { iconName: 'fa-file-zipper', className: 'bk-ws-export-campaign', onclick: () => exportArt(api, say, { campaign: campaignId }) }) : null,
+            button('Export all Library art', { iconName: 'fa-file-zipper', className: 'bk-ws-export-library', onclick: () => exportArt(api, say, {}) }),
+        ]), lists);
         if (!roster.qig?.available) host.append(h('p', { class: 'bk-ws-note', text: roster.qig?.reason || 'Quick Image Gen is not configured yet. You can still upload pictures.' }));
     }
 
