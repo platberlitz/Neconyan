@@ -160,3 +160,9 @@ test('Clear several campaign faces unassigns only that person in that campaign a
     assert.deepEqual(facesOf(root, libraryKey('gm', gm.lib.owner)).filter(face => libraryBefore.includes(face)), libraryBefore, 'the Library set is untouched');
     assert.deepEqual(Object.keys((await rowOf(root, campaign.id, 'gm')).defaults ?? {}).sort(), defaults, 'built-in art stays available');
 });
+
+test('opening the Workshop list never creates a second Boxes & Kitties folder inside the first', async t => {
+    const root = makeAccount(t);
+    await workshopRoster(root, {});
+    assert.equal(fs.existsSync(path.join(featureRoot(root), 'boxes-and-kitties')), false);
+});

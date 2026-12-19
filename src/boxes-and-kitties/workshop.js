@@ -129,7 +129,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             })),
         });
 
-        const gms = await listGms(root);
+        const gms = await listGms(path.dirname(root));
         groups.push({
             id: 'gms',
             people: [...gms.house, ...gms.custom].map(gm => libraryPerson(setOf('gm', gm.id), {
