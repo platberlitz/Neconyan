@@ -1590,7 +1590,7 @@ export async function runRoleplayAgentAction({ mode, agentIds = [], companionId 
  * speaker's reply itself, so closing the page does not stop the turn. The call
  * resolves once the durable write has been read back; stopping cancels the job.
  */
-export async function submitRoleplayGroupTurn({ groupId, forcedAvatars, generationId, signal = null, account = getCurrentUserHandle() }) {
+export async function submitRoleplayGroupTurn({ groupId, forcedAvatars, generationId, directorReason = '', signal = null, account = getCurrentUserHandle() }) {
     const chatName = String(getCurrentChatId() || '').replace(/\.jsonl$/, '');
     if (!chatName || !groupId) throw new Error('Open a saved group chat before generating.');
     preloadRoleplayPreview();
@@ -1605,6 +1605,7 @@ export async function submitRoleplayGroupTurn({ groupId, forcedAvatars, generati
         messageCount: chat.length,
         forcedAvatars,
         generationId,
+        ...(directorReason ? { directorReason } : {}),
         bundledMacros,
         ...(browserMacros.length ? { browserMacros } : {}),
         account: stamp,

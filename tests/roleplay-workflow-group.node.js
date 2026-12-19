@@ -20,6 +20,7 @@ const { markRoleplayAgentsFailed, markRoleplayAgentsRefused, requestRoleplayAgen
 const { enableMewmoryHiding, rememberSavedChat } = await import('./mewmory-hiding-fixture.js');
 const { putRecord, validateRecord } = await import('../src/mewmory/core.js');
 const { mutateState } = await import('../src/mewmory/store.js');
+const { buildNarratorReminder } = await import('../public/scripts/group-chat-roles.js');
 
 const controls = { prompts: [{ identifier: 'main', role: 'system', content: '', system_prompt: true },
     { identifier: 'chatHistory', marker: true, system_prompt: true }],
@@ -28,7 +29,7 @@ prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: tr
 function prepared(t, { text = 'Everyone, please answer.', forcedAvatars, disabled = [], strategy = 1,
     autoSwipe = false, autoContinue = false, pathfinder = false, bundledMacros = null, browserMacros = null,
     description = null, history = 0, scene = null, generationMode = 0, promptControls = controls, agents = [], groupSettings = {},
-    novaCard = null, otherCard = null } = {}) {
+    novaCard = null, otherCard = null, directorReason } = {}) {
     const f = fixture(t, true);
     const dirs = f.scope.directories;
     if (description !== null) {
@@ -86,7 +87,7 @@ function prepared(t, { text = 'Everyone, please answer.', forcedAvatars, disable
     const source = captureRoleplaySource(f.scope, { locator: f.locator, groupId: 'group' });
     const request = captureRoleplayWorkflowRequest(f.scope, account, source, { binding: { kind: 'profile',
         ...captureChatProfile(dirs, 'main') }, maxTokens: 32, effect: 'append', forcedAvatars, generationId: 47,
-    bundledMacros, browserMacros });
+    bundledMacros, browserMacros, directorReason });
     const { jobId } = admitRoleplayWorkflowJob(f.scope, account, { operationKey: 'group-workflow', source, request });
     releaseJob(dirs, jobId);
     const context = () => ({ owner: f.scope.owner, directories: dirs, job: getJob(dirs, jobId), signal: new AbortController().signal });
@@ -117,7 +118,8 @@ function prepared(t, { text = 'Everyone, please answer.', forcedAvatars, disable
                 generate: async options => {
                     count.value++;
                     assert.equal(options.modelOverride ?? '', expected.modelOverride);
-                    assert.ok(options.messages.some(message => String(message.content).includes(`write only as ${expected.name}`)));
+                    assert.equal(options.messages.some(message => String(message.content).includes(`write only as ${expected.name}`)),
+                        !expected.narrator);
                     expected.check?.(options);
                     const step = roleplayHash(['group-workflow', child.id]);
                     options.onProviderStep(`provider:${step}`);
@@ -654,6 +656,82 @@ test('each server group speaker carries its place in the turn and admission refu
     forged.group.speakers[0].worldInfo.groupTurn.index = 1;
     assert.throws(() => admitRoleplayWorkflowJob(f.f.scope, f.account, { operationKey: 'forged-turn', source: f.source, request: forged }),
         { code: 'ROLEPLAY_WORKFLOW_INVALID' });
+});
+
+test('a Scene Director turn keeps the Director\'s note for every chosen speaker and refuses a forged one', async t => {
+    const f = prepared(t, { forcedAvatars: ['Other.png', 'Nova.png'], directorReason: '  Other knows the vault code.  ',
+        agents: [{ id: 'turn-reader', phase: 'pre', prompt: 'TURN {{speakers}} / NEXT {{nextSpeaker}} / LAST {{isLastSpeaker}} / WHY {{directorReason}}',
+            preProcess: { mode: 'intercept', applyMode: 'wrap', wrapPosition: 'before', wrapPrefix: '<agent>', wrapSuffix: '</agent>', maxTokens: 64 } }] });
+    assert.equal(f.request.group.directorReason, 'Other knows the vault code.');
+    assert.deepEqual(f.request.group.speakers.map(speaker => speaker.worldInfo.groupTurn), [
+        { speakers: ['Other', 'Nova'], index: 0, whisperTargets: [], directorReason: 'Other knows the vault code.' },
+        { speakers: ['Other', 'Nova'], index: 1, whisperTargets: [], directorReason: 'Other knows the vault code.' },
+    ]);
+    for (const forge of [
+        request => { request.group.directorReason = 'Nova knows it instead.'; },
+        request => { request.group.speakers[1].worldInfo.groupTurn.directorReason = 'Nova knows it instead.'; },
+        request => { delete request.group.speakers[0].worldInfo.groupTurn.directorReason; },
+    ]) {
+        const forged = structuredClone(f.request);
+        forge(forged);
+        assert.throws(() => admitRoleplayWorkflowJob(f.f.scope, f.account, { operationKey: 'forged-director', source: f.source, request: forged }),
+            { code: 'ROLEPLAY_WORKFLOW_INVALID' });
+    }
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    const count = { value: 0 };
+    const read = {};
+    const reader = name => options => { read[name] = String(options.messages[0].content); return `${name} notes`; };
+    await f.completeCandidate(0, { avatar: 'Other.png', name: 'Other', modelOverride: 'fixture-override', reply: 'Other answers first.',
+        generateAgent: reader('Other') }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    await f.completeCandidate(1, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova follows.',
+        generateAgent: reader('Nova') }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
+    assert.ok(read.Other.includes('TURN Other, Nova / NEXT Nova / LAST false / WHY Other knows the vault code.'), read.Other);
+    assert.ok(read.Nova.includes('TURN Other, Nova / NEXT  / LAST true / WHY Other knows the vault code.'), read.Nova);
+    assert.deepEqual(f.records().slice(4).map(record => [record.original_avatar, record.mes]), [
+        ['Other.png', 'Other answers first.'], ['Nova.png', 'Nova follows.'],
+    ]);
+});
+
+test('a Scene Director note needs the speakers the Director chose', t => {
+    const f = prepared(t, { forcedAvatars: ['Nova.png'] });
+    assert.equal(Object.hasOwn(f.request.group, 'directorReason'), false);
+    assert.deepEqual(f.request.group.speakers[0].worldInfo.groupTurn, { speakers: ['Nova'], index: 0, whisperTargets: [] });
+    const capture = options => captureRoleplayWorkflowRequest(f.f.scope, f.account, f.source, { binding: f.request.binding,
+        maxTokens: 32, effect: 'append', generationId: 47, ...options });
+    assert.throws(() => capture({ directorReason: 'Nova is closest.' }), { code: 'ROLEPLAY_WORKFLOW_INVALID' });
+    assert.throws(() => capture({ forcedAvatars: ['Nova.png'], directorReason: 'x'.repeat(1001) }), { code: 'ROLEPLAY_WORKFLOW_INVALID' });
+    assert.throws(() => capture({ forcedAvatars: ['Nova.png'], directorReason: 7 }), { code: 'ROLEPLAY_WORKFLOW_INVALID' });
+    assert.equal(capture({ forcedAvatars: ['Nova.png'], directorReason: '   ' }).group.directorReason, undefined);
+});
+
+test('a server Narrator turn writes as the Narrator and every speaker after it still knows the turn', async t => {
+    const f = prepared(t, { forcedAvatars: ['Other.png', 'Nova.png'], groupSettings: { member_roles: { 'Other.png': 'narrator' } } });
+    assert.deepEqual(f.request.group.speakers.map(speaker => speaker.worldInfo.groupTurn), [
+        { speakers: ['Other', 'Nova'], index: 0, whisperTargets: [], narrator: true },
+        { speakers: ['Other', 'Nova'], index: 1, whisperTargets: [] },
+    ]);
+    const promptOf = options => options.messages.map(message => String(message.content)).join('\n');
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    const count = { value: 0 };
+    let narratorPrompt = '';
+    let novaPrompt = '';
+    await f.completeCandidate(0, { avatar: 'Other.png', name: 'Other', narrator: true, modelOverride: 'fixture-override',
+        reply: 'Rain drums on the observatory dome.', check: options => { narratorPrompt = promptOf(options); } }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    await f.completeCandidate(1, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova shakes off the rain.',
+        check: options => { novaPrompt = promptOf(options); } }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
+    const pageReminder = buildNarratorReminder('User');
+    assert.ok(pageReminder.startsWith('[Narrator / GM: describe the setting, consequences and supporting characters.'), pageReminder);
+    assert.equal(narratorPrompt.split(pageReminder).length - 1, 1, narratorPrompt);
+    assert.ok(!novaPrompt.includes('[Narrator / GM:'), novaPrompt);
+    assert.deepEqual(f.records().slice(4).map(record => [record.original_avatar, record.mes]), [
+        ['Other.png', 'Rain drums on the observatory dome.'], ['Nova.png', 'Nova shakes off the rain.'],
+    ]);
 });
 
 test('a group speaker completes bound tools before the next speaker receives the protected source', async t => {

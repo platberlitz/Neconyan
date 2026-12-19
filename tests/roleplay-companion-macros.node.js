@@ -68,6 +68,29 @@ test('a server Companion fills the group turn macros in both macro modes', () =>
     }
 });
 
+test('the bundled group Companions read a server Scene Director turn with every macro filled', () => {
+    const templates = new URL('../public/scripts/extensions/in-chat-agents/templates/', import.meta.url);
+    const read = file => JSON.parse(fs.readFileSync(new URL(file, templates), 'utf8'));
+    const turn = { speakers: ['Nova', 'Kit', 'Mira'], index: 1, whisperTargets: ['Nova'], directorReason: 'Kit holds the map.' };
+    for (const experimentalMacroEngine of [true, false]) {
+        const options = { messages: [{ name: 'Kit', is_user: false, mes: 'Kit unrolls the map.' }], records: [{ chat_metadata: {} }],
+            assistantName: 'Kit', macros: { names: { user: 'Ari', char: 'Kit', groupNotMuted: 'Nova, Kit, Mira' }, groupMembers: ['Nova', 'Kit', 'Mira'],
+                variables: { local: {}, global: {} } }, generationType: 'normal', snapshot: { experimentalMacroEngine, groupTurn: turn } };
+        const recap = read('group-scene-recap-companion.json');
+        const spotlight = read('group-spotlight-companion.json');
+        options.agents = [recap, spotlight];
+        const recapPrompt = resolveCompanionText(options, recap, recap.prompt);
+        assert.doesNotMatch(recapPrompt, /\{\{|\}\}/, recapPrompt);
+        for (const line of ['Speakers in order: Nova, Kit, Mira', 'Whispered to: Nova', 'Scene Director\'s reason: Kit holds the map.',
+            'Last speaker reached: false', 'Up next when the turn stopped: Mira']) assert.ok(recapPrompt.includes(line), `${line}\n${recapPrompt}`);
+        const spotlightPrompt = resolveCompanionText(options, spotlight, spotlight.prompt);
+        assert.doesNotMatch(spotlightPrompt, /\{\{|\}\}/, spotlightPrompt);
+        for (const line of ['Members: Nova, Kit, Mira', 'Spoke this turn: Nova, Kit, Mira', 'Whispered to: Nova', 'Scene Director\'s reason: Kit holds the map.']) {
+            assert.ok(spotlightPrompt.includes(line), `${line}\n${spotlightPrompt}`);
+        }
+    }
+});
+
 const controls = { prompts: [{ identifier: 'main', role: 'system', system_prompt: true, content: '' },
     { identifier: 'houseRules', name: 'House rules', role: 'system', system_prompt: true, content: 'PRESET_RULE_TEXT' },
     { identifier: 'worldInfoBefore', marker: true, system_prompt: true }, { identifier: 'chatHistory', marker: true, system_prompt: true }],

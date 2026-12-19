@@ -63,7 +63,9 @@
             "tpl-expressions-agent",
             "tpl-level-up-companion",
             "tpl-user-based-stats-generator",
-            "tpl-dice-roller-companion"
+            "tpl-dice-roller-companion",
+            "tpl-group-scene-recap-companion",
+            "tpl-group-spotlight-companion"
         ]
     },
     {
