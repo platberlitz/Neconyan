@@ -643,6 +643,14 @@ export const SCHEMAS = Object.freeze({
         person: { check: isString(80), code: 'bad_target' },
         action: { check: isString(16), code: 'bad_action' },
         spriteChoice: { check: SPRITE_CHOICE, code: 'bad_sprite_set' },
+        requestId: { check: isString(80), code: 'bad_request_id' },
+        mode: { check: value => value === 'direct' || value === 'draft', code: 'bad_prompt_mode' },
+        prompts: {
+            check: value => isPlainObject(value) && Object.keys(value).length <= 14 && Object.values(value).every(entry => isPlainObject(entry)
+                && typeof entry.prompt === 'string' && entry.prompt.length <= 20000
+                && (entry.negative === undefined || (typeof entry.negative === 'string' && entry.negative.length <= 8000))),
+            code: 'bad_prompts',
+        },
     }),
     artAssign: closed({
         slot: { required: true, check: value => typeof value === 'string' && value.length > 0 && value.length <= 64, code: 'bad_slot' },
@@ -1852,6 +1860,7 @@ router.get('/workshop/export', route(QUERIES.workshopExport, async (request, res
 
 for (const [action, run, status] of [
     ['generate', bk.workshopGenerate, 202],
+    ['preview', bk.workshopPreview, 200],
     ['upload', bk.workshopUpload, 201],
     ['clear', bk.workshopClear, 200],
     ['jobs/control', bk.workshopControl, 200],
@@ -2144,6 +2153,7 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /workshop/export',
     'GET /workshop/jobs',
     'POST /workshop/generate',
+    'POST /workshop/preview',
     'POST /workshop/upload',
     'POST /workshop/clear',
     'POST /workshop/jobs/control',

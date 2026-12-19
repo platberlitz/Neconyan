@@ -21,7 +21,8 @@ import {
     resolvePersonaSprites,
     targetLibraryKey,
 } from './art/library.js';
-import { getQigStatus, prepareLibraryQigRequest, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
+import { getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
+import { applyPromptOverride, combineArtCues, promptLimitsFor } from './art/prompt-fit.js';
 import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readAssetManifest, readCampaignAssetById, resolveCampaignOrArchiveDir } from './art/store.js';
 import { exportCollector, faceTitle, safeName } from './art/export.js';
 import { cleanAndEncodeSpriteWebp } from './art/sprite-cleanup.js';
@@ -116,7 +117,7 @@ function libraryPerson(set, extra) {
     return { faces, have: Object.keys(faces).length, ...extra };
 }
 
-export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAsset, publishFresh, isFenced, withCampaignLock, directoriesOf, qigOverride, artInstructions = () => '' }) {
+export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAsset, publishFresh, isFenced, withCampaignLock, directoriesOf, qigOverride, artInstructions = () => '', draftArt = null, draftLabel = () => null }) {
     const libraryQueues = new Map();
 
     async function accountGroups(root, q) {
@@ -290,8 +291,12 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             if (!readOnly) groups.push(...campaignGroups(root, campaignId).map(group => ({ ...group, scope: 'campaign' })));
         }
         groups.push(...(await accountGroups(root, String(q || '').slice(0, 80))).map(group => ({ ...group, scope: 'library' })));
-        const status = getQigStatus({ directories: directoriesOf(root), settingsOverride: qigOverride()?.settings ?? null });
-        const qig = { available: Boolean(status.available), edit: Boolean(status.supportsEditing), reason: status.available ? '' : String(status.reason || '') };
+        const directories = directoriesOf(root);
+        const status = getQigStatus({ directories, settingsOverride: qigOverride()?.settings ?? null });
+        const qig = {
+            available: Boolean(status.available), edit: Boolean(status.supportsEditing), reason: status.available ? '' : String(status.reason || ''),
+            provider: status.provider || '', draft: draftLabel(directories, qigSettingsOf(directories, qigOverride()?.settings ?? null)),
+        };
         return { campaignId, readOnly, faces: WORKSHOP_FACES, core: CORE_FACES, qig, groups };
     }
 
@@ -485,30 +490,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 }
                 job.status = 'running';
                 try {
-                    const reference = await referenceFor(root, job.directories, job);
-                    const identity = await resolveLibrarySpriteDetails({
-                        root,
-                        directories: job.directories,
-                        kind: job.target.kind,
-                        owner: job.target.owner,
-                        noteId: job.target.noteId || '',
-                        fallbackName: job.target.name,
-                    });
-                    const prepared = prepareLibraryQigRequest({
-                        root,
-                        directories: job.directories,
-                        name: identity.name,
-                        role: identity.role,
-                        actorDetails: identity.actorDetails,
-                        face: job.expression,
-                        styleNote: job.details,
-                        chromaKey: job.chromaKey,
-                        cutout: job.cutout,
-                        referenceBytes: reference.bytes ?? null,
-                        gm: reference.gm ?? null,
-                        settingsOverride: qigOverride()?.settings ?? null,
-                        getArtInstructions: () => artInstructions(root),
-                    });
+                    const prepared = await prepareLibraryJob(root, job);
                     const encoded = await runCampaignQigProvider({
                         prepared, directories: job.directories, qigRunner: qigOverride()?.runner ?? null, signal: job.controller.signal,
                     });
@@ -530,6 +512,35 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 queue.jobs = queue.jobs.filter(item => !drop.has(item));
             }
         }
+    }
+
+    async function prepareLibraryJob(root, job, draft = null) {
+        const reference = await referenceFor(root, job.directories, job);
+        const identity = await resolveLibrarySpriteDetails({
+            root,
+            directories: job.directories,
+            kind: job.target.kind,
+            owner: job.target.owner,
+            noteId: job.target.noteId || '',
+            fallbackName: job.target.name,
+        });
+        return prepareLibraryQigRequest({
+            root,
+            directories: job.directories,
+            name: identity.name,
+            role: identity.role,
+            actorDetails: identity.actorDetails,
+            face: job.expression,
+            styleNote: job.details,
+            chromaKey: job.chromaKey,
+            cutout: job.cutout,
+            referenceBytes: reference.bytes ?? null,
+            gm: reference.gm ?? null,
+            settingsOverride: qigOverride()?.settings ?? null,
+            getArtInstructions: () => artInstructions(root),
+            draft,
+            promptOverride: job.prompts?.[job.expression] ?? null,
+        });
     }
 
     function enqueueLibrary(root, target, faces, options, groupId = `bklib_${randomUUID().replace(/-/g, '').slice(0, 12)}`) {
@@ -572,8 +583,35 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
     // A Library row shown inside a campaign has no campaign base, so it stays a Library request.
     const campaignOf = body => (body.target?.base ? body.campaignId || '' : '');
 
-    async function generate(accountRoot, body = {}) {
+    // Approved prompts per face, checked again when each picture is prepared.
+    function cleanPrompts(value) {
+        if (!value || typeof value !== 'object') return null;
+        const out = {};
+        for (const [face, entry] of Object.entries(value)) {
+            if (!FACE_SET.has(face) || typeof entry?.prompt !== 'string') continue;
+            out[face] = { prompt: entry.prompt.slice(0, 20000), negative: typeof entry.negative === 'string' ? entry.negative.slice(0, 8000) : '' };
+        }
+        return Object.keys(out).length ? out : null;
+    }
+
+    // One answer per request id, so a resent request never draws or drafts twice.
+    const answered = new Map();
+    function remember(requestId, value) {
+        answered.set(requestId, value);
+        if (answered.size > 200) answered.delete(answered.keys().next().value);
+        return value;
+    }
+
+    async function generate(accountRoot, body = {}, { preview = false, draft = null } = {}) {
         const root = await ready(accountRoot);
+        const requestId = typeof body.requestId === 'string' ? body.requestId.slice(0, 80) : '';
+        const key = requestId && `${root}|${preview ? 'preview' : 'generate'}|${requestId}`;
+        if (key && answered.has(key)) return { ...answered.get(key), idempotent: true };
+        const prompts = preview ? null : cleanPrompts(body.prompts);
+        if (prompts) {
+            const limits = promptLimitsFor(qigSettingsOf(directoriesOf(root), qigOverride()?.settings ?? null));
+            for (const entry of Object.values(prompts)) applyPromptOverride({}, entry, limits);
+        }
         let faces = cleanFaces(body.expressions);
         const details = typeof body.details === 'string' ? body.details.slice(0, 400) : '';
         const chromaKey = body.chromaKey === 'green' ? 'green' : 'magenta';
@@ -581,7 +619,17 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const campaignId = campaignOf(body);
         if (!campaignId) {
             const target = cleanTarget(body.target);
-            return enqueueLibrary(root, target, faces, { details, chromaKey, cutout });
+            if (preview) {
+                const sorted = [...faces].sort((a, b) => Number(b === 'neutral') - Number(a === 'neutral'));
+                const directories = directoriesOf(root);
+                const list = [];
+                for (const expression of sorted) {
+                    list.push({ expression, prepared: await prepareLibraryJob(root, { target, expression, details, chromaKey, cutout, directories }, draft) });
+                }
+                return list;
+            }
+            const queued = enqueueLibrary(root, target, faces, { details, chromaKey, cutout, prompts });
+            return key ? remember(key, queued) : queued;
         }
         assertCampaignId(campaignId);
         const base = cleanBase(body.target?.base);
@@ -609,10 +657,57 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             cutout,
             ...(referenceSource ? { useReference: true, referenceSource } : {}),
         };
-        return generateCampaignArtAsset(accountRoot, campaignId, request, {
+        const result = await generateCampaignArtAsset(accountRoot, campaignId, request, {
             chainReference: base !== 'gm' || hasNeutral || faces.includes('neutral'),
             library: lib,
+            prompts,
+            preview,
+            draft,
         });
+        return key && !preview ? remember(key, result) : result;
+    }
+
+    const roleWord = body => (body.target?.base ? (body.target.base === 'pc' ? 'Persona' : body.target.base === 'gm' ? 'Game Master' : 'character')
+        : ({ persona: 'Persona', gm: 'Game Master', character: 'character', foe: 'foe' })[body.target?.kind] || 'character');
+
+    /**
+     * The exact prompts a Workshop request would send, built by the same code as
+     * a real drawing. 'draft' asks the image Text AI once for the whole batch;
+     * nothing is drawn and no image provider is called here.
+     */
+    async function preview(accountRoot, body = {}) {
+        const root = await ready(accountRoot);
+        const directories = directoriesOf(root);
+        const settings = qigSettingsOf(directories, qigOverride()?.settings ?? null);
+        const status = getQigStatus({ directories, settingsOverride: qigOverride()?.settings ?? null });
+        const limits = promptLimitsFor(settings);
+        const requestId = typeof body.requestId === 'string' ? body.requestId.slice(0, 80) : '';
+        const key = requestId && `${root}|preview|${requestId}`;
+        if (key && answered.has(key)) return { ...answered.get(key), idempotent: true };
+        let draft = null;
+        if (body.mode === 'draft') {
+            const cues = combineArtCues(typeof body.details === 'string' ? body.details.slice(0, 400) : '', artInstructions(root));
+            draft = await draftArt(directories, settings, {
+                cues, role: roleWord(body), faces: cleanFaces(body.expressions), provider: status.provider || '', promptLimit: limits?.prompt ?? null,
+            });
+        }
+        const list = await generate(accountRoot, { ...body, requestId: '' }, { preview: true, draft });
+        const result = {
+            faces: list.map(({ expression, prepared }) => ({
+                expression,
+                prompt: prepared.promptSpec.prompt,
+                negative: prepared.promptSpec.negative,
+                fit: prepared.promptSpec.fit ?? null,
+                reference: Boolean(prepared.editReference),
+            })),
+            limits: limits ?? null,
+            provider: status.provider || '',
+            model: status.model || '',
+            textOnly: !status.supportsEditing,
+            promptHelper: status.provider === 'pixai' && settings.pixaiPromptHelper && settings.pixaiPromptHelper !== 'disable' ? String(settings.pixaiPromptHelper) : '',
+            draft: draft ? { label: draft.label, requests: draft.requests, maxTokens: draft.maxTokens } : null,
+        };
+        return key ? remember(key, result) : result;
     }
 
     /** Every Library and campaign drawing, newest attempt per face, with batch pauses shown on the drawing face too. */
@@ -651,7 +746,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             if (failed.length) {
                 const first = failed[0];
                 return enqueueLibrary(root, first.target, failed.map(job => job.expression), {
-                    details: first.details, chromaKey: first.chromaKey, cutout: first.cutout,
+                    details: first.details, chromaKey: first.chromaKey, cutout: first.cutout, prompts: first.prompts,
                 }, groupId);
             }
             return { accepted: true, groupId, jobs: [] };
@@ -892,5 +987,5 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         return readLibraryObject(root, assetId);
     }
 
-    return Object.freeze({ roster, generate, jobs, control, upload, clear, library, copyOnBegin, autoSave, libraryAsset, exportPlan });
+    return Object.freeze({ roster, generate: (accountRoot, body) => generate(accountRoot, body), preview, jobs, control, upload, clear, library, copyOnBegin, autoSave, libraryAsset, exportPlan });
 }

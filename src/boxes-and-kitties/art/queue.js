@@ -696,6 +696,27 @@ export function createCampaignArtQueue({
         };
     }
 
+    // The exact prompts an expression pack would send, without queuing or charging anything.
+    function previewExpressionPack({ root, directories = null, campaignId, payload = {}, expressions = [], settingsOverride = null } = {}) {
+        const faces = validatePersonaExpressionPack({ slot: payload.slot, kind: payload.kind, expressions });
+        faces.sort((a, b) => Number(b === 'neutral') - Number(a === 'neutral'));
+        const base = expressionPackBase(payload.slot);
+        return faces.map(expr => ({
+            expression: expr,
+            prepared: prepareCampaignQigRequest({
+                root,
+                directories,
+                campaignId,
+                ...payload,
+                slot: packFaceSlot(base, expr),
+                expression: expr,
+                auto: false,
+                settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
+                getArtInstructions: () => getArtInstructions?.(root) ?? '',
+            }),
+        }));
+    }
+
     async function enqueueExpressionPack({
         root,
         directories = null,
@@ -734,6 +755,7 @@ export function createCampaignArtQueue({
             auto: false,
             settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
             getArtInstructions: () => getArtInstructions?.(root) ?? '',
+            promptOverride: payload.prompts?.[expr] ?? null,
         });
         const planned = await withCampaignLock(root, campaignId, () => {
             if (isFenced?.(root, campaignId)) {
@@ -1567,6 +1589,7 @@ export function createCampaignArtQueue({
     }
 
     return Object.freeze({
+        previewExpressionPack,
         enqueue,
         enqueueExpressionPack,
         controlGroup,

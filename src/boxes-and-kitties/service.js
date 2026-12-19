@@ -66,6 +66,7 @@ import {
 } from './art/qig.js';
 import { createCampaignArtQueue, hasMatchedBackdrop } from './art/queue.js';
 import { cleanSpriteChoice, createWorkshop } from './workshop.js';
+import { draftArtDirection, draftProfileOf } from './art/draft.js';
 import { libraryKey, personaNoteOutfit, readLibrary } from './art/library.js';
 import { formatStagePropText } from './stage-prop-html.js';
 import {
@@ -419,6 +420,23 @@ const workshop = createWorkshop({
     directoriesOf: root => accountDirectories.get(root) ?? null,
     qigOverride: () => qigOverride,
     artInstructions: root => readSettings(root).values?.artInstructions ?? '',
+    draftArt: async (directories, settings, input) => {
+        const modules = await generationModules();
+        const labelOf = binding => {
+            try {
+                return connectionLabel(modules.profiles.resolveGenerationProfile(directories, binding));
+            } catch {
+                return '';
+            }
+        };
+        return draftArtDirection({ modules, directories, settings, input, labelOf });
+    },
+    draftLabel: (directories, settings) => {
+        const choice = draftProfileOf(settings);
+        if (!choice) return null;
+        const profile = directories ? savedProfiles(accountSettings(directories)).find(item => item.id === choice.profileId) : null;
+        return connectionLabel({ profile: profile ?? {} }) || sanitiseText(String(profile?.name || choice.profileId)).slice(0, 80);
+    },
 });
 
 function scheduleAutoArtCheck(root, id) {
@@ -6545,6 +6563,7 @@ export async function readCampaignArtAsset(accountRoot, id, assetId) {
 export const workshopRoster = (accountRoot, query) => workshop.roster(accountRoot, query);
 export const workshopExport = (accountRoot, query) => workshop.exportPlan(accountRoot, query);
 export const workshopGenerate = (accountRoot, body) => workshop.generate(accountRoot, body);
+export const workshopPreview = (accountRoot, body) => workshop.preview(accountRoot, body);
 export const workshopJobs = (accountRoot, query) => workshop.jobs(accountRoot, query);
 export const workshopControl = (accountRoot, body) => workshop.control(accountRoot, body);
 export const workshopUpload = (accountRoot, body) => workshop.upload(accountRoot, body);
@@ -6611,7 +6630,20 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         autoAssign: body?.autoAssign !== undefined ? Boolean(body.autoAssign) : (purpose !== 'gm-outfit'),
         chainReference: Boolean(options.chainReference),
         library: options.library ?? null,
+        prompts: options.prompts ?? null,
+        draft: options.draft ?? null,
     };
+
+    if (options.preview && body?.expressions !== undefined) {
+        return artQueue.previewExpressionPack({
+            root,
+            directories,
+            campaignId: id,
+            payload,
+            expressions: body.expressions,
+            settingsOverride: options.settingsOverride ?? qigOverride?.settings ?? null,
+        });
+    }
 
     if (body?.expressions !== undefined) {
         let autoLimit = BK_AUTO_ART_MAX;

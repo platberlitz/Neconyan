@@ -1,5 +1,6 @@
 import { getPixaiModelFamily } from '../../../public/scripts/extensions/quick-image-gen/lib/pixai.js';
 import { ART_INSTRUCTIONS_MAX_CHARS } from '../rules/constants.js';
+import { StoreError } from '../store/paths.js';
 
 // Fits Workshop art cues, appearance data and negatives into what the image
 // provider accepts, so the player's own cues are never the part that is lost.
@@ -97,4 +98,28 @@ export function assemblePrompt({ before = [], details = '', wrap = text => text,
     const squeezed = `${details.slice(0, headLen).trim()} ... ${details.slice(details.length - tailLen).trim()}`;
     fit.appearanceKeptChars = squeezed.length;
     return { prompt: join(wrap(squeezed)), fit };
+}
+
+export const DRAFT_POSITIVE_MAX_CHARS = 600;
+export const DRAFT_NEGATIVE_MAX_CHARS = 400;
+
+/** The Text AI's art direction, kept on its own line after the player's own cues. */
+export function draftLine(draft) {
+    const text = flat(draft?.positive, DRAFT_POSITIVE_MAX_CHARS);
+    return text ? `Art direction drafted from those cues: ${ended(text)}` : '';
+}
+
+/**
+ * The approved final prompt replaces the built one word for word. Text over
+ * the provider's limit is refused, never cut short.
+ */
+export function applyPromptOverride(spec, override, limits) {
+    if (!override) return spec;
+    const prompt = String(override.prompt ?? '').trim();
+    const negative = String(override.negative ?? '').trim();
+    if (!prompt) throw new StoreError(400, 'prompt_empty', 'The approved prompt is empty.');
+    if (prompt.length > (limits?.prompt || 20000) || negative.length > (limits?.negative || 8000)) {
+        throw new StoreError(400, 'prompt_too_long', 'That prompt is longer than this image provider accepts. Shorten it and try again.');
+    }
+    return { prompt, negative, fit: { ...spec?.fit, approved: true, edited: prompt !== spec?.prompt || negative !== spec?.negative } };
 }

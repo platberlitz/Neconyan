@@ -228,6 +228,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /workshop/generate',
         'POST /workshop/jobs/control',
         'POST /workshop/library',
+        'POST /workshop/preview',
         'POST /workshop/upload',
         'PUT /audio/assignments',
         'PUT /audio/library',
