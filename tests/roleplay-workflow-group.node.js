@@ -20,6 +20,7 @@ const { markRoleplayAgentsFailed, markRoleplayAgentsRefused, requestRoleplayAgen
 const { enableMewmoryHiding, rememberSavedChat } = await import('./mewmory-hiding-fixture.js');
 const { putRecord, validateRecord } = await import('../src/mewmory/core.js');
 const { mutateState } = await import('../src/mewmory/store.js');
+const { buildNarratorReminder } = await import('../public/scripts/group-chat-roles.js');
 
 const controls = { prompts: [{ identifier: 'main', role: 'system', content: '', system_prompt: true },
     { identifier: 'chatHistory', marker: true, system_prompt: true }],
@@ -724,8 +725,9 @@ test('a server Narrator turn writes as the Narrator and every speaker after it s
     await f.completeCandidate(1, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova shakes off the rain.',
         check: options => { novaPrompt = promptOf(options); } }, count);
     assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
-    assert.ok(narratorPrompt.includes('[Narrator / GM: describe the setting, consequences and supporting characters.'), narratorPrompt);
-    assert.ok(narratorPrompt.includes('Never decide User\'s words, thoughts or actions.'), narratorPrompt);
+    const pageReminder = buildNarratorReminder('User');
+    assert.ok(pageReminder.startsWith('[Narrator / GM: describe the setting, consequences and supporting characters.'), pageReminder);
+    assert.equal(narratorPrompt.split(pageReminder).length - 1, 1, narratorPrompt);
     assert.ok(!novaPrompt.includes('[Narrator / GM:'), novaPrompt);
     assert.deepEqual(f.records().slice(4).map(record => [record.original_avatar, record.mes]), [
         ['Other.png', 'Rain drums on the observatory dome.'], ['Nova.png', 'Nova shakes off the rain.'],
