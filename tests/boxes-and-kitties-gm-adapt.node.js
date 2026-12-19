@@ -140,8 +140,11 @@ test('only the description fields are taken from a card', () => {
     assert.equal(v1.name, 'Old');
     assert.doesNotMatch(JSON.stringify(v1), MARKER);
     const long = extractCardFields(cardJson({ description: 'a'.repeat(5000), mes_example: 'b'.repeat(5000) }));
-    assert.equal(long.description.length, 2000);
-    assert.equal(long.examples.length, 2000);
+    // Card text is read whole now; only the name stays bounded.
+    assert.equal(long.description.length, 5000);
+    assert.equal(long.examples.length, 5000);
+    const evidence = cardEvidence(extractCardFields(cardJson({ personality: `${'Patient and wry. '.repeat(200)}PERSONALITY-TAIL` })));
+    assert.match(evidence.find(entry => entry.field === 'personality').text, /PERSONALITY-TAIL$/);
 });
 
 test('the Neconyan assistant and the Home character cannot run a table', async (t) => {

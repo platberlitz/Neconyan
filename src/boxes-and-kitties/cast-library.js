@@ -14,8 +14,7 @@ const DEFAULT_LIMIT = 48;
 const MAX_LIMIT = 100;
 const TAG_LIMIT = 12;
 const TAG_CHARS = 40;
-const CAST_DESCRIPTION_CHARS = 2000;
-const CAST_PERSONALITY_CHARS = 1000;
+// A voice sample is one quoted line picked from the card, not the card itself.
 const CAST_VOICE_CHARS = 240;
 
 const indexCache = new Map();
@@ -285,10 +284,11 @@ function pickShortVoiceSample(fields, name) {
 export async function readSafeCastCard(directories, avatar) {
     const parsed = await readCard(directories, avatar);
     const name = cleanField(parsed.fields.name, 100) || 'Invited Guest';
-    const rawDescription = cleanField(parsed.fields.description, CAST_DESCRIPTION_CHARS, name);
-    const rawPersonality = cleanField(parsed.fields.personality, CAST_PERSONALITY_CHARS, name);
-    const description = promptLikeScore(rawDescription) >= 0.7 ? capAtSentence(rawDescription, 400) : rawDescription;
-    const personality = promptLikeScore(rawPersonality) >= 0.7 ? '' : rawPersonality;
+    // Description and personality freeze whole. The sanitiser drops real
+    // instruction lines; claims such as 'cannot die' stay as description,
+    // because the rules decide outcomes and the text is sent as data.
+    const description = cleanField(parsed.fields.description, Infinity, name);
+    const personality = cleanField(parsed.fields.personality, Infinity, name);
     const voiceSample = pickShortVoiceSample(parsed.fields, name);
     const portrait = await stripPngTextChunks(parsed.bytes);
     if (!portrait) {

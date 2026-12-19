@@ -517,7 +517,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         ? selectPromptGuests(cast, state, { sceneText: sceneLine, recentText })
         : null;
     const mainAliases = {};
-    for (const guest of [...sceneCast.required, ...(guests?.focused ?? [])]) {
+    for (const guest of [...sceneCast.required, ...(guests?.focused ?? []), ...(guests?.secondary ?? [])]) {
         if (!speakers[guest.id]) {
             speakers[guest.id] = { alive: true };
             names[guest.id] = guest.name;

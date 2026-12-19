@@ -24,13 +24,16 @@ const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 const API_ROOT = 'api/boxes-and-kitties/gms';
 
 /** The only card fields a GM is built from, with their caps. */
+// Card text is read whole (Purrsist 8eb4fb1b); only the name has a bound.
+// Real instruction lines are still dropped by the sanitiser, and the
+// compiler wraps every field as untrusted data.
 export const CARD_FIELDS = Object.freeze({
     name: 100,
-    description: 2000,
-    personality: 1000,
-    first_mes: 1500,
-    mes_example: 2000,
-    creator_notes: 500,
+    description: Infinity,
+    personality: Infinity,
+    first_mes: Infinity,
+    mes_example: Infinity,
+    creator_notes: Infinity,
 });
 const TAG_LIMIT = 12;
 const TAG_CHARS = 40;
@@ -133,11 +136,11 @@ export function cardEvidence(fields) {
     const name = cleanField(fields.name, 100) || 'the Game Master';
     const entries = [
         ['name', name, 100],
-        ['description', fields.description, 1500],
-        ['personality', fields.personality, 800],
-        ['first message', fields.firstMessage, 1500],
-        ['examples', fields.examples, 1500],
-        ['creator notes', fields.creatorNotes, 500],
+        ['description', fields.description, Infinity],
+        ['personality', fields.personality, Infinity],
+        ['first message', fields.firstMessage, Infinity],
+        ['examples', fields.examples, Infinity],
+        ['creator notes', fields.creatorNotes, Infinity],
         ['tags', (fields.tags ?? []).join(', '), 400],
     ];
     return entries

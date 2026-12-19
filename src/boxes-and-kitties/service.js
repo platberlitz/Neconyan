@@ -1143,7 +1143,7 @@ const FITTED_WORDS = Object.freeze({
     'recent-turn': count => (count === 1 ? 'the oldest recent turn' : `the ${count} oldest recent turns`),
     lore: count => (count === 1 ? 'the lowest-ranked lorebook entry' : `the ${count} lowest-ranked lorebook entries`),
     web: count => (count === 1 ? 'one web result' : `${count} web results`),
-    guests: () => 'the guest character notes',
+    guests: count => (count === 1 ? 'the sheet of the lowest-ranked invited guest' : `the ${count} lowest-ranked invited guests' sheets`),
 });
 
 /**

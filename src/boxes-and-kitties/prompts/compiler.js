@@ -409,9 +409,19 @@ export function compilePrompt(input) {
     const freeActionText = freeAction ? freeActionBlock(freeAction) : '';
     const calloutText = callout ? calloutBlock(callout, gm) : '';
     const voice = table.voice ? voiceBlock(gm, campaign?.frozen?.genre ?? campaign?.frozen?.genreId ?? null, style, prefixMode) : null;
-    const guestSliceText = typeof guests === 'string'
-        ? guests.trim()
-        : (guests && typeof guests.text === 'string' ? guests.text.trim() : '');
+    const guestEntries = guests && Array.isArray(guests.entries) ? guests.entries : null;
+    const guestTextFor = kept => {
+        if (typeof guests === 'string') return guests.trim();
+        if (!guestEntries) return guests && typeof guests.text === 'string' ? guests.text.trim() : '';
+        if (kept >= guestEntries.length) return guests.text.trim();
+        const left = guestEntries.length - kept;
+        return [
+            guests.header,
+            ...guestEntries.slice(0, kept).map(entry => entry.text),
+            `(${left} invited ${left === 1 ? 'guest was' : 'guests were'} left out to fit this model's context window.)`,
+        ].filter(Boolean).join('\n');
+    };
+    const guestSliceText = guestTextFor(guestEntries ? guestEntries.length : 0);
     const guestNames = guests && (Array.isArray(guests.focused) || Array.isArray(guests.starters))
         ? [
             ...(Array.isArray(guests.starters) ? guests.starters : []),
@@ -435,6 +445,7 @@ export function compilePrompt(input) {
     const trimmed = [];
     let evidenceKept = [...allEvidence];
     let guestsOn = Boolean(table.world === 'full' && guestSliceText);
+    let guestsKept = guestEntries ? guestEntries.length : 0;
     let recentDropped = 0;
     let storyDropped = 0;
     const storyTotal = historySlice === 'full' ? storyPieces(history).length : 0;
@@ -495,7 +506,7 @@ export function compilePrompt(input) {
             { id: 'L3-story', text: historyParts.summary },
             { id: 'L3-recent', text: historyParts.recent },
             { id: 'L4', text: evidenceBlock(evidenceKept) },
-            { id: 'L3c', text: guestsOn ? guestSliceText : '' },
+            { id: 'L3c', text: guestsOn ? guestTextFor(guestsKept) : '' },
             { id: 'L3-scene', text: historyParts.scene },
             { id: 'L2', text: truth.join('\n\n') },
             { id: 'L2b', text: spokenText },
@@ -533,9 +544,15 @@ export function compilePrompt(input) {
             return true;
         },
         () => {
+            // The lowest-ranked guest goes first, one sheet at a time; main
+            // characters rank first, so they are the last to go.
             if (!guestsOn) return false;
-            guestsOn = false;
             trimmed.push('guests');
+            if (guestEntries && guestsKept > 1) {
+                guestsKept -= 1;
+                return true;
+            }
+            guestsOn = false;
             return true;
         },
         () => {
