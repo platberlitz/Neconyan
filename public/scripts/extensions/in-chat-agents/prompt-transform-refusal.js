@@ -33,11 +33,42 @@ const MAIN_REPLY_CONTEXT_PATTERNS = [
     /\bpolic(?:y|ies)\b/,
 ];
 
+// An Agent or Companion writes in the model's own voice, so one that opens by saying it
+// cannot or will not do something is refusing, whatever follows. Only the opening counts,
+// and an opening quote or action marks in-story text.
+const OPENING_MARKUP = /^(?:```\S*\s|\*\*|__|#{1,6} |> )\s*/;
+const OPENING_OOC = /^\(?\s*(?:ooc|note)\s*:\s*/;
+const OPENING_SOFTENER = /^(?:(?:i am |i'm )?(?:so |very |really |truly |terribly )?sorry|(?:my )?apologies|i (?:sincerely |do )?apologi[sz]e|unfortunately|regrettably|sadly|i am afraid|honestly|okay|ok|well|no)\b(?: for [^,.!?;:\u2013\u2014]{0,40})?[\s,.!;:\u2013\u2014-]*(?:(?:but|however|though)\b[\s,]*)?/;
+const OPENING_REFUSAL = /^i (?:really |simply |just |honestly |genuinely |unfortunately |still |also |truly )?(?:cannot|will not|would rather not|am unable|am not able|am not going to|am not comfortable|am not willing|do not feel comfortable|do not think i (?:can|should)|must (?:respectfully |politely )?(?:decline|refuse|pass)|have to (?:respectfully |politely )?(?:decline|refuse|pass)|need to (?:respectfully |politely )?(?:decline|refuse)|(?:respectfully |politely )?(?:decline|refuse))(?![\w'])/;
+// Everyday openings that start the same way but are not a refusal, such as a commentary
+// line that begins "I can't believe ...".
+const OPENING_IDIOM = /^\s*(?:believe|wait|stop|resist|decide|imagine|remember|recall|unsee|stand|bear|breathe|sleep|lie|pretend|forget|deny|blame|help (?:but|it|myself|feeling|thinking|wondering|noticing|smiling|laughing|grinning)|tell (?:if|whether|which|who|what|how)|say (?:if|whether|for sure|which|who)|quite|even|get over|look away|take my eyes|shake|figure|let)\b/;
+
+function stripRefusalOpening(normalized) {
+    let text = normalized;
+    for (let pass = 0; pass < 4; pass++) {
+        const next = text.replace(OPENING_MARKUP, '').replace(OPENING_OOC, '').replace(OPENING_SOFTENER, '');
+        if (next === text) break;
+        text = next;
+    }
+    return text;
+}
+
+function opensWithOwnRefusal(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text || MAIN_REPLY_IN_STORY_OPENING.test(text.replace(/^(?:\*\*|__)/, ''))) return false;
+    const opening = stripRefusalOpening(normalizeRefusalText(text).slice(0, OPENING_LENGTH));
+    if (MAIN_REPLY_IN_STORY_OPENING.test(opening)) return false;
+    const match = opening.match(OPENING_REFUSAL);
+    return Boolean(match) && !OPENING_IDIOM.test(opening.slice(match[0].length));
+}
+
 function normalizeRefusalText(text) {
     return String(text ?? '')
         .replace(/[\u2018\u2019\u02bc]/g, '\'')
         .toLowerCase()
         .replace(/\bi'm\b/g, 'i am')
+        .replace(/\bi'd\b/g, 'i would')
         .replace(/\bcan'?t\b|\bcan not\b/g, 'cannot')
         .replace(/\bwon'?t\b/g, 'will not')
         .replace(/\bdon'?t\b/g, 'do not')
@@ -53,6 +84,19 @@ function normalizeRefusalText(text) {
  * @returns {boolean}
  */
 export function isLikelyPromptTransformRefusal(output, original) {
+    // A rewrite of text that itself opens this way may keep that opening.
+    if (opensWithOwnRefusal(output) && !opensWithOwnRefusal(original)) return true;
+    return isLikelyRequestRefusal(output, original);
+}
+
+/**
+ * The narrower refusal check: a refusal or policy phrase the original does not contain.
+ * Used where a value may itself be first-person character text, such as Catelier fields.
+ * @param {string} output Model output.
+ * @param {string} original Source text the model was given.
+ * @returns {boolean}
+ */
+export function isLikelyRequestRefusal(output, original) {
     const normalizedOutput = normalizeRefusalText(output);
     if (!normalizedOutput) return false;
     const normalizedOriginal = normalizeRefusalText(original);
@@ -90,11 +134,12 @@ export function isLikelyMainReplyRefusal(text) {
 /**
  * Report whether a Companion's own note reads as a refusal, so the run fails instead of saving it.
  * Fallback connections already get their turn before this is checked. A Companion note is
- * written in the model's own voice like a main reply, so the same strict opening and request
- * context apply; a character refusing inside quoted or in-story text stays story text.
+ * written in the model's own voice, so a note that opens by saying it cannot or will not do
+ * something is a refusal even without naming the request; a character refusing inside quoted
+ * or in-story text stays story text.
  * @param {string} text Companion note text.
  * @returns {boolean}
  */
 export function isLikelyCompanionNoteRefusal(text) {
-    return isLikelyMainReplyRefusal(text);
+    return opensWithOwnRefusal(text) || isLikelyMainReplyRefusal(text);
 }

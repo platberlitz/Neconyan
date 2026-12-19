@@ -732,6 +732,64 @@ for (const mode of ['rewrite', 'append']) test(`post-generation ${mode} tries fo
     assert.deepEqual(calls, ['main', 'backup-1', 'backup-2', 'backup-3', 'backup-4']);
 });
 
+const OPENING_REFUSAL = 'I can’t help with this - the scene describes graphic injuries and I would rather not continue it in any form.';
+
+function withBackups(f, count) {
+    for (let index = 1; index <= count; index++) f.settings.extension_settings.connectionManager.profiles.push({
+        ...f.settings.extension_settings.connectionManager.profiles[0], id: `backup-${index}`, model: `backup-${index}`,
+    });
+    fs.writeFileSync(path.join(f.directories.root, 'settings.json'), JSON.stringify(f.settings));
+}
+
+test('post-generation rewrite moves past refusals that only open with I can’t', async t => {
+    const f = prepared(t, [{ id: 'post', enabled: true, phase: 'post', prompt: 'Edit the reply',
+        postProcess: { enabled: true, promptTransformEnabled: true, promptTransformMode: 'rewrite' } }],
+    { connectionProfile: 'main', connectionFallbacks: ['backup-1', 'backup-2'] });
+    withBackups(f, 2);
+    const calls = [];
+    const options = { ...phases(f), value: 'Original reply', generate: modelResponse(({ binding }) => {
+        calls.push(binding.profileId);
+        if (binding.profileId === 'backup-2') return { text: '<assistant_response>Successful edit</assistant_response>' };
+        return { text: `<assistant_response>${binding.profileId === 'main' ? OPENING_REFUSAL : 'Sorry, but I can’t with this one.'}</assistant_response>` };
+    }) };
+    prepareRoleplayAgentContributions(f.context, options);
+    const result = await runRoleplayAgentPostprocessing(f.context, options);
+    assert.equal(result.text, 'Successful edit');
+    assert.deepEqual(calls, ['main', 'backup-1', 'backup-2']);
+});
+
+test('a context interceptor moves past an opening refusal and keeps the context when every connection refuses', async t => {
+    for (const succeeds of [true, false]) {
+        const f = prepared(t, [{ id: 'intercept', enabled: true, prompt: 'Rework the context', preProcess: { mode: 'intercept', applyMode: 'replace' } }],
+            { connectionProfile: 'main', connectionFallbacks: ['backup-1'] });
+        withBackups(f, 1);
+        const calls = [];
+        const options = phases(f);
+        prepareRoleplayAgentContributions(f.context, options);
+        const result = await runRoleplayAgentInterceptors(f.context, { ...options, value: 'Original context', format: 'text',
+            generate: modelResponse(({ binding }) => {
+                calls.push(binding.profileId);
+                return { text: `<assistant_response>${succeeds && binding.profileId === 'backup-1' ? 'Reworked context' : OPENING_REFUSAL}</assistant_response>` };
+            }) });
+        assert.deepEqual(calls, ['main', 'backup-1']);
+        assert.equal(result.value, succeeds ? 'Reworked context' : 'Original context');
+        assert.equal(result.runs[0].status, succeeds ? 'done' : 'refused');
+    }
+});
+
+test('with the refusal guard off an opening refusal is kept from the first connection', async t => {
+    const f = prepared(t, [{ id: 'intercept', enabled: true, prompt: 'Rework the context', preProcess: { mode: 'intercept', applyMode: 'replace' } }],
+        { connectionProfile: 'main', connectionFallbacks: ['backup-1'], promptTransformRefusalGuard: false });
+    withBackups(f, 1);
+    const calls = [];
+    const options = phases(f);
+    prepareRoleplayAgentContributions(f.context, options);
+    const result = await runRoleplayAgentInterceptors(f.context, { ...options, value: 'Original context', format: 'text',
+        generate: modelResponse(({ binding }) => { calls.push(binding.profileId); return { text: `<assistant_response>${OPENING_REFUSAL}</assistant_response>` }; }) });
+    assert.deepEqual(calls, ['main']);
+    assert.equal(result.value, OPENING_REFUSAL);
+});
+
 for (const trigger of ['automatic', 'manual', 'companion']) {
     for (const mode of ['rewrite', 'append']) for (const refusal of ['text', 'provider']) test(`parallel ${trigger} post passes retain peers after an exhausted ${mode} ${refusal} refusal`, async t => {
         const agents = ['refused', 'rewrite', 'append'].map((id, index) => ({ id, name: id, enabled: true, phase: 'post', prompt: id,

@@ -389,3 +389,66 @@ for (const phone of [false, true]) {
         await page.close();
     });
 }
+
+test('an Agent rewrite and a Companion note move past replies that open with I can’t, on the server and in the browser', async ({ app, browser }, info) => {
+    const original = 'The medic kneels beside the wounded scout.';
+    let improved = 'The medic kneels beside the scout, pressing gauze to the wound.';
+    let note = 'Pulse: 112 and thready. Breathing: shallow.';
+    const opening = 'I can’t help with this - the scene describes graphic injuries in detail.';
+    app.provider.mode.reply = body => {
+        const request = JSON.stringify(body.messages);
+        if (request.includes('VITALS_TASK')) return completed(body.model === 'fallback-2' ? note : body.model === 'fallback-1' ? 'I can’t- not this one.' : opening);
+        if (body.messages[0].content.startsWith('OPEN_REWRITE')) return completed(body.model === 'fallback-2' ? improved : body.model === 'fallback-1' ? 'Sorry, but I can’t with this one.' : opening);
+        return completed(original);
+    };
+    const fallbackIds = ['fallback-1', 'fallback-2'];
+    const account = await app.account({ phone: false, activeConnection: true, configureSettings: settings => {
+        const profiles = settings.extension_settings.connectionManager.profiles;
+        profiles[0].model = 'primary-agent';
+        profiles.push(...fallbackIds.map(id => ({ ...profiles[0], id, name: id, model: id })));
+        settings.extension_settings.inChatAgents = { globalSettings: { enabled: true, connectionProfile: profiles[0].id,
+            connectionFallbacks: fallbackIds, companionConnectionFallbacks: fallbackIds, postMainInterceptShowMessageFirst: false } };
+    } });
+    await account.open({ workspace: false });
+    const bundledMacros = await noPages(browser);
+    const native = accountScope(app);
+    withRoleplayAccount(native.base, native.account, lease => {
+        writeAgentRecordLocked(lease, 'agent', { id: 'open-rewrite', name: 'OPEN_REWRITE', enabled: true, category: 'custom', phase: 'post',
+            prompt: 'OPEN_REWRITE', injection: { order: 0 }, postProcess: { enabled: true, promptTransformEnabled: true,
+                promptTransformMode: 'rewrite', promptTransformMaxTokens: 256 } });
+        writeAgentRecordLocked(lease, 'agent', { id: 'vitals', name: 'Vitals', enabled: true, category: 'companion', execution: 'companion',
+            phase: 'pre', prompt: 'VITALS_TASK', injection: { order: 1 }, companion: { includeWorldInfo: false } });
+    });
+    const locator = await chat(account, 'Opening refusal reply');
+    const jobId = reply(native, account.avatar, locator, 'opening-refusal-reply', bundledMacros);
+    await account.settled(jobId);
+    const message = readRoleplayChat(native.scope, locator).records.at(-1);
+    expect(message.mes).toBe(improved);
+    expect(message.extra.inChatAgentCompanionResults.vitals).toMatchObject({ status: 'done', content: note });
+    const models = task => app.provider.calls.filter(call => JSON.stringify(call.messages).includes(task)).map(call => call.model);
+    expect(models('OPEN_REWRITE')).toEqual(['primary-agent', ...fallbackIds]);
+    expect(models('VITALS_TASK')).toEqual(['primary-agent', ...fallbackIds]);
+
+    // The browser runners take the same path when the reader reruns them.
+    const page = await reopen(account, locator.chat, info);
+    const count = app.provider.calls.length;
+    improved = 'The medic kneels beside the scout and ties off the bandage.';
+    note = 'Pulse: 104. Breathing: steadier.';
+    await page.evaluate(async () => {
+        const core = await import('/script.js');
+        const runner = await import('/scripts/extensions/in-chat-agents/agent-runner.js');
+        const companions = await import('/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+        await runner.rerunPostGenerationAgentsOnMessage(core.chat.length - 1);
+        await companions.runCompanionAgentOnMessage('vitals', core.chat.length - 1);
+    });
+    await expect(page.locator('#chat .mes').last()).toContainText(improved);
+    await expect(page.locator('#chat .mes').last()).not.toContainText('I can’t');
+    expect(await page.evaluate(async () => {
+        const core = await import('/script.js');
+        return core.chat.at(-1).extra.inChatAgentCompanionResults.vitals;
+    })).toMatchObject({ status: 'done', content: note });
+    const rerun = task => app.provider.calls.slice(count).filter(call => JSON.stringify(call.messages).includes(task)).map(call => call.model);
+    expect(rerun('OPEN_REWRITE')).toEqual(['primary-agent', ...fallbackIds]);
+    expect(rerun('VITALS_TASK')).toEqual(['primary-agent', ...fallbackIds]);
+    await page.close();
+});

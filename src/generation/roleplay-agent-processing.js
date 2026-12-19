@@ -274,7 +274,9 @@ async function modelRun(context, options, agent, text, name, intercept = false, 
     const characterContext = characterContextFor(agent, snapshot, generationType, intercept, isNote || options.thinkingRecovery || options.synthesisMessages);
     const isRefusal = output => snapshot.agents.refusalGuard !== false && isLikelyPromptTransformRefusal(unwrap(output), text);
     const result = await runAgentModelStep(context, { base, account: snapshot.account, name,
-        ...(postTransform ? { fallbackOnRefusal: true, isEmptyOutput: output => !unwrap(output), acceptOutput: output => !isRefusal(output) } : {}),
+        // A refused attempt moves to the next fallback connection in every Agent phase; the last refusal keeps the original text.
+        fallbackOnRefusal: true, acceptOutput: output => !isRefusal(output),
+        ...(postTransform ? { isEmptyOutput: output => !unwrap(output) } : {}),
         diagnostic: { id: agent.id, sourceTemplateId: agent.sourceTemplateId, synthesis: Boolean(options.synthesisMessages),
             phase: options.synthesisMessages ? 'synthesis' : name.includes(':repair:') ? 'repair' : intercept && agent.preProcess.interceptTiming !== 'post-main-generation' ? 'pre' : 'post' },
         identity: roleplayHash({ intent: context.job.intent, agent: snapshot.agents.agents.find(item => item.id === agent.id), text, intercept, format, generationType,
