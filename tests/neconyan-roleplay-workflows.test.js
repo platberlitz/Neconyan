@@ -2292,7 +2292,7 @@ describe('an image refusal on the solo and group routes', () => {
                 'The chat changed while the reply was being written, so the reply was not saved. Try again.', 'Reply failed'],
             // A file edited outside Neconyan cannot be fixed by trying again.
             [{ state: 'failed', error: { message: 'A protected Roleplay resource changed.', code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'protected-file', status: 409 } },
-                'This chat\'s saved files need recovery. Open Settings → Account &amp; data → Import &amp; Restore → Repair transferred data.', 'Reply failed'],
+                'This chat\'s saved files need recovery. Open Settings → Account & data → Import & Restore → Repair transferred data.', 'Reply failed'],
             [{ state: 'interrupted', error: { message: 'The candidate is not owned by this accepted workflow.', code: 'SOMETHING_NEW', status: 409 } },
                 'The reply could not be finished, and nothing in your chat was changed. Try again.', 'Reply interrupted'],
             // Plain server wording is kept as it is.
