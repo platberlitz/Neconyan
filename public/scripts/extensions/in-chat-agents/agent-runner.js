@@ -22,6 +22,7 @@ import {
 } from '../../../script.js';
 import { extension_settings, getContext } from '../../extensions.js';
 import { resolveActiveAuthorsNote } from '../../authors-note-profiles.js';
+import { groupContextMembers } from '../../group-member-context.js';
 import { getCurrentLocale, t, translate } from '../../i18n.js';
 import { formatLocaleNumber, formatLocaleSlots } from '../../localization-format.js';
 import { eventSource, event_types } from '../../events.js';
@@ -2577,6 +2578,7 @@ function buildBrowserAgentContextMacros(agent, message = null, generationType = 
             groupAvatars: context.groupId
                 ? [message?.original_avatar, ...(Array.isArray(activeGroup?.members) ? activeGroup.members : [])].filter(Boolean)
                 : [],
+            memberAvatars: activeGroup ? groupContextMembers(chat_metadata, activeGroup, [message?.original_avatar].filter(Boolean)) : [],
             personaAvatar: context.userAvatar || '',
             userMessages: (messageIndex >= 0 ? chat.slice(0, messageIndex + 1) : chat).filter(item => item?.is_user).length,
         });
