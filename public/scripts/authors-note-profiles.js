@@ -212,6 +212,14 @@ export function findGroupCharacterNoteEntry(chara, groupId, avatars = [], chatNo
     return null;
 }
 
+/**
+ * Each group member's own Character Author's Note from their solo chats, in member order.
+ */
+export function findGroupMemberNoteEntries(chara, avatars = []) {
+    const unique = [...new Set((Array.isArray(avatars) ? avatars : []).filter(Boolean))];
+    return unique.map(avatar => findCharacterNoteEntry(chara, avatar)).filter(Boolean);
+}
+
 export function isAuthorsNoteActive(interval, userMessages = 0) {
     if (interval === null || interval === undefined || interval === '') {
         return false;
@@ -231,18 +239,30 @@ export function isAuthorsNoteActive(interval, userMessages = 0) {
  * Snapshot of the character and persona notes in effect for one reply, in the shape the server
  * prompt builders validate: `scoped` for the character, `persona` for the persona. `scoped.notes`
  * holds every character note in the mix; snapshots taken before mixes existed hold a single
- * `prompt` and `position` instead.
+ * `prompt` and `position` instead. In groups, `memberEntries` adds each present member's own
+ * enabled note after the group's note, each from the equipped persona's collection.
  */
-export function captureScopedAuthorsNotes(characterEntry, personaEntry, personaAvatar = '') {
+export function captureScopedAuthorsNotes(characterEntry, personaEntry, personaAvatar = '', memberEntries = []) {
     const personaProfile = resolveNoteProfile(personaEntry, personaAvatar);
+    const notesOf = entry => resolveActiveNoteProfiles(entry, personaAvatar).map(profile => ({
+        prompt: profile.prompt,
+        position: profile.position,
+    }));
+    const hasCharacterEntry = characterEntry && typeof characterEntry === 'object';
+    const members = (Array.isArray(memberEntries) ? memberEntries : [])
+        .filter(entry => entry && typeof entry === 'object' && entry.useChara);
+    let scoped = hasCharacterEntry ? { useChara: Boolean(characterEntry.useChara), notes: notesOf(characterEntry) } : null;
+    if (members.length) {
+        scoped = {
+            useChara: true,
+            notes: [
+                ...(scoped?.useChara ? scoped.notes : []),
+                ...members.flatMap(notesOf),
+            ],
+        };
+    }
     return {
-        scoped: characterEntry && typeof characterEntry === 'object' ? {
-            useChara: Boolean(characterEntry.useChara),
-            notes: resolveActiveNoteProfiles(characterEntry, personaAvatar).map(profile => ({
-                prompt: profile.prompt,
-                position: profile.position,
-            })),
-        } : null,
+        scoped,
         persona: personaEntry && personaProfile ? {
             useNote: Boolean(personaEntry.useNote),
             prompt: personaProfile.prompt,
@@ -284,6 +304,7 @@ export function resolveActiveAuthorsNote({
     groupId = '',
     characterAvatar = '',
     groupAvatars = [],
+    memberAvatars = [],
     personaAvatar = '',
     userMessages = 0,
 } = {}) {
@@ -298,7 +319,8 @@ export function resolveActiveAuthorsNote({
         ? findGroupCharacterNoteEntry(settings.chara, groupId, groupAvatars, chatMetadata?.note_chara)
         : findCharacterNoteEntry(settings.chara, characterAvatar);
     const personaEntry = getPersonaNoteEntry(settings.persona, personaAvatar);
-    const { scoped, persona } = captureScopedAuthorsNotes(characterEntry, personaEntry, personaAvatar);
+    const memberEntries = groupId ? findGroupMemberNoteEntries(settings.chara, memberAvatars) : [];
+    const { scoped, persona } = captureScopedAuthorsNotes(characterEntry, personaEntry, personaAvatar, memberEntries);
     const characterNotes = scoped?.useChara
         ? (Array.isArray(scoped.notes) ? scoped.notes : [scoped])
         : [];

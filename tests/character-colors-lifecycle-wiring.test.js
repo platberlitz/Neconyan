@@ -265,4 +265,23 @@ describe('Character Colors central lifecycle cancellation', () => {
         }
     });
 
+    test('colours seeded as a chat opens repaint the lines already in it', async () => {
+        const main = await importMain();
+        const sync = await import('../public/scripts/extensions/third-party/sillytavern-character-colors/src/cast-color-sync.js');
+
+        globalThis.requestAnimationFrame = jest.fn(() => 1);
+        globalThis.cancelAnimationFrame = jest.fn();
+        jest.useFakeTimers();
+        try {
+            main.syncAutomaticRuntime();
+        } finally {
+            jest.useRealTimers();
+            delete globalThis.requestAnimationFrame;
+            delete globalThis.cancelAnimationFrame;
+        }
+
+        expect(sync.seedCastColorsForActiveCard).toHaveBeenCalledTimes(1);
+        expect(sync.seedCastColorsForActiveCard).toHaveBeenCalledWith({ live: true });
+    });
+
 });

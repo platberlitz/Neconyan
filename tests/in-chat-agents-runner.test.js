@@ -3921,6 +3921,20 @@ describe('in-chat agent post-processing runner', () => {
         extensionSettings.note.persona['sam.png'].useNote = true;
         const groupMessages = await companionRunner.buildCompanionPromptMessages(companion, 3);
         expect(groupMessages[1].content).toContain('[Author\'s Note]\nGroup note rule.\nPersona note stays.');
+
+        // Each present, unmuted member adds their own solo note after the group's.
+        contextGroups = [{ id: 'grp-notes', members: ['Mira.png', 'Kit.png', 'Oak.png', 'Nova.png'], disabled_members: ['Oak.png'] }];
+        chatMetadata.group_scene = { away: ['Nova.png'] };
+        extensionSettings.note.chara.push(
+            { name: 'individual:Kit', useChara: true, prompt: 'Kit own rule.', position: 1 },
+            { name: 'individual:Oak', useChara: true, prompt: 'Oak is muted.', position: 1 },
+            { name: 'individual:Nova', useChara: true, prompt: 'Nova is away.', position: 1 },
+        );
+        const memberMessages = await companionRunner.buildCompanionPromptMessages(companion, 3);
+        expect(memberMessages[1].content).toContain('[Author\'s Note]\nGroup note rule.\nKit own rule.\nPersona note stays.');
+        expect(memberMessages[1].content).not.toContain('Oak is muted.');
+        expect(memberMessages[1].content).not.toContain('Nova is away.');
+        delete chatMetadata.group_scene;
     });
 
     test('excludes the rewritten tail message from feedback on swipes', async () => {

@@ -148,7 +148,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         getLinkApiRequestFormat: () => 'openai',
         getRequestHeaders: () => ({}),
         getCharacterCardFields: () => Object.fromEntries(['description', 'personality', 'persona', 'scenario', 'mesExamples', 'system', 'jailbreak', 'charDepthPrompt', 'creatorNotes'].map(key => [key, ''])),
-        getGroupDepthPrompts: () => [], getExtensionPromptRoleByName: () => 0,
+        getGroupDepthPrompts: () => [], getGroupMemberDepthPrompts: () => [], getExtensionPromptRoleByName: () => 0,
         getExcludedCompanionPromptIds: () => new Set(), hasCompanionChatHistoryForHiddenHost: () => false,
         selectCompanionChatHistory: () => [], consolidateCompanionChatHistory: () => ({ host: null, entries: [] }),
         buildCompanionChatHistoryBlocks: () => [], COMPANION_HISTORY_PROMPT_KEY_PREFIX: 'inchat_agent_companion_history_',

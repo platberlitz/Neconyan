@@ -9,6 +9,7 @@ import {
     ensurePersonaNoteLibrary,
     findCharacterNoteEntry,
     findGroupCharacterNoteEntry,
+    findGroupMemberNoteEntries,
     getActiveNoteProfileId,
     getActiveNoteProfileIds,
     getNoteProfiles,
@@ -344,6 +345,68 @@ describe('resolving active Author\'s Notes across chat, character and persona sc
             userMessages: 1,
         })).toBe('Legacy group note');
     });
+
+    test('adds each present member\'s own note from the equipped persona\'s collection', () => {
+        const chara = [
+            { name: 'individual:Kit', useChara: true, prompt: 'Kit solo rule', position: 2 },
+            { name: 'individual:Nova', useChara: false, prompt: 'Nova switched off', position: 1 },
+            {
+                name: 'individual:Mira',
+                useChara: true,
+                perPersona: true,
+                profiles: [{ id: 'shared', name: 'Shared', prompt: 'Mira shared note', position: 1 }],
+                activeProfiles: ['shared'],
+                personaNoteLibraries: {
+                    'sam.png': {
+                        scopeVersion: 1,
+                        profiles: [{ id: 'sam', name: 'Sam', prompt: 'Mira note for Sam', position: 1 }],
+                        activeProfiles: ['sam'],
+                    },
+                },
+            },
+        ];
+        expect(findGroupMemberNoteEntries(chara, ['Kit.png', 'Kit.png', 'Absent.png', 'Mira.png']).map(entry => entry.name))
+            .toEqual(['individual:Kit', 'individual:Mira']);
+
+        const groupNote = { name: 'group:grp-1', useChara: true, prompt: 'Group note', position: 1 };
+        const resolve = (memberAvatars, personaAvatar) => resolveActiveAuthorsNote({
+            chatMetadata: { note_prompt: 'Chat note', note_chara: groupNote },
+            noteSettings: { chara },
+            groupId: 'grp-1',
+            groupAvatars: memberAvatars,
+            memberAvatars,
+            personaAvatar,
+            userMessages: 1,
+        });
+
+        // Group note first, then members in order; before notes, the chat note, then after notes.
+        expect(resolve(['Kit.png', 'Nova.png', 'Mira.png'], 'sam.png')).toBe('Group note\nMira note for Sam\nChat note\nKit solo rule');
+        // Another persona sees an empty collection for Mira, never Sam's note or the shared list.
+        expect(resolve(['Kit.png', 'Nova.png', 'Mira.png'], 'alex.png')).toBe('Group note\nChat note\nKit solo rule');
+        // Away or muted members are left out by the caller.
+        expect(resolve(['Nova.png'], 'sam.png')).toBe('Group note\nChat note');
+        // Solo chats never pick up other characters' notes.
+        expect(resolveActiveAuthorsNote({
+            chatMetadata: { note_prompt: 'Chat note' },
+            noteSettings: { chara },
+            characterAvatar: 'Nova.png',
+            memberAvatars: ['Kit.png'],
+            userMessages: 1,
+        })).toBe('Chat note');
+    });
+
+    test('captures member notes after a switched-off group note', () => {
+        const groupNote = { useChara: false, prompt: 'Group off', position: 1 };
+        const member = { useChara: true, prompt: 'Member on', position: 2 };
+        expect(captureScopedAuthorsNotes(groupNote, null, '', [member]).scoped).toEqual({
+            useChara: true,
+            notes: [{ prompt: 'Member on', position: 2 }],
+        });
+        expect(captureScopedAuthorsNotes(groupNote, null, '', [{ ...member, useChara: false }]).scoped).toEqual({
+            useChara: false,
+            notes: [{ prompt: 'Group off', position: 1 }],
+        });
+    });
 });
 
 describe('Author\'s Note panel wiring', () => {
@@ -367,7 +430,14 @@ describe('Author\'s Note panel wiring', () => {
     });
 
     test('the browser combines notes through the shared helper and follows persona changes', () => {
-        expect(notesSource).toContain('composeAuthorsNote(prompt, [...getNoteParts(\'chara\', charaNote), ...getNoteParts(\'persona\', getPersonaNote())])');
+        expect(notesSource).toContain([
+            'prompt = composeAuthorsNote(prompt, [',
+            '            ...getNoteParts(\'chara\', charaNote),',
+            '            ...memberNotes.flatMap(note => getNoteParts(\'chara\', note)),',
+            '            ...getNoteParts(\'persona\', getPersonaNote()),',
+            '        ]);',
+        ].join('\n'));
+        expect(notesSource).toContain('return groupContextMembers(chat_metadata, group, [speaker])');
         expect(notesSource).toContain('eventSource.on(event_types.PERSONA_CHANGED, onChatChanged);');
         expect(notesSource).toContain('personaAuthorsNote');
     });

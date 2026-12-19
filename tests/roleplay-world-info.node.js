@@ -2265,21 +2265,34 @@ test('a group scan includes the selected member depth prompt but excludes disabl
     assert.deepEqual((await prepareRoleplayWorldInfo(f.scope, snapshot)).activated.map(value => value.uid), [1]);
 });
 
-test('group swap mode uses the selected character depth prompt instead of companion prompts', async t => {
+function swapGroupFixture(t, cards) {
     const f = fixture(t, true);
-    fs.writeFileSync(path.join(f.scope.directories.characters, 'Nova.png'), writeCard(png, JSON.stringify({
-        name: 'Nova', data: { name: 'Nova', extensions: { depth_prompt: { prompt: 'The beacon' } } },
-    })));
-    fs.writeFileSync(path.join(f.scope.directories.characters, 'Other.png'), writeCard(png, JSON.stringify({
-        name: 'Other', data: { name: 'Other', extensions: { depth_prompt: { prompt: 'The locked gate' } } },
-    })));
+    for (const [name, extensions] of Object.entries(cards)) {
+        fs.writeFileSync(path.join(f.scope.directories.characters, `${name}.png`), writeCard(png, JSON.stringify({
+            name, data: { name, extensions },
+        })));
+    }
     fs.writeFileSync(path.join(f.scope.directories.groups, 'group.json'), JSON.stringify({
-        id: 'group', members: ['Nova.png', 'Other.png'], disabled_members: [], chats: ['Source', 'New'], generation_mode: 0,
+        id: 'group', members: Object.keys(cards).map(name => `${name}.png`), disabled_members: ['Muted.png'],
+        chats: ['Source', 'New'], generation_mode: 0,
     }));
+    f.records[0].chat_metadata = { group_scene: { away: ['Away.png'] } };
+    fs.writeFileSync(f.filename, f.records.map(record => JSON.stringify(record)).join('\n'));
     f.scope.directories.worlds = path.join(f.scope.directories.root, 'worlds');
     fs.mkdirSync(f.scope.directories.worlds);
+    return f;
+}
+
+test('group swap mode scans every present, unmuted member\'s Character\'s Note beside the speaker\'s', async t => {
+    const f = swapGroupFixture(t, {
+        Nova: { depth_prompt: { prompt: 'The beacon' } },
+        Other: { depth_prompt: { prompt: 'The locked gate', depth: 2, role: 'user' } },
+        Away: { depth_prompt: { prompt: 'The far shore' } },
+        Muted: { depth_prompt: { prompt: 'The quiet bell' } },
+    });
     fs.writeFileSync(path.join(f.scope.directories.worlds, 'Town.json'), JSON.stringify({ entries: {
         1: entry(1, 'The beacon', 'Speaker lore'), 2: entry(2, 'The locked gate', 'Companion lore'),
+        3: entry(3, 'The far shore', 'Away lore'), 4: entry(4, 'The quiet bell', 'Muted lore'),
     } }));
     fs.writeFileSync(path.join(f.scope.directories.root, 'settings.json'), JSON.stringify({
         extension_settings: { note: { allowWIScan: true } },
@@ -2288,8 +2301,33 @@ test('group swap mode uses the selected character depth prompt instead of compan
     const snapshot = captureRoleplayWorldInfo(f.scope,
         { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch }, f.source(),
         { avatar: 'Nova.png', maxContext: 100 });
-    assert.deepEqual(snapshot.global.inject, ['The beacon']);
-    assert.deepEqual((await prepareRoleplayWorldInfo(f.scope, snapshot)).activated.map(value => value.uid), [1]);
+    assert.deepEqual(snapshot.global.inject, ['The beacon', 'The locked gate']);
+    assert.deepEqual(snapshot.memberDepthPrompts, [{ name: 'Other', prompts: [{ prompt: 'The locked gate', depth: 2, role: 'user' }] }]);
+    assert.deepEqual((await prepareRoleplayWorldInfo(f.scope, snapshot)).activated.map(value => value.uid).sort(), [1, 2]);
+    // The away member speaking still brings their own note.
+    const awaySpeaker = captureRoleplayWorldInfo(f.scope,
+        { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch }, f.source(),
+        { avatar: 'Away.png', maxContext: 100 });
+    assert.deepEqual(awaySpeaker.global.inject, ['The far shore', 'The beacon', 'The locked gate']);
+});
+
+test('group character lorebooks come from every present, unmuted member', t => {
+    const f = swapGroupFixture(t, {
+        Nova: { world: 'Nova book' }, Other: { world: 'Other book' }, Away: { world: 'Away book' }, Muted: { world: 'Muted book' },
+    });
+    for (const name of ['Nova book', 'Other book', 'Other extra', 'Away book', 'Muted book', 'Shared']) {
+        fs.writeFileSync(path.join(f.scope.directories.worlds, `${name}.json`), JSON.stringify({ entries: {} }));
+    }
+    fs.writeFileSync(path.join(f.scope.directories.root, 'settings.json'), JSON.stringify({
+        world_info_settings: { world_info: { globalSelect: ['Shared'], charLore: [
+            { name: 'Other', extraBooks: ['Other extra', 'Shared'] }, { name: 'Muted', extraBooks: ['Muted extra'] },
+        ] } },
+    }));
+    const capture = avatar => captureRoleplayWorldInfo(f.scope,
+        { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch }, f.source(), { avatar, maxContext: 100 });
+    assert.deepEqual(capture('Nova.png').names.character, ['Nova book', 'Other book', 'Other extra']);
+    assert.deepEqual(capture('Other.png').names.character, ['Other book', 'Other extra', 'Nova book']);
+    assert.deepEqual(capture('Muted.png').names.character, ['Muted book', 'Nova book', 'Other book', 'Other extra']);
 });
 
 test('group snapshots carry member cards only when an Agent prompt asks for {{group-cards}}', async t => {
@@ -2747,6 +2785,39 @@ test('server group replies fall back to legacy group character Author\'s Notes w
         f.source(),
         { avatar: 'Nova.png', maxContext: 100 });
     assert.equal(activeRoleplayAuthorNote(snapshot.authorNote), 'Legacy group character note.\nDefault group note.\nSam group persona note.');
+});
+
+test('server group replies add each present, unmuted member\'s own Author\'s Note for the equipped persona', t => {
+    const f = swapGroupFixture(t, { Nova: {}, Other: {}, Away: {}, Muted: {} });
+    f.records[0].chat_metadata.note_chara = { useChara: true, prompt: 'Group note.', position: 1 };
+    fs.writeFileSync(f.filename, f.records.map(record => JSON.stringify(record)).join('\n'));
+    const own = (name, prompt, position = 2) => ({ name: `individual:${name}`, useChara: true, prompt, position });
+    const chara = [
+        own('Nova', 'Nova own note.'),
+        { ...own('Other', 'Other shared note.'), perPersona: true, personaNoteLibraries: { 'sam.png': {
+            profiles: [{ id: 'sam', name: 'Sam', prompt: 'Other note for Sam.', position: 0 }],
+            activeProfile: 'sam', activeProfiles: ['sam'],
+        } } },
+        own('Away', 'Away own note.'),
+        own('Muted', 'Muted own note.'),
+    ];
+    const capture = avatar => {
+        fs.writeFileSync(path.join(f.scope.directories.root, 'settings.json'), JSON.stringify({
+            user_avatar: avatar, extension_settings: { note: { default: 'Chat note.', chara } },
+        }));
+        return captureRoleplayWorldInfo(f.scope, { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch },
+            f.source(), { avatar: 'Nova.png', maxContext: 100 }).authorNote;
+    };
+
+    const sam = capture('sam.png');
+    assert.deepEqual(sam.scoped, { useChara: true, notes: [
+        { prompt: 'Group note.', position: 1 },
+        { prompt: 'Nova own note.', position: 2 },
+        { prompt: 'Other note for Sam.', position: 0 },
+    ] });
+    assert.equal(activeRoleplayAuthorNote(sam), 'Group note.\nOther note for Sam.\nNova own note.');
+    // Another persona never borrows Sam's collection, and Other's per-persona note stays empty for them.
+    assert.equal(activeRoleplayAuthorNote(capture('alex.png')), 'Group note.\nChat note.\nNova own note.');
 });
 
 test('a long saved chat keeps only the scanned window while timed lore counts every message', async t => {

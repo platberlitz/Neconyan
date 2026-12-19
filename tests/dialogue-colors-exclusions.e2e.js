@@ -248,7 +248,13 @@ for (const phone of [true, false]) {
             await core.reloadCurrentChat();
             await (await import(`${extension}/color-blocks.js`)).scanAllMessages();
         }, extension);
-        await expect.poll(() => keptNames(page)).toEqual(['Kris:kept', 'Mira:kept', 'Nova:unkept', 'The Songbird:kept']);
+        // The group starts each member from their own card, so The Songbird is one Kept
+        // entry that also answers to Mira, rather than a second entry for her nickname.
+        await expect.poll(() => keptNames(page)).toEqual(['Kris:kept', 'Nova:unkept', 'The Songbird:kept']);
+        expect(await page.evaluate(async extension => {
+            const { characterColors } = await import(`${extension}/state.js`);
+            return Object.values(characterColors).find(entry => entry.name === 'The Songbird')?.aliases;
+        }, extension)).toContain('Mira');
     });
 }
 

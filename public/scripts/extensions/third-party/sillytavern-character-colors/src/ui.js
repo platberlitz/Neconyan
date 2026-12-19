@@ -5,7 +5,7 @@ import { refreshGradientAnimationState, registerGradientAnimationElement, regist
 import { DEFAULT_CHARACTER_STYLE_FIELD_MASK, applyGroupProfileToKeys, clearCharacterSelection, copyCharacterStyle, deleteCharacterKeys, executeSelectedCharacterMutation, getCharacterKeysForGroup, getCharacterStyleClipboard, getSelectedCharacterKeys, pasteCharacterStyle, randomizeCharacterColors, selectCharacterKeys, setCharacterGroup, setCharacterKeep, setCharacterLock, setCharacterSelected } from './character-operations.js';
 import { CHARACTER_STYLE_FIELD_MASKS, captureCharacterStyle } from './character-style.js';
 import { resolveCharacterKeyByNameOrAlias, scanAllMessages } from './color-blocks.js';
-import { activeCardHasCast, refreshCastColorsForActiveCard } from './cast-color-sync.js';
+import { getActiveColorScopeKind, refreshCastColorsForActiveCard } from './cast-color-sync.js';
 import { DOM_RETRY_REFRESH_DELAYS, acceptAttributionReview, cancelMessageDomFollowupRepairs, clearMessageDomRepairTimer, clearStreamingAttributionOverrides, decorateAllMessages, decorateMessageDomFromCurrentRender, dismissAttributionReview, getMessageQuoteOverrideOptions, listAttributionReviews, pruneAttributionReviews, refreshAndDecorateMessageDom, rejectAttributionReview, scheduleDomRefreshSeries, scheduleDomSettleRefresh, scheduleMessageDomFollowupRepair, setMessageQuoteOverride, setupChatObserver, setupChatRootObserver, startDomHealthCheck, stopDomHealthCheck, undecorateAllMessages } from './dom-engine.js';
 import { loadGoogleFont, scheduleCustomFontRefresh, syncRemoteFontLoadingPolicy } from './fonts.js';
 import { getColorVisionSimulationForTarget, getGradientRenderState, getVisualRenderState } from './gradient-rendering.js';
@@ -3622,20 +3622,26 @@ function getVisibleCharacterEntries() {
 function syncCastRefreshButton() {
     const row = document.getElementById('dc-cast-row');
     if (!row) return;
-    const hasCast = activeCardHasCast();
-    row.style.display = hasCast ? '' : 'none';
+    const kind = getActiveColorScopeKind();
+    row.style.display = kind ? '' : 'none';
+    // Group chats copy each member's colour from their own card.
+    row.dataset.scope = kind ?? '';
+    row.querySelectorAll('[data-dc-cast-scope]').forEach(label => {
+        label.hidden = label.dataset.dcCastScope !== (kind === 'group' ? 'group' : 'cast');
+    });
 }
 
 async function refreshCastColorsFromButton() {
     const button = document.getElementById('dc-refresh-cast-colors');
     if (button?.disabled) return;
     if (button) button.disabled = true;
+    const group = getActiveColorScopeKind() === 'group';
     let result;
     try {
         result = await refreshCastColorsForActiveCard();
     } catch (error) {
         console.error('[Dialogue Colors] Cast colour refresh failed:', error);
-        toast.error('Could not refresh cast colours.');
+        toast.error(group ? 'Could not refresh member colours.' : 'Could not refresh cast colours.');
         return;
     } finally {
         if (button) button.disabled = false;
@@ -3647,12 +3653,16 @@ async function refreshCastColorsFromButton() {
         return;
     }
     if (result.status === 'no-colours') {
-        toast.info('No solo card colours to copy.');
+        toast.info(result.kind === 'group' ? 'No member card colours to copy.' : 'No solo card colours to copy.');
         return;
     }
     updateCharList();
     updateLegend();
     updateStorageScopeStatus();
+    if (result.kind === 'group') {
+        toast.success(result.updated.length === 1 ? 'Refreshed 1 member colour.' : `Refreshed ${result.updated.length} member colours.`);
+        return;
+    }
     toast.success(result.updated.length === 1 ? 'Refreshed 1 cast colour.' : `Refreshed ${result.updated.length} cast colours.`);
 }
 
@@ -4820,7 +4830,7 @@ function buildSettingsPanelHtml() {
                 <div class="dc-stack">
                     <div class="dc-field-row dc-field-row-wrap"><label class="dc-visually-hidden" for="dc-search">Search characters</label><input type="search" id="dc-search" placeholder="Search names, aliases, groups…" class="text_pole"><select id="dc-sort" class="text_pole" aria-label="Character sort"><option value="name">Sort: Name</option><option value="count">Sort: Dialogue activity</option><option value="group">Sort: Group</option></select></div>
                     <div class="dc-field-row dc-field-row-wrap"><label class="dc-visually-hidden" for="dc-add-name">New character name</label><input type="text" id="dc-add-name" placeholder="Character name" class="text_pole" aria-describedby="dc-add-error"><button id="dc-add-btn" class="menu_button dc-primary-button">Add</button><span id="dc-add-error" class="dc-field-error" aria-live="polite"></span></div>
-                    <div id="dc-cast-row" class="dc-field-row dc-field-row-wrap" style="display: none;"><button type="button" id="dc-refresh-cast-colors" class="menu_button menu_button_primary" aria-describedby="dc-cast-note">Refresh cast colours</button><small id="dc-cast-note" class="dc-section-note">Copies each cast member's colour from their solo card.</small></div>
+                    <div id="dc-cast-row" class="dc-field-row dc-field-row-wrap" style="display: none;"><button type="button" id="dc-refresh-cast-colors" class="menu_button menu_button_primary" aria-describedby="dc-cast-note"><span data-dc-cast-scope="cast">Refresh cast colours</span><span data-dc-cast-scope="group" hidden>Refresh member colours</span></button><small id="dc-cast-note" class="dc-section-note"><span data-dc-cast-scope="cast">Copies each cast member's colour from their solo card.</span><span data-dc-cast-scope="group" hidden>Copies each member's colour from their own card.</span></small></div>
                     <details class="dc-advanced-add" data-dc-disclosure="characters-advanced">
                         <summary>Advanced</summary>
                         <div class="dc-field-row dc-field-row-wrap" style="margin-top: 6px;">
