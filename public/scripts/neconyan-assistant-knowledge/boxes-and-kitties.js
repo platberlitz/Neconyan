@@ -201,6 +201,18 @@ export default [
         content: 'A finished Boxes & Kitties adventure, won or lost, stays sealed in the Hall of Records exactly as it ended, and that ending is permanent. To play it again, open its chronicle or ending screen and tap Play again. Under Start from, pick The beginning (the opening scene) or Saved checkpoint, which is greyed out with No checkpoint was saved when you never used Save once. Start copy begins a separate copy with fresh dice and its own one-time save; it is not a reload. The original record, its ending, its save and any Load save option stay exactly as they were, and the confirmation always defaults to Cancel. When 12 adventures are already open, pick one to wait and tap Park & start copy.',
     },
     {
+        id: 'bk.workshop-export',
+        title: 'Boxes & Kitties: Export Workshop sprites and backgrounds',
+        keys: ['Export all Library art', 'Export all campaign art', 'Export all backgrounds', 'Export selected', 'export workshop images', 'download my sprites', 'download workshop sprites', 'save sprites to my device', 'export backgrounds', 'zip of sprites'],
+        sources: [
+            bk + 'views/asset-studio.js',
+            bk + 'views/workshop-person.js',
+            bk + 'views/workshop-backgrounds.js',
+        ],
+        anchors: ['Export', 'Export selected', 'Export all Library art', 'Export all campaign art', 'Export all backgrounds'],
+        content: 'The Boxes & Kitties Workshop can download the pictures you saved. Pick a face you made or uploaded and tap Export to get that one picture as its original file. Tap Select..., tick several faces and tap Export selected to get them in one ZIP; faces that are still missing or borrowed from the Default set are left out. At the top of the Workshop list, Export all Library art downloads every saved Library set (personas with their Scenario Note sets, Game Masters, characters and saved foes), and inside a campaign Export all campaign art downloads that campaign\'s sprites and saved backgrounds. On the Backgrounds tab, Export all backgrounds or a card\'s Export does the same for backgrounds; a sealed campaign still exports its backgrounds. ZIPs use readable folders and names, and every picture keeps its exact original bytes, size and transparency. Exporting never changes, redraws or charges anything, and bundled art you did not make is not included.',
+    },
+    {
         id: 'bk.gm-outfits',
         title: 'Boxes & Kitties: Game Master genre outfits and the Workshop outfit generator',
         keys: ['Match GM outfit to genre', 'wear a genre outfit', 'genre outfit', 'GM genre outfit', 'GM genre outfits', 'Game Master outfit', 'Game Master genre outfit', 'Generate genre outfit', 'Download genre pack', 'Use downloaded outfit', 'Use saved outfit', 'Restore my GM art', 'butler outfit', 'Cyberpunk outfit'],
