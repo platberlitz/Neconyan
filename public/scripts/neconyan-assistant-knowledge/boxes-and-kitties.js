@@ -438,4 +438,16 @@ export default [
         anchors: ['To fit the model context window, this part left some story out. Raise the context size or pick a larger model to send everything.', 'Keep your move to 2,000 characters or fewer.', 'That line is too long. Keep it to ', 'can be open at once.', 'setups left untouched for six hours are cleared to make room.'],
         content: 'Boxes & Kitties sends your whole Persona description and every ticked Scenario Note, frozen at Begin, to every storyteller step, from the opening and turns to talk replies, powers, Surprise Me and the ending. Cards, lore and invited guests travel whole; macros such as {{user}} are filled in first and only lines that give the model new instructions are dropped. Turns older than the last eight join a Story so far with what you tried and said, so long campaigns keep early events. At least 16,384 tokens stay free for the reply. When the model context window is full, the lowest-ranked lore entries, guest sheets and the oldest Story so far entries are left out first, never your Persona, and the table says To fit the model context window. If your Persona cannot fit, the step asks you to raise the context size or pick a larger model. Limits that remain, each with a message: a free action takes up to 2,000 characters and a spoken line up to 280; up to 12 campaigns can be open at once; up to 24 setups, and only setups left untouched for six hours are cleared to make room. Scenario Notes have no count limit.',
     },
+    {
+        id: 'bk.ai-story-summary',
+        title: 'Boxes & Kitties: Write with AI in Story so far',
+        keys: ['Write with AI', 'Rewrite with AI', 'AI Story so far', 'write Story so far with AI', 'AI summary Boxes & Kitties', 'Accept summary', 'Automatic summary is on'],
+        sources: [
+            bk + 'views/relog.js',
+            bkServer + 'modules/story-summary.js',
+            bkServer + 'service.js',
+        ],
+        anchors: ['Write with AI', 'Accept summary', 'Automatic summary is on. No extra model calls are made unless you ask.', 'Accept replaces the Story so far sent to the storyteller. Your turns and outcomes do not change.'],
+        content: 'By default, Story so far is kept automatically with no extra model calls. Inside the Story so far dialog, you can press Write with AI (or Rewrite with AI) to send the played turns, journal entries and revealed facts (never unrevealed secrets) to your configured Storyteller model in one extra call. The note under the button names the model when connected and reminds you that your provider may charge. You review the draft first and press Accept summary or Discard; nothing changes if you discard, stop, fail, or if the story moves on while it writes. Accepting replaces the Story so far without changing turns or outcomes, stays saved across reloads, informs later turns, and folds newer turns in automatically after it.',
+    },
 ];
