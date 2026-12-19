@@ -1026,6 +1026,8 @@ export const refreshedKnowledgeCases = [
     ['How do I restart a finished Boxes & Kitties adventure from my saved checkpoint?', 'bk.play-again', 'Saved checkpoint'],
     ['If I press Play again in Boxes & Kitties, is the original ending still permanent in the Hall of Records?', 'bk.play-again', 'stays sealed in the Hall of Records exactly as it ended'],
     ['How do I download all my Boxes & Kitties Workshop sprites as a zip?', 'bk.workshop-export', 'Export all Library art'],
+    ['I write completely sfw in the Workshop cues but PixAI still draws my persona naked. Can a model write the sprite prompt and let me check it first?', 'bk.prompt-drafts', 'Review draft'],
+    ['How do I edit the final sprite prompt before the Workshop draws it?', 'bk.prompt-drafts', 'Review the final prompts'],
     ['Can I export just a few selected faces from the Boxes & Kitties Workshop?', 'bk.workshop-export', 'Export selected'],
     ['How do I make Beau, Bella or Mecha-Kris wear a genre outfit in Boxes & Kitties?', 'bk.gm-outfits', 'Match GM outfit to genre is on by default'],
     ['How do I generate a genre outfit for my custom Game Master in Boxes & Kitties?', 'bk.gm-outfits', 'Generate genre outfit'],

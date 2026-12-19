@@ -213,6 +213,17 @@ export default [
         content: 'The Boxes & Kitties Workshop can download the pictures you saved. Pick a face you made or uploaded and tap Export to get that one picture as its original file. Tap Select..., tick several faces and tap Export selected to get them in one ZIP; faces that are still missing or borrowed from the Default set are left out. At the top of the Workshop list, Export all Library art downloads every saved Library set (personas with their Scenario Note sets, Game Masters, characters and saved foes), and inside a campaign Export all campaign art downloads that campaign\'s sprites and saved backgrounds. On the Backgrounds tab, Export all backgrounds or a card\'s Export does the same for backgrounds; a sealed campaign still exports its backgrounds. ZIPs use readable folders and names, and every picture keeps its exact original bytes, size and transparency. Exporting never changes, redraws or charges anything, and bundled art you did not make is not included.',
     },
     {
+        id: 'bk.prompt-drafts',
+        title: 'Boxes & Kitties: Workshop prompt modes, Automatic draft and Review draft',
+        keys: ['Automatic draft', 'Review draft', 'Review the final prompts', 'Workshop prompt', 'sprite prompt', 'LLM prompt for sprites', 'edit the image prompt', 'completely sfw', 'fully clothed sprite', 'sprite generated naked', 'PixAI naked sprite', 'Extra art cues'],
+        sources: [
+            bk + 'views/workshop-person.js',
+            bk + 'views/workshop-prompts.js',
+        ],
+        anchors: ['Prompt', 'Direct', 'Automatic draft', 'Review draft', 'Review the final prompts', 'Extra art cues (optional)'],
+        content: 'In the Boxes & Kitties Workshop, Prompt under Extra art cues (optional) decides how a sprite prompt is written. Direct is the default: the app builds the prompt itself, keeps your cues word for word plus your global art instructions and your Quick Image Gen negative prompt, and makes no Text AI call. A cue such as completely sfw or fully clothed also adds concrete clothing coverage and matching negative terms; on PixAI only long appearance notes are shortened to fit the model\'s limit, never your cues. Automatic draft and Review draft need the separate image Text AI profile chosen in Quick Image Gen. They make one Text AI request per batch, sending only your cues, the role and the expression names, never names, notes or appearance. Automatic draft then draws straight away. Review draft opens Review the final prompts, where you can edit the exact positive and negative prompt for every face, with the character count against the provider limit; Draw starts the image requests and Cancel sends nothing. If a draft fails, nothing is drawn. PixAI is text-only here, and its own prompt helper may reword the text if you turned it on.',
+    },
+    {
         id: 'bk.gm-outfits',
         title: 'Boxes & Kitties: Game Master genre outfits and the Workshop outfit generator',
         keys: ['Match GM outfit to genre', 'wear a genre outfit', 'genre outfit', 'GM genre outfit', 'GM genre outfits', 'Game Master outfit', 'Game Master genre outfit', 'Generate genre outfit', 'Download genre pack', 'Use downloaded outfit', 'Use saved outfit', 'Restore my GM art', 'butler outfit', 'Cyberpunk outfit'],
