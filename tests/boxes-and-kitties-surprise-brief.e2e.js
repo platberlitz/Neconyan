@@ -48,7 +48,7 @@ const WORLDGEN_REPLIES = {
     'what the player can try at each place': { places: Array.from({ length: 6 }, () => ({ actions: Array.from({ length: 5 }, (_, i) => `Check the manifest ${i + 1}`) })) },
     'Name and set each battle': [
         ' title=Ambush Under Lantern Pier | prompt=Smugglers step out between the wet pilings. | foes=Crate Boss, Pier Runner',
-        '2 | title=Customs Yard Scuffle | prompt=Lantern thieves bar the warehouse gate. | foes=Ledger Bruiser, Pier Runner',
+        '2 | title=Customs Yard Scuffle | prompt=Lantern thieves bar the warehouse gate. | foes=Crate Bruiser, Pier Runner',
         '3. | **title**=Barge Showdown | prompt=The smuggling skiff casts off in the mist. | foes=Dock Lookout',
     ].join('\n'),
     'Describe each kind of foe': Array.from({ length: 6 }, (_, i) => `${i ? `${i + 1} |` : ''} look=Oiled cloak and brass hook, smuggler ${i + 1}. | weak=ranged, divine, melee | resist=ranged, intimidate`).join('\n'),
