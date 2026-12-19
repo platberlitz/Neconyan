@@ -220,8 +220,10 @@ function seedCastColorsAfterCardLoad(cardLoad, charKey) {
             })
             .catch(error => console.error('[Dialogue Colors] Cast solo cards failed to load:', error));
     };
+    // Lines already in the chat, such as a group's greeting, take the seeded colours now
+    // rather than whenever a later save or sync happens to repaint them.
     if (!cardLoad || typeof cardLoad.then !== 'function') {
-        const result = seedCastColorsForActiveCard();
+        const result = seedCastColorsForActiveCard({ live: true });
         loadPendingSoloCards(result);
         return result.seededKeys;
     }
