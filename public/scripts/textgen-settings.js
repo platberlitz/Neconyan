@@ -42,6 +42,7 @@ import { getSortableDelay, onlyUnique } from './utils.js';
 import { textgen_types, APHRODITE_DEFAULT_ORDER, createTextProviderParameters, replaceMacrosInList as replaceListMacros } from './text-provider-parameters.js';
 import { setting_names, TEXT_PROVIDER_URLS } from './text-preset-request.js';
 import { readableBackendError, watchTextBackend } from './text-backend-failures.js';
+import { activeChatRequestConnectionPayload } from './chat-request-connection.js';
 export { textgen_types, APHRODITE_DEFAULT_ORDER };
 export { setting_names } from './text-preset-request.js';
 
@@ -302,10 +303,11 @@ export function validateTextGenUrl() {
 /**
  * Gets the API URL for the selected text generation type.
  * @param {string} type If it's set, ignores active type
+ * @param {object} [settings] Settings to read the saved addresses from
  * @returns {string} API URL
  */
-export function getTextGenServer(type = null) {
-    const selectedType = type ?? textgenerationwebui_settings.type;
+export function getTextGenServer(type = null, settings = textgenerationwebui_settings) {
+    const selectedType = type ?? settings.type;
     switch (selectedType) {
         case FEATHERLESS:
             return FEATHERLESS_SERVER;
@@ -320,7 +322,7 @@ export function getTextGenServer(type = null) {
         case OPENROUTER:
             return OPENROUTER_SERVER;
         default:
-            return textgenerationwebui_settings.server_urls[selectedType] ?? '';
+            return settings.server_urls?.[selectedType] ?? '';
     }
 }
 
@@ -1803,6 +1805,12 @@ function groupTextGenSettingsIntoDrawers() {
 export async function getTextGenGenerationData(finalPrompt, maxTokens, isImpersonate, isContinue, cfgValues, type, generationOptions = {}) {
     const model = getTextGenModel(textgenerationwebui_settings);
     const params = createTextGenGenerationData(textgenerationwebui_settings, model, finalPrompt, maxTokens, isImpersonate, isContinue, cfgValues, type, generationOptions);
+    const memberConnection = activeChatRequestConnectionPayload('text');
+    if (memberConnection) {
+        // A group member's own profile: its saved key, never the chat's.
+        delete params.secret_id;
+        Object.assign(params, memberConnection);
+    }
     await eventSource.emit(event_types.TEXT_COMPLETION_SETTINGS_READY, params);
     return params;
 }

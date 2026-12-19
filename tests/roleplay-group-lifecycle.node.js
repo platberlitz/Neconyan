@@ -61,9 +61,11 @@ test('a group create keeps muted sprites, member models and the saved reply orde
     };
     const group = await saved('create-settings', { hideMutedSprites: true, activation_strategy: 0,
         member_models: { 'Other.png': 'fixture-override', 'Stranger.png': 'leaked', 'Nova.png': 7 },
+        member_profiles: { 'Other.png': 'member', 'Stranger.png': 'leaked', 'Nova.png': '' },
         member_talkativeness: { 'Other.png': 0.7, 'Nova.png': 1.5, 'Stranger.png': 0.2 } });
     assert.equal(group.hideMutedSprites, true);
     assert.deepEqual(group.member_models, { 'Other.png': 'fixture-override' });
+    assert.deepEqual(group.member_profiles, { 'Other.png': 'member' }, 'only current members with a profile id are kept');
     assert.deepEqual(group.member_talkativeness, { 'Other.png': 0.7 }, 'only current members with a 0 to 1 chattiness are kept');
     assert.equal(group.list_rotate, false, 'list rotation stays off unless the page asks for it');
     assert.equal((await saved('create-rotate', { list_rotate: true })).list_rotate, true);
@@ -77,6 +79,7 @@ test('a group create keeps muted sprites, member models and the saved reply orde
     const plain = await saved('create-defaults', {});
     assert.equal(plain.hideMutedSprites, false);
     assert.deepEqual(plain.member_models, {});
+    assert.deepEqual(plain.member_profiles, {});
     assert.deepEqual(plain.member_talkativeness, {});
     assert.deepEqual((await saved('create-bad-chattiness', { member_talkativeness: ['Nova.png'] })).member_talkativeness, {});
     assert.equal(plain.activation_strategy, 4, 'a group saved without a reply order uses Scene Director');

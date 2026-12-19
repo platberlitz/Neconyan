@@ -73,6 +73,7 @@ function runtime({ version = 8, revision = 4, wait = 1000 } = {}) {
         rememberSavedSettings: () => ({ account: 'alice', body: 'accepted', acknowledgement: null }),
         matchesDownloadedSettings: () => false,
         captureActiveGenerationSelection: () => ({}),
+        chatSettingsForSave: settings => settings,
         saveChatConditional: jest.fn(async () => {}),
         getWorldInfoSettings: () => ({}),
         extension_settings: {},

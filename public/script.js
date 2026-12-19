@@ -480,6 +480,7 @@ import { registerBackgroundMemoryHandler } from './scripts/background-memory-sav
 import { claimChatOpenRequest, followRenamedCharacter, forgetRenamedCharacter, markChatOpenRequests, noteRenamedCharacter } from './scripts/chat-open-requests.js';
 import { activeConnectionTakesTemperature, appliedRequestTemperature, normalizeRequestTemperature, withRequestTemperature } from './scripts/generation-temperature.js';
 import { storyProviderDestination } from './scripts/chat-request-controls.js';
+import { chatSettingsForSave } from './scripts/chat-request-connection.js';
 
 const DEFERRED_STARTUP_STYLESHEETS = Object.freeze([
     { href: 'css/bright.min.css', id: 'deferred-highlight-theme-css' },
@@ -16545,7 +16546,7 @@ export function getActiveGenerationAcknowledgement() {
 
 function matchesLiveGenerationSettings(controls) {
     const current = generationSettingsSnapshot({
-        main_api, active_generation: captureActiveGenerationSelection(), max_context, oai_settings, textgenerationwebui_settings: textgen_settings,
+        main_api, active_generation: captureActiveGenerationSelection(chatSettingsForSave(oai_settings), chatSettingsForSave(textgen_settings)), max_context, oai_settings: chatSettingsForSave(oai_settings), textgenerationwebui_settings: chatSettingsForSave(textgen_settings),
         kai_settings, nai_settings, horde_settings,
         power_user, proxies, selected_proxy, custom_endpoint_presets,
         selected_custom_endpoint_preset, extension_settings,
@@ -16553,14 +16554,14 @@ function matchesLiveGenerationSettings(controls) {
     return JSON.stringify(controls) === JSON.stringify(current);
 }
 
-function captureActiveGenerationSelection() {
+function captureActiveGenerationSelection(chatSettings = oai_settings, textSettings = textgen_settings) {
     const preset = getPresetManager();
     const regexPreset = { api: preset?.apiId ?? null, name: preset?.getSelectedPresetName() ?? null };
-    if (main_api === 'openai') return { api: main_api, source: oai_settings.chat_completion_source, model: getChatCompletionModel(oai_settings), regexPreset };
+    if (main_api === 'openai') return { api: main_api, source: chatSettings.chat_completion_source, model: getChatCompletionModel(chatSettings), regexPreset };
     if (main_api === 'textgenerationwebui') return {
-        api: main_api, source: textgen_settings.type,
-        model: textgen_settings.type === 'ollama' && !textgen_settings.ollama_model ? '' : getTextGenModel(textgen_settings),
-        serverUrl: textgen_settings.api_server ?? getTextGenServer(textgen_settings.type),
+        api: main_api, source: textSettings.type,
+        model: textSettings.type === 'ollama' && !textSettings.ollama_model ? '' : getTextGenModel(textSettings),
+        serverUrl: textSettings.api_server ?? getTextGenServer(textSettings.type, textSettings),
         regexPreset,
     };
     return { api: main_api };
@@ -16676,9 +16677,10 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
         amount_gen: amount_gen,
         max_context: max_context,
         main_api: main_api,
-        active_generation: captureActiveGenerationSelection(),
+        // A group member's own connection is in use only for its reply; save the chat's.
+        active_generation: captureActiveGenerationSelection(chatSettingsForSave(oai_settings), chatSettingsForSave(textgen_settings)),
         world_info_settings: getWorldInfoSettings(),
-        textgenerationwebui_settings: textgen_settings,
+        textgenerationwebui_settings: chatSettingsForSave(textgen_settings),
         swipes: swipes,
         horde_settings: horde_settings,
         power_user: power_user,
@@ -16687,7 +16689,7 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
         tag_map: tag_map,
         nai_settings: nai_settings,
         kai_settings: kai_settings,
-        oai_settings: oai_settings,
+        oai_settings: chatSettingsForSave(oai_settings),
         background: background_settings,
         proxies: proxies,
         selected_proxy: selected_proxy,

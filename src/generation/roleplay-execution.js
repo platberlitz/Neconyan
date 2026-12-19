@@ -701,6 +701,10 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         || (request.serverPrompt !== undefined && typeof request.serverPrompt !== 'boolean')
         || (request.mewmoryCatchUpOverride !== undefined && request.mewmoryCatchUpOverride !== 'reply')
         || (request.modelOverride !== undefined && (typeof request.modelOverride !== 'string' || request.modelOverride.length > 256))
+        || (request.connectionBinding !== undefined && (request.connectionBinding?.kind !== 'profile'
+            || typeof request.connectionBinding.profileId !== 'string' || typeof request.connectionBinding.fingerprint !== 'string'
+            || (request.connectionBinding.backend ?? 'chat') !== (request.binding.backend ?? 'chat')
+            || !['chat', 'text'].includes(request.binding.backend ?? 'chat')))
         || Buffer.byteLength(JSON.stringify(request)) > 2 * 1024 * 1024) {
         throw roleplayError('ROLEPLAY_INVALID', 'The accepted Roleplay generation input is invalid.', 400);
     }
@@ -1410,8 +1414,10 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     publishRoleplayPreview(context, { stage: 'generating', inChatAgents });
     const { count: countPreview } = await getCounter(request.worldInfo?.tokenizer);
     const preview = createRoleplayStreamPreview(context, countPreview);
-    const result = await Promise.resolve().then(() => generate({ context: base, jobContext: context, binding: request.binding, messages, parseInlineReasoning: true,
-        samplerMetadata: request.binding.samplerMetadata,
+    // A group member's own profile only decides where the finished prompt is sent.
+    const sendBinding = request.connectionBinding ?? request.binding;
+    const result = await Promise.resolve().then(() => generate({ context: base, jobContext: context, binding: sendBinding, messages, parseInlineReasoning: true,
+        samplerMetadata: sendBinding.samplerMetadata,
         onStream: preview.publish,
         onPromptReady: lastPromptRecorder(directories, roleplayPromptKeys(source), { mode: 'roleplay',
             speaker: request.characterName, generationType: request.serverPrompt ? request.worldInfo?.global?.trigger : '' }),
