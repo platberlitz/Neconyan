@@ -357,7 +357,7 @@ async function runWave2Flow(page, { app, account, phone, info, takeShots = false
         await screenshot(page, info, phone ? '09-phone-chronicle-ironcat-load' : '04-desktop-chronicle-ironcat-load');
     }
 
-    // 5. Desktop-only full-Hall parking test: start 2 more active campaigns (filling all 3 Hall seats),
+    // 5. Desktop-only full-Hall parking test: start more active campaigns until every Hall seat is taken,
     //    then load the archived Ironcat save -> verify "Which adventure should wait?" dialog & Waiting section.
     if (!phone) {
         for (let slot = 0; slot < 2; slot += 1) {
@@ -368,9 +368,8 @@ async function runWave2Flow(page, { app, account, phone, info, takeShots = false
         await press(page, page.locator(`${ROOT} .bk-back`), false);
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 15000 });
 
-        // All 3 active slots are full (1 Ironcat continuation + 2 Housecat). Archive the Ironcat
-        // continuation and start a 3rd Housecat so all 3 active seats belong to OTHER families,
-        // then click Load save on the Ironcat archive spine!
+        // Archive the Ironcat continuation, then fill every active seat with OTHER families
+        // and click Load save on the Ironcat archive spine.
         await press(page, page.locator(`${ROOT} .bk-card`).filter({ hasText: /Ironcat · Continued from save/i }).first(), false);
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 20000 });
         await openTableMenu(page, false);
@@ -380,8 +379,34 @@ async function runWave2Flow(page, { app, account, phone, info, takeShots = false
         await press(page, page.locator(`${ROOT} .bk-back, ${ROOT} button`).filter({ hasText: /Hall|Back/i }).first(), false);
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 15000 });
 
-        // Start a 3rd active Housecat campaign so all 3 seats are held by other families.
         await beginCampaignWithCastAndTier(page, { phone: false, tier: 'housecat', selectLibrary: false, info });
+
+        // The Hall holds more than three adventures, so fill the remaining seats through the API.
+        const filled = await page.evaluate(async () => {
+            const csrf = await fetch('/csrf-token').then(r => r.json());
+            const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.token };
+            const overview = await fetch('/api/boxes-and-kitties/overview').then(r => r.json());
+            const limit = overview.limits.maxActiveCampaigns;
+            const statuses = [];
+            for (let count = overview.active.length; count < limit; count += 1) {
+                const res = await fetch('/api/boxes-and-kitties/begin', {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        scenarioId: 'the-lantern-below',
+                        tier: 'housecat',
+                        length: 'short',
+                        character: { name: `Filler ${count + 1}`, archetype: 'scout' },
+                        accept: true,
+                    }),
+                });
+                statuses.push(res.status);
+            }
+            const after = await fetch('/api/boxes-and-kitties/overview').then(r => r.json());
+            return { limit, active: after.active.length, statuses };
+        });
+        expect(filled.statuses.every(status => status === 201)).toBe(true);
+        expect(filled.active).toBe(filled.limit);
         await press(page, page.locator(`${ROOT} .bk-back`), false);
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 15000 });
 
