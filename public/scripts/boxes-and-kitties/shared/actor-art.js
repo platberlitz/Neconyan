@@ -1,7 +1,6 @@
 import { personaPortraitOf, personaSpriteArtOf, safePortraitUrl, spriteFor } from './gm-face.js';
 
 const CAT_RE = /(?:^|\/)(?:gm|ally|enemy|villain|cast|npcs?|pc|custom)-[a-z0-9-]+\.(?:png|webp|jpe?g)(?:$|[?#])/i;
-const CORE = { beau: 'gm-beau', bella: 'gm-bella', 'mecha-kris': 'gm-mecha-kris' };
 const F_STAND = { x: 50, y: 20, framing: 'standing' };
 const F_PORT = { x: 50, y: 25, framing: 'portrait' };
 const F_MONO = { x: 50, y: 50, framing: 'monogram' };
@@ -65,6 +64,7 @@ function assigned(v, slots, m) {
 }
 
 const isOutfitSrc = s => s === 'pack-genre' || s === 'saved';
+const coreArt = (id, m) => pack(id === 'beau' || id === 'bella' ? `img/boxes-and-kitties/core/gm-${id}-neutral.webp` : id === 'mecha-kris' ? 'api/boxes-and-kitties/art/asset/gm-mecha-kris-neutral' : '', 'gm-sprite', m, F_STAND);
 
 function gmCombat(v, gmId, struck, expr, m) {
     const sp = v?.art?.actorSprites || {};
@@ -84,7 +84,7 @@ function gmCombat(v, gmId, struck, expr, m) {
         if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
         if (isOutfitSrc(v?.art?.gmAppearance?.source)) return null;
     }
-    return CORE[key] ? pack(`img/boxes-and-kitties/core/${CORE[key]}-neutral.webp`, 'gm-sprite', m, F_STAND) : null;
+    return coreArt(key, m);
 }
 
 function inferKind(w, v) {
@@ -136,7 +136,7 @@ export function resolveActorArt(view, actor, opts = {}) {
             if (safePortraitUrl(d)) return pack(d, 'gm-sprite', m, F_STAND);
             if (isOutfitSrc(view?.art?.gmAppearance?.source)) return mono(m);
         }
-        return CORE[gmId] ? pack(`img/boxes-and-kitties/core/${CORE[gmId]}-neutral.webp`, 'gm-sprite', m, F_STAND) : mono(m);
+        return coreArt(gmId, m);
     }
 
     if (kind === 'foe') {

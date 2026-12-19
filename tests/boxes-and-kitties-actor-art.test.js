@@ -1,4 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { resolveActorArt } from '../public/scripts/boxes-and-kitties/shared/actor-art.js';
+
+const PUBLIC_DIR = fileURLToPath(new URL('../public', import.meta.url));
 
 const CMP_ID = 'abcdef234567abcdef23';
 const CAST_MIMI = 'c-0123456789abcdef0123';
@@ -132,5 +137,26 @@ describe('Boxes & Kitties shared/actor-art resolver', () => {
         }, { battle: true });
         expect(mimi.url).toBe(`/api/boxes-and-kitties/campaigns/${CMP_ID}/cast/${CAST_MIMI}/portrait`);
         expect(mimi.source).toBe('invited-cast');
+    });
+
+    test('falls back to a real neutral face for every house GM companion without matched art', () => {
+        const view = baseView();
+        view.art.actorSprites = {};
+        view.art.battleSprites = {};
+        view.state.party.members['companion:mecha-kris'] = { id: 'companion:mecha-kris', name: 'Mecha-Kris', gm: 'mecha-kris' };
+        view.state.party.members['companion:bella'] = { id: 'companion:bella', name: 'Bella', gm: 'bella' };
+        const expected = {
+            'mecha-kris': '/api/boxes-and-kitties/art/asset/gm-mecha-kris-neutral',
+            bella: '/img/boxes-and-kitties/core/gm-bella-neutral.webp',
+        };
+        for (const [gm, url] of Object.entries(expected)) {
+            const actor = { id: `companion:${gm}`, kind: 'member', side: 'party', gm };
+            for (const opts of [{ battle: true }, { battle: true, struck: true }, {}]) {
+                const art = resolveActorArt(view, actor, opts);
+                expect(art.url).toBe(url);
+                expect(art.source).toBe('gm-sprite');
+            }
+        }
+        expect(fs.existsSync(path.join(PUBLIC_DIR, expected.bella))).toBe(true);
     });
 });
