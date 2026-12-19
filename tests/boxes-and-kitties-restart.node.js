@@ -133,10 +133,10 @@ test('a lost adventure restarts from the beginning as an independent copy and it
     const archive = await call(srv.url, 'GET', `/archive/${originalId}`);
     assert.equal(archive.status, 200, JSON.stringify(archive.data));
     assert.equal(archive.data.verified, true);
-    assert.deepEqual(archive.data.restart, { fromBeginning: true, fromSave: false, savedTurn: null });
+    assert.deepEqual(archive.data.restart, { fromBeginning: true, fromSave: false, savedTurn: null, savedAct: null });
     const endingBefore = archive.data.chronicle.ending;
     const listed = await call(srv.url, 'GET', '/archive');
-    assert.deepEqual(listed.data.items.find(item => item.id === originalId)?.restart, { fromBeginning: true, fromSave: false, savedTurn: null });
+    assert.deepEqual(listed.data.items.find(item => item.id === originalId)?.restart, { fromBeginning: true, fromSave: false, savedTurn: null, savedAct: null });
 
     const archiveBytes = fingerprint(archiveDir(srv.bkRoot, originalId));
     const rowBefore = structuredClone(readRegister(srv.bkRoot).campaigns[originalId]);
@@ -227,6 +227,8 @@ test('a restart from the saved checkpoint copies the save without spending or ch
 
     const archive = await call(srv.url, 'GET', `/archive/${originalId}`);
     assert.equal(archive.data.restart.fromSave, true);
+    assert.equal(archive.data.restart.savedTurn, saved.state.turn);
+    assert.equal(archive.data.restart.savedAct, saved.state.act);
 
     const started = await restart(srv, originalId, { from: 'save', requestId: 'restart-save', confirm: true });
     assert.equal(started.status, 201, JSON.stringify(started.data));

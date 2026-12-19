@@ -69,7 +69,7 @@ body.reduced-motion #bk-root .bk-parked-resume {
     font-size: 0.9rem;
 }
 
-body.bk-open :is(#bk-save-confirm, #bk-load-confirm, #bk-activate-confirm) {
+body.bk-open :is(#bk-save-confirm, #bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
@@ -97,27 +97,27 @@ body.bk-open #bk-load-confirm .bk-badge-ironcat-continued {
     font-size: 0.8rem;
 }
 
-body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-chooser,
-body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-chooser-list {
+body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .bk-park-chooser,
+body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .bk-park-chooser-list {
     display: flex;
     flex-direction: column;
     gap: 0.45rem;
 }
 
-body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-chooser {
+body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .bk-park-chooser {
     margin: 0.25rem 0 0;
     padding: 0.65rem;
     border: 1px solid var(--neco-border);
 }
 
-body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-chooser-legend {
+body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .bk-park-chooser-legend {
     padding: 0 0.35rem;
     font-size: 0.875rem;
     font-weight: 600;
     color: var(--neco-ink);
 }
 
-body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option {
+body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .bk-park-option {
     display: flex;
     align-items: center;
     gap: 0.6rem;
@@ -128,12 +128,17 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option {
     cursor: pointer;
 }
 
-body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option.is-selected {
+body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .bk-park-option.is-selected {
     border-color: var(--neco-ginger);
     background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface));
 }
 
-body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-copy {
+body.bk-open #bk-restart-confirm .bk-park-option.is-disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .bk-park-option-copy {
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
@@ -143,12 +148,12 @@ body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-copy {
     gap: 0.25rem 0.75rem;
 }
 
-body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-title {
+body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .bk-park-option-title {
     font-weight: 600;
     color: var(--neco-ink);
 }
 
-body.bk-open :is(#bk-load-confirm, #bk-activate-confirm) .bk-park-option-meta {
+body.bk-open :is(#bk-load-confirm, #bk-activate-confirm, #bk-restart-confirm) .bk-park-option-meta {
     font-size: 0.8rem;
     color: var(--neco-muted);
 }

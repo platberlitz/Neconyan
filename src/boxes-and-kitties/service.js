@@ -6092,7 +6092,12 @@ export async function putCampaignColours(accountRoot, id, body) {
 // What an archived adventure can be restarted from. The archive itself is never changed.
 function restartOptionsFor(save) {
     const fromSave = save?.available === true;
-    return { fromBeginning: true, fromSave, savedTurn: fromSave ? save.turn ?? null : null };
+    return {
+        fromBeginning: true,
+        fromSave,
+        savedTurn: fromSave ? save.turn ?? null : null,
+        savedAct: fromSave ? save.act ?? null : null,
+    };
 }
 
 function archivedRows(root) {

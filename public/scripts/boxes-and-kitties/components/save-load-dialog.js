@@ -234,6 +234,123 @@ export async function confirmLoadSave({
     return { loaded: false, cancelled: true };
 }
 
+function buildRestartPoints(restart, selected, onSelect) {
+    const section = el('fieldset', { className: 'bk-park-chooser bk-restart-points' });
+    section.append(el('legend', { className: 'bk-park-chooser-legend', text: 'Start from' }));
+    const list = el('div', { className: 'bk-park-chooser-list', attrs: { role: 'radiogroup' } });
+    const savedAt = Number.isInteger(restart?.savedTurn)
+        ? `Act ${restart.savedAct ?? 1} · Turn ${restart.savedTurn}`
+        : 'No checkpoint was saved';
+    const points = [
+        { value: 'beginning', title: 'The beginning', meta: 'The opening scene', enabled: true },
+        { value: 'save', title: 'Saved checkpoint', meta: savedAt, enabled: restart?.fromSave === true },
+    ];
+    for (const point of points) {
+        const label = el('label', {
+            className: `bk-park-option${selected === point.value ? ' is-selected' : ''}${point.enabled ? '' : ' is-disabled'}`,
+        });
+        const radio = el('input', {
+            className: 'bk-park-radio',
+            attrs: { type: 'radio', name: 'bk-restart-point', value: point.value },
+        });
+        radio.checked = selected === point.value;
+        radio.disabled = !point.enabled;
+        radio.addEventListener('change', () => {
+            if (!radio.checked) return;
+            for (const item of list.querySelectorAll('.bk-park-option')) {
+                item.classList.toggle('is-selected', item === label);
+            }
+            onSelect(point.value);
+        });
+        const copy = el('span', { className: 'bk-park-option-copy' });
+        copy.append(
+            el('span', { className: 'bk-park-option-title', text: point.title }),
+            el('span', { className: 'bk-park-option-meta', text: point.meta }),
+        );
+        label.append(radio, copy);
+        list.append(label);
+    }
+    section.append(list);
+    return section;
+}
+
+export async function confirmRestart({
+    api,
+    campaignId,
+    title = '',
+    restart = null,
+    activeCampaigns = [],
+    maxActive = 12,
+    trigger = null,
+}) {
+    let parkList = Array.isArray(activeCampaigns) ? activeCampaigns.filter(row => row?.id) : [];
+    let needsPark = parkList.length >= maxActive;
+    let point = 'beginning';
+    const requestId = makeRequestId('restart');
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        let chosenPark = needsPark ? (parkList[0]?.id || null) : null;
+        const wrap = el('div', { id: 'bk-restart-confirm', className: 'bk-restart-confirm' });
+        wrap.append(
+            el('h3', { className: 'bk-load-confirm-title', text: 'Play this adventure again?' }),
+            el('p', {
+                className: 'bk-load-confirm-lead',
+                text: 'Starts a separate copy with fresh dice and its own one-time save. This record stays sealed in the Campaign Register, and its ending and save do not change.',
+            }),
+        );
+        if (title) {
+            wrap.append(el('p', {
+                className: 'bk-load-confirm-title-ref',
+                text: title,
+                attrs: { 'data-i18n-ignore': 'true' },
+            }));
+        }
+        wrap.append(buildRestartPoints(restart, point, value => {
+            point = value;
+        }));
+        if (needsPark && parkList.length > 0) {
+            wrap.append(buildParkChooser(parkList, chosenPark, id => {
+                chosenPark = id;
+            }));
+        }
+
+        const popup = new Popup(wrap, POPUP_TYPE.CONFIRM, '', {
+            okButton: needsPark ? 'Park & start copy' : 'Start copy',
+            cancelButton: 'Cancel',
+            defaultResult: POPUP_RESULT.CANCELLED,
+            allowVerticalScrolling: true,
+        });
+        const showPromise = popup.show();
+        focusCancelSoon(popup);
+        const decision = await showPromise;
+        if (decision !== POPUP_RESULT.AFFIRMATIVE) {
+            restoreTriggerFocus(trigger);
+            return { restarted: false, cancelled: true };
+        }
+
+        try {
+            const result = await api.restartArchivedCampaign(campaignId, {
+                from: point,
+                requestId,
+                confirm: true,
+                ...(chosenPark ? { park: chosenPark } : {}),
+            });
+            return { restarted: true, id: result.id, result };
+        } catch (error) {
+            if (attempt === 0 && error?.code === 'choose_park' && error.body?.active?.length) {
+                parkList = error.body.active;
+                needsPark = true;
+                continue;
+            }
+            restoreTriggerFocus(trigger);
+            return { restarted: false, error };
+        }
+    }
+
+    restoreTriggerFocus(trigger);
+    return { restarted: false, cancelled: true };
+}
+
 export async function confirmActivateParked({
     api,
     campaign,

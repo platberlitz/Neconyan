@@ -98,6 +98,35 @@ export async function runLoadSaveAction(ctx, state, info, trigger) {
     }
 }
 
+export async function runRestartAction(ctx, state, info, trigger) {
+    if (state.busy || !info?.id) return { restarted: false, error: null };
+    ctx.setBusy(state, true);
+    try {
+        const [{ confirmRestart }, overview] = await Promise.all([
+            import('./components/save-load-dialog.js'),
+            state.api.overview().catch(() => null),
+        ]);
+        if (!ctx.isCurrentSession(state)) return { restarted: false, error: null };
+        const outcome = await confirmRestart({
+            api: state.api,
+            campaignId: info.id,
+            title: info.title || 'Untitled',
+            restart: info.restart || {},
+            activeCampaigns: Array.isArray(overview?.active) ? overview.active : [],
+            maxActive: overview?.limits?.maxActiveCampaigns ?? 12,
+            trigger,
+        });
+        if (outcome.restarted && outcome.id) {
+            ctx.setBusy(state, false);
+            await ctx.openCampaign(state, outcome.id);
+            return outcome;
+        }
+        return await failed(ctx, 'restart', outcome);
+    } finally {
+        ctx.setBusy(state, false);
+    }
+}
+
 export async function runActivateCampaignAction(ctx, state, campaign, trigger) {
     if (state.busy || !campaign?.id) return { activated: false, error: null };
     ctx.setBusy(state, true);

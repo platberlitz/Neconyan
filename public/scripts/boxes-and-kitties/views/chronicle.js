@@ -360,6 +360,18 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         })
         : null;
 
+    const restartBtn = (result?.restart && actions.restart)
+        ? button('Play again', {
+            iconName: 'fa-clone',
+            className: 'bk-chronicle-restart',
+            onclick: event => actions.restart({
+                id: campaignId,
+                title: chronicle.title || chronicle.world?.title || 'Untitled',
+                restart: result.restart,
+            }, event.currentTarget),
+        })
+        : null;
+
     const removeBtn = actions.remove
         ? button('Delete campaign', {
             iconName: 'fa-trash-can',
@@ -377,7 +389,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
     return h('section', { class: 'bk-chronicle', 'aria-label': 'Chronicle' }, [
         h('header', { class: 'bk-page-head' }, [
             button('Back to the Hall', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
-            h('div', { class: 'bk-chronicle-actions' }, [loadSaveBtn, copy, exportLink, removeBtn].filter(Boolean)),
+            h('div', { class: 'bk-chronicle-actions' }, [loadSaveBtn, restartBtn, copy, exportLink, removeBtn].filter(Boolean)),
         ]),
         h('div', { class: 'bk-folio bk-chronicle-folio bk-custom-look-scope', dataset: { bkLookScope: 'history' } }, [
             bookPager.element,

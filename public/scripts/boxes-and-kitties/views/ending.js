@@ -140,6 +140,18 @@ export function renderEnding({ result, kittyless = false, actions }) {
                         }, event.currentTarget),
                     })
                     : null,
+                result?.restart && actions.restart
+                    ? button('Play again', {
+                        variant: 'menu',
+                        iconName: 'fa-clone',
+                        className: 'bk-restart-btn',
+                        onclick: event => actions.restart({
+                            id: chronicle.campaignId || result?.campaignId,
+                            title: chronicle.title || chronicle.world?.title || 'Untitled',
+                            restart: result.restart,
+                        }, event.currentTarget),
+                    })
+                    : null,
             ].filter(Boolean)),
         ]),
     ]);

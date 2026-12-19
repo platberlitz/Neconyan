@@ -516,7 +516,7 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root .bk-verification[data-bk-verified='true'] { border-color: var(--bk-accent-line); }
 #bk-root .bk-verification[data-bk-verified='true'] i { color: var(--bk-accent-line); }
 #bk-root .bk-finished { color: var(--bk-ink-quiet); text-align: center; }
-#bk-root .bk-ending-actions { display: flex; justify-content: center; }
+#bk-root .bk-ending-actions { display: flex; flex-wrap: wrap; justify-content: center; }
 /* Chronicle */
 #bk-root .bk-chronicle-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-inline-start: auto; }
 #bk-root .bk-chronicle-folio { display: grid; gap: 2rem; max-width: 52rem; padding: 2.5rem 2.5rem 3rem; }

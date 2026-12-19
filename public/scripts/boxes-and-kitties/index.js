@@ -439,6 +439,11 @@ async function loadSaveAction(state, info, trigger) {
     return mod.runLoadSaveAction(routeCtx(), state, info, trigger);
 }
 
+async function restartAction(state, info, trigger) {
+    const mod = await import('./index-routes.js');
+    return mod.runRestartAction(routeCtx(), state, info, trigger);
+}
+
 async function activateCampaignAction(state, campaign, trigger) {
     const mod = await import('./index-routes.js');
     return mod.runActivateCampaignAction(routeCtx(), state, campaign, trigger);
@@ -559,6 +564,7 @@ function showEnding(state, id) {
                 back: () => void showHall(state),
                 openChronicle: () => void openChronicle(state, id, result),
                 loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
+                restart: (info, trigger) => void restartAction(state, info, trigger),
             },
         }), { campaignId: id });
     });
@@ -582,6 +588,7 @@ function openChronicle(state, id, known = null) {
             actions: {
                 back: () => void showHall(state),
                 loadSave: (info, trigger) => void loadSaveAction(state, info, trigger),
+                restart: (info, trigger) => void restartAction(state, info, trigger),
                 remove: (campaign, trigger) => void removeCampaignAction(state, campaign, trigger),
             },
         }), { campaignId: id });

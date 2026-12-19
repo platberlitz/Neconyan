@@ -212,6 +212,7 @@ export function createApi({ signal } = {}) {
         },
         archive: (cursor = 0) => request('GET', `/archive?limit=50&cursor=${cursor}`),
         chronicle: id => request('GET', archivePath(id)),
+        restartArchivedCampaign: (id, body) => request('POST', archivePath(id, '/restart'), body),
         artPacks: () => request('GET', '/art/packs'),
         downloadArtPack: chapter => request('POST', `/art/packs/${encodeURIComponent(String(chapter))}/download`, {}),
         deleteArtPack: chapter => request('DELETE', `/art/packs/${encodeURIComponent(String(chapter))}`),
