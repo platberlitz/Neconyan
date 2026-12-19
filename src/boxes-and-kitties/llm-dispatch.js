@@ -102,9 +102,10 @@ export function failureDetail(failure) {
         return `the reply could not be used${errors ? `: ${errors}` : ''}`;
     }
     if (kind === 'context') {
+        const reserve = Number(failure.reservedOutput) > 0 ? ` (${failure.reservedOutput} kept for the reply)` : '';
         return failure.context
-            ? `the prompt needs about ${failure.required} tokens but the context window is ${failure.context}`
-            : 'the prompt does not fit the context window';
+            ? `the prompt needs about ${failure.required} tokens${reserve} but the context window is ${failure.context}; raise the context size or pick a larger model`
+            : 'the prompt does not fit the context window; raise the context size or pick a larger model';
     }
     if (kind === 'unavailable') return sanitiseFailureText(failure.message || 'the saved connection could not be used');
     const status = statusOf(failure);

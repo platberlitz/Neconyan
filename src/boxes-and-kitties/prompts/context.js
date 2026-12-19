@@ -119,7 +119,7 @@ export function sheetSummary(state) {
     return [
         `Condition: ${condition}`,
         statuses.length ? `Statuses: ${statuses.join(', ')}` : '',
-        items.length ? `Carrying: ${items.slice(0, 8).join(', ')}` : '',
+        items.length ? `Carrying: ${items.join(', ')}` : '',
     ].filter(Boolean).join('\n');
 }
 
@@ -134,11 +134,15 @@ export function personaFor(state, world, persona = null) {
     };
 }
 
-/** L3b text: the player card when one exists, plus the campaign notes, never the raw source. */
+/**
+ * L3b text: the whole frozen description (Purrsist ab2eca55), falling back to
+ * the player card only when an old save froze no description, plus the
+ * campaign notes. Never the live Roleplay source.
+ */
 function personaText(persona) {
     if (!persona) return '';
-    const card = persona.card?.text || persona.description || '';
-    return [card, persona.campaignNotes].filter(Boolean).join('\n');
+    const description = persona.description || persona.card?.text || '';
+    return [description, persona.campaignNotes].filter(Boolean).join('\n');
 }
 
 /** Speakers the narration may voice: present and alive cast, plus the GM's avatar when in play. */

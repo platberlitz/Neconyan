@@ -163,7 +163,9 @@ function quotedLines(examples, name) {
 export function fallbackVoiceSheet(fields) {
     const name = cleanField(fields?.name, 100) || 'This Game Master';
     const description = cleanField(fields?.description, 600, name);
-    const identity = description ? capAtSentence(description, 200) : `${name}, a guest Game Master.`;
+    const opening = description ? capAtSentence(description, 200) : '';
+    // The sanitiser keeps card prose whole now, so a rule-rigging opening is screened here as cleanVoiceLine does.
+    const identity = opening && promptLikeScore(opening) < 0.5 ? opening : `${name}, a guest Game Master.`;
     return clampVoiceSheet({
         ...CUSTOM_DEFAULTS,
         identity,

@@ -14,6 +14,7 @@ import { failureDetail, finalUserMessages } from './llm-dispatch.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { BK_OUTPUT_FLOOR, PROMPT_ESTIMATE_MARGIN, PROMPT_OVERHEAD_TOKENS } from './budget.js';
 import { buildRouteNotice, promptProcessingOf, promptProcessingOverride, roleForModuleId } from './model-routing.js';
 
 const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
@@ -22,11 +23,12 @@ const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
 const CLOSE_THINK = /^[\s\S]*?<\/(?:think|thinking|reasoning)>/i;
 
 /**
- * The smallest output budget a step asks for. Reasoning models spend their
- * thinking from the same budget, so a small cap ends the reply before the
- * prose starts. Prose length is set by the prompt, not by this number.
+ * The smallest output budget a step asks for (BK_OUTPUT_FLOOR, 16,384).
+ * Reasoning models spend their thinking from the same budget, so a small cap
+ * ends the reply before the prose starts. Prose length is set by the prompt,
+ * not by this number.
  */
-export const BK_OUTPUT_FLOOR = 16384;
+export { BK_OUTPUT_FLOOR };
 
 export function createStepContext({
     directories = null,
@@ -120,7 +122,7 @@ export function contextFitsBudget(limits, messages = [], reservedOutput = BK_OUT
     const context = positive(limits?.context);
     if (!context) return { fits: true, context: null, promptTokens: messageTokens(messages), reservedOutput };
     const promptTokens = messageTokens(messages);
-    const required = Math.ceil(promptTokens * 1.1) + 64 + Math.max(BK_OUTPUT_FLOOR, positive(reservedOutput) ?? BK_OUTPUT_FLOOR);
+    const required = Math.ceil(promptTokens * PROMPT_ESTIMATE_MARGIN) + PROMPT_OVERHEAD_TOKENS + Math.max(BK_OUTPUT_FLOOR, positive(reservedOutput) ?? BK_OUTPUT_FLOOR);
     return {
         fits: required <= context,
         context,
@@ -128,6 +130,18 @@ export function contextFitsBudget(limits, messages = [], reservedOutput = BK_OUT
         reservedOutput: Math.max(BK_OUTPUT_FLOOR, positive(reservedOutput) ?? BK_OUTPUT_FLOOR),
         required,
     };
+}
+
+/**
+ * A prompt that could not be built. One that does not fit the context window
+ * even after optional context was left out reports context_too_small with the
+ * tokens it needs, so the notice tells the player what to change.
+ */
+export function promptBuildFailure(error) {
+    if (error?.code === 'over_budget') {
+        return { errors: ['context_too_small'], detail: failureDetail({ kind: 'context', ...error }) };
+    }
+    return { errors: [error?.code ?? 'prompt'], detail: '' };
 }
 
 /** Visible reply text without thinking blocks some providers leave inline. */
@@ -478,13 +492,15 @@ export async function runBkRewrite(jobContext, { module, ctx, binding = null, ro
     try {
         built = module.buildMessages(ctx);
     } catch (error) {
-        return fallback([error?.code ?? 'prompt']);
+        const failure = promptBuildFailure(error);
+        lastDetail = failure.detail || lastDetail;
+        return fallback(failure.errors);
     }
 
     jobContext.usage.repairs += 1;
     const messages = [
         ...withoutPrefill(built.messages),
-        { role: 'assistant', content: String(previous ?? '').slice(0, 4000) },
+        { role: 'assistant', content: String(previous ?? '') },
         { role: 'user', content: hint },
         ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
     ];
@@ -655,7 +671,9 @@ export async function runBkModelStep(jobContext, {
     try {
         built = module.buildMessages(ctx);
     } catch (error) {
-        return fallback([error?.code ?? 'prompt']);
+        const failure = promptBuildFailure(error);
+        lastDetail = failure.detail || lastDetail;
+        return fallback(failure.errors);
     }
 
     const startedAt = Date.now();
@@ -811,7 +829,7 @@ export async function runBkModelStep(jobContext, {
         jobContext.onStep?.({ step: module.id, phase: 'retrying', attempt: attemptNum, role: resolved.role });
         const repairMessages = [
             ...withoutPrefill(built.messages),
-            ...(first.text ? [{ role: 'assistant', content: withReplyPrefix(first.text, built.prefill).slice(0, 4000) }] : []),
+            ...(first.text ? [{ role: 'assistant', content: withReplyPrefix(first.text, built.prefill) }] : []),
             { role: 'user', content: module.repairHint(candidateErrors, soft) },
             ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
         ];

@@ -231,7 +231,8 @@ test('provider failures are sanitised and bounded before the player sees them', 
     assert.equal(failureDetail({ kind: 'outcome', outcome: { status: 'blocked', reason: 'content_filter' } }), 'the provider blocked the reply (content_filter)');
     assert.equal(failureDetail({ kind: 'empty', reasoning: true }), 'the reply held only reasoning and no text');
     assert.equal(failureDetail({ kind: 'unreadable', errors: ['no-cards'] }), 'the reply could not be used: no-cards');
-    assert.equal(failureDetail({ kind: 'context', required: 300000, context: 8192 }), 'the prompt needs about 300000 tokens but the context window is 8192');
+    assert.equal(failureDetail({ kind: 'context', required: 300000, context: 8192 }), 'the prompt needs about 300000 tokens but the context window is 8192; raise the context size or pick a larger model');
+    assert.equal(failureDetail({ kind: 'context', required: 52000, context: 32768, reservedOutput: 16384 }), 'the prompt needs about 52000 tokens (16384 kept for the reply) but the context window is 32768; raise the context size or pick a larger model');
     assert.equal(failureDetail(null), '');
 });
 

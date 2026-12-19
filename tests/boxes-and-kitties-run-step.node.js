@@ -148,6 +148,29 @@ test('a missing ruling refuses to compile and falls back', async () => {
     assert.equal(calls.length, 0);
 });
 
+test('the repair transcript carries a long first draft whole instead of the old 4,000 character cut', async () => {
+    const job = createStepContext();
+    const long = `${SOFTENED}${' The cellar breathes cold air across the steps.'.repeat(200)} DRAFT-TAIL-MARKER.`;
+    const { calls, generate } = scripted([long, GOOD]);
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:long-repair', generate });
+    assert.equal(artifact.source, 'repair');
+    const draft = calls[1].messages.at(-2).content;
+    assert.ok(draft.length > 8000);
+    assert.match(draft, /DRAFT-TAIL-MARKER\.$/);
+});
+
+test('a persona too large for the actual context window asks for a larger context instead of cutting it', async () => {
+    const job = createStepContext();
+    const { calls, generate } = scripted([GOOD]);
+    const persona = { name: 'Pip', role: 'Scout', description: 'Pip keeps a ledger of every lock she has ever opened. '.repeat(4000) };
+    const ctx = narrationCtx({ persona, limits: { context: 32768 } });
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx, binding: PROFILE, namespace: 'bk:t:too-big', generate });
+    assert.equal(artifact.source, 'fallback');
+    assert.deepEqual(artifact.errors, ['context_too_small']);
+    assert.match(artifact.detail, /the prompt needs about \d+ tokens \(16384 kept for the reply\) but the context window is 32768; raise the context size or pick a larger model/);
+    assert.equal(calls.length, 0);
+});
+
 test('a finished step is kept as an artifact and never asked again', async () => {
     const job = createStepContext();
     const { calls, generate } = scripted([GOOD, GOOD]);

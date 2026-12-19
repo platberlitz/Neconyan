@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 
 import { compilePrompt, contextBudgetFor, LAYER_TABLE, PromptError } from '../src/boxes-and-kitties/prompts/compiler.js';
 import { bannedLexiconBlock, PROSE_DEFAULTS } from '../src/boxes-and-kitties/prompts/banned-names.js';
-import { LARGE_CONTEXT_BUDGET, MEDIUM_CONTEXT_BUDGET, SMALL_CONTEXT_BUDGET } from '../src/boxes-and-kitties/prompts/prose-craft.js';
+import { SMALL_CONTEXT_BUDGET } from '../src/boxes-and-kitties/prompts/prose-craft.js';
+import { UNKNOWN_CONTEXT_INPUT_BUDGET } from '../src/boxes-and-kitties/budget.js';
 import {
     RULES_CORE,
     RULES_CORE_STRUCT,
@@ -110,11 +111,11 @@ describe('compilePrompt layers', () => {
             'scene-plan': ['L0', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
             choices: ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
             'free-action-adjudicate': ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
-            'scene-extract': ['L0', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
-            summary: ['L0', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
+            'scene-extract': ['L0', 'L3b', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
+            summary: ['L0', 'L3b', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
             worldgen: ['L0', 'L5d', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L1', 'L6'],
             'gm-voice': ['L0', 'L4', 'L1', 'L6'],
-            surprise: ['L0', 'L5d', 'L1', 'L6'],
+            surprise: ['L0', 'L5d', 'L3b', 'L1', 'L6'],
             'pc-card': ['L0', 'L3b', 'L1', 'L6'],
             'pc-suggest': ['L0', 'L5d', 'L3b', 'L1', 'L6'],
             'setup-field': ['L0', 'L5d', 'L1', 'L6'],
@@ -176,14 +177,13 @@ describe('compilePrompt layers', () => {
         expect(user.indexOf('# RULING')).toBeLessThan(user.indexOf('<chosen_action>'));
     });
 
-    it('keeps only a short note of a past spoken line', () => {
-        const long = 'Stand aside, all of you, for I carry the warden\'s own seal and I will not be kept waiting at this gate tonight.';
+    it('keeps a past spoken line whole as untrusted data', () => {
+        const long = 'Stand aside, all of you, for I carry the warden\'s own seal and I will not be kept waiting at this gate tonight. '.repeat(4).trim();
         const history = { ...historyFor(5), recent: [{ text: 'Turn 4: The gate held.', spoken: long }] };
         const text = compile('narration', { history, spoken: '' }).messages[1].content;
         expect(text).toContain('Turn 4: The gate held.\nThe player spoke aloud this turn (untrusted words):\n<data kind="spoken">');
-        expect(text).not.toContain(long);
         const note = text.split('<data kind="spoken">\n')[1].split('\n</data>')[0];
-        expect(note.length).toBeLessThanOrEqual(80);
+        expect(note).toBe(long);
         expect(text).not.toContain('<player_spoken_dialogue');
     });
 
@@ -254,10 +254,15 @@ describe('prefix stability', () => {
 
 describe('Standard prose craft, grounded prose, banned names and context-scaled budgets', () => {
     it('scales input budget dynamically by context window without touching RULES_CORE', () => {
-        expect(contextBudgetFor(null)).toBe(SMALL_CONTEXT_BUDGET);
+        // Room left once the 16,384 output floor and overhead are kept free.
+        const roomFor = context => Math.floor((context - 64 - 16384) / 1.1);
+        expect(contextBudgetFor(null)).toBe(UNKNOWN_CONTEXT_INPUT_BUDGET);
         expect(contextBudgetFor({ context: 16384 })).toBe(SMALL_CONTEXT_BUDGET);
-        expect(contextBudgetFor({ context: 32768 })).toBe(MEDIUM_CONTEXT_BUDGET);
-        expect(contextBudgetFor({ context: 65536 })).toBe(LARGE_CONTEXT_BUDGET);
+        expect(contextBudgetFor({ context: 32768 })).toBe(roomFor(32768));
+        expect(contextBudgetFor({ context: 65536 })).toBe(roomFor(65536));
+        expect(contextBudgetFor({ context: 1000000 })).toBe(roomFor(1000000));
+        // A higher output limit on the connection is kept free too, never lowered.
+        expect(contextBudgetFor({ context: 200000, configured: 64000 })).toBe(Math.floor((200000 - 64 - 64000) / 1.1));
 
         const small = compile('narration', { limits: { context: 16384 } });
         expect(small.budget).toBe(SMALL_CONTEXT_BUDGET);
@@ -265,14 +270,14 @@ describe('Standard prose craft, grounded prose, banned names and context-scaled 
         expect(small.layers.some(l => l.id === 'L5c')).toBe(false);
 
         const mediumSwift = compile('narration', { limits: { context: 32768 }, orchestration: 'swift' });
-        expect(mediumSwift.budget).toBe(MEDIUM_CONTEXT_BUDGET);
+        expect(mediumSwift.budget).toBe(roomFor(32768));
         expect(mediumSwift.layers.some(l => l.id === 'L5c')).toBe(false);
 
         const mediumCareful = compile('narration', { limits: { context: 32768 }, orchestration: 'careful' });
         expect(mediumCareful.layers.some(l => l.id === 'L5c')).toBe(true);
 
         const large = compile('narration', { limits: { context: 131072 } });
-        expect(large.budget).toBe(LARGE_CONTEXT_BUDGET);
+        expect(large.budget).toBe(roomFor(131072));
         expect(large.layers.some(l => l.id === 'L5c')).toBe(true);
         expect(large.messages[0].content.startsWith(RULES_CORE)).toBe(true);
     });
@@ -334,6 +339,34 @@ describe('budget trimming', () => {
 
     it('refuses when the rules, ruling and task alone exceed the budget', () => {
         expect(() => compile('narration', { budget: 200 })).toThrow(expect.objectContaining({ code: 'over_budget' }));
+    });
+
+    it('sends the whole persona description and every Scenario Note to every call that carries the player', () => {
+        const description = `${'Wren keeps a ledger of every lantern she has ever lit. '.repeat(400)}PERSONA-TAIL-MARKER`;
+        const notes = [{ name: 'Blade', text: `${'She duels left-handed. '.repeat(300)}NOTE-TAIL-MARKER` }];
+        const persona = { ...PERSONA, description, notes };
+        const carrying = Object.entries(LAYER_TABLE).filter(([, row]) => row.player).map(([id]) => id);
+        expect(carrying).toEqual(expect.arrayContaining(['narration', 'opening', 'epilogue', 'choices', 'battle-narration', 'free-action-adjudicate', 'surprise', 'pc-card', 'pc-suggest', 'power-draft', 'summary']));
+        for (const moduleId of carrying) {
+            const text = allText(compile(moduleId, { persona, limits: { context: 1_000_000 } }));
+            expect([moduleId, text.includes(description)]).toEqual([moduleId, true]);
+            expect([moduleId, text.includes('NOTE-TAIL-MARKER')]).toEqual([moduleId, true]);
+        }
+    });
+
+    it('refuses with measured detail when the actual context cannot hold the whole persona', () => {
+        const description = 'Wren keeps a ledger of every lantern she has ever lit. '.repeat(4000);
+        let caught = null;
+        try {
+            compile('narration', { persona: { ...PERSONA, description }, limits: { context: 32768 } });
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(PromptError);
+        expect(caught.code).toBe('over_budget');
+        expect(caught.context).toBe(32768);
+        expect(caught.reservedOutput).toBe(16384);
+        expect(caught.required).toBeGreaterThan(32768);
     });
 
     it('appends persona voice guidance to narrating L0 only when writeForPlayer is on, leaving Rules Core hash untouched', () => {

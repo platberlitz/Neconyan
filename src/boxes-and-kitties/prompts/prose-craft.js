@@ -3,27 +3,28 @@
 // with Boxes & Kitties' tagged VN beat format, settled # RULING authority,
 // narrationPerson, and writeForPlayer setting.
 
+import { promptRoomFor } from '../budget.js';
 import { normaliseProseSettings, PROSE_DEFAULTS } from './banned-names.js';
 
+// The smallest prompt the compiler aims for. A context window too small for
+// even this plus the output reserve is reported as context_too_small by the
+// step runner instead of being trimmed silently.
 export const SMALL_CONTEXT_BUDGET = 4150;
-export const MEDIUM_CONTEXT_BUDGET = 7500;
-export const LARGE_CONTEXT_BUDGET = 12000;
 
 /**
  * Resolves the prompt input budget and automatic prose tiers from the model's
- * context window, orchestration profile, and prose settings.
- * BK_OUTPUT_FLOOR (16384) is never touched here.
+ * context window, orchestration profile, and prose settings. The input budget
+ * is whatever the context window leaves once the output reserve
+ * (BK_OUTPUT_FLOOR, 16,384, or the connection's higher limit) is kept free.
  */
 export function resolveProsePlan({ limits = null, prose: proseInput = PROSE_DEFAULTS, orchestration = 'swift' } = {}) {
     const prose = normaliseProseSettings(proseInput);
     const contextTokens = Number(limits?.context);
-    let inputBudget = SMALL_CONTEXT_BUDGET;
+    const inputBudget = Math.max(SMALL_CONTEXT_BUDGET, promptRoomFor(limits));
     let tierBand = 'small';
     if (Number.isFinite(contextTokens) && contextTokens >= 65536) {
-        inputBudget = LARGE_CONTEXT_BUDGET;
         tierBand = 'large';
     } else if (Number.isFinite(contextTokens) && contextTokens >= 32768) {
-        inputBudget = MEDIUM_CONTEXT_BUDGET;
         tierBand = 'medium';
     }
 
