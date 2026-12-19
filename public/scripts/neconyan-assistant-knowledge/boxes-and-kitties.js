@@ -16,7 +16,7 @@ export default [
             bkServer + 'rules/signature.js',
         ],
         anchors: ['New game', 'Beau', 'Bella', 'Mecha-Kris', 'Put your Game Master in the story', 'Housecat', 'Alley Cat', 'Feral', 'Ironcat', 'Permadeath and broken archive lock', 'healthZeroEnding: \'broken\'', 'Never uses kaomojis or emoticons', 'scrollIntoView'],
-        content: 'Boxes & Kitties is a server-judged tabletop adventure mode. Open it from the Modes picker on Home or Modes in the sidebar and choose New game to pick a scenario and Game Master (the setup flow smoothly scrolls each opened section into view). Built-in Game Masters are Beau and Bella, plus Mecha-Kris as the Support GM: Beau uses Japanese kaomojis throughout; Bella stays strictly dry with zero kaomojis, while Mecha-Kris runs the table as a literal synthetic tutor with zero kaomojis. You can also adapt any character card as a custom GM, and optional Put your Game Master in the story places them beside you where they can be hurt or killed. Difficulty tiers are Housecat, Alley Cat, Feral and Ironcat, scaling stakes and reroll caps. Campaigns cannot be rewound or edited: reaching zero health ends the campaign with permadeath and seals it in the archive, except Cosy Mystery which ends in a non-lethal broken ending that still locks the archive permanently.',
+        content: 'Boxes & Kitties is a server-judged tabletop adventure mode. Open it from the Modes picker on Home or Modes in the sidebar and choose New game to pick a scenario and Game Master (the setup flow smoothly scrolls each opened section into view). Built-in Game Masters are Beau and Bella, plus Mecha-Kris as the Support GM: Beau uses Japanese kaomojis throughout; Bella stays strictly dry with zero kaomojis, while Mecha-Kris runs the table as a literal synthetic tutor with zero kaomojis. You can also adapt any character card as a custom GM, and optional Put your Game Master in the story places them beside you where they can be hurt or killed. Difficulty tiers are Housecat, Alley Cat, Feral and Ironcat, scaling stakes and reroll caps. Campaigns cannot be rewound or edited: reaching zero health ends the campaign with permadeath and seals it in the archive, except Cosy Mystery which ends in a non-lethal broken ending that still locks the archive permanently. That ending is permanent; Play again only starts a separate copy from the beginning or a saved checkpoint.',
     },
     {
         id: 'bk.play-combat',
@@ -191,14 +191,14 @@ export default [
     {
         id: 'bk.play-again',
         title: 'Boxes & Kitties: Play again from a sealed chronicle',
-        keys: ['Play again', 'Play this adventure again?', 'restart archived campaign', 'restart a finished campaign', 'replay a campaign', 'play a lost campaign again', 'start over from the beginning', 'Saved checkpoint', 'Start copy'],
+        keys: ['Play again', 'Play this adventure again?', 'restart archived campaign', 'restart a finished campaign', 'replay a campaign', 'play a lost campaign again', 'start over from the beginning', 'is the ending permanent', 'Saved checkpoint', 'Start copy'],
         sources: [
             bk + 'views/chronicle.js',
             bk + 'views/ending.js',
             bk + 'components/save-load-dialog.js',
         ],
         anchors: ['Play again', 'Play this adventure again?', 'Start from', 'The beginning', 'Saved checkpoint', 'No checkpoint was saved', 'Start copy', 'Park & start copy'],
-        content: 'A finished Boxes & Kitties adventure, won or lost, stays sealed as it ended. To play it again, open its chronicle or ending screen and tap Play again. Under Start from, pick The beginning (the opening scene) or Saved checkpoint, which is greyed out with No checkpoint was saved when you never used Save once. Start copy begins a separate copy with fresh dice and its own one-time save; it is not a reload. The original record, its ending, its save and any Load save option stay exactly as they were, and the confirmation always defaults to Cancel. When 12 adventures are already open, pick one to wait and tap Park & start copy.',
+        content: 'A finished Boxes & Kitties adventure, won or lost, stays sealed in the Hall of Records exactly as it ended, and that ending is permanent. To play it again, open its chronicle or ending screen and tap Play again. Under Start from, pick The beginning (the opening scene) or Saved checkpoint, which is greyed out with No checkpoint was saved when you never used Save once. Start copy begins a separate copy with fresh dice and its own one-time save; it is not a reload. The original record, its ending, its save and any Load save option stay exactly as they were, and the confirmation always defaults to Cancel. When 12 adventures are already open, pick one to wait and tap Park & start copy.',
     },
     {
         id: 'bk.gm-outfits',
