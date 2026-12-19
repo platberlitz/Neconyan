@@ -13,7 +13,12 @@ function scanBounds(img) {
         cv.width = w; cv.height = h;
         const ctx = cv.getContext('2d', { willReadFrequently: true });
         if (!ctx) return { bounds: null, failed: true };
-        ctx.drawImage(img, 0, 0, w, h);
+        // Shrink in two steps, so a large picture is outlined as tightly as a small one.
+        const mid = document.createElement('canvas');
+        mid.width = Math.min(img.naturalWidth, w * 4);
+        mid.height = Math.min(img.naturalHeight, h * 4);
+        mid.getContext('2d')?.drawImage(img, 0, 0, mid.width, mid.height);
+        ctx.drawImage(mid, 0, 0, w, h);
         const d = ctx.getImageData(0, 0, w, h).data;
         let x0 = w, y0 = h, x1 = -1, y1 = -1, tr = 0;
         const rows = Array(h).fill(null);
