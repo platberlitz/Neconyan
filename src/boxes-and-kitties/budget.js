@@ -38,3 +38,23 @@ export function promptRoomFor(limits) {
     const room = (context - PROMPT_OVERHEAD_TOKENS - reservedOutputTokens(limits)) / PROMPT_ESTIMATE_MARGIN;
     return Math.max(0, Math.floor(room));
 }
+
+/** Attached lorebooks a campaign or Surprise Me draft can read. */
+export const MAX_ATTACHED_BOOKS = 32;
+
+/**
+ * Lore tokens a scene may gather before the compiler fits the prompt: the
+ * whole prompt room, never below the old fixed floor. The compiler then drops
+ * the lowest-scored entries first and reports what it left out.
+ */
+export function loreBudgetFor(limits, floor = 900) {
+    return Math.max(floor, promptRoomFor(limits));
+}
+
+/**
+ * Lore digest for steps that place lore inside their fixed task text (power
+ * drafting): a quarter of the prompt room, so the persona and task keep room.
+ */
+export function loreDigestBudgetFor(limits, floor = 300) {
+    return Math.max(floor, Math.floor(promptRoomFor(limits) / 4));
+}

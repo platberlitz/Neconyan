@@ -10,6 +10,7 @@ const REASONS = Object.freeze({
     empty_reply: 'The model sent back an empty reply, so the house template told this part.',
     timeout: 'The model took too long, so the house template told this part.',
     context_too_small: 'The model context window was too small for this step, so the house template told this part.',
+    context_trimmed: 'To fit the model context window, this part left some story out. Raise the context size or pick a larger model to send everything.',
     checks_failed: 'The reply did not follow the table rules twice, so the house template told this part.',
     skipped: 'You switched to the house template for this part.',
     offline_mode: 'Offline preview is on. Sample table: built-in text, no model.',
@@ -25,6 +26,7 @@ const CLAUSES = Object.freeze({
     empty_reply: 'the model sent back an empty reply',
     timeout: 'the model took too long',
     context_too_small: 'the context window was too small',
+    context_trimmed: 'some story was left out to fit the context window',
     checks_failed: 'the reply did not follow the table rules twice',
     skipped: 'you switched to the house template',
     offline_mode: 'offline preview is on',
@@ -113,6 +115,9 @@ export function openConnections() {
 
 export function reasonText(reason, detail = '', retry = false) {
     const why = String(detail || '').slice(0, 200);
+    if (reason === 'context_trimmed') {
+        return why ? `To fit the model context window, this part left out ${why}. Raise the context size or pick a larger model to send everything.` : REASONS.context_trimmed;
+    }
     if (retry) return [`${LEADS[reason] || LEADS.model_error}${why ? ` (${why})` : ''}.`, 'Your roll stands.'].join(' ');
     return why ? `${LEADS[reason] || LEADS.model_error} (${why}), so the house template told this part.` : REASONS[reason] || REASONS.model_error;
 }

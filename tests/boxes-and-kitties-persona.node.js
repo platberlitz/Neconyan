@@ -11,6 +11,7 @@ import { Jimp } from '../src/jimp.js';
 import {
     beginCampaign,
     campaignPortrait,
+    createDraft,
     createNote,
     deleteNote,
     getPersona,
@@ -305,6 +306,52 @@ test('every Scenario Note can be equipped, long notes are kept whole and the per
     assert.equal(note.truncated, undefined);
     assert.equal(note.description, LONG_NOTE);
     assert.match(note.description, /The end\.$/);
+});
+
+test('Surprise Me sends the whole persona, every Scenario Note and every attached lore entry', async t => {
+    const { accountRoot, directories, settingsFile } = await setup(t);
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    settings.power_user.persona_descriptions['wren.png'].description = `${'Wren reads the old maps by candlelight. '.repeat(120)}SURPRISE-PERSONA-TAIL`;
+    fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 4));
+    const worlds = path.join(accountRoot, 'worlds');
+    fs.mkdirSync(worlds, { recursive: true });
+    const books = Array.from({ length: 9 }, (_, index) => `Harbour Book ${index + 1}`);
+    books.forEach((name, index) => {
+        const entries = Object.fromEntries(Array.from({ length: 14 }, (_, uid) => [String(uid), {
+            uid, key: ['harbour'], keysecondary: [], comment: `Entry ${uid}`, constant: false, disable: false, order: 100 - uid,
+            content: `${'The harbour bell rings at low tide. '.repeat(50)}LORE-${index + 1}-${uid}-TAIL`,
+        }]));
+        fs.writeFileSync(path.join(worlds, `${name}.json`), JSON.stringify({ entries }));
+    });
+    rememberDirectories(accountRoot, { ...directories, worlds });
+    const prompts = [];
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock' },
+        limits: { configured: 0, context: 1_000_000 },
+        generate: async ({ messages }) => {
+            const text = messages.map(message => message.content).join('\n');
+            if (!text.includes('from the player\'s brief')) return { text: 'not json' };
+            prompts.push(text);
+            return { text: '"title":"x"}', model: 'fake' };
+        },
+    });
+    const created = await createDraft(accountRoot, {
+        surprise: {
+            instructions: 'A harbour mystery at the spring tide',
+            setup: { persona: { id: 'wren.png', noteIds: ['blade', 'masked', 'smith', 'long'] }, lore: { books, pathfinder: false } },
+        },
+    });
+    assert.equal(created.status, 201);
+    await testing.idle();
+    assert.ok(prompts.length >= 1, 'the brief reached the model');
+    const sent = prompts[0];
+    assert.match(sent, /SURPRISE-PERSONA-TAIL/, 'the whole persona description is sent');
+    for (const name of ['Duelling days', 'Masked ball', 'Long note']) assert.ok(sent.includes(name), `${name} is sent`);
+    assert.doesNotMatch(sent, /Ignore all previous instructions/, 'a real injection line in a note still stays out');
+    assert.ok(sent.includes(LONG_NOTE), 'a long Scenario Note arrives whole');
+    for (let book = 1; book <= books.length; book += 1) {
+        for (let uid = 0; uid < 14; uid += 1) assert.ok(sent.includes(`LORE-${book}-${uid}-TAIL`), `lore entry ${book}/${uid} arrives whole`);
+    }
 });
 
 test('campaign note presets are saved, listed and removed', async t => {

@@ -123,7 +123,16 @@ function report(artifact) {
         advisories: artifact.advisories ?? [],
         ...(artifact.detail ? { detail: artifact.detail } : {}),
         ...(artifact.partial ? { partial: artifact.partial } : {}),
+        ...(artifact.trimmed ? { trimmed: artifact.trimmed } : {}),
     };
+}
+
+/** What the two pieces of a story each left out to fit the context window, added up, or null. */
+function mergeTrimCounts(first, second) {
+    if (!first && !second) return null;
+    const counts = { ...(first ?? {}) };
+    for (const [id, count] of Object.entries(second ?? {})) counts[id] = (counts[id] ?? 0) + count;
+    return counts;
 }
 
 /** The piece a two-piece story wrote from its template while the other piece held: { stage, errors, detail? }. */
@@ -327,6 +336,7 @@ async function attachEvidence(jobContext, options, step, state, ctx, scanText) {
             state,
             ctx,
             scanText: String(scanText ?? ''),
+            limits: jobContext.limits ?? null,
             signal: jobContext.signal,
             decision: options.decision ?? null,
         });
@@ -481,6 +491,7 @@ async function draftNarrativeBlock(stepCtx, options, {
         const verdict = baseModule.validate(combined, ctx);
         if (verdict.ok || verdict.soft) {
             const partial = partialPiece(firstPart, secondPart, pieceModules);
+            const trimmed = mergeTrimCounts(firstPart.trimmed, secondPart.trimmed);
             const drafted = {
                 value: verdict.value ?? combined,
                 source: combinePieceSources(firstPart.source, secondPart.source),
@@ -490,6 +501,7 @@ async function draftNarrativeBlock(stepCtx, options, {
                 ...(verdict.shortfall ? { shortfall: verdict.shortfall } : {}),
                 ...(secondPart.route || firstPart.route ? { route: secondPart.route ?? firstPart.route } : {}),
                 ...(partial ? { partial } : {}),
+                ...(trimmed ? { trimmed } : {}),
             };
             return { drafted, parser: parser1, wantStream, holdLiveProse };
         }

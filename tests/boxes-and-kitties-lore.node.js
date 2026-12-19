@@ -53,17 +53,27 @@ test('the power digest reads every scan piece and keeps the book and entry of ea
     for (const entry of digest.kept) assert.ok(entry.keys.length > 0);
 });
 
-test('the 300-token cap trims keyword entries before the constant setting entries', async () => {
-    const flood = Array.from({ length: 30 }, (_, index) => ({
-        world: 'Flood', uid: index, comment: `flood ${index}`, key: ['shadow'], order: 300 - index, position: 0,
-        content: `Flood entry ${index}: ${'shadow lore sentence with several ordinary words. '.repeat(4)}`,
-    }));
-    const digest = await powerDigest({ entries: [...flood, ...LORE], pieces: PIECES });
+const FLOOD = Array.from({ length: 30 }, (_, index) => ({
+    world: 'Flood', uid: index, comment: `flood ${index}`, key: ['shadow'], order: 300 - index, position: 0,
+    content: `Flood entry ${index}: ${'shadow lore sentence with several ordinary words. '.repeat(4)}`,
+}));
+
+test('a context with no room left keeps the 300-token floor and trims keyword entries before the constant setting entries', async () => {
+    const flood = FLOOD;
+    const digest = await powerDigest({ entries: [...flood, ...LORE], pieces: PIECES, limits: { context: 16384 } });
     const ids = digest.kept.map(entry => `${entry.book}#${entry.uid}`);
     assert.ok(ids.includes(`${BOOK}#0`), 'the constant premise survives a flood of keyword entries');
     assert.ok(digest.tokens <= POWER_DIGEST_TOKENS);
     assert.ok(count(digest.text) <= POWER_DIGEST_TOKENS + digest.kept.length);
     assert.ok(digest.kept.length < flood.length);
+});
+
+test('a large context window carries every matching lore entry into power drafting', async () => {
+    const digest = await powerDigest({ entries: [...FLOOD, ...LORE], pieces: PIECES, limits: { context: 200000 } });
+    const ids = new Set(digest.kept.map(entry => `${entry.book}#${entry.uid}`));
+    for (const entry of FLOOD) assert.ok(ids.has(`Flood#${entry.uid}`), `flood ${entry.uid} kept`);
+    assert.ok(ids.has(`${BOOK}#0`));
+    assert.ok(digest.tokens > POWER_DIGEST_TOKENS, 'the budget grew with the context window');
 });
 
 test('no lore or no scan text gives an empty digest', async () => {

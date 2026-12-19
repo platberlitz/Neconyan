@@ -8,6 +8,7 @@ import {
     advance,
     beginCampaign,
     choose,
+    fittedNotice,
     forfeit,
     getArchive,
     getCampaign,
@@ -20,7 +21,7 @@ import {
     templateNotice,
     testing,
 } from '../src/boxes-and-kitties/service.js';
-import { BK_OUTPUT_FLOOR } from '../src/boxes-and-kitties/run-step.js';
+import { BK_OUTPUT_FLOOR, trimCounts } from '../src/boxes-and-kitties/run-step.js';
 
 const SECRET = 'sk-test-never-shown-0123456789';
 const THINKING = 'First I will consider the act goal, then the beats. '.repeat(300);
@@ -489,6 +490,25 @@ test('the notice scan skips good steps and finds a later template, in either ord
     const partial = good('turn.narrated', { verify: { errors: ['provider'], advisories: [], partial: { stage: 'narration-continuation', errors: ['provider'], detail: 'HTTP 503: Upstream overloaded' } } });
     assert.deepEqual(templateNotice([partial, good('epilogue.narrated')]), { step: 'turn', reason: 'model_error', partial: 'narration-continuation', detail: 'HTTP 503: Upstream overloaded' });
     assert.equal(templateNotice([partial, stock('epilogue.narrated')]).step, 'ending', 'a wholly template step outranks a partial one');
+});
+
+test('what a prompt left out to fit the context window is told plainly and never holds the turn', async () => {
+    const fitted = trimmed => ({ type: 'turn.narrated', data: { source: 'model', verify: { errors: [], advisories: [], trimmed } } });
+    assert.deepEqual(trimCounts(['lore', 'lore', 'summary', 'prose-craft']), { lore: 2, summary: 1, 'prose-craft': 1 });
+    assert.equal(trimCounts([]), null);
+    const notice = fittedNotice([fitted({ summary: 3, lore: 2, 'recent-turn': 1, 'prose-craft': 1 })]);
+    assert.deepEqual(notice, {
+        step: 'turn',
+        reason: 'context_trimmed',
+        detail: 'the 3 oldest Story so far entries, the oldest recent turn, the 2 lowest-ranked lorebook entries',
+    });
+    assert.equal(fittedNotice([fitted({ 'prose-craft': 1, 'banned-names': 1 })]), null, 'style guidance alone is not story left out');
+    assert.equal(templateNotice([fitted({ summary: 1 })]), null, 'a fitted reply is not a template fallback');
+    const { reasonText } = await import('../public/scripts/boxes-and-kitties/components/storyteller.js');
+    assert.equal(
+        reasonText(notice.reason, notice.detail),
+        'To fit the model context window, this part left out the 3 oldest Story so far entries, the oldest recent turn, the 2 lowest-ranked lorebook entries. Raise the context size or pick a larger model to send everything.',
+    );
 });
 
 test('a good final turn followed by a failing epilogue is reported and kept in the Chronicle', async t => {

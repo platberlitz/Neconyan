@@ -11,6 +11,7 @@ import { pickIndex, rollFor } from './rules/dice.js';
 import { SCENARIO_SCHEMA } from './scenarios.js';
 import { normaliseCustomPrompt } from './prompts/sanitise.js';
 import { PROFILE_ID_PATTERN } from './model-routing.js';
+import { MAX_ATTACHED_BOOKS } from './budget.js';
 
 export const SURPRISE_SOURCE = 'surprise';
 export const SURPRISE_BRIEF_MAX = 2000;
@@ -136,14 +137,20 @@ export function surpriseOptions(options = {}, gmIds = []) {
     if (options.stock === true) picked.stock = true;
     const setup = options.setup;
     if (setup && typeof setup === 'object') {
-        const books = Array.isArray(setup.lore?.books) ? setup.lore.books.filter(book => typeof book === 'string' && book).slice(0, 6) : [];
+        const books = Array.isArray(setup.lore?.books) ? setup.lore.books.filter(book => typeof book === 'string' && book).slice(0, MAX_ATTACHED_BOOKS) : [];
         const cast = setup.castSelection;
         const persona = setup.persona;
         picked.setup = {
             gmInStory: setup.gmInStory === true,
             ...(cast?.id ? { castSelection: { id: cast.id, revision: cast.revision, manifestHash: cast.manifestHash } } : {}),
             ...(books.length ? { lore: { books, pathfinder: setup.lore.pathfinder !== false } } : {}),
-            ...(typeof persona?.id === 'string' && persona.id ? { persona: { id: persona.id, noteIds: Array.isArray(persona.noteIds) ? persona.noteIds.slice(0, 3) : [] } } : {}),
+            ...(typeof persona?.id === 'string' && persona.id ? {
+                persona: {
+                    id: persona.id,
+                    noteIds: Array.isArray(persona.noteIds) ? persona.noteIds.filter(id => typeof id === 'string' && id) : [],
+                    ...(typeof persona.campaignNotes === 'string' && persona.campaignNotes.trim() ? { campaignNotes: persona.campaignNotes } : {}),
+                },
+            } : {}),
         };
     }
     return picked;

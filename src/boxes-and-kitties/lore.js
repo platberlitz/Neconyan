@@ -8,11 +8,13 @@ import path from 'node:path';
 
 import { selectLoreEntries, selectLoreWaypoints } from './decision-sites.js';
 import { BK_OUTPUT_FLOOR } from './run-step.js';
+import { MAX_ATTACHED_BOOKS, loreBudgetFor, loreDigestBudgetFor } from './budget.js';
 import { mapDomain } from './rules/powers.js';
 
+// The smallest lore budgets; real ones scale with the connection's context window.
 export const POWER_DIGEST_TOKENS = 300;
 export const DEFAULT_LORE_BUDGET = 900;
-export const MAX_ATTACHED_BOOKS = 8;
+export { MAX_ATTACHED_BOOKS };
 
 const SCAN_OVERRIDES = Object.freeze({
     // One joined scan string read at depth 1, so no piece is dropped (P0-20 condition 1).
@@ -272,7 +274,7 @@ function keywordDigest(entries, scanText, limit, countTokens) {
  * pieces: the scan text parts (typed power text, Persona card, genre domain words).
  * Returns { text, kept: [{ book, uid, title, keys }], domains, tokens, source }.
  */
-export async function powerDigest({ entries = [], pieces = [], personaDescription = '', countTokens = null, limit = POWER_DIGEST_TOKENS } = {}) {
+export async function powerDigest({ entries = [], pieces = [], personaDescription = '', countTokens = null, limits = null, limit = loreDigestBudgetFor(limits, POWER_DIGEST_TOKENS) } = {}) {
     const usable = (Array.isArray(entries) ? entries : []).filter(entry => entry && typeof entry === 'object' && entry.world && entry.content);
     const scanText = pieces.map(cleanPiece).filter(Boolean).join('\n');
     if (!usable.length || !scanText) return { text: '', kept: [], domains: [], tokens: 0, source: 'none' };
@@ -588,7 +590,8 @@ export async function retrieveLoreForScene({
     decision = null,
     signal = null,
     countTokens = null,
-    tokenBudget = DEFAULT_LORE_BUDGET,
+    limits = null,
+    tokenBudget = loreBudgetFor(limits, DEFAULT_LORE_BUDGET),
     pathfinderRunner = null,
     preloaded = null,
 } = {}) {

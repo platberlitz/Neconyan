@@ -11,6 +11,7 @@ import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
+import { MAX_ATTACHED_BOOKS } from '../boxes-and-kitties/budget.js';
 import { failureDetail, redactSecrets } from '../boxes-and-kitties/llm-dispatch.js';
 import { SETUP_FIELD_KEYS } from '../boxes-and-kitties/modules/setup-field.js';
 import { isAudioSettingsPatch } from '../boxes-and-kitties/audio/settings.js';
@@ -279,7 +280,7 @@ const viewsShape = closed(Object.fromEntries(TRACKER_VIEWS.map(id => [id, { chec
 const loreShape = closed({
     books: {
         required: true,
-        check: value => Array.isArray(value) && value.length <= 6 && value.every(name => typeof name === 'string' && name.trim().length > 0 && name.length <= 160),
+        check: value => Array.isArray(value) && value.length <= MAX_ATTACHED_BOOKS && value.every(name => typeof name === 'string' && name.trim().length > 0 && name.length <= 160),
         code: 'bad_lore',
     },
     pathfinder: { check: value => typeof value === 'boolean', code: 'bad_lore' },

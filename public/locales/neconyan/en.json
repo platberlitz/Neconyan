@@ -29446,6 +29446,8 @@
   "Applies to new campaigns by default. Uncheck to start without pack auto-matching.": "Applies to new campaigns by default. Uncheck to start without pack auto-matching.",
   "Sealed campaigns keep their recorded art setting.": "Sealed campaigns keep their recorded art setting.",
   "The model context window was too small for this step, so the house template told this part.": "The model context window was too small for this step, so the house template told this part.",
+  "To fit the model context window, this part left some story out. Raise the context size or pick a larger model to send everything.": "To fit the model context window, this part left some story out. Raise the context size or pick a larger model to send everything.",
+  "To fit the model context window, this part left out ${0}. Raise the context size or pick a larger model to send everything.": "To fit the model context window, this part left out ${0}. Raise the context size or pick a larger model to send everything.",
   "Dialogue humaniser": "Dialogue humaniser",
   "Decision check": "Decision check",
   "Same as Storyteller": "Same as Storyteller",

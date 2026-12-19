@@ -113,6 +113,7 @@ export async function compilePowerSheet({
             pieces: [text, personaWords, domainsFor(genreId).join(' ')],
             personaDescription: personaWords,
             countTokens,
+            limits: narrator?.limits ?? null,
         })
         : { text: '', kept: [], domains: [], tokens: 0, source: 'none' };
     sources.lore = lore.kept.map(entry => ({ book: entry.book, uid: entry.uid }));

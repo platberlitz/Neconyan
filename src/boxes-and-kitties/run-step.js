@@ -133,6 +133,18 @@ export function contextFitsBudget(limits, messages = [], reservedOutput = BK_OUT
 }
 
 /**
+ * Counts what the compiler left out to fit the context window, by kind
+ * (lore, web, guests, recent-turn, summary and the optional style layers).
+ * Null when the whole prompt was sent.
+ */
+export function trimCounts(trimmed) {
+    if (!Array.isArray(trimmed) || !trimmed.length) return null;
+    const counts = {};
+    for (const id of trimmed) counts[id] = (counts[id] ?? 0) + 1;
+    return counts;
+}
+
+/**
  * A prompt that could not be built. One that does not fit the context window
  * even after optional context was left out reports context_too_small with the
  * tokens it needs, so the notice tells the player what to change.
@@ -639,7 +651,11 @@ export async function runBkModelStep(jobContext, {
     const key = `bk-step:${namespace}:${module.id}`;
     if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
 
-    const save = artifact => {
+    let built;
+    const save = reply => {
+        // A model reply built from a fitted prompt says what was left out.
+        const fitted = reply.source !== 'fallback' ? trimCounts(built?.trimmed) : null;
+        const artifact = fitted ? { ...reply, trimmed: fitted } : reply;
         jobContext.artifacts?.set(key, artifact);
         try {
             jobContext.onArtifact?.(key, artifact);
@@ -667,7 +683,6 @@ export async function runBkModelStep(jobContext, {
         return save({ value: module.fallback(ctx), source: 'fallback', model: null, errors: ['no-model'], advisories: [] });
     }
 
-    let built;
     try {
         built = module.buildMessages(ctx);
     } catch (error) {

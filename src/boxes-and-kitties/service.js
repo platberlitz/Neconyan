@@ -1136,6 +1136,33 @@ export function templateNotice(events) {
     return partial;
 }
 
+// What the prompt compiler left out to fit the real context window, in words.
+// Style guidance it shortened is not listed: only story, lore and cast.
+const FITTED_WORDS = Object.freeze({
+    summary: count => `the ${count === 1 ? 'oldest Story so far entry' : `${count} oldest Story so far entries`}`,
+    'recent-turn': count => (count === 1 ? 'the oldest recent turn' : `the ${count} oldest recent turns`),
+    lore: count => (count === 1 ? 'the lowest-ranked lorebook entry' : `the ${count} lowest-ranked lorebook entries`),
+    web: count => (count === 1 ? 'one web result' : `${count} web results`),
+    guests: () => 'the guest character notes',
+});
+
+/**
+ * The first narrated step whose prompt left story, lore or cast out to fit
+ * the model's context window, as a notice, or null. Never holds a turn back.
+ */
+export function fittedNotice(events) {
+    for (const event of events ?? []) {
+        const step = NOTICE_STEPS[event?.type];
+        const trimmed = event?.data?.verify?.trimmed;
+        if (!step || !trimmed || typeof trimmed !== 'object') continue;
+        const parts = Object.entries(FITTED_WORDS)
+            .filter(([id]) => Number(trimmed[id]) > 0)
+            .map(([id, words]) => words(Number(trimmed[id])));
+        if (parts.length) return { step, reason: 'context_trimmed', detail: parts.join(', ') };
+    }
+    return null;
+}
+
 // The final job's notice travels with the epilogue into the Chronicle, so
 // the ending page can say why stock words stand in. Offline play stays quiet.
 function withEndingNotice(events, notice) {
@@ -1177,6 +1204,7 @@ const KNOWN_STORYTELLER_REASONS = new Set([
     'skipped',
     'stopped',
     'checks_failed',
+    'context_trimmed',
 ]);
 
 function openingFailureNotice(error) {
@@ -1340,7 +1368,7 @@ function resolveEvidenceFor(root, loaded, world) {
     if (!directories) return null;
     const persona = readPersona(loaded.dir);
     const genreLabel = genreFor(loaded.campaign.frozen?.genre)?.label ?? '';
-    return async ({ step, state, ctx, scanText, decision, signal }) => {
+    return async ({ step, state, ctx, scanText, limits, decision, signal }) => {
         const evidence = {};
         let loreHits = [];
         let webSources = [];
@@ -1351,6 +1379,7 @@ function resolveEvidenceFor(root, loaded, world) {
                 loreConfig,
                 scanText,
                 personaDescription: [persona?.description || persona?.card?.text, persona?.campaignNotes, ...(persona?.notes ?? []).map(note => note?.description)].filter(Boolean).join('\n'),
+                limits: limits ?? ctx?.limits ?? null,
                 decision,
                 signal,
             });
@@ -1641,7 +1670,7 @@ async function executeJob(job) {
                 clearProgress(root, id);
                 const notice = templateNotice(narrated.events);
                 if (holdForRetry(root, id, fresh, world, game, notice)) return true;
-                if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, notice);
+                if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, notice ?? fittedNotice(narrated.events));
                 finishJob(root, id, fresh, world, withEndingNotice(narrated.events, notice), game.at);
                 return true;
             });
@@ -1860,7 +1889,7 @@ async function executeOpening(job) {
                 publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
                 return;
             }
-            noteStoryteller(root, id, notice);
+            noteStoryteller(root, id, notice ?? fittedNotice(narrated.events));
             let state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
             committed = true;
             job.openingCommitted = true;
@@ -2160,7 +2189,7 @@ async function surpriseBrief(job, directories) {
             const { manifest } = await buildFrozenCast(getCastSelection(job.root, castId), directories, { at: now() });
             brief.leads = manifest.members.filter(member => member.role === 'starter').map(member => ({
                 name: member.name,
-                about: sanitiseText(member.description ?? '', { max: 200, stripInstructions: true }),
+                about: sanitiseText(member.description ?? '', { max: Infinity, stripInstructions: true }),
             }));
         } catch {
             brief.leads = [];
@@ -2168,15 +2197,23 @@ async function surpriseBrief(job, directories) {
     }
     const books = options.setup?.lore?.books ?? [];
     if (books.length && directories) {
+        // Every entry goes as lore evidence; when the context window is too
+        // small the compiler drops the last ones first and says so.
         const { entries } = await loadLorebookEntries(directories, books);
-        const text = entries.slice(0, 12).map(entry => sanitiseText(entry.content ?? '', { max: 1500, stripInstructions: true })).filter(Boolean).join('\n');
-        if (text) brief.lore = text;
+        const lore = entries.map(entry => sanitiseText(entry.content ?? '', { max: Infinity, stripInstructions: true })).filter(Boolean);
+        if (lore.length) brief.lore = lore.map((text, index) => ({ text, score: lore.length - index }));
     }
     const persona = options.setup?.persona;
     if (persona?.id && directories?.root) {
         try {
-            const { persona: snapshot } = await snapshotPersona(directories, { personaId: persona.id, noteIds: persona.noteIds ?? [] }, now());
+            const { persona: snapshot } = await snapshotPersona(directories, { personaId: persona.id, noteIds: persona.noteIds ?? [], campaignNotes: persona.campaignNotes ?? '' }, now());
             brief.notes = snapshot.notes.map(note => ({ name: note.name, text: note.description })).filter(note => note.text);
+            brief.persona = {
+                name: snapshot.name,
+                pronouns: snapshot.pronouns,
+                description: [snapshot.description, snapshot.campaignNotes].filter(Boolean).join('\n'),
+                notes: brief.notes,
+            };
         } catch {
             brief.notes = [];
         }

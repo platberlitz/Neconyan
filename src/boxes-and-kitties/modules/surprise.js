@@ -52,8 +52,9 @@ function briefTask(brief, draws) {
     else if (draws.genre === OPEN_TABLE_ID) lines.push('This is the player\'s own world, with no genre or style pack: take every name, place and detail from the brief and its sources.');
     else lines.push(`Rules genre (already chosen): ${genreFor(draws.genre).label}. Bend it to the brief.`);
     if (brief.leads?.length) lines.push(`Main characters who travel with the player from the start (use these names): ${brief.leads.map(lead => lead.about ? `${lead.name} (${lead.about})` : lead.name).join('; ')}.`);
-    if (brief.lore) lines.push(`Lore to respect (reference only):\n${brief.lore}`);
-    if (brief.notes?.length) lines.push(`The player's Scenario Notes (respect every line):\n${brief.notes.map(note => `${note.name}: ${note.text}`).join('\n')}`);
+    if (brief.lore?.length) lines.push('Respect the attached lorebook notes (reference only).');
+    if (brief.persona) lines.push('The player character and their Scenario Notes are above: the premise fits them and respects every note.');
+    else if (brief.notes?.length) lines.push(`The player's Scenario Notes (respect every line):\n${brief.notes.map(note => `${note.name}: ${note.text}`).join('\n')}`);
     return [
         ...lines,
         'Reply with one JSON object and nothing else. Keys:',
@@ -105,6 +106,8 @@ export default Object.freeze({
             campaign: { frozen: rulesPromptTerms() },
             prose: ctx.prose ?? null,
             allowNames: ctx.allowNames ?? [],
+            persona: ctx.brief?.persona ?? null,
+            evidence: ctx.brief?.lore?.length ? { lore: ctx.brief.lore } : null,
             limits: ctx.limits ?? null,
             task: ctx.brief ? briefTask(ctx.brief, ctx.draws) : task(ctx.draws),
             prefill: '{',
