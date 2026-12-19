@@ -15,12 +15,6 @@ const POLISH_OPTIONS = [
     ['both', 'Proofreader + Dialogue Humaniser (+2 calls)'],
 ];
 
-const patchGlobal = async (api, read, adopt, patch) => {
-    const res = await putSettingsPatch(api, read(), patch);
-    adopt(res);
-    return res;
-};
-
 export async function openModelsProfiles({ api, getView = null, onViewUpdate = null, onSaved, say, returnFocus, focusSection = '' } = {}) {
     let snap;
     let rules = null;
@@ -40,15 +34,17 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         stField?.draw();
         decField?.draw();
     };
+    const patchGlobal = async patch => {
+        const res = await putSettingsPatch(api, snap, patch);
+        adopt(res);
+        return res;
+    };
 
     stField = storytellerField({ api, read, adopt, say, id: 'bk-mp-storyteller', split: true });
     decField = decisionPickerField({ api, read, adopt, decisionRules: () => rules?.decision ?? null, say, id: 'bk-mp-decision' });
 
     let liveView = typeof getView === 'function' ? getView() : null;
-    const sec = (title, hint, kids, name) => h('div', {
-        class: 'bk-models-popup-section',
-        ...(name ? { dataset: { bkMpSection: name } } : {}),
-    }, [
+    const sec = (title, hint, kids, name) => h('div', { class: 'bk-models-popup-section', dataset: name && { bkMpSection: name } }, [
         h('h3', { class: 'bk-models-popup-heading' }, [title]),
         hint ? h('p', { class: 'bk-models-popup-hint' }, [hint]) : null,
         ...kids,
@@ -58,12 +54,13 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         const campaignId = liveView.id;
         const adoptCampaign = next => { if (next?.state) { liveView = next; onViewUpdate?.(next); } };
         const putTable = async patch => {
+            const send = async () => adoptCampaign(await api.putTable(campaignId, { seq: liveView.state.seq, ...patch }));
             try {
-                adoptCampaign(await api.putTable(campaignId, { seq: liveView.state.seq, ...patch }));
+                await send();
             } catch (e) {
                 if (e?.code !== 'stale_seq') throw e;
                 adoptCampaign(await api.campaign(campaignId));
-                adoptCampaign(await api.putTable(campaignId, { seq: liveView.state.seq, ...patch }));
+                await send();
             }
         };
         const sc = createStoryControls({
@@ -98,7 +95,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         polishSelect.disabled = true;
         polishMsg.textContent = '';
         try {
-            await patchGlobal(api, read, adopt, { prose: { ...(read()?.values?.prose || {}), polishMode: polishSelect.value } });
+            await patchGlobal({ prose: { ...(read()?.values?.prose || {}), polishMode: polishSelect.value } });
             polishMsg.textContent = 'Saved global Proofreader and Dialogue Humaniser setting.';
         } catch (err) {
             polishSelect.value = read()?.values?.prose?.polishMode || 'auto';
@@ -118,7 +115,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
             saveBtn.disabled = true;
             msg.textContent = '';
             try {
-                const res = await patchGlobal(api, read, adopt, { [key]: input.value });
+                const res = await patchGlobal({ [key]: input.value });
                 input.value = res?.values?.[key] ?? input.value;
                 msg.textContent = okText;
             } catch (err) {

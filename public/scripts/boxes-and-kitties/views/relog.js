@@ -54,7 +54,6 @@ export function openRelog({
     onAcceptSummary = null,
     onViewUpdate = null,
     onModelsSaved = null,
-    onOpenModels = null,
 } = {}) {
     const host = root || document.getElementById('bk-root') || document.body;
     const existing = host.querySelector('dialog.bk-relog');
@@ -178,25 +177,18 @@ export function openRelog({
                 disabled: Boolean(lockReason),
                 onclick: () => void startDraft(),
             });
-            const openModelsHandler = onOpenModels || (api ? async btn => {
-                const m = await import('../components/models-profiles.js');
-                await m.openModelsProfiles({ api, getView, onViewUpdate, onSaved: onModelsSaved, say, returnFocus: btn, focusSection: 'models' });
-                await onModelsSaved?.();
-            } : null);
-            if (openModelsHandler) {
-                const modelBtn = button('Change model', {
-                    variant: 'menu',
-                    iconName: 'fa-sliders',
-                    className: 'bk-relog-model-btn',
-                    onclick: async () => {
-                        await openModelsHandler(modelBtn);
-                        if (!closed) renderSummaryCard();
-                    },
-                });
-                summaryCard.append(h('div', { class: 'bk-relog-summary-actions' }, [writeBtn, modelBtn]));
-            } else {
-                summaryCard.append(writeBtn);
-            }
+            const modelBtn = api && button('Change model', {
+                variant: 'menu',
+                iconName: 'fa-sliders',
+                className: 'bk-relog-model-btn',
+                onclick: async () => {
+                    const m = await import('../components/models-profiles.js');
+                    await m.openModelsProfiles({ api, getView, onViewUpdate, onSaved: onModelsSaved, say, returnFocus: modelBtn, focusSection: 'models' });
+                    await onModelsSaved?.();
+                    if (!closed) renderSummaryCard();
+                },
+            });
+            summaryCard.append(modelBtn ? h('div', { class: 'bk-relog-summary-actions' }, [writeBtn, modelBtn]) : writeBtn);
         }
 
         if (feedback) {
