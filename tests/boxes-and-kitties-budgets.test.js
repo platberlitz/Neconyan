@@ -94,21 +94,22 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(60.5 * KIB);
     });
 
-    test('keeps the table view and its components under 161.5 KiB', () => {
+    test('keeps the table view and its components under 164 KiB', () => {
         expect(graphBytes(path.join('views', 'table.js')) + fs.statSync(path.join(modeRoot, 'views', 'act-break.js')).size)
-            .toBeLessThanOrEqual(161.5 * KIB);
+            .toBeLessThanOrEqual(164 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
         expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
-    // Raised from 1,216 KiB for the desktop Casebook Column scrolling column: pager.js and
-    // story-pages.js grew by 1,834 bytes, taking the total to 1,246,890. The entry and table
-    // ceilings above are unchanged and still met.
-    test('keeps every Boxes & Kitties browser file together under 1,218 KiB', () => {
+    // Raised from 1,218 KiB (and table + act-break from 161.5 KiB to 164 KiB) for Batch 2:
+    // mid-campaign length controls, flicker-free expression sprite preloading, unlimited main
+    // characters (+N table badge and large-cast warning), Act 1 ally previews, battle speaker
+    // expressions, and worldgen failure handling. Entry, battle, and all lazy CSS budgets are unchanged.
+    test('keeps every Boxes & Kitties browser file together under 1,232 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
-        expect(total).toBeLessThanOrEqual(1218 * KIB);
+        expect(total).toBeLessThanOrEqual(1232 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
