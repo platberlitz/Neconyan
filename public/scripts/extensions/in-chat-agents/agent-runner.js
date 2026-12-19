@@ -4333,7 +4333,10 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
             let rejectedResponse = null;
             let emptyResponse = null;
             let lastError = null;
+            // A caller retrying one part of a combined reply starts after the connections it already used.
+            const firstAttempt = Math.max(0, Number(options.firstAttempt) || 0);
             for (const [index, attempt] of attempts.entries()) {
+                if (index < firstAttempt) continue;
                 const target = describePromptTransformTarget(attempt.profileId, attempt.profileId ? 'profile' : 'main');
                 let response;
                 try {
@@ -4357,7 +4360,7 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
                 const output = String(response?.output ?? '');
                 const empty = !response?.lengthLimited && isEmptyOutput(output);
                 if (!empty && !response?.lengthLimited && (!options.acceptOutput || options.acceptOutput(output))) {
-                    return settle(response);
+                    return settle({ ...response, unusedFallbacks: attempts.length - 1 - index });
                 }
                 // Keep the original result for existing repair/error handling if every connection fails.
                 if (empty) emptyResponse ??= response;
@@ -4481,7 +4484,12 @@ async function runThinkingRecoveryAgent(agent, message, generationType, reasonin
     try {
         const response = await requestPromptTransform(agent, helperRequest.promptMessages,
             normalizePromptTransformMaxTokens(agent.postProcess?.promptTransformMaxTokens),
-            { allowAssistantPrefillTail: helperRequest.allowAssistantPrefillTail, preserveWhitespace: continuation });
+            {
+                allowAssistantPrefillTail: helperRequest.allowAssistantPrefillTail, preserveWhitespace: continuation, fallbackOnRefusal: true,
+                // A refused recovery moves to the next fallback connection; the last refusal still ends as an empty recovery.
+                acceptOutput: output => !cleanThinkingRecoveryOutput(output, { reasoning, continuation, refusalGuard: false })
+                    || !!cleanThinkingRecoveryOutput(output, { reasoning, continuation, refusalGuard: true }),
+            });
         const runBase = {
             ...base,
             profileId: response.profileId ?? profileId,
@@ -6296,7 +6304,10 @@ async function runContextInterceptAgent(agent, currentContextText, generationTyp
                 agent,
                 helperRequest.promptMessages,
                 normalizePreProcessMaxTokens(agent.preProcess?.maxTokens),
-                { allowAssistantPrefillTail: helperRequest.allowAssistantPrefillTail, diagnosticHandle },
+                {
+                    allowAssistantPrefillTail: helperRequest.allowAssistantPrefillTail, diagnosticHandle, fallbackOnRefusal: true,
+                    acceptOutput: output => !isGuardedRefusal(unwrapContextInterceptOutput(output).trim(), currentContextText),
+                },
             );
 
             if (agentGenerationCancelRevision !== cancelRevision || !isAgentRuntimeAllowed(agent)) {

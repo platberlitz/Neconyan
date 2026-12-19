@@ -1,4 +1,4 @@
-import { isLikelyPromptTransformRefusal } from '../extensions/in-chat-agents/prompt-transform-refusal.js';
+import { isLikelyRequestRefusal } from '../extensions/in-chat-agents/prompt-transform-refusal.js';
 import { stripCreatorCodeFence } from './code-fence.js';
 import { uiText } from '../ui-text.js';
 
@@ -19,7 +19,7 @@ export function assertCreatorReplyNotRefused(text, messages) {
     const original = messages.filter(message => message.role === 'user')
         .flatMap(message => strings(parseReply(message.content))).join('\n');
     const outputs = strings(parseReply(text));
-    if (outputs.some(output => isLikelyPromptTransformRefusal(output, original))) {
+    if (outputs.some(output => isLikelyRequestRefusal(output, original))) {
         throw Object.assign(new Error(uiText('The model refused the request. Nothing was applied; finished steps are saved. Try another connection or revise the request.')), { code: 'CREATOR_REFUSAL' });
     }
 }

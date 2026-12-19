@@ -84,7 +84,8 @@ export async function runRoleplayTropeGuardRewrite(context, options) {
             identity: roleplayHash({ identity, messages }), binding: agent.binding ?? binding,
             modelOverride: agent.binding ? agent.modelOverride : '', fallbacks: agent.fallbacks, maxTokens: agent.companion?.maxTokens,
             macros, tokenizer: snapshot.tokenizer, fallbackContext: snapshot.maxContext, assertCurrent, generate,
-            isEmptyOutput: output => !normalizeTropeGuardRewriteOutput(output), buildMessages: () => messages });
+            isEmptyOutput: output => !normalizeTropeGuardRewriteOutput(output), buildMessages: () => messages, fallbackOnRefusal: true,
+            acceptOutput: output => !refusalGuard || !isLikelyPromptTransformRefusal(normalizeTropeGuardRewriteOutput(output), original) });
         const rewritten = normalizeTropeGuardRewriteOutput(model?.text);
         if (!model || !rewritten) failure = 'The rewrite came back empty.';
         else if (model.lengthLimited) failure = 'The rewrite was cut off by the token limit.';

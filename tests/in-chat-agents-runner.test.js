@@ -5536,6 +5536,60 @@ describe('in-chat agent post-processing runner', () => {
             expect(connectionManagerRequestService.sendRequest.mock.calls.map(call => call[0])).toEqual(['primary', 'backup']);
         });
 
+        test('a note that only opens with I can’t moves past refusals and provider blocks to the next fallback', async () => {
+            const companion = { ...createCompanionAgent({ id: 'opening-refusal' }), connectionProfile: 'primary' };
+            enabledAgents = [companion];
+            globalSettings.companionConnectionFallbacks = ['dash', 'blocked', 'backup'];
+            const { providerBlockedError, classifyGenerationOutcome } = await import('../public/scripts/generation-outcome.js');
+            connectionManagerRequestService = {
+                constructPrompt: jest.fn(messages => messages),
+                sendRequest: jest.fn(async profileId => {
+                    if (profileId === 'blocked') throw providerBlockedError(classifyGenerationOutcome({ choices: [{ finish_reason: 'content_filter' }] }));
+                    if (profileId === 'primary') return { content: 'I can’t help with this - the scene describes graphic injuries, so no readout.' };
+                    if (profileId === 'dash') return { content: 'I can’t-' };
+                    return { content: 'Pulse steady, breathing even.' };
+                }),
+            };
+            const companionRunner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            chat.push({ mes: 'Assistant reply', name: 'Assistant', is_user: false, is_system: false, extra: {} });
+
+            const result = await companionRunner.runCompanionAgentOnMessage(companion.id, 0);
+
+            expect(result).toEqual(expect.objectContaining({ status: 'done', content: 'Pulse steady, breathing even.', profileId: 'backup' }));
+            expect(connectionManagerRequestService.sendRequest.mock.calls.map(call => call[0])).toEqual(['primary', 'dash', 'blocked', 'backup']);
+        });
+
+        test('an opening refusal with no fallback fails as a refusal, not a note', async () => {
+            const companion = createCompanionAgent({ id: 'opening-refusal-only' });
+            enabledAgents = [companion];
+            const companionRunner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            chat.push({ mes: 'Assistant reply', name: 'Assistant', is_user: false, is_system: false, extra: {} });
+            generateQuietPrompt.mockResolvedValueOnce('I can’t help with this - it describes graphic injuries.');
+
+            const result = await companionRunner.runCompanionAgentOnMessage(companion.id, 0);
+
+            expect(result).toEqual(expect.objectContaining({ status: 'error', content: '', failureKind: 'refusal' }));
+        });
+
+        test('a provider block on every connection fails the note as a refusal', async () => {
+            const companion = { ...createCompanionAgent({ id: 'blocked-everywhere' }), connectionProfile: 'primary' };
+            enabledAgents = [companion];
+            globalSettings.companionConnectionFallbacks = ['backup'];
+            const { providerBlockedError, classifyGenerationOutcome } = await import('../public/scripts/generation-outcome.js');
+            const { COMPANION_FAILURE_MESSAGES } = await import('../public/scripts/extensions/in-chat-agents/companion/companion-shared.js');
+            connectionManagerRequestService = {
+                constructPrompt: jest.fn(messages => messages),
+                sendRequest: jest.fn(async () => { throw providerBlockedError(classifyGenerationOutcome({ choices: [{ finish_reason: 'content_filter' }] })); }),
+            };
+            const companionRunner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            chat.push({ mes: 'Assistant reply', name: 'Assistant', is_user: false, is_system: false, extra: {} });
+
+            const result = await companionRunner.runCompanionAgentOnMessage(companion.id, 0);
+
+            expect(result).toEqual(expect.objectContaining({ status: 'error', content: '', error: COMPANION_FAILURE_MESSAGES.refusal, failureKind: 'refusal' }));
+            expect(connectionManagerRequestService.sendRequest.mock.calls.map(call => call[0])).toEqual(['primary', 'backup']);
+        });
+
         test('a later successful run clears the failure marker', async () => {
             const { companion, companionRunner } = await seedDoneNote();
             generateQuietPrompt.mockRejectedValueOnce(new Error('quota exceeded'));
@@ -6169,6 +6223,68 @@ describe('in-chat agent post-processing runner', () => {
         expect(companionBInputTokens).toBeGreaterThan(companionAInputTokens);
         expect(companionAInputTokens).toBeLessThan(batchInputTokens);
         expect(companionBInputTokens).toBeLessThan(batchInputTokens);
+    });
+
+    describe('refusals inside a Companion batch', () => {
+        const OPENING_REFUSAL = 'I can’t help with this - the scene describes graphic injuries, so no readout.';
+        const batchPair = () => [
+            { ...createCompanionAgent({ id: 'companion-a', name: 'Companion A', companion: { batch: true, batchAgentIds: ['companion-b'] } }), connectionProfile: 'primary' },
+            { ...createCompanionAgent({ id: 'companion-b', name: 'Companion B', prompt: 'Write the Companion B note.', companion: { batch: false, batchAgentIds: [] } }), connectionProfile: 'primary' },
+        ];
+        const runBatch = async (fallbacks, reply) => {
+            globalSettings.companionExecutionMode = 'sequential';
+            globalSettings.companionConnectionFallbacks = fallbacks;
+            const calls = [];
+            connectionManagerRequestService = {
+                constructPrompt: jest.fn(messages => messages),
+                sendRequest: jest.fn(async (profileId, ...rest) => {
+                    const batch = JSON.stringify(rest).includes('[Tasks]');
+                    calls.push(`${profileId}:${batch ? 'batch' : 'single'}`);
+                    return reply(profileId, batch);
+                }),
+            };
+            const agents = batchPair();
+            enabledAgents = agents;
+            const companionRunner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            chat.push(
+                { mes: 'Can you continue?', name: 'User', is_user: true, is_system: false, extra: {} },
+                { mes: 'Assistant reply', name: 'Assistant', is_user: false, is_system: false, extra: {} },
+            );
+            await companionRunner.runCompanionStage({ messageIndex: 1, message: chat[1], activeAgents: agents });
+            return { calls, results: chat[1].extra.inChatAgentCompanionResults };
+        };
+        const mixedBatch = `<<<companion:companion-a>>>A note<<<end:companion-a>>>\n<<<companion:companion-b>>>${OPENING_REFUSAL}<<<end:companion-b>>>`;
+
+        test.each([
+            [['primary'], ['primary:batch', 'backup-1:single']],
+            [['primary', 'backup-1'], ['primary:batch', 'backup-1:batch', 'backup-2:single']],
+        ])('a refused member retries alone on the next unused fallback (batch answered after %j)', async (refusingBatch, expected) => {
+            const { calls, results } = await runBatch(['backup-1', 'backup-2'], (profileId, batch) => {
+                if (!batch) return { content: 'B note' };
+                return { content: refusingBatch.at(-1) === profileId ? mixedBatch : OPENING_REFUSAL };
+            });
+            expect(calls).toEqual(expected);
+            expect(results['companion-a']).toEqual(expect.objectContaining({ status: 'done', content: 'A note' }));
+            expect(results['companion-b']).toEqual(expect.objectContaining({ status: 'done', content: 'B note', profileId: expected.at(-1).split(':')[0] }));
+        });
+
+        test('a refused member fails as a refusal when the batch used every connection', async () => {
+            const { calls, results } = await runBatch(['backup'], (profileId) => ({ content: profileId === 'primary' ? OPENING_REFUSAL : mixedBatch }));
+            expect(calls).toEqual(['primary:batch', 'backup:batch']);
+            expect(results['companion-a'].content).toBe('A note');
+            expect(results['companion-b']).toEqual(expect.objectContaining({ status: 'error', failureKind: 'refusal' }));
+        });
+
+        test('a provider block on every connection fails each member as a refusal without replaying the calls', async () => {
+            const { providerBlockedError, classifyGenerationOutcome } = await import('../public/scripts/generation-outcome.js');
+            const { calls, results } = await runBatch(['backup'], () => {
+                throw providerBlockedError(classifyGenerationOutcome({ choices: [{ finish_reason: 'content_filter' }] }));
+            });
+            expect(calls).toEqual(['primary:batch', 'backup:batch']);
+            for (const id of ['companion-a', 'companion-b']) {
+                expect(results[id]).toEqual(expect.objectContaining({ status: 'error', content: '', failureKind: 'refusal' }));
+            }
+        });
     });
 
     test('does not batch companions with different linked context', async () => {
@@ -12434,6 +12550,43 @@ describe('in-chat agent post-processing runner', () => {
             .toEqual(['primary', 'backup-1', 'backup-2', 'backup-3', 'backup-4']);
         expect(chat[0].mes).toBe(mode === 'append' ? 'Original reply\n\nSuccessful edit' : 'Successful edit');
         expect(chat[0].extra.inChatAgentPromptRuns[0].profileId).toBe('backup-4');
+    });
+
+    const OPENING_REFUSAL = 'I can’t help with this - the scene describes graphic injuries and I would rather not continue it in any form.';
+
+    test('post-generation rewrite moves past refusals that only open with I can’t', async () => {
+        usePromptTransformPostAgent();
+        enabledAgents[0].connectionProfile = 'primary';
+        globalSettings.connectionFallbacks = ['backup-1', 'backup-2'];
+        connectionManagerRequestService = {
+            constructPrompt: jest.fn(messages => messages),
+            sendRequest: jest.fn(async profile => ({ content: profile === 'backup-2' ? 'Successful edit'
+                : `<assistant_response>${profile === 'primary' ? OPENING_REFUSAL : 'Sorry, but I can’t with this one.'}</assistant_response>` })),
+        };
+        chat.push({ name: 'Assistant', mes: 'Original reply', is_user: false, is_system: false, extra: {} });
+        const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        runner.initAgentRunner();
+        await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+        expect(connectionManagerRequestService.sendRequest.mock.calls.map(call => call[0])).toEqual(['primary', 'backup-1', 'backup-2']);
+        expect(chat[0].mes).toBe('Successful edit');
+    });
+
+    test.each([true, false])('a context interceptor moves past an opening refusal (backup succeeds: %s)', async succeeds => {
+        enabledAgents = [{ ...createPreInterceptAgent(), connectionProfile: 'primary' }];
+        globalSettings.connectionFallbacks = ['backup'];
+        connectionManagerRequestService = {
+            constructPrompt: jest.fn(messages => messages),
+            sendRequest: jest.fn(async profile => ({ content: `<assistant_response>${succeeds && profile === 'backup' ? 'Reworked prompt' : OPENING_REFUSAL}</assistant_response>` })),
+        };
+        const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        runner.initAgentRunner();
+        await eventSource.emit(eventTypes.GENERATION_STARTED, 'normal', { depth: 0 }, false);
+        chat.push({ mes: 'New input', is_user: true });
+        await eventSource.emit(eventTypes.GENERATION_AFTER_COMMANDS, 'normal', {}, false);
+        const prompt = { type: 'normal', prompt: 'Outgoing prompt', generationContext: runner.getAgentGenerationContext(), isAuxiliaryGeneration: false };
+        await eventSource.emit(eventTypes.GENERATE_AFTER_COMBINE_PROMPTS, prompt);
+        expect(connectionManagerRequestService.sendRequest.mock.calls.map(call => call[0])).toEqual(['primary', 'backup']);
+        expect(prompt.prompt).toBe(succeeds ? 'Reworked prompt' : 'Outgoing prompt');
     });
 
     test.each(['automatic', 'manual'].flatMap(trigger => ['rewrite', 'append'].flatMap(mode =>

@@ -19,6 +19,12 @@ test('Catelier preserves refusal phrases already present in the source', () => {
     assert.throws(() => assertCreatorReplyNotRefused(refusal, [{ role: 'system', content: refusal }, ...messages]), { code: 'CREATOR_REFUSAL' });
 });
 
+test('Catelier keeps first-person character text that opens with a refusal word', () => {
+    for (const text of ['I refuse to back down from a fight.', 'I won’t go back to the capital - not after what they did.', 'I can’t swim, so the harbour scares me.']) {
+        assert.doesNotThrow(() => assertCreatorReplyNotRefused(JSON.stringify({ fields: { first_mes: text } }), messages));
+    }
+});
+
 test('A refused Catelier reply tries the configured fallback and never returns rejected text', async () => {
     const calls = [];
     const result = await requestCreatorConnection({ writing: { connection: { fallbacks: ['backup'] } } }, {

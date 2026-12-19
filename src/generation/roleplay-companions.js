@@ -442,7 +442,7 @@ export async function runRoleplayCompanions(context, options) {
         diagnostic: diagnosticAgents.map(item => ({ id: item.id, sourceTemplateId: item.sourceTemplateId, phase: 'companions' })),
         identity: roleplayHash({ identity, agents: name, messages: follow(prompt.messages) }), binding: agent.binding ?? binding,
         modelOverride: agent.binding ? agent.modelOverride : '', fallbacks: agent.fallbacks, maxTokens, macros: options.macros, tokenizer: snapshot.tokenizer,
-        fallbackContext: snapshot.maxContext, assertCurrent, generate, acceptOutput, isEmptyOutput: text => !content(text), buildMessages: () => prompt.messages });
+        fallbackContext: snapshot.maxContext, assertCurrent, generate, acceptOutput, fallbackOnRefusal: true, isEmptyOutput: text => !content(text), buildMessages: () => prompt.messages });
     const runSingle = async (agent, sections, suffix = '') => {
         const runIdentity = roleplayHash({ identity, agent: agent.id, sections: follow(sections), suffix });
         const cached = saved(context, snapshot.account, `roleplay-companion:${agent.id}`, runIdentity);
@@ -496,13 +496,20 @@ export async function runRoleplayCompanions(context, options) {
         let model;
         try {
             model = await stoppable(group.map(agent => agent.id), ctx => runModel(group[0], name, prompt,
-                Math.min(64000, group.reduce((total, agent) => total + agent.companion.maxTokens, 0)), group, undefined, ctx));
+                Math.min(64000, group.reduce((total, agent) => total + agent.companion.maxTokens, 0)), group, text => !isCompanionRefusal(text), ctx));
         } catch (error) {
             if (isRoleplayCompanionStop(error)) return group.map(agent => cancelledResult(agent, batchIdentity(agent)));
             if (error?.code !== 'GENERATION_BLOCKED') throw error;
             return group.map(agent => failedResult(agent, batchIdentity(agent), COMPANION_FAILURE_MESSAGES.refusal));
         }
         const parsed = parseBatch(model.text);
+        // A member that refused inside an accepted batch tries again on its own, starting at the
+        // first fallback the batch did not use, so its siblings keep their notes and no spent
+        // connection is asked again.
+        const unusedFallbacks = (group[0].fallbacks ?? []).slice(model.fallbackIndex ?? 0);
+        const refusedMember = agent => unusedFallbacks.length > 0 && !model.lengthLimited && isCompanionRefusal(parsed.get(agent.id) ?? '');
+        const retryRefusedMember = agent => runSingle({ ...agent, binding: unusedFallbacks[0].binding, modelOverride: '', fallbacks: unusedFallbacks.slice(1) },
+            sections.get(agent.id), ':refused-batch-result');
         const taskCounts = await Promise.all(prompt.tasks.map(task => count(task.content)));
         const total = await count(JSON.stringify(prompt.messages)), sharedTokens = Math.max(0, total - taskCounts.reduce((sum, value) => sum + value, 0)) / group.length;
         const outputs = [];
@@ -512,6 +519,7 @@ export async function runRoleplayCompanions(context, options) {
             if (stoppedResult) outputs.push(stoppedResult);
             else if (model.lengthLimited) outputs.push(failedResult(agent, runIdentity, 'The reply reached its output limit.', model));
             else if (!parsed.get(agent.id)) outputs.push(await runSingle(agent, sections.get(agent.id), ':missing-batch-result'));
+            else if (refusedMember(agent)) outputs.push(await retryRefusedMember(agent));
             else outputs.push(await withStopResult(agent, runIdentity, () => withRefusalResult(agent, runIdentity, () => stoppable([agent.id], async ctx => finishResult(agent,
                 parsed.get(agent.id), model, prompt, runIdentity, {
                     inputTokens: Math.round(taskCounts[offset] + sharedTokens), outputTokens: await count(JSON.stringify({ role: 'assistant', content: parsed.get(agent.id) })) },

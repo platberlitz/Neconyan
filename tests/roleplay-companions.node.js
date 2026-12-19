@@ -526,6 +526,88 @@ test('a provider-blocked Companion batch retains prior notes and lets another un
     assert.equal(roleplayAgentsFailed(f.context()), false);
 });
 
+const OPENING_REFUSAL = 'I can\u2019t help with this - the scene describes graphic injuries, so I will not write a vitals readout for it.';
+const fallbackProfiles = ids => ({ global: { companionConnectionFallbacks: ids },
+    profiles: ids.map(id => ({ id, name: id, api: 'custom', model: 'fixture', 'api-url': 'http://127.0.0.1:18000/v1' })) });
+
+test('a Companion moves past an opening refusal and a provider block to the next fallback', async t => {
+    for (const agent of [companion('side'), trackerCompanion('world')]) {
+        const f = prepared(t, [agent], fallbackProfiles(['blocked', 'working']));
+        const calls = [];
+        await f.run({ generate: paid('main', 'Main reply'), generateAgent: paid('agent', ({ binding }) => {
+            calls.push(binding.profileId);
+            if (binding.profileId === 'main') return { text: OPENING_REFUSAL };
+            if (binding.profileId === 'blocked') return { text: '', response: { choices: [{ finish_reason: 'content_filter', message: { content: '' } }] } };
+            return { text: agent.category === 'tracker' ? trackerBlock : 'Pulse steady, breathing even.' };
+        }) });
+        const result = f.rows().at(-1).extra.inChatAgentCompanionResults[agent.id];
+        assert.deepEqual(calls, ['main', 'blocked', 'working']);
+        assert.equal(result.status, 'done');
+        assert.equal(result.content, agent.category === 'tracker' ? trackerBlock : 'Pulse steady, breathing even.');
+    }
+});
+
+test('a Companion whose every connection refuses keeps its last good note', async t => {
+    const f = prepared(t, [companion('side')], { ...fallbackProfiles(['backup']), effect: 'continue', changeRecords(records) {
+        records[2].extra.inChatAgentCompanionResults = { side: { status: 'done', content: 'Last good note', includeInChatHistory: false } };
+    } });
+    const calls = [];
+    await f.run({ generate: paid('main', ' again'), generateAgent: paid('agent', ({ binding }) => {
+        calls.push(binding.profileId);
+        return { text: binding.profileId === 'main' ? OPENING_REFUSAL : 'I cannot \u2014 not this one.' };
+    }) });
+    const result = f.rows().at(-1).extra.inChatAgentCompanionResults.side;
+    assert.deepEqual(calls, ['main', 'backup']);
+    assert.equal(result.content, 'Last good note');
+    assert.equal(result.lastRunFailureKind, 'refusal');
+});
+
+test('a Companion without fallbacks fails an opening refusal instead of saving it', async t => {
+    const f = prepared(t, [companion('side')]);
+    await f.run({ generate: paid('main', 'Main reply'), generateAgent: paid('agent', OPENING_REFUSAL) });
+    const result = f.rows().at(-1).extra.inChatAgentCompanionResults.side;
+    assert.equal(result.status, 'error');
+    assert.equal(result.content, '');
+    assert.equal(result.failureKind, 'refusal');
+});
+
+test('a batch that opens with a refusal moves to the next fallback, and a refused member keeps its sibling', async t => {
+    const f = prepared(t, [companion('a', { batch: true, batchAgentIds: ['b'] }), companion('b')], fallbackProfiles(['backup']));
+    const calls = [];
+    await f.run({ generate: paid('main', 'Main reply'), generateAgent: paid('agent', ({ binding, messages }) => {
+        calls.push(`${binding.profileId}:${JSON.stringify(messages).includes('[Tasks]') ? 'batch' : 'single'}`);
+        if (binding.profileId === 'main') return { text: OPENING_REFUSAL };
+        return { text: `<<<companion:a>>>A note<<<end:a>>>\n<<<companion:b>>>${OPENING_REFUSAL}<<<end:b>>>` };
+    }) });
+    const results = f.rows().at(-1).extra.inChatAgentCompanionResults;
+    assert.deepEqual(calls, ['main:batch', 'backup:batch']);
+    assert.equal(results.a.content, 'A note');
+    assert.equal(results.b.status, 'error');
+    assert.equal(results.b.failureKind, 'refusal');
+});
+
+test('a refused batch member retries alone on the next unused fallback while its sibling keeps its note', async t => {
+    for (const [batchProfiles, expected] of [
+        [['main'], ['main:batch', 'backup-1:single']],
+        [['main', 'backup-1'], ['main:batch', 'backup-1:batch', 'backup-2:single']],
+    ]) {
+        const f = prepared(t, [companion('a', { batch: true, batchAgentIds: ['b'] }), companion('b')], fallbackProfiles(['backup-1', 'backup-2']));
+        const calls = [];
+        await f.run({ generate: paid('main', 'Main reply'), generateAgent: paid('agent', ({ binding, messages }) => {
+            const batch = JSON.stringify(messages).includes('[Tasks]');
+            calls.push(`${binding.profileId}:${batch ? 'batch' : 'single'}`);
+            if (!batch) return { text: 'B note' };
+            if (batchProfiles.at(-1) !== binding.profileId) return { text: OPENING_REFUSAL };
+            return { text: `<<<companion:a>>>A note<<<end:a>>>\n<<<companion:b>>>${OPENING_REFUSAL}<<<end:b>>>` };
+        }) });
+        const results = f.rows().at(-1).extra.inChatAgentCompanionResults;
+        assert.deepEqual(calls, expected);
+        assert.equal(results.a.content, 'A note');
+        assert.equal(results.b.status, 'done');
+        assert.equal(results.b.content, 'B note');
+    }
+});
+
 test('a blocked output pass keeps the raw notes from a completed Companion batch', async t => {
     const f = prepared(t, [companion('a', { batch: true, batchAgentIds: ['b'] }), companion('b'),
         { id: 'note-pass', name: 'Note pass', enabled: true, phase: 'post', prompt: 'EDIT_NOTE',
@@ -1312,6 +1394,20 @@ test('a failed Trope Guard rewrite keeps the original reply and says why on the 
     assert.equal(marker.status, 'failed');
     assert.match(marker.error, /Provider offline/);
     assert.equal(row.extra.inChatAgentTransformHistory, undefined);
+});
+
+test('a Trope Guard rewrite moves past an opening refusal to the next fallback', async t => {
+    const f = prepared(t, [tropeGuard()], fallbackProfiles(['backup']));
+    const rewrites = [];
+    await f.run({ generate: paid('main', 'He growled possessively.'), generateAgent: paid('agent', ({ messages, binding }) => {
+        if (!isRewrite(messages)) return { text: slippedNote };
+        rewrites.push(binding.profileId);
+        return { text: binding.profileId === 'backup' ? 'He laughed and stepped aside.' : 'I can’t rewrite this—it crosses a line for me.' };
+    }) });
+    assert.deepEqual(rewrites, ['main', 'backup']);
+    const row = f.rows().at(-1);
+    assert.equal(row.mes, 'He laughed and stepped aside.');
+    assert.equal(row.extra.inChatAgentCompanionResults.guard.tropeGuardRewrite.status, 'rewritten');
 });
 
 test('Trope Guard waits for concurrent post passes and rewrites their finished text', { timeout: 10000 }, async t => {

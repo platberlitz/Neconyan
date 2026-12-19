@@ -709,6 +709,8 @@ function settleFailedCompanionRun(message, agent, previousResult, { cancelled = 
 // A request that fails without being cancelled is a connection or provider problem.
 function markCompanionConnectionFailure(error) {
     if (error?.name === 'AbortError') throw error;
+    // A provider block that every connection returned is a refusal of this note, as on the server.
+    if (error?.code === 'GENERATION_BLOCKED') throw companionRefusalError();
     const failure = error instanceof Error ? error : new Error(String(error || 'Companion request failed.'));
     failure.companionFailureKind ??= 'api';
     throw failure;
@@ -2017,7 +2019,7 @@ async function cleanUpCompanionTrackerOutput(agent, attempt, generate, extraCont
     return { ...attempt, rawContent: payload };
 }
 
-async function runSingleCompanionAgent(agent, messageIndex, generationType, cancelRevision, { repair = false, extraContextSections = [], allowUserMessage = false, previousContent = null, previousResult = null, run = null, initialOutput = null, diagnosticParent = null, onGenerationStart = null, transformContent = null } = {}) {
+async function runSingleCompanionAgent(agent, messageIndex, generationType, cancelRevision, { repair = false, extraContextSections = [], allowUserMessage = false, previousContent = null, previousResult = null, run = null, initialOutput = null, diagnosticParent = null, onGenerationStart = null, transformContent = null, firstAttempt = 0 } = {}) {
     // Shared safety gate: a local companion must never reach a model, even if a
     // future caller forgets to filter it out of a batch or dependency wave.
     if (isLocalCompanionAgent(agent)) {
@@ -2056,7 +2058,7 @@ async function runSingleCompanionAgent(agent, messageIndex, generationType, canc
                 return inspectCompanionTrackerOutput(agent, text, display).action === 'keep';
             };
             const response = await requestPromptTransform(repair ? markTrackerRepairRunAgent(agent) : agent, promptMessages, companion.maxTokens, {
-                diagnosticHandle, acceptOutput, isEmptyOutput: isEmptyCompanionOutput, cancelRevision, isCurrent: isTargetCurrent, signal: run?.controller?.signal,
+                diagnosticHandle, acceptOutput, fallbackOnRefusal: true, firstAttempt, isEmptyOutput: isEmptyCompanionOutput, cancelRevision, isCurrent: isTargetCurrent, signal: run?.controller?.signal,
             }).catch(markCompanionConnectionFailure);
 
             if (!isTargetCurrent() || isStopped() || getAgentGenerationCancelRevision() !== cancelRevision || !isAgentRuntimeAllowed(agent)) {
@@ -2288,7 +2290,10 @@ async function runBatchCompanionAgents(agents, messageIndex, generationType, can
             const batchStop = watchBatchCompanionStops(agents, runs);
             let response;
             try {
-                response = await requestPromptTransform(agents[0], promptMessages, maxTokens, { runtimeAgents: agents, diagnosticHandle: diagnosticHandles.get(agents[0].id), signal: batchStop.signal }).catch(markCompanionConnectionFailure);
+                response = await requestPromptTransform(agents[0], promptMessages, maxTokens, {
+                    runtimeAgents: agents, diagnosticHandle: diagnosticHandles.get(agents[0].id), signal: batchStop.signal,
+                    fallbackOnRefusal: true, acceptOutput: output => !isCompanionRefusal(output),
+                }).catch(markCompanionConnectionFailure);
             } finally {
                 batchStop.release();
             }
@@ -2314,6 +2319,7 @@ async function runBatchCompanionAgents(agents, messageIndex, generationType, can
             if (!isTargetCurrent()) return getResults();
             const parsed = parseBatchResponse(response.output);
             const missingAgents = [];
+            const refusedAgents = [];
             const cleanupAgents = [];
             for (const agent of agents) {
                 if (!isTargetCurrent()) return getResults();
@@ -2334,6 +2340,11 @@ async function runBatchCompanionAgents(agents, messageIndex, generationType, can
                     continue;
                 }
                 if (isCompanionRefusal(rawContent)) {
+                    // Retry only the refused member, on the connections the batch has not used yet.
+                    if (response.unusedFallbacks > 0) {
+                        refusedAgents.push(agent);
+                        continue;
+                    }
                     settleFailedCompanionRun(message, agent, runs?.get(agent.id)?.previousResult, {
                         error: companionRefusalError(),
                     });
@@ -2402,6 +2413,21 @@ async function runBatchCompanionAgents(agents, messageIndex, generationType, can
                     initialOutput,
                 });
             }
+
+            for (const agent of refusedAgents) {
+                if (!isTargetCurrent()) return getResults();
+                if (getAgentGenerationCancelRevision() !== cancelRevision) {
+                    await cancelCompanionAgentResults(message, agents, messageIndex, response.profileId, runs);
+                    return getResults();
+                }
+                await runSingleCompanionAgent(agent, messageIndex, generationType, cancelRevision, {
+                    run: runs?.get(agent.id),
+                    allowUserMessage,
+                    previousContent: previousMap.get(agent.id),
+                    extraContextSections: extraContextSectionsByAgentId?.get(agent.id) ?? [],
+                    firstAttempt: (response.fallbackIndex ?? 0) + 1,
+                });
+            }
         } catch (error) {
             if (!isTargetCurrent()) return getResults();
             const lostMember = agents.some(agent => !isAgentCurrent(agent) || !isAgentRuntimeAllowed(agent));
@@ -2410,10 +2436,17 @@ async function runBatchCompanionAgents(agents, messageIndex, generationType, can
                 return getResults();
             }
 
-            console.warn('[InChatAgents] Companion batch failed, falling back to individual runs:', error);
+            // Every connection blocked the batch, so running each member again would replay the same calls.
+            const refused = error?.companionFailureKind === 'refusal';
+            if (!refused) console.warn('[InChatAgents] Companion batch failed, falling back to individual runs:', error);
             for (const agent of agents) {
                 if (!isTargetCurrent()) return getResults();
                 if (!isAgentCurrent(agent) || getCompanionResults(message)[agent.id]?.status !== 'pending') continue;
+                if (refused) {
+                    settleFailedCompanionRun(message, agent, runs?.get(agent.id)?.previousResult, { error });
+                    await emitCompanionResultsUpdated(messageIndex, agent.id);
+                    continue;
+                }
                 if (getAgentGenerationCancelRevision() !== cancelRevision) {
                     await cancelCompanionAgentResults(message, agents, messageIndex, '', runs);
                     return getResults();
@@ -2995,6 +3028,9 @@ export async function runTropeGuardRewrite({ message, messageIndex, activeAgents
             cancelRevision,
             isCurrent: stillCurrent,
             isEmptyOutput: output => !normalizeTropeGuardRewriteOutput(output),
+            fallbackOnRefusal: true,
+            acceptOutput: output => getGlobalSettings()?.promptTransformRefusalGuard === false
+                || !isLikelyPromptTransformRefusal(normalizeTropeGuardRewriteOutput(output), original),
         });
         if (!stillCurrent()) return null;
         const text = normalizeTropeGuardRewriteOutput(response?.output);
@@ -3074,7 +3110,7 @@ async function runPlotCompassBeforeConversationInternal(agentId) {
     const label = String(agent.name ?? '').trim() || 'The companion';
     if (!isCurrent()) throw new Error(`The chat changed before ${label} could run.`);
     const response = await requestPromptTransform(agent, promptMessages, getCompanionConfig(agent).maxTokens, {
-        acceptOutput: output => !isCompanionRefusal(output),
+        acceptOutput: output => !isCompanionRefusal(output), fallbackOnRefusal: true,
         isEmptyOutput: isEmptyCompanionOutput, cancelRevision, isCurrent,
     });
     if (!isCurrent()) throw new Error(`The chat changed while ${label} was running.`);
