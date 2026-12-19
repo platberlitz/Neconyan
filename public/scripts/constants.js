@@ -50,6 +50,7 @@ export const inject_ids = {
     QUIET_PROMPT: 'QUIET_PROMPT',
     DEPTH_PROMPT: 'DEPTH_PROMPT',
     DEPTH_PROMPT_INDEX: (index) => `DEPTH_PROMPT_${index}`,
+    DEPTH_PROMPT_MEMBER: (index) => `DEPTH_PROMPT_MEMBER_${index}`,
     CUSTOM_WI_DEPTH: 'customDepthWI',
     CUSTOM_WI_DEPTH_ROLE: (depth, role) => `customDepthWI_${depth}_${role}`,
     CUSTOM_WI_OUTLET: (key) => `customWIOutlet_${key}`,

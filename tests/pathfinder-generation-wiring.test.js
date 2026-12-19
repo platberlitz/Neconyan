@@ -132,6 +132,7 @@ function createHost({ agentsExtension = false } = {}) {
         pingServer: jest.fn(async () => true),
         getCharacterCardFields: () => ({ description: '', personality: '', persona: '', scenario: '', mesExamples: '', system: '', jailbreak: '' }),
         getGroupDepthPrompts: () => [],
+        getGroupMemberDepthPrompts: () => [],
         getExtensionPromptRoleByName: role => role,
         ToolManager: {
             isToolCallingSupported: () => false, canPerformToolCalls: () => false, RECURSE_LIMIT: 5,
