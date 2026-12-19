@@ -13,7 +13,7 @@ import {
 import { clone } from './canonical.js';
 import { pickIndex, rollFor } from './dice.js';
 import { itemBonusValue } from './character.js';
-import { isKeyItem, pocketsFull } from './adventure.js';
+import { isKeyItem } from './adventure.js';
 import {
     DISPOSITION_MAX,
     DISPOSITION_MIN,
@@ -128,8 +128,9 @@ export function applyEffect(state, effect) {
             if (!effect.item?.key) throw new EffectError('item.add needs an item with a key');
             const adventure = state.adventure;
             if (adventure && isKeyItem(effect.item)) {
-                // Key items live in the pockets and are never silently dropped.
-                if (pocketsFull(state) || adventure.pockets.some(item => item.key === effect.item.key)) return;
+                // Key items live in the pockets and are never silently dropped: a full
+                // set of pockets (POCKETS_MAX shapes puzzle authoring) still takes one more.
+                if (adventure.pockets.some(item => item.key === effect.item.key)) return;
                 adventure.pockets.push(clone(effect.item));
                 return;
             }
@@ -315,7 +316,7 @@ function stillMeaningful(state, effect) {
             return findItemIndex(state, effect.key) !== -1
                 || (effect.type === 'item.lose' && effect.pocket === true && Boolean(state.adventure?.pockets?.some(item => item.key === effect.key)));
         case 'item.add':
-            if (state.adventure && isKeyItem(effect.item)) return !pocketsFull(state);
+            if (state.adventure && isKeyItem(effect.item)) return !state.adventure.pockets.some(item => item.key === effect.item.key);
             return state.sheet.inventory.length < INVENTORY_SLOTS || Boolean(state.adventure);
         case 'npc.disposition':
             return Boolean(state.npcs?.[effect.npc]?.alive);

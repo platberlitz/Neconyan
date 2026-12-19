@@ -237,14 +237,15 @@ describe('Boxes & Kitties items, any time', () => {
         assert.equal(verb(nextTurn(state, game).state, game, 'glass', 'combine').enabled, true, 'the tries come back next turn');
     });
 
-    it('keeps eight gear slots and twelve pockets; extra gear is left behind and key items are never dropped', () => {
+    it('keeps eight gear slots; extra gear is left behind and key items past twelve still go in the pockets', () => {
         const { game, state: start } = adventureGame();
         const gear = Array.from({ length: INVENTORY_SLOTS + 1 }, (_, n) => ({ key: `g${n}`, name: `Crate ${n}`, tags: ['tool'] }));
         const keys = Array.from({ length: POCKETS_MAX + 1 }, (_, n) => ({ key: `k${n}`, name: `Brass key ${n}`, tags: ['key'], kind: 'key' }));
         const state = grant(start, game, [...gear, ...keys]);
         assert.equal(state.sheet.inventory.length, INVENTORY_SLOTS);
         assert.deepEqual(state.adventure.leftBehind.map(item => item.name ?? item), [`Crate ${INVENTORY_SLOTS}`]);
-        assert.equal(state.adventure.pockets.length, POCKETS_MAX);
+        assert.equal(state.adventure.pockets.length, POCKETS_MAX + 1);
+        assert.ok(state.adventure.pockets.some(item => item.key === `k${POCKETS_MAX}`), 'the thirteenth key item is kept');
         const lost = commit(state, [{ type: 'effects.applied', turn: state.turn, data: { stage: 'outcome', effects: [{ type: 'item.lose', key: 'k0' }] } }], game);
         assert.ok(lost.adventure.pockets.some(item => item.key === 'k0'), 'a gear stake never takes a key item');
         assert.equal(verb(lost, game, 'k0', 'use').reason, 'Show it, or use it on something');

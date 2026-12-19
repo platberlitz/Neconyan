@@ -182,7 +182,7 @@ describe('Boxes & Kitties adventure rules state', () => {
 });
 
 describe('Boxes & Kitties adventure items in effects', () => {
-    it('puts key items in Pockets up to twelve and never in the gear slots', () => {
+    it('puts every key item in Pockets, past the old twelve, and never in the gear slots', () => {
         expect(POCKETS_MAX).toBe(12);
         const state = adventureState();
         expect(isKeyItem({ kind: 'key' })).toBe(true);
@@ -190,10 +190,13 @@ describe('Boxes & Kitties adventure items in effects', () => {
         for (let index = 0; index < POCKETS_MAX + 2; index += 1) {
             applyEffect(state, { type: 'item.add', item: { key: `key-${index}`, name: `Key ${index}`, tags: ['key'] } });
         }
-        expect(state.adventure.pockets).toHaveLength(POCKETS_MAX);
+        expect(state.adventure.pockets).toHaveLength(POCKETS_MAX + 2);
+        expect(state.adventure.pockets.map(item => item.key)).toContain(`key-${POCKETS_MAX + 1}`);
+        applyEffect(state, { type: 'item.add', item: { key: 'key-0', name: 'Key 0', tags: ['key'] } });
+        expect(state.adventure.pockets).toHaveLength(POCKETS_MAX + 2);
         expect(state.sheet.inventory.some(item => item.key.startsWith('key-'))).toBe(false);
         applyEffect(state, { type: 'item.lose', key: 'key-0' });
-        expect(state.adventure.pockets).toHaveLength(POCKETS_MAX);
+        expect(state.adventure.pockets).toHaveLength(POCKETS_MAX + 2);
         applyEffect(state, { type: 'item.lose', key: 'key-0', pocket: true });
         expect(state.adventure.pockets.map(item => item.key)).not.toContain('key-0');
     });
