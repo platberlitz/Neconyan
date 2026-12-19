@@ -429,25 +429,14 @@ function routeCtx() {
     };
 }
 
-async function saveCampaignAction(state, view, trigger) {
-    const mod = await import('./index-routes.js');
-    return mod.runSaveCampaignAction(routeCtx(), state, view, trigger);
+function viaRoutes(name, args) {
+    return import('./index-routes.js').then(mod => mod[name](routeCtx(), ...args));
 }
 
-async function loadSaveAction(state, info, trigger) {
-    const mod = await import('./index-routes.js');
-    return mod.runLoadSaveAction(routeCtx(), state, info, trigger);
-}
-
-async function restartAction(state, info, trigger) {
-    const mod = await import('./index-routes.js');
-    return mod.runRestartAction(routeCtx(), state, info, trigger);
-}
-
-async function activateCampaignAction(state, campaign, trigger) {
-    const mod = await import('./index-routes.js');
-    return mod.runActivateCampaignAction(routeCtx(), state, campaign, trigger);
-}
+function saveCampaignAction(...args) { return viaRoutes('runSaveCampaignAction', args); }
+function loadSaveAction(...args) { return viaRoutes('runLoadSaveAction', args); }
+function restartAction(...args) { return viaRoutes('runRestartAction', args); }
+function activateCampaignAction(...args) { return viaRoutes('runActivateCampaignAction', args); }
 
 function showHall(state) {
     state.look.campaignId = null;
@@ -479,7 +468,7 @@ function showHall(state) {
 }
 
 function showSetup(state, overview) {
-    return import('./index-routes.js').then(mod => mod.renderSetupRoute(routeCtx(), state, overview));
+    return viaRoutes('renderSetupRoute', [state, overview]);
 }
 
 async function showTable(state, view, gen = state.generation) {
@@ -596,15 +585,15 @@ function openChronicle(state, id, known = null) {
 }
 
 function showStudio(state, from) {
-    return import('./index-routes.js').then(mod => mod.renderStudioRoute(routeCtx(), state, from));
+    return viaRoutes('renderStudioRoute', [state, from]);
 }
 
 function showArtPacks(state, from = {}) {
-    return import('./index-routes.js').then(mod => mod.renderArtPacksRoute(routeCtx(), state, from));
+    return viaRoutes('renderArtPacksRoute', [state, from]);
 }
 
 function showAssetStudio(state, from = {}) {
-    return import('./index-routes.js').then(mod => mod.renderAssetStudioRoute(routeCtx(), state, from));
+    return viaRoutes('renderAssetStudioRoute', [state, from]);
 }
 
 function route(state, value) {

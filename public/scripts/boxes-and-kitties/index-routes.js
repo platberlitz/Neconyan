@@ -33,49 +33,60 @@ async function waitAndBegin(state, start, body, onProgress) {
     return state.api.beginDraft(id, { revision: view.draft.revision, ...body });
 }
 
-export async function runSaveCampaignAction(ctx, state, view, trigger) {
-    if (state.busy || !view?.id) return { saved: false, error: null };
+// Busy guard, dialog, then either open the resulting campaign or explain what went wrong.
+async function runDialog(ctx, state, { id, label, withOverview = true, extra = null, open, next = null }) {
+    if (state.busy || !id) return { error: null };
     ctx.setBusy(state, true);
     try {
-        const { confirmSaveOnce } = await import('./components/save-load-dialog.js');
-        if (!ctx.isCurrentSession(state)) return { saved: false, error: null };
-        const outcome = await confirmSaveOnce({
+        const [dialog, overview, more] = await Promise.all([
+            import('./components/save-load-dialog.js'),
+            withOverview ? state.api.overview().catch(() => null) : null,
+            extra?.().catch(() => null),
+        ]);
+        if (!ctx.isCurrentSession(state)) return { error: null };
+        const outcome = await open(dialog, {
             api: state.api,
+            activeCampaigns: Array.isArray(overview?.active) ? overview.active : [],
+            maxActive: overview?.limits?.maxActiveCampaigns ?? 12,
+        }, more);
+        const target = next?.(outcome);
+        if (target) {
+            ctx.setBusy(state, false);
+            await ctx.openCampaign(state, target);
+        } else if (outcome.error) {
+            console.error(`Boxes & Kitties ${label}:`, outcome.error);
+            await callGenericPopup(ctx.messageFor(outcome.error), POPUP_TYPE.TEXT, '', { okButton: 'OK' });
+        }
+        return outcome;
+    } finally {
+        ctx.setBusy(state, false);
+    }
+}
+
+export function runSaveCampaignAction(ctx, state, view, trigger) {
+    return runDialog(ctx, state, {
+        id: view?.id,
+        label: 'save',
+        withOverview: false,
+        open: (dialog, { api }) => dialog.confirmSaveOnce({
+            api,
             campaignId: view.id,
             seq: view.state?.seq ?? 0,
             revision: view.save?.revision ?? 0,
             turn: view.state?.turn ?? 0,
             act: view.state?.act ?? 1,
             trigger,
-        });
-        return await failed(ctx, 'save', outcome);
-    } finally {
-        ctx.setBusy(state, false);
-    }
+        }),
+    });
 }
 
-async function failed(ctx, label, outcome) {
-    if (outcome.error) {
-        console.error(`Boxes & Kitties ${label}:`, outcome.error);
-        await callGenericPopup(ctx.messageFor(outcome.error), POPUP_TYPE.TEXT, '', { okButton: 'OK' });
-    }
-    return outcome;
-}
-
-export async function runLoadSaveAction(ctx, state, info, trigger) {
-    if (state.busy || !info?.id) return { loaded: false, error: null };
-    ctx.setBusy(state, true);
-    try {
-        const [{ confirmLoadSave }, overview, save] = await Promise.all([
-            import('./components/save-load-dialog.js'),
-            state.api.overview().catch(() => null),
-            state.api.campaignSave(info.id).catch(() => null),
-        ]);
-        if (!ctx.isCurrentSession(state)) return { loaded: false, error: null };
-        const activeCampaigns = Array.isArray(overview?.active) ? overview.active : [];
-        const maxActive = overview?.limits?.maxActiveCampaigns ?? 12;
-        const outcome = await confirmLoadSave({
-            api: state.api,
+export function runLoadSaveAction(ctx, state, info, trigger) {
+    return runDialog(ctx, state, {
+        id: info?.id,
+        label: 'load save',
+        extra: () => state.api.campaignSave(info.id),
+        open: (dialog, common, save) => dialog.confirmLoadSave({
+            ...common,
             campaignId: info.id,
             title: info.title || 'Untitled',
             save: save || info.save || {},
@@ -83,80 +94,52 @@ export async function runLoadSaveAction(ctx, state, info, trigger) {
             tier: info.tier || '',
             isIroncat: info.tier === 'ironcat',
             kittyless: ctx.isKittyless(),
-            activeCampaigns,
-            maxActive,
             trigger,
-        });
-        if (outcome.loaded && outcome.id) {
-            ctx.setBusy(state, false);
-            await ctx.openCampaign(state, outcome.id);
-            return outcome;
-        }
-        return await failed(ctx, 'load save', outcome);
-    } finally {
-        ctx.setBusy(state, false);
-    }
+        }),
+        next: outcome => outcome.loaded && outcome.id,
+    });
 }
 
-export async function runRestartAction(ctx, state, info, trigger) {
-    if (state.busy || !info?.id) return { restarted: false, error: null };
-    ctx.setBusy(state, true);
-    try {
-        const [{ confirmRestart }, overview] = await Promise.all([
-            import('./components/save-load-dialog.js'),
-            state.api.overview().catch(() => null),
-        ]);
-        if (!ctx.isCurrentSession(state)) return { restarted: false, error: null };
-        const outcome = await confirmRestart({
-            api: state.api,
+export function runRestartAction(ctx, state, info, trigger) {
+    return runDialog(ctx, state, {
+        id: info?.id,
+        label: 'restart',
+        open: (dialog, common) => dialog.confirmRestart({
+            ...common,
             campaignId: info.id,
             title: info.title || 'Untitled',
             restart: info.restart || {},
-            activeCampaigns: Array.isArray(overview?.active) ? overview.active : [],
-            maxActive: overview?.limits?.maxActiveCampaigns ?? 12,
             trigger,
-        });
-        if (outcome.restarted && outcome.id) {
-            ctx.setBusy(state, false);
-            await ctx.openCampaign(state, outcome.id);
-            return outcome;
-        }
-        return await failed(ctx, 'restart', outcome);
-    } finally {
-        ctx.setBusy(state, false);
-    }
+        }),
+        next: outcome => outcome.restarted && outcome.id,
+    });
 }
 
-export async function runActivateCampaignAction(ctx, state, campaign, trigger) {
-    if (state.busy || !campaign?.id) return { activated: false, error: null };
-    ctx.setBusy(state, true);
-    try {
-        const [{ confirmActivateParked }, overview] = await Promise.all([
-            import('./components/save-load-dialog.js'),
-            state.api.overview().catch(() => null),
-        ]);
-        if (!ctx.isCurrentSession(state)) return { activated: false, error: null };
-        const activeCampaigns = Array.isArray(overview?.active) ? overview.active : [];
-        const maxActive = overview?.limits?.maxActiveCampaigns ?? 12;
-        const outcome = await confirmActivateParked({
-            api: state.api,
-            campaign,
-            activeCampaigns,
-            maxActive,
-            trigger,
-        });
-        if (outcome.activated) {
-            ctx.setBusy(state, false);
-            await ctx.openCampaign(state, campaign.id);
-            return outcome;
-        }
-        return await failed(ctx, 'activate', outcome);
-    } finally {
-        ctx.setBusy(state, false);
-    }
+export function runActivateCampaignAction(ctx, state, campaign, trigger) {
+    return runDialog(ctx, state, {
+        id: campaign?.id,
+        label: 'activate',
+        open: (dialog, common) => dialog.confirmActivateParked({ ...common, campaign, trigger }),
+        next: outcome => outcome.activated && campaign.id,
+    });
 }
 
 export function renderSetupRoute(ctx, state, overview) {
+    const forgetSetup = () => {
+        state.setupUseArtPacks = null;
+        state.setupMatchGmOutfit = null;
+    };
+    const beginWith = start => async (...args) => {
+        ctx.setBusy(state, true);
+        const gen = state.generation;
+        try {
+            const result = await start(...args);
+            forgetSetup();
+            if (ctx.isCurrentSession(state)) await ctx.showTable(state, result.campaign, gen);
+        } finally {
+            ctx.setBusy(state, false);
+        }
+    };
     return ctx.load(state, async isCurrent => {
         const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks] = await Promise.all([
             import('./views/setup.js'),
@@ -189,48 +172,14 @@ export function renderSetupRoute(ctx, state, overview) {
             onMatchGmOutfitChange: value => { state.setupMatchGmOutfit = Boolean(value); },
             actions: {
                 back: () => {
-                    state.setupUseArtPacks = null;
-                    state.setupMatchGmOutfit = null;
+                    forgetSetup();
                     void ctx.showHall(state);
                 },
                 artPacks: chapter => void ctx.showArtPacks(state, { setup: true, highlightChapter: chapter || '' }),
                 assetStudio: () => void ctx.showAssetStudio(state, { setup: true }),
-                begin: async body => {
-                    ctx.setBusy(state, true);
-                    const gen = state.generation;
-                    try {
-                        const result = await state.api.begin(body);
-                        state.setupUseArtPacks = null;
-                        state.setupMatchGmOutfit = null;
-                        await ctx.showTable(state, result.campaign, gen);
-                    } finally {
-                        ctx.setBusy(state, false);
-                    }
-                },
-                beginDraft: async (scenarioId, body, onProgress) => {
-                    ctx.setBusy(state, true);
-                    const gen = state.generation;
-                    try {
-                        const result = await waitAndBegin(state, await state.api.createDraft({ scenarioId }), body, onProgress);
-                        state.setupUseArtPacks = null;
-                        state.setupMatchGmOutfit = null;
-                        if (ctx.isCurrentSession(state)) await ctx.showTable(state, result.campaign, gen);
-                    } finally {
-                        ctx.setBusy(state, false);
-                    }
-                },
-                beginSurprise: async (draftId, body, onProgress) => {
-                    ctx.setBusy(state, true);
-                    const gen = state.generation;
-                    try {
-                        const result = await waitAndBegin(state, await state.api.draft(draftId), body, onProgress);
-                        state.setupUseArtPacks = null;
-                        state.setupMatchGmOutfit = null;
-                        if (ctx.isCurrentSession(state)) await ctx.showTable(state, result.campaign, gen);
-                    } finally {
-                        ctx.setBusy(state, false);
-                    }
-                },
+                begin: beginWith(body => state.api.begin(body)),
+                beginDraft: beginWith(async (scenarioId, body, onProgress) => waitAndBegin(state, await state.api.createDraft({ scenarioId }), body, onProgress)),
+                beginSurprise: beginWith(async (draftId, body, onProgress) => waitAndBegin(state, await state.api.draft(draftId), body, onProgress)),
             },
         }));
     });

@@ -77,6 +77,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
     const lastTray = lastTurn ? tray(lastTurn, namesFor(chronicle), { open: true }) : null;
     const epilogue = paragraphs(chronicle.epilogue?.text);
     const epitaph = chronicle.epitaph || chronicle.epilogue?.epitaph || '';
+    const info = { id: chronicle.campaignId || result?.campaignId, title: chronicle.title || chronicle.world?.title || 'Untitled', save: result?.save };
 
     return h('section', {
         class: 'bk-ending',
@@ -131,13 +132,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
                         variant: 'menu',
                         iconName: 'fa-rotate-left',
                         className: 'bk-load-save-btn',
-                        onclick: event => actions.loadSave({
-                            id: chronicle.campaignId || result?.campaignId,
-                            title: chronicle.title || chronicle.world?.title || 'Untitled',
-                            tier: chronicle.tier || chronicle.difficulty || '',
-                            save: result.save,
-                            isEnded: true,
-                        }, event.currentTarget),
+                        onclick: event => actions.loadSave({ ...info, tier: chronicle.tier || chronicle.difficulty || '', isEnded: true }, event.currentTarget),
                     })
                     : null,
                 result?.restart && actions.restart
@@ -145,11 +140,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
                         variant: 'menu',
                         iconName: 'fa-clone',
                         className: 'bk-restart-btn',
-                        onclick: event => actions.restart({
-                            id: chronicle.campaignId || result?.campaignId,
-                            title: chronicle.title || chronicle.world?.title || 'Untitled',
-                            restart: result.restart,
-                        }, event.currentTarget),
+                        onclick: event => actions.restart({ ...info, restart: result.restart }, event.currentTarget),
                     })
                     : null,
             ].filter(Boolean)),

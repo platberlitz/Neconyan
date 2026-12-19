@@ -345,18 +345,13 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         },
     });
 
+    const info = { id: campaignId, title: chronicle.title || chronicle.world?.title || 'Untitled', save: result?.save };
     const loadSaveBtn = (result?.save?.canLoad && actions.loadSave)
         ? button('Load save', {
             variant: 'primary',
             iconName: 'fa-rotate-left',
             className: 'bk-chronicle-load-save',
-            onclick: event => actions.loadSave({
-                id: campaignId,
-                title: chronicle.title || chronicle.world?.title || 'Untitled',
-                tier: chronicle.tier || chronicle.difficulty || '',
-                save: result.save,
-                isEnded: true,
-            }, event.currentTarget),
+            onclick: event => actions.loadSave({ ...info, tier: chronicle.tier || chronicle.difficulty || '', isEnded: true }, event.currentTarget),
         })
         : null;
 
@@ -364,11 +359,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         ? button('Play again', {
             iconName: 'fa-clone',
             className: 'bk-chronicle-restart',
-            onclick: event => actions.restart({
-                id: campaignId,
-                title: chronicle.title || chronicle.world?.title || 'Untitled',
-                restart: result.restart,
-            }, event.currentTarget),
+            onclick: event => actions.restart({ ...info, restart: result.restart }, event.currentTarget),
         })
         : null;
 
@@ -376,13 +367,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         ? button('Delete campaign', {
             iconName: 'fa-trash-can',
             className: 'bk-chronicle-delete',
-            onclick: event => actions.remove({
-                id: campaignId,
-                title: chronicle.title || chronicle.world?.title || 'Untitled',
-                status: 'archived',
-                save: result?.save,
-                continuedFromSave,
-            }, event.currentTarget),
+            onclick: event => actions.remove({ ...info, status: 'archived', continuedFromSave }, event.currentTarget),
         })
         : null;
 

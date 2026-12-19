@@ -12,11 +12,11 @@ export const CORE_HEADS = Object.freeze({
 
 /** Classic art only; a genre outfit never borrows it. */
 export function coreHeadFor(url) {
-    const m = /(?:^|\/)(?:core|asset)\/gm-(beau|bella|mecha-kris)-(?:combat-ready|combat-struck|[a-z]+)(?:\.webp)?(?:$|[?#])/.exec(String(url || ''));
+    const m = /(?:^|\/)(?:core|asset)\/gm-(beau|bella|mecha-kris)-(?:combat-(?:ready|struck)|[a-z]+)(?:\.webp)?(?:$|[?#])/.exec(String(url || ''));
     return m ? CORE_HEADS[m[1]] : null;
 }
 
-const EXPRESSION = /-(?:neutral|pleased|smug|flustered|worried|shocked|wince|grim|laughing|thinking|proud|mourning|combat-ready|combat-struck|approval|nervousness|disapproval)(?:\.webp)?$/;
+const EXPRESSION = /-(?:neutral|pleased|smug|flustered|worried|shocked|wince|grim|laughing|thinking|proud|mourning|combat-(?:ready|struck)|approval|nervousness|disapproval)(?:\.webp)?$/;
 
 /** One key per character outfit, so every face and both combat poses share a head box. */
 export function outfitKey(url) {
