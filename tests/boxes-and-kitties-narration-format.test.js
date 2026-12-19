@@ -73,9 +73,23 @@ describe('parseNarration', () => {
         expect(parsed.flags).toContain('pc-say');
     });
 
-    it('falls back to neutral for an unknown expression', () => {
-        const parsed = parseNarration('@narrate: Fine.\n@say npc-mira (furious): No.', { speakers: SPEAKERS });
-        expect(parsed.lines[1].expression).toBe('neutral');
+    it('maps common expression aliases and falls back to neutral for unknown expressions', () => {
+        const aliased = parseNarration([
+            '@narrate (curious): Shadows lengthen.',
+            '@say npc-mira (furious): No.',
+            '@say npc-mira (nervous): Wait.',
+            '@say npc-mira (determined): Move.',
+            '@say npc-mira (soft): There.',
+            '@say npc-mira (xylophone): Huh.',
+            '@aside (anxious): Watch your step.',
+        ].join('\n'), { speakers: SPEAKERS });
+        expect(aliased.lines[0].expression).toBe('thinking');
+        expect(aliased.lines[1].expression).toBe('grim');
+        expect(aliased.lines[2].expression).toBe('worried');
+        expect(aliased.lines[3].expression).toBe('grim');
+        expect(aliased.lines[4].expression).toBe('pleased');
+        expect(aliased.lines[5].expression).toBe('neutral');
+        expect(aliased.lines[6]).toEqual({ tag: 'aside', expression: 'worried', text: 'Watch your step.' });
         expect(EXPRESSIONS).toHaveLength(12);
     });
 

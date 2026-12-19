@@ -2764,7 +2764,7 @@ function talkReplyJob(state, result) {
  * the table, then tells open tables. A stale, slow or failed reply leaves the
  * authored gist, which was already committed with the exchange.
  */
-function landTalkReply(root, id, job, text) {
+function landTalkReply(root, id, job, reply) {
     const key = streamKey(root, id);
     return withLock(campaignLockKey(root, id), () => {
         if (talkReplies.get(key) === job) talkReplies.delete(key);
@@ -2778,9 +2778,19 @@ function landTalkReply(root, id, job, text) {
         if (!replyLands(loaded.state, job)) return;
         const world = readWorld(loaded.dir);
         let state = loaded.state;
-        if (typeof text === 'string' && text) {
-            const data = { topic: job.topic, text, source: 'model', exchange: job.exchange, npc: job.npc };
+        const replyText = typeof reply === 'string' ? reply : reply?.text;
+        const replyExpression = typeof reply === 'object' && reply?.expression ? String(reply.expression) : null;
+        if (typeof replyText === 'string' && replyText) {
+            const data = {
+                topic: job.topic,
+                text: replyText,
+                source: 'model',
+                exchange: job.exchange,
+                npc: job.npc,
+                ...(replyExpression ? { expression: replyExpression } : {}),
+            };
             state = commitEvents(root, id, state, [{ type: 'dialogue.replied', turn: state.turn, data }], { at: now(), campaign: loaded.campaign });
+            if (replyExpression && state.status === 'active') scheduleAutoArtCheck(root, id);
         }
         publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
     });
@@ -2800,9 +2810,12 @@ function writeTalkReply(root, id, job) {
             namespace: `bk-talk:${id}:${job.seq}`,
             allowRetry: false,
         });
-        return step.source === 'model' && typeof step.value === 'string' ? step.value : null;
+        if (step.source !== 'model') return null;
+        if (typeof step.value === 'string') return { text: step.value, expression: null };
+        if (step.value && typeof step.value === 'object' && typeof step.value.text === 'string') return step.value;
+        return null;
     }, { attemptTimeoutMs: DIALOGUE_REPLY_TIMEOUT_MS, deadlineAt: Date.now() + DIALOGUE_REPLY_TIMEOUT_MS })
-        .then(text => landTalkReply(root, id, job, text))
+        .then(reply => landTalkReply(root, id, job, reply))
         .catch(() => landTalkReply(root, id, job, null))
         .catch(() => undefined)
         .finally(() => talkReplyWork.delete(job.promise));

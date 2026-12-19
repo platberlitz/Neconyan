@@ -62,6 +62,7 @@ function publicLines(log) {
         kind: text(entry?.kind),
         label: text(entry?.label),
         reply: text(entry?.reply) || null,
+        ...(text(entry?.expression) ? { expression: text(entry.expression) } : {}),
         outcome: text(entry?.outcome) || null,
     }));
 }
@@ -72,6 +73,7 @@ function personName(world, npc) {
 
 function publicTalk(talk, world) {
     if (!talk || typeof talk !== 'object') return null;
+    const replyExpr = text(talk.reply?.expression);
     return {
         npc: text(talk.npc),
         name: personName(world, talk.npc),
@@ -79,7 +81,7 @@ function publicTalk(talk, world) {
         patience: Number.isInteger(talk.patience) ? talk.patience : 0,
         max: Number.isInteger(talk.max) ? talk.max : Number.isInteger(talk.patience) ? talk.patience : 0,
         lines: publicLines(talk.log),
-        reply: talk.reply ? { topic: text(talk.reply.topic) || null, text: text(talk.reply.text), source: talk.reply.source === 'model' ? 'model' : 'gist' } : null,
+        reply: talk.reply ? { topic: text(talk.reply.topic) || null, text: text(talk.reply.text), ...(replyExpr ? { expression: replyExpr } : {}), source: talk.reply.source === 'model' ? 'model' : 'gist' } : null,
         check: talk.check?.check ? publicCheck(talk.check.check) : null,
     };
 }

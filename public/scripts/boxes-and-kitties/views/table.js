@@ -209,15 +209,53 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return image;
     }
     const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: 'false', bkFrame: gm.frame === 'portrait' ? 'portrait' : 'sprite' } }, [fallbackCrestIcon()]);
+    const preloadedSprites = new Map();
+    const readySprites = new Set();
+    function preloadSpriteUrl(url) {
+        if (!url || readySprites.has(url)) return null;
+        if (preloadedSprites.has(url)) return preloadedSprites.get(url);
+        if (typeof Image !== 'function') { readySprites.add(url); return null; }
+        const p = new Promise((resolve) => {
+            const loader = new Image();
+            loader.decoding = 'async';
+            const finish = (ok) => {
+                if (ok) readySprites.add(url);
+                preloadedSprites.delete(url);
+                resolve(ok);
+            };
+            loader.onload = () => (typeof loader.decode === 'function'
+                ? loader.decode().then(() => finish(true), () => finish(true))
+                : finish(true));
+            loader.onerror = () => finish(false);
+            loader.src = url;
+            if (loader.complete && loader.naturalWidth) finish(true);
+        });
+        preloadedSprites.set(url, p);
+        return p;
+    }
+    function actorSpriteUrls(target = view) {
+        const urls = [];
+        for (const value of Object.values(target?.art?.actorSprites || {})) {
+            if (typeof value === 'string' && value) urls.push(value);
+            else if (value && typeof value === 'object') {
+                for (const nested of Object.values(value)) if (typeof nested === 'string' && nested) urls.push(nested);
+            }
+        }
+        return urls;
+    }
     function preloadAllSprites() {
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
         for (const url of distinctSprites(activeSprites)) {
+            if (currentPerf !== 'lite') preloadSpriteUrl(url);
             if (faces.has(url)) continue;
             if (faces.size === 0) clear(crestDisc);
             const image = makeFaceImage(url);
             faces.set(url, image);
             crestDisc.append(image);
             crestDisc.dataset.bkPortrait = 'true';
+        }
+        if (currentPerf !== 'lite') {
+            for (const url of actorSpriteUrls(view)) preloadSpriteUrl(url);
         }
     }
     preloadAllSprites();
@@ -1005,7 +1043,23 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             for (const key of ['bkRole', 'bkKind', 'bkSpeaker', 'bkActorId', 'bkSpeaking']) delete d[key];
             return;
         }
-        setImageSource(img, url);
+        const currentUrl = img.getAttribute('src') || '';
+        const hasPainted = Boolean(currentUrl && !slot.hidden && img.complete && img.naturalWidth > 0);
+        if (hasPainted && currentUrl !== url && !readySprites.has(url) && typeof Image === 'function') {
+            img.dataset.bkWantUrl = url;
+            const pending = preloadSpriteUrl(url);
+            if (pending) {
+                pending.then((ok) => {
+                    if (destroyed || img.dataset.bkWantUrl !== url) return;
+                    delete img.dataset.bkWantUrl;
+                    if (ok) setImageSource(img, url);
+                    else img.dataset.bkErr = url;
+                });
+            }
+        } else {
+            delete img.dataset.bkWantUrl;
+            setImageSource(img, url);
+        }
         slot.hidden = false;
         Object.assign(d, {
             bkActorState: actor.state || 'active',
@@ -1097,6 +1151,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             crestDisc.dataset.bkPortrait = 'false';
         }
         stage.dataset.bkExpression = expression;
+        if (currentPerf !== 'lite') {
+            for (const url of actorSpriteUrls(view)) preloadSpriteUrl(url);
+        }
         renderStageActors(shown, expression);
         renderStageProp();
     }

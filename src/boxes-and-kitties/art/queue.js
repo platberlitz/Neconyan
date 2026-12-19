@@ -1,16 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { campaignArt } from './packs.js';
 import { ownLook } from '../genres.js';
+import { isHouseGmIdentity } from '../content/gm-wardrobe.js';
+import { normaliseExpression } from '../prompts/narration-format.js';
 import {
     BK_AUTO_ART_MAX,
     commitCampaignQigAsset,
     expressionPackBase,
     getQigStatus,
+    hasGmReferenceBytes,
     normaliseAutoArtSettings,
     prepareCampaignQigRequest,
+    readCampaignPersonaPortraitBytes,
     runCampaignQigProvider,
     validatePersonaExpressionPack,
 } from './qig.js';
+import {
+    copyLibraryFaceToCampaign,
+    libraryKey,
+    personaNoteOutfit,
+    readLibrary,
+    resolvePersonaSprites,
+} from './library.js';
 import {
     assignCampaignAssetSlot,
     listCampaignAssets,
@@ -19,14 +30,78 @@ import {
     resolveCampaignOrArchiveDir,
 } from './store.js';
 import { loadCampaign, readPersona, readWorld } from '../store/campaign-store.js';
+import { readCampaignCast } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { failureDetail } from '../llm-dispatch.js';
 import { revisionTick, slotKey, writtenSince } from './revisions.js';
 
+export const BK_AUTO_SPRITE_PER_TURN_MAX = 3;
 const MAX_RECENT_JOBS = 32;
 const SUPERSEDED = 'A newer picture replaced this face first, so this drawing was discarded.';
 const PENDING = new Set(['queued', 'running', 'saving']);
 const BASE_MISSING = 'The base picture did not finish, so this expression was not drawn. Retry to draw the base first.';
+
+function isBundledHouseGm(gm) {
+    return Boolean(gm && (gm.bundled || gm.kind === 'bundled' || gm.kind === 'house' || isHouseGmIdentity(gm)));
+}
+
+function hasDedicatedGmSprite(gm, expr) {
+    const url = gm?.sprites?.[expr];
+    if (typeof url !== 'string' || !url.trim()) return false;
+    if (isBundledHouseGm(gm)) return true;
+    return /\/sprites\/[a-z-]+\.png(?:[?#].*)?$/i.test(url.trim());
+}
+
+function autoSpriteTurnKey(state) {
+    const turn = Number.isInteger(state?.turn) ? state.turn : 0;
+    if (state?.epilogue?.lines?.length || state?.ending?.lines?.length) return `ending:${turn}`;
+    const talk = state?.adventure?.talk ?? (state?.dialogue?.active ? state.dialogue : null);
+    if (talk && talk.npc) {
+        return `talk:${turn}:${talk.npc}:${talk.log?.length ?? 0}:${talk.reply?.expression || ''}`;
+    }
+    if (state?.battle) {
+        return `battle:${turn}:${state.battle.round ?? 0}:${state.battle.lastLines?.length ?? state.battle.log?.length ?? 0}`;
+    }
+    const turns = Array.isArray(state?.turns) ? state.turns : [];
+    const lastTurn = turns[turns.length - 1] ?? state?.lastTurn ?? null;
+    if (lastTurn?.lines?.length) return `story:${lastTurn.n ?? turn}:turn`;
+    return `story:${turn}:${state?.opening ? 'open' : 'pre'}`;
+}
+
+function latestNarrationLines(state) {
+    if (state?.epilogue?.lines?.length) return state.epilogue.lines;
+    if (state?.ending?.lines?.length) return state.ending.lines;
+    const talk = state?.adventure?.talk ?? (state?.dialogue?.active ? state.dialogue : null);
+    if (talk && talk.npc) {
+        const last = talk.log?.[talk.log.length - 1];
+        const expr = talk.reply?.expression || last?.expression || '';
+        return [{ tag: 'say', speaker: talk.npc, expression: expr || 'neutral' }];
+    }
+    if (state?.battle) {
+        if (Array.isArray(state.battle.lastLines) && state.battle.lastLines.length) {
+            return state.battle.lastLines;
+        }
+        const log = Array.isArray(state.battle.log) ? state.battle.log : [];
+        const tail = log.slice(-2);
+        const lines = [];
+        for (const entry of tail) {
+            if (Array.isArray(entry?.lines) && entry.lines.length) lines.push(...entry.lines);
+        }
+        if (lines.length) return lines;
+    }
+    const turns = Array.isArray(state?.turns) ? state.turns : [];
+    const lastTurn = turns[turns.length - 1] ?? state?.lastTurn ?? null;
+    if (lastTurn?.lines?.length) return lastTurn.lines;
+    if (state?.opening?.lines?.length) return state.opening.lines;
+    return [];
+}
+
+function expressionOfSlot(slot) {
+    const str = String(slot || '');
+    if (str.startsWith('pc:') || str.startsWith('gm:')) return str.slice(3) || 'neutral';
+    const parts = str.split(':');
+    return parts.length >= 3 ? parts[2] : 'neutral';
+}
 
 /** Slot a face lands in: `pc:<face>`, `gm:<face>`, or `<base>` / `<base>:<face>` for characters. */
 export function packFaceSlot(base, face) {
@@ -60,14 +135,206 @@ function safePublicJob(entry) {
     };
 }
 
-function countSavedAutoAssets(root, campaignId) {
+function countSavedAutoAssets(root, campaignId, { kind = null } = {}) {
     try {
         const listed = listCampaignAssets(root, campaignId);
         const items = Array.isArray(listed?.assets) ? listed.assets : [];
-        return items.filter(item => item.auto).length;
+        return items.filter(item => item.auto && (!kind || item.kind === kind)).length;
     } catch {
         return 0;
     }
+}
+
+function activePersonaNoteId(persona) {
+    return String(
+        persona?.spriteSet?.noteId
+        || (persona?.spriteChoice?.mode === 'note' ? persona?.spriteChoice?.noteId : '')
+        || '',
+    ).trim();
+}
+
+function isInheritedDefaultPersonaSlot(persona, ref, expr) {
+    const noteId = activePersonaNoteId(persona);
+    if (!noteId || persona?.spriteChoice?.mode !== 'note') return false;
+    return Boolean(ref?.source === 'library' && persona?.spriteSet?.faces?.[expr]?.sourceVariant === 'default');
+}
+
+function buildActorDescriptor({ root, loaded, world, persona, cast, speaker, directories }) {
+    const state = loaded?.state ?? {};
+    const campaign = loaded?.campaign ?? {};
+    const castById = new Map((cast ?? []).map(member => [member.id, member]));
+    const cleanSpeaker = String(speaker || '').trim();
+
+    if (!cleanSpeaker || cleanSpeaker === 'gm') {
+        const gm = campaign?.frozen?.gm;
+        if (!gm || isBundledHouseGm(gm)) return null;
+        return {
+            base: 'gm',
+            altBase: null,
+            actorName: gm.displayName || 'Game Master',
+            actorRole: 'Game Master',
+            portraitRef: hasGmReferenceBytes(root, gm) ? 'gm' : null,
+            library: gm.id ? { kind: 'gm', owner: gm.id, outfit: '', name: gm.displayName || 'Game Master' } : null,
+            gm,
+            isPersona: false,
+        };
+    }
+
+    if (cleanSpeaker === 'pc') {
+        const pcName = String(persona?.name || state?.character?.name || '').trim();
+        if (!pcName) return null;
+        const noteId = activePersonaNoteId(persona);
+        const outfit = noteId && persona?.personaId ? personaNoteOutfit(persona.personaId, noteId) : '';
+        const hasPortrait = Boolean(readCampaignPersonaPortraitBytes(loaded, persona, directories)?.length);
+        return {
+            base: 'pc',
+            altBase: null,
+            actorName: pcName,
+            actorRole: String(persona?.title || state?.character?.archetype || 'Protagonist').trim() || 'Protagonist',
+            portraitRef: hasPortrait ? 'persona' : null,
+            library: persona?.personaId
+                ? { kind: 'persona', owner: persona.personaId, outfit, name: pcName, ...(noteId ? { noteId } : {}) }
+                : null,
+            isPersona: true,
+        };
+    }
+
+    const bareId = cleanSpeaker.replace(/^(?:party|cast|enemy):/, '');
+    const members = state?.party?.members && typeof state.party.members === 'object' ? state.party.members : {};
+    const partyMember = members[bareId] || Object.values(members).find(m => m?.id === bareId || m?.castId === bareId);
+    if (partyMember) {
+        if (partyMember.gm) {
+            return buildActorDescriptor({ root, loaded, world, persona, cast, speaker: 'gm', directories });
+        }
+        if (partyMember.id === 'beau' || partyMember.id === 'bella' || partyMember.id === 'mecha-kris') return null;
+        const castMember = partyMember.castId ? castById.get(partyMember.castId) : null;
+        return {
+            base: `party:${partyMember.id}`,
+            altBase: castMember ? `cast:${castMember.id}` : null,
+            actorName: partyMember.name || partyMember.id,
+            actorRole: partyMember.role || 'party companion',
+            portraitRef: castMember?.portraitFile ? 'cast' : null,
+            library: castMember?.avatar
+                ? { kind: 'character', owner: castMember.avatar, outfit: '', name: partyMember.name || partyMember.id }
+                : null,
+            isPersona: false,
+        };
+    }
+
+    const castMember = castById.get(bareId);
+    if (castMember) {
+        return {
+            base: `cast:${castMember.id}`,
+            altBase: null,
+            actorName: castMember.name || castMember.id,
+            actorRole: castMember.role || 'story character',
+            portraitRef: castMember.portraitFile ? 'cast' : null,
+            library: castMember.avatar
+                ? { kind: 'character', owner: castMember.avatar, outfit: '', name: castMember.name || castMember.id }
+                : null,
+            isPersona: false,
+        };
+    }
+
+    const worldNpc = (world?.sealed?.cast ?? []).find(entry => entry.id === bareId);
+    if (worldNpc) {
+        return {
+            base: `cast:${worldNpc.id}`,
+            altBase: null,
+            actorName: worldNpc.name || worldNpc.id,
+            actorRole: worldNpc.role || 'story character',
+            portraitRef: null,
+            library: null,
+            isPersona: false,
+        };
+    }
+
+    const foes = Array.isArray(state?.battle?.foes) ? state.battle.foes : [];
+    const foe = foes.find(entry => entry?.id === bareId);
+    if (foe) {
+        return {
+            base: `enemy:${foe.id}`,
+            altBase: null,
+            actorName: foe.name || foe.id,
+            actorRole: foe.role || foe.title || 'foe',
+            portraitRef: null,
+            library: null,
+            isPersona: false,
+        };
+    }
+
+    return null;
+}
+
+function collectRequestedSpriteTargets({ root, campaignId, loaded, world, persona, cast, dataRoot = null, directories = null }) {
+    const state = loaded?.state ?? {};
+    const seen = new Set();
+    const targets = [];
+    const pushTarget = (descriptor, rawExpr) => {
+        if (!descriptor) return;
+        const expression = normaliseExpression(rawExpr, 'neutral');
+        if (descriptor.base === 'gm' && hasDedicatedGmSprite(descriptor.gm, expression)) return;
+        const slot = packFaceSlot(descriptor.base, expression);
+        if (seen.has(slot)) return;
+        seen.add(slot);
+        targets.push({ descriptor, expression, slot });
+    };
+
+    for (const line of latestNarrationLines(state)) {
+        if (!line || typeof line !== 'object') continue;
+        if (line.tag === 'narrate' || (line.tag === 'aside' && !line.speaker)) {
+            const gmDesc = buildActorDescriptor({ root, loaded, world, persona, cast, speaker: 'gm', directories });
+            pushTarget(gmDesc, line.expression || 'neutral');
+            continue;
+        }
+        if (line.speaker) {
+            const desc = buildActorDescriptor({ root, loaded, world, persona, cast, speaker: line.speaker, directories });
+            pushTarget(desc, line.expression || 'neutral');
+        }
+    }
+
+    const fallback = findMissingSpriteTarget(root, campaignId, world, state, loaded.campaign, { dataRoot });
+    if (fallback?.slot) {
+        const speaker = fallback.slot === 'pc:neutral'
+            ? 'pc'
+            : (fallback.slot === 'gm:neutral' ? 'gm' : fallback.slot);
+        const desc = buildActorDescriptor({ root, loaded, world, persona, cast, speaker, directories });
+        pushTarget(desc, fallback.expression || 'neutral');
+    }
+
+    return targets;
+}
+
+function findExistingCampaignFaceId(state, persona, descriptor, expr) {
+    const assets = state?.assets && typeof state.assets === 'object' ? state.assets : {};
+    const primarySlot = packFaceSlot(descriptor.base, expr);
+    const primaryRef = assets[primarySlot];
+    if (primaryRef?.assetId && !(descriptor.isPersona && isInheritedDefaultPersonaSlot(persona, primaryRef, expr))) {
+        return primaryRef.assetId;
+    }
+    if (descriptor.altBase) {
+        const altSlot = packFaceSlot(descriptor.altBase, expr);
+        if (assets[altSlot]?.assetId) return assets[altSlot].assetId;
+    }
+    return null;
+}
+
+function findLibrarySetForDescriptor(root, persona, descriptor, expr) {
+    if (!descriptor?.library?.owner) return null;
+    const sets = readLibrary(root).sets ?? {};
+    if (descriptor.isPersona && persona?.personaId) {
+        const noteId = activePersonaNoteId(persona);
+        if (noteId) {
+            const noteSet = sets[libraryKey('persona', persona.personaId, personaNoteOutfit(persona.personaId, noteId))];
+            if (noteSet?.faces?.[expr]?.assetId) return noteSet;
+            if (persona?.spriteChoice?.mode === 'note') return null;
+        }
+        const resolved = resolvePersonaSprites(sets, persona.personaId, persona.notes ?? [], persona.spriteChoice);
+        if (resolved?.set?.faces?.[expr]?.assetId) return resolved.set;
+        return null;
+    }
+    const set = sets[libraryKey(descriptor.library.kind, descriptor.library.owner, descriptor.library.outfit || '')];
+    return set?.faces?.[expr]?.assetId ? set : null;
 }
 
 function hasSavedAutoPersonaSprite(root, campaignId, pcName = '') {
@@ -152,8 +419,7 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
 
     // Custom GM without built-in bundled sprites or explicit GM sprite assignment.
     const gm = campaign?.frozen?.gm;
-    const isBundledGm = gm?.kind === 'bundled' || gm?.kind === 'house';
-    if (gm && !isBundledGm && !slots['gm:neutral']?.assetId && !slots['gm:default']?.assetId) {
+    if (gm && !isBundledHouseGm(gm) && !hasDedicatedGmSprite(gm, 'neutral') && !slots['gm:neutral']?.assetId && !slots['gm:default']?.assetId) {
         return {
             kind: 'sprite',
             slot: 'gm:neutral',
@@ -164,7 +430,7 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
         };
     }
 
-    // At most one auto-QIG Persona neutral sprite per campaign (text traits only, never Persona portrait reference).
+    // Persona neutral fallback if not yet drawn.
     if (!slots['pc:neutral']?.assetId) {
         let persona = null;
         try {
@@ -180,7 +446,6 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
                 actorName: pcName,
                 actorRole: String(persona?.title || state?.character?.archetype || 'Protagonist').trim() || 'Protagonist',
                 expression: 'neutral',
-                useReference: false,
             };
         }
     }
@@ -210,6 +475,7 @@ export function createCampaignArtQueue({
     const deferred = new Map();
     const groups = new Map();
     const paused = new Set();
+    const spriteTurnCounts = new Map();
 
     function getQueue(key) {
         let list = queues.get(key);
@@ -233,11 +499,12 @@ export function createCampaignArtQueue({
         if (list.length > MAX_RECENT_JOBS) list.length = MAX_RECENT_JOBS;
     }
 
-    function autoStats(root, campaignId, limit = BK_AUTO_ART_MAX) {
+    function autoStats(root, campaignId, limit = BK_AUTO_ART_MAX, scope = 'background') {
         const cap = Math.max(1, Math.min(BK_AUTO_ART_MAX, Number.isInteger(limit) ? limit : BK_AUTO_ART_MAX));
         const key = campaignKey(root, campaignId);
-        const active = getQueue(key).filter(item => item.auto && (item.status === 'queued' || item.status === 'running')).length;
-        const saved = countSavedAutoAssets(root, campaignId);
+        const kind = scope === 'background' ? 'background' : null;
+        const active = getQueue(key).filter(item => item.auto && item.budgetScope !== 'sprite' && (!kind || item.kind === kind) && (item.status === 'queued' || item.status === 'running')).length;
+        const saved = countSavedAutoAssets(root, campaignId, { kind });
         const used = saved + active;
         return {
             autoUsed: used,
@@ -282,6 +549,10 @@ export function createCampaignArtQueue({
         payload = {},
         auto = false,
         autoLimit = BK_AUTO_ART_MAX,
+        budgetScope = 'all',
+        library = null,
+        baseEntry = null,
+        reprepare = null,
         qigRunner = null,
         settingsOverride = null,
         applyOutfit = false,
@@ -300,8 +571,8 @@ export function createCampaignArtQueue({
                 if (auto) return { skipped: 'fenced' };
                 throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
             }
-            const budget = autoStats(root, campaignId, cap);
-            if (auto && budget.autoRemaining <= 0) {
+            const budget = autoStats(root, campaignId, cap, budgetScope === 'background' ? 'background' : 'all');
+            if (auto && budgetScope !== 'sprite' && budget.autoRemaining <= 0) {
                 return { skipped: 'budget_exhausted', budget };
             }
 
@@ -327,7 +598,7 @@ export function createCampaignArtQueue({
             const entry = {
                 jobId: `bkart_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
                 groupId: null,
-                expression: prepared.slot?.startsWith('pc:') ? prepared.slot.slice(3) : null,
+                expression: payload.expression ? normaliseExpression(payload.expression, 'neutral') : expressionOfSlot(prepared.slot),
                 root,
                 directories,
                 campaignId,
@@ -335,10 +606,14 @@ export function createCampaignArtQueue({
                 slot: prepared.slot,
                 label: prepared.label,
                 auto: Boolean(auto),
+                budgetScope,
                 autoLimit: cap,
                 status: 'queued',
                 tick: revisionTick(),
                 prepared,
+                base: baseEntry ?? null,
+                reprepare: typeof reprepare === 'function' ? reprepare : null,
+                library: library ?? null,
                 applyOutfit: Boolean(applyOutfit) && prepared.purpose === 'gm-outfit',
                 qigRunner: qigRunner ?? getQigRunner?.() ?? null,
                 controller: new AbortController(),
@@ -622,7 +897,7 @@ export function createCampaignArtQueue({
             if (committed.assigned) {
                 await onStateChanged?.(root, campaignId);
             }
-            const library = groups.get(entry.groupId)?.payload?.library ?? null;
+            const library = entry.library ?? groups.get(entry.groupId)?.payload?.library ?? null;
             if (onCommitted && (library || entry.applyOutfit)) {
                 // The Library copy or outfit is part of the request, so it finishes before 'done'.
                 entry.status = 'saving';
@@ -757,10 +1032,22 @@ export function createCampaignArtQueue({
         return { cancelled };
     }
 
+    function bumpTurnSprites(key, turnKey) {
+        const prefix = `${key}::`;
+        for (const existingKey of spriteTurnCounts.keys()) {
+            if (existingKey.startsWith(prefix) && existingKey !== turnKey) spriteTurnCounts.delete(existingKey);
+        }
+        const next = (spriteTurnCounts.get(turnKey) || 0) + 1;
+        spriteTurnCounts.set(turnKey, next);
+        return next;
+    }
+
     /**
      * Checks the current scene/cast for missing art matches under the
-     * campaign's `autoArt` settings and queues non-blocking QIG jobs up to the
-     * hard cap of 4 auto-generated assets per campaign.
+     * campaign's `autoArt` settings and queues non-blocking QIG jobs:
+     * backgrounds under the 4-per-campaign cap, and missing requested sprite
+     * expressions independently under a per-turn rate limit after checking
+     * campaign slots and the account Library.
      */
     async function maybeQueueMissingAutoArt({
         root,
@@ -769,6 +1056,7 @@ export function createCampaignArtQueue({
         campaignId,
         qigRunner = null,
         settingsOverride = null,
+        spriteTurnLimit = BK_AUTO_SPRITE_PER_TURN_MAX,
     } = {}) {
         if (isFenced?.(root, campaignId)) return [];
         let loaded;
@@ -783,18 +1071,16 @@ export function createCampaignArtQueue({
         const autoArt = normaliseAutoArtSettings(loaded.state?.table?.autoArt);
         if (!autoArt.backgrounds && !autoArt.sprites) return [];
 
+        const effectiveSettings = settingsOverride ?? getQigSettingsOverride?.() ?? null;
         const status = getQigStatus({
             directories,
-            settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
+            settingsOverride: effectiveSettings,
         });
-        if (!status.available) return [];
-
-        const budget = autoStats(root, campaignId, autoArt.limit);
-        if (budget.autoRemaining <= 0) return [];
 
         const results = [];
+        const bgBudget = autoStats(root, campaignId, autoArt.limit);
 
-        if (autoArt.backgrounds && budget.autoRemaining > 0) {
+        if (autoArt.backgrounds && status.available && bgBudget.autoRemaining > 0) {
             if (!hasMatchedBackdrop(root, campaignId, world, loaded.state, loaded.campaign, { dataRoot })) {
                 const locId = loaded.state?.scene?.location || '';
                 const locObj = (world?.sealed?.locations ?? []).find(l => l.id === locId);
@@ -806,8 +1092,9 @@ export function createCampaignArtQueue({
                     campaignId,
                     auto: true,
                     autoLimit: autoArt.limit,
+                    budgetScope: 'background',
                     qigRunner,
-                    settingsOverride,
+                    settingsOverride: effectiveSettings,
                     payload: {
                         kind: 'background',
                         slot,
@@ -822,26 +1109,249 @@ export function createCampaignArtQueue({
             }
         }
 
-        const budgetAfterBg = autoStats(root, campaignId, autoArt.limit);
-        if (autoArt.sprites && budgetAfterBg.autoRemaining > 0) {
-            const spriteTarget = findMissingSpriteTarget(root, campaignId, world, loaded.state, loaded.campaign, { dataRoot });
-            if (spriteTarget) {
+        if (!autoArt.sprites) return results;
+
+        const key = campaignKey(root, campaignId);
+        const turnKey = `${key}::${autoSpriteTurnKey(loaded.state)}`;
+        const maxPerTurn = Math.max(1, Number.isInteger(spriteTurnLimit) ? spriteTurnLimit : BK_AUTO_SPRITE_PER_TURN_MAX);
+        let remainingThisTurn = Math.max(0, maxPerTurn - (spriteTurnCounts.get(turnKey) || 0));
+
+        let persona = null;
+        let cast = [];
+        try {
+            persona = readPersona(loaded.dir);
+            cast = readCampaignCast(loaded.dir)?.members ?? [];
+        } catch { /* keep defaults */ }
+
+        const targets = collectRequestedSpriteTargets({
+            root,
+            campaignId,
+            loaded,
+            world,
+            persona,
+            cast,
+            dataRoot,
+            directories,
+        });
+
+        let copiedAny = false;
+        const findPending = slot => getQueue(key).find(
+            item => (item.status === 'queued' || item.status === 'running') && item.kind === 'sprite' && item.slot === slot,
+        );
+        const spritePayload = (descriptor, expr, ref) => ({
+            kind: 'sprite',
+            slot: packFaceSlot(descriptor.base, expr),
+            label: `${descriptor.actorName} (${expr})`,
+            actorName: descriptor.actorName,
+            actorRole: descriptor.actorRole,
+            expression: expr,
+            cutout: true,
+            autoAssign: true,
+            ...(ref || {}),
+        });
+
+        for (const { descriptor, expression, slot } of targets) {
+            if (isFenced?.(root, campaignId)) break;
+            if (findExistingCampaignFaceId(loaded.state, persona, descriptor, expression)) continue;
+
+            // Reuse Account Library face before queuing any QIG generation (zero cost).
+            const libSet = findLibrarySetForDescriptor(root, persona, descriptor, expression);
+            if (libSet) {
+                const copied = await withCampaignLock(root, campaignId, () => {
+                    if (isFenced?.(root, campaignId)) return null;
+                    return copyLibraryFaceToCampaign(root, campaignId, libSet, expression, descriptor.base, { overwrite: true });
+                });
+                if (copied?.copied || copied?.assetId) {
+                    copiedAny = true;
+                    loaded = loadCampaign(root, campaignId);
+                    results.push({ queued: false, reusedLibrary: true, slot, expression, assetId: copied.assetId ?? null });
+                    continue;
+                }
+            }
+
+            if (!status.available || remainingThisTurn <= 0) continue;
+            if (findPending(slot)) continue;
+
+            if (expression === 'neutral') {
+                const ref = descriptor.portraitRef
+                    ? { useReference: true, referenceSource: descriptor.portraitRef }
+                    : { useReference: false };
                 const res = await enqueue({
                     root,
                     directories,
                     campaignId,
                     auto: true,
                     autoLimit: autoArt.limit,
+                    budgetScope: 'sprite',
+                    library: descriptor.library,
                     qigRunner,
-                    settingsOverride,
-                    payload: {
-                        ...spriteTarget,
-                        cutout: true,
-                        autoAssign: true,
-                    },
+                    settingsOverride: effectiveSettings,
+                    payload: spritePayload(descriptor, 'neutral', ref),
                 });
+                if (res.queued) {
+                    bumpTurnSprites(key, turnKey);
+                    remainingThisTurn -= 1;
+                }
                 results.push(res);
+                continue;
             }
+
+            // Non-neutral expression: prefer matching neutral reference (campaign -> Library -> chain neutral -> portrait).
+            const neutralSlot = packFaceSlot(descriptor.base, 'neutral');
+            let neutralAssetId = findExistingCampaignFaceId(loaded.state, persona, descriptor, 'neutral');
+            if (!neutralAssetId) {
+                const neutralLib = findLibrarySetForDescriptor(root, persona, descriptor, 'neutral');
+                if (neutralLib) {
+                    const copiedNeutral = await withCampaignLock(root, campaignId, () => {
+                        if (isFenced?.(root, campaignId)) return null;
+                        return copyLibraryFaceToCampaign(root, campaignId, neutralLib, 'neutral', descriptor.base, { overwrite: true });
+                    });
+                    if (copiedNeutral?.assetId) {
+                        copiedAny = true;
+                        loaded = loadCampaign(root, campaignId);
+                        neutralAssetId = copiedNeutral.assetId;
+                    }
+                }
+            }
+
+            if (neutralAssetId) {
+                const res = await enqueue({
+                    root,
+                    directories,
+                    campaignId,
+                    auto: true,
+                    autoLimit: autoArt.limit,
+                    budgetScope: 'sprite',
+                    library: descriptor.library,
+                    qigRunner,
+                    settingsOverride: effectiveSettings,
+                    payload: spritePayload(descriptor, expression, {
+                        useReference: true,
+                        referenceSource: 'asset',
+                        referenceAssetId: neutralAssetId,
+                    }),
+                });
+                if (res.queued) {
+                    bumpTurnSprites(key, turnKey);
+                    remainingThisTurn -= 1;
+                }
+                results.push(res);
+                continue;
+            }
+
+            let baseEntry = findPending(neutralSlot);
+            if (!baseEntry && remainingThisTurn >= 2) {
+                const neutralRef = descriptor.portraitRef
+                    ? { useReference: true, referenceSource: descriptor.portraitRef }
+                    : { useReference: false };
+                const baseRes = await enqueue({
+                    root,
+                    directories,
+                    campaignId,
+                    auto: true,
+                    autoLimit: autoArt.limit,
+                    budgetScope: 'sprite',
+                    library: descriptor.library,
+                    qigRunner,
+                    settingsOverride: effectiveSettings,
+                    payload: spritePayload(descriptor, 'neutral', neutralRef),
+                });
+                if (baseRes.queued) {
+                    bumpTurnSprites(key, turnKey);
+                    remainingThisTurn -= 1;
+                }
+                baseEntry = findPending(neutralSlot) || (baseRes.jobId ? getQueue(key).find(item => item.jobId === baseRes.jobId) : null);
+                results.push(baseRes);
+            }
+
+            if (baseEntry && remainingThisTurn >= 1) {
+                const res = await enqueue({
+                    root,
+                    directories,
+                    campaignId,
+                    auto: true,
+                    autoLimit: autoArt.limit,
+                    budgetScope: 'sprite',
+                    library: descriptor.library,
+                    baseEntry,
+                    reprepare: () => {
+                        const freshLoaded = loadCampaign(root, campaignId);
+                        const assetId = baseEntry.assetId || freshLoaded.state?.assets?.[neutralSlot]?.assetId;
+                        if (!assetId) return null;
+                        return prepareCampaignQigRequest({
+                            root,
+                            directories,
+                            campaignId,
+                            ...spritePayload(descriptor, expression, {
+                                useReference: true,
+                                referenceSource: 'asset',
+                                referenceAssetId: assetId,
+                            }),
+                            auto: true,
+                            settingsOverride: effectiveSettings,
+                            getArtInstructions: () => getArtInstructions?.(root) ?? '',
+                        });
+                    },
+                    qigRunner,
+                    settingsOverride: effectiveSettings,
+                    payload: spritePayload(descriptor, expression, descriptor.portraitRef
+                        ? { useReference: true, referenceSource: descriptor.portraitRef }
+                        : { useReference: false }),
+                });
+                if (res.queued) {
+                    bumpTurnSprites(key, turnKey);
+                    remainingThisTurn -= 1;
+                }
+                results.push(res);
+                continue;
+            }
+
+            if (remainingThisTurn >= 1) {
+                if (descriptor.portraitRef) {
+                    const res = await enqueue({
+                        root,
+                        directories,
+                        campaignId,
+                        auto: true,
+                        autoLimit: autoArt.limit,
+                        budgetScope: 'sprite',
+                        library: descriptor.library,
+                        qigRunner,
+                        settingsOverride: effectiveSettings,
+                        payload: spritePayload(descriptor, expression, {
+                            useReference: true,
+                            referenceSource: descriptor.portraitRef,
+                        }),
+                    });
+                    if (res.queued) {
+                        bumpTurnSprites(key, turnKey);
+                        remainingThisTurn -= 1;
+                    }
+                    results.push(res);
+                } else {
+                    const res = await enqueue({
+                        root,
+                        directories,
+                        campaignId,
+                        auto: true,
+                        autoLimit: autoArt.limit,
+                        budgetScope: 'sprite',
+                        library: descriptor.library,
+                        qigRunner,
+                        settingsOverride: effectiveSettings,
+                        payload: spritePayload(descriptor, 'neutral', { useReference: false }),
+                    });
+                    if (res.queued) {
+                        bumpTurnSprites(key, turnKey);
+                        remainingThisTurn -= 1;
+                    }
+                    results.push(res);
+                }
+            }
+        }
+
+        if (copiedAny) {
+            await onStateChanged?.(root, campaignId);
         }
 
         return results;

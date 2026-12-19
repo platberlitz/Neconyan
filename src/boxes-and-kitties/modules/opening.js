@@ -1,5 +1,6 @@
 // Narrates the opening scene of a campaign before the first choice.
 
+import { EXPRESSION_GUIDANCE } from '../prompts/narration-format.js';
 import { STAGE_PROP_INSTRUCTION } from '../prompts/stage-prop.js';
 import { PROP_DESIGN_INSTRUCTION } from '../prop-design.js';
 import { lengthPhrase } from '../narrative-policy.js';
@@ -13,7 +14,8 @@ function task(ctx, policy) {
         policy?.custom
             ? `Short paragraphs, ${lengthPhrase(policy)} in total. End just before the first decision.`
             : 'Two or three short paragraphs, about 100 to 180 words. End just before the first decision.',
-        'Write every line with a tag: @narrate: for story text (never quote the player character speaking inside @narrate:), @say speakerId (expression): for a present character, @aside: for one remark in your own Game Master voice, and @aside speakerId (expression): for an optional quiet aside from a present character (example: @aside npc-bren (guarded): Keep your lantern low.).',
+        'Write every line with a tag: @narrate: or @narrate (expression): for story text (never quote the player character speaking inside @narrate:), @say speakerId (expression): for a present character, @aside (expression): for one remark in your own Game Master voice, and @aside speakerId (expression): for an optional quiet aside from a present character (example: @aside npc-bren (worried): Keep your lantern low.).',
+        EXPRESSION_GUIDANCE,
         full ? '' : ctx?.writeForPlayer ? 'Player character speech MUST use @say pc (expression): (at most two short lines, colour only).' : 'Do not write spoken dialogue for the player character.',
         STAGE_PROP_INSTRUCTION,
         ctx?.story?.styledObjects === false ? '' : PROP_DESIGN_INSTRUCTION,

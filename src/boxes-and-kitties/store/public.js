@@ -122,15 +122,26 @@ const LINE_TAGS = new Set(['narrate', 'say', 'aside', 'player']);
 /** Typed narration lines for the browser; null when the entry has none. */
 export function publicLines(lines) {
     if (!Array.isArray(lines)) return null;
-    return lines.filter(line => LINE_TAGS.has(line?.tag)).map(line => ({
-        tag: line.tag,
-        ...(line.tag === 'say' || line.tag === 'player'
-            ? { speaker: text(line.speaker) || (line.tag === 'player' ? 'pc' : ''), expression: text(line.expression) || 'neutral' }
-            : (line.tag === 'aside' && text(line.speaker)
-                ? { speaker: text(line.speaker), expression: text(line.expression) || 'neutral' }
-                : {})),
-        text: text(line.text),
-    }));
+    return lines.filter(line => LINE_TAGS.has(line?.tag)).map(line => {
+        const out = { tag: line.tag };
+        if (line.tag === 'say' || line.tag === 'player') {
+            out.speaker = text(line.speaker) || (line.tag === 'player' ? 'pc' : '');
+            if (text(line.speakerName)) out.speakerName = text(line.speakerName);
+            out.expression = text(line.expression) || 'neutral';
+        } else if (line.tag === 'aside') {
+            if (text(line.speaker)) {
+                out.speaker = text(line.speaker);
+                if (text(line.speakerName)) out.speakerName = text(line.speakerName);
+                out.expression = text(line.expression) || 'neutral';
+            } else if (text(line.expression)) {
+                out.expression = text(line.expression);
+            }
+        } else if (line.tag === 'narrate' && text(line.expression)) {
+            out.expression = text(line.expression);
+        }
+        out.text = text(line.text);
+        return out;
+    });
 }
 
 const LORE_SOURCES = new Set(['constant', 'keyword', 'pathfinder', 'jev']);

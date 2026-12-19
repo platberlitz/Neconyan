@@ -145,10 +145,12 @@ export function createTalk(ctx) {
         const locked = Boolean(pending);
         const wait = pending || writing();
         const reply = wait ? '' : last?.reply || '';
-        if (focusKey !== talk.npc + reply) {
+        const replyExpr = wait ? '' : (talk.reply?.expression || last?.expression || '');
+        const nextFocusKey = `${talk.npc}|${reply}|${replyExpr}`;
+        if (focusKey !== nextFocusKey) {
             if (reply && focusKey) ctx.say(reply);
-            focusKey = talk.npc + reply;
-            ctx.focus(beatsForLines([{ tag: 'say', speaker: talk.npc, text: reply || name }], '', view())[0] || null);
+            focusKey = nextFocusKey;
+            ctx.focus(beatsForLines([{ tag: 'say', speaker: talk.npc, ...(replyExpr ? { expression: replyExpr } : {}), text: reply || name }], '', view())[0] || null);
         }
         const node = h('div', { class: 'bk-talk', dataset: { bkPending: String(locked) } }, [
             head(name, pips(talk.patience, talk.max, lost?.exchange === talk.exchange && lost)),

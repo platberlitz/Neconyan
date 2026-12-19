@@ -15,6 +15,103 @@ export const EXPRESSIONS = Object.freeze([
     'wince', 'grim', 'laughing', 'thinking', 'proud', 'mourning',
 ]);
 
+const EXPRESSION_SET = new Set(EXPRESSIONS);
+
+export const EXPRESSION_ALIASES = Object.freeze({
+    // neutral
+    calm: 'neutral', composed: 'neutral', guarded: 'neutral', measured: 'neutral',
+    quiet: 'neutral', steady: 'neutral', flat: 'neutral', stoic: 'neutral',
+    reserved: 'neutral', deadpan: 'neutral', even: 'neutral', watchful: 'neutral',
+    serene: 'neutral', blank: 'neutral', matter: 'neutral', cool: 'neutral',
+    // pleased
+    happy: 'pleased', warm: 'pleased', smiling: 'pleased', smile: 'pleased',
+    gentle: 'pleased', soft: 'pleased', kind: 'pleased', relieved: 'pleased',
+    content: 'pleased', glad: 'pleased', cheerful: 'pleased', bright: 'pleased',
+    hopeful: 'pleased', fond: 'pleased', affectionate: 'pleased', friendly: 'pleased',
+    grateful: 'pleased', encouraging: 'pleased', tender: 'pleased', approving: 'pleased',
+    // smug
+    cocky: 'smug', teasing: 'smug', playful: 'smug', sly: 'smug',
+    mischievous: 'smug', impish: 'smug', cunning: 'smug', dry: 'smug',
+    wry: 'smug', sardonic: 'smug', cheeky: 'smug', confident: 'smug',
+    knowing: 'smug', amused: 'smug', smirk: 'smug', smirking: 'smug',
+    // flustered
+    blushing: 'flustered', embarrassed: 'flustered', shy: 'flustered', sheepish: 'flustered',
+    awkward: 'flustered', bashful: 'flustered', timid: 'flustered', rattled: 'flustered',
+    abashed: 'flustered', stammering: 'flustered', nervouslaugh: 'flustered',
+    // worried
+    nervous: 'worried', anxious: 'worried', concerned: 'worried', wary: 'worried',
+    uneasy: 'worried', tense: 'worried', hesitant: 'worried', fearful: 'worried',
+    afraid: 'worried', scared: 'worried', panicked: 'worried', fretful: 'worried',
+    troubled: 'worried', apprehensive: 'worried', cautious: 'worried', alarmed: 'worried',
+    dread: 'worried', unsure: 'worried', urgent: 'worried',
+    // shocked
+    surprised: 'shocked', startled: 'shocked', stunned: 'shocked', astonished: 'shocked',
+    astounded: 'shocked', aghast: 'shocked', wideeyed: 'shocked', disbelief: 'shocked',
+    gasping: 'shocked', amazed: 'shocked', speechless: 'shocked', bewildered: 'shocked',
+    // wince
+    wincing: 'wince', pained: 'wince', hurt: 'wince', cringing: 'wince',
+    flinching: 'wince', injured: 'wince', grimacing: 'wince', groaning: 'wince',
+    strained: 'wince', exhausted: 'wince', weary: 'wince', tired: 'wince',
+    staggered: 'wince', bruised: 'wince',
+    // grim
+    determined: 'grim', serious: 'grim', stern: 'grim', angry: 'grim',
+    furious: 'grim', fierce: 'grim', cold: 'grim', hard: 'grim',
+    sharp: 'grim', glaring: 'grim', scowling: 'grim', hostile: 'grim',
+    intense: 'grim', grave: 'grim', solemn: 'grim', focused: 'grim',
+    resolute: 'grim', defiant: 'grim', menacing: 'grim', bitter: 'grim',
+    annoyed: 'grim', irritated: 'grim', frustrated: 'grim', suspicious: 'grim',
+    growling: 'grim', snarling: 'grim', sternly: 'grim',
+    // laughing
+    laugh: 'laughing', chuckling: 'laughing', chuckle: 'laughing', grinning: 'laughing',
+    giggling: 'laughing', delighted: 'laughing', elated: 'laughing', ecstatic: 'laughing',
+    joyful: 'laughing', jubilant: 'laughing', gleeful: 'laughing', beaming: 'laughing',
+    excited: 'laughing', enthusiastic: 'laughing', triumphant: 'laughing',
+    // thinking
+    thoughtful: 'thinking', curious: 'thinking', puzzled: 'thinking', confused: 'thinking',
+    pondering: 'thinking', musing: 'thinking', intrigued: 'thinking', reflective: 'thinking',
+    skeptical: 'thinking', sceptical: 'thinking', quizzical: 'thinking', questioning: 'thinking',
+    calculating: 'thinking', studious: 'thinking', considering: 'thinking', doubtful: 'thinking',
+    // proud
+    boastful: 'proud', dignified: 'proud', stately: 'proud', noble: 'proud',
+    heroic: 'proud', regal: 'proud', commanding: 'proud', bold: 'proud',
+    brave: 'proud', honoured: 'proud', honored: 'proud', satisfied: 'proud',
+    // mourning
+    sad: 'mourning', sorrowful: 'mourning', grieving: 'mourning', melancholy: 'mourning',
+    sombre: 'mourning', somber: 'mourning', regretful: 'mourning', guilty: 'mourning',
+    remorseful: 'mourning', heartbroken: 'mourning', tearful: 'mourning', crying: 'mourning',
+    dejected: 'mourning', forlorn: 'mourning', wistful: 'mourning', subdued: 'mourning',
+    downcast: 'mourning', heavy: 'mourning',
+});
+
+export const EXPRESSION_LIST_TEXT = EXPRESSIONS.join(', ');
+
+export const EXPRESSION_GUIDANCE = [
+    `Supported expressions (${EXPRESSIONS.length}): ${EXPRESSION_LIST_TEXT}.`,
+    'Pick specific, varied expressions that match the beat rather than defaulting to (neutral) every time: use them for spoken lines (@say id (expression):), player lines (@pc (expression):), GM narration (@narrate (expression):) and asides (@aside (expression): or @aside id (expression):).',
+].join('\n');
+
+/**
+ * Normalises a raw expression string into one of the 12 canonical expressions,
+ * mapping common aliases (e.g. nervous -> worried, furious -> grim, soft -> pleased)
+ * and falling back cleanly when unrecognised.
+ */
+export function normaliseExpression(raw, fallback = 'neutral') {
+    const cleaned = String(raw ?? '').toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '').trim();
+    if (!cleaned) return fallback;
+    if (EXPRESSION_SET.has(cleaned)) return cleaned;
+    if (Object.hasOwn(EXPRESSION_ALIASES, cleaned)) return EXPRESSION_ALIASES[cleaned];
+    const compact = cleaned.replace(/[\s_-]+/g, '');
+    if (EXPRESSION_SET.has(compact)) return compact;
+    if (Object.hasOwn(EXPRESSION_ALIASES, compact)) return EXPRESSION_ALIASES[compact];
+    const words = cleaned.split(/[\s_-]+/).filter(Boolean);
+    for (let i = words.length - 1; i >= 0; i -= 1) {
+        const w = words[i];
+        if (EXPRESSION_SET.has(w)) return w;
+        if (Object.hasOwn(EXPRESSION_ALIASES, w)) return EXPRESSION_ALIASES[w];
+    }
+    return fallback;
+}
+
 export const NARRATION_LIMITS = Object.freeze({
     minChars: 60,
     maxChars: 1800,
@@ -48,9 +145,10 @@ function isPlayerSpokenEcho(lineText, spokenText) {
 }
 
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
-const SAY_HEAD = /^([a-z0-9][a-z0-9 _'.-]{0,47}?)(?:\s*\(\s*([a-z]+)\s*\))?$/i;
-const REVERSED_SAY_HEAD = /^\(\s*([a-z]+)\s*\)\s+([a-z0-9][a-z0-9 _'.-]{0,47})$/i;
-const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z]+)\s*\))?$/i;
+const SAY_HEAD = /^([a-z0-9][a-z0-9 _'.-]{0,47}?)(?:\s*\(\s*([a-z][a-z -]{0,28})\s*\))?$/i;
+const REVERSED_SAY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)\s+([a-z0-9][a-z0-9 _'.-]{0,47})$/i;
+const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z][a-z -]{0,28})\s*\))?$/i;
+const EXPR_ONLY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)$/i;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
 const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
 const REASONING_LEAD = /^\s*(?:okay|ok|alright|so|hmm)[,.]?\s+(?:the user|let me|i need|i should|i will|i'll|we need|first)\b/i;
@@ -160,7 +258,7 @@ function parseSpeakerHead(head) {
     if (!trimmed) return { rawSpeaker: '', rawExpr: '' };
     const reversed = trimmed.match(REVERSED_SAY_HEAD);
     if (reversed) return { rawSpeaker: clean(reversed[2]), rawExpr: clean(reversed[1]) };
-    const exprOnly = trimmed.match(/^\(\s*([a-z]+)\s*\)$/i);
+    const exprOnly = trimmed.match(EXPR_ONLY_HEAD);
     if (exprOnly) return { rawSpeaker: '', rawExpr: clean(exprOnly[1]) };
     const standard = trimmed.match(SAY_HEAD);
     if (standard) return { rawSpeaker: clean(standard[1]), rawExpr: clean(standard[2] ?? '') };
@@ -280,8 +378,7 @@ export function parseNarration(text, options = {}) {
             return;
         }
         playerLines += 1;
-        const exprKey = String(rawExpr ?? '').toLowerCase();
-        const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
+        const expression = normaliseExpression(rawExpr, 'neutral');
         lines.push({ tag: 'player', speaker: 'pc', expression, text: trimmedBody });
     };
 
@@ -324,7 +421,9 @@ export function parseNarration(text, options = {}) {
             continue;
         }
         if (tag === 'narrate') {
-            lines.push({ tag: 'narrate', text: body });
+            const exprMatch = head ? head.match(EXPR_ONLY_HEAD) : null;
+            const expression = exprMatch?.[1] ? normaliseExpression(exprMatch[1], '') : '';
+            lines.push(expression ? { tag: 'narrate', expression, text: body } : { tag: 'narrate', text: body });
             continue;
         }
         if (tag === 'aside') {
@@ -334,17 +433,22 @@ export function parseNarration(text, options = {}) {
             }
             const parsedHead = parseSpeakerHead(head);
             if (!parsedHead.rawSpeaker) {
-                lines.push({ tag: 'aside', text: body });
+                const expression = parsedHead.rawExpr ? normaliseExpression(parsedHead.rawExpr, '') : '';
+                lines.push(expression ? { tag: 'aside', expression, text: body } : { tag: 'aside', text: body });
                 continue;
             }
             const speaker = resolveSpeaker(parsedHead.rawSpeaker, { speakers, aliases, names });
+            if ((speaker === 'gm' || speaker === 'narrator') && !Object.hasOwn(speakers, speaker)) {
+                const expression = parsedHead.rawExpr ? normaliseExpression(parsedHead.rawExpr, '') : '';
+                lines.push(expression ? { tag: 'aside', expression, text: body } : { tag: 'aside', text: body });
+                continue;
+            }
             if (speaker === 'pc' || speaker === 'player') {
                 if (!writeForPlayer) {
                     flags.push('pc-say');
                     continue;
                 }
-                const exprKey = parsedHead.rawExpr.toLowerCase();
-                const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
+                const expression = normaliseExpression(parsedHead.rawExpr, 'neutral');
                 lines.push({ tag: 'aside', speaker: 'pc', expression, text: body });
                 continue;
             }
@@ -362,8 +466,7 @@ export function parseNarration(text, options = {}) {
                 flags.push('dead-speaker');
                 continue;
             }
-            const exprKey = parsedHead.rawExpr.toLowerCase();
-            const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
+            const expression = normaliseExpression(parsedHead.rawExpr, 'neutral');
             lines.push({ tag: 'aside', speaker, expression, text: body });
             continue;
         }
@@ -387,8 +490,7 @@ export function parseNarration(text, options = {}) {
             const newcomer = !known && newSpeakers ? newSpeakerOf(parsedHead.rawSpeaker) : null;
             if (newcomer) {
                 // An own world meets new people mid-story: keep the line under the name spoken.
-                const exprKey = parsedHead.rawExpr.toLowerCase();
-                const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
+                const expression = normaliseExpression(parsedHead.rawExpr, 'neutral');
                 lines.push({ tag: 'say', speaker: newcomer.id, speakerName: newcomer.name, expression, text: body });
                 continue;
             }
@@ -400,8 +502,7 @@ export function parseNarration(text, options = {}) {
                 flags.push('dead-speaker');
                 continue;
             }
-            const exprKey = parsedHead.rawExpr.toLowerCase();
-            const expression = exprKey && EXPRESSIONS.includes(exprKey) ? exprKey : 'neutral';
+            const expression = normaliseExpression(parsedHead.rawExpr, 'neutral');
             lines.push({ tag: 'say', speaker, expression, text: body });
             continue;
         }
@@ -499,6 +600,8 @@ export function renderLines(lines) {
         if (line.tag === 'say') return `@say ${line.speaker} (${line.expression ?? 'neutral'}): ${line.text}`;
         if (line.tag === 'player') return `@say pc (${line.expression ?? 'neutral'}): ${line.text}`;
         if (line.tag === 'aside' && line.speaker) return `@aside ${line.speaker} (${line.expression ?? 'neutral'}): ${line.text}`;
+        if (line.tag === 'aside' && line.expression) return `@aside (${line.expression}): ${line.text}`;
+        if (line.tag === 'narrate' && line.expression) return `@narrate (${line.expression}): ${line.text}`;
         return `@${line.tag}: ${line.text}`;
     }).join('\n');
 }

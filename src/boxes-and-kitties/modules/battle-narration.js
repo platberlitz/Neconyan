@@ -5,20 +5,22 @@
 // A second failure falls back to the template, which never drops a casualty.
 
 import { sentencesOf } from '../prompts/battle-block.js';
+import { EXPRESSION_GUIDANCE } from '../prompts/narration-format.js';
 import { repairHintFor, verifyNarration } from '../verify.js';
 import { narrativeModule, stripOverreachingPlayerLines } from './narrative.js';
 
 const FORMAT = [
     'Write every line with a tag:',
-    '@narrate: story text in the second person (never quote the player character speaking inside @narrate:)',
+    '@narrate: or @narrate (expression): story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster (or @say pc for the player character when permitted below)',
-    '@aside: one short remark in your own Game Master voice, at most one',
+    '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
     '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (at most one)',
+    EXPRESSION_GUIDANCE,
     'Example:',
-    '@narrate: Your blade finds the gap under the Warden\'s arm and its guard folds.',
-    '@say m-bren (determined): "Now! While it\'s open!"',
+    '@narrate (grim): Your blade finds the gap under the Warden\'s arm and its guard folds.',
+    '@say m-bren (grim): "Now! While it\'s open!"',
     '@aside m-bren (worried): If that strap snaps we lose the high ground.',
-    '@narrate: The Warden reels back towards the gate, armour hanging loose.',
+    '@narrate (smug): The Warden reels back towards the gate, armour hanging loose.',
 ].join('\n');
 
 const REVIVING = /\b(?:rises?|rising|rose|gets? (?:back )?up|got (?:back )?up|stands? (?:back )?up|stood (?:back )?up|back on (?:\w+ )?feet|climbs? (?:back )?to (?:\w+ )?feet|staggers? (?:back )?up|comes? back|came back|revives?|revived|wakes?|woke|recovers?|shrugs? it off|unharmed|unhurt)\b/i;

@@ -301,6 +301,39 @@ export function copyLibrarySetToCampaign(root, campaignId, set, base, { overwrit
     return result;
 }
 
+/**
+ * Copies a single face from a Library set into its campaign slot, without
+ * overwriting unrelated faces. Caller holds the campaign lock.
+ */
+export function copyLibraryFaceToCampaign(root, campaignId, set, face, base) {
+    if (!set?.faces || !FACE_SET.has(face)) return null;
+    const ref = set.faces[face];
+    if (!ref?.assetId) return null;
+    let bytes = null;
+    try {
+        bytes = fs.readFileSync(objectPath(root, ref.assetId));
+    } catch {
+        return null;
+    }
+    if (!bytes?.length) return null;
+    const slot = faceSlot(base, face);
+    const asset = saveCampaignAsset(root, campaignId, {
+        prefix: 'lib',
+        kind: 'sprite',
+        source: 'library',
+        bytes,
+        width: ref.width,
+        height: ref.height,
+        sha256: ref.sha256,
+        label: `${set.name || 'Library'} (${face})`,
+        cutout: true,
+        focalX: 50,
+        focalY: 20,
+    });
+    assignCampaignAssetSlots(root, campaignId, [{ slot, assetId: asset.id, focalX: 50, focalY: 20 }]);
+    return { slot, assetId: asset.id, face };
+}
+
 /** Reads a campaign's own faces of one sprite base, for Save to Library. */
 export function readCampaignFaces(root, campaignId, base) {
     const { dir } = resolveCampaignOrArchiveDir(root, campaignId);

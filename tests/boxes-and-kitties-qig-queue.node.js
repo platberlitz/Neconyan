@@ -221,7 +221,7 @@ test('auto-QIG fills missing matches only and strictly stops at cap of 4 per cam
         length: 'short',
         character: { name: 'Tamsin', archetype: 'scout' },
         accept: true,
-        autoArt: { backgrounds: true, sprites: true, limit: 4 },
+        autoArt: { backgrounds: true, sprites: false, limit: 4 },
     });
     await testing.idle();
     const bkRoot = featureRoot(root);

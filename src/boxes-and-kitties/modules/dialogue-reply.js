@@ -4,6 +4,7 @@
 // the authored gist at once, so a conversation never waits on Retry.
 
 import { BK_OUTPUT_FLOOR, visibleReply } from '../run-step.js';
+import { EXPRESSION_LIST_TEXT, normaliseExpression } from '../prompts/narration-format.js';
 import { StepParseError } from './narrative.js';
 import { TALK_REPLY_MAX } from '../rules/dialogue.js';
 import { DISPOSITIONS, DISPOSITION_MIN } from '../rules/tables/v1.js';
@@ -13,11 +14,15 @@ export const DIALOGUE_REPLY_TIMEOUT_MS = 8000;
 // Game terms a person in the story never says.
 const MECHANICS = /\b(?:roll(?:ed|s|ing)?|dice|die roll|d100|d20|odds|patience|doom|resolve points?|hit points|health points|skill check|objective|percent|per cent)\b/i;
 const TAG = /^\s*@\w+(?:\s+[\w-]+)?(?:\s*\([^)]*\))?\s*:\s*/;
+const TAG_EXPR = /^\s*@\w+(?:\s+[\w-]+)?\s*\(\s*([a-z][a-z -]{0,28})\s*\)\s*:/i;
+const LEAD_EXPR = /^\s*\(\s*([a-z][a-z -]{0,28})\s*\)\s*:?\s*/i;
 
 const SYSTEM = [
     'You write one reply spoken by one person in a tabletop visual novel.',
     'Speak only as that person, in their own voice, in British English.',
-    'Reply with one to three short spoken sentences, under 600 characters, as plain text: no tags, no name before the line, no stage directions in brackets, no quotation marks round the whole reply.',
+    `Supported expressions (12): ${EXPRESSION_LIST_TEXT}.`,
+    'Begin the reply with one fitting expression in parentheses, such as (thinking) or (worried), followed by one to three short spoken sentences under 600 characters. Vary the expression to match the speaker\'s mood rather than repeating (neutral).',
+    'Leave out @tags, speaker names before the line, extra stage directions in brackets, and quotation marks round the whole reply.',
     'Say what the settled summary says, in your own words, and nothing more. The rules have already decided what this exchange gives; the reply carries it.',
     'Keep every secret the summary keeps. Answer only what was asked.',
     'Use plain story words only: leave dice, rolls, odds, patience and every other game term out.',
@@ -47,7 +52,21 @@ function userText(ctx) {
     ].filter(Boolean).join('\n');
 }
 
-/** The reply as plain spoken text: thinking, tags, wrapping quotes and long dashes taken out. */
+/** Extracts an optional leading (expression) or @say speaker (expression): tag and normalises it. */
+export function extractDialogueExpression(text) {
+    const first = visibleReply(text)
+        .replace(/^```[a-z]*\s*|```\s*$/gi, '')
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .find(Boolean) ?? '';
+    const tagMatch = first.match(TAG_EXPR);
+    if (tagMatch?.[1]) return normaliseExpression(tagMatch[1], '') || null;
+    const leadMatch = first.match(LEAD_EXPR);
+    if (leadMatch?.[1]) return normaliseExpression(leadMatch[1], '') || null;
+    return null;
+}
+
+/** The reply as plain spoken text: thinking, tags, leading expression, wrapping quotes and long dashes taken out. */
 export function cleanReply(text) {
     let value = visibleReply(text)
         .replace(/^```[a-z]*\s*|```\s*$/gi, '')
@@ -55,6 +74,7 @@ export function cleanReply(text) {
         .map(line => line.replace(TAG, '').trim())
         .filter(Boolean)
         .join(' ')
+        .replace(LEAD_EXPR, '')
         .replace(/\s*[\u2014\u2013]\s*/g, ', ')
         .replace(/\s+/g, ' ')
         .trim();
@@ -62,16 +82,25 @@ export function cleanReply(text) {
     return value;
 }
 
+/** Parses spoken text and normalised expression together for dialogue replies. */
+export function parseDialogueReply(text) {
+    return {
+        text: cleanReply(text),
+        expression: extractDialogueExpression(text),
+    };
+}
+
 /**
  * Checks a reply: short enough, in story words, and naming no thing the hero
  * has yet to find (ctx.secrets), so the model can never give a lead away.
  */
 export function checkReply(value, ctx = {}) {
+    const spoken = typeof value === 'string' ? value : String(value?.text ?? '');
     const errors = [];
-    if (!value) errors.push('empty');
-    if (value.length > TALK_REPLY_MAX) errors.push('too_long');
-    if (MECHANICS.test(value)) errors.push('game_terms');
-    const lower = value.toLowerCase();
+    if (!spoken) errors.push('empty');
+    if (spoken.length > TALK_REPLY_MAX) errors.push('too_long');
+    if (MECHANICS.test(spoken)) errors.push('game_terms');
+    const lower = spoken.toLowerCase();
     if ((ctx.secrets ?? []).some(name => typeof name === 'string' && name.length >= 4 && lower.includes(name.toLowerCase()))) errors.push('gives_away');
     return errors;
 }
@@ -93,9 +122,9 @@ export const dialogueReplyModule = Object.freeze({
         };
     },
     parse(text) {
-        const value = cleanReply(text);
-        if (!value) throw new StepParseError(['empty']);
-        return value;
+        const parsed = parseDialogueReply(text);
+        if (!parsed.text) throw new StepParseError(['empty']);
+        return parsed.expression ? parsed : parsed.text;
     },
     validate(value, ctx = {}) {
         const errors = checkReply(value, ctx);

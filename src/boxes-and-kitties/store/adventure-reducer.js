@@ -252,18 +252,30 @@ export const ADVENTURE_HANDLERS = {
     'dialogue.replied'(state, data) {
         const talk = state.adventure?.talk;
         const closed = state.adventure?.lastTalk;
+        const expression = text(data.expression) || null;
         if (text(data.npc) && data.npc !== (talk ?? closed)?.npc) return state;
         if (!talk) {
             // A written reply to the line that ended the talk lands on the talk just closed.
             const entry = closed?.log?.at(-1);
-            if (entry && Number.isInteger(data.exchange) && data.exchange === closed.exchanges && entry.topic === data.topic) entry.reply = String(data.text ?? '');
+            if (entry && Number.isInteger(data.exchange) && data.exchange === closed.exchanges && entry.topic === data.topic) {
+                entry.reply = String(data.text ?? '');
+                if (expression) entry.expression = expression;
+            }
             return state;
         }
         // A reply for an exchange that has already moved on is kept off the table.
         if (Number.isInteger(data.exchange) && data.exchange !== talk.exchange) return state;
-        talk.reply = { topic: text(data.topic), text: String(data.text ?? ''), source: data.source === 'model' ? 'model' : 'gist' };
+        talk.reply = {
+            topic: text(data.topic),
+            text: String(data.text ?? ''),
+            source: data.source === 'model' ? 'model' : 'gist',
+            ...(expression ? { expression } : {}),
+        };
         const last = talk.log?.[talk.log.length - 1];
-        if (last && last.topic === data.topic) last.reply = talk.reply.text;
+        if (last && last.topic === data.topic) {
+            last.reply = talk.reply.text;
+            if (expression) last.expression = expression;
+        }
         return state;
     },
     'dialogue.ended'(state, data) {

@@ -300,7 +300,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     });
     const autoArtRow = h('label', { class: 'bk-accept', for: 'bk-setup-auto-art' }, [
         autoArtInput,
-        h('span', { text: 'Create missing art as I play (up to 4 images, never delays turns)' }),
+        h('span', { text: 'Create missing art as I play (up to 4 backgrounds plus up to 3 sprite expressions per turn; uses your Quick Image Gen provider, never delays turns)' }),
     ]);
 
     const tiers = ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id, { kittyless }), note: tierNote(id) }));

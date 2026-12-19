@@ -227,17 +227,19 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                 const res = await patchTable(api, campaignId, data, { autoArt: next });
                 data.autoArt = res?.campaign?.table?.autoArt || next;
                 await refresh();
-                say(next.backgrounds || next.sprites ? 'Automatic Quick Image Gen updated (fills missing art only, capped at 4 per campaign).' : 'Automatic Quick Image Gen turned off for this campaign.');
+                say(next.backgrounds || next.sprites
+                    ? 'Automatic Quick Image Gen updated (backgrounds capped at 4 per campaign; missing sprite expressions reuse your Library first and draw up to 3 new images per turn via your image provider).'
+                    : 'Automatic Quick Image Gen turned off for this campaign.');
             }));
             return h('label', { class: 'bk-as-check' }, [input, h('span', { text: label })]);
         };
         return h('div', { class: 'bk-as-checks' }, [
             h('div', { class: 'bk-as-status-head' }, [
                 h('strong', { text: 'Auto-generate missing art as you play' }),
-                h('span', { class: 'bk-badge', text: `${usage.autoUsed ?? 0} / ${usage.autoLimit ?? 4} used` }),
+                h('span', { class: 'bk-badge', text: `${usage.autoUsed ?? 0} / ${usage.autoLimit ?? 4} backgrounds` }),
             ]),
-            toggle('backgrounds', 'Fill missing scene backgrounds automatically'),
-            toggle('sprites', 'Fill missing character sprites automatically'),
+            toggle('backgrounds', 'Fill missing scene backgrounds automatically (up to 4 per campaign)'),
+            toggle('sprites', 'Fill missing character sprites automatically (reuses Library first; up to 3 new expressions per turn, uses your Quick Image Gen provider)'),
         ]);
     }
 

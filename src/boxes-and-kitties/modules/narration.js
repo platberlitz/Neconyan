@@ -1,5 +1,6 @@
 // Narrates one resolved turn in the Game Master's voice (plan 9.3, 9.5).
 
+import { EXPRESSION_GUIDANCE } from '../prompts/narration-format.js';
 import { STAGE_PROP_INSTRUCTION } from '../prompts/stage-prop.js';
 import { PROP_DESIGN_INSTRUCTION } from '../prop-design.js';
 import { lengthPhrase } from '../narrative-policy.js';
@@ -7,15 +8,16 @@ import { narrativeModule } from './narrative.js';
 
 const FORMAT = [
     'Write every line with a tag:',
-    '@narrate: story text in the second person (never quote the player character speaking inside @narrate:)',
+    '@narrate: or @narrate (expression): story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a line spoken by someone in the PRESENT list (or @say pc for the player character only when permitted below)',
-    '@aside: one short remark in your own Game Master voice, at most one',
+    '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
     '@aside speakerId (expression): an optional brief mutter, whisper, or aside from someone in the PRESENT list (at most one)',
+    EXPRESSION_GUIDANCE,
     'Example:',
-    '@narrate: The lock gives with a click that sounds far too loud. Then the floor gives as well.',
+    '@narrate (thinking): The lock gives with a click that sounds far too loud. Then the floor gives as well.',
     '@say npc-bren (shocked): "Rope! Take the rope!"',
-    '@aside npc-bren (nervous): That timber was rotten before we touched it.',
-    '@narrate: You catch it one-handed. Your lantern does not make the trip.',
+    '@aside npc-bren (worried): That timber was rotten before we touched it.',
+    '@narrate (wince): You catch it one-handed. Your lantern does not make the trip.',
 ].join('\n');
 
 function task(ctx, policy) {

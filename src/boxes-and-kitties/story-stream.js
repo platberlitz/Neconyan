@@ -3,7 +3,7 @@
 // and silenced/disallowed speakers before any chunk can reach the browser.
 
 import { EventEmitter } from 'node:events';
-import { EXPRESSIONS, newSpeakerOf, resolveSpeaker } from './prompts/narration-format.js';
+import { newSpeakerOf, normaliseExpression, resolveSpeaker } from './prompts/narration-format.js';
 import { parseStagePropLine } from './stage-prop-html.js';
 import { DESIGN_LINE_RE, parsePropDesignLine } from './prop-design.js';
 
@@ -12,10 +12,10 @@ const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
 const PARTIAL_OPEN_TAG = /<\/?(?:t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?|r(?:e(?:a(?:s(?:o(?:n(?:i(?:n(?:g)?)?)?)?)?)?)?)?|g(?:m(?:_[a-z_]*)?)?|[a-z_]{1,20})?$/i;
 const REASONING_LEAD = /^\s*(?:(?:reasoning|thought|thinking|analysis|plan)\s*:|(?:okay|ok|alright|so|hmm)[,.]?\s+(?:the user|let me|i need|i should|i will|i'll|we need|first)\b)/i;
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
-const SAY_HEAD = /^([a-z0-9][a-z0-9 ._'-]{0,47}?)(?:\s*\(\s*([a-z]+)\s*\))?$/i;
-const REVERSED_HEAD = /^\(\s*([a-z]+)\s*\)\s+([a-z0-9][a-z0-9 ._'-]{0,47}?)$/i;
-const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z]+)\s*\))?$/i;
-const EXPR_ONLY_HEAD = /^\(\s*([a-z]+)\s*\)$/i;
+const SAY_HEAD = /^([a-z0-9][a-z0-9 ._'-]{0,47}?)(?:\s*\(\s*([a-z][a-z -]{0,28})\s*\))?$/i;
+const REVERSED_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)\s+([a-z0-9][a-z0-9 ._'-]{0,47}?)$/i;
+const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z][a-z -]{0,28})\s*\))?$/i;
+const EXPR_ONLY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)$/i;
 const RAW_STRUCTURED_START = /^\s*(?:\{|\[|```|<[a-z_][\w-]*[\s>])/i;
 const SAFE_INLINE_XML = /<\/?[a-z_][\w-]*[^>]*>/gi;
 
@@ -113,16 +113,16 @@ function parseLiveHead(head) {
     return { rawSpeaker: trimmed, rawExpr: '' };
 }
 
-function resolveExpression(rawExpr) {
-    const lower = String(rawExpr ?? '').toLowerCase();
-    return lower && EXPRESSIONS.includes(lower) ? lower : 'neutral';
+function resolveExpression(rawExpr, fallback = 'neutral') {
+    return normaliseExpression(rawExpr, fallback);
 }
 
 function resolveLiveSpeakerMeta(head, tag, { speakers = {}, names = {}, aliases = {}, silenced = [], writeForPlayer = false, newSpeakers = false } = {}) {
     const { rawSpeaker, rawExpr } = parseLiveHead(head);
     const expression = resolveExpression(rawExpr);
     if (tag === 'aside' && !rawSpeaker) {
-        return { tag: 'aside', speaker: '', speakerName: '', expression: '' };
+        const gmExpr = rawExpr ? resolveExpression(rawExpr, '') : '';
+        return { tag: 'aside', speaker: '', speakerName: '', expression: gmExpr };
     }
     const speakersObj = mapToPlainObject(speakers);
     const namesObj = mapToPlainObject(names);
@@ -137,6 +137,10 @@ function resolveLiveSpeakerMeta(head, tag, { speakers = {}, names = {}, aliases 
             return { tag: 'narrate', speaker: '', speakerName: '', expression: '' };
         }
         return null;
+    }
+    if (tag === 'aside' && (speaker === 'gm' || speaker === 'narrator') && !lookupMap(speakersObj, speaker)) {
+        const gmExpr = rawExpr ? resolveExpression(rawExpr, '') : '';
+        return { tag: 'aside', speaker: '', speakerName: '', expression: gmExpr };
     }
     if (speaker === 'pc' || speaker === 'player') {
         if (!writeForPlayer) return null;
@@ -247,13 +251,15 @@ function extractLiveBeats(sanitised, opts, pieceIndex, startBeatIndex, { flushFi
                 continue;
             }
             if (tag === 'narrate') {
+                const exprMatch = head ? head.match(EXPR_ONLY_HEAD) : null;
+                const narrateExpr = exprMatch?.[1] ? resolveExpression(exprMatch[1], '') : '';
                 activeBeat = {
                     beatIndex: startBeatIndex + beats.length,
                     pieceIndex,
                     tag: 'narrate',
                     speaker: '',
                     speakerName: '',
-                    expression: '',
+                    expression: narrateExpr,
                     text: body,
                     done: !isLast || flushFinal,
                 };

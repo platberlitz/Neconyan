@@ -3,7 +3,7 @@
 // (reaction/impact + continuation/aftermath) whose combined block is validated
 // by the exact same Layer A, J3, Polish, and Trope Guard pipeline.
 
-import { NARRATION_LIMITS } from '../prompts/narration-format.js';
+import { EXPRESSION_GUIDANCE, NARRATION_LIMITS } from '../prompts/narration-format.js';
 import { lengthPhrase } from '../narrative-policy.js';
 import { narrativeModule, stripOverreachingPlayerLines } from './narrative.js';
 import { formatTaggedLines } from './prose-polish.js';
@@ -12,18 +12,20 @@ import { repairHintFor, verifyNarration } from '../verify.js';
 
 const TURN_FORMAT = [
     'Write every line with a tag:',
-    '@narrate: story text in the second person (never quote the player character speaking inside @narrate:)',
+    '@narrate: or @narrate (expression): story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a line spoken by someone in the PRESENT list (or @say pc for the player character only when permitted below)',
-    '@aside: one short remark in your own Game Master voice, at most one',
+    '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
     '@aside speakerId (expression): an optional quiet aside or mutter from a present character (at most one)',
+    EXPRESSION_GUIDANCE,
 ].join('\n');
 
 const BATTLE_FORMAT = [
     'Write every line with a tag:',
-    '@narrate: story text in the second person (never quote the player character speaking inside @narrate:)',
+    '@narrate: or @narrate (expression): story text in the second person (never quote the player character speaking inside @narrate:)',
     '@say speakerId (expression): a short line from a fighter who is still standing, by the @say id in the roster (or @say pc for the player character when permitted below)',
-    '@aside: one short remark in your own Game Master voice, at most one',
+    '@aside: or @aside (expression): one short remark in your own Game Master voice, at most one',
     '@aside speakerId (expression): an optional quick muttered aside from a standing fighter (at most one)',
+    EXPRESSION_GUIDANCE,
 ].join('\n');
 
 function priorPieceBlock(priorLines) {

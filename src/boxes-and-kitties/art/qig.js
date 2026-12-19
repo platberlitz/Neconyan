@@ -11,6 +11,7 @@ import { GENRES } from '../content/genres.js';
 import { isCustomWorld } from '../genres.js';
 import { isHouseGmIdentity, wardrobeEntryFor } from '../content/gm-wardrobe.js';
 import { gmFilePath } from '../gms.js';
+import { notePortrait } from '../personas.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
 import { slotKey, writtenSince } from './revisions.js';
 import { supportsQuickImageEditing } from '../../generation/quick-image-gen-edit.js';
@@ -631,6 +632,27 @@ function readGmReferenceBytes(root, gm) {
     return null;
 }
 
+export function readCampaignPersonaPortraitBytes(loaded, persona, directories = null) {
+    const activeNoteId = persona?.spriteSet?.noteId
+        || (persona?.spriteChoice?.mode === 'note' ? persona?.spriteChoice?.noteId : '')
+        || '';
+    if (activeNoteId && persona?.portraitFrom?.kind === 'note' && persona.portraitFrom.noteId === activeNoteId && persona.portrait) {
+        const bytes = readCampaignAsset(loaded.dir, persona.portrait);
+        if (bytes?.length) return bytes;
+    }
+    if (activeNoteId && directories && persona?.personaId) {
+        try {
+            const pic = notePortrait(directories, persona.personaId, activeNoteId);
+            if (pic?.bytes?.length) return pic.bytes;
+        } catch { /* fall through to frozen campaign portrait */ }
+    }
+    return persona?.portrait ? readCampaignAsset(loaded.dir, persona.portrait) : null;
+}
+
+export function hasGmReferenceBytes(root, gm) {
+    return Boolean(readGmReferenceBytes(root, gm)?.length);
+}
+
 export function prepareCampaignQigRequest({
     root,
     directories = null,
@@ -744,7 +766,7 @@ export function prepareCampaignQigRequest({
             if (!targetSlot || !targetSlot.startsWith('pc:')) {
                 throw new StoreError(400, 'bad_reference', 'Your Persona portrait can only be used as a reference for Persona sprite slots.');
             }
-            const portraitBytes = persona?.portrait ? readCampaignAsset(loaded.dir, persona.portrait) : null;
+            const portraitBytes = readCampaignPersonaPortraitBytes(loaded, persona, directories);
             if (!portraitBytes || portraitBytes.length === 0) {
                 throw new StoreError(400, 'persona_portrait_missing', 'This campaign does not have a saved Persona portrait to use as a reference.');
             }
