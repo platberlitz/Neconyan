@@ -271,11 +271,20 @@ test('a Feral adventure lost to a full Doom clock keeps its defeat while a copy 
     commitEvents(srv.bkRoot, lostId, before.state, [
         { type: 'effects.applied', turn: before.state.turn, data: { stage: 'outcome', effects: [{ type: 'doom', value: doom.max - doom.now - 1 }] } },
     ], { campaign: before.campaign });
-    for (let turn = 0; turn < 12; turn += 1) {
+    for (let step = 0; step < 24; step += 1) {
         await testing.idle();
         const live = await call(srv.url, 'GET', `/campaigns/${lostId}`);
-        if (live.status !== 200 || live.data.state.status !== 'active' || live.data.state.phase !== 'awaiting-choice') break;
-        await playTurn(srv, lostId);
+        if (live.status !== 200 || live.data.state.status !== 'active') break;
+        const { phase, seq, advance } = live.data.state;
+        if (phase === 'awaiting-advance') {
+            // An act can close before Doom fills, so take the first advance and keep playing.
+            const advanced = await call(srv.url, 'POST', `/campaigns/${lostId}/advance`, { seq, advanceId: advance.offers[0].id });
+            assert.equal(advanced.status, 200, JSON.stringify(advanced.data));
+        } else if (phase === 'awaiting-choice') {
+            await playTurn(srv, lostId);
+        } else {
+            break;
+        }
     }
     await testing.idle();
     const archive = await call(srv.url, 'GET', `/archive/${lostId}`);
