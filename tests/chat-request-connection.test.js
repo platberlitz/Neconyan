@@ -77,10 +77,21 @@ describe('a group member\'s saved connection profile', () => {
     test('a Text Completion profile sends to its own server and key', () => {
         expect(buildTextRequestConnection({ profile: textProfile, type: 'koboldcpp', serverUrls: { llamacpp: 'http://127.0.0.1:8080' } })).toEqual({
             backend: 'text', profileId: 'tc', source: 'koboldcpp', model: '',
-            settings: { type: 'koboldcpp', server_urls: { llamacpp: 'http://127.0.0.1:8080', koboldcpp: 'http://127.0.0.1:5001' } },
+            settings: { type: 'koboldcpp', api_server: 'http://127.0.0.1:5001', server_urls: { llamacpp: 'http://127.0.0.1:8080', koboldcpp: 'http://127.0.0.1:5001' } },
             payload: { secret_id: 'kobold-key' },
         });
-        expect(buildTextRequestConnection({ profile: { id: 'v', model: 'qwen' }, type: 'vllm' }).settings).toEqual({ type: 'vllm', vllm_model: 'qwen' });
+        const hosted = buildTextRequestConnection({ profile: { id: 'v', model: 'qwen' }, type: 'vllm' }).settings;
+        expect(hosted).toEqual({ type: 'vllm', vllm_model: 'qwen' });
+        // A server saved with the chat's settings is cleared, so a hosted member is not sent there.
+        expect(Object.hasOwn(hosted, 'api_server')).toBe(true);
+    });
+
+    test('a chat\'s saved api_server is replaced by the member\'s address and comes back afterwards', async () => {
+        const textgen = { type: 'llamacpp', api_server: 'http://127.0.0.1:8080', server_urls: { llamacpp: 'http://127.0.0.1:8080' } };
+        const connection = buildTextRequestConnection({ profile: textProfile, type: 'koboldcpp', serverUrls: textgen.server_urls });
+        const during = await runWithChatRequestConnection(textgen, connection, () => ({ ...textgen, saved: chatSettingsForSave(textgen).api_server }));
+        expect([during.api_server, during.server_urls.koboldcpp, during.saved]).toEqual(['http://127.0.0.1:5001', 'http://127.0.0.1:5001', 'http://127.0.0.1:8080']);
+        expect(textgen).toEqual({ type: 'llamacpp', api_server: 'http://127.0.0.1:8080', server_urls: { llamacpp: 'http://127.0.0.1:8080' } });
     });
 
     test('the member\'s connection is in use only during their reply, and saves keep the chat\'s', async () => {

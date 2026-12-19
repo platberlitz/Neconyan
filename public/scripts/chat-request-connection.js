@@ -225,6 +225,8 @@ export function buildTextRequestConnection({ profile, type, serverUrls = {} }) {
     const address = String(profile?.['api-url'] ?? '').trim();
     const settings = {
         type,
+        // A saved api_server is sent ahead of server_urls, so the chat's must not carry over to the member.
+        api_server: address || undefined,
         ...(address ? { server_urls: { ...serverUrls, [type]: address } } : {}),
         ...(modelKey ? { [modelKey]: model } : {}),
     };
