@@ -11,14 +11,17 @@ import {
     PIXAI_DEFAULT_MODEL,
     PIXAI_MODELS,
     pollPixaiTask,
+    supportsPixaiNegativePrompt,
 } from '../public/scripts/extensions/quick-image-gen/lib/pixai.js';
 import { HOSTED_PROVIDER_IDS, PROVIDER_OUTPUT_HOST_SUFFIXES } from '../public/scripts/extensions/quick-image-gen/lib/hosted-provider.js';
-import { getProviderGenerationCapabilities } from '../public/scripts/extensions/quick-image-gen/lib/provider-capabilities.js';
+import { getProviderGenerationCapabilities, getProviderNegativePrompt, providerSupportsNegativePrompt } from '../public/scripts/extensions/quick-image-gen/lib/provider-capabilities.js';
 import { createEffectiveRequest, sanitizeReproducibleSettings } from '../public/scripts/extensions/quick-image-gen/lib/provider-contract.js';
 import { materializeProviderImageSource } from '../public/scripts/extensions/quick-image-gen/lib/provider-adapters.js';
 import { createSettingsExport, parseSettingsImport } from '../public/scripts/extensions/quick-image-gen/lib/settings-transfer.js';
 
 const TSUBAKI_3 = '2024383379556065549';
+const TSUBAKI_35 = '2084181602237314823';
+const TSUBAKI_35_FLASH = '2088487252071792482';
 const TSUBAKI_2 = '1983308862240288769';
 const HARUKA = '1861558740588989558';
 const HOSHINO = '1954632828118619567';
@@ -48,7 +51,8 @@ describe('PixAI request body', () => {
     test('lists Tsubaki.3 first and uses it by default', () => {
         expect(PIXAI_DEFAULT_MODEL).toBe(TSUBAKI_3);
         expect(PIXAI_MODELS.map(model => [model.name, model.id])).toEqual([
-            ['Tsubaki.3', TSUBAKI_3], ['Tsubaki.2', TSUBAKI_2], ['Haruka v2', HARUKA], ['Hoshino v2', HOSHINO],
+            ['Tsubaki.3', TSUBAKI_3], ['Tsubaki 3.5', TSUBAKI_35], ['Tsubaki 3.5 Flash', TSUBAKI_35_FLASH],
+            ['Tsubaki.2', TSUBAKI_2], ['Haruka v2', HARUKA], ['Hoshino v2', HOSHINO],
         ]);
         expect(buildPixaiImageRequest({ prompt: 'cat' }).body.modelVersionId).toBe(TSUBAKI_3);
         expect(buildPixaiImageRequest({ model: '   ', prompt: 'cat' }).body.modelVersionId).toBe(TSUBAKI_3);
@@ -76,7 +80,7 @@ describe('PixAI request body', () => {
     });
 
     test('Tsubaki models get mode and never sampling', () => {
-        for (const model of [TSUBAKI_3, TSUBAKI_2]) {
+        for (const model of [TSUBAKI_3, TSUBAKI_35, TSUBAKI_2]) {
             const { body, effectiveParameters } = buildPixaiImageRequest({
                 model, prompt: 'cat', negative: 'blurry', width: 832, height: 1216, mode: 'pro',
                 steps: 30, cfgScale: 6, sampler: 'euler_a', seed: 42,
@@ -94,16 +98,46 @@ describe('PixAI request body', () => {
     test('sends only a mode the Tsubaki model offers', () => {
         const mode = (model, value) => buildPixaiImageRequest({ model, prompt: 'cat', mode: value }).body.mode;
         expect(getPixaiModes(TSUBAKI_3)).toEqual(['pro', 'ultra']);
+        expect(getPixaiModes(TSUBAKI_35)).toEqual(['pro', 'ultra']);
+        expect(getPixaiModes(TSUBAKI_35_FLASH)).toEqual([]);
         expect(getPixaiModes(TSUBAKI_2)).toEqual(['lite', 'standard', 'pro', 'ultra']);
         expect(getPixaiModes(HARUKA)).toEqual([]);
         expect(getPixaiModes('1234567890')).toEqual([]);
-        for (const value of ['lite', 'standard', 'turbo', undefined]) expect(mode(TSUBAKI_3, value)).toBe('pro');
+        for (const value of ['lite', 'standard', 'turbo', undefined]) {
+            expect(mode(TSUBAKI_3, value)).toBe('pro');
+            expect(mode(TSUBAKI_35, value)).toBe('pro');
+        }
         expect(mode(TSUBAKI_3, 'ultra')).toBe('ultra');
+        expect(mode(TSUBAKI_35, 'ultra')).toBe('ultra');
         for (const value of ['lite', 'standard', 'pro', 'ultra']) expect(mode(TSUBAKI_2, value)).toBe(value);
         expect(mode(TSUBAKI_2, 'turbo')).toBe('standard');
         expect(buildPixaiImageRequest({ prompt: 'cat', mode: 'standard' }).body.mode).toBe('pro');
         expect(normalizePixaiMode('standard', TSUBAKI_3)).toBe('pro');
         expect(normalizePixaiMode('lite', TSUBAKI_2)).toBe('lite');
+    });
+
+    test('Tsubaki 3.5 Flash omits the unsupported mode and negative prompt while preserving saved values', () => {
+        const { body, effectiveParameters } = buildPixaiImageRequest({
+            model: TSUBAKI_35_FLASH, prompt: 'cat', negative: 'blurry', width: 832, height: 1216,
+            mode: 'pro', steps: 30, cfgScale: 6, sampler: 'euler_a', seed: 42,
+        });
+        expect(body).toEqual({
+            modelVersionId: TSUBAKI_35_FLASH, prompt: 'cat', aspectRatio: '2:3', size: '1k',
+            promptHelper: 'disable', batchSize: 1, seed: 42,
+        });
+        expect(body).not.toHaveProperty('mode');
+        expect(body).not.toHaveProperty('negativePrompt');
+        expect(body).not.toHaveProperty('sampling');
+        expect(effectiveParameters.steps).toBeUndefined();
+        expect(normalizePixaiMode('pro', TSUBAKI_35_FLASH)).toBe('');
+        expect(supportsPixaiNegativePrompt(TSUBAKI_35_FLASH)).toBe(false);
+        expect(supportsPixaiNegativePrompt(TSUBAKI_35)).toBe(true);
+        expect(buildPixaiImageRequestFromSettings({
+            pixaiModel: TSUBAKI_35_FLASH, pixaiMode: 'ultra', pixaiLoras: `${LORA}:0.5`,
+        }, 'cat', 'blurry', 42).body).toEqual({
+            modelVersionId: TSUBAKI_35_FLASH, prompt: 'cat', aspectRatio: '1:1', size: '1k',
+            promptHelper: 'disable', batchSize: 1, seed: 42, loras: [{ modelId: LORA, weight: 0.5 }],
+        });
     });
 
     test('SDXL models get sampling and never mode', () => {
@@ -139,6 +173,8 @@ describe('PixAI request body', () => {
     test('shortens prompts to the model limit without splitting a character', () => {
         const long = 'a'.repeat(12_000);
         expect(buildPixaiImageRequest({ model: TSUBAKI_3, prompt: long }).body.prompt).toHaveLength(10_000);
+        expect(buildPixaiImageRequest({ model: TSUBAKI_35, prompt: long }).body.prompt).toHaveLength(10_000);
+        expect(buildPixaiImageRequest({ model: TSUBAKI_35_FLASH, prompt: long }).body.prompt).toHaveLength(10_000);
         expect(buildPixaiImageRequest({ model: HARUKA, prompt: long }).body.prompt).toHaveLength(4096);
         expect(buildPixaiImageRequest({ model: '42', prompt: long }).body.prompt).toHaveLength(4096);
         expect(buildPixaiImageRequest({ prompt: 'cat', negative: long }).body.negativePrompt).toHaveLength(4096);
@@ -387,10 +423,31 @@ describe('PixAI in Quick Image Gen', () => {
     test('is a hosted provider whose sampling controls follow the model', () => {
         expect(HOSTED_PROVIDER_IDS.has('pixai')).toBe(true);
         const tsubaki = getProviderGenerationCapabilities('pixai', { pixaiModel: TSUBAKI_3 });
-        expect(tsubaki).toMatchObject({ steps: false, cfgScale: false, sampler: false, seed: true, referenceImages: false });
-        expect(getProviderGenerationCapabilities('pixai', { pixaiModel: '987' })).toEqual(tsubaki);
+        expect(tsubaki).toMatchObject({ steps: false, cfgScale: false, sampler: false, seed: true, referenceImages: true });
+        // A custom model version is not known to take reference images, so they stay off until it proves otherwise.
+        expect(getProviderGenerationCapabilities('pixai', { pixaiModel: '987' }))
+            .toMatchObject({ steps: false, cfgScale: false, sampler: false, seed: true, referenceImages: false });
+        expect(getProviderGenerationCapabilities('pixai', { pixaiModel: TSUBAKI_35 })).toEqual(tsubaki);
+        expect(getProviderGenerationCapabilities('pixai', { pixaiModel: TSUBAKI_35_FLASH })).toEqual(tsubaki);
         expect(getProviderGenerationCapabilities('pixai', { pixaiModel: HOSHINO }))
             .toMatchObject({ steps: true, cfgScale: true, sampler: true, seed: true, referenceImages: false });
+    });
+
+    test('only Tsubaki 3.5 Flash drops the negative prompt in provider helpers', () => {
+        expect(providerSupportsNegativePrompt('pixai')).toBe(true);
+        expect(providerSupportsNegativePrompt('pixai', { pixaiModel: TSUBAKI_35 })).toBe(true);
+        expect(providerSupportsNegativePrompt('pixai', { pixaiModel: TSUBAKI_35_FLASH })).toBe(false);
+        expect(getProviderNegativePrompt('pixai', 'blurry', { pixaiModel: TSUBAKI_35_FLASH })).toBe('');
+        expect(getProviderNegativePrompt('pixai', 'blurry', { pixaiModel: TSUBAKI_35 })).toBe('blurry');
+    });
+
+    test('shows the custom model and LoRA row controls in the PixAI settings markup', () => {
+        const index = source('public/scripts/extensions/quick-image-gen/index.js');
+        expect(index).toContain('id="qig-pixai-loras" class="qig-lora-list"');
+        expect(index).toContain('id="qig-pixai-lora-add"');
+        expect(index).toContain('id="qig-nanobanana-custom-model"');
+        expect(index).not.toContain('bind("qig-pixai-loras", "pixaiLoras")');
+        expect(index).not.toContain('bind("qig-nanobanana-model", "nanobananaModel")');
     });
 
     test('records the model, mode, prompt helper and LoRAs but never the key', () => {

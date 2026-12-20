@@ -133,6 +133,7 @@
 - Group chats get two new Companions in the Agents **Library**: **Group Scene Recap** sums up each group turn once the last member replies (who spoke, who heard a whisper and why the **Scene Director** chose them), and **Group Spotlight** notes who has gone quiet and who to bring in next; with replies written **On the server**, Scene Director, Narrator and whispered group turns now keep writing after you close the page too.
 - Each group member's **Connection** in the cast details now picks a saved Chat Completion or Text Completion connection profile instead of a typed model, so that member's replies go through the profile's API, model and key while the prompt still follows the chat; **Use the chat's connection** is the default, older typed models keep working as **Typed model**, and a deleted or mismatched profile stops that member's turn with a clear error instead of quietly using the chat's connection.
 - In group chats, every member who is in the scene brings their **Character's Note**, character lorebooks and their own **Character Author's Note** to each reply, not only the member speaking, while members who are away or muted are left out, and **Dialogue Colors** starts each member in their own card's colour, with **Refresh member colours** to copy them again.
+- **Quick Image Gen** now accepts a custom **Nanobanana** model name for a reverse proxy, offers **Tsubaki 3.5** and **Tsubaki 3.5 Flash** on **PixAI**, edits each **PixAI LoRAs** entry in its own row, and lets you redraw, repaint, extend or apply a **Toolbox** edit to a **PixAI** image.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -292,6 +293,7 @@
 - PR #1275 (2026-12-19) `feat(agents): add group turn companions and keep Director turns on the server`
 - PR #1276 (2026-12-19) `feat(group-chats): bring every present member's notes, lorebooks and colours`
 - PR #1277 (2026-12-19) `feat(groups): pick a saved connection profile for each group member`
+- PR #1278 (2026-12-20) `feat(quick-image-gen): add PixAI editing and model controls`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

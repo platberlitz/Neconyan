@@ -217,7 +217,8 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
                     withAccount, ...(wait ? { wait } : {}) })
                 : await generateQueuedImageJob(context, { effectId, input, settings,
                     fingerprint: input.settingsFingerprint, fetchImpl: providerFetch,
-                    readSettings, materializeSource: materializeQueuedImage, ...(wait ? { wait } : {}) });
+                    readSettings, materializeSource: materializeQueuedImage, ...(wait ? { wait } : {}),
+                    referenceContext, withAccount, readSettingsLocked });
             withAccount(() => writeImageArtifact(context.directories, context.job.id, step, image));
         } else {
             image = await providerStep(context, name, async () => {

@@ -6,6 +6,7 @@ import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { readImageArtifact, writeImageArtifact } from '../jobs/image-artifacts.js';
 import { readRoleplayFile, roleplayAccountBase, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
 import { detectImageFormat } from '../../public/scripts/extensions/quick-image-gen/lib/image-metadata.js';
+import { pixaiEditSources } from '../../public/scripts/extensions/quick-image-gen/lib/pixai-editing.js';
 import { MAX_IMAGE_BYTES, MAX_PROVIDER_RESPONSE_BYTES, normalizeImageSource,
     readResponseArrayBuffer } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 
@@ -30,7 +31,8 @@ function accountImage(directories, source) {
 }
 
 function localReferences(settings, additionalRefs) {
-    const field = { proxy: 'proxyRefImages', custom: 'customApiRefImages', nanobanana: 'nanobananaRefImages', nanogpt: 'nanogptRefImages' }[settings.provider];
+    const field = { proxy: 'proxyRefImages', custom: 'customApiRefImages', nanobanana: 'nanobananaRefImages', nanogpt: 'nanogptRefImages',
+        pixai: 'pixaiRefImages' }[settings.provider];
     let sources = [];
     if (field && !(settings.provider === 'proxy' && settings.proxyComfyMode)) {
         sources = settings[field] ?? [];
@@ -38,9 +40,11 @@ function localReferences(settings, additionalRefs) {
     } else if (settings.provider === 'local') {
         sources = [settings.localRefImage, ...(settings.a1111ControlNet && settings.a1111ControlNetModel ? [settings.a1111ControlNetImage] : [])].filter(Boolean);
     }
-    if (!Array.isArray(additionalRefs) || additionalRefs.length > 15 || sources.length > 15
-        || [...sources, ...additionalRefs].some(source => typeof source !== 'string' || !source)) throw invalid('The saved image reference list is invalid.');
-    return [...new Set([...sources, ...additionalRefs])].filter(source => source.startsWith('/user/images/'));
+    // A painted or Toolbox PixAI edit names the images it uploads itself.
+    const editSources = settings.provider === 'pixai' ? pixaiEditSources(settings.pixaiEdit) : [];
+    if (!Array.isArray(additionalRefs) || additionalRefs.length > 15 || sources.length > 15 || editSources.length > 15
+        || [...sources, ...additionalRefs, ...editSources].some(source => typeof source !== 'string' || !source)) throw invalid('The saved image reference list is invalid.');
+    return [...new Set([...sources, ...additionalRefs, ...editSources])].filter(source => source.startsWith('/user/images/'));
 }
 
 /** The caller holds the account lock: bind local file identities before accepting an image workflow. */

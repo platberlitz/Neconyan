@@ -13,4 +13,11 @@ describe('Quick Image Gen negative prompt support', () => {
             expect(getProviderNegativePrompt(provider, 'blurry')).toBe('blurry');
         }
     });
+
+    test('PixAI Tsubaki 3.5 Flash drops the unsupported negative prompt', () => {
+        expect(providerSupportsNegativePrompt('pixai', { pixaiModel: '2088487252071792482' })).toBe(false);
+        expect(getProviderNegativePrompt('pixai', 'blurry', { pixaiModel: '2088487252071792482' })).toBe('');
+        expect(providerSupportsNegativePrompt('pixai', { pixaiModel: '2084181602237314823' })).toBe(true);
+        expect(getProviderNegativePrompt('pixai', 'blurry', { pixaiModel: '2084181602237314823' })).toBe('blurry');
+    });
 });

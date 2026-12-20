@@ -10,9 +10,11 @@ import { abortableSleep, buildCivitaiWorkflowBody, createHostedProviderDeadline,
     getCivitaiWorkflowImageUrls, getRetryAfterMs, isTransientProviderStatus, parseCivitaiLoras,
 } from '../../public/scripts/extensions/quick-image-gen/lib/hosted-provider.js';
 import { readResponseArrayBuffer, readResponseText } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
-import { buildPixaiImageRequestFromSettings, createPixaiTask, pollPixaiTask, PIXAI_CREATE_URL,
-} from '../../public/scripts/extensions/quick-image-gen/lib/pixai.js';
+import { buildPixaiImageRequestFromSettings, pollPixaiTask, PIXAI_CREATE_URL } from '../../public/scripts/extensions/quick-image-gen/lib/pixai.js';
+import { buildPixaiEditRequest, createPixaiEditTask, pixaiEditFromSettings, pixaiEditHasMediaIds,
+    withPlaceholderPixaiMediaIds } from '../../public/scripts/extensions/quick-image-gen/lib/pixai-editing.js';
 import { QUEUED_IMAGE_PROVIDERS } from './quick-image-gen-config.js';
+import { resolveQueuedPixaiMediaIds } from './quick-image-gen-pixai-edit.js';
 
 const fail = (message, code = 'QIG_PROVIDER_ERROR') => Object.assign(new Error(message), { status: 409, code });
 const endpoint = Object.freeze({
@@ -23,6 +25,15 @@ const endpoint = Object.freeze({
 const KEY_FIELDS = Object.freeze({ replicate: 'replicateKey', civitai: 'civitaiKey', pixai: 'pixaiKey' });
 
 export { QUEUED_IMAGE_PROVIDERS };
+
+/** A PixAI request with its edit: the body to persist and the address it is posted to. */
+function buildQueuedPixaiRequest(settings, prompt, negative) {
+    const edit = pixaiEditFromSettings(settings);
+    if (!edit) return { ...buildPixaiImageRequestFromSettings(settings, prompt, negative, settings.seed), url: PIXAI_CREATE_URL };
+    // The media IDs are unknown until the free uploads ran; placeholders check everything else about the request.
+    const request = buildPixaiEditRequest({ edit: withPlaceholderPixaiMediaIds(edit), settings, prompt, negative, seed: settings.seed });
+    return { body: request.body, effectiveParameters: request.effectiveParameters, url: request.url };
+}
 
 /** Build only the input that may be persisted, never the account's private API key. */
 export function buildQueuedImageRequest(provider, settings, prompt, negative) {
@@ -51,7 +62,7 @@ export function buildQueuedImageRequest(provider, settings, prompt, negative) {
     }
     if (provider === 'pixai') {
         try {
-            return buildPixaiImageRequestFromSettings(settings, prompt, negative, seed).body;
+            return buildQueuedPixaiRequest(settings, prompt, negative).body;
         } catch (error) {
             throw fail(error.message, 'QIG_INVALID_INPUT');
         }
@@ -86,10 +97,21 @@ function checkResponse(response, action) {
 
 /** The submit receipt is separate from subsequent read-only polling. */
 export async function generateQueuedImageJob(context, { effectId, input, settings, fingerprint, fetchImpl,
-    readSettings, materializeSource, wait = abortableSleep } = {}) {
+    readSettings, materializeSource, wait = abortableSleep, referenceContext = context, withAccount, readSettingsLocked } = {}) {
     const provider = input.provider;
     const name = `quick-image:${effectId}`;
-    const body = buildQueuedImageRequest(provider, { ...settings, seed: input.seed }, input.prompt, input.negative);
+    const scoped = { ...settings, seed: input.seed };
+    let request;
+    if (provider === 'pixai') {
+        // The edit's pictures need PixAI media IDs. Those uploads are free, so they run before the paid submission.
+        let edit = pixaiEditFromSettings(scoped);
+        if (edit && !pixaiEditHasMediaIds(edit)) {
+            edit = await resolveQueuedPixaiMediaIds(referenceContext, { effectId, edit, apiKey: providerKey(provider, settings),
+                fingerprint, withAccount, readSettingsLocked, fetchImpl });
+        }
+        request = buildQueuedPixaiRequest(edit ? { ...scoped, pixaiEdit: edit } : scoped, input.prompt, input.negative);
+    }
+    const body = request ? request.body : buildQueuedImageRequest(provider, scoped, input.prompt, input.negative);
     const sourceHash = roleplayHash({ fingerprint, provider, prompt: input.prompt, negative: input.negative, body });
     const inputName = `input:${name}:queued`;
     const savedInput = readArtifact(context.directories, context.job.id, inputName);
@@ -114,8 +136,8 @@ export async function generateQueuedImageJob(context, { effectId, input, setting
                 throw providerNotDispatched(fail('The queued provider settings changed before submission.', 'QIG_SETTINGS_CHANGED'));
             }
             if (provider === 'pixai') {
-                const id = await createPixaiTask({ body: savedInput?.body ?? body, apiKey: providerKey(provider, settings),
-                    fetchImpl, signal: deadline.signal, createError: fail });
+                const id = await createPixaiEditTask({ url: request?.url ?? PIXAI_CREATE_URL, body: savedInput?.body ?? body,
+                    apiKey: providerKey(provider, settings), fetchImpl, signal: deadline.signal, createError: fail });
                 return { id, sourceHash };
             }
             const url = `${endpoint[provider]}${provider === 'civitai' ? '?wait=0' : ''}`;

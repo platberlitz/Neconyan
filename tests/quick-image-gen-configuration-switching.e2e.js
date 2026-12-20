@@ -335,6 +335,48 @@ test('desktop switching providers refreshes masked Pollinations inputs and prese
     expect(Object.fromEntries(fixture.differences)).toEqual({});
 });
 
+test('desktop config switch and reload keep PixAI LoRA rows and a Nanobanana custom model', async ({ app }) => {
+    const pixai = { id: 'pixai35', name: 'PixAI 3.5', provider: 'pixai', pixaiKey: randomUUID(),
+        pixaiModel: '2084181602237314823', pixaiMode: 'ultra', pixaiPromptHelper: 'low',
+        pixaiLoras: '1234567890123456789:0.8, https://pixai.art/model/9876543210987654321/1234567890123456788',
+        ...manual };
+    const nano = { id: 'nanoproxy', name: 'Nano proxy', provider: 'nanobanana', nanobananaKey: '',
+        nanobananaProxyUrl: 'https://proxy.example.com', nanobananaProxyKey: randomUUID(),
+        nanobananaModel: 'proxy/vendor-custom-model', ...manual };
+    const fixture = await setup(app, { records: [pixai, nano] });
+    const { page, account } = fixture;
+    const rows = page.locator('#qig-pixai-loras .qig-lora-row');
+    await provider(page);
+    await expect(page.locator('#qig-pixai-model')).toHaveValue(pixai.pixaiModel);
+    await expect(page.locator('#qig-pixai-mode')).toHaveValue('ultra');
+    await expect(rows).toHaveCount(2);
+    expect(await rows.locator('[data-lora-field="version"]').evaluateAll(nodes => nodes.map(node => node.value)))
+        .toEqual(['1234567890123456789', 'https://pixai.art/model/9876543210987654321/1234567890123456788']);
+    expect(await rows.locator('[data-lora-field="weight"]').evaluateAll(nodes => nodes.map(node => node.value)))
+        .toEqual(['0.8', '1']);
+
+    await page.locator('#qig-config-select').selectOption(nano.id);
+    await expect.poll(async () => (await state(page)).live.lastLoadedPresetId).toBe(nano.id);
+    await expect(page.locator('#qig-nanobanana-model')).toHaveValue('custom');
+    await expect(page.locator('#qig-nanobanana-custom-model-wrap')).toBeVisible();
+    await expect(page.locator('#qig-nanobanana-custom-model')).toHaveValue('proxy/vendor-custom-model');
+
+    await page.locator('#qig-config-select').selectOption(pixai.id);
+    await expect.poll(async () => (await state(page)).live.lastLoadedPresetId).toBe(pixai.id);
+    await expect(rows).toHaveCount(2);
+    await reload(page);
+    await provider(page);
+    await expect(page.locator('#qig-pixai-model')).toHaveValue(pixai.pixaiModel);
+    await expect(rows).toHaveCount(2);
+    await page.locator('#qig-config-select').selectOption(nano.id);
+    await expect.poll(async () => (await state(page)).live.lastLoadedPresetId).toBe(nano.id);
+    await expect(page.locator('#qig-nanobanana-custom-model-wrap')).toBeVisible();
+    await expect(page.locator('#qig-nanobanana-custom-model')).toHaveValue('proxy/vendor-custom-model');
+    const saved = await savedSettings(account);
+    expect(saved._backupConfigurations.find(record => record.id === pixai.id).pixaiLoras).toBe(pixai.pixaiLoras);
+    expect(saved._backupConfigurations.find(record => record.id === nano.id).nanobananaModel).toBe(nano.nanobananaModel);
+});
+
 async function openChat(page, avatar, chat) {
     const selection = await page.evaluate(async ({ avatar, chat }) => {
         const core = await import('/script.js');
